@@ -1,7 +1,8 @@
 # discovery_client
 
-Data client that finds the consoles that announce `_segno._tcp`.
-`BonsoirDiscoveryClient` finds none yet.
+Data client that finds the consoles that announce `_segno._tcp`, and gives the
+address of version 4 of each when it has one. It looks only while somebody
+listens.
 
 `package:discovery_client/testing.dart` has a fake that finds what a test says.
 

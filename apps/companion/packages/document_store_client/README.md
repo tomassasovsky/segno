@@ -1,7 +1,8 @@
 # document_store_client
 
-Data client for the JSON documents and the folders the app keeps on the device.
-`FileDocumentStore` does not work yet.
+Data client for the JSON documents and the folders the app keeps on the device,
+in its support folder. A document whose write is cut short stays as it was, and
+one that cannot be read is moved aside, not overwritten.
 
 `package:document_store_client/testing.dart` has a fake that keeps documents in
 memory and folders where a test says.

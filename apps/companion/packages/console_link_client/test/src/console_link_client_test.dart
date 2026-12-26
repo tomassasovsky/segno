@@ -75,19 +75,6 @@ void main() {
     });
   });
 
-  for (final client in <ConsoleLinkClient>[
-    SocketConsoleLinkClient(),
-    PretendConsoleLinkClient(),
-  ]) {
-    group(client.runtimeType, () {
-      test('finds $NoConsole at any address for now', () {
-        for (final call in _calls(client, _segno)) {
-          expect(call(), throwsA(isA<NoConsole>()));
-        }
-      });
-    });
-  }
-
   group(RoutingConsoleLinkClient, () {
     test('sends every call to the client of its address', () async {
       final socket = FakeConsoleLinkClient(name: 'socket');

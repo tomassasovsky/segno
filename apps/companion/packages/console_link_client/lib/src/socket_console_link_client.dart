@@ -1,20 +1,41 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/src/console_address.dart';
 import 'package:console_link_client/src/console_link_client.dart';
 import 'package:console_link_client/src/link_exception.dart';
+import 'package:console_link_client/src/part_file.dart';
+import 'package:console_link_client/src/socket_console_link.dart';
+
+/// How long a console may take to be reached, to answer, and to send the next
+/// bytes of a file.
+const Duration _connectLimit = Duration(seconds: 3);
+const Duration _answerLimit = Duration(seconds: 5);
+const Duration _bytesLimit = Duration(seconds: 10);
 
 /// The [ConsoleLinkClient] of a real console, over `dart:io`.
 class SocketConsoleLinkClient implements ConsoleLinkClient {
   /// Creates a [SocketConsoleLinkClient].
-  new();
+  ///
+  /// A client given as [http] can bring its own connections, such as those a
+  /// console opened over a cable.
+  new({HttpClient? http}) : _http = http ?? HttpClient() {
+    _http
+      ..connectionTimeout = _connectLimit
+      // A file comes as it is, so that its parts fit together.
+      ..autoUncompress = false
+      // The console is on this network, whatever proxy the device uses.
+      ..findProxy = (_) => 'DIRECT';
+  }
 
-  // The link itself comes with a later part of SEG-295. Until then no console
-  // answers.
+  final HttpClient _http;
+
   @override
   Future<HelloReply> hello(ConsoleAddress address) =>
-      Future.error(const NoConsole());
+      _askJson(address, const ['hello'], HelloReply.fromJson);
 
   @override
   Future<PairAccepted> pair(
@@ -22,21 +43,62 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     required String code,
     required String deviceName,
     required String installId,
-  }) => Future.error(const NoConsole());
+  }) => _askJson(
+    address,
+    const ['pair'],
+    PairAccepted.fromJson,
+    body: PairAsk(code: code, deviceName: deviceName, installId: installId),
+  );
 
   @override
   Future<ConsoleLink> open(
     ConsoleAccess access, {
     required ClientHello hello,
-  }) => Future.error(const NoConsole());
+  }) async {
+    final address = access.address;
+    final connecting = WebSocket.connect(
+      '${_uri(address, const ['ws'], scheme: 'ws')}',
+      headers: _headersOf(access),
+      // The messages are small, and packing them costs the console time.
+      compression: CompressionOptions.compressionOff,
+      customClient: _http,
+    );
+    try {
+      final socket = await connecting.timeout(_answerLimit);
+      return SocketConsoleLink(socket)..send(hello);
+    } on TimeoutException {
+      // It may still open, and then nobody would close it.
+      connecting.then((socket) => socket.close()).ignore();
+      throw const NoConsole();
+    } on WebSocketException catch (error) {
+      throw switch (error.httpStatusCode) {
+        HttpStatus.unauthorized => const UnknownDevice(),
+        HttpStatus.tooManyRequests => const TooManyDevices(),
+        _ => const BadReply(),
+      };
+    } on IOException {
+      throw const NoConsole();
+    }
+  }
 
   @override
   Future<TakeFilesReply> takeFiles(ConsoleAccess access, String takeId) =>
-      Future.error(const NoConsole());
+      _askJson(
+        access.address,
+        ['takes', takeId, 'files'],
+        TakeFilesReply.fromJson,
+        access: access,
+      );
 
   @override
-  Future<Uint8List> takePeaks(ConsoleAccess access, String takeId) =>
-      Future.error(const NoConsole());
+  Future<Uint8List> takePeaks(ConsoleAccess access, String takeId) async {
+    final peaks = await _ask(access.address, [
+      'takes',
+      takeId,
+      'peaks',
+    ], access: access);
+    return peaks.length == kPeakCount ? peaks : throw const BadReply();
+  }
 
   @override
   Stream<int> download(
@@ -44,5 +106,190 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     required String takeId,
     required TakeFileInfo file,
     required String to,
-  }) => Stream.error(const NoConsole());
+  }) {
+    HttpClientRequest? asking;
+    var stopped = false;
+
+    Future<PartBody> ask(PartFound? found) async {
+      final request = asking = await _request(access.address, [
+        'takes',
+        takeId,
+        'files',
+        ...file.name.split('/'),
+      ], access: access);
+      if (stopped) request.abort();
+      if (found != null) {
+        request.headers
+          ..set(HttpHeaders.rangeHeader, 'bytes=${found.bytes}-')
+          ..set(HttpHeaders.ifRangeHeader, found.etag);
+      }
+      final response = await request.close().timeout(_answerLimit);
+      final bytes = response.timeout(_bytesLimit);
+      switch (response.statusCode) {
+        case HttpStatus.ok when response.contentLength >= 0:
+          return (
+            etag: response.headers.value(HttpHeaders.etagHeader) ?? file.etag,
+            from: 0,
+            total: response.contentLength,
+            bytes: bytes,
+          );
+        case HttpStatus.partialContent when found != null:
+          final (:from, :total) = _rangeOf(response);
+          return (etag: found.etag, from: from, total: total, bytes: bytes);
+        // More is here than the file has, or just all of it.
+        case HttpStatus.requestedRangeNotSatisfiable when found != null:
+          request.abort();
+          return await ask(null);
+        case _:
+          throw _refusalOf(response, await _bodyOf(response));
+      }
+    }
+
+    return downloadPart(
+      to: to,
+      ask: (found) => _orNoConsole(() => ask(found)),
+      stop: () {
+        stopped = true;
+        asking?.abort();
+      },
+    );
+  }
+
+  static final RegExp _contentRange = RegExp(r'^bytes (\d+)-\d+/(\d+)$');
+
+  static ({int from, int total}) _rangeOf(HttpClientResponse response) {
+    final range = _contentRange.firstMatch(
+      response.headers.value(HttpHeaders.contentRangeHeader) ?? '',
+    );
+    return range == null
+        ? throw const BadReply()
+        : (from: int.parse(range[1]!), total: int.parse(range[2]!));
+  }
+
+  Future<T> _askJson<T>(
+    ConsoleAddress address,
+    List<String> path,
+    T Function(Map<String, Object?> json) read, {
+    ConsoleAccess? access,
+    PairAsk? body,
+  }) async {
+    final reply = await _ask(address, path, access: access, body: body);
+    try {
+      return read(_decode(reply));
+    } on CompanionFormatException {
+      throw const BadReply();
+    }
+  }
+
+  /// Asks for [path], or posts [body] to it, and gives the bytes of the answer.
+  Future<Uint8List> _ask(
+    ConsoleAddress address,
+    List<String> path, {
+    ConsoleAccess? access,
+    PairAsk? body,
+  }) => _orNoConsole(() async {
+    final request = await _request(address, path, access: access, body: body);
+    try {
+      final response = await request.close().timeout(_answerLimit);
+      final reply = await _bodyOf(response);
+      return response.statusCode == HttpStatus.ok
+          ? reply
+          : throw _refusalOf(response, reply);
+    } on TimeoutException {
+      request.abort();
+      rethrow;
+    }
+  });
+
+  static Future<T> _orNoConsole<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on IOException {
+      throw const NoConsole();
+    } on TimeoutException {
+      throw const NoConsole();
+    }
+  }
+
+  Future<HttpClientRequest> _request(
+    ConsoleAddress address,
+    List<String> path, {
+    ConsoleAccess? access,
+    PairAsk? body,
+  }) async {
+    final request = await _http.openUrl(
+      body == null ? 'GET' : 'POST',
+      _uri(address, path),
+    );
+    request
+      // The token goes nowhere but to this address.
+      ..followRedirects = false
+      // A connection kept from before the device slept is dead, and nothing
+      // says so before a request is lost on it.
+      ..persistentConnection = false;
+    _headersOf(access).forEach(request.headers.set);
+    if (body != null) {
+      final bytes = utf8.encode(CompanionCodec.encode(body));
+      request
+        ..headers.contentType = ContentType.json
+        ..contentLength = bytes.length
+        ..add(bytes);
+    }
+    return request;
+  }
+
+  static Map<String, String> _headersOf(ConsoleAccess? access) => {
+    if (access != null)
+      HttpHeaders.authorizationHeader: 'Bearer ${access.token}',
+  };
+
+  /// Throws a [NoConsole] for an address that cannot be one: the player can
+  /// type it.
+  static Uri _uri(
+    ConsoleAddress address,
+    List<String> path, {
+    String scheme = 'http',
+  }) {
+    final ConsoleAddress(:host, :port) = address;
+    if (host.isEmpty || port < 1 || port > 0xFFFF) throw const NoConsole();
+    try {
+      return Uri(scheme: scheme, host: host, port: port, pathSegments: path);
+    } on FormatException {
+      throw const NoConsole();
+    }
+  }
+
+  static Future<Uint8List> _bodyOf(HttpClientResponse response) async {
+    final body = BytesBuilder();
+    await for (final chunk in response.timeout(_answerLimit)) {
+      body.add(chunk);
+      if (body.length > kMaxServerFrameBytes) throw const BadReply();
+    }
+    return body.takeBytes();
+  }
+
+  static Map<String, Object?> _decode(List<int> body) =>
+      CompanionCodec.decodeBody(utf8.decode(body, allowMalformed: true));
+
+  static LinkException _refusalOf(HttpClientResponse response, List<int> body) {
+    // A console that forgot this device says no more than that.
+    if (response.statusCode == HttpStatus.unauthorized) {
+      return const UnknownDevice();
+    }
+    try {
+      return switch (RouteRefusal.fromJson(_decode(body)).reason) {
+        .pairingClosed => const PairingClosed(),
+        .wrongCode => const WrongCode(),
+        .slowDown => const SlowDown(),
+        .badMessage => const BadReply(),
+        .unknownDevice => const UnknownDevice(),
+        .tooManyDevices => const TooManyDevices(),
+        .notFound => const NotFound(),
+        .takeRunning => const TakeRunning(),
+        .playing => const StillPlaying(),
+      };
+    } on CompanionFormatException {
+      return const BadReply();
+    }
+  }
 }

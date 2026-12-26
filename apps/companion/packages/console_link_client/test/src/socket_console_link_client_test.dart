@@ -1,0 +1,559 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/console_link_client.dart';
+import 'package:test/test.dart';
+
+const _token = 'secret-token';
+const _hello = ClientHello(app: '0.1.0', language: 'en');
+const _file = TakeFileInfo(name: 'stems/a b.wav', bytes: 8, etag: '"1"');
+
+void main() {
+  group(SocketConsoleLinkClient, () {
+    late HttpServer server;
+    late ConsoleAddress address;
+    late ConsoleAccess access;
+    late SocketConsoleLinkClient client;
+    late List<HttpRequest> requests;
+    late FutureOr<void> Function(HttpRequest request) answer;
+
+    setUp(() async {
+      requests = [];
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+        ..listen((request) async {
+          requests.add(request);
+          await answer(request);
+        });
+      address = ConsoleAddress(server.address.address, server.port);
+      access = ConsoleAccess(address: address, token: _token);
+      client = SocketConsoleLinkClient();
+    });
+
+    tearDown(() => server.close(force: true));
+
+    /// The console answers with [status] and [body].
+    void reply(List<int> body, {int status = HttpStatus.ok}) {
+      answer = (request) async {
+        request.response
+          ..statusCode = status
+          ..add(body);
+        await request.response.close();
+      };
+    }
+
+    void replyJson(Object json, {int status = HttpStatus.ok}) =>
+        reply(utf8.encode(jsonEncode(json)), status: status);
+
+    Future<PairAccepted> pair() => client.pair(
+      address,
+      code: '123456',
+      deviceName: 'Phone',
+      installId: 'install-1',
+    );
+
+    group('the routes', () {
+      test('ask who is there without a token', () async {
+        const there = HelloReply(
+          consoleId: '1',
+          consoleName: 'Segno',
+          pairing: true,
+        );
+        replyJson(there.toJson());
+
+        expect(await client.hello(address), there);
+        expect(requests.single.uri.path, '/hello');
+        expect(
+          requests.single.headers.value(HttpHeaders.authorizationHeader),
+          isNull,
+        );
+      });
+
+      test('pair with the code', () async {
+        const accepted = PairAccepted(
+          consoleId: '1',
+          consoleName: 'Segno',
+          deviceId: '2',
+          token: _token,
+        );
+        late Object? asked;
+        answer = (request) async {
+          asked = jsonDecode(await utf8.decodeStream(request));
+          request.response.write(CompanionCodec.encode(accepted));
+          await request.response.close();
+        };
+
+        expect(await pair(), accepted);
+        expect(requests.single.method, 'POST');
+        expect(asked, {
+          'code': '123456',
+          'deviceName': 'Phone',
+          'installId': 'install-1',
+        });
+      });
+
+      test('give the files and the picture of a take', () async {
+        const files = TakeFilesReply(files: [_file], sampleRate: 48000);
+        replyJson(files.toJson());
+        expect(await client.takeFiles(access, 'take 1'), files);
+
+        final peaks = Uint8List(kPeakCount)..[3] = 200;
+        reply(peaks);
+        expect(await client.takePeaks(access, 'take 1'), peaks);
+
+        expect(
+          [for (final request in requests) request.uri.pathSegments],
+          [
+            ['takes', 'take 1', 'files'],
+            ['takes', 'take 1', 'peaks'],
+          ],
+        );
+        for (final request in requests) {
+          expect(
+            request.headers.value(HttpHeaders.authorizationHeader),
+            'Bearer $_token',
+          );
+        }
+      });
+
+      test('say why the console refuses', () async {
+        final refusals = <LinkException>[];
+        for (final reason in RouteReason.values) {
+          replyJson(RouteRefusal(reason).toJson(), status: reason.status);
+          try {
+            await pair();
+          } on LinkException catch (refusal) {
+            refusals.add(refusal);
+          }
+        }
+
+        expect(refusals, [
+          isA<PairingClosed>(),
+          isA<WrongCode>(),
+          isA<SlowDown>(),
+          isA<BadReply>(),
+          isA<UnknownDevice>(),
+          isA<TooManyDevices>(),
+          isA<NotFound>(),
+          isA<TakeRunning>(),
+          isA<StillPlaying>(),
+        ]);
+      });
+
+      test('take nothing that is not the protocol', () async {
+        for (final body in [
+          utf8.encode('<html>'),
+          utf8.encode('{"consoleId": 1}'),
+          const [0xff, 0xfe],
+          Uint8List(kMaxServerFrameBytes + 1),
+        ]) {
+          reply(body);
+          await expectLater(client.hello(address), throwsA(isA<BadReply>()));
+        }
+        reply(utf8.encode('Bad gateway'), status: HttpStatus.badGateway);
+        await expectLater(client.hello(address), throwsA(isA<BadReply>()));
+        reply(Uint8List(kPeakCount - 1));
+        await expectLater(
+          client.takePeaks(access, 'take-1'),
+          throwsA(isA<BadReply>()),
+        );
+      });
+
+      test('do not take the token to another address', () async {
+        answer = (request) => request.response.redirect(Uri(path: '/other'));
+
+        await expectLater(
+          client.takeFiles(access, 'take-1'),
+          throwsA(isA<BadReply>()),
+        );
+        expect(requests, hasLength(1));
+      });
+    });
+
+    test('finds $NoConsole where nothing listens and where nothing '
+        'can', () async {
+      await server.close(force: true);
+
+      for (final address in [
+        address,
+        const ConsoleAddress('', kCompanionPort),
+        const ConsoleAddress('segno:80', kCompanionPort),
+        const ConsoleAddress('127.0.0.1', 0),
+        const ConsoleAddress('127.0.0.1', 70000),
+      ]) {
+        final access = ConsoleAccess(address: address, token: _token);
+        for (final call in [
+          () => client.hello(address),
+          () => client.open(access, hello: _hello),
+          () => client.takePeaks(access, 'take-1'),
+          () => client
+              .download(access, takeId: '1', file: _file, to: '/tmp/none')
+              .last,
+        ]) {
+          await expectLater(call(), throwsA(isA<NoConsole>()));
+        }
+      }
+    });
+
+    test('gives up on a console that does not answer', () async {
+      final asked = StreamController<HttpRequest>();
+      answer = asked.add;
+
+      await Future.wait([
+        expectLater(client.hello(address), throwsA(isA<NoConsole>())),
+        expectLater(
+          client.open(access, hello: _hello),
+          throwsA(isA<NoConsole>()),
+        ),
+      ]);
+
+      // The socket that opens too late is closed again.
+      final late = await asked.stream.firstWhere(
+        WebSocketTransformer.isUpgradeRequest,
+      );
+      final socket = await WebSocketTransformer.upgrade(late);
+      expect(await socket.isEmpty, isTrue);
+    });
+
+    group('the link', () {
+      late Completer<WebSocket> console;
+
+      setUp(() {
+        console = Completer();
+        answer = (request) async =>
+            console.complete(await WebSocketTransformer.upgrade(request));
+      });
+
+      Future<(ConsoleLink, List<ServerMessage>, WebSocket)> open() async {
+        final link = await client.open(access, hello: _hello);
+        final heard = <ServerMessage>[];
+        link.messages.listen(heard.add);
+        return (link, heard, await console.future);
+      }
+
+      test('carries messages both ways', () async {
+        final (link, heard, console) = await open();
+        const reply = ClockReply(t1: 1, t2: 2, t3: 3);
+        // A newer console can say things this app does not know.
+        console
+          ..add('{"t": "news"}')
+          ..add(CompanionCodec.encode(reply));
+        link.send(const ClockAsk(1));
+
+        final said = await console.take(2).toList();
+        while (heard.isEmpty) {
+          await pumpEventQueue();
+        }
+
+        expect(
+          [for (final frame in said) CompanionCodec.decodeClient('$frame')],
+          [_hello, const ClockAsk(1)],
+        );
+        expect(heard, [reply]);
+        expect(requests.single.uri.path, '/ws');
+        expect(
+          requests.single.headers.value(HttpHeaders.authorizationHeader),
+          'Bearer $_token',
+        );
+      });
+
+      test('ends as the console says', () async {
+        final (link, heard, console) = await open();
+        const bye = ServerBye(ByeReason.wrongVersion, protocol: 9);
+        console
+          ..add(CompanionCodec.encode(bye))
+          ..add(CompanionCodec.encode(const ClockReply(t1: 1, t2: 2, t3: 3)));
+
+        expect(
+          await link.done,
+          const LinkEnd(reason: ByeReason.wrongVersion, protocol: 9),
+        );
+        link.send(const ClockAsk(1));
+        expect(await console.toList(), [CompanionCodec.encode(_hello)]);
+        expect(heard, [bye]);
+      });
+
+      test('ends without a reason when the console is gone', () async {
+        final (link, _, console) = await open();
+        await console.close();
+
+        expect(await link.done, const LinkEnd());
+      });
+
+      test('says goodbye when the app closes it', () async {
+        final (link, _, console) = await open();
+        await link.close();
+        await link.close();
+
+        expect(await link.done, const LinkEnd(reason: ByeReason.closing));
+        expect(
+          CompanionCodec.decodeClient('${await console.last}'),
+          const ClientBye(),
+        );
+      });
+
+      for (final (what, frame) in [
+        ('a broken message', '{"t": "welcome"}'),
+        ('bytes', const [1, 2]),
+      ]) {
+        test('leaves a console that sends $what', () async {
+          final (link, heard, console) = await open();
+          console.add(frame);
+
+          expect(await link.done, const LinkEnd(reason: ByeReason.badMessage));
+          expect(
+            CompanionCodec.decodeClient('${await console.last}'),
+            const ClientBye(ByeReason.badMessage),
+          );
+          expect(heard, isEmpty);
+        });
+      }
+
+      test('is not opened for a device that the console refuses', () async {
+        for (final (status, refusal) in [
+          (HttpStatus.unauthorized, isA<UnknownDevice>()),
+          (HttpStatus.tooManyRequests, isA<TooManyDevices>()),
+          (HttpStatus.notFound, isA<BadReply>()),
+        ]) {
+          reply(const [], status: status);
+          await expectLater(
+            client.open(access, hello: _hello),
+            throwsA(refusal),
+          );
+        }
+      });
+    });
+
+    group('a download', () {
+      late Directory folder;
+      late String to;
+      late Uint8List content;
+      late String etag;
+
+      setUp(() async {
+        folder = await Directory.systemTemp.createTemp('download');
+        to = '${folder.path}/take/a.wav';
+        final random = math.Random(1);
+        content = Uint8List.fromList([
+          for (var i = 0; i < 300000; i++) random.nextInt(256),
+        ]);
+        etag = '"1"';
+      });
+
+      tearDown(() => folder.delete(recursive: true));
+
+      Stream<int> download() =>
+          client.download(access, takeId: 'take-1', file: _file, to: to);
+
+      /// The console sends the file as the protocol says. The link breaks after
+      /// [cut] bytes when there is one.
+      Future<void> send(HttpRequest request, {int? cut}) async {
+        final HttpRequest(:headers, :response) = request;
+        final range = headers.value(HttpHeaders.rangeHeader);
+        var from = 0;
+        if (range != null && headers.value(HttpHeaders.ifRangeHeader) == etag) {
+          from = int.parse(range.substring('bytes='.length, range.length - 1));
+          if (from >= content.length) {
+            response
+              ..statusCode = HttpStatus.requestedRangeNotSatisfiable
+              ..contentLength = 0;
+            await response.close();
+            return;
+          }
+          response
+            ..statusCode = HttpStatus.partialContent
+            ..headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $from-${content.length - 1}/${content.length}',
+            );
+        }
+        response
+          ..headers.set(HttpHeaders.etagHeader, etag)
+          ..contentLength = content.length - from;
+        final socket = await response.detachSocket();
+        socket.add(
+          Uint8List.sublistView(
+            content,
+            from,
+            cut == null ? content.length : from + cut,
+          ),
+        );
+        await socket.flush();
+        await socket.close();
+      }
+
+      List<String?> ranges() => [
+        for (final request in requests)
+          request.headers.value(HttpHeaders.rangeHeader),
+      ];
+
+      int there() => File('$to.part').lengthSync();
+
+      Future<void> expectWhole() async {
+        expect(await File(to).readAsBytes(), content);
+        // Nothing else is left.
+        expect(await File(to).parent.list().length, 1);
+      }
+
+      test('that is cut twice ends the same as the file', () async {
+        final starts = <String?>[null];
+        answer = (request) => send(request, cut: 90000);
+        for (var cut = 0; cut < 2; cut++) {
+          await expectLater(
+            download(),
+            emitsThrough(emitsError(isA<NoConsole>())),
+          );
+          expect(there(), allOf(greaterThan(0), lessThan(content.length)));
+          expect(File(to).existsSync(), isFalse);
+          starts.add('bytes=${there()}-');
+        }
+        answer = send;
+
+        final from = there();
+        final progress = await download().toList();
+
+        expect(progress.first, from);
+        expect(progress.last, content.length);
+        expect(ranges(), starts);
+        expect(requests.first.uri.pathSegments, [
+          'takes',
+          'take-1',
+          'files',
+          'stems',
+          'a b.wav',
+        ]);
+        await expectWhole();
+      });
+
+      test('starts again when the file is another one by now', () async {
+        answer = (request) => send(request, cut: 90000);
+        await expectLater(download().last, throwsA(isA<NoConsole>()));
+        content = Uint8List.fromList(content.reversed.toList());
+        etag = '"2"';
+        await expectLater(download().first, completion(0));
+        await expectLater(download().last, throwsA(isA<NoConsole>()));
+        answer = send;
+
+        await download().drain<void>();
+
+        expect(ranges().last, isNotNull);
+        await expectWhole();
+      });
+
+      test('starts again when more is here than the file has', () async {
+        answer = send;
+        await File('$to.part').create(recursive: true);
+        await File('$to.part').writeAsBytes(content);
+        await File('$to.part.etag').writeAsString(etag);
+
+        await download().drain<void>();
+
+        expect(ranges(), ['bytes=${content.length}-', null]);
+        await expectWhole();
+      });
+
+      test('starts again when nothing says what a part is of', () async {
+        answer = send;
+        await File('$to.part').create(recursive: true);
+        await File('$to.part').writeAsBytes(const [1, 2, 3]);
+
+        await download().drain<void>();
+
+        await expectWhole();
+      });
+
+      test('finds $NoSpace on a full disk', () async {
+        answer = send;
+        await Link('$to.part').create('/dev/full', recursive: true);
+
+        await expectLater(download().last, throwsA(isA<NoSpace>()));
+
+        expect(File(to).existsSync(), isFalse);
+      }, skip: !File('/dev/full').existsSync());
+
+      test('stops when nobody listens, and keeps what came', () async {
+        answer = (request) async {
+          request.response
+            ..contentLength = content.length
+            ..headers.set(HttpHeaders.etagHeader, etag)
+            ..add(Uint8List.sublistView(content, 0, 90000));
+          await request.response.flush();
+        };
+        await download().firstWhere((bytes) => bytes > 0);
+        expect(there(), greaterThan(0));
+        expect(File(to).existsSync(), isFalse);
+        answer = send;
+
+        await download().drain<void>();
+
+        expect(ranges().last, startsWith('bytes='));
+        await expectWhole();
+      });
+
+      test('that is stopped at once asks for nothing', () async {
+        answer = send;
+        await download().listen(null).cancel();
+
+        expect(requests, isEmpty);
+        expect(folder.listSync(), isEmpty);
+      });
+
+      test('that is stopped while it connects asks for nothing', () async {
+        answer = send;
+        final connecting = Completer<void>();
+        final connected = Completer<void>();
+        client = SocketConsoleLinkClient(
+          http: HttpClient()
+            ..connectionFactory = (uri, _, _) async {
+              connecting.complete();
+              await connected.future;
+              return await Socket.startConnect(uri.host, uri.port);
+            },
+        );
+        final listening = download().listen(null);
+        await connecting.future;
+
+        final cancelled = listening.cancel();
+        connected.complete();
+        await cancelled;
+
+        expect(requests, isEmpty);
+        expect(folder.listSync(), isEmpty);
+      });
+
+      test('says why the console does not send the file', () async {
+        replyJson(
+          const RouteRefusal(RouteReason.takeRunning).toJson(),
+          status: RouteReason.takeRunning.status,
+        );
+
+        await expectLater(download().last, throwsA(isA<TakeRunning>()));
+      });
+
+      test('takes no answer that does not fit what it asked', () async {
+        await File('$to.part').create(recursive: true);
+        await File('$to.part').writeAsBytes(const [1, 2, 3]);
+        await File('$to.part.etag').writeAsString(etag);
+
+        for (final range in ['bytes 5-9/10', 'bytes 5-/10', null]) {
+          answer = (request) async {
+            request.response.statusCode = HttpStatus.partialContent;
+            if (range != null) {
+              request.response.headers.set(
+                HttpHeaders.contentRangeHeader,
+                range,
+              );
+            }
+            await request.response.close();
+          };
+          await expectLater(download().last, throwsA(isA<BadReply>()));
+        }
+
+        expect(await File('$to.part').readAsBytes(), [1, 2, 3]);
+      });
+    });
+  });
+}

@@ -1,7 +1,8 @@
 # token_store_client
 
 Data client for one token per paired console and this install's own id. It keeps
-them in the Keychain or the Keystore. `SecureTokenStore` does not work yet.
+them in the Keychain or the Keystore. A secret that the system cannot read any
+more counts as none, so the player pairs again.
 
 `package:token_store_client/testing.dart` has a fake that keeps them in memory.
 
