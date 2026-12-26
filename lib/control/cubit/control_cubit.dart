@@ -4286,13 +4286,15 @@ class ControlCubit({
                   )
               ? channels.length
               : 0;
-          final targets = operation == TrackOperation.fade
-              ? _footFadeActions.together(channels)
-              : channels;
-          return Future.wait([
-            for (final channel in targets)
-              Future.value(_runTrackOperation(operation, channel)),
-          ]).then((results) {
+          final fired = operation == TrackOperation.fade
+              ? _footFadeActions
+                    .toggleTogether(channels)
+                    .then((results) => [for (final r in results) r.isOk])
+              : Future.wait([
+                  for (final channel in channels)
+                    Future.value(_runTrackOperation(operation, channel)),
+                ]);
+          return fired.then((results) {
             final accepted = results.any((accepted) => accepted);
             if (!accepted) _reportAssignedRefusal(operation, session, empty);
             return accepted;
