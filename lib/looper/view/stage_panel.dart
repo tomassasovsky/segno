@@ -860,7 +860,8 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
   @override
   void didUpdateWidget(StagePanelSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.subject != oldWidget.subject) _draft = null;
+    // Off, it no longer hears the drag end.
+    if (widget.subject != oldWidget.subject || !widget.enabled) _draft = null;
   }
 
   double _at(Offset local, double width) =>

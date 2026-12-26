@@ -149,6 +149,7 @@ class BackingRepository {
       (audio, token) =>
           _engine.backingLoad(audio, item: token, play: play).toRepo,
     );
+    if (ok) _handed = digest;
     _settling = _settlePolls;
     // The engine's answer and the end of the load in one state: a state
     // with neither the file loaded nor loading would read as "nothing
@@ -288,6 +289,10 @@ class BackingRepository {
   /// The reload a restart started, while it decodes.
   Future<bool>? _reload;
 
+  /// The file handed to the engine last, until the engine reports it loaded:
+  /// a restart in between reloads it, not the one before it.
+  String? _handed;
+
   /// Counts transport presses, so a Play waiting on [_reload] runs only if
   /// nothing was pressed after it: the last press wins.
   int _press = 0;
@@ -319,6 +324,7 @@ class BackingRepository {
     _press++;
     _loadGeneration++;
     _stageGeneration++;
+    _handed = null;
     _emit(_state.copyWith(clearLoading: true));
     _engine.backingClear();
     _settling = _settlePolls;
@@ -406,6 +412,7 @@ class BackingRepository {
             (s.position >= to && s.position < to + _rate)) {
       _sought = null;
     }
+    if (_settling == 0 || _tokens[s.item] == _handed) _handed = null;
     _emit(
       _state.copyWith(
         clearLoading: clearLoading,
@@ -440,10 +447,11 @@ class BackingRepository {
 
   /// After a configure or reopen: the settings come back, a file the
   /// configure freed is decoded again at the new rate (stopped), and a
-  /// performer whose backing was playing is told.
+  /// performer whose backing was playing is told. A load in progress goes on
+  /// instead: it decodes again itself, and its file is the one wanted now.
   void _restarted(BackingState s) {
     final wasPlaying = _state.playing;
-    final loaded = _state.loaded;
+    final loaded = _handed ?? _state.loaded;
     final staged = _state.staged;
     _engine
       ..setBackingEnd(_end.toEngine)
@@ -454,7 +462,7 @@ class BackingRepository {
     if (wasPlaying) _notices.add(BackingNotice.interfaceChanged);
     final kept = s.item >= 0 && _tokens.containsKey(s.item);
     _emit(_state.copyWith(transport: BackingTransport.stopped, position: 0));
-    if (!kept && loaded != null) {
+    if (!kept && loaded != null && _state.loading == null) {
       final reload = _reload = load(loaded);
       unawaited(
         reload.whenComplete(() {

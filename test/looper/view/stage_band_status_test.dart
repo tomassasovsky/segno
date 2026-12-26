@@ -850,6 +850,36 @@ void main() {
         verifyNever(() => backing.seek(any()));
       });
 
+      testWidgets('the position follows the file again after it was off during '
+          'a drag', (tester) async {
+        final states = StreamController<BackingCubitState>.broadcast();
+        addTearDown(states.close);
+        await open(tester, null, states.stream);
+        final slider = tester.getRect(key('stage_backing_position'));
+        final drag = await tester.startGesture(
+          Offset(slider.center.dx, slider.bottom - 6),
+        );
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        expect(positionText('1:00 / 3:20'), findsNothing);
+        // The interface restarts: the file has no length until it is back.
+        states.add(
+          BackingCubitState(
+            backing: files.copyWith(
+              player: files.player.copyWith(position: 0, frames: 0),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await drag.up();
+        states.add(const BackingCubitState(backing: files));
+        await tester.pump();
+        await tester.pump();
+        expect(positionText('1:00 / 3:20'), findsOneWidget);
+        verifyNever(() => backing.seek(any()));
+      });
+
       testWidgets('a touch on the position plays from there', (tester) async {
         await open(tester);
         expect(

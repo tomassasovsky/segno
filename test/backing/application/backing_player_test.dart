@@ -290,6 +290,29 @@ void main() {
       expect(f.decoder.mock.decoded, 2);
     });
 
+    test('a restart while a session loads its file keeps that file, and Save '
+        'records it', () async {
+      final a = await loadedStopped();
+      final b = await f.asset('b.wav', frames: 48000);
+      final item = SessionBackingItem(digest: b.digest, name: 'b.wav');
+      final gate = Completer<void>();
+      f.decoder.beforeDecode = () => gate.future;
+      final recall = player.recall(
+        SessionBacking(prepared: [item], loaded: item),
+      );
+      await pumpQueue();
+      expect(f.repository.state.loaded, a.digest);
+      configureAt(44100);
+      f.repository.refresh();
+      await pumpQueue();
+      gate.complete();
+      await recall;
+      await pumpQueue();
+      expect(f.repository.state.loaded, b.digest);
+      expect(player.state.missing, isEmpty);
+      expect(player.capture(f.settings.mix).loaded, item);
+    });
+
     test('Play right after a restart nobody saw plays, first time, after '
         'one reload', () async {
       final a = await loadedStopped();
