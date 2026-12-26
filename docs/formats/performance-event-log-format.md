@@ -82,6 +82,10 @@ an older file. The field exists so a reader *can* tell the vocabularies apart,
 because the absence of a code in a file is otherwise indistinguishable from a
 writer that never knew about it.
 
+`TakeTimelineReader` (`packages/daw_export`) does tell them apart: it reads no
+entry of a log newer than its `newestLogVersion`, and no loops from one before
+version 14, and says why.
+
 ### Entry (28 bytes each, one per logged event)
 
 | Offset | Size | Field   | Notes                                              |

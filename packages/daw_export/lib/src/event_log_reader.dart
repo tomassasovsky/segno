@@ -32,7 +32,12 @@ abstract final class EventLogReader {
   /// the file is missing, too short for even a header, or the header's
   /// magic doesn't match (a graceful no-op, same convention as
   /// `DawManifestReader.read`'s missing/corrupt manifest handling).
-  static List<RawLogEntry>? readAll(String captureDir) {
+  static List<RawLogEntry>? readAll(String captureDir) =>
+      read(captureDir)?.entries;
+
+  /// [readAll], with the header's version: for a caller that has to tell a
+  /// fact the log does not hold from one its writer never knew.
+  static EventLog? read(String captureDir) {
     final file = File('$captureDir/events.log');
     if (!file.existsSync()) return null;
     final bytes = file.readAsBytesSync();
@@ -57,7 +62,7 @@ abstract final class EventLogReader {
       );
       offset += _entryBytes;
     }
-    return entries;
+    return (version: header.getUint32(4, Endian.little), entries: entries);
   }
 
   /// [entries] in frame order, entries at one frame kept in file order: the
@@ -236,6 +241,10 @@ abstract final class EventLogReader {
     );
   }
 }
+
+/// An `events.log` as read: the version its header carries, and its entries in
+/// file order.
+typedef EventLog = ({int version, List<RawLogEntry> entries});
 
 /// One raw `events.log` entry: the frame it was logged at, its
 /// `le_command_code`/`le_perf_log_code` value, and its 16-byte union
