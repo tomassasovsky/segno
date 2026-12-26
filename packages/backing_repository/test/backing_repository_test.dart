@@ -423,6 +423,8 @@ void main() {
     repo
       ..seekBy(jump)
       ..seekBy(jump);
+    // It shows where the seek lands before the engine has applied it.
+    expect(repo.state.position, 4 * 48000);
     engine.nextBlock();
     repo.refresh();
     expect(repo.state.position, 4 * 48000);

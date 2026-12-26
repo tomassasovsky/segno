@@ -12003,6 +12003,48 @@
     "@stageBackingRestart": {
         "description": "Backing panel: play the loaded backing from its start."
     },
+    "stageBackingClear": "Clear",
+    "@stageBackingClear": {
+        "description": "Backing panel button: unloads the file; the list stays."
+    },
+    "stageBackingClearTitle": "Clear backing?",
+    "@stageBackingClearTitle": {
+        "description": "Asked before the loaded backing file is unloaded."
+    },
+    "stageBackingClearBody": "It stops and is unloaded. The list stays as it is.",
+    "@stageBackingClearBody": {
+        "description": "What Clear does."
+    },
+    "stageBackingPosition": "Position",
+    "@stageBackingPosition": {
+        "description": "Backing panel slider: how far into the loaded file it is."
+    },
+    "stageBackingRemove": "Remove",
+    "@stageBackingRemove": {
+        "description": "Answer that takes a file off the backing list."
+    },
+    "stageBackingRemoveTitle": "Remove {name} from the list?",
+    "@stageBackingRemoveTitle": {
+        "description": "Asked before a file is taken off the backing list.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageBackingRemoveBody": "The audio file is not deleted. If it is playing, it goes on.",
+    "@stageBackingRemoveBody": {
+        "description": "What Remove does."
+    },
+    "a11yStageBackingRemove": "Remove {name} from the list",
+    "@a11yStageBackingRemove": {
+        "description": "Screen reader name of a backing row's remove button.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "stageBackingMissing": "Missing",
     "@stageBackingMissing": {
         "description": "Backing panel: a prepared file whose audio is gone; shown in capitals."

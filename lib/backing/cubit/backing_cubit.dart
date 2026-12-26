@@ -35,6 +35,9 @@ class BackingCubit({required BackingPlayer player})
   /// Stop and rewind.
   void stop() => _player.stop();
 
+  /// Play the loaded file from its start.
+  void restart() => unawaited(_player.restart());
+
   /// Seek the loaded file.
   void seek(Duration position) => _player.seek(position);
 
@@ -48,11 +51,8 @@ class BackingCubit({required BackingPlayer player})
   /// Remove from prepared.
   void remove(String digest) => unawaited(_player.remove(digest));
 
-  /// Move up.
-  void moveUp(String digest) => unawaited(_player.moveUp(digest));
-
-  /// Move down.
-  void moveDown(String digest) => unawaited(_player.moveDown(digest));
+  /// Moves [digest] to place [to] of the list.
+  void move(String digest, int to) => unawaited(_player.move(digest, to));
 
   @override
   Future<void> close() async {

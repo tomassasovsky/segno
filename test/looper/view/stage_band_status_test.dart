@@ -11,6 +11,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
@@ -61,6 +62,8 @@ void main() {
       ),
     );
   });
+
+  setUpAll(() => registerFallbackValue(Duration.zero));
 
   void backingState(BackingState state) =>
       when(() => backing.state).thenReturn(BackingCubitState(backing: state));
@@ -655,6 +658,122 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.byKey(const Key('stage_backing_panel')), findsNothing);
+    });
+
+    group('the backing list, by touch (SEG-60)', () {
+      const files = BackingState(
+        prepared: [
+          song,
+          BackingItem(digest: 'b', name: 'Slow blues'),
+          BackingItem(digest: 'c', name: 'Gone'),
+        ],
+        loaded: song,
+        selected: 'a',
+        missing: {'c'},
+        player: BackingPlayerState(
+          loaded: 'a',
+          transport: BackingTransport.playing,
+          position: 60 * 48000,
+          frames: 200 * 48000,
+          sampleRate: 48000,
+        ),
+      );
+      Finder key(String name) => find.byKey(Key(name));
+
+      Future<void> open(WidgetTester tester, [BackingState? state]) async {
+        backingState(state ?? files);
+        await pump(tester);
+        StageBackingPanelHost.show();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      testWidgets('Clear asks first, then unloads', (tester) async {
+        await open(tester);
+        await tester.tap(key('stage_backing_clear'));
+        await tester.pumpAndSettle();
+        expect(find.text('Clear backing?'), findsOneWidget);
+        await tester.tap(key('console_confirm_cancel'));
+        await tester.pumpAndSettle();
+        verifyNever(() => backing.clear());
+
+        await tester.tap(key('stage_backing_clear'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('console_confirm_confirm'));
+        await tester.pumpAndSettle();
+        verify(() => backing.clear()).called(1);
+      });
+
+      testWidgets('the remove button asks first, then takes the file off, a '
+          'missing one too, and never plays it', (tester) async {
+        await open(tester);
+        await tester.tap(key('stage_backing_remove_1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Remove Slow blues from the list?'), findsOneWidget);
+        await tester.tap(key('console_confirm_cancel'));
+        await tester.pumpAndSettle();
+        verifyNever(() => backing.remove(any()));
+
+        await tester.tap(key('stage_backing_remove_2'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('console_confirm_confirm'));
+        await tester.pumpAndSettle();
+        verify(() => backing.remove('c')).called(1);
+        verifyNever(() => backing.play());
+      });
+
+      testWidgets('a drag on a grip moves the file', (tester) async {
+        await open(tester);
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byType(ReorderGrip).first),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        for (var step = 0; step < 9; step++) {
+          await drag.moveBy(const Offset(0, 10));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await drag.up();
+        await tester.pumpAndSettle();
+        verify(() => backing.move('a', 1)).called(1);
+        verifyNever(() => backing.play());
+      });
+
+      testWidgets('a touch on the position plays from there', (tester) async {
+        await open(tester);
+        expect(
+          find.descendant(
+            of: key('stage_backing_position'),
+            matching: find.text('1:00 / 3:20'),
+          ),
+          findsOneWidget,
+        );
+        final slider = tester.getRect(key('stage_backing_position'));
+        await tester.tapAt(Offset(slider.center.dx, slider.bottom - 6));
+        await tester.pump();
+        final to = verify(() => backing.seek(captureAny())).captured.single;
+        expect((to as Duration).inSeconds, closeTo(100, 1));
+      });
+
+      testWidgets('Restart plays the loaded file from its start', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.tap(key('stage_backing_restart'));
+        verify(() => backing.restart()).called(1);
+      });
+
+      testWidgets('with nothing loaded, Clear and the position do nothing', (
+        tester,
+      ) async {
+        await open(tester, const BackingState(prepared: [song]));
+        expect(find.text('0:00 / 0:00'), findsOneWidget);
+        await tester.tap(key('stage_backing_clear'));
+        final slider = tester.getRect(key('stage_backing_position'));
+        await tester.tapAt(Offset(slider.center.dx, slider.bottom - 6));
+        await tester.pumpAndSettle();
+        expect(find.text('Clear backing?'), findsNothing);
+        verifyNever(() => backing.seek(any()));
+      });
     });
 
     testWidgets('the panel keeps one size whatever the list holds', (

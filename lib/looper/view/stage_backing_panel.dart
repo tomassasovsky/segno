@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/question_sheet.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
@@ -66,8 +71,8 @@ class _StageBackingPanelHostState extends State<StageBackingPanelHost> {
 /// The backing panel over the stage (SEG-232, `Backing: the backing
 /// panel`), opened from the band's backing pill or the stage menu: the
 /// session's backing
-/// files, the one playing, Stop and Restart, level and pan, what happens at
-/// the end, and where it plays.
+/// files, the one playing and how far it is, Clear, Stop and Restart, level
+/// and pan, what happens at the end, and where it plays.
 class StageBackingPanelLayer extends StatelessWidget {
   /// Creates a [StageBackingPanelLayer].
   const new({required this.onClose, super.key});
@@ -108,6 +113,7 @@ class StageBackingPanel extends StatelessWidget {
       spacing: 24,
       children: [
         const _Head(),
+        const _Position(),
         const _Files(),
         const _Mix(),
         const _End(),
@@ -125,7 +131,7 @@ class StageBackingPanel extends StatelessWidget {
   }
 }
 
-/// `Backing`, then Stop and Restart.
+/// `Backing`, then Clear, Stop and Restart.
 class _Head extends StatelessWidget {
   const new();
 
@@ -150,6 +156,13 @@ class _Head extends StatelessWidget {
           ),
         ),
         StagePanelButton(
+          key: const Key('stage_backing_clear'),
+          label: l10n.stageBackingClear,
+          width: 140,
+          onTap: loaded ? () => unawaited(_clear(context)) : null,
+        ),
+        const SizedBox(width: 12),
+        StagePanelButton(
           key: const Key('stage_backing_stop'),
           label: l10n.stageBackingStop,
           width: 140,
@@ -160,202 +173,311 @@ class _Head extends StatelessWidget {
           key: const Key('stage_backing_restart'),
           label: l10n.stageBackingRestart,
           width: 160,
-          onTap: loaded ? () => _restart(backing) : null,
+          onTap: loaded ? backing.restart : null,
         ),
       ],
     );
   }
 
-  /// Back to the loaded file's start, playing.
-  static void _restart(BackingCubit backing) {
-    final state = backing.state.backing;
-    final loaded = state.loaded;
-    if (loaded == null) return;
-    backing
-      ..select(loaded.digest)
-      ..seek(Duration.zero);
-    if (!state.player.playing) backing.play();
+  /// Asks, then unloads the file; the list stays.
+  static Future<void> _clear(BuildContext context) async {
+    final l10n = context.l10n;
+    final backing = context.read<BackingCubit>();
+    final confirmed = await showConfirmSheet(
+      context,
+      overStage: true,
+      title: l10n.stageBackingClearTitle,
+      body: l10n.stageBackingClearBody,
+      confirmLabel: l10n.stageBackingClear,
+    );
+    if (confirmed) backing.clear();
   }
 }
 
+/// How far into the loaded file it is; a touch or a drag moves it there,
+/// playing or paused as it was.
+class _Position extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final (:file, :at, :length) = context
+        .select<BackingCubit, ({String? file, Duration at, Duration length})>((
+          cubit,
+        ) {
+          final backing = cubit.state.backing;
+          return (
+            file: backing.player.loaded ?? backing.loaded?.digest,
+            at: backing.loaded == null
+                ? Duration.zero
+                : backing.player.positionTime,
+            length: backing.loaded == null
+                ? Duration.zero
+                : backing.player.length,
+          );
+        });
+    final backing = context.read<BackingCubit>();
+    return KeyedSubtree(
+      key: const Key('stage_backing_position'),
+      child: StagePanelSlider(
+        // Another file ends a drag on the last one.
+        key: ValueKey(file),
+        label: l10n.stageBackingPosition,
+        value: length > Duration.zero
+            ? at.inMicroseconds / length.inMicroseconds
+            : 0,
+        readoutOf: (travel) =>
+            '${backingTime(length * travel)} / ${backingTime(length)}',
+        enabled: length > Duration.zero,
+        onChanged: (travel) => backing.seek(length * travel),
+      ),
+    );
+  }
+}
+
+/// What the list shows of the player: all but how far it has played, which
+/// changes many times a second.
+typedef _FilesView = ({
+  List<BackingItem> prepared,
+  String? loaded,
+  String? selected,
+  Set<String> missing,
+  Map<String, Duration> lengths,
+  bool playing,
+  Duration length,
+});
+
 /// The session's files: four rows high, whatever the list holds, so the
-/// panel keeps its size; a longer list scrolls. Then where files come from.
+/// panel keeps its size; a longer list scrolls. A row's grip moves it.
 class _Files extends StatelessWidget {
   const new();
 
-  static const double _row = 72;
+  static const double _row = 64;
   static const double _gap = 6;
   static const int _rows = 4;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final state = context.select<BackingCubit, BackingState>(
-      (cubit) => cubit.state.backing,
-    );
-    final prepared = state.prepared;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      // The board pulls the line 8 up under the list.
-      spacing: 16,
-      children: [
-        SizedBox(
-          height: _rows * _row + (_rows - 1) * _gap,
-          child: prepared.isEmpty
-              ? Center(
-                  child: AppText(
-                    l10n.stageBackingEmpty,
-                    key: const Key('stage_backing_empty'),
-                    style: TextStyle(
-                      color: context.stagePalette.muted,
-                      fontSize: 22,
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  padding: EdgeInsets.zero,
-                  itemCount: prepared.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: _gap),
-                  itemBuilder: (context, index) {
-                    final item = prepared[index];
-                    return _FileRow(
-                      key: Key('stage_backing_row_$index'),
-                      item: item,
-                      state: state,
-                    );
-                  },
+    final view = context.select<BackingCubit, _FilesView>((cubit) {
+      final backing = cubit.state.backing;
+      return (
+        prepared: backing.prepared,
+        loaded: backing.loaded?.digest,
+        selected: backing.selected,
+        missing: backing.missing,
+        lengths: backing.lengths,
+        playing: backing.player.playing,
+        length: backing.player.length,
+      );
+    });
+    final prepared = view.prepared;
+    final backing = context.read<BackingCubit>();
+    return SizedBox(
+      height: _rows * _row + (_rows - 1) * _gap,
+      child: prepared.isEmpty
+          ? Center(
+              child: AppText(
+                context.l10n.stageBackingEmpty,
+                key: const Key('stage_backing_empty'),
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 22,
                 ),
-        ),
-        AppText(
-          l10n.stageBackingAddHint,
-          style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
-        ),
-      ],
+              ),
+            )
+          // An overlay of its own keeps the row in hand inside the list, at
+          // the panel's scale.
+          : Overlay.wrap(
+              child: ReorderableListView.builder(
+                padding: EdgeInsets.zero,
+                buildDefaultDragHandles: false,
+                onReorderItem: (from, to) =>
+                    backing.move(prepared[from].digest, to),
+                proxyDecorator: (child, _, _) =>
+                    ColoredBox(color: context.stagePalette.sheet, child: child),
+                itemCount: prepared.length,
+                itemBuilder: (context, index) {
+                  final item = prepared[index];
+                  return Padding(
+                    key: ValueKey(item.digest),
+                    padding: EdgeInsets.only(
+                      bottom: index == prepared.length - 1 ? 0 : _gap,
+                    ),
+                    child: _FileRow(index: index, item: item, view: view),
+                  );
+                },
+              ),
+            ),
     );
   }
 }
 
-/// One file: the loaded one with a play mark on a lit row, the selected
-/// one with a ring, a missing one faint with `MISSING`. A tap plays it, or
-/// pauses and resumes the one loaded.
+/// One file: its grip, then the loaded one with a play mark on a lit row,
+/// the selected one with a ring, a missing one faint with `MISSING`, then
+/// its remove button. A tap plays it, or pauses and resumes the one loaded.
 class _FileRow extends StatelessWidget {
-  const new({required this.item, required this.state, super.key});
+  const new({required this.index, required this.item, required this.view});
 
+  final int index;
   final BackingItem item;
-  final BackingState state;
+  final _FilesView view;
 
   String _length() {
-    final length = state.loaded?.digest == item.digest
-        ? state.player.length
-        : state.lengths[item.digest];
+    final length = view.loaded == item.digest
+        ? view.length
+        : view.lengths[item.digest];
     if (length == null || length == Duration.zero) return '';
     return backingTime(length);
+  }
+
+  /// Asks, then takes the file off the list; the audio file stays.
+  Future<void> _remove(BuildContext context) async {
+    final l10n = context.l10n;
+    final backing = context.read<BackingCubit>();
+    final confirmed = await showConfirmSheet(
+      context,
+      overStage: true,
+      title: l10n.stageBackingRemoveTitle(item.name),
+      body: l10n.stageBackingRemoveBody,
+      confirmLabel: l10n.stageBackingRemove,
+    );
+    if (confirmed) backing.remove(item.digest);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final missing = state.missing.contains(item.digest);
-    final loaded = state.loaded?.digest == item.digest && !missing;
-    final selected = !loaded && state.selected == item.digest && !missing;
-    final playing = loaded && state.player.playing;
+    final missing = view.missing.contains(item.digest);
+    final loaded = view.loaded == item.digest && !missing;
+    final selected = !loaded && view.selected == item.digest && !missing;
+    final playing = loaded && view.playing;
     final backing = context.read<BackingCubit>();
-    return StagePanelTap(
-      radius: 12,
-      semanticLabel: l10n.a11yStageBackingRow(
-        item.name,
-        missing
-            ? l10n.stageBackingMissing
-            : playing
-            ? l10n.a11yStageBackingPlaying
-            : loaded
-            ? l10n.a11yStageBackingLoaded
-            : l10n.a11yStageBackingOther,
+    return Container(
+      height: _Files._row,
+      decoration: BoxDecoration(
+        color: loaded ? context.stagePanelPalette.loadedRow : null,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: loaded
+              ? context.stagePanelPalette.pillEdge
+              : Colors.transparent,
+          width: 2,
+        ),
       ),
-      onTap: missing
-          ? null
-          : () => backing
-              ..select(item.digest)
-              ..play(),
-      child: Container(
-        height: _Files._row,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: loaded ? context.stagePanelPalette.loadedRow : null,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: loaded
-                ? context.stagePanelPalette.pillEdge
-                : Colors.transparent,
-            width: 2,
-          ),
-        ),
-        child: Row(
-          spacing: 16,
-          children: [
-            SizedBox(
-              width: 26,
-              child: Center(
-                child: loaded
-                    ? SizedBox.square(
-                        dimension: 24,
-                        child: CustomPaint(
-                          painter: StageTransportGlyph(
-                            playing: playing,
-                            stagePalette: context.stagePalette,
-                          ),
-                        ),
-                      )
-                    : selected
-                    ? Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: context.stagePalette.ink,
-                            width: 2,
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
-            ),
-            Expanded(
-              child: AppText(
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          ReorderGrip(index: index, color: context.stagePanelPalette.faint),
+          Expanded(
+            child: StagePanelTap(
+              key: Key('stage_backing_row_$index'),
+              radius: 12,
+              semanticLabel: l10n.a11yStageBackingRow(
                 item.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: missing
-                      ? context.stagePanelPalette.faint
-                      : context.stagePalette.ink,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w600,
+                missing
+                    ? l10n.stageBackingMissing
+                    : playing
+                    ? l10n.a11yStageBackingPlaying
+                    : loaded
+                    ? l10n.a11yStageBackingLoaded
+                    : l10n.a11yStageBackingOther,
+              ),
+              onTap: missing
+                  ? null
+                  : () => backing
+                      ..select(item.digest)
+                      ..play(),
+              child: SizedBox(
+                height: _Files._row,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 26,
+                      child: Center(
+                        child: loaded
+                            ? SizedBox.square(
+                                dimension: 24,
+                                child: CustomPaint(
+                                  painter: StageTransportGlyph(
+                                    playing: playing,
+                                    stagePalette: context.stagePalette,
+                                  ),
+                                ),
+                              )
+                            : selected
+                            ? Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: context.stagePalette.ink,
+                                    width: 2,
+                                  ),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: AppText(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: missing
+                              ? context.stagePanelPalette.faint
+                              : context.stagePalette.ink,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    if (missing)
+                      AppText(
+                        l10n.stageBackingMissing.toUpperCase(),
+                        style: TextStyle(
+                          color: context.stagePanelPalette.faint,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      )
+                    else
+                      AppText(
+                        _length(),
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
+                          fontSize: 20,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (missing)
-              AppText(
-                l10n.stageBackingMissing.toUpperCase(),
-                style: TextStyle(
-                  color: context.stagePanelPalette.faint,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                ),
-              )
-            else
-              AppText(
-                _length(),
-                style: TextStyle(
+          ),
+          StagePanelTap(
+            key: Key('stage_backing_remove_$index'),
+            radius: 12,
+            semanticLabel: l10n.a11yStageBackingRemove(item.name),
+            onTap: () => unawaited(_remove(context)),
+            child: SizedBox(
+              width: 64,
+              height: _Files._row,
+              child: Center(
+                child: StageGlyphView(
+                  glyph: StageGlyph.close,
                   color: context.stagePalette.muted,
-                  fontSize: 20,
-                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -437,7 +559,7 @@ class _End extends StatelessWidget {
   }
 }
 
-/// Under a rule: Done.
+/// Under a rule: where files come from, then Done.
 class _Foot extends StatelessWidget {
   const new({required this.onDone});
 
@@ -453,7 +575,13 @@ class _Foot extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Spacer(),
+          Expanded(
+            child: AppText(
+              l10n.stageBackingAddHint,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 20),
+            ),
+          ),
+          const SizedBox(width: 16),
           StagePanelButton(
             key: const Key('stage_backing_done'),
             label: l10n.done,

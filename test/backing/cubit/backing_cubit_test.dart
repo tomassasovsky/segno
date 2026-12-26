@@ -29,7 +29,7 @@ void main() {
         'b.wav',
       ]);
       cubit
-        ..moveUp(b.digest)
+        ..move(b.digest, 0)
         ..select(a.digest)
         ..play();
       await pumpQueue();
@@ -43,6 +43,9 @@ void main() {
         ..remove(b.digest);
       await pumpQueue();
       expect(cubit.state.backing.prepared.map((i) => i.name), ['a.wav']);
+      cubit.restart();
+      await pumpQueue();
+      expect(cubit.state.backing.player.playing, isTrue);
       cubit.clear();
       expect(cubit.state.backing.loaded, isNull);
     });

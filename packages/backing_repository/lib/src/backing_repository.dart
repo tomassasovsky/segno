@@ -414,7 +414,8 @@ class BackingRepository {
         staged: _tokens[s.nextItem],
         clearStaged: !_tokens.containsKey(s.nextItem),
         transport: s.transport.toRepo,
-        position: s.position,
+        // A seek the engine has not applied yet already shows.
+        position: _sought ?? s.position,
         frames: s.frames,
         sampleRate: _rate,
         endMode: s.endMode.toRepo,

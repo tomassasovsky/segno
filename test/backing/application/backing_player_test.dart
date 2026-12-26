@@ -38,17 +38,17 @@ void main() {
       expect(player.state.selected, a.digest);
     });
 
-    test('Move up and down keep the selection on the moved file', () async {
+    test('A move keeps the selection on the moved file', () async {
       final [a, b, c] = await prepare(['a.wav', 'b.wav', 'c.wav']);
       player.select(c.digest);
-      await player.moveUp(c.digest);
+      await player.move(c.digest, 1);
       expect(order(), ['a.wav', 'c.wav', 'b.wav']);
       expect(player.state.selected, c.digest);
-      await player.moveUp(a.digest); // already first
-      await player.moveDown(b.digest); // already last
+      await player.move(a.digest, -1); // before the first
+      await player.move(b.digest, 3); // past the last
       expect(order(), ['a.wav', 'c.wav', 'b.wav']);
-      await player.moveDown(a.digest);
-      expect(order(), ['c.wav', 'a.wav', 'b.wav']);
+      await player.move(a.digest, 2);
+      expect(order(), ['c.wav', 'b.wav', 'a.wav']);
       expect(player.state.selected, c.digest);
     });
 
@@ -63,6 +63,34 @@ void main() {
       expect(f.repository.state.playing, isTrue);
       await player.remove(b.digest);
       expect(player.state.selected, isNull);
+    });
+  });
+
+  group('Restart', () {
+    test('plays the loaded file from its start once it is off the list, not '
+        'the one selected in its place (SEG-60)', () async {
+      final [a, b] = await prepare(['a.wav', 'b.wav']);
+      player.select(a.digest);
+      await player.play();
+      await f.advance(100);
+      await player.remove(a.digest);
+      await player.restart();
+      expect(f.repository.state.position, 0);
+      expect(f.repository.state.playing, isTrue);
+      player.pause();
+      await player.restart();
+      expect(player.state.loaded?.digest, a.digest);
+      expect(player.state.selected, b.digest);
+      expect(f.repository.state.playing, isTrue);
+    });
+
+    test('selects the loaded file while it is on the list', () async {
+      final [a, b] = await prepare(['a.wav', 'b.wav']);
+      player.select(a.digest);
+      await player.play();
+      player.select(b.digest);
+      await player.restart();
+      expect(player.state.selected, a.digest);
     });
   });
 
@@ -119,12 +147,11 @@ void main() {
       await pumpQueue();
       expect(f.repository.state.staged, b.digest);
       // Moving the loaded file last leaves nothing to follow: never wraps.
-      await player.moveDown(a.digest);
-      await player.moveDown(a.digest);
+      await player.move(a.digest, 2);
       expect(order(), ['b.wav', 'c.wav', 'a.wav']);
       expect(f.repository.state.staged, isNull);
       await f.settings.setEnd(BackingEnd.stop);
-      await player.moveUp(a.digest);
+      await player.move(a.digest, 1);
       await pumpQueue();
       expect(f.repository.state.staged, isNull);
     });
