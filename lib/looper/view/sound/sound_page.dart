@@ -15,6 +15,8 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/rebuild_on.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -38,6 +40,7 @@ import 'package:segno/looper/view/sound/board/board_deck.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/board/board_floor.dart';
+import 'package:segno/looper/view/sound/board/board_footswitch.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
@@ -560,6 +563,25 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _lightUp();
   }
 
+  /// Opens the footswitches for the pedal seen close up or, as
+  /// [BoardMenu.wholeFootswitch], the whole board, the arrow on the button
+  /// wherever its words put it.
+  void _toggleFootswitches(BoardMenu menu) {
+    if (_menuShut == menu) return;
+    final button = (menu == BoardMenu.footswitch ? _footswitch : _whole)
+        .currentContext
+        ?.findRenderObject();
+    if (button is RenderBox) {
+      _footswitchAt = button
+          .localToGlobal(
+            button.size.center(Offset.zero),
+            ancestor: context.findRenderObject(),
+          )
+          .dx;
+    }
+    _toggleMenu(menu);
+  }
+
   void _toggleMenu(BoardMenu menu) {
     if (_menuShut == menu) return;
     _edits.forgetRefusal();
@@ -1069,6 +1091,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   BoardPedal? _previewPedal;
 
+  final GlobalKey _footswitch = GlobalKey();
+  final GlobalKey _whole = GlobalKey();
+  double _footswitchAt = 1526;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -1102,6 +1128,9 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final empty =
         track != null &&
         !context.select<LooperBloc, bool>((b) => of(b)?.hasContent ?? false);
+    final soloed =
+        track != null &&
+        context.select<LooperBloc, bool>((b) => of(b)?.solo ?? false);
     _runs = boardRuns(spot, inputs);
     _pedals = [
       for (final run in _runs)
@@ -1167,7 +1196,9 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       // It left the board: an undo took it off, or opened another input.
       _zoomed = null;
       _copying = false;
-      if (_menu == BoardMenu.choice) _menuOpen = false;
+      if (_menu case BoardMenu.choice || BoardMenu.footswitch) {
+        _menuOpen = false;
+      }
       _lightUp();
     }
     _settle(zoomed);
@@ -1190,6 +1221,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         ? const <FxLibraryChoice>[]
         : _family(sound, catalogue, mine);
     final pedals = [for (final run in _pedals) ...run];
+    final trails = track == null
+        ? null
+        : BoardTrails.of([for (final pedal in pedals) pedal.fx]);
+    if (trails == null && _menu == BoardMenu.trails) _menuOpen = false;
     final here = _edits.here;
     final close = zoomed != null || (_zoomed != null && _swapping);
     final closeUp = zoomed ?? _closeUp;
@@ -1206,7 +1241,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final menu = _menu;
     final homes = {for (final pedal in pedals) pedal.home};
 
+    final footswitches = watchFootswitches(context);
+    final whole = pedals.isEmpty || input == null && track == null
+        ? null
+        : footswitches.of(FxChainTarget(spot.destination.address!));
+    if (whole == null && _menu == BoardMenu.wholeFootswitch) _menuOpen = false;
+    // The rows of these boards are close to one another.
+    final chipsSmall = _plan.deck != null || _plan.shape == BoardShape.pair;
     final hand = (
+      footswitches: footswitches,
       motion: _motion,
       pressed: _pressed,
       onDown: (BoardPedal pedal) => _downOn = pedal,
@@ -1322,6 +1365,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
             onSource: () => _toggleMenu(BoardMenu.source),
             onOutputs: () => _toggleMenu(BoardMenu.outputs),
             onThrough: () => _toggleMenu(BoardMenu.through),
+            trails: trails,
+            onTrails: () => _toggleMenu(BoardMenu.trails),
             onOpen: _openInput,
             onScroll: (by) {
               _scroll = (_scroll + by).clamp(0.0, _box.over);
@@ -1339,6 +1384,16 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                 hand: hand,
                 folded: folded.contains(pedal.id),
                 onDeck: _plan.deck != null,
+              ),
+        for (final mote in _motion.motes.values)
+          if (mote.id != _held && mote.id != _zoomed && mote.id != _returning)
+            if (_seen[mote.id] case final pedal?)
+              _Footswitch(
+                key: ValueKey(('board_chip', pedal.id)),
+                pedal: pedal,
+                hand: hand,
+                folded: folded.contains(pedal.id),
+                small: chipsSmall,
               ),
       ],
     );
@@ -1438,6 +1493,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         hand: hand,
                         close: true,
                       ),
+                    if (zoomed ?? returning case final pedal?)
+                      _Footswitch(
+                        key: ValueKey(('board_chip', pedal.id)),
+                        pedal: pedal,
+                        hand: hand,
+                      ),
                     if (closeUp != null)
                       Positioned.fromRect(
                         // Without a key the header takes its place in this list
@@ -1486,6 +1547,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                               closeUp.id,
                               closeUp.fx,
                             ),
+                            footswitchKey: _footswitch,
+                            footswitchOpen:
+                                _menuOpen && _menu == BoardMenu.footswitch,
+                            onFootswitch: () =>
+                                _toggleFootswitches(BoardMenu.footswitch),
                             onRemove: () {
                               _leaveCloseUp();
                               unawaited(
@@ -1549,6 +1615,41 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                                               way: way,
                                             );
                                           },
+                                  ),
+                            footswitch: behind || whole == null
+                                ? null
+                                : (
+                                    // Several in full would take the title's
+                                    // room.
+                                    shown: footswitchNames(
+                                      l10n,
+                                      whole,
+                                      among: footswitches,
+                                      short: whole.length > 1,
+                                    ),
+                                    name: footswitchNames(
+                                      l10n,
+                                      whole,
+                                      among: footswitches,
+                                    ),
+                                    open:
+                                        _menuOpen &&
+                                        _menu == BoardMenu.wholeFootswitch,
+                                    key: _whole,
+                                    onTap: () => _toggleFootswitches(
+                                      BoardMenu.wholeFootswitch,
+                                    ),
+                                  ),
+                            solo: behind || track == null
+                                ? null
+                                : (
+                                    on: soloed,
+                                    label: soloed
+                                        ? l10n.a11yMixerUnsolo(track + 1)
+                                        : l10n.a11yMixerSolo(track + 1),
+                                    onTap: () => context.read<LooperBloc>().add(
+                                      LooperTrackSoloToggled(track),
+                                    ),
                                   ),
                             effects: behind || pedals.isEmpty
                                 ? null
@@ -1618,12 +1719,22 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         lifted: true,
                         onDeck: _plan.deck != null,
                       ),
+                    if (held != null)
+                      _Footswitch(
+                        key: ValueKey(('board_chip', held.id)),
+                        pedal: held,
+                        hand: hand,
+                        small: chipsSmall,
+                      ),
                     if (menu != null)
                       BoardMenuPlace(
                         menu: menu,
                         open: _menuOpen,
                         spot: spot,
                         edits: _edits,
+                        trails: trails,
+                        pedal: closeUp,
+                        footswitchAt: _footswitchAt,
                         control: controls.elementAtOrNull(_control),
                         onDown: () => _onMenu = true,
                         onRename: () => unawaited(_rename(input!)),
@@ -1732,6 +1843,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 /// What every pedal of the page shares: what moves it, the one a finger is on,
 /// and what a finger does.
 typedef _Hand = ({
+  FxFootswitches footswitches,
   BoardMotion motion,
   String? pressed,
   ValueChanged<BoardPedal> onDown,
@@ -1772,6 +1884,38 @@ class _HandledPedal extends StatelessWidget {
     folded: folded,
     onDeck: onDeck,
   );
+}
+
+/// The footswitch of a pedal of the page, over it in the same layer.
+class _Footswitch extends StatelessWidget {
+  const new({
+    required this.pedal,
+    required this.hand,
+    this.folded = false,
+    this.small = false,
+    super.key,
+  });
+
+  final BoardPedal pedal;
+  final _Hand hand;
+  final bool folded;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final among = hand.footswitches;
+    final on = among.of(boardFootswitchTarget(pedal));
+    String? name({required bool short}) =>
+        footswitchNames(context.l10n, on, among: among, short: short);
+    return BoardFootswitchChip(
+      name: name(short: false),
+      shortName: name(short: true),
+      mote: hand.motion.motes[pedal.id]!,
+      motion: hand.motion,
+      folded: folded,
+      small: small,
+    );
+  }
 }
 
 /// Turns what the page has selected, unless something over it wants the

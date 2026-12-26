@@ -293,6 +293,60 @@ void main() {
     expect(repository.parametersOfDevice('InstrumentUnknown'), isEmpty);
   });
 
+  test("a rack's effects are sent once, with its instrument, and leave with "
+      'it', () async {
+    AbletonSound rack(List<String> effects) => AbletonSound(
+      device: 'Drift',
+      presetName: 'Rack',
+      values: driftSound().values,
+      effects: [for (final device in effects) effectOf(device)],
+    );
+    List<InstrumentEffect> playing() => [
+      for (final each in engine.simulatedEffects(2)) each.effect,
+    ];
+    int sent() {
+      final calls = engine.instrumentCalls
+          .where((call) => call == 'setInstrumentEffects')
+          .length;
+      engine.instrumentCalls.clear();
+      return calls;
+    }
+
+    expect(repository.plays(rack(['Reverb'])), isTrue);
+    repository.apply(copyOf(rack(['Saturator', 'Reverb'])));
+    await pump();
+    expect(playing(), [InstrumentEffect.saturator, InstrumentEffect.reverb]);
+    expect(sent(), 1);
+    // An edit of the instrument leaves them as they are.
+    repository.apply(
+      copyOf(rack(['Saturator', 'Reverb']).withValue('Lfo_Rate', 1)),
+    );
+    await pump();
+    expect(sent(), 0);
+    // A new epoch starts without them.
+    engine
+      ..stop()
+      ..start(engine.defaultConfig);
+    await pump();
+    expect(playing(), [InstrumentEffect.saturator, InstrumentEffect.reverb]);
+    repository.apply(copyOf(driftSound()));
+    await pump();
+    expect(playing(), isEmpty);
+    // An effect this build lacks leaves the instrument silent.
+    const echo = AbletonEffect(device: 'Echo', values: {});
+    final unknown = AbletonSound(
+      device: 'Drift',
+      presetName: 'Rack',
+      values: driftSound().values,
+      effects: const [echo],
+    );
+    expect(repository.plays(unknown), isFalse);
+    repository.apply(copyOf(unknown));
+    await pump();
+    expect(repository.state.unavailable, {'a'});
+    expect(engine.simulatedDevice(2), isNull);
+  });
+
   test("a Wavetable preset hands its oscillators' tables to the engine; "
       'one this console lacks plays the built-in table', () async {
     final asked = <String>[];
