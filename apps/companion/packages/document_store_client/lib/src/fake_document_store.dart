@@ -5,12 +5,15 @@ import 'package:document_store_client/src/document_store.dart';
 
 /// A [DocumentStore] with its documents in memory.
 class FakeDocumentStore implements DocumentStore {
-  /// Creates a [FakeDocumentStore] whose folders are in [root].
-  new({this.root = '/documents'});
+  /// Creates a [FakeDocumentStore] whose folders are in [root], or in a
+  /// temporary folder of its own.
+  new({this._root});
 
-  /// Where its folders are. They are made on the disk, so a test that asks for
-  /// one gives a folder of its own.
-  final String root;
+  final String? _root;
+
+  /// Where its folders are. They are made on the disk.
+  late final String root =
+      _root ?? Directory.systemTemp.createTempSync('documents').path;
 
   /// The text of each document. A test can put a broken one there.
   final Map<String, String> documents = {};

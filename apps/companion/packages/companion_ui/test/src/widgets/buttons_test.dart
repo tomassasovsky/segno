@@ -98,6 +98,33 @@ void main() {
       });
     }
 
+    testWidgets('have another ground on a card, to be seen there', (
+      tester,
+    ) async {
+      Future<Color?> groundOf({required bool onCard}) async {
+        await tester.pumpLook(
+          CompanionSegmented<int>(
+            segments: const {0: 'Loops', 1: 'Mix'},
+            selected: 1,
+            onCard: onCard,
+            onSelected: (_) {},
+          ),
+        );
+        final box = tester.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: find.byType(CompanionSegmented<int>),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        return (box.decoration as BoxDecoration).color;
+      }
+
+      final elsewhere = await groundOf(onCard: false);
+      expect(await groundOf(onCard: true), isNot(elsewhere));
+    });
+
     testWidgets('say whether they are on, chosen or out of use', (
       tester,
     ) async {

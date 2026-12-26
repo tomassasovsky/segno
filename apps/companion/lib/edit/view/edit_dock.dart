@@ -1,0 +1,124 @@
+import 'package:companion/edit/cubit/edit_cubit.dart';
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The card under the take, for what is picked: its name, how far a change
+/// goes, and what can be done with it.
+class const EditDock({
+  required final String title,
+  required final Widget child,
+
+  /// Small beside [title].
+  final String subtitle = '',
+
+  /// Beside the title, or under it on a phone.
+  final Widget? beside,
+
+  /// Whether there is something to let go of.
+  final bool canClose = true,
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final scale = context.scale;
+    final colors = context.colors;
+    final size = MediaQuery.sizeOf(context);
+    final wide = context.isWide;
+    final beside = this.beside;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: wide ? scale(size.width < 1100 ? 216 : 250) : 0,
+        maxHeight: size.height * (wide ? .5 : .46),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(
+            wide ? context.spacing.dockCorner : 18,
+          ),
+          border: Border.all(color: colors.pressed),
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            padding: wide
+                ? EdgeInsets.fromLTRB(
+                    scale(20),
+                    scale(12),
+                    scale(20),
+                    scale(18),
+                  )
+                : EdgeInsets.all(scale(14)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: scale(wide ? 12 : 8),
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: scale(52)),
+                  child: Row(
+                    spacing: scale(12),
+                    children: [
+                      if (wide)
+                        Flexible(
+                          flex: 0,
+                          child: _Title(title: title, subtitle: subtitle),
+                        )
+                      else
+                        Expanded(
+                          child: _Title(title: title, subtitle: subtitle),
+                        ),
+                      if (wide)
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: beside,
+                          ),
+                        ),
+                      if (canClose)
+                        CompanionButton.icon(
+                          icon: CompanionIcons.close,
+                          label: context.l10n.editDone,
+                          onPressed: context.read<EditCubit>().letGo,
+                        ),
+                    ],
+                  ),
+                ),
+                if (!wide) ?beside,
+                child,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class const _Title({
+  required final String title,
+  required final String subtitle,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text.rich(
+      TextSpan(
+        text: title,
+        children: [
+          if (subtitle.isNotEmpty)
+            TextSpan(
+              text: '  $subtitle',
+              style: context.type.label.copyWith(color: context.colors.sub),
+            ),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.type.dialog.copyWith(
+        fontSize: context.scale(context.isWide ? 23 : 21),
+      ),
+    ),
+  );
+}

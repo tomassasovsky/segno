@@ -1557,6 +1557,114 @@
     "@takesDownloadDone": {
         "description": "Toast after a download"
     },
+    "takesStarsHere": "Stars stay on this device",
+    "@takesStarsHere": {
+        "description": "In the list: the console does not know which takes have a star"
+    },
+    "takesOff": "Switch Segno on to see its recordings.",
+    "@takesOff": {
+        "description": "In the list when no take is on this device and the console is off"
+    },
+    "takesToday": "Today",
+    "@takesToday": {
+        "description": "The day of a take, under its name"
+    },
+    "takesYesterday": "Yesterday",
+    "@takesYesterday": {
+        "description": "The day of a take, under its name"
+    },
+    "takesSeconds": "{seconds} s",
+    "@takesSeconds": {
+        "description": "How long a short take is",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "takesMinutes": "{minutes} min",
+    "@takesMinutes": {
+        "description": "How long a take is",
+        "placeholders": {
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "takesHours": "{hours} h {minutes} min",
+    "@takesHours": {
+        "description": "How long a long take is",
+        "placeholders": {
+            "hours": {
+                "type": "int"
+            },
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "takesComing": "Its tracks are still being made ready",
+    "@takesComing": {
+        "description": "Under a take that has just been recorded"
+    },
+    "takesOnlyHere": "Segno does not have this take any more. It is still on this device.",
+    "@takesOnlyHere": {
+        "description": "Under a take that was deleted on the console"
+    },
+    "takesGone": "Segno does not have this take any more.",
+    "@takesGone": {
+        "description": "In place of a take that was deleted on the console"
+    },
+    "takesPlace": "Place in the take",
+    "@takesPlace": {
+        "description": "Read by a screen reader for the waveform, which sets where to play from"
+    },
+    "takesPicturePlaying": "The picture comes when Segno stops playing",
+    "@takesPicturePlaying": {
+        "description": "In place of the waveform"
+    },
+    "takesPictureRecording": "The picture comes when Segno stops recording",
+    "@takesPictureRecording": {
+        "description": "In place of the waveform"
+    },
+    "takesPictureOff": "The picture comes when Segno is on",
+    "@takesPictureOff": {
+        "description": "In place of the waveform"
+    },
+    "takesListenBrings": "Listening first brings {size} to this device",
+    "@takesListenBrings": {
+        "description": "Under a take that is not on this device",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "takesListenOff": "Segno is off. Switch it on to listen to this take.",
+    "@takesListenOff": {
+        "description": "Under a take that is only on the console"
+    },
+    "takesWaitsRecording": "Waits while Segno records",
+    "@takesWaitsRecording": {
+        "description": "In place of the progress of a download"
+    },
+    "takesNoRoom": "This take needs {size} and did not fit on this device",
+    "@takesNoRoom": {
+        "description": "In place of the progress of a download",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "takesNoRoomUnknown": "This take did not fit on this device",
+    "@takesNoRoomUnknown": {
+        "description": "In place of the progress of a download when the size is not known"
+    },
+    "takesUnplayable": "This device could not play this take",
+    "@takesUnplayable": {
+        "description": "After Listen did not work"
+    },
     "@@edit": "Edit",
     "editTitle": "Edit",
     "@editTitle": {
@@ -1957,5 +2065,114 @@
     "editListenClick": "Listen with a click",
     "@editListenClick": {
         "description": "Button: plays the loop with a click on each beat"
+    },
+    "editOpening": "Opening the take",
+    "@editOpening": {
+        "description": "While the files of the take are read"
+    },
+    "editNotHere": "This take is not all on this device",
+    "@editNotHere": {
+        "description": "Title in place of the page"
+    },
+    "editNotHereText": "Download every track of it in Takes. After that you can edit it here.",
+    "@editNotHereText": {
+        "description": "Under editNotHere"
+    },
+    "editBroken": "This take cannot be opened",
+    "@editBroken": {
+        "description": "Title in place of the page"
+    },
+    "editBrokenText": "Some of its files are missing or damaged. Download it again in Takes.",
+    "@editBrokenText": {
+        "description": "Under editBroken"
+    },
+    "editUnread": "Your changes could not be read. It starts again as it was played",
+    "@editUnread": {
+        "description": "Toast when the page opens"
+    },
+    "editUnkept": "Your last change could not be saved. This device may be full",
+    "@editUnkept": {
+        "description": "Toast"
+    },
+    "editNoFile": "It cannot play: a file of this take is missing",
+    "@editNoFile": {
+        "description": "Toast"
+    },
+    "editTrackLoop": "Loop",
+    "@editTrackLoop": {
+        "description": "Under the name of a track that is a loop"
+    },
+    "editTrackLive": "Played live",
+    "@editTrackLive": {
+        "description": "Under the name of a track that was played live"
+    },
+    "editNoLoops": "No loops",
+    "@editNoLoops": {
+        "description": "In place of the name of a part where no loop plays"
+    },
+    "editUsePartAt": "Use {part} at {time}",
+    "@editUsePartAt": {
+        "description": "Button: when more than one part has this letter, with a time as 0:12",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "editWithoutPedals": "Without its pedals: it was muted when you played",
+    "@editWithoutPedals": {
+        "description": "On a square that was muted in the take and is brought in"
+    },
+    "editDryGetting": "Getting {track} from Segno",
+    "@editDryGetting": {
+        "description": "While the sound of a track that was muted is downloaded",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryRecording": "Waits while Segno records",
+    "@editDryRecording": {
+        "description": "In place of editDryGetting"
+    },
+    "editDryNeedsConsole": "{track} was muted here. Connect to Segno to bring it in",
+    "@editDryNeedsConsole": {
+        "description": "Toast: its sound is only on the console",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryBusy": "Another download is running. Bring {track} in after it",
+    "@editDryBusy": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryGone": "Segno has no sound of {track} from here",
+    "@editDryGone": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDrySpace": "There is no room on this device for the sound of {track}",
+    "@editDrySpace": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
     }
 }
