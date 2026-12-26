@@ -54,6 +54,7 @@ class ControlState extends Equatable {
     this.footTunerFailure = 0,
     this.footTunerRefusal = FootTunerRefusal.armFailed,
     this.pendingHolds = const <PedalButton>{},
+    this.runningHolds = const <PedalButton>{},
     this.firedHold,
     this.holdFirings = 0,
     this.holdTime = PedalHoldTime.medium,
@@ -292,6 +293,10 @@ class ControlState extends Equatable {
   /// a wall-clock step (no RTC, NTP after boot) cannot move it.
   final Set<PedalButton> pendingHolds;
 
+  /// The pedals whose Hold ran out and whose edit the engine has not answered
+  /// yet: a face keeps the fill full until it fires or is refused.
+  final Set<PedalButton> runningHolds;
+
   /// The pedal whose Hold fired last, or null before any did. With
   /// [holdFirings] it tells a face that a pending hold left [pendingHolds]
   /// because it fired, not because the pedal was let go (the hold fill's
@@ -525,6 +530,7 @@ class ControlState extends Equatable {
     int? footTunerFailure,
     FootTunerRefusal? footTunerRefusal,
     Set<PedalButton>? pendingHolds,
+    Set<PedalButton>? runningHolds,
     PedalButton? firedHold,
     int? holdFirings,
     PedalHoldTime? holdTime,
@@ -603,6 +609,7 @@ class ControlState extends Equatable {
     footTunerFailure: footTunerFailure ?? this.footTunerFailure,
     footTunerRefusal: footTunerRefusal ?? this.footTunerRefusal,
     pendingHolds: pendingHolds ?? this.pendingHolds,
+    runningHolds: runningHolds ?? this.runningHolds,
     firedHold: firedHold ?? this.firedHold,
     holdFirings: holdFirings ?? this.holdFirings,
     holdTime: holdTime ?? this.holdTime,
@@ -684,6 +691,7 @@ class ControlState extends Equatable {
     footTunerFailure,
     footTunerRefusal,
     pendingHolds,
+    runningHolds,
     firedHold,
     holdFirings,
     holdTime,

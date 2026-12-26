@@ -4688,6 +4688,20 @@ class ControlCubit({
     );
   }
 
+  /// Publishes whether [button]'s fired hold waits for the engine.
+  void _setHoldRunning(PedalButton button, bool running) {
+    if (_closing || isClosed) return;
+    final holds = state.runningHolds;
+    if (holds.contains(button) == running) return;
+    emit(
+      state.copyWith(
+        runningHolds: Set<PedalButton>.unmodifiable(
+          running ? {...holds, button} : ({...holds}..remove(button)),
+        ),
+      ),
+    );
+  }
+
   void _onClear() {
     final clears = _looper.state.tracks.any(clearable);
     // A press that waits for the audio is accepted: only a refusal is dark.

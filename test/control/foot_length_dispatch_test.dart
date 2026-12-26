@@ -563,9 +563,29 @@ void main() {
       await _pump();
     }
 
+    // Each change of what the hold card reads: the hold pending, its edit
+    // running, and how many holds have fired.
+    final card = <(bool, bool, int)>[];
+    final reads = rig.control.stream
+        .map(
+          (state) => (
+            state.pendingHolds.contains(PedalButton.undo),
+            state.runningHolds.contains(PedalButton.undo),
+            state.holdFirings,
+          ),
+        )
+        .distinct()
+        .listen(card.add);
     try {
       rig.engine.verdicts.add(le.EngineResult.modeMismatch);
       await hold();
+      expect(card, [
+        (true, false, 0),
+        (false, false, 0),
+        (false, true, 0),
+        (false, false, 0),
+      ]);
+      card.clear();
       expect(rig.engine.edits, [(0, le.LengthEdit.firstHalf)]);
       expect(
         rig.control.state.footLengthRefusal,
@@ -578,7 +598,15 @@ void main() {
       expect(rig.control.state.footLengthFailure, 1);
       expect(rig.control.state.holdFirings, 1);
       expect(rig.control.state.firedHold, PedalButton.undo);
+      expect(card, [
+        (true, false, 0),
+        (false, false, 0),
+        (false, true, 0),
+        (false, true, 1),
+        (false, false, 1),
+      ]);
     } finally {
+      await reads.cancel();
       await rig.close();
     }
   });

@@ -95,10 +95,13 @@ extension _FootLengthControl on ControlCubit {
   }
 
   /// Runs the edit a hold of [button] makes on [channel], and says the hold
-  /// fired only once the edit landed: the engine can still refuse it.
+  /// fired only once the edit landed: the engine can still refuse it. Until
+  /// then the hold reads as running.
   Future<void> _holdLengthEdit(PedalButton button, int channel) async {
     final edit = FootLengthProjection.editOf(_lengthRole(button).hold!)!;
+    _setHoldRunning(button, true);
     if (await _editLengthChannel(channel, edit)) _noteHoldFired(button);
+    _setHoldRunning(button, false);
   }
 
   /// Selects a recorded track; an empty one is dimmed and silent.

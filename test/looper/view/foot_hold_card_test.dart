@@ -12,6 +12,15 @@ import '../../helpers/helpers.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
+/// Publishes its state as the real cubit does: at once, before its listeners
+/// hear of it.
+class _LiveControl extends Cubit<ControlState> implements ControlCubit {
+  new() : super(const ControlState());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   const threshold = Duration(milliseconds: 800);
 
@@ -103,12 +112,17 @@ void main() {
       whenListen(control, states.stream, initialState: const ControlState());
     });
 
-    tearDown(() => states.close());
+    // Never waited for: with no listener its close does not complete.
+    tearDown(() => unawaited(states.close()));
 
-    Future<void> pump(WidgetTester tester, String text) async {
+    Future<void> pump(
+      WidgetTester tester,
+      String text, {
+      ControlCubit? cubit,
+    }) async {
       await tester.pumpApp(
         BlocProvider<ControlCubit>.value(
-          value: control,
+          value: cubit ?? control,
           child: Scaffold(
             body: Center(
               child: SizedBox(
@@ -190,6 +204,64 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('foot_hold_fill')), findsNothing);
     });
+
+    for (final lands in [true, false]) {
+      testWidgets('a hold whose edit still runs stays full, then '
+          '${lands ? 'pops when it lands' : 'drains when it is refused'}', (
+        tester,
+      ) async {
+        double filled() => tester
+            .widget<ClipRect>(
+              find.descendant(
+                of: find.byKey(const Key('foot_hold_fill')),
+                matching: find.byType(ClipRect),
+              ),
+            )
+            .clipper!
+            .getClip(const Size(100, 10))
+            .width;
+
+        final live = _LiveControl();
+        addTearDown(() => unawaited(live.close()));
+        await pump(tester, 'Redo', cubit: live);
+        live.emit(const ControlState(pendingHolds: {PedalButton.undo}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 850));
+        live
+          ..emit(const ControlState())
+          ..emit(const ControlState(runningHolds: {PedalButton.undo}));
+        await tester.pump();
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(filled(), 100);
+        }
+        if (lands) {
+          live.emit(
+            const ControlState(
+              runningHolds: {PedalButton.undo},
+              firedHold: PedalButton.undo,
+              holdFirings: 1,
+            ),
+          );
+        }
+        live.emit(
+          ControlState(
+            firedHold: lands ? PedalButton.undo : null,
+            holdFirings: lands ? 1 : 0,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 70));
+        if (lands) {
+          expect(filled(), 100);
+          expect(scale(tester), closeTo(1.08, 0.01));
+        } else {
+          expect(filled(), lessThan(100));
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(find.byKey(const Key('foot_hold_fill')), findsNothing);
+        }
+      });
+    }
 
     testWidgets('released early: the fill drains back over 150 ms', (
       tester,
