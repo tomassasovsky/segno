@@ -34,8 +34,9 @@ The owner's example is
 [Touch OSC + the Boss RC600](https://youtu.be/DHOD1wRqrK8), a home-made tablet
 surface for a floor looper. Only its title and still pictures could be read from
 this session. They show effect buttons, a microphone mute, drum kits, drum hits,
-level strips and a key selector. None of Segno's pedals has a key setting, so
-the demo has no key selector.
+level strips and a key selector. Segno's Vocal Tuner and Harmonizer have a
+scale setting, so one key button that sets both belongs on Live. The demo does
+not have it yet.
 
 An app for phones and tablets that talks to the console over the local
 network. The console stays the instrument. It never needs the app, and losing
