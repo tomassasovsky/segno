@@ -191,13 +191,13 @@ class MixSettingsCoordinator {
     // What plays now is the setup of the interface that is already open.
     _loadedDevice = _device();
     _syncControllerTopology();
-    _topologySub = repository.looperState.listen((_) {
+    _topologySub = repository.looperState.listen((state) {
       if (_owedReported && !_repository.mixRecoveryRequired) {
         _owedReported = false;
       }
       _syncControllerTopology();
       _followInterface();
-      _followPairs();
+      _followPairs(state);
     });
     _owedSub = repository.mixSettingsFailures.listen((_) => _reportOwed());
     repository.onMixAdopted = _adoptMix;
@@ -340,8 +340,8 @@ class MixSettingsCoordinator {
   (int, InputSetup)? _pairsFollowed;
 
   /// The tracks that hold no take and are not about to record one.
-  List<int> _emptyTracks() => [
-    for (final track in _repository.state.tracks)
+  List<int> _emptyTracks(LooperState state) => [
+    for (final track in state.tracks)
       if (track.state == TrackState.empty &&
           !_repository.recordingInputsLocked(track.channel))
         track.channel,
@@ -350,10 +350,10 @@ class MixSettingsCoordinator {
   /// Has an empty track that records one side of a pair record both: a track
   /// whose take kept it on one side was cleared, or an interface brought the
   /// pair back.
-  void _followPairs() {
-    final inputs = _repository.inputSetup;
-    if (inputs.pairs.isEmpty) return;
-    final empty = _emptyTracks();
+  void _followPairs(LooperState state) {
+    final inputs = state.inputSetup;
+    if (_closed || inputs.pairs.isEmpty) return;
+    final empty = _emptyTracks(state);
     final looked = (empty.fold(0, (mask, c) => mask | 1 << c), inputs);
     if (looked == _pairsFollowed) return;
     if (!acceptingEdits || !settled || _interfaceDue || _device().isEmpty) {
@@ -367,7 +367,7 @@ class MixSettingsCoordinator {
         _Control.wholePairs,
         0,
         0,
-      ), (value) => value.withWholePairs(_emptyTracks())),
+      ), (value) => value.withWholePairs(_emptyTracks(_repository.state))),
     );
   }
 
@@ -1066,6 +1066,10 @@ class MixSettingsCoordinator {
     } finally {
       _drainOpen = false;
       _draining = null;
+      // An edit in the way of it is done, and the state may not change again.
+      scheduleMicrotask(() {
+        if (!_closed) _followPairs(_repository.state);
+      });
     }
   }
 

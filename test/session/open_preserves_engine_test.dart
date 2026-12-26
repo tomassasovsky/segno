@@ -34,9 +34,17 @@ import '../helpers/fake_storage_io.dart';
 import '../helpers/test_log.dart';
 
 class _NamedEngine extends PumpedNativeEngine {
+  bool _started = false;
+
+  @override
+  le.EngineResult start(le.EngineConfig config) {
+    _started = true;
+    return super.start(config);
+  }
+
   // The console keeps the input setup by interface name.
   @override
-  String get deviceName => snapshot().isRunning ? 'open test rig' : '';
+  String get deviceName => _started ? 'open test rig' : '';
 }
 
 class _MockPedalRepository extends Mock implements PedalRepository;
