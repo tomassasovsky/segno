@@ -4,7 +4,7 @@ import 'package:local_storage_client/src/key_value_store.dart';
 ///
 /// A missing key reads as `null`. Storing one type and reading another throws,
 /// which is how a corrupt checkpoint surfaces in tests.
-class FakeKeyValueStore implements KeyValueStore {
+class FakeKeyValueStore extends KeyValueStore {
   /// The backing map.
   final Map<String, Object> values = {};
 
