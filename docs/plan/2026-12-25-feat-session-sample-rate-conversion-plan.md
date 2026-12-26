@@ -3,6 +3,7 @@ title: "feat: open a session recorded at another sample rate"
 type: feat
 date: 2026-12-25
 issue: SEG-288
+status: approved by the owner 2026-12-26
 ---
 
 ## Open a session recorded at another sample rate
@@ -33,8 +34,8 @@ What follows from that:
 The buffer size needs no work. A session does not store it and Open does not
 check it.
 
-A prototype of the engine part works on a Mac ("The trial"). Nothing is built in
-the app, and nothing has run on the console yet.
+A prototype of the engine part works on a Mac ("The trial"), and its cost was
+measured on the console ("Cost"). Nothing is built in the app yet.
 
 ### Rejected
 
@@ -51,6 +52,12 @@ loops or Undo layers on the drive.
 **Converting only while a loop plays, without copies.** It always fits, but
 every session pays for it with processor time as long as it plays, and at 96 kHz
 the effects need that time.
+
+**A swap partition**, so that more fits. The engine locks loops and Undo layers
+in RAM (`rt_alloc.c`), because the audio cannot wait for the drive. So swap
+could not hold them, and they are what fills the RAM. It could only hold idle
+memory of the app and the system, a few hundred megabytes, and the screen would
+stutter whenever that was needed again.
 
 ## What the player sees
 
@@ -78,7 +85,9 @@ exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 - A windowed sinc filter, the one `le_resample_offline` uses, 32 frames to each
   side. It is wider when the device's rate is the lower one, to remove what lies
   above its band.
-- The loop is a circle to the filter: the frame before the first is the last.
+- The loop is a circle to the filter: the frame before the first is the last. An
+  image's first frames are stored again after its last one, so no read has to
+  wrap and the loop point costs what any other place does.
 - One table per recorded rate, made on the control thread when a session opens.
 - The coefficients are worked out once per track and frame, and used for all its
   inputs.
@@ -256,36 +265,40 @@ the worker as a thread of its own (the trial made each copy between two blocks).
 
 ## Cost
 
-Measured on a Mac (M4 Pro): the whole audio callback, for a 44.1 kHz session on
-a device at 96 kHz, in percent of one core.
+Measured on the console on 2026-12-26 with the prototype, with Segno stopped:
+the whole audio callback, for a 44.1 kHz session on a device at 96 kHz with 64
+frames, in percent of a block. Each figure is the 99th percentile over the half
+second after a press of Record.
 
 | Tracks and inputs | At the device's rate | From copies | Through the filter |
 |---|---|---|---|
-| 8 tracks, 1 input, dry | 3.2 | 3.2 | 5.1 |
-| 8 tracks, 1 input, recorded with effects | 4.5 | 4.5 | 7.1 |
-| 8 tracks, 2 inputs, recorded with effects | 6.1 | 6.3 | 10.1 |
-| 8 tracks, 8 inputs, dry | 9.5 | 9.5 | 14.9 |
-| 8 tracks, 8 inputs, recorded with effects | 16.9 | 17.2 | 30.6 |
+| 8 tracks, 1 input, dry | 12.8 | 12.6 | 20.5 |
+| 8 tracks, 1 input, recorded with effects | 18.1 | 18.9 | 28.3 |
+| 8 tracks, 2 inputs, recorded with effects | 30.3 | 27.6 | 44.9 |
+| 8 tracks, 8 inputs, dry | 60.4 | 59.4 | 65.4 |
+| 8 tracks, 8 inputs, recorded with effects | 179.1 | 182.4 | 249.1 |
 
-At 48 kHz the filter adds about half as much.
+- **The filter adds 5 to 15 points** in the first four rows. With 32 frames it
+  adds the same. At 48 kHz it adds 4 to 7.
+- **Copies add nothing.** The differences go both ways, here and in the other
+  runs.
+- **Every other session costs what it costs today**, within 0.3 points. The
+  first prototype cost them all more, because the mixer checked each track in
+  each frame. The two copies of the mixer removed that.
+- **The filter's cost lasts until the copies are made.** For eight 30 second
+  loops that takes 1.4 to 5.1 seconds of one core, and 15 in the last row. Only
+  a session that leaves no room for copies, and transposed or tempo-changed
+  tracks, keep paying it.
+- **The most expensive blocks are the two at the loop point** (found on a Mac),
+  because the prototype wraps every read there by hand. The worst one on the
+  console took 80 % of the time a block has in the third row, and 114 % in the
+  fourth. Storing the first frames again after the last one removes that.
+- **The last row does not fit today either.** Eight tracks with all eight
+  inputs, each recorded with effects, need more than a block at 96 kHz whatever
+  their rate.
 
-**Every other session costs what it costs today**, within 0.1 point. The first
-prototype cost them all up to 0.9 points, because the mixer checked each track
-in each frame. The two copies of the mixer removed that.
-
-**The filter's cost lasts until the copies are made.** For eight 30 second loops
-the worker needs 0.3 to 1.1 seconds of one core of this Mac, and 4.1 seconds in
-the last row. Only a session that leaves no room for copies, and transposed or
-tempo-changed tracks, keep paying it. The most expensive single block through
-the filter, a Record press included, was 2 to 10 points above today's, and up to
-30 in the last row.
-
-**The console is not measured.** Where its figures can be compared with this
-Mac's, it takes 1.2 to 2.6 times as long for the engine's own work, and up to
-6.8 times for some effects. At 2.6 times, the filter adds 5 to 14 % of its audio
-core in the first four rows, and the copies take 1 to 3 seconds.
-
-If the filter costs too much there, there are cheaper steps, in this order:
+So the filter keeps its 32 frames to each side. If it ever has to cost less,
+there are cheaper steps, in this order:
 
 1. The level meter of a track that plays its recorded effects uses today's
    simple read. That saves a third on those tracks.
@@ -297,24 +310,20 @@ If the filter costs too much there, there are cheaper steps, in this order:
 Each part is merged on its own and leaves the app working. Loops at another rate
 exist only from Part 3 on.
 
-### Part 0: the console check
+### Part 0: the console check (done)
 
-With the owner's go-ahead, because Segno stops for a few minutes: build the
-trial's cost programs for the console, as the engine's `bench_*` tools are, and
-run them there at 48 and 96 kHz, with 32 and 64 frame blocks.
-
-The bar, for a session with no room for copies: 8 tracks with 2 inputs each,
+The bar was: for a session with no room for copies, 8 tracks with 2 inputs each,
 recorded with effects, at 96 kHz and 64 frames, add at most 20 % of a block at
-the 99th percentile, a Record press included. Missing it even with the steps
-above brings the plan back to the owner. The same run with copies should add
-nothing, as on the Mac.
+the 99th percentile, a Record press included. They add 14.6 %, and 14.0 % with
+32 frames.
 
 ### Part 1: the engine
 
 Four stacked pull requests:
 
 - **p1** The read and its two copies of the mixer, an image's own rate, the
-  import of one, and `le_slot_read` everywhere in the table above.
+  import of one, and `le_slot_read` everywhere in the table above. The engine's
+  own bench gains a row for it.
 - **p2** Overdub, Undo, Redo and Clear on such an image.
 - **p3** The copy a loop plays from: the worker, the swap, what the history and
   the save name, and the memory rule.
@@ -357,8 +366,9 @@ buffer is allocated.
   silence takes its own rate (`_trackWithout`).
 - `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
   go.
-- The effects' budget (`fxBudgetNs`) leaves out what the filter takes, as Part 0
-  measured it, for tracks that will have no copy.
+- The effects' budget (`fxBudgetNs`) leaves out what the filter takes, for
+  tracks that will have no copy: on the console about 60 ns a frame for each
+  track and 25 ns for each buffer it reads.
 - The mixdown is summed from the tracks as they play, at the device's rate.
 
 Tests:
@@ -391,9 +401,11 @@ overdubs, Undo and Clear during it.
   plays its recorded sound and costs nothing. Effects added later, and those on
   live inputs, can need more than the processor has. Today's rule then switches
   off what does not fit and names it. This plan does not change that rule. A
-  session with no room for copies leaves the effects less: by the estimate, up
-  to a sixth less for 8 tracks with one input each, recorded with effects, at
-  96 kHz.
+  session with no room for copies leaves the effects less at 96 kHz: a sixth
+  less for 8 tracks with one input each, recorded with effects, and a fifth less
+  with two.
+- **Eight tracks with all eight inputs, each recorded with effects,** need more
+  than the audio core has at 96 kHz, as today. At 48 kHz they just fit.
 - **Recording more.** A new take at 96 kHz needs 2.2 times the memory of one at
   44.1 kHz. What happens when the RAM is full does not change.
 - **A session made on a computer with more memory** can be too large for the
