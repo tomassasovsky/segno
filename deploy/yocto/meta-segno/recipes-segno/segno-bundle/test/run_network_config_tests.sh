@@ -21,6 +21,7 @@ FILES="$here/../files"
 RECIPE="$here/../segno-bundle.bb"
 WPA="$LAYER/recipes-connectivity/wpa-supplicant"
 NM="$LAYER/recipes-connectivity/networkmanager"
+AVAHI="$LAYER/recipes-connectivity/avahi"
 IMAGE="$LAYER/recipes-core/images/segno-kiosk-image.bb"
 KAS="$LAYER/../kas-segno-common.yml"
 KAS_RPI5="$LAYER/../kas-segno-rpi5.yml"
@@ -74,7 +75,26 @@ check "dnsmasq.service is not enabled" yes \
     "$(yesno grep -qx 'SYSTEMD_AUTO_ENABLE:${PN} = "disable"' "$LAYER/recipes-support/dnsmasq/dnsmasq_%.bbappend")"
 # pi-gen stage2/01-sys-tweaks, word for word.
 check "avahi publishes the workstation, with pi-gen's edit" yes \
-    "$(yesno grep -qF "sed -i 's/^#\\?publish-workstation=.*/publish-workstation=yes/'" "$LAYER/recipes-connectivity/avahi/avahi_%.bbappend")"
+    "$(yesno grep -qF "sed -i 's/^#\\?publish-workstation=.*/publish-workstation=yes/'" "$AVAHI/avahi_%.bbappend")"
+
+echo "the companion app finds the console"
+# Read as XML, as avahi does: it drops a file it cannot parse and only logs it.
+check "one service, named after the host: type and port" "$(printf '%s\n' 'yes %h' '_segno._tcp 7346')" \
+    "$(python3 - "$AVAHI/files/segno.service" 2>&1 <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+group = ET.parse(sys.argv[1]).getroot()
+name = group.find("name")
+print(name.get("replace-wildcards"), name.text)
+for service in group.findall("service"):
+    print(service.findtext("type"), service.findtext("port"))
+PY
+)"
+check "the bbappend fetches it" yes \
+    "$(yesno grep -qx 'SRC_URI += "file://segno.service"' "$AVAHI/avahi_%.bbappend")"
+check "and installs it where avahi reads services" yes \
+    "$(yesno grep -qxF '        ${D}${sysconfdir}/avahi/services/segno.service' "$AVAHI/avahi_%.bbappend")"
 
 echo "wpa_supplicant starts as on Pi OS"
 check "the unit's ExecStart is Debian's" \

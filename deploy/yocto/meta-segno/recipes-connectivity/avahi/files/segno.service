@@ -1,0 +1,16 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+
+<!--
+  Lets the companion app find this console on the local network (SEG-295).
+  The port is the app's fixed one, kCompanionPort in companion_protocol.
+  %h is the host name avahi answers to: a second console on the same network
+  is announced as "segno-2", the name its address has too.
+-->
+<service-group>
+  <name replace-wildcards="yes">%h</name>
+  <service>
+    <type>_segno._tcp</type>
+    <port>7346</port>
+  </service>
+</service-group>

@@ -168,7 +168,9 @@ prompt. Set as image policy in `kas-segno-common.yml`
 (`raspberrypi5`, and before the Pi 5 `raspberrypi4-64`).
 
 Avahi runs, as on Raspberry Pi OS, so the console also answers as
-**`segno.local`** on the local network (#1843).
+**`segno.local`** on the local network (#1843). It also announces
+`_segno._tcp` on port 7346, which is how the companion app finds consoles
+(SEG-295), whether or not "Phones and tablets" is on.
 
 After updating a unit from an old-name image: `known_hosts` entries keyed by
 the old name go stale (`ssh-keygen -R raspberrypi5`), but the dropbear host
