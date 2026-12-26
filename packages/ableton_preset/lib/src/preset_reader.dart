@@ -423,7 +423,8 @@ abstract final class AbletonPresetReader {
   };
 
   /// How deep a device's parameters, and those of one of its zones, are
-  /// read; Live's own sit five deep at most. A document nested without end stops here.
+  /// read; Live's own sit five deep at most. A document nested without end
+  /// stops here.
   static const _maxDepth = 8;
 
   /// A parameter is an element holding `<Manual Value=...>`, or a
