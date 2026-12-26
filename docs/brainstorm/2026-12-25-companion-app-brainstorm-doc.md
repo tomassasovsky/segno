@@ -15,31 +15,37 @@ A [working demo](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows the ap
 on a tablet and a phone against a pretend console. It is for choosing a
 direction and is not an approved design.
 
-The owner found some functions of the first mock-up to be gimmicks, and found
-that the second did not match the console's design. The third version is drawn
-from the console's own boards:
+The owner rejected three earlier mock-ups: the first had gimmicks, the second did
+not match the console's design, and the third copied the console's stage onto the
+tablet, where the console's own screen already shows it. The direction since then:
 
-- **Same as the console:** the stage (Meters, Waves, Rings), the pedal modes,
-  the menu, tempo, backing and track panels, the pedalboard with its real pedal
-  pictures, the Library, Instruments and Setup.
-- **Different on a tablet:** the floor pedals are buttons along the bottom, all
-  eight tracks can show at once, faders and knobs are dragged, and there is no
-  encoder strip.
-- **Only in the app:** a headphone mix, words that follow the loop, an
-  on-screen keyboard that records into a track, copies of recordings, pairing,
-  a lost connection and access for other devices.
-- **Dropped:** the effects pad and filming.
+- **Live** is the main screen. It holds what a player wants to change in the
+  middle of a song without bending down: effects on and off per input, which
+  tracks each input records to, levels, pans, mutes, tempo, and a beat that
+  comes in on the next bar, with kits, patterns, a fill and hits by hand.
+- **Words** follow the loops that are playing, with the next part and which
+  tracks to add or stop.
+- **Songs** works with the console off: which tracks play in each part, the
+  words, and the order of the set.
+- **Recordings**: keep, trim, fix the balance and send.
+- **Left out:** the stage view, the pedal modes, the console's menu and Setup.
+
+The owner's example is
+[Touch OSC + the Boss RC600](https://youtu.be/DHOD1wRqrK8), a home-made tablet
+surface for a floor looper. Only its title and still pictures could be read from
+this session. They show effect buttons, a microphone mute, drum kits, drum hits,
+level strips and a key selector. None of Segno's pedals has a key setting, so
+the demo has no key selector.
 
 An app for phones and tablets that talks to the console over the local
-network. It shows what the console is doing and changes it: mix, sounds,
-sessions, takes. The console stays the instrument. It never needs the app, and
-losing the connection never changes what is playing.
+network. The console stays the instrument. It never needs the app, and losing
+the connection never changes what is playing.
 
-The reason to have one is where the console sits. It is on the floor, worked
-with the feet, and its 15.6" touch screen is down there too. Anything that
-needs a finger means bending down in the middle of a song. A tablet on a mic
-stand brings that screen up to the hands. A phone brings the takes, the
-keyboard and the camera a console does not have.
+The reason to have one is where the console sits. The feet already record, stop
+and switch, and its screen can be read from standing height. What the feet
+cannot do is turn a knob, move a fader or send a microphone to another track.
+That takes a finger, and a finger means bending down in the middle of a song. A
+tablet on a mic stand puts those few controls at the hands.
 
 This document is a proposal to react to. Nothing in it is decided.
 
@@ -148,7 +154,7 @@ The same code is packaged for iOS and Android when a feature needs it.
   any tablet, no app store to start.
 - Cons: the page is plain HTTP, so the browser will not give it the microphone
   or camera, or keep the screen awake. The tablet's auto-lock has to be off.
-- Best when: the first goal is the screen and the mixer in the hands.
+- Best when: the first goal is live control in the hands.
 
 **B. Native iOS and Android apps from the start**
 
@@ -175,10 +181,10 @@ connection itself.
 
 | # | Function | Why it helps | Needs |
 |---|---|---|---|
-| 1 | **Stage view**: tracks, states, playhead, tempo, bar count | read the loop at eye level | |
-| 2 | **Mixer**: level, pan, mute, solo, inputs, outputs, backing, click | balance without bending down | |
+| 1 | **Live control**: effects, levels, pans, mutes, and which tracks an input records to | change it mid-song without bending down | |
+| 2 | **Beat**: bring in a kit and pattern on the bar, fills, hits by hand | start a rhythm from the hands | hits by hand need the wired link to feel in time |
 | 3 | **Takes**: listen, name, download, share | from the gig to a phone without a USB stick | file access over HTTP |
-| 4 | **Sounds**: the pedalboard, knobs, presets | tune a sound with the guitar on | |
+| 4 | **Sounds**: knobs and presets | tune a sound with the guitar on | |
 | 5 | **The phone's keyboard** for any name on the console | typing on a floor screen is slow | |
 | 6 | **Setlist and lyrics**: sessions in order, words and notes per song | the tablet is on the mic stand anyway | a setlist model |
 | 7 | **Send audio in**: backing tracks and loops from the phone | today it takes a USB drive | SEG-225 for loops |
@@ -190,8 +196,8 @@ connection itself.
 | 13 | **Tempo shared with other apps** (Ableton Link) | play along with an iPad synth | licence check |
 | 14 | **Pads and keys** for the instruments | play without a MIDI keyboard | wired link only |
 
-Numbers 1 and 2 together are a useful product, and they exercise every part of
-the link. Number 8 is the one I would expect people to talk about.
+Number 1 alone is a useful product, and it exercises every part of the link.
+The owner called filming (8) a gimmick, so it is not in the demo.
 
 ## Key Decisions
 
@@ -229,10 +235,9 @@ Proposed, all open to change:
 
 ## Open Questions
 
-1. **What is the app for first?** On stage in the hands (1, 2), after the gig
-   (3, 8), or setting up at home (4, 10)? This decides web or native.
-2. **Phone or tablet first?** The stage view and mixer want a tablet. Takes and
-   video want a phone.
+1. **Which controls belong on Live?** The demo has three inputs, eight tracks
+   and the beat. Anything not reached for mid-song should come off it.
+2. **Phone or tablet first?** Live control wants a tablet. Takes want a phone.
 3. **Does the rear wall get Ethernet** before the metal is cut again?
 4. **One person or a band?** Roles, monitor mixes and the engineer's view only
    matter for the second.
