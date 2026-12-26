@@ -118,15 +118,16 @@ static void test_image_keys_follow_their_images(void) {
   le_engine_destroy(e);
 }
 
-/* An image that is not the content before the session never carries its key:
- * the take would read as held while no image holds it. */
+/* An image carries the take's key only when it is the take, or the take would
+ * read as held while no image holds it. */
 static void test_image_keys_never_name_a_written_over_take(void) {
   printf("test_image_keys_never_name_a_written_over_take\n");
   float out[64];
   uint32_t k[IK_MAX];
   {
-    /* The re-punch in the drain window (see
-     * test_repunch_during_drain_restarts_capture). */
+    /* A re-punch before the first pass's layer is filled
+     * (test_repunch_before_the_layer_is_filled): that layer is the take, and
+     * the second one is not. */
     le_engine* e = make_configured_engine();
     record_base_loop(e, 1.0f);
     CHECK(ik_read(e, 0, k) == 1);
@@ -137,8 +138,8 @@ static void test_image_keys_never_name_a_written_over_take(void) {
     drain(e);
     process_const(e, 0.0f, 1, out);
     ik_dub(e, 1);
-    CHECK(ik_read(e, 0, k) == 2);
-    CHECK(k[0] != base && k[1] != base);
+    CHECK(ik_read(e, 0, k) == 3);
+    CHECK(k[0] == base && k[1] != base && k[2] != base);
     le_engine_destroy(e);
   }
   {
@@ -253,8 +254,7 @@ static void test_image_keys_of_a_frozen_pass(void) {
   while (le_ring_push(&e->evt_ring, junk)) {
   }
   process_const(e, 0.5f, 2 * LOOP_N, out);
-  CHECK(t->dub_retire_slot >= 0 && t->dub_slot >= 0);
-  CHECK(t->dub_count >= t->dub_len);
+  CHECK(layer_waiting(t));
   CHECK(reopen_same(e) == LE_REOPEN_RETAINED);
   CHECK(ik_read(e, 0, k) == 3 && k[0] == base);
   CHECK(!ik_has(e, 0, undone));
