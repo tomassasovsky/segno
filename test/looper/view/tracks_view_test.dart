@@ -4064,6 +4064,58 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets("on FX mode's Inputs the number keys are the four track pedals "
+      'and B turns the page of inputs (SEG-298)', (tester) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: 6,
+        ),
+        tracks: [Track(), Track(channel: 1)],
+      ),
+    );
+    // Track switch 1 is bound to an input that is gone: running it is refused
+    // with the face's notice, which is how the test sees it.
+    await control.setGlobalBindings(
+      PedalBindingSet([
+        PedalBinding(
+          key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
+          target: const FxChainTarget(FxAddress(stage: FxStage.input, index: 9))
+              .canonicalString(),
+        ),
+      ]),
+    );
+    control
+      ..setMode(InteractionMode.fx)
+      ..switchFootFxDomain();
+    await pump(tester);
+
+    // Input 2 has no effects, and there is no fifth pedal.
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+    await tester.pump();
+    expect(control.state.footFxFailure, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.pump();
+    expect(control.state.footFxFailure, 1);
+    verifyNever(
+      () => repository.setTrackChainEnabled(
+        channel: any(named: 'channel'),
+        enabled: any(named: 'enabled'),
+      ),
+    );
+    expect(control.state.cursor, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.pump();
+    expect(control.state.footFx.page, 1);
+    expect(control.state.activeBank, 0);
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('M cycles the mode chip through every mode, announcing each '
       'landed one', (tester) async {
     // Assert the DELIVERED announcement text, not the getter: a getter-only

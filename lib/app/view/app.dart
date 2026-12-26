@@ -2306,6 +2306,9 @@ WaveformDisplayContext _readoutDisplayContext(
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
+  final inputNames = context.read<InputsCubit>().state.names;
+  String inputName(int input) =>
+      l10n.inputName(inputNames, input, sources: looper.liveSources);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -2358,14 +2361,11 @@ WaveformDisplayContext _readoutDisplayContext(
       mixerInput: (slot) =>
           switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
             null => null,
-            final channel => l10n.inputName(
-              context.read<InputsCubit>().state.names,
-              channel,
-              sources: looper.liveSources,
-            ),
+            final channel => inputName(channel),
           },
+      inputName: inputName,
     ),
-    inputNames: context.read<InputsCubit>().state.names,
+    inputNames: inputNames,
     outputNames: context.read<OutputsCubit>().state.names,
   );
 }

@@ -256,7 +256,7 @@ void main() {
     ];
 
     test("every track's effects are reached, those a take brings with it "
-        'included, whatever is bound', () {
+        "included, and every input's, whatever is bound", () {
       final keys = fxReachOf(const ControlState()).expand((c) => c.whenOn);
       expect(keys, {
         for (var channel = 0; channel < 8; channel++) ...{
@@ -266,6 +266,8 @@ void main() {
               FxAddress(stage: FxStage.loop, index: channel, lane: lane),
             ),
         },
+        for (var input = 0; input < kMaxSources; input++)
+          FxSwitchKey.chain(FxAddress(stage: FxStage.input, index: input)),
       });
     });
 

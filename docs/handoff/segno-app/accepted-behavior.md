@@ -296,8 +296,9 @@ Sources:
    Undo and Clear say their action is fixed. MODE has the modes its Press and
    its Hold enter, defaulting to Mute on Press and Custom on Hold, and a note
    that in Custom, FX and the other modes it exits. BANK has a note that it
-   switches the track pedals between bank A and bank B and, outside Custom
-   mode, held, starts and stops performance recording; neither can be changed.
+   switches the track pedals between bank A and bank B and, held, starts and
+   stops performance recording in Tracks (Record and Mute) and switches between
+   tracks and inputs in FX and Mixer; none of it can be changed.
    Tapping BANK again while it is selected shows the other bank; a track
    pedal then edits that bank's pair. Shared transport assignments do not
    duplicate across banks, while the four track positions have A/B
@@ -383,7 +384,7 @@ Sources:
 | Function | Accepted behavior |
 | --- | --- |
 | Mute | Stays on the normal track columns. Track pedals mute/unmute without stopping playback; Mode restores normal controls. With Track Hold set to Clear track, holding a track pedal clears it as in Record, and the mute press acts on release instead, cancelled by a clear that fires, so nothing sounds or parks first (#1671); a capturing track is not cleared from Mute. With any other Track Hold the mute stays on contact; Arm overdub runs only in Record. |
-| FX | Four visible logical assignments plus Bank for four more; stateful activation, clear current actions and Exit. |
+| FX | Opens on Tracks: each track pedal turns its track's effects on and off, and Bank switches bank. Hold Bank switches Tracks/Inputs, as in Mixer by foot; it does not record a performance here. In Inputs each track pedal turns the effects of one input or instrument on and off, saved as a switch on the screen is, a linked pair as one; Bank pages four, and the normal track bank stays. A pedal with a footswitch assignment keeps it in both views, its hold too, and the screen names what it drives: the first page of Inputs uses the bank A assignments, the second bank B, later pages none. An input with no effects does nothing and is dark. Stateful activation, clear current actions and Exit (SEG-298). |
 | Transpose | Select tracks across banks; Undo/Clear lower/raise one semitone; hold either resets selection. Range ±12; timing unchanged. Global bypass preserves stored pitches and selection. Exit retains changes. |
 | Mixer by foot | One channel at a time. Tracks controls loop playback level; Inputs controls live monitoring only. Track/channel hold mutes without losing level. Undo/Clear step level; hold resets unity. Bank pages four; hold Bank switches Tracks/Inputs. Eighteen-input paging is supported. |
 | Reverse | Each track pedal immediately toggles direction at its current position. Speed/pitch stay unchanged; stopped stays stopped. LED shows reverse; a small normal-Tracks marker remains after Exit. |

@@ -11,6 +11,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart'
     show computerKeyLabel;
@@ -343,7 +344,15 @@ class TracksCommands {
       clearAll();
       return KeyEventResult.handled;
     }
+    final fxInputs =
+        mode == InteractionMode.fx &&
+        overlay.state.footFx.domain == FootMixerDomain.inputs;
     if (key == LogicalKeyboardKey.keyB) {
+      // Bank's press on FX mode's Inputs turns their page.
+      if (fxInputs) {
+        overlay.nextFootFxPage();
+        return KeyEventResult.handled;
+      }
       final nextBank = overlay.state.activeBank == 0 ? 1 : 0;
       // Reveals the other bank and keeps the selection — the pedal BANK
       // footswitch semantics, via the same intent (#1960).
@@ -374,6 +383,16 @@ class TracksCommands {
     final digit = _digitOf(key);
     if (digit != null) {
       final channel = digit - 1;
+      // On FX mode's Inputs, 1–4 are the four track pedals over the page in
+      // view, and the selected track stays.
+      if (fxInputs) {
+        if (channel < ControlState.tracksPerBank) {
+          overlay.activateFootFxPedal(
+            PedalButton.values[PedalButton.track1.index + channel],
+          );
+        }
+        return KeyEventResult.handled;
+      }
       if (channel <= 7) {
         overlay.selectTrack(channel); // moves the cursor and reveals its bank
         switch (mode) {

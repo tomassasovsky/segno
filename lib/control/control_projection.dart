@@ -249,6 +249,11 @@ PedalTrackLed projectTrackLed(
       // used to light from track N's chain and stay lit when you stomped it
       // off. Present-but-null is a stale binding: R25 says it lights nothing,
       // which the old reading could not honour either.
+      // In Inputs the track switches stand for inputs: their light is the
+      // switch light alone.
+      if (overlay.footFx.domain == FootMixerDomain.inputs) {
+        return PedalTrackLed.off;
+      }
       if (boundChains.containsKey(channel)) {
         return (boundChains[channel] ?? false)
             ? PedalTrackLed.blue
@@ -601,6 +606,10 @@ List<PedalLedState?> projectPedalLights(
                   )
           ? PedalLedState.selected
           : null,
+    PedalButton.bank
+        when mode == InteractionMode.fx &&
+            overlay.footFx.domain == FootMixerDomain.inputs =>
+      overlay.footFx.page > 0 ? PedalLedState.laterBank : null,
     PedalButton.bank =>
       overlay.activeBank == 1 ? PedalLedState.laterBank : null,
     // Slot-less pedals on the hold-less performance surfaces light only
@@ -624,6 +633,14 @@ List<PedalLedState?> projectPedalLights(
             fxFace[button].emptyChain &&
             fxFace[button].hold?.reading == null =>
       null,
+    // In Inputs they light for the input's effects or their binding's.
+    PedalButton.track1 ||
+    PedalButton.track2 ||
+    PedalButton.track3 ||
+    PedalButton.track4
+        when mode == InteractionMode.fx &&
+            overlay.footFx.domain == FootMixerDomain.inputs =>
+      (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||

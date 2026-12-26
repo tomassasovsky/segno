@@ -4,9 +4,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/control/binding/foot_fx_words.dart';
+import 'package:segno/control/binding/foot_mixer_words.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -21,8 +24,10 @@ import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The FX foot mode on the stage (`FootFxStates`): each column lists the one
-/// chain its pedal reaches, its own track's or the one the pedal is bound to,
-/// and its card names what a press turns on and off and says which it is.
+/// chain its pedal reaches, that of its own track or input or the one the
+/// pedal is bound to, and its card names what a press turns on and off and
+/// says which it is. Bank pages, and its hold switches between Tracks and
+/// Inputs, as in the Mixer.
 /// Clear shows only when bound; Rec/Play, Stop and Undo keep their looper
 /// jobs, so their strip slots stay empty as in Tracks.
 class FootFxView extends StatelessWidget {
@@ -48,7 +53,16 @@ class FootFxView extends StatelessWidget {
       cancelled: control.footFxCancelled,
       activate: control.activateFootFxPedal,
     );
-    final words = FootFxWords(l10n, context.watch<TracksCubit>().state.names);
+    final inputNames = context.watch<InputsCubit>().state.names;
+    final sources = context.select<LooperBloc, List<LiveSource>>(
+      (bloc) => bloc.state.liveSources,
+    );
+    final words = FootFxWords(
+      l10n,
+      context.watch<TracksCubit>().state.names,
+      inputName: (input) => l10n.inputName(inputNames, input, sources: sources),
+    );
+    final inputs = pedals.view.domain == FootMixerDomain.inputs;
     final clear = pedals[PedalButton.clear];
     final clearPress = words.press(clear);
     // The cards line up: a hold on one keeps its place under all four.
@@ -59,10 +73,12 @@ class FootFxView extends StatelessWidget {
       key: const Key('foot_fx_view'),
       body: FootColumns(
         children: [
-          for (final button in PedalBindingKey.trackButtons)
+          for (final (slot, button) in PedalBindingKey.trackButtons.indexed)
             _FxColumn(
-              key: ValueKey(pedals[button].channel),
+              key: ValueKey((pedals.view.domain, pedals[button].channel, slot)),
               pedal: pedals[button],
+              slot: slot,
+              inputs: inputs,
               selected: controlState.cursor == pedals[button].channel,
               holdSpace: holds,
               words: words,
@@ -86,9 +102,14 @@ class FootFxView extends StatelessWidget {
             ),
           PedalButton.bank: FootPedal(
             button: PedalButton.bank,
-            press: controlState.activeBank == 0
-                ? l10n.footMixerTracksPage(5, 8)
-                : l10n.footMixerTracksPage(1, 4),
+            press: footMixerNextPageWords(
+              l10n,
+              domain: pedals.view.domain,
+              page: pedals.view.page,
+              channelCount: pedals.channelCount,
+              jackCount: pedals.jackCount,
+            ),
+            hold: footMixerOtherDomainWords(l10n, pedals.view.domain),
           ),
         },
       ),
@@ -99,6 +120,8 @@ class FootFxView extends StatelessWidget {
 class _FxColumn extends StatelessWidget {
   const new({
     required this.pedal,
+    required this.slot,
+    required this.inputs,
     required this.selected,
     required this.holdSpace,
     required this.words,
@@ -107,17 +130,39 @@ class _FxColumn extends StatelessWidget {
   });
 
   final FootFxPedal pedal;
+
+  /// The column's place, from the left.
+  final int slot;
+
+  /// Whether the columns show inputs.
+  final bool inputs;
   final bool selected;
   final bool holdSpace;
   final FootFxWords words;
   final FootContacts contacts;
+
+  /// What an Inputs column is called: its input, or what the player gave its
+  /// pedal when that is not in the input's chain.
+  String get _title {
+    final press = pedal.press;
+    if (pedal.role == FootFxRole.binding &&
+        press != null &&
+        !pedal.isInOwnChain(press)) {
+      return words.switched(pedal).name;
+    }
+    return switch (pedal.input) {
+      null => '',
+      final input => words.inputName(input),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final press = words.press(pedal);
     final hold = words.hold(pedal);
     return FootColumn(
-      channel: pedal.channel!,
+      channel: pedal.channel ?? slot,
+      inputName: inputs ? _title : null,
       mode: InteractionMode.fx,
       selected: selected,
       contacts: contacts,
@@ -137,17 +182,21 @@ class _FxColumn extends StatelessWidget {
               hold: hold,
               switched: press == null ? null : words.switched(pedal),
             ),
-      body: FootPanel(
-        // The board's 18, inside the panel's 2 px edge.
-        padding: const EdgeInsets.all(16),
-        child: LayoutBuilder(
-          builder: (context, constraints) => _FxChain(
-            pedal: pedal,
-            words: words,
-            height: constraints.maxHeight,
-          ),
-        ),
-      ),
+      // Past the last input, and over one that cannot be worked on, there is
+      // no chain to list, as the Mixer shows no level there.
+      body: pedal.own == null && pedal.press == null
+          ? const SizedBox.shrink()
+          : FootPanel(
+              // The board's 18, inside the panel's 2 px edge.
+              padding: const EdgeInsets.all(16),
+              child: LayoutBuilder(
+                builder: (context, constraints) => _FxChain(
+                  pedal: pedal,
+                  words: words,
+                  height: constraints.maxHeight,
+                ),
+              ),
+            ),
     );
   }
 }

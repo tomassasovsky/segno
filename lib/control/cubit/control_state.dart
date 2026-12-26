@@ -20,6 +20,7 @@ class ControlState extends Equatable {
     this.pedalSetupRuntimeUnsaved = false,
     this.footMixer = const FootMixerSelection(),
     this.footMixerFailure = 0,
+    this.footFx = const FootMixerSelection(),
     this.footFade = const FootFadeSelection(),
     this.footFadeFailure = 0,
     this.footFadeRefusedEmpty = 0,
@@ -157,6 +158,10 @@ class ControlState extends Equatable {
 
   /// Repeated failed Mixer mute actions notify the current flow once each.
   final int footMixerFailure;
+
+  /// What FX mode's track pedals show: Tracks, whose page is [activeBank], or
+  /// a page of Inputs. Its channel is unused.
+  final FootMixerSelection footFx;
 
   /// Transient Fade time selection; the visible bank is [activeBank].
   final FootFadeSelection footFade;
@@ -492,6 +497,7 @@ class ControlState extends Equatable {
     bool? pedalSetupRuntimeUnsaved,
     FootMixerSelection? footMixer,
     int? footMixerFailure,
+    FootMixerSelection? footFx,
     FootFadeSelection? footFade,
     int? footFadeFailure,
     int? footFadeRefusedEmpty,
@@ -569,6 +575,7 @@ class ControlState extends Equatable {
         pedalSetupPersistenceUncertain ?? this.pedalSetupPersistenceUncertain,
     footMixer: footMixer ?? this.footMixer,
     footMixerFailure: footMixerFailure ?? this.footMixerFailure,
+    footFx: footFx ?? this.footFx,
     footFade: footFade ?? this.footFade,
     footFadeFailure: footFadeFailure ?? this.footFadeFailure,
     footFadeRefusedEmpty: footFadeRefusedEmpty ?? this.footFadeRefusedEmpty,
@@ -651,6 +658,7 @@ class ControlState extends Equatable {
     pedalSetupRuntimeUnsaved,
     footMixer,
     footMixerFailure,
+    footFx,
     footFade,
     footFadeFailure,
     footFadeRefusedEmpty,

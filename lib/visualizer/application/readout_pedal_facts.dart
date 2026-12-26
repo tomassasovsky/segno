@@ -39,12 +39,14 @@ const List<PedalButton> kReadoutPedals = [
 /// is what each pedal drives in FX mode, so both screens say the same words.
 /// The Mixer pages on its own, so its track pedals follow [mixer] instead of
 /// [bank]; on an Inputs page they reach what [mixerInput] names by slot.
+/// [inputName] is what a live input or an instrument is called.
 ReadoutPedals? readoutPedalsOf(
   AppLocalizations l10n, {
   required InteractionMode mode,
   required int bank,
   required List<String> trackNames,
   required SelectedTrack selected,
+  required String Function(int input) inputName,
   FootFxProjection? fx,
   PedalSetup pedalSetup = const PedalSetup(),
   FootMixerSelection mixer = const FootMixerSelection(),
@@ -53,8 +55,12 @@ ReadoutPedals? readoutPedalsOf(
   if (mode == InteractionMode.tuner) return null;
   final mixerInputs =
       mode == InteractionMode.mixer && mixer.domain == FootMixerDomain.inputs;
+  final fxInputs =
+      mode == InteractionMode.fx && fx?.view.domain == FootMixerDomain.inputs;
   // The track pedals are 1 to 4 on every page of inputs.
-  final reached = mode != InteractionMode.mixer
+  final reached = fxInputs
+      ? 0
+      : mode != InteractionMode.mixer
       ? bank
       : mixerInputs
       ? 0
@@ -105,12 +111,18 @@ ReadoutPedals? readoutPedalsOf(
       },
       InteractionMode.fx => switch (button) {
         PedalButton.undo => l10n.readoutPedalUndo,
+        PedalButton.bank when fxInputs => l10n.footSessionsNextPage,
         PedalButton.bank =>
           bank == 0
               ? l10n.footMixerTracksPage(5, 8)
               : l10n.footMixerTracksPage(1, 4),
         _ when fx != null =>
-          FootFxWords(l10n, trackNames).press(fx[button]) ?? '',
+          FootFxWords(
+                l10n,
+                trackNames,
+                inputName: inputName,
+              ).press(fx[button], named: true) ??
+              '',
         _ => '',
       },
       InteractionMode.mixer => switch (button) {
@@ -225,7 +237,7 @@ ReadoutPedals? readoutPedalsOf(
 
   return ReadoutPedals(
     title: l10n.readoutFootModeTitle(_modeName(l10n, mode)).toUpperCase(),
-    help: _help(l10n, mode),
+    help: fxInputs ? l10n.readoutPedalHelpFxInputs : _help(l10n, mode),
     tone: readoutModeToneOf(mode),
     pedals: [
       for (final button in kReadoutPedals)

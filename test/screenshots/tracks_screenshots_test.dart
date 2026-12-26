@@ -2032,6 +2032,90 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // SEG-298: FX mode's Inputs, reached with a Bank hold. Input 1's effects are
+  // on and input 2's off, input 3 has none, and the fourth pedal is assigned
+  // to the main output.
+  for (final scene in ['inputs', 'inputs_es', 'inputs_large', 'inputs_page']) {
+    testWidgets('Foot FX $scene', (tester) async {
+      final spanish = scene == 'inputs_es';
+      inputNames = {0: spanish ? 'Guitarra' : 'Guitar', 1: 'Voz', 4: 'Synth'};
+      BuiltInEffect fx(TrackEffectType type) =>
+          BuiltInEffect(type: type, slotId: type.name);
+      final effects = {
+        0: [fx(TrackEffectType.drive), fx(TrackEffectType.delay)],
+        1: [fx(TrackEffectType.reverb), fx(TrackEffectType.filter)],
+        4: [fx(TrackEffectType.echo)],
+      };
+      final output = [fx(TrackEffectType.compressor)];
+      when(repository.allMonitors).thenReturn({
+        for (final MapEntry(key: input, value: chain) in effects.entries)
+          input: InputMonitor(
+            input: input,
+            effects: chain,
+            chainEnabled: input != 1,
+          ),
+      });
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      for (var input = 0; input < 6; input++) {
+        when(() => repository.monitorEffects(input))
+            .thenReturn(effects[input] ?? const []);
+        when(() => repository.monitorChainEnabled(input))
+            .thenReturn(input != 1);
+      }
+      when(() => repository.outputEffects(0)).thenReturn(output);
+      when(() => repository.outputChainEnabled(0)).thenReturn(true);
+      seed(
+        LooperState(
+          outputBusCount: 1,
+          outputChains: {0: FxChainEnvelope(entries: output)},
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 6,
+            outputChannels: 2,
+          ),
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              Track(channel: channel),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => control.setGlobalBindings(
+          PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
+              target: const FxChainTarget(FxAddress(stage: FxStage.output))
+                  .canonicalString(),
+            ),
+          ]),
+        ),
+      );
+      control
+        ..setMode(InteractionMode.fx)
+        ..switchFootFxDomain();
+      if (scene == 'inputs_page') control.nextFootFxPage();
+      await pump(
+        tester,
+        locale: spanish ? const Locale('es') : null,
+        largeText: scene == 'inputs_large',
+      );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_fx_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in ['default', 'held', 'spanish', 'pedal', 'pedal-es']) {
     testWidgets('Foot FX $scene accepted scene', (tester) async {
       // Every pedal is bound to an input's chain, or to one effect in it.
@@ -2775,6 +2859,7 @@ void main() {
     'rec_warnings_message_backing',
     'saving',
     'menu_empty',
+    'menu_empty_es',
     'menu_backing',
     'menu_backing_es',
   ]) {
