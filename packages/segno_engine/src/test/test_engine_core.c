@@ -42180,6 +42180,7 @@ static int shard_init(void) {
 }
 
 #include "test_engine_band_rhythm.h"
+#include "test_engine_track_wait.h"
 
 int main(void) {
   if (shard_init() != 0) return 2;
@@ -42294,6 +42295,7 @@ int main(void) {
   SHARD(run_engine_clock_send_tests);
   SHARD(run_tempo_follow_tests);
   SHARD(run_band_rhythm_tests);
+  SHARD(run_track_wait_tests);
   if (getenv("SEGNO_FOLLOW_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_pitch_keep_tests);
   if (getenv("SEGNO_PITCH_TESTS_ONLY")) return g_failures ? 1 : 0;

@@ -13,6 +13,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -396,7 +397,7 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
             ? bloc.state.transport.tempoBpm
             : null,
       );
-      return [if (clock != null) l10n.setupBpmIn(clock.round())];
+      return [if (clock != null) l10n.setupBpmIn(tempoFigure(clock))];
     case SetupDestination.displays:
       final level = context.select<DisplayBrightnessCubit, double>(
         (cubit) => cubit.state.levelOf(DisplayRole.main),
