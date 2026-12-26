@@ -1523,6 +1523,7 @@
     "oversamplers",
     "coefs",
     "GLES",
+    "multiband",
     "multisampled",
     "debugfs",
     "EVIOCGNAME",
