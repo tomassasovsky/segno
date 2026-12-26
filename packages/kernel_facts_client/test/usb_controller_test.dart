@@ -114,17 +114,22 @@ void main() {
       expect(shares(), isFalse);
     });
 
-    test('passes over an input that cannot be read, wherever it is '
-        'listed', () {
-      card(2, '$b/1-2/1-2.1/1-2.1:1.0');
-      // Listed, but gone by the time they are read: on both sides of the
-      // touch screens, as the list has no set order.
-      for (final index in [1, 2, 8, 9]) {
-        link('input', 'input$index', '$b/1-3/input/input$index');
-      }
-      touchScreens(b);
-      expect(shares(), isTrue);
-    });
+    // The list has no set order, so each in turn is the touch screen: at most
+    // one of them is listed before every input that has gone.
+    for (final touch in [1, 2, 3]) {
+      test('passes over inputs that have gone, with the touch screen at '
+          'input$touch', () {
+        card(2, '$b/1-2/1-2.1/1-2.1:1.0');
+        for (final index in [1, 2, 3]) {
+          if (index == touch) {
+            input(index, '$b/1-2/1-2.3/1-2.3:1.0');
+          } else {
+            link('input', 'input$index', '$b/1-3/input/input$index');
+          }
+        }
+        expect(shares(), isTrue);
+      });
+    }
 
     test('is false where there is no sysfs', () {
       expect(
