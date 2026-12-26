@@ -44,6 +44,19 @@
             }
         }
     },
+    "sharedPortTitle": "Move the {device} to the other USB port",
+    "@sharedPortTitle": {
+        "description": "Standing message on the stage, and the line under Audio interface in Setup, while the audio interface is on the USB port the touch screens share (SEG-302). The other port may have something in it, so never say it is free.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "sharedPortBody": "Sharing this port can cause dropouts in the sound.",
+    "@sharedPortBody": {
+        "description": "After sharedPortTitle on the stage: why to move it."
+    },
     "deviceLostBannerAction": "Setup",
     "@deviceLostBannerAction": {
         "description": "Inline action on the device-lost message — opens the tray's Audio domain on the Device tab."

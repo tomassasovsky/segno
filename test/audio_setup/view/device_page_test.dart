@@ -249,6 +249,7 @@ void main() {
     WidgetTester tester, {
     LooperState looper = const LooperState(status: _open),
     bool loadRecordStart = true,
+    bool sharedPort = false,
     bool effectsFailed = false,
   }) async {
     tester.view
@@ -270,6 +271,7 @@ void main() {
       // No periodic re-enumeration: a timer live for the length of the test
       // body fails the binding's invariant check before any tearDown runs.
       deviceRefreshInterval: Duration.zero,
+      cardSharesTouchController: (_) => sharedPort,
     );
     inputs = InputsCubit(settings: settings, repository: repository);
     final quantizeOwner = RecordTimingSettings(
@@ -423,6 +425,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(l10n.audioChooseNotPlugged), findsOneWidget);
     });
+
+    for (final shared in [true, false]) {
+      testWidgets('says to move it only from the shared USB port ($shared)', (
+        tester,
+      ) async {
+        when(() => repository.lastEngineConfig).thenReturn(
+          const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':2,0'),
+        );
+        when(repository.devices).thenReturn(const [
+          AudioDevice(
+            id: ':2,0',
+            name: 'Scarlett 4i4 USB',
+            isDefault: false,
+            isInput: false,
+          ),
+        ]);
+        await pump(tester, sharedPort: shared);
+        // Dismissing the stage's message leaves the page's line.
+        audio.dismissSharedPort();
+        await tester.pump();
+        expect(
+          find.text(l10nOf(tester).sharedPortTitle('Scarlett 4i4 USB')),
+          shared ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     testWidgets('every output off gets a banner, not silence', (tester) async {
       await pump(

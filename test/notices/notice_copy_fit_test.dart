@@ -11,8 +11,8 @@ import '../helpers/notice_copies.dart';
 import '../helpers/text_fit.dart';
 
 /// The stage's top bar at 1920 x 1080: its side groups are 296 and 312
-/// wide, which leaves the centre 1128 (the room on every other screen is
-/// wider).
+/// wide, which leaves the centre 1128. A message too long for one line goes
+/// to two smaller ones, as on the stage band and in the Library's bar.
 class _StageBar extends StatelessWidget {
   const new();
 
@@ -27,7 +27,7 @@ class _StageBar extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: 60),
             child: TopBarLayout(
               leading: SizedBox(width: 296, height: 60),
-              centre: NoticeBarMessage(),
+              centre: NoticeBarMessage(twoLines: true),
               trailing: SizedBox(width: 312, height: 60),
             ),
           ),
@@ -85,26 +85,39 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         final row = find.byKey(Key('notice_bar_copy_$index'));
-        final title = tester.renderObject<RenderParagraph>(
+        // The whole sentence when it takes two lines, else its parts.
+        final wrapped = find.descendant(
+          of: row,
+          matching: find.byKey(const Key('notice_sentence_wrapped')),
+        );
+        final wraps = wrapped.evaluate().isNotEmpty;
+        final words = tester.renderObject<RenderParagraph>(
           find.descendant(
-            of: find.descendant(
-              of: row,
-              matching: find.byKey(const Key('notice_sentence_title')),
-            ),
+            of: wraps
+                ? wrapped
+                : find.descendant(
+                    of: row,
+                    matching: find.byKey(const Key('notice_sentence_title')),
+                  ),
             matching: find.byType(RichText),
           ),
         );
-        final problems = [
-          if (title.didExceedMaxLines) 'title cut',
-          if (copy.body != null &&
-              find
+        final said = words.text.toPlainText();
+        final saysBody = wraps
+            ? [
+                copy.body,
+                copy.shortBody,
+              ].nonNulls.any((body) => said.endsWith(body(l10n)))
+            : find
                   .descendant(
                     of: row,
                     matching: find.byKey(const Key('notice_sentence_body')),
                   )
                   .evaluate()
-                  .isEmpty)
-            'body left out',
+                  .isNotEmpty;
+        final problems = [
+          if (words.didExceedMaxLines) 'title cut',
+          if (copy.body != null && !saysBody) 'body left out',
           if (copy.action != null &&
               find
                   .descendant(of: row, matching: find.text(copy.action!(l10n)))

@@ -128,6 +128,7 @@ class App extends StatefulWidget {
     this.abletonLibrary,
     this.audioRecoveryConfig,
     this.appliance = false,
+    this.cardSharesTouchController,
     super.key,
   });
 
@@ -168,6 +169,10 @@ class App extends StatefulWidget {
   /// Whether this is the console, as the composition root decided it.
   /// Settings shows Power only there.
   final bool appliance;
+
+  /// Whether a sound card is on the USB controller the touch screens use,
+  /// which makes its port the wrong one (SEG-302). Null off the console.
+  final bool Function(int card)? cardSharesTouchController;
 
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
@@ -944,6 +949,7 @@ class _AppState extends State<App> {
               settings: context.read<SettingsRepository>(),
               guards: widget.guards,
               backing: widget.backingRepository,
+              cardSharesTouchController: widget.cardSharesTouchController,
             ),
           ),
           // Eager (not lazy): the MIDI-setup cubit performs the launch
