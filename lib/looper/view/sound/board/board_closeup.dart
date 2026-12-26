@@ -38,7 +38,10 @@ class BoardCloseUp extends StatelessWidget {
     required this.onSwap,
     required this.onCopy,
     required this.onReset,
+    required this.onFootswitch,
     required this.onRemove,
+    this.footswitchOpen = false,
+    this.footswitchKey,
     super.key,
   });
 
@@ -74,6 +77,15 @@ class BoardCloseUp extends StatelessWidget {
 
   /// Puts every setting back to how the pedal comes.
   final VoidCallback onReset;
+
+  /// Opens the footswitches that can turn it on and off.
+  final VoidCallback onFootswitch;
+
+  /// Whether they are open.
+  final bool footswitchOpen;
+
+  /// Finds the button that opens them.
+  final Key? footswitchKey;
 
   /// Takes it off the board.
   final VoidCallback onRemove;
@@ -164,36 +176,48 @@ class BoardCloseUp extends StatelessWidget {
         ),
         SizedBox(
           height: 90,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 10,
-            children: [
-              BoardButton(
-                key: const Key('board_swap'),
-                label: l10n.boardSwap,
-                glyph: BoardGlyph.swap,
-                onTap: onSwap,
-              ),
-              BoardButton(
-                key: const Key('board_copy'),
-                label: l10n.boardCopyTo,
-                glyph: BoardGlyph.copy,
-                on: copying,
-                onTap: onCopy,
-              ),
-              BoardButton(
-                key: const Key('board_reset'),
-                label: l10n.boardReset,
-                glyph: BoardGlyph.reset,
-                onTap: onReset,
-              ),
-              BoardButton(
-                key: const Key('board_remove'),
-                label: l10n.boardRemove,
-                glyph: BoardGlyph.trash,
-                onTap: onRemove,
-              ),
-            ],
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              spacing: 10,
+              children: [
+                BoardButton(
+                  key: const Key('board_swap'),
+                  label: l10n.boardSwap,
+                  glyph: BoardGlyph.swap,
+                  onTap: onSwap,
+                ),
+                BoardButton(
+                  key: const Key('board_copy'),
+                  label: l10n.boardCopyTo,
+                  glyph: BoardGlyph.copy,
+                  on: copying,
+                  onTap: onCopy,
+                ),
+                BoardButton(
+                  key: const Key('board_reset'),
+                  label: l10n.boardReset,
+                  glyph: BoardGlyph.reset,
+                  onTap: onReset,
+                ),
+                KeyedSubtree(
+                  key: footswitchKey,
+                  child: BoardButton(
+                    key: const Key('board_footswitch'),
+                    label: l10n.boardFootswitch,
+                    glyph: BoardGlyph.footswitch,
+                    on: footswitchOpen,
+                    onTap: onFootswitch,
+                  ),
+                ),
+                BoardButton(
+                  key: const Key('board_remove'),
+                  label: l10n.boardRemove,
+                  glyph: BoardGlyph.trash,
+                  onTap: onRemove,
+                ),
+              ],
+            ),
           ),
         ),
       ],
