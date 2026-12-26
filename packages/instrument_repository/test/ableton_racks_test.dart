@@ -273,6 +273,8 @@ void main() {
       ('AutoFilter2', 'SideChain/OnOff', 'false', 'true'),
       ('AutoFilter', 'LegacyMode', 'false', 'true'),
       ('AutoFilter', 'SideChain/OnOff', 'false', 'true'),
+      ('MultibandDynamics', 'SideListen', 'false', 'true'),
+      ('MultibandDynamics', 'SideChain/OnOff', 'false', 'true'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([
