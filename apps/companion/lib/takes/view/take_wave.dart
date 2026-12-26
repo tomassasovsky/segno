@@ -6,6 +6,7 @@ import 'package:companion/takes/cubit/balance_cubit.dart';
 import 'package:companion/takes/cubit/listening_cubit.dart';
 import 'package:companion/takes/cubit/takes_cubit.dart';
 import 'package:companion/takes/cubit/trim_cubit.dart';
+import 'package:companion/takes/view/seek_wave.dart';
 import 'package:companion/takes/view/take_text.dart';
 import 'package:companion/takes/view/trim_end.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -31,16 +32,15 @@ class const TakeWave({
 }
 
 class _TakeWaveState extends State<TakeWave> {
-  final ValueNotifier<double?> _head = ValueNotifier(null);
-
-  /// Where a finger has it, 0 to 1.
-  double? _held;
+  late final ValueNotifier<double?> _heard = ValueNotifier(
+    _lineOf(context.read<ListeningCubit>().state),
+  );
 
   Take get _take => widget.take;
 
   @override
   void dispose() {
-    _head.dispose();
+    _heard.dispose();
     super.dispose();
   }
 
@@ -59,24 +59,10 @@ class _TakeWaveState extends State<TakeWave> {
         : position;
   }
 
-  void _follow(ListeningState state) {
-    if (_held != null) return;
-    _head.value = state.isOn || state.position > Duration.zero
-        ? _placeOf(state.position)
-        : null;
-  }
-
-  void _turn(double place) {
-    setState(() => _held = place);
-    _head.value = place;
-  }
-
-  void _let() {
-    if (!mounted) return;
-    final held = _held;
-    setState(() => _held = null);
-    if (held != null) widget.onListen?.call(_positionAt(held));
-  }
+  double? _lineOf(ListeningState state) =>
+      state.isOn || state.position > Duration.zero
+      ? _placeOf(state.position)
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -94,14 +80,9 @@ class _TakeWaveState extends State<TakeWave> {
     final heard = context.select<ListeningCubit, int>(
       (cubit) => cubit.state.position.inSeconds,
     );
-    final place = _held ?? _placeOf(Duration(seconds: heard));
     final listen = widget.onListen;
-    String textAt(double place) => l10n.takesPosition(
-      timeText(_positionAt(place)),
-      timeText(_take.heardLength),
-    );
     return BlocListener<ListeningCubit, ListeningState>(
-      listener: (context, state) => _follow(state),
+      listener: (context, state) => _heard.value = _lineOf(state),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -111,41 +92,26 @@ class _TakeWaveState extends State<TakeWave> {
               horizontal: widget.inset,
               vertical: 4,
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) => Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (picture == null && !hasTracks) _NoPicture(wait),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTapUp: listen == null
-                        ? null
-                        : (details) => listen(
-                            _positionAt(
-                              details.localPosition.dx / constraints.maxWidth,
-                            ),
-                          ),
-                    child: CompanionDrag(
-                      axis: Axis.horizontal,
-                      value: place,
-                      label: l10n.takesPlace,
-                      text: textAt(place),
-                      textAt: textAt,
-                      onChanged: listen == null ? null : _turn,
-                      onEnd: _let,
-                      builder: (context, {required held}) => Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _Picture(picture),
-                          const _TrimmedAway(),
-                          Playhead(position: _head),
-                        ],
-                      ),
-                    ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (picture == null && !hasTracks) _NoPicture(wait),
+                SeekWave(
+                  heard: _heard,
+                  place: _placeOf(Duration(seconds: heard)),
+                  textAt: (place) => l10n.takesPosition(
+                    timeText(_positionAt(place)),
+                    timeText(_take.heardLength),
                   ),
-                ],
-              ),
+                  onSeek: listen == null
+                      ? null
+                      : (place) => listen(_positionAt(place)),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [_Picture(picture), const _TrimmedAway()],
+                  ),
+                ),
+              ],
             ),
           ),
           _TrimEnds(inset: widget.inset),

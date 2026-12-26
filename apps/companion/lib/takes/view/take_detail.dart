@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:companion/edit/edit_text.dart' show framesText;
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/takes/balance/balance_section.dart';
+import 'package:companion/takes/balance/track_faders.dart';
 import 'package:companion/takes/cubit/balance_cubit.dart';
+import 'package:companion/takes/cubit/edited_cubit.dart';
 import 'package:companion/takes/cubit/listening_cubit.dart';
 import 'package:companion/takes/cubit/takes_cubit.dart';
 import 'package:companion/takes/cubit/trim_cubit.dart';
 import 'package:companion/takes/send/send_dialog.dart';
+import 'package:companion/takes/view/edited_wave.dart';
 import 'package:companion/takes/view/take_notes.dart';
 import 'package:companion/takes/view/take_text.dart';
 import 'package:companion/takes/view/take_wave.dart';
@@ -48,6 +52,13 @@ class const TakeDetail({
           takeId: take.id,
         ),
       ),
+      BlocProvider(
+        create: (context) => EditedCubit(
+          takes: context.read<TakesRepository>(),
+          edits: context.read<EditRepository>(),
+          takeId: take.id,
+        ),
+      ),
     ],
     child: TakeDetailView(take: take, onEdit: onEdit),
   );
@@ -66,9 +77,14 @@ class _TakeDetailViewState extends State<TakeDetailView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Another tab or Edit shows. The page stays, its sound does not.
-    if (!TickerMode.valuesOf(context).enabled) {
+    final edited = context.read<EditedCubit>();
+    if (TickerMode.valuesOf(context).enabled) {
+      // Back from Edit, maybe.
+      unawaited(edited.refresh());
+    } else {
+      // Another tab or Edit shows. The page stays, its sound does not.
       unawaited(context.read<ListeningCubit>().leave());
+      unawaited(edited.stop());
     }
   }
 
@@ -80,12 +96,41 @@ class _TakeDetailViewState extends State<TakeDetailView> {
     ),
   );
 
+  void _choose({required bool edited}) {
+    unawaited(context.read<ListeningCubit>().leave());
+    unawaited(context.read<EditedCubit>().choose(edited: edited));
+  }
+
+  void _send(TakeEdit? edit) {
+    final l10n = context.l10n;
+    final take = widget.take;
+    unawaited(
+      showSendDialog(
+        context,
+        takeId: take.id,
+        name: take.name,
+        at: take.at,
+        songText: edit == null
+            ? songText(l10n, take)
+            : l10n.takesSendEdited(framesText(edit, edit.length)),
+        here: take.here,
+        edit: edit,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final take = widget.take;
     final scale = context.scale;
     final wide = context.isWide;
+    final hasEdit = context.select<EditedCubit, bool>(
+      (cubit) => cubit.state.edit != null,
+    );
+    final edit = context.select<EditedCubit, TakeEdit?>(
+      (cubit) => cubit.state.shown,
+    );
     final isThere = context.select<TakesCubit, bool>(
       (cubit) => cubit.state.link == ConsoleLinkStatus.online,
     );
@@ -101,7 +146,7 @@ class _TakeDetailViewState extends State<TakeDetailView> {
             send: CompanionButton(
               label: l10n.takesSend,
               icon: CompanionIcons.send,
-              onPressed: () => unawaited(showSendDialog(context, take)),
+              onPressed: () => _send(edit),
             ),
             actions: [
               CompanionButton(
@@ -109,43 +154,75 @@ class _TakeDetailViewState extends State<TakeDetailView> {
                 icon: CompanionIcons.edit,
                 onPressed: onEdit,
               ),
-              _ListenButton(onListen: canListen ? _listen : null),
+              if (edit == null)
+                _ListenButton(onListen: canListen ? _listen : null)
+              else
+                const _ListenEditedButton(),
             ],
           ),
+          if (hasEdit)
+            Padding(
+              padding: side.add(EdgeInsets.only(bottom: scale(12))),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: CompanionSegmented<bool>(
+                  segments: {true: l10n.takesEdited, false: l10n.takesAsPlayed},
+                  selected: edit != null,
+                  onSelected: (edited) => _choose(edited: edited),
+                ),
+              ),
+            ),
           SizedBox(
             height:
                 8 +
                 (wide
                     ? (MediaQuery.heightOf(context) * .322).clamp(150, 330)
                     : 180),
-            child: TakeWave(
-              take: take,
-              onListen: canListen ? _listen : null,
-              inset: scale(wide ? 32 : 22),
-            ),
+            child: edit == null
+                ? TakeWave(
+                    take: take,
+                    onListen: canListen ? _listen : null,
+                    inset: scale(wide ? 32 : 22),
+                  )
+                : Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: scale(wide ? 32 : 22),
+                      vertical: 4,
+                    ),
+                    child: EditedWave(edit: edit),
+                  ),
           ),
-          if (wide) Padding(padding: side, child: const _PartNames()),
+          if (wide) Padding(padding: side, child: _PartNames(edit)),
           Padding(
             padding: side.add(EdgeInsets.only(top: scale(12))),
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               spacing: scale(12),
               runSpacing: scale(4),
-              children: [
-                _Position(take: take),
-                const _TrimText(),
-              ],
+              children: edit == null
+                  ? [_Position(take: take), const _TrimText()]
+                  : [_EditedPosition(edit), const _NeverChanged()],
             ),
           ),
           Padding(
             padding: side.add(EdgeInsets.only(top: scale(12))),
-            child: TakeNotes(take: take, canListen: canListen),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _EditedNote(),
+                if (edit == null) TakeNotes(take: take, canListen: canListen),
+              ],
+            ),
           ),
           Padding(
             padding: side.add(EdgeInsets.only(top: scale(14), bottom: 26)),
-            child: BalanceSection(
-              onDownload: take.here == TakeFiles.everyTrack ? null : onEdit,
-            ),
+            child: edit == null
+                ? BalanceSection(
+                    onDownload: take.here == TakeFiles.everyTrack
+                        ? null
+                        : onEdit,
+                  )
+                : _EditedBalance(edit),
           ),
         ],
       ),
@@ -153,13 +230,14 @@ class _TakeDetailViewState extends State<TakeDetailView> {
   }
 }
 
-/// The letters of the parts, each under its own.
-class const _PartNames() extends StatelessWidget {
+/// The names of the parts, each under its own: those of the edit, or the
+/// letters of the take as it was played.
+class const _PartNames(final TakeEdit? edit) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final take = context.select<BalanceCubit, TakeEdit?>(
-      (cubit) => cubit.state.take,
-    );
+    final take =
+        edit ??
+        context.select<BalanceCubit, TakeEdit?>((cubit) => cubit.state.take);
     if (take == null) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: context.scale(4)),
@@ -328,6 +406,27 @@ class const _ListenButton({
   }
 }
 
+class const _ListenEditedButton() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final edited = context.read<EditedCubit>();
+    final isPlaying = context.select<EditedCubit, bool>(
+      (cubit) => cubit.state.isPlaying,
+    );
+    return CompanionPlayButton(
+      playing: isPlaying,
+      label: isPlaying ? l10n.stop : l10n.takesListen,
+      onPressed: () => unawaited(
+        isPlaying
+            ? edited.stop()
+            // It goes on from where it was stopped.
+            : edited.play(from: edited.state.position),
+      ),
+    );
+  }
+}
+
 /// What is heard now. It changes once a second.
 class const _Position({required final Take take}) extends StatelessWidget {
   @override
@@ -335,15 +434,81 @@ class const _Position({required final Take take}) extends StatelessWidget {
     final at = context.select<ListeningCubit, int>(
       (cubit) => cubit.state.position.inSeconds,
     );
-    return Text(
+    return _Quiet(
       context.l10n.takesPosition(
         timeText(Duration(seconds: at)),
         timeText(take.heardLength),
       ),
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: context.colors.sub,
-        fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
+}
+
+class const _EditedPosition(final TakeEdit edit) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final at = context.select<EditedCubit, int>(
+      (cubit) => cubit.state.position.inSeconds,
+    );
+    return _Quiet(
+      context.l10n.takesPosition(
+        timeText(Duration(seconds: at)),
+        framesText(edit, edit.length),
       ),
+    );
+  }
+}
+
+class const _NeverChanged() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => _Quiet(context.l10n.takesNeverChanged);
+}
+
+/// A line under the picture.
+class const _Quiet(final String text) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+      color: context.colors.sub,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
+}
+
+/// What went wrong with the edit.
+class const _EditedNote() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final trouble = context.select<EditedCubit, EditedTrouble?>(
+      (cubit) => cubit.state.trouble,
+    );
+    return switch (trouble) {
+      EditedTrouble.unread => TakeNote(l10n.editUnread),
+      EditedTrouble.unkept => TakeNote(l10n.editUnkept),
+      EditedTrouble.noFile => TakeNote(l10n.editNoFile),
+      null => const SizedBox.shrink(),
+    };
+  }
+}
+
+/// How loud each track of the edit is.
+class const _EditedBalance(final TakeEdit edit) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<EditedCubit>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: context.scale(8),
+      children: [
+        const BalanceTitle(),
+        TrackFaders(
+          edit: edit,
+          gains: [for (final track in edit.tracks) track.level],
+          onChanged: cubit.turn,
+          onEnd: () => unawaited(cubit.release()),
+        ),
+      ],
     );
   }
 }

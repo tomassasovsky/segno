@@ -344,6 +344,8 @@
     "takesSendMaking": "Preparando: {percent} %",
     "takesSendNoRoom": "No hubo espacio en este dispositivo",
     "takesSendNoMenu": "No se abrió el menú de compartir",
+    "takesSendSilent": "Todas las pistas están silenciadas, así que no hay nada que enviar",
+    "takesEditedName": "{name} editada",
     "@@edit": "Edit",
     "editTitle": "Editar",
     "editLoops": "Loops",

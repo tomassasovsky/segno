@@ -192,6 +192,52 @@ void main() {
         await saved.wait;
         expect(levels, [0.1, 0.3]);
       });
+
+      test('open waits for the change that is being written', () async {
+        final store = _MockDocumentStore();
+        final written = Completer<void>();
+        Map<String, Object?>? kept;
+        when(() => store.read(any())).thenAnswer((_) async => kept);
+        when(() => store.write(any(), any())).thenAnswer((call) async {
+          await written.future;
+          kept = call.positionalArguments[1] as Map<String, Object?>;
+        });
+        final edits = EditRepository(
+          documents: store,
+          player: FakeTakePlayer(),
+        );
+        final edit = gridEdit(['X']);
+
+        final saved = edits.save(edit);
+        final opened = edits.open(gridSource);
+        final has = edits.hasEdit('take-1');
+        await pumpEventQueue();
+        written.complete();
+
+        expect(await opened, edit);
+        expect(await has, isTrue);
+        await saved;
+      });
+
+      test('open gives the one before when a change cannot be '
+          'written', () async {
+        final store = _MockDocumentStore();
+        when(() => store.read(any())).thenAnswer((_) async => null);
+        when(() => store.write(any(), any())).thenAnswer((_) async {
+          throw const DocumentStoreException('edit-take-1');
+        });
+        final edits = EditRepository(
+          documents: store,
+          player: FakeTakePlayer(),
+        );
+
+        final saved = expectLater(
+          edits.save(gridEdit(['X'])),
+          throwsA(isA<EditDocumentException>()),
+        );
+        expect(await edits.open(gridSource), isNull);
+        await saved;
+      });
     });
 
     group('picture', () {

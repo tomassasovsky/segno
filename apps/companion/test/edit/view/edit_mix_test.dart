@@ -60,7 +60,7 @@ void main() {
 
       await tap(tester, find.text(l10n.editLoops));
       expect(find.byType(EditMix), findsNothing);
-      expect(find.text(l10n.editWholeSong), findsOneWidget);
+      expect(find.text(l10n.editHintSquares), findsOneWidget);
     });
 
     testWidgets('makes one step of each drag', (tester) async {

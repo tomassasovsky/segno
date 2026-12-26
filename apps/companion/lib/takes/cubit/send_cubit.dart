@@ -9,9 +9,9 @@ import 'package:takes_repository/takes_repository.dart';
 
 part 'send_state.dart';
 
-/// Writes a take, trimmed and balanced, to files that other apps can read, and
-/// hands them over. What is not on this device comes first. It stops when it is
-/// closed, and keeps the screen on until then.
+/// Writes a take, edited or else trimmed and balanced, to files that other apps
+/// can read, and hands them over. What is not on this device comes first. It
+/// stops when it is closed, and keeps the screen on until then.
 class SendCubit extends Cubit<SendState> {
   new({
     required this._takeId,
@@ -21,9 +21,17 @@ class SendCubit extends Cubit<SendState> {
     required this._takes,
     required this._edits,
     required this._screen,
+    this._edit,
   }) : super(const SendState()) {
     _screen.hold(this);
-    _hearing = [_takes.local.listen(_found), _takes.download.listen(_came)];
+    _hearing = [
+      _console.states.listen((_) => _look()),
+      if (_edit == null) ...[
+        _takes.local.listen(_found),
+        _takes.download.listen(_came),
+      ],
+    ];
+    _look();
   }
 
   final String _takeId;
@@ -33,6 +41,9 @@ class SendCubit extends Cubit<SendState> {
   final TakesRepository _takes;
   final EditRepository _edits;
   final ScreenRepository _screen;
+
+  /// What is sent in place of the take as it was played.
+  final TakeEdit? _edit;
   late final List<StreamSubscription<void>> _hearing;
   StreamSubscription<void>? _writing;
   LocalTake? _take;
@@ -47,8 +58,9 @@ class SendCubit extends Cubit<SendState> {
   /// Sends it.
   Future<void> send() async {
     if (state.isBusy) return;
+    if (_edit case final edit?) return await _write(() async => edit);
     if (_take case final take? when take.folder != null) {
-      return await _write(take);
+      return await _write(() => _read(take));
     }
     final access = _console.access;
     if (access == null) return;
@@ -59,6 +71,17 @@ class SendCubit extends Cubit<SendState> {
       files: TakeFiles.mix,
       name: _name,
       at: _at,
+    );
+  }
+
+  void _look() {
+    if (isClosed) return;
+    emit(
+      state._with(
+        progress: state.progress,
+        trouble: state.trouble,
+        isThere: _console.state.link == ConsoleLinkStatus.online,
+      ),
     );
   }
 
@@ -79,7 +102,9 @@ class SendCubit extends Cubit<SendState> {
   void _found(List<LocalTake> local) {
     _take = local.where((take) => take.id == _takeId).firstOrNull;
     if (_take case final take? when take.folder != null) {
-      if (state.step == SendStep.fetching) unawaited(_write(take));
+      if (state.step == SendStep.fetching) {
+        unawaited(_write(() => _read(take)));
+      }
     } else {
       unawaited(_ask());
     }
@@ -98,16 +123,18 @@ class SendCubit extends Cubit<SendState> {
     }
   }
 
-  Future<void> _write(LocalTake take) async {
+  /// [take] as it was played, with what the player changed in Takes.
+  Future<TakeEdit> _read(LocalTake take) async => _editOf(
+    await _edits.read(EditSource(takeId: _takeId, folder: take.folder!.path)),
+    take,
+  );
+
+  Future<void> _write(Future<TakeEdit> Function() read) async {
     emit(state._with(step: SendStep.writing));
-    final folder = take.folder!;
     final String to;
     final TakeEdit edit;
     try {
-      final files = await _edits.read(
-        EditSource(takeId: _takeId, folder: folder.path),
-      );
-      edit = _editOf(files, take);
+      edit = await read();
       to = await _takes.sendFolder();
     } on EditSourceException {
       return _fail(SendTrouble.unreadable);
@@ -118,6 +145,11 @@ class SendCubit extends Cubit<SendState> {
     if (isClosed) return;
     // Its log says that no track ever played.
     if (edit.tracks.isEmpty) return _fail(SendTrouble.unreadable);
+    // Nothing would come out.
+    if (!Iterable<int>.generate(edit.tracks.length)
+        .any((track) => isHeard(edit, track))) {
+      return _fail(SendTrouble.silent);
+    }
     _writing = _edits
         .render(
           edit,

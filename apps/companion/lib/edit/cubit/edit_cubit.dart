@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion/edit/beat/beat_taps.dart';
 import 'package:companion/edit/grid/edit_wave.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
@@ -39,6 +40,12 @@ class EditCubit extends Cubit<EditState> {
   ({TakeEdit edit, int channel, TakeEdit Function(TakeEdit edit) move})?
   _waiting;
 
+  final BeatTaps _taps = BeatTaps();
+
+  /// Where the player was before [look].
+  ({TakeEdit edit, EditLayout layout, EditPick? pick, EditScope scope})?
+  _before;
+
   /// Opens the take, now or once its tracks are on this device.
   Future<void> open() async {
     // It has the player from here on.
@@ -46,7 +53,9 @@ class EditCubit extends Cubit<EditState> {
     if (isClosed) return;
     _column = _edits.column.listen((column) {
       if (column != null) return;
-      _emitReady((ready) => ready.copyWith(isPlaying: false));
+      _emitReady(
+        (ready) => ready.copyWith(isPlaying: false, clicked: () => null),
+      );
     });
     _downloads = _takes.download.listen(_onDownload);
     _local = _takes.local.listen(_onTakes);
@@ -392,6 +401,7 @@ class EditCubit extends Cubit<EditState> {
   }
 
   void _pick(EditReady ready, EditPick? pick, {EditScope? scope}) {
+    _before = null;
     emit(ready.copyWith(pick: () => pick, scope: scope));
     if (ready.isLooping) _playOn();
   }
@@ -404,26 +414,72 @@ class EditCubit extends Cubit<EditState> {
     }
   }
 
+  /// Shows the dock with what is to check, or goes back to where the player was
+  /// before that.
+  void look() {
+    release();
+    final ready = state;
+    if (ready is! EditReady) return;
+    final EditReady(:edit, :layout, :pick, :scope) = ready;
+    final before = _before;
+    if (layout != EditLayout.loops || pick != null) {
+      _pick(ready.copyWith(layout: EditLayout.loops), null);
+      _before = (edit: edit, layout: layout, pick: pick, scope: scope);
+    } else if (before != null) {
+      _pick(
+        ready.copyWith(layout: before.layout),
+        _stillIn(edit, before.pick, before: before.edit),
+        scope: before.scope,
+      );
+    }
+  }
+
   void setScope(EditScope scope) =>
       _emitReady((ready) => ready.copyWith(scope: scope));
+
+  // The beat.
+
+  /// The player taps on a beat. From the fourth one on the loops are read as
+  /// the taps say.
+  void tapBeat() {
+    final beat = _taps.tapAt(_console.clock.now);
+    if (beat != null) change((edit) => edit.readAsTapped(beat));
+  }
 
   // The sound.
 
   /// Plays from the column [from]: at the end it begins again.
-  Future<void> play({required double from}) async {
+  Future<void> play({required double from}) => _play(from);
+
+  /// Plays the column at [column] over and over, with a click on each beat.
+  Future<void> playWithClick(int column) =>
+      _play(column.toDouble(), clicked: column);
+
+  Future<void> _play(double from, {int? clicked}) async {
     release();
-    final ready = state;
-    if (ready is! EditReady) return;
+    final before = state;
+    if (before is! EditReady) return;
+    final ready = before.copyWith(isPlaying: true, clicked: () => clicked);
     final EditReady(:edit, :loop) = ready;
-    emit(ready.copyWith(isPlaying: true));
+    emit(ready);
     // The very end is a frame or two before the last column is over.
     final isOver = from > edit.columns.length - .01;
     try {
-      await _edits.play(edit, fromColumn: isOver ? 0 : from, loop: loop);
+      await _edits.play(
+        edit,
+        fromColumn: isOver ? 0 : from,
+        loop: loop,
+        click: clicked != null,
+      );
     } on EditSourceException {
       _tell(EditNoticeKind.noFile);
       // What played before goes on.
-      _emitReady((now) => now.copyWith(isPlaying: ready.isPlaying));
+      _emitReady(
+        (now) => now.copyWith(
+          isPlaying: before.isPlaying,
+          clicked: () => before.clicked,
+        ),
+      );
     }
   }
 
@@ -436,9 +492,14 @@ class EditCubit extends Cubit<EditState> {
 
   /// Goes on with what the edit is now.
   void _playOn() {
-    if (state case EditReady(isPlaying: true, :final edit, :final loop)) {
+    if (state case EditReady(
+      isPlaying: true,
+      :final edit,
+      :final loop,
+      :final clicked,
+    )) {
       _edits
-          .change(edit, loop: loop)
+          .change(edit, loop: loop, click: clicked != null)
           .onError<EditSourceException>((_, _) => _tell(EditNoticeKind.noFile))
           .ignore();
     }

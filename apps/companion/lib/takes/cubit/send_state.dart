@@ -13,6 +13,9 @@ class const SendState({
 
   /// How much comes from the console first, or null when nobody knows.
   final int? bytes,
+
+  /// Whether the console can be asked.
+  final bool isThere = false,
 }) extends Equatable {
   /// Whether something is under way.
   bool get isBusy => step != SendStep.choosing && step != SendStep.done;
@@ -23,16 +26,18 @@ class const SendState({
     double progress = 0,
     SendTrouble? trouble,
     int? bytes,
+    bool? isThere,
   }) => SendState(
     kind: kind ?? this.kind,
     step: step ?? this.step,
     progress: progress,
     trouble: trouble,
     bytes: bytes ?? this.bytes,
+    isThere: isThere ?? this.isThere,
   );
 
   @override
-  List<Object?> get props => [kind, step, progress, trouble, bytes];
+  List<Object?> get props => [kind, step, progress, trouble, bytes, isThere];
 }
 
 /// What happens to a take that is sent.
@@ -57,6 +62,9 @@ enum SendStep {
 enum SendTrouble {
   /// Its files could not be read.
   unreadable,
+
+  /// No track of it is heard.
+  silent,
 
   /// There was no room for what was made of them.
   noRoom,

@@ -1,16 +1,20 @@
 @Tags(['screenshots'])
 library;
 
+import 'package:companion/edit/checks/edit_checks.dart';
 import 'package:companion/edit/edit.dart';
 import 'package:companion/l10n/l10n.dart';
+import 'package:companion/takes/takes.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:edit_repository/edit_repository.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../edit/drawn_edit.dart';
 import '../edit/scripted_edits.dart';
 import '../helpers/helpers.dart';
+import '../playing/scripted_console.dart';
 
 /// The editor with the take of the drawing.
 void main() {
@@ -33,14 +37,20 @@ void main() {
       edit: edit ?? drawnEdit(),
       pictureOf: drawnPicture,
     );
+    final console = ScriptedConsole();
+    final takes = ScriptedTakes([
+      drawnTake(dry: {keys}),
+    ]);
     await tester.pumpApp(
-      const CompanionGround(child: EditPage(takeId: 'take-1')),
+      BlocProvider(
+        create: (_) => DownloadCubit(console: console, takes: takes),
+        child: const CompanionGround(child: EditPage(takeId: 'take-1')),
+      ),
       locale: locale,
       repositories: TestRepositories(
+        console: console,
         edits: edits,
-        takes: ScriptedTakes([
-          drawnTake(dry: {keys}),
-        ]),
+        takes: takes,
       ),
     );
     await tester.pumpAndSettle();
@@ -53,6 +63,16 @@ void main() {
         '${size.height.toInt()}.png',
       ),
     );
+  }
+
+  Future<void> openBeat(
+    WidgetTester tester,
+    AppLocalizations l10n, {
+    int bpm = 96,
+    String signature = '4/4',
+  }) async {
+    await tester.tap(find.bySemanticsLabel(l10n.editBeatLabel(bpm, signature)));
+    await tester.pumpAndSettle();
   }
 
   /// Picks the drums of the first verse everywhere, and their last bar.
@@ -116,6 +136,28 @@ void main() {
         size: size,
         edit: drawnMix(),
         act: (_, l10n) => tester.tap(find.text(l10n.editMix)),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the beat at $name', (tester) async {
+      await render(
+        tester,
+        'beat',
+        size: size,
+        act: (_, l10n) => openBeat(tester, l10n),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('to check, in letters, at $name', (tester) async {
+      await render(tester, 'checks', size: size, edit: drawnEdit(named: false));
+    }, skip: !rendersScreenshots);
+
+    testWidgets('nothing to check at $name', (tester) async {
+      await render(
+        tester,
+        'tidy',
+        size: size,
+        edit: fadeEnd(drawnEdit(named: false).readAs()),
       );
     }, skip: !rendersScreenshots);
 
@@ -240,6 +282,40 @@ void main() {
         ),
       );
     }, skip: !rendersScreenshots);
+
+    testWidgets('the beat while it clicks, in Spanish, at $name', (
+      tester,
+    ) async {
+      await render(
+        tester,
+        'beat-es',
+        size: size,
+        locale: const Locale('es'),
+        edit: drawnEdit().readAs(bars: 6, beats: 6),
+        act: (edits, l10n) async {
+          await openBeat(tester, l10n, bpm: 216, signature: '6/8');
+          await tester.ensureVisible(find.text(l10n.editListenClick));
+          await tester.tap(find.text(l10n.editListenClick));
+          await tester.pumpAndSettle();
+          edits.heardAt(1.4);
+        },
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('to check, in Spanish, at $name', (tester) async {
+      await render(tester, 'checks-es', size: size, locale: const Locale('es'));
+    }, skip: !rendersScreenshots);
+
+    if (size.width >= kWideWidth) {
+      testWidgets('to send at $name', (tester) async {
+        await render(
+          tester,
+          'send',
+          size: size,
+          act: (_, l10n) => tester.tap(find.text(l10n.takesSend)),
+        );
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('in Spanish at $name', (tester) async {
       await render(
