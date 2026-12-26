@@ -15,19 +15,22 @@ A [working demo](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows the ap
 on a tablet and a phone against a pretend console. It is for choosing a
 direction and is not an approved design.
 
-The owner rejected three earlier mock-ups: the first had gimmicks, the second did
-not match the console's design, and the third copied the console's stage onto the
-tablet, where the console's own screen already shows it. The direction since then:
+The owner rejected four earlier mock-ups: the first had gimmicks, the second did
+not match the console's design, the third copied the console's stage onto the
+tablet, where the console's own screen already shows it, and the fourth put every
+live control on one page of small grey buttons. The direction since then:
 
-- **Live** is the main screen. It holds what a player wants to change in the
-  middle of a song without bending down: effects on and off per input, which
-  tracks each input records to, levels, pans, mutes, tempo, and a beat that
-  comes in on the next bar, with kits, patterns, a fill and hits by hand.
+- **Mix, Sounds and Beat** hold what a player wants to change in the middle of
+  a song without bending down. Mix has levels, pans and mutes. Sounds has the
+  effects of each input and track, and which tracks an input records to. Beat
+  has drum pads, kits, patterns and a fill. Each page does one job, so its
+  controls can be hit without aiming.
+- **One colour per track**, the same on every page.
 - **Words** follow the loops that are playing, with the next part and which
   tracks to add or stop.
 - **Songs** works with the console off: which tracks play in each part, the
   words, and the order of the set.
-- **Recordings**: keep, trim, fix the balance and send.
+- **Takes**: keep, trim, fix the balance and send.
 - **Left out:** the stage view, the pedal modes, the console's menu and Setup.
 
 The owner's example is
@@ -35,7 +38,7 @@ The owner's example is
 surface for a floor looper. Only its title and still pictures could be read from
 this session. They show effect buttons, a microphone mute, drum kits, drum hits,
 level strips and a key selector. Segno's Vocal Tuner and Harmonizer have a
-scale setting, so one key button that sets both belongs on Live. The demo does
+scale setting, so one key button that sets both belongs on Sounds. The demo does
 not have it yet.
 
 An app for phones and tablets that talks to the console over the local
@@ -254,7 +257,7 @@ Proposed, all open to change:
 
 ## Open Questions
 
-1. **Which controls belong on Live?** The demo has three inputs, eight tracks
+1. **Which controls belong on the playing pages?** The demo has three inputs, eight tracks
    and the beat. Anything not reached for mid-song should come off it.
 2. **Phone or tablet first?** Live control wants a tablet. Takes want a phone.
 3. **Does the rear wall get Ethernet** before the metal is cut again?
