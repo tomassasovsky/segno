@@ -211,6 +211,31 @@ static void test_quantize_plans_moves(void) {
 
 /* Whatever is played, the moves stay in order and no gap ends up under half
  * or over twice its length. */
+/* The sounds inside one note move together, though they are nearer different
+ * lines: a word's consonants, on eighths. */
+static void test_quantize_keeps_a_note_whole(void) {
+  printf("test_quantize_keeps_a_note_whole\n");
+  le_quantize_move mv[66];
+  const int32_t bar = 4 * QZ_BEAT;
+  const le_quantize_grid g = qz_grid(bar, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+  const int32_t at[] = {QZ_BEAT + 1000, QZ_BEAT + 7000, QZ_BEAT + 9500,
+                        3 * QZ_BEAT + 700};
+  const int32_t n = qz_plan(&g, at, 4, mv);
+  CHECK(n == 2);
+  const int32_t by = qz_heard(mv, n, at[0], bar) - at[0];
+  CHECK(qz_heard(mv, n, at[1], bar) - at[1] == by);
+  CHECK(qz_heard(mv, n, at[2], bar) - at[2] == by);
+  CHECK(qz_heard(mv, n, at[3], bar) == 3 * QZ_BEAT);
+  /* Notes a loose eighth apart are still notes of their own. */
+  const int32_t loose[] = {QZ_BEAT + 1500, QZ_BEAT + 10500,
+                           2 * QZ_BEAT + 1000};
+  const int32_t m = qz_plan(&g, loose, 3, mv);
+  CHECK(m == 3);
+  CHECK(qz_heard(mv, m, loose[0], bar) == QZ_BEAT);
+  CHECK(qz_heard(mv, m, loose[1], bar) == QZ_BEAT + QZ_BEAT / 2);
+  CHECK(qz_heard(mv, m, loose[2], bar) == 2 * QZ_BEAT);
+}
+
 static void test_quantize_moves_stay_apart(void) {
   printf("test_quantize_moves_stay_apart\n");
   uint32_t rng = 12345;
@@ -327,6 +352,45 @@ static void test_quantize_render_moves_attacks(void) {
 
 /* From sound to sound: the hits are found, moved and found again on their
  * lines, whether the loop repeats or plays once. */
+static int qz_float_order(const void* a, const void* b) {
+  const float x = *(const float*)a, y = *(const float*)b;
+  return (x > y) - (x < y);
+}
+
+/* The splice leaves nearly all of a stretched gap as recorded: many small cuts
+ * at an even spacing sound like a buzz. On noise, a frame that is not one of
+ * the input's was mixed at a cut. */
+static void test_quantize_splice_cuts_seldom(void) {
+  printf("test_quantize_splice_cuts_seldom\n");
+  const int32_t frames = 96000;
+  float* x = (float*)malloc((size_t)frames * sizeof(float));
+  float* y = (float*)malloc((size_t)frames * sizeof(float));
+  float* sorted = (float*)malloc((size_t)frames * sizeof(float));
+  uint32_t seed = 1;
+  for (int32_t i = 0; i < frames; ++i) {
+    seed = seed * 1664525u + 1013904223u;
+    x[i] = (float)((double)(seed >> 8) / 16777216.0 - 0.5);
+  }
+  memcpy(sorted, x, (size_t)frames * sizeof(float));
+  qsort(sorted, (size_t)frames, sizeof(float), qz_float_order);
+  /* One gap grows by 80 ms and the other shrinks by it. */
+  const le_quantize_move mv[] = {{10000, 2000, 0}, {50000, 2000, 3840}};
+  const float* in[1] = {x};
+  float* out[1] = {y};
+  CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, mv, 2,
+                           LE_QUANTIZE_SPLICE, out) == LE_QUANTIZE_OK);
+  int32_t mixed = 0;
+  for (int32_t i = 0; i < frames; ++i) {
+    mixed += bsearch(&y[i], sorted, (size_t)frames, sizeof(float),
+                     qz_float_order) == NULL;
+  }
+  /* Two cuts of 15 ms in each, and 4 ms into each move. */
+  CHECK(mixed > 0 && mixed <= 4 * 720 + 2 * 192);
+  free(sorted);
+  free(y);
+  free(x);
+}
+
 static void test_quantize_end_to_end(void) {
   printf("test_quantize_end_to_end\n");
   const int32_t frames = 4 * QZ_BEAT;

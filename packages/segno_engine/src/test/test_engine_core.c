@@ -43340,8 +43340,10 @@ int main(void) {
   SHARD(test_stretch_loop_fold_holds_level);
   SHARD(test_quantize_finds_hits);
   SHARD(test_quantize_plans_moves);
+  SHARD(test_quantize_keeps_a_note_whole);
   SHARD(test_quantize_moves_stay_apart);
   SHARD(test_quantize_render_moves_attacks);
+  SHARD(test_quantize_splice_cuts_seldom);
   SHARD(test_quantize_end_to_end);
 
   if (g_sharded) {

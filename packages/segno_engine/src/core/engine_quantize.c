@@ -157,6 +157,13 @@ done:
 #define GAP_MIN 0.5
 #define GAP_MAX 2.0
 
+/* A hit less than this share of a line's spacing after the first one of a group
+ * is part of the same note: the "t" inside a sung word, the strings of a
+ * strum. It moves with them. So does one this close to the hit before it, as
+ * long as the group stays under one spacing. */
+#define SAME_NOTE 0.6
+#define SAME_NOTE_NEXT 0.3
+
 /* Lines to a quarter note. */
 static int32_t lines_per_quarter(int32_t note) {
   switch (note) {
@@ -240,7 +247,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
   const double bar =
       fabs(bars - round(bars)) < 1e-6 ? (double)g->ts_num : g->beats;
 
-  /* One group per line: its first and last hit (indexes past n wrap), and how
+  /* One group per note or line: its first and last hit (indexes past n wrap), and how
    * far it moves. */
   typedef struct group {
     int32_t first, last;
@@ -255,6 +262,8 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
   int32_t m = LE_QUANTIZE_ERR_ALLOC;
   if (gr == NULL || shift == NULL || gap == NULL) goto done;
 
+  const double space_frames = step * per_beat;
+  const double same = SAME_NOTE * space_frames;
   int32_t count = 0;
   for (int32_t i = 0; i < n; ++i) {
     if (hits[i].at < 0 || hits[i].at >= g->frames ||
@@ -268,12 +277,19 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     const double near = 1.0 - 2.0 * fabs(line - at) / space;
     const double weight = hits[i].level * (near > 0.0 ? near : 0.0);
     const double by = line * per_beat - hits[i].at;
-    if (count > 0 && fabs(gr[count - 1].line - line) < 1e-6) {
+    const int stay = !g->cyclic && line >= g->beats - 1e-6;
+    if (count > 0 &&
+        (fabs(gr[count - 1].line - line) < 1e-6 ||
+         hits[i].at - hits[gr[count - 1].first].at < same ||
+         (hits[i].at - hits[i - 1].at < SAME_NOTE_NEXT * space_frames &&
+          hits[i].at - hits[gr[count - 1].first].at < space_frames))) {
       group* last = &gr[count - 1];
       last->last = i;
       if (weight > last->weight) {
+        last->line = line;
         last->weight = weight;
         last->shift = by;
+        last->stay = stay;
       }
       continue;
     }
@@ -281,12 +297,14 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     gr[count].line = line;
     gr[count].shift = by;
     gr[count].weight = weight;
-    gr[count].stay = !g->cyclic && line >= g->beats - 1e-6;
+    gr[count].stay = stay;
     ++count;
   }
-  /* The hits just before the loop's end and those at its start share a line. */
-  if (g->cyclic && count > 1 && gr[0].line < 1e-6 &&
-      gr[count - 1].line >= g->beats - 1e-6) {
+  /* The hits just before the loop's end and those at its start can be one
+   * note, or share a line. */
+  if (g->cyclic && count > 1 &&
+      ((gr[0].line < 1e-6 && gr[count - 1].line >= g->beats - 1e-6) ||
+       hits[0].at + (double)g->frames - hits[gr[count - 1].first].at < same)) {
     group* end = &gr[count - 1];
     end->last = n + gr[0].last;
     if (gr[0].weight > end->weight) end->shift = gr[0].shift;
@@ -355,10 +373,18 @@ done:
 
 /* ---- making the moves ---- */
 
-/* The splice's grain step and how far a grain may sit from where the stretch
- * asks: half a cycle of a bass's low E, so a matching place is in reach. */
-#define GRAIN_S 0.020
-#define REACH_S 0.0125
+/* A cut crosses over this long, and drops or repeats at most this much at
+ * once. Many small cuts at an even spacing sound like a buzz. */
+#define FADE_S 0.015
+#define CUT_MAX_S 0.050
+/* A cut is hidden when the step across it is this far under the sound around,
+ * in power: 20 dB. */
+#define CUT_HIDDEN 0.01
+/* How much less than asked may be left before the next move: a cycle of a
+ * bass's low E, so a matching place is always in reach. */
+#define SLACK_S 0.025
+/* Between two places tried for a cut. */
+#define CUT_STEP_S 0.005
 /* The crossover into the next move, inside its PRE_S. */
 #define CROSS_S 0.004
 /* The search runs on every k-th frame at about this rate, then on each. */
@@ -408,91 +434,152 @@ static double likeness(const loop_view* v, int64_t a, int64_t b, int32_t len,
   return p > 1e-20 ? ab / sqrt(p) : 0.0;
 }
 
-/* The place in [lo, hi] to cross to: the one whose `len` frames before it are
- * most like the `len` from `from`, which are the frames mixed on the way. */
-static int64_t best_place(const loop_view* v, int64_t from, int64_t lo,
-                          int64_t hi, int32_t len, int32_t by) {
-  int64_t best = lo;
-  double top = -2.0;
-  for (int64_t p = lo; p <= hi; p += by) {
-    const double s = likeness(v, from, p - len, len, by);
-    if (s > top) {
-      top = s;
-      best = p;
+/* How far apart the `len` frames from `a` and from `b` are: small where they
+ * match, and where both are quiet. */
+static double unlikeness(const loop_view* v, int64_t a, int64_t b, int32_t len,
+                         int32_t by) {
+  double e = 0.0;
+  for (int32_t i = 0; i < len; i += by) {
+    const double d = view_sum(v, a + i) - view_sum(v, b + i);
+    e += d * d;
+  }
+  return e;
+}
+
+static int32_t clamp_i32(int64_t x, int64_t lo, int64_t hi) {
+  if (hi < lo) hi = lo;
+  return (int32_t)(x < lo ? lo : x > hi ? hi : x);
+}
+
+/* A cut: output goes on from frame `t` + jump instead of frame t. */
+typedef struct cut {
+  int32_t t;
+  int32_t jump;
+  double shows; /* mean squared step across it; < 0 when there is no room */
+} cut;
+
+typedef struct cut_search {
+  const loop_view* v;
+  int64_t src;
+  int32_t limit, fade, step, by;
+} cut_search;
+
+/* The cut that shows least, with frame t0 read at src + at: in the output from
+ * t0 to t1, or later up to t2 when there is no room before that. */
+static cut find_cut(const cut_search* s, int32_t at, int32_t t0, int32_t t1,
+                    int32_t t2, int32_t j0, int32_t j1) {
+  cut best = {t2, j0, -1.0};
+  for (int32_t t = t0; t <= t2; t += s->step) {
+    if (t > t1 && best.shows >= 0.0) break;
+    const int32_t from = at + (t - t0);
+    for (int32_t j = j0; j <= j1; j += s->by) {
+      if (from + j < 0 || from + j + s->fade > s->limit) continue;
+      const double e = unlikeness(s->v, s->src + from, s->src + from + j,
+                                  s->fade, s->by);
+      if (best.shows < 0.0 || e < best.shows) best = (cut){t, j, e};
     }
   }
-  if (by > 1) {
-    const int64_t a = best - by < lo ? lo : best - by;
-    const int64_t b = best + by > hi ? hi : best + by;
-    top = -2.0;
-    for (int64_t p = a; p <= b; ++p) {
-      const double s = likeness(v, from, p - len, len, 1);
-      if (s > top) {
-        top = s;
-        best = p;
-      }
+  const int32_t from = at + (best.t - t0);
+  if (best.shows < 0.0) { /* no room for all of it: as much as there is */
+    best.jump = clamp_i32(j0, -from, s->limit - s->fade - from);
+    return best;
+  }
+  const int32_t mid = best.jump;
+  best.shows = -1.0;
+  for (int32_t j = mid - s->by; j <= mid + s->by; ++j) {
+    if (j < j0 || j > j1 || from + j < 0 || from + j + s->fade > s->limit) {
+      continue;
+    }
+    const double e =
+        unlikeness(s->v, s->src + from, s->src + from + j, s->fade, 1);
+    if (best.shows < 0.0 || e < best.shows) {
+      best.jump = j;
+      best.shows = e;
     }
   }
+  best.shows /= s->fade;
   return best;
 }
 
-/* Fills out[c][0, want) from the sound that starts at `src`: its first `len`
- * frames take up `span` frames, and the rest runs on. It goes on reading
- * where it is while that stays within reach, so it cuts as seldom as it can,
- * and never reads past src + limit, where the next attack is. */
+/* Fills out[c][0, want) from the sound that starts at `src`, whose first `len`
+ * frames take up `span`. It is read as recorded but for a few cuts, each a
+ * jump forward (shorter) or back (longer) made where it shows least: one where
+ * the sound is quiet enough to hide it, else several small ones. It never
+ * reads past src + limit, where the next attack is, and ends at most SLACK_S
+ * short of it. */
 static void splice_gap(const loop_view* v, int64_t src, int32_t len,
                        int32_t span, int32_t want, int32_t limit,
                        int32_t sample_rate, float* const* out) {
-  int32_t grain = (int32_t)(GRAIN_S * sample_rate);
-  if (grain > limit / 2) grain = limit / 2;
-  if (grain < 1) grain = 1;
-  int32_t reach = (int32_t)(REACH_S * sample_rate);
   const int32_t by =
       sample_rate > SEARCH_RATE ? sample_rate / SEARCH_RATE : 1;
-  int64_t cur = src;
-  for (int32_t t = 0; t < want;) {
-    /* Frames [t, t + grain) go on from `cur`, crossing to the next place. */
-    const int64_t end = src + limit;
-    const double ask = span > 0 ? (double)(t + grain) * len / span : 0.0;
-    const int64_t aim = src + (int64_t)llround(ask);
-    int64_t next = cur + grain;
-    int32_t jump = 0;
-    /* A grain reads one step from its start. */
-    const int64_t last = end - grain;
-    if (next < aim - reach || next > aim + reach || next > last) {
-      int64_t lo = aim - reach, hi = aim + reach;
-      if (hi > last) hi = last;
-      if (lo < src) lo = src;
-      if (hi < lo) lo = hi = last > src ? last : src;
-      next = best_place(v, cur, lo, hi, grain, by);
-      jump = next != cur + grain;
-    }
-    const int32_t n = want - t < grain ? want - t : grain;
-    if (jump) {
-      /* `cur` fades out over the grain while the new place, read from one
-       * grain before it, fades in. */
-      const double likely =
-          likeness(v, cur, next - grain, grain, by);
-      for (int32_t i = 0; i < n; ++i) {
-        const double b = 0.5 - 0.5 * cos(M_PI * (i + 0.5) / grain);
-        const double a = 1.0 - b;
-        /* Holds the level whether the two agree or not. */
-        const double p = a * a + b * b + 2.0 * a * b * likely;
-        const double k = p > 0.0625 ? 1.0 / sqrt(p) : 4.0;
-        for (int32_t c = 0; c < v->channels; ++c) {
-          out[c][t + i] = (float)(k * (a * view_at(v, c, cur + i) +
-                                       b * view_at(v, c, next - grain + i)));
-        }
+  const int32_t fade = clamp_i32((int64_t)(FADE_S * sample_rate), 1, limit / 3);
+  const int32_t slack =
+      clamp_i32((int64_t)(SLACK_S * sample_rate), 0, limit / 4);
+  const int32_t most =
+      clamp_i32((int64_t)(CUT_MAX_S * sample_rate), 1, (limit - fade) / 2);
+  const cut_search s = {
+      v, src, limit, fade,
+      clamp_i32((int64_t)(CUT_STEP_S * sample_rate), 1, fade), by};
+  /* The jumps add up to between total - slack and total. */
+  const int32_t total = len - span;
+  int32_t cuts = 0;
+  if (total > slack) cuts = (total - slack + most - 1) / most;
+  if (total < 0) cuts = (-total + most - 1) / most;
+
+  int32_t t = 0;  /* output frames made */
+  int32_t at = 0; /* read position of frame t, from src */
+  while (cuts > 0 && t < want) {
+    const int32_t left = total - (at - t);
+    /* A jump back needs that much behind it. */
+    int32_t t2 = want - fade;
+    if (t2 > t + limit - at - fade) t2 = t + limit - at - fade;
+    if (t2 < t) t2 = t;
+    cut c = {0, 0, -1.0};
+    if (cuts > 1 && t == 0) {
+      double level = 0.0;
+      for (int32_t i = 0; i < limit; i += by) {
+        const double x = view_sum(v, src + i);
+        level += x * x;
       }
-    } else {
-      for (int32_t c = 0; c < v->channels; ++c) {
-        for (int32_t i = 0; i < n; ++i) {
-          out[c][t + i] = view_at(v, c, cur + i);
-        }
+      c = find_cut(&s, at, t, t2, t2, left - slack, left);
+      if (c.shows > CUT_HIDDEN * level * by / limit) c.shows = -1.0;
+      if (c.shows >= 0.0) cuts = 1;
+    }
+    if (c.shows < 0.0) {
+      /* The cuts share what is left of the gap. */
+      const int32_t even = (left - slack / 2) / cuts;
+      c = cuts == 1 ? find_cut(&s, at, t, t2, t2, left - slack, left)
+                    : find_cut(&s, at, t, t + (t2 - t) / cuts, t2,
+                               even - slack / 2, even + slack / 2);
+    }
+    const int64_t from = src + at + (c.t - t);
+    for (int32_t ch = 0; ch < v->channels; ++ch) {
+      for (int32_t i = t; i < c.t; ++i) {
+        out[ch][i] = view_at(v, ch, src + at + (i - t));
       }
     }
-    cur = next;
-    t += grain;
+    const double likely = likeness(v, from, from + c.jump, fade, by);
+    const int32_t n = want - c.t < fade ? want - c.t : fade;
+    for (int32_t i = 0; i < n; ++i) {
+      const double b = 0.5 - 0.5 * cos(M_PI * (i + 0.5) / fade);
+      const double a = 1.0 - b;
+      /* Holds the level whether the two agree or not. */
+      const double p = a * a + b * b + 2.0 * a * b * likely;
+      const double k = p > 0.0625 ? 1.0 / sqrt(p) : 4.0;
+      for (int32_t ch = 0; ch < v->channels; ++ch) {
+        out[ch][c.t + i] = (float)(k * (a * view_at(v, ch, from + i) +
+                                        b * view_at(v, ch, from + c.jump + i)));
+      }
+    }
+    at = (int32_t)(from - src) + c.jump + n;
+    t = c.t + n;
+    /* The last one repeats until the sound is long enough. */
+    if (cuts > 1 || at - t <= total) --cuts;
+  }
+  for (int32_t c = 0; c < v->channels; ++c) {
+    for (int32_t i = t; i < want; ++i) {
+      out[c][i] = view_at(v, c, src + at + (i - t));
+    }
   }
 }
 
