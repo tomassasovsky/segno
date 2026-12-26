@@ -7096,6 +7096,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
 #define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
 #define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
+#define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8159,6 +8160,31 @@ typedef enum le_ifx_vocoder_param {
   LE_IFX_VOC_LEVEL_LAST = LE_IFX_VOC_LEVEL + 39,
   LE_IFX_VOC_PARAMS
 } le_ifx_vocoder_param;
+
+/* LE_INST_FX_RESONATORS's parameters: each one's range, then its default. */
+typedef enum le_ifx_resonators_param {
+  LE_IFX_RSN_ON = 0,
+  LE_IFX_RSN_FILTER_ON, /* 1 */
+  LE_IFX_RSN_FILTER_FREQUENCY, /* 50..8000 Hz, 500 */
+  LE_IFX_RSN_FILTER_MODE, /* low, high or band-pass, or a notch, 0..3; 2 */
+  LE_IFX_RSN_POSITIVE, /* all harmonics, or an octave lower and only the odd ones; 1 */
+  LE_IFX_RSN_DECAY, /* 0..100, 50 */
+  LE_IFX_RSN_EVEN, /* high notes ring as long as low ones, 1 */
+  LE_IFX_RSN_COLOR, /* 0..100, 90 */
+  LE_IFX_RSN_WIDTH, /* of the second to the fifth, 0..1, 1 */
+  LE_IFX_RSN_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_RSN_GAIN, /* of the wet sound, -15..15 dB, 0 */
+  LE_IFX_RSN_ON_1, /* the first resonator, 1 */
+  LE_IFX_RSN_NOTE, /* its MIDI note, 12..84, 48 */
+  LE_IFX_RSN_TUNE_1, /* of all of them, -50..50 cents, 0 */
+  LE_IFX_RSN_GAIN_1, /* a gain, 0.0003..2, 1 */
+  LE_IFX_RSN_ON_2, /* the next four, 0 */
+  LE_IFX_RSN_PITCH_2, /* from the first, -24..24 semitones, 0 */
+  LE_IFX_RSN_TUNE_2,
+  LE_IFX_RSN_GAIN_2,
+  LE_IFX_RSN_GAIN_5 = LE_IFX_RSN_GAIN_2 + 12, /* the others in the same order */
+  LE_IFX_RSN_PARAMS
+} le_ifx_resonators_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

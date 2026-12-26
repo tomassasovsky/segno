@@ -5140,6 +5140,8 @@ const int LE_INST_FX_PHASER = 7;
 
 const int LE_INST_FX_REDUX = 14;
 
+const int LE_INST_FX_RESONATORS = 38;
+
 const int LE_INST_FX_REVERB = 4;
 
 const int LE_INST_FX_ROAR = 35;
@@ -10387,6 +10389,95 @@ enum le_ifx_redux_param {
     10 => LE_IFX_RDX_DRY_WET,
     11 => LE_IFX_RDX_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_redux_param: $value'),
+  };
+}
+
+/// LE_INST_FX_RESONATORS's parameters: each one's range, then its default.
+enum le_ifx_resonators_param {
+  LE_IFX_RSN_ON(0),
+
+  /// 1
+  LE_IFX_RSN_FILTER_ON(1),
+
+  /// 50..8000 Hz, 500
+  LE_IFX_RSN_FILTER_FREQUENCY(2),
+
+  /// low, high or band-pass, or a notch, 0..3; 2
+  LE_IFX_RSN_FILTER_MODE(3),
+
+  /// all harmonics, or an octave lower and only the odd ones; 1
+  LE_IFX_RSN_POSITIVE(4),
+
+  /// 0..100, 50
+  LE_IFX_RSN_DECAY(5),
+
+  /// high notes ring as long as low ones, 1
+  LE_IFX_RSN_EVEN(6),
+
+  /// 0..100, 90
+  LE_IFX_RSN_COLOR(7),
+
+  /// of the second to the fifth, 0..1, 1
+  LE_IFX_RSN_WIDTH(8),
+
+  /// 0..1, 0.5
+  LE_IFX_RSN_DRY_WET(9),
+
+  /// of the wet sound, -15..15 dB, 0
+  LE_IFX_RSN_GAIN(10),
+
+  /// the first resonator, 1
+  LE_IFX_RSN_ON_1(11),
+
+  /// its MIDI note, 12..84, 48
+  LE_IFX_RSN_NOTE(12),
+
+  /// of all of them, -50..50 cents, 0
+  LE_IFX_RSN_TUNE_1(13),
+
+  /// a gain, 0.0003..2, 1
+  LE_IFX_RSN_GAIN_1(14),
+
+  /// the next four, 0
+  LE_IFX_RSN_ON_2(15),
+
+  /// from the first, -24..24 semitones, 0
+  LE_IFX_RSN_PITCH_2(16),
+  LE_IFX_RSN_TUNE_2(17),
+  LE_IFX_RSN_GAIN_2(18),
+
+  /// the others in the same order
+  LE_IFX_RSN_GAIN_5(30),
+  LE_IFX_RSN_PARAMS(31);
+
+  final int value;
+  const le_ifx_resonators_param(this.value);
+
+  static le_ifx_resonators_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_RSN_ON,
+    1 => LE_IFX_RSN_FILTER_ON,
+    2 => LE_IFX_RSN_FILTER_FREQUENCY,
+    3 => LE_IFX_RSN_FILTER_MODE,
+    4 => LE_IFX_RSN_POSITIVE,
+    5 => LE_IFX_RSN_DECAY,
+    6 => LE_IFX_RSN_EVEN,
+    7 => LE_IFX_RSN_COLOR,
+    8 => LE_IFX_RSN_WIDTH,
+    9 => LE_IFX_RSN_DRY_WET,
+    10 => LE_IFX_RSN_GAIN,
+    11 => LE_IFX_RSN_ON_1,
+    12 => LE_IFX_RSN_NOTE,
+    13 => LE_IFX_RSN_TUNE_1,
+    14 => LE_IFX_RSN_GAIN_1,
+    15 => LE_IFX_RSN_ON_2,
+    16 => LE_IFX_RSN_PITCH_2,
+    17 => LE_IFX_RSN_TUNE_2,
+    18 => LE_IFX_RSN_GAIN_2,
+    30 => LE_IFX_RSN_GAIN_5,
+    31 => LE_IFX_RSN_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_resonators_param: $value',
+    ),
   };
 }
 

@@ -333,6 +333,7 @@ void main() {
       ('MultibandDynamics', 'SideChain/OnOff', 'false', 'true'),
       ('Roar', 'AudioSideChain/OnOff', 'false', 'true'),
       ('Roar', 'Feedback_FeedbackNoteSource', '0', '1'),
+      ('Resonator', 'UseCurrentScale', 'false', 'true'),
       ('Vocoder', 'CarrierSource/Type', '0', '1'),
       ('Vocoder', 'CarrierSource/Type', '2', '3'),
     ]) {

@@ -220,7 +220,8 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_VINYL, LE_INST_FX_GATE, LE_INST_FX_OLD_FLANGER,
                                   LE_INST_FX_OLD_PHASER, LE_INST_FX_OLD_REDUX,
                                   LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR,
-                                  LE_INST_FX_SPECTRAL_TIME, LE_INST_FX_VOCODER};
+                                  LE_INST_FX_SPECTRAL_TIME, LE_INST_FX_VOCODER,
+                                  LE_INST_FX_RESONATORS};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -543,6 +544,15 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_VOC_ENHANCE] = 1.0f;
         then[LE_IFX_VOC_STEREO] = 2.0f;
         then[LE_IFX_VOC_DEPTH] = 0.5f;
+        break;
+      case LE_INST_FX_RESONATORS:
+        v[LE_IFX_RSN_ON_2] = 1.0f;
+        v[LE_IFX_RSN_PITCH_2] = 7.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_RSN_NOTE] = 55.0f;
+        then[LE_IFX_RSN_ON_2 + 4] = 1.0f;
+        then[LE_IFX_RSN_POSITIVE] = 0.0f;
+        then[LE_IFX_RSN_FILTER_MODE] = 0.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -3661,6 +3671,15 @@ static void test_instrument_fx_latency(void) {
   }
 }
 
+/* Two tones on the left and one on the right, at any rate. */
+static void ifx_two_tones(int32_t rate, int32_t n, float out[2][IFX_LONG]) {
+  const double turn = 6.283185307179586 / rate;
+  for (int32_t i = 0; i < n; ++i) {
+    out[0][i] = (float)(0.5 * sin(turn * 220.0 * i) + 0.2 * sin(turn * 3000.0 * i));
+    out[1][i] = (float)(0.4 * sin(turn * 330.0 * i));
+  }
+}
+
 static void test_instrument_fx_vocoder(void) {
   printf("test_instrument_fx_vocoder\n");
   enum { N = 4800 };
@@ -3690,11 +3709,7 @@ static void test_instrument_fx_vocoder(void) {
     CHECK(le_inst_fx_defaults(LE_INST_FX_VOCODER, v, LE_IFX_VOC_PARAMS) == LE_OK);
     for (int i = 0; i < 6 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
     for (int i = 0; i < 8 && kinds[k].quiet; ++i) v[LE_IFX_VOC_LEVEL + i] = 0.5f;
-    const double turn = 6.283185307179586 / kinds[k].rate;
-    for (int32_t i = 0; i < N; ++i) {
-      g_ifx_out[0][i] = (float)(0.5 * sin(turn * 220.0 * i) + 0.2 * sin(turn * 3000.0 * i));
-      g_ifx_out[1][i] = (float)(0.4 * sin(turn * 330.0 * i));
-    }
+    ifx_two_tones(kinds[k].rate, N, g_ifx_out);
     void* d = calloc(1, e->size(kinds[k].rate));
     CHECK(d != NULL);
     e->init(d, kinds[k].rate, v);
@@ -3738,6 +3753,64 @@ static void test_instrument_fx_vocoder_changes(void) {
   for (int32_t i = N - 480; i < N; ++i) {
     CHECK(fabsf(g_ifx_out[0][i] - g_ifx_ref[0][i]) < 1e-3f);
     CHECK(fabsf(g_ifx_out[1][i] - g_ifx_ref[1][i]) < 1e-3f);
+  }
+}
+
+static void test_instrument_fx_resonators(void) {
+  printf("test_instrument_fx_resonators\n");
+  enum { N = 24000 };
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_RESONATORS);
+  static const struct {
+    int32_t rate;
+    ifx_setting set[8];
+    float want[8]; /* frames 400, 1000, 5000 and 12000 of each side */
+  } kinds[] = {
+      {48000, {{0, 0}}, {0.0613133f, 0.0613133f, 0.0104364f, 0.0104364f, -0.0855459f, -0.0855459f, 0.1071605f, 0.1071605f}},
+      {48000, {{LE_IFX_RSN_POSITIVE, 0}}, {0.0613133f, 0.0613133f, 0.0044188f, 0.0044188f, -0.2015708f, -0.2015708f, -0.0652761f, -0.0652761f}},
+      {48000, {{LE_IFX_RSN_EVEN, 0}, {LE_IFX_RSN_DECAY, 80}, {LE_IFX_RSN_COLOR, 20}}, {0.0443120f, 0.0443120f, 0.0324271f, 0.0324271f, 0.0020231f, 0.0020231f, 0.0037687f, 0.0037687f}},
+      {48000, {{LE_IFX_RSN_ON_2 + 0, 1}, {LE_IFX_RSN_ON_2 + 4, 1}, {LE_IFX_RSN_ON_2 + 8, 1}, {LE_IFX_RSN_ON_2 + 12, 1}}, {-0.0400448f, -0.0133676f, 0.1128317f, -0.2395190f, -0.3602519f, 0.0073961f, 0.0756995f, 0.2424008f}},
+      {48000, {{LE_IFX_RSN_ON_2 + 0, 1}, {LE_IFX_RSN_ON_2 + 4, 1}, {LE_IFX_RSN_ON_2 + 8, 1}, {LE_IFX_RSN_ON_2 + 12, 1}, {LE_IFX_RSN_WIDTH, 0.3f}, {LE_IFX_RSN_DRY_WET, 0.4f}, {LE_IFX_RSN_GAIN, 6}}, {-0.3045788f, -0.2774547f, -0.1708591f, -0.2652224f, -0.3232625f, 0.1015186f, 0.0924034f, 0.1268778f}},
+      {48000, {{LE_IFX_RSN_ON_1, 0}, {LE_IFX_RSN_ON_2, 1}, {LE_IFX_RSN_TUNE_1, 22}, {LE_IFX_RSN_TUNE_2, -8}, {LE_IFX_RSN_GAIN_2, 0.5f}}, {-0.0468332f, 0.0000000f, 0.0249449f, 0.0000000f, -0.0484907f, 0.0000000f, -0.0624589f, 0.0000000f}},
+      {48000, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}, {LE_IFX_RSN_FILTER_MODE, 0}}, {0.0339287f, 0.0339287f, 0.0266648f, 0.0266648f, 0.0036820f, 0.0036820f, -0.0043002f, -0.0043002f}},
+      {48000, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}, {LE_IFX_RSN_FILTER_MODE, 1}}, {0.0078800f, 0.0078800f, -0.0342316f, -0.0342316f, -0.1087659f, -0.1087659f, 0.1306688f, 0.1306688f}},
+      {48000, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}}, {0.0199884f, 0.0199884f, 0.0191968f, 0.0191968f, 0.0199525f, 0.0199525f, -0.0199248f, -0.0199248f}},
+      {48000, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}, {LE_IFX_RSN_FILTER_MODE, 3}}, {0.0413250f, 0.0413250f, -0.0087605f, -0.0087605f, -0.1054984f, -0.1054984f, 0.1270856f, 0.1270856f}},
+      {44100, {{0, 0}}, {0.0066710f, 0.0066710f, 0.0098417f, 0.0098417f, 0.1629276f, 0.1629276f, 0.1131040f, 0.1131040f}},
+      {44100, {{LE_IFX_RSN_ON_2 + 0, 1}, {LE_IFX_RSN_ON_2 + 4, 1}, {LE_IFX_RSN_ON_2 + 8, 1}, {LE_IFX_RSN_ON_2 + 12, 1}}, {-0.0043666f, -0.0971399f, -0.2191161f, 0.2210322f, 0.0487057f, 0.2735818f, -0.0844266f, 0.0303551f}},
+      {44100, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}, {LE_IFX_RSN_FILTER_MODE, 1}}, {0.0095480f, 0.0095480f, 0.0348534f, 0.0348534f, 0.1516135f, 0.1516135f, 0.0381586f, 0.0381586f}},
+      {96000, {{0, 0}}, {0.0000000f, 0.0000000f, -0.0116516f, -0.0116516f, 0.0378723f, 0.0378723f, 0.0548679f, 0.0548679f}},
+      {96000, {{LE_IFX_RSN_ON_2 + 0, 1}, {LE_IFX_RSN_ON_2 + 4, 1}, {LE_IFX_RSN_ON_2 + 8, 1}, {LE_IFX_RSN_ON_2 + 12, 1}}, {0.0000000f, 0.0472516f, 0.0431610f, 0.1023925f, 0.1093989f, 0.0012305f, 0.1677109f, 0.1306901f}},
+      {96000, {{LE_IFX_RSN_FILTER_ON, 1}, {LE_IFX_RSN_FILTER_FREQUENCY, 600}, {LE_IFX_RSN_FILTER_MODE, 1}}, {0.0000000f, 0.0000000f, 0.0248238f, 0.0248238f, 0.0195539f, 0.0195539f, 0.0790125f, 0.0790125f}},
+  };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    float v[LE_IFX_RSN_PARAMS];
+    CHECK(le_inst_fx_defaults(LE_INST_FX_RESONATORS, v, LE_IFX_RSN_PARAMS) == LE_OK);
+    v[LE_IFX_RSN_FILTER_ON] = 0.0f;
+    v[LE_IFX_RSN_DRY_WET] = 1.0f;
+    v[LE_IFX_RSN_PITCH_2] = 7.0f;
+    v[LE_IFX_RSN_PITCH_2 + 4] = 12.0f;
+    v[LE_IFX_RSN_PITCH_2 + 8] = -12.0f;
+    v[LE_IFX_RSN_PITCH_2 + 12] = 3.0f;
+    for (int i = 0; i < 8 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    ifx_two_tones(kinds[k].rate, N, g_ifx_out);
+    void* d = calloc(1, e->size(kinds[k].rate));
+    CHECK(d != NULL);
+    e->init(d, kinds[k].rate, v);
+    e->process(d, g_ifx_out[0], g_ifx_out[1], N);
+    static const int32_t at[] = {400, 1000, 5000, 12000};
+    for (int i = 0; i < 8; ++i) {
+      const float got = g_ifx_out[i % 2][at[i / 2]];
+      if (!(fabsf(got - kinds[k].want[i]) < 2e-4f)) {
+        printf("  kind %zu value %d: %.7f, not %.7f\n", k, i, got, kinds[k].want[i]);
+      }
+      CHECK(fabsf(got - kinds[k].want[i]) < 2e-4f);
+    }
+    /* it forgets what it rang with */
+    CHECK(e->reset(d) == 1);
+    memset(g_ifx_out, 0, sizeof(g_ifx_out));
+    e->process(d, g_ifx_out[0], g_ifx_out[1], N);
+    CHECK(ifx_energy(g_ifx_out, 0, N) == 0.0);
+    free(d);
   }
 }
 
@@ -3796,6 +3869,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_spectral_time_any();
   test_instrument_fx_vocoder();
   test_instrument_fx_vocoder_changes();
+  test_instrument_fx_resonators();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();
