@@ -83,9 +83,10 @@ class Tryout {
     }
   }
 
-  /// Waits for real files until [found] shows.
+  /// Waits for real files until [found] shows. A download takes some 350 turns,
+  /// and more on a busy machine, so only a hang gets to the end.
   Future<void> waitFor(WidgetTester tester, Finder found) async {
-    for (var i = 0; i < 400 && found.evaluate().isEmpty; i++) {
+    for (var i = 0; i < 4000 && found.evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
