@@ -195,8 +195,10 @@ int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
 }
 
 /* Whether the callback may still file the image a hold looks for: a pass that
- * overwrites it is under way, or its report waits. */
+ * overwrites it is under way, or its report waits. Never with the device
+ * stopped: nothing would come. */
 static int le_hold_in_motion(le_engine* e, int32_t ch) {
+  if (!atomic_load_explicit(&e->a_running, memory_order_acquire)) return 0;
   le_track* t = &e->tracks[ch];
   return load_i32(&t->a_state) == LE_TRACK_OVERDUBBING ||
          load_i32(&t->a_layer_in_flight) ||
@@ -227,8 +229,8 @@ static int32_t le_hold_read_image(const struct le_hold* h, int32_t lane,
 int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
                             int32_t heard, int32_t offset, int32_t frames,
                             float* out, uint32_t* stamp) {
-  if (engine == NULL || out == NULL || stamp == NULL || lane < 0 ||
-      lane >= LE_MAX_LANES || offset < 0 || frames <= 0) {
+  if (engine == NULL || (out == NULL && frames > 0) || stamp == NULL ||
+      lane < 0 || lane >= LE_MAX_LANES || offset < 0 || frames < 0) {
     return LE_ERR_INVALID;
   }
   struct le_hold* h = le_hold_of(engine, hold);
@@ -253,6 +255,7 @@ int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
   if (buf[heard ? 1 : 0] == NULL) return 0;
   if (!own && t->lanes[lane].pool_cap[h->slot] < h->len) return LE_ERR_INVALID;
   *stamp = h->stamp;
+  if (frames == 0) return h->len; /* the size query */
   if (heard) {
     for (int32_t f = 0; f < n; ++f) {
       out[2 * f] = buf[1][offset + f];

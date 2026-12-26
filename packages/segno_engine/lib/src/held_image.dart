@@ -1,0 +1,135 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:segno_engine/src/audio_engine.dart';
+import 'package:segno_engine/src/storage_io.dart';
+
+/// One block of a held image ([SessionIo.readHeldImage]).
+sealed class HeldRead {
+  const new();
+}
+
+/// [frames] frames were read; 0 past the end, or when the lane has none.
+final class HeldFrames extends HeldRead {
+  /// Creates a [HeldFrames].
+  const new(this.frames, {required this.stamp});
+
+  /// How many frames were written into the buffer.
+  final int frames;
+
+  /// Names the content that was read. When it changes between two blocks, a
+  /// take's own ending was added and the image is read again from its start.
+  final int stamp;
+}
+
+/// An overdub is moving the image: ask again in a moment.
+final class HeldBusy extends HeldRead {
+  /// Creates a [HeldBusy].
+  const new();
+}
+
+/// The image is gone: a step given up when memory ran short, or a loop whose
+/// overdub a Clear cut off.
+final class HeldGone extends HeldRead {
+  /// Creates a [HeldGone].
+  const new();
+}
+
+/// Thrown by [HeldImage] when what it reads is gone ([HeldGone]).
+class HeldImageGone implements Exception {
+  /// Creates a [HeldImageGone].
+  const new();
+
+  @override
+  String toString() => 'HeldImageGone: the recorded image is gone';
+}
+
+/// The clean or the heard image of one lane of a hold
+/// ([SessionIo.holdImage]), read a block at a time, so an image of any length
+/// takes [blockSamples] samples of memory and holds up no frame.
+class HeldImage {
+  /// Creates a [HeldImage]. Throws a [HeldImageGone] when it is gone already.
+  new(this._engine, this.hold, {required this.lane, this.heard = false})
+    : frames = switch (_engine.readHeldImage(hold, lane, heard: heard)) {
+        HeldFrames(:final frames) => frames,
+        HeldBusy() || HeldGone() => throw const HeldImageGone(),
+      };
+
+  final SessionIo _engine;
+
+  /// The hold's id.
+  final int hold;
+
+  /// The lane read.
+  final int lane;
+
+  /// Whether the heard image is read (interleaved stereo), not the clean one
+  /// (mono).
+  final bool heard;
+
+  /// Its length, 0 when the lane has no such image.
+  final int frames;
+
+  /// Samples per frame.
+  int get channels => heard ? 2 : 1;
+
+  /// Bytes in its samples.
+  int get bytes => frames * channels * Float32List.bytesPerElement;
+
+  /// The samples read at once: a digest window, a few milliseconds of work.
+  static const int blockSamples = 1 << 16;
+
+  static const Duration _busyInterval = Duration(milliseconds: 16);
+
+  /// Reads the image to its end and returns the SHA-256 of its samples. With
+  /// [to], the samples are written there from its current position on.
+  ///
+  /// Throws a [HeldImageGone] when the image goes while it is read, and what
+  /// [to] throws.
+  Future<String> read(StorageIo io, {RandomAccessFile? to}) async {
+    final start = await to?.position() ?? 0;
+    final block = Float32List(blockSamples);
+    final blockFrames = blockSamples ~/ channels;
+    var digest = io.beginDigest();
+    try {
+      int? stamp;
+      var at = 0;
+      while (at < frames) {
+        switch (_engine.readHeldImage(
+          hold,
+          lane,
+          heard: heard,
+          offset: at,
+          into: Float32List.sublistView(
+            block,
+            0,
+            (frames - at < blockFrames ? frames - at : blockFrames) * channels,
+          ),
+        )) {
+          case HeldGone():
+            throw const HeldImageGone();
+          case HeldBusy():
+            await Future<void>.delayed(_busyInterval);
+          case HeldFrames(frames: 0):
+            throw const HeldImageGone();
+          case HeldFrames(stamp: final now) when stamp != null && now != stamp:
+            digest.dispose();
+            digest = io.beginDigest();
+            stamp = null;
+            at = 0;
+            await to?.setPosition(start);
+          case HeldFrames(frames: final read, stamp: final now):
+            stamp = now;
+            at += read;
+            final bytes = Uint8List.sublistView(block, 0, read * channels);
+            digest.add(bytes);
+            await to?.writeFrom(bytes);
+            await Future<void>.delayed(Duration.zero);
+        }
+      }
+      return digest.finish();
+    } finally {
+      digest.dispose();
+    }
+  }
+}

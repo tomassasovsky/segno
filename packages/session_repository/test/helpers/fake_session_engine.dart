@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 class _FakeLane {
   int inputChannel = -1;
@@ -68,7 +69,7 @@ class _FakeTrack {
 /// and per-track PCM closely enough to exercise the session repository's
 /// save/load without the native engine.
 class FakeSessionEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   new({this.channels = 1, this.sampleRate = 48000});
 
