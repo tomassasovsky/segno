@@ -95,6 +95,8 @@ export 'src/instruments.dart'
     show
         ImpulseSample,
         InstrumentDevice,
+        InstrumentEffect,
+        InstrumentEffectValues,
         InstrumentRemap,
         InstrumentRoute,
         InstrumentSampleZone,
@@ -104,6 +106,7 @@ export 'src/instruments.dart'
         MidiRemapKind,
         kImpulsePadFields,
         kImpulsePads,
+        kInstrumentEffectsMax,
         kInstrumentSourceBase,
         kMaxChordNotes,
         kMaxInstrumentRemaps,
