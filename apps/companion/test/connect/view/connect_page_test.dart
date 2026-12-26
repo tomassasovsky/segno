@@ -3,6 +3,7 @@ import 'package:companion/connect/connect.dart';
 import 'package:companion/connect/view/link_off_page.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:console_repository/console_repository.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,6 +98,28 @@ void main() {
       await tester.ensureVisible(find.text('Back to the list'));
       await tester.tap(find.text('Back to the list'));
       await tester.settle();
+      expect(find.text('Your consoles'), findsOneWidget);
+      await console.close(tester);
+    });
+
+    testWidgets('leads to the licences, and back', (tester) async {
+      LicenseRegistry.reset();
+      addTearDown(LicenseRegistry.reset);
+      LicenseRegistry.addLicense(
+        () => Stream.value(
+          const LicenseEntryWithLineBreaks(['A font'], 'Its licence.'),
+        ),
+      );
+      await open(tester);
+      await tester.ensureVisible(find.text('Licences'));
+      await tester.tap(find.text('Licences'));
+      await tester.settle();
+      expect(find.byType(LicensePage), findsOneWidget);
+      expect(find.text('A font'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.settle();
+      expect(find.byType(LicensePage), findsNothing);
       expect(find.text('Your consoles'), findsOneWidget);
       await console.close(tester);
     });

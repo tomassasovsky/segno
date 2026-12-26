@@ -231,10 +231,10 @@ jobs:
         run: bash tool/run_package_tests.sh
 
   # The companion app (apps/companion) and its own packages: their suites,
-  # and the PNGs of its screenshot suites as the `companion-screenshots`
-  # artifact. The analyze job formats, analyzes and lints them. The ALSA
-  # headers are left out on purpose: the engine does not build for phones, and
-  # without them a dependency that reaches it fails here.
+  # and the PNGs of its screenshot suites and of its UI kit's gallery as the
+  # `companion-screenshots` artifact. The analyze job formats, analyzes and
+  # lints them. The ALSA headers are left out on purpose: the engine does not
+  # build for phones, and without them a dependency that reaches it fails here.
   companion:
     needs: changes
     if: needs.changes.outputs.companion == 'true'
@@ -276,12 +276,18 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: apps/companion
         run: flutter test --tags screenshots --update-goldens test/screenshots
+      - name: Render the gallery of its UI kit
+        if: ${{ !cancelled() }}
+        working-directory: apps/companion/packages/companion_ui
+        run: flutter test --tags screenshots --update-goldens test/screenshots
       - name: Upload the screenshots
         if: always() && steps.render.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: companion-screenshots
-          path: apps/companion/test/screenshots/goldens/
+          path: |
+            apps/companion/test/screenshots/goldens/
+            apps/companion/packages/companion_ui/test/screenshots/goldens/
           if-no-files-found: error
 
   # The companion app for an Android device, as the `companion-apk` artifact.

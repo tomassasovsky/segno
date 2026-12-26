@@ -381,6 +381,10 @@
     "@connectLocalNetwork": {
         "description": "On an iPhone or iPad when nothing was found: the system may keep the app off the network"
     },
+    "connectLicences": "Licences",
+    "@connectLicences": {
+        "description": "Button: shows the licences of the free software and the fonts in the app"
+    },
     "connectAddress": "Address",
     "@connectAddress": {
         "description": "Label of the field for a console's address"
@@ -699,14 +703,6 @@
     "soundsAddPedal": "Add a pedal",
     "@soundsAddPedal": {
         "description": "Button, and title of the dialog with the pedals"
-    },
-    "soundsLevel": "Level",
-    "@soundsLevel": {
-        "description": "Over the slider of the shown track or input"
-    },
-    "soundsPan": "Pan",
-    "@soundsPan": {
-        "description": "Over the slider of the shown track or input"
     },
     "soundsRecordsTo": "Records to track",
     "@soundsRecordsTo": {
@@ -1755,10 +1751,6 @@
         }
     },
     "@@edit": "Edit",
-    "editTitle": "Edit",
-    "@editTitle": {
-        "description": "Title of the page that edits a take"
-    },
     "editLoops": "Loops",
     "@editLoops": {
         "description": "Button: shows the loops of the take"

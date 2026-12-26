@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:companion/app/app_version.dart';
 import 'package:companion/connect/cubit/connect_cubit.dart';
 import 'package:companion/connect/view/connect_field.dart';
 import 'package:companion/connect/view/connect_trouble_text.dart';
@@ -23,16 +24,25 @@ class const ConsoleStep({super.key}) extends StatelessWidget {
         if (state.console.link != ConsoleLinkStatus.none) _Link(state: state),
         _Consoles(state: state),
         _TypedAddress(isBusy: state.isBusy, trouble: state.trouble),
-        if (!state.isPretend)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: CompanionButton(
-              label: context.l10n.connectTry,
-              ground: CompanionButtonGround.raised,
-              onPressed: () =>
-                  unawaited(context.read<ConnectCubit>().tryPretend()),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            if (!state.isPretend)
+              CompanionButton(
+                label: context.l10n.connectTry,
+                ground: CompanionButtonGround.raised,
+                onPressed: () =>
+                    unawaited(context.read<ConnectCubit>().tryPretend()),
+              ),
+            CompanionButton(
+              label: context.l10n.connectLicences,
+              onPressed: () => showLicensePage(
+                context: context,
+                applicationVersion: kAppVersion,
+              ),
             ),
-          ),
+          ],
+        ),
       ],
     );
   }

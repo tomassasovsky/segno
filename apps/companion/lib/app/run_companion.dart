@@ -3,6 +3,7 @@ import 'dart:developer';
 
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_version.dart';
+import 'package:companion/app/font_licenses.dart';
 import 'package:companion/bootstrap.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:console_link_client/console_link_client.dart';
@@ -22,6 +23,8 @@ import 'package:token_store_client/token_store_client.dart';
 
 /// Starts the app, whatever its flavor. The one place that makes data clients.
 Future<void> runCompanion() => bootstrap(() {
+  registerFontLicenses();
+
   // A pedal that is drawn before they are there is plain, and gets its texture
   // when they are.
   unawaited(

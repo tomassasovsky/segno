@@ -34,7 +34,8 @@ class const PlayingHeader({super.key}) extends StatelessWidget {
             _Offer(),
             SizedBox(height: 8),
             Row(
-              spacing: 8,
+              // The word beside them is longer in Spanish.
+              spacing: 6,
               children: [
                 PlayingTempo(),
                 _Undo(),

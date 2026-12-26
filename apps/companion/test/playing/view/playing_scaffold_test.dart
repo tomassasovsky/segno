@@ -305,6 +305,22 @@ void main() {
       });
     });
 
+    testWidgets('cuts no Spanish on a small phone', (tester) async {
+      console
+        ..transport(playing: false)
+        ..sessions(drawnSessions, current: 's4');
+
+      await pumpScaffold(
+        tester,
+        locale: const Locale('es'),
+        size: const Size(360, 780),
+      );
+
+      expect(find.text('Tocar'), findsOneWidget);
+      expect(find.text('Abrir Paper Lanterns'), findsOneWidget);
+      expect(clippedTexts(tester), isEmpty);
+    });
+
     testWidgets('speaks Spanish', (tester) async {
       await pumpScaffold(tester, locale: const Locale('es'));
 

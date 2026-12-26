@@ -4,6 +4,7 @@ library;
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
+import 'package:companion/app/font_licenses.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/playing/playing.dart';
@@ -177,6 +178,21 @@ void main() {
     act: (tester, _) => tester.tap(find.text('Segno is on')),
   );
   shows('looking', console: TestConsole.new, act: (tester, _) => _open(tester));
+  shows(
+    'licences',
+    console: TestConsole.new,
+    act: (tester, _) async {
+      registerFontLicenses();
+      await _open(tester);
+      await tester.ensureVisible(find.text('Licences'));
+      await tester.tap(find.text('Licences'));
+      await tester.settle();
+      // They are read from the app's files.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 1)),
+      );
+    },
+  );
   shows(
     'none-found',
     console: TestConsole.new,

@@ -54,6 +54,8 @@ extension on bool {
 void main() {
   setUpAll(() async {
     if (rendersScreenshots) await loadScreenshotFonts();
+    // It would lie over the header.
+    WidgetsApp.debugAllowBannerOverride = false;
   });
 
   String at(Size size) => '${size.width.toInt()}x${size.height.toInt()}';
