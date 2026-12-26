@@ -1732,6 +1732,10 @@ typedef struct le_track {
   int32_t dub_len;   /* pass length (track len), latched at session start */
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
                        * mid-dub offset change cannot tear the trajectory */
+  int32_t dub_base; /* the loop the pass's write head wraps at (trk_len in
+                     * mix_tracks_frame), latched with the start point: a tempo
+                     * change may give the shared clock another length while the
+                     * drain still walks */
   int32_t dub_start_vpos; /* trajectory point (base-loop position + segment) */
   int32_t dub_start_vseg; /* of the pass's first backed-up write */
   int32_t dub_vpos; /* drain cursor: the NEXT position to complete, walking */
