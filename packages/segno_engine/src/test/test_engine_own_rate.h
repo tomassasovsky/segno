@@ -2197,7 +2197,7 @@ static void own_presses(uint32_t seed) {
   ((int32_t)(own_hash(r = r * 1664525u + 1013904223u) % (uint32_t)(n)))
   for (int press = 0; press < 60; ++press) {
     const int32_t ch = OWN_RANDOM(5) == 0;
-    switch (OWN_RANDOM(20)) {
+    switch (OWN_RANDOM(22)) {
       case 0:
         OWN_BOTH(&p, le_engine_play(e, ch));
         break;
@@ -2260,6 +2260,15 @@ static void own_presses(uint32_t seed) {
                                                  &kept[e == p.own],
                                                  &gone[e == p.own]));
         CHECK(kept[0] == kept[1] && gone[0] == gone[1]);
+        break;
+      }
+      case 15:
+        OWN_BOTH(&p, le_engine_play_aligned(e, ch));
+        break;
+      case 16: {
+        const int32_t when = OWN_RANDOM(3); /* now, at the end, faded out */
+        const int32_t all = OWN_RANDOM(4) == 0;
+        OWN_BOTH(&p, le_engine_stop_track_when(e, ch, when, 0.05f, all));
         break;
       }
       default: {
