@@ -83,6 +83,30 @@ enum PendingLaunchAction {
   overdub,
 }
 
+/// How a track stops when it is stopped alone (Track stop).
+enum TrackStop {
+  /// At once.
+  now,
+
+  /// At the end of the pass it plays.
+  end,
+
+  /// Faded out.
+  fade,
+}
+
+/// The start or the stop that waits on a track.
+enum TrackWait {
+  /// A Play waits for the loop's next top.
+  start,
+
+  /// A stop waits for the end of the track's pass.
+  end,
+
+  /// A stop fades the track out.
+  fade,
+}
+
 /// One coherent Fade envelope and its material identity.
 class FadeImage extends Equatable {
   /// Creates one coherent envelope image.

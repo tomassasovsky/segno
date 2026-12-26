@@ -258,7 +258,9 @@ class _TempoControlsState extends State<_TempoControls> {
               child: StagePanelTap(
                 key: const Key('stage_tempo_type'),
                 radius: 14,
-                semanticLabel: l10n.a11yStageTempoType(tempoFigure(bpm)),
+                semanticLabel: l10n.a11yStageTempoType(
+                  tempoFigure(bpm, exact: true),
+                ),
                 onTap: live
                     ? () => unawaited(_type(bpm > 0 ? bpm : kStartingTempo))
                     : null,
@@ -272,7 +274,7 @@ class _TempoControlsState extends State<_TempoControls> {
                       spacing: 10,
                       children: [
                         AppText(
-                          tempoFigure(bpm),
+                          tempoFigure(bpm, exact: true),
                           key: const Key('stage_tempo_figure'),
                           maxLines: 1,
                           style: TextStyle(

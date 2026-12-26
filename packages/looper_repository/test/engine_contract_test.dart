@@ -74,7 +74,19 @@ void main() {
       );
     });
 
+    test('Track stop reaches the engine by name', () {
+      for (final value in TrackStop.values) {
+        expect(value.toEngine.name, value.name);
+      }
+      expect(engine.TrackStop.values, hasLength(TrackStop.values.length));
+    });
+
     test('values read from the engine keep their names', () {
+      expectSameNames(
+        engine.TrackWait.values,
+        TrackWait.values,
+        (v) => v.toRepo,
+      );
       expectSameNames(
         engine.TempoFollowState.values,
         TempoFollowState.values,

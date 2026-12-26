@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_manage.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 
@@ -189,7 +190,7 @@ class LibrarySessionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final tempo = summary.tempoBpm > 0
-        ? libraryBpm(summary.tempoBpm)
+        ? tempoFigure(summary.tempoBpm)
         : l10n.libraryNoTempo;
     final saved = savedColumnLabel(context, summary.modifiedAt);
     return LibraryListRow(
@@ -211,11 +212,6 @@ class LibrarySessionRow extends StatelessWidget {
     );
   }
 }
-
-/// `84`, or `84.5` for a tempo with a fraction.
-String libraryBpm(double bpm) => bpm == bpm.roundToDouble()
-    ? bpm.round().toString()
-    : bpm.toStringAsFixed(1);
 
 /// `21:40`.
 String libraryClockTime(DateTime at) =>
