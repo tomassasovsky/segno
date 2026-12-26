@@ -5,6 +5,7 @@
 #include "instrument_note_fx.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stddef.h>
 
 #include "le_math.h"
@@ -22,6 +23,10 @@ typedef struct note_fx {
 /* The most keys the effects hold at once; one struck past them does not
  * play. */
 #define HELD_MAX 128
+
+/* The most times a note is given to an effect, or past the last one, before the
+ * rest of it is dropped: Chords in series multiply. */
+#define PASSES_MAX 1024
 
 typedef struct held_key {
   uint32_t origin;
@@ -85,6 +90,15 @@ static span span_of(int32_t kind, int32_t p) {
   }
 }
 
+/* A start for the next chain's random choices, unlike every other's. */
+static uint32_t next_dice(void) {
+  static _Atomic uint32_t built;
+  uint32_t x = (atomic_fetch_add(&built, 1u) + 1u) * 0x9e3779b9u;
+  x = (x ^ (x >> 16)) * 0x85ebca6bu;
+  x = (x ^ (x >> 13)) * 0xc2b2ae35u;
+  return x ^ (x >> 16);
+}
+
 int32_t le_note_fx_new(const int32_t* effects, int32_t count, const float* values,
                        le_note_fx** out) {
   *out = NULL;
@@ -94,7 +108,7 @@ int32_t le_note_fx_new(const int32_t* effects, int32_t count, const float* value
   le_note_fx* fx = (le_note_fx*)le_rt_alloc_prefaulted(sizeof(le_note_fx));
   if (fx == NULL) return LE_ERR_CAPACITY;
   fx->count = count;
-  fx->dice = 1;
+  fx->dice = next_dice();
   for (int32_t i = 0; i < count; ++i) {
     note_fx* f = &fx->fx[i];
     f->kind = effects[i];
@@ -128,9 +142,10 @@ typedef struct passage {
   uint32_t origin;
   le_note_fx_play play;
   void* to;
+  int32_t left; /* of PASSES_MAX */
 } passage;
 
-static void pass(const passage* p, int32_t at, int32_t note, float velocity);
+static void pass(passage* p, int32_t at, int32_t note, float velocity);
 
 /* 0 up to 1, never 1. */
 static float roll(le_note_fx* fx) {
@@ -167,7 +182,7 @@ static float velocity_through(le_note_fx* fx, const note_fx* f, float velocity) 
 }
 
 /* The note, then each of its others that it does not have yet. */
-static void chord_through(const passage* p, int32_t at, int32_t note, float velocity) {
+static void chord_through(passage* p, int32_t at, int32_t note, float velocity) {
   const note_fx* f = &p->fx->fx[at];
   pass(p, at + 1, note, velocity);
   for (int32_t i = 0; i < 6; ++i) {
@@ -234,7 +249,7 @@ static int32_t random_through(le_note_fx* fx, note_fx* f, int32_t note) {
 }
 
 /* A key past the last effect: its holder is written down, and it plays. */
-static void come_out(const passage* p, int32_t key, float velocity) {
+static void come_out(passage* p, int32_t key, float velocity) {
   le_note_fx* fx = p->fx;
   if (fx->alone) {
     int32_t kept = 0;
@@ -250,7 +265,9 @@ static void come_out(const passage* p, int32_t key, float velocity) {
 }
 
 /* Gives a note to effect `at`, and past the last one to who plays it. */
-static void pass(const passage* p, int32_t at, int32_t note, float velocity) {
+static void pass(passage* p, int32_t at, int32_t note, float velocity) {
+  if (p->left == 0) return;
+  p->left--;
   if (at == p->fx->count) {
     come_out(p, note, velocity);
     return;
@@ -293,6 +310,6 @@ void le_note_fx_cut(le_note_fx* fx) { fx->held_n = 0; }
 void le_note_fx_note(le_note_fx* fx, uint32_t origin, int32_t note, float velocity, int chord,
                      le_note_fx_play play, void* to) {
   if (!chord) le_note_fx_off(fx, origin, play, to);
-  const passage p = {fx, origin, play, to};
+  passage p = {fx, origin, play, to, PASSES_MAX};
   pass(&p, 0, note, velocity);
 }

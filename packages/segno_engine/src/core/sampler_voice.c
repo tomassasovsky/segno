@@ -701,6 +701,7 @@ static int src_value(const le_sampler* d, const le_smp_voice* v, int32_t s, floa
     case SRC_CTRL + 0: k = d->pressure; break;
     case SRC_CTRL + 1: k = d->bend; break;
     case SRC_CTRL + 2: k = d->mod_wheel; break;
+    case SRC_CTRL + 4: k = d->slide; break;
     default: k = 0.0f; break;
   }
   x[0] = x[1] = k;
@@ -1562,7 +1563,7 @@ static float zone_fade(const le_sampler* d, const le_smp_zone* z, int32_t key, f
   const int sine = vi(d, LE_SMP_LAYER_CROSSFADE) == 1;
   return range_fade((float)key, s[LE_SMP_ZONE_KEY_MIN], s[LE_SMP_ZONE_KEY_MAX],
                     s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX], sine) *
-         range_fade(vel, s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
+         range_fade(floorf(vel), s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
                     s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX], sine) *
          range_fade((float)sel, s[LE_SMP_ZONE_SEL_MIN], s[LE_SMP_ZONE_SEL_MAX],
                     s[LE_SMP_ZONE_SEL_FADE_MIN], s[LE_SMP_ZONE_SEL_FADE_MAX], sine);
@@ -1836,8 +1837,11 @@ static void let_go(le_sampler* d, le_smp_voice* v) {
   else release_voice(d, v);
 }
 
-/* Whether zone z plays `key` at `vel` with the selector at `sel`. */
-static int zone_plays(const le_smp_zone* z, int32_t key, float vel, int32_t sel) {
+/* Whether zone z plays `key` at `velocity` with the selector at `sel`. A
+ * velocity between two whole numbers counts as the lower one, here and in the
+ * zones' crossfades. */
+static int zone_plays(const le_smp_zone* z, int32_t key, float velocity, int32_t sel) {
+  const float vel = floorf(velocity);
   return (float)key >= z->z[LE_SMP_ZONE_KEY_MIN] && (float)key <= z->z[LE_SMP_ZONE_KEY_MAX] &&
          vel >= z->z[LE_SMP_ZONE_VEL_MIN] && vel <= z->z[LE_SMP_ZONE_VEL_MAX] &&
          (float)sel >= z->z[LE_SMP_ZONE_SEL_MIN] && (float)sel <= z->z[LE_SMP_ZONE_SEL_MAX];
@@ -2103,6 +2107,7 @@ void le_sampler_expression(le_sampler* d, int32_t kind, float value) {
   if (kind == LE_SYNTH_BEND) d->bend = value;
   else if (kind == LE_SYNTH_MOD) d->mod_wheel = value;
   else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+  else if (kind == LE_SYNTH_SLIDE) d->slide = value;
 }
 
 void le_sampler_release_matching(le_sampler* d, uint32_t mask, uint32_t value) {
@@ -2138,7 +2143,7 @@ void le_sampler_cut(le_sampler* d) {
   d->held_n = 0;
   d->queue_n = 0;
   d->gkey.wait = 0;
-  d->bend = d->mod_wheel = d->pressure = 0.0f;
+  d->bend = d->mod_wheel = d->pressure = d->slide = 0.0f;
 }
 
 void le_sampler_share_clock(le_sampler* d, uint64_t* clock) {

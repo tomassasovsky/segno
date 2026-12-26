@@ -206,7 +206,7 @@ typedef struct le_sampler {
   int32_t sample_rate;
   float bpm;
   float values[LE_SAMPLER_PARAMS];
-  float bend, mod_wheel, pressure;
+  float bend, mod_wheel, pressure, slide;
   uint32_t sustain[LE_SMP_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;

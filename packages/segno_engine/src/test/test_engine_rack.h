@@ -567,6 +567,44 @@ static void test_note_fx_hold(void) {
   le_note_fx_free(fx);
 }
 
+static void nfx_count(void* to, int32_t key, float velocity) {
+  (void)key;
+  (void)velocity;
+  ++*(int32_t*)to;
+}
+
+/* Chords in series multiply, whatever comes out of the last one; and no two
+ * chains roll alike. */
+static void test_note_fx_bounds(void) {
+  printf("test_note_fx_bounds\n");
+  int32_t ids[LE_NOTE_FX_MAX];
+  float v[LE_NOTE_FX_MAX * LE_NFX_CHORD_PARAMS];
+  for (int32_t i = 0; i < LE_NOTE_FX_MAX - 1; ++i) {
+    const float six[LE_NFX_CHORD_PARAMS] = {1, 2, 3, 4, 5, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    ids[i] = LE_NOTE_FX_CHORD;
+    memcpy(v + i * LE_NFX_CHORD_PARAMS, six, sizeof(six));
+  }
+  /* a Scale has one holder a key, so its keys never fill what is held */
+  ids[LE_NOTE_FX_MAX - 1] = LE_NOTE_FX_SCALE;
+  memcpy(v + (LE_NOTE_FX_MAX - 1) * LE_NFX_CHORD_PARAMS,
+         (const float[LE_NFX_SCALE_PARAMS]){0, 0, 0, 0, 127},
+         LE_NFX_SCALE_PARAMS * sizeof(float));
+  le_note_fx* fx = NULL;
+  CHECK(le_note_fx_new(ids, LE_NOTE_FX_MAX, v, &fx) == LE_OK);
+  int32_t played = 0;
+  le_note_fx_note(fx, 1, 60, 100.0f, 0, nfx_count, &played);
+  CHECK(played > 100 && played <= 2048);
+  le_note_fx_free(fx);
+  const float any[LE_NFX_RANDOM_PARAMS] = {1, 12, 1, 0, 0};
+  le_note_fx* a = nfx_one(LE_NOTE_FX_RANDOM, any);
+  le_note_fx* b = nfx_one(LE_NOTE_FX_RANDOM, any);
+  int32_t same = 0;
+  for (int32_t i = 0; i < 100; ++i) same += nfx_key(a, 60) == nfx_key(b, 60);
+  CHECK(same < 30);
+  le_note_fx_free(a);
+  le_note_fx_free(b);
+}
+
 static void test_note_fx_refuses(void) {
   printf("test_note_fx_refuses\n");
   le_note_fx* fx = (le_note_fx*)&g_nfx;
@@ -732,6 +770,7 @@ static void run_instrument_rack_tests(void) {
   test_note_fx_velocity();
   test_note_fx_keys();
   test_note_fx_hold();
+  test_note_fx_bounds();
   test_note_fx_refuses();
   test_rack_note_effects();
   test_rack_rests();
