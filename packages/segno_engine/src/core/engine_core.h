@@ -189,6 +189,13 @@ static inline le_hist_entry le_hist_kind_entry(int32_t kind, int32_t slot,
  * entry's seq straight off the stack (le_track_snapshot.history_seq). */
 void le_stamp_history(le_track* t);
 
+/* Takes the [n] entries from [at] on out of [t]'s undo stack, and puts right
+ * how many Peels each Peel that is left has beneath it. Defined in
+ * engine_commands.c, like the next one. */
+void le_undo_remove(le_track* t, int32_t at, int32_t n);
+/* That second half alone, for a stack that comes with a Session. */
+void le_undo_settle_peels(le_track* t);
+
 /* What follows a change to a track's history that control makes on its own
  * (engine_memory.c gives steps up). Defined in engine_commands.c. */
 

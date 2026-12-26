@@ -416,10 +416,8 @@ static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
     int32_t n = 0;
     for (int32_t i = 0; i < undo; ++i) slots[n++] = t->undo_stack[i].slot;
     for (int32_t i = 0; i < redo; ++i) slots[n++] = t->redo_stack[i].slot;
-    t->undo_count -= undo;
+    le_undo_remove(t, 0, undo);
     t->redo_count -= redo;
-    memmove(&t->undo_stack[0], &t->undo_stack[undo],
-            (size_t)t->undo_count * sizeof(t->undo_stack[0]));
     memmove(&t->redo_stack[0], &t->redo_stack[redo],
             (size_t)t->redo_count * sizeof(t->redo_stack[0]));
     if (t->redo_count == 0) t->empty_len = 0;

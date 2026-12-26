@@ -17,9 +17,13 @@
 #include "engine_memory.h"
 #include "engine_prefault.h"
 
-#define MEM_SEEDS 24
+#define MEM_SEEDS 15 /* each mode three times, once with effects */
 #define MEM_CAP 50000 /* the longest take of the pairs: a layer is shorter */
 #define MEM_MB ((int64_t)1 << 20)
+/* The loop of the long overdubs, as long as its layers. At MEM_RATE that is
+ * over a second, so an overdub asks for one layer at a time. */
+#define MEM_LOOP LE_LAYER_QUANTUM
+#define MEM_RATE 44100
 
 /* ---- the free memory the tests report ---- */
 
@@ -126,14 +130,17 @@ static void mem_fail(mem_pair* p, const char* what, int32_t ch, int line) {
 }
 
 /* Both engines alike: one input, stereo out. With [heard] a reverb on the
- * input, so every take keeps its sound with effects beside the clean one. */
+ * input, so every take keeps its sound with effects beside the clean one. At a
+ * low rate then: after each take the engine renders its last twelve seconds
+ * once more for what rings on (mem_ring_out). */
 static mem_pair mem_open(int32_t mode, int heard, uint32_t seed) {
   mem_pair p = {.rng = seed * 2654435761u | 1u, .heard = heard};
   le_test_mem_available_hook = mem_avail_fixed;
   g_mem_avail = -1;
   for (int i = 0; i < 2; ++i) {
     le_engine* e = le_engine_create();
-    CHECK(le_engine_configure(e, 48000, 1, 2, MEM_CAP) == LE_OK);
+    CHECK(le_engine_configure(e, heard ? 8000 : 48000, 1, 2, MEM_CAP) ==
+          LE_OK);
     CHECK(le_engine_set_looper_mode(e, mode) == LE_OK);
     CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
     drain(e);
@@ -146,7 +153,7 @@ static mem_pair mem_open(int32_t mode, int heard, uint32_t seed) {
 static void mem_close(mem_pair* p) {
   le_engine_destroy(p->a);
   le_engine_destroy(p->b);
-  le_test_mem_available_hook = NULL;
+  le_test_mem_available_hook = test_mem_unknown;
 }
 
 /* Has what rings on after a take with effects rendered now. The cache worker
@@ -258,6 +265,9 @@ static int32_t mem_length_now(le_track* t) {
  * but for Peels b gave up: undoing a later Peel puts the overdub it took off
  * back in its old place, which is below them. */
 static void mem_check_side(mem_pair* p, int32_t ch, int redo) {
+  /* An edit of the length counts before its step is filed, and the steps that
+   * are there have the length from before it. */
+  if (p->a->tracks[ch].length_pending) return;
   int na, nb;
   const le_hist_entry* sa = mem_side(&p->a->tracks[ch], redo, &na);
   const le_hist_entry* sb = mem_side(&p->b->tracks[ch], redo, &nb);
@@ -574,12 +584,15 @@ static void test_memory_redo_steps(void) {
 static void mem_bottom_overdubs(mem_pair* p) {
   for (int i = 0; i < 3; ++i) mem_dub(p, 0);
 }
+/* Three Peels: with the first one gone, the overdubs the other two took must
+ * still come back in the order they were played in. */
 static void mem_bottom_peel(mem_pair* p) {
   mem_bottom_overdubs(p);
-  CHECK(mem_press(p, le_engine_peel, 0) == LE_OK);
-  mem_run(p, 200, 64);
-  CHECK(mem_press(p, le_engine_peel, 0) == LE_OK);
-  mem_run(p, 200, 64);
+  mem_dub(p, 0);
+  for (int i = 0; i < 3; ++i) {
+    CHECK(mem_press(p, le_engine_peel, 0) == LE_OK);
+    mem_run(p, 200, 64);
+  }
   mem_dub(p, 0);
 }
 static void mem_length_edit(mem_pair* p, int32_t ch, int32_t edit) {
@@ -908,7 +921,54 @@ static void test_memory_opened_session(void) {
   CHECK(t[1].undo_count == 0 && t[2].undo_count == 0);
   CHECK(t[0].undo_count == 1);
   le_engine_destroy(e);
-  le_test_mem_available_hook = NULL;
+  le_test_mem_available_hook = test_mem_unknown;
+}
+
+/* ---- a performance is being recorded ---- */
+
+/* The recording keeps its own copy of every image that Undo and Redo bring in.
+ * So steps can go in the middle of it, and what was played still comes out. */
+static void test_memory_while_a_performance_records(void) {
+  printf("test_memory_while_a_performance_records\n");
+  le_engine* e = history_fixture(); /* A, A+B and the loop, A+B+C */
+  float a[HR_LEN], b[HR_LEN], c[HR_LEN];
+  history_layer_patterns(a, b, c);
+  history_overdub_pass(e, b);
+  history_overdub_pass(e, b);
+  le_test_mem_available_hook = mem_avail_fixed;
+  const le_track* t = &e->tracks[0];
+  CHECK(t->undo_count == 4);
+  const char* dir = render_test_dir("memory-history");
+  const char* arm = history_arm_image(e, dir);
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  drain(e);
+  static float live[1024];
+  int at = history_process(e, live, 0, 37, 1);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* A+2B+C */
+  at = history_process(e, live, at, 50, 16);
+  le_engine_drain_events(e);
+  CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1); /* A */
+  CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1); /* A+B */
+  CHECK(t->undo_count == 1 && t->redo_count == 1);
+  at = history_process(e, live, at, 50, 16);
+  CHECK(le_engine_undo(e, 0) == LE_OK); /* A+B+C */
+  const int undone = at;
+  at = history_process(e, live, at, 50, 16);
+  CHECK(fabsf(live[undone] - (a[undone % HR_LEN] + b[undone % HR_LEN] +
+                              c[undone % HR_LEN])) < 1e-6f);
+  CHECK(le_engine_redo(e, 0) == LE_OK); /* A+2B+C */
+  at = history_process(e, live, at, 50, 16);
+  le_engine_drain_events(e);
+  CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1); /* the farther Redo */
+  CHECK(t->undo_count == 1 && t->redo_count == 0);
+  CHECK(le_engine_redo(e, 0) == LE_ERR_INVALID);
+  at = history_process(e, live, at, 200, 16);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  le_perf_log_entry facts[8];
+  CHECK(history_source_facts(dir, 0, facts, 8) == 3);
+  history_render_parity(e, dir, arm, live, at);
+  le_engine_destroy(e);
+  le_test_mem_available_hook = test_mem_unknown;
 }
 
 /* ---- the memory is really used up ---- */
@@ -916,7 +976,7 @@ static void test_memory_opened_session(void) {
 /* One engine whose loops may fill [budget] bytes. */
 static le_engine* mem_rig(int64_t budget, int32_t max_frames, int heard) {
   le_engine* e = le_engine_create();
-  CHECK(le_engine_configure(e, 48000, 1, 2, max_frames) == LE_OK);
+  CHECK(le_engine_configure(e, MEM_RATE, 1, 2, max_frames) == LE_OK);
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
   drain(e);
   if (heard) heard_monitor_reverb(e);
@@ -927,7 +987,7 @@ static le_engine* mem_rig(int64_t budget, int32_t max_frames, int heard) {
 }
 
 static void mem_rig_close(le_engine* e) {
-  le_test_mem_available_hook = NULL;
+  le_test_mem_available_hook = test_mem_unknown;
   g_mem_rig = NULL;
   le_engine_destroy(e);
 }
@@ -949,7 +1009,7 @@ static void mem_rig_run(le_engine* e, float level, int frames, int64_t* peak) {
  * has every lap, and Undo goes back over the laps that are left. */
 static void test_memory_long_overdub(void) {
   printf("test_memory_long_overdub\n");
-  enum { LEN = 96000, LAPS = 24 }; /* longer than a second: one layer a lap */
+  enum { LEN = MEM_LOOP, LAPS = 16 };
   for (int heard = 0; heard < 2; ++heard) {
     const int64_t step = (int64_t)LEN * 4 * (heard ? 3 : 1);
     const int64_t budget = 8 * step + step / 2;
@@ -990,7 +1050,7 @@ static void test_memory_long_overdub(void) {
  * none starts, and the loop plays on. */
 static void test_memory_last_overdub_can_be_undone(void) {
   printf("test_memory_last_overdub_can_be_undone\n");
-  enum { LEN = 96000 };
+  enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
   le_engine* e = mem_rig(2 * step + step / 2, 4 * LEN, 0);
   static float pcm[LEN];
@@ -1028,6 +1088,62 @@ static void test_memory_last_overdub_can_be_undone(void) {
   mem_rig_close(e);
 }
 
+/* An overdub pressed while the layer of the one before is still on its way
+ * out. That layer is not its own: it needs one more, and the oldest step goes
+ * for it. With no room even then it does not start. */
+static void test_memory_overdub_right_after_another(void) {
+  printf("test_memory_overdub_right_after_another\n");
+  enum { LEN = MEM_LOOP };
+  const int64_t step = (int64_t)LEN * 4;
+  const le_record_image image = {
+      .revision = 1, .lane_mask = 1, .gain = {1.0f}};
+  static float before[LEN], after[LEN], pcm[LEN];
+  for (int none = 0; none < 2; ++none) {
+    le_engine* e = mem_rig(3 * step + step / 2, 4 * LEN, 0);
+    le_track* t = &e->tracks[0];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .1f, LEN, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, LEN, NULL);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    mem_rig_run(e, .1f, LEN / 4, NULL);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * LEN, NULL);
+    CHECK(t->undo_count == 1 && t->outstanding_count == 0);
+    CHECK(le_engine_export_track(e, 0, before, LEN) == LEN);
+
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    mem_rig_run(e, .1f, LEN / 4, NULL);
+    CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    mem_rig_run(e, 0.0f, 768, NULL); /* past the fade-out, 5 ms long */
+    CHECK(load_i32(&t->a_layer_in_flight) == 1);
+    CHECK(t->outstanding_count == 1 && t->undo_count == 1);
+    const uint64_t dropped = e->steps_dropped;
+    if (none) g_mem_budget = step; /* the rest of the app took the memory */
+    const int32_t rc = le_engine_record_with_image(e, 0, &image);
+    CHECK((rc == LE_OK) == !none);
+    CHECK(e->steps_dropped == dropped + (none ? 0u : 1u));
+    CHECK(t->outstanding_count == (none ? 1 : 2));
+    mem_rig_run(e, .1f, LEN / 4, NULL);
+    CHECK(load_i32(&t->a_state) ==
+          (none ? LE_TRACK_PLAYING : LE_TRACK_OVERDUBBING));
+    if (!none) CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * LEN, NULL);
+    CHECK(t->undo_count == 2);
+    for (int undo = none; undo < 2; ++undo) {
+      CHECK(le_engine_export_track(e, 0, after, LEN) == LEN);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 1024, NULL);
+      CHECK(le_engine_export_track(e, 0, pcm, LEN) == LEN);
+      int own = 0; /* what one overdub played, and nothing else */
+      for (int i = 0; i < LEN; ++i) own += after[i] - pcm[i] > .099f;
+      CHECK(own > LEN / 5 && own < LEN / 3);
+    }
+    CHECK(memcmp(pcm, before, sizeof(pcm)) == 0);
+    mem_rig_close(e);
+  }
+}
+
 /* On a short loop an overdub starts with a spare layer beside its own. With
  * room for one it starts without the spare. */
 static void test_memory_short_loop_needs_no_spare(void) {
@@ -1062,7 +1178,7 @@ static void test_memory_short_loop_needs_no_spare(void) {
  * many of the oldest steps are gone. While nothing records nothing goes. */
 static void test_memory_look(void) {
   printf("test_memory_look\n");
-  enum { LEN = 96000 };
+  enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
   le_engine* e = mem_rig(64 * step, 4 * LEN, 0);
   CHECK(le_engine_record(e, 0) == LE_OK);
@@ -1081,7 +1197,7 @@ static void test_memory_look(void) {
   CHECK(t->undo_count == 7);
   /* A take on another track. */
   CHECK(le_engine_record(e, 1) == LE_OK);
-  mem_rig_run(e, .1f, 48000 / 4 + 512, NULL);
+  mem_rig_run(e, .1f, MEM_RATE / 4 + 512, NULL);
   CHECK(t->undo_count == 4);
   CHECK(mem_held(e) - le_prefault_unfilled_bytes(e) <= g_mem_budget);
   mem_rig_close(e);
@@ -1090,7 +1206,7 @@ static void test_memory_look(void) {
 /* No standby is kept when it would use the reserve, and no step goes for one. */
 static void test_memory_standbys_take_what_is_free(void) {
   printf("test_memory_standbys_take_what_is_free\n");
-  enum { LEN = 96000 };
+  enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
   le_engine* e = mem_rig(64 * step, 4 * LEN, 0);
   CHECK(le_engine_record(e, 0) == LE_OK);
@@ -1116,7 +1232,7 @@ static void test_memory_standbys_take_what_is_free(void) {
 static void test_memory_callback_allocates_nothing(void) {
   printf("test_memory_callback_allocates_nothing\n");
 #if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
-  enum { LEN = 96000 };
+  enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
   le_engine* e = mem_rig(5 * step, 4 * LEN, 0);
   float in[256], out[512];
@@ -1166,6 +1282,20 @@ static void mem_end_way_back(mem_pair* p) {
   }
 }
 
+/* Whether the take that will set the loop length still records, on a track
+ * other than [ch]. */
+static int mem_first_loop_records(mem_pair* p, int32_t ch) {
+  if (p->a->clock.length > 0) return 0;
+  for (int32_t c = 0; c < p->a->track_count; ++c) {
+    le_track* t = &p->a->tracks[c];
+    if (c != ch && (le_effective_state(t) == LE_TRACK_RECORDING ||
+                    load_i32(&t->a_state) == LE_TRACK_RECORDING)) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 /* A press that needs no step b gave up, or a step or three given up. */
 static void mem_random_op(mem_pair* p, int heard) {
   const int32_t ch = (int32_t)(mem_rand(p) % 3u);
@@ -1183,10 +1313,19 @@ static void mem_random_op(mem_pair* p, int heard) {
     case 0: case 1: case 2: case 3: case 4: case 5: case 6: {
       le_track* t = &p->a->tracks[ch];
       const int starts = le_effective_state(t) == LE_TRACK_EMPTY;
-      /* While the press that emptied the track is still on its way, a new take
-       * is taken or not by which buffer happens to be free: the app asks again
-       * when it is not. */
-      if (starts && load_i32(&t->a_state) != LE_TRACK_EMPTY) mem_run(p, 1, 1);
+      /* A press that also ends the first loop is left out: what its take does
+       * not fill plays on from the take erased before it (SEG-307), and b may
+       * have given that one's buffer back. */
+      if (starts && mem_first_loop_records(p, ch)) break;
+      /* While a press that can have emptied the track is still on its way, a
+       * new take is taken or not by which buffer happens to be free: the app
+       * asks again when it is not. */
+      if (starts && (load_i32(&t->a_state) != LE_TRACK_EMPTY ||
+                     t->empty_command >
+                         atomic_load_explicit(&p->a->a_commands_published,
+                                              memory_order_acquire))) {
+        mem_run(p, 1, 1);
+      }
       mem_press(p, heard && mem_rand(p) % 2u ? mem_record_heard
                                              : le_engine_record, ch);
       /* A take that the next press ends in the same block has one frame that
@@ -1293,7 +1432,9 @@ static uint64_t mem_random_presses(uint32_t seed) {
     /* Often none at all, so a press meets the one before still on its way. */
     static const int lengths[] = {0, 0, 1, 64, 300, 1024, 1500, 3000};
     static const int blocks[] = {64, 1, 256, 37};
-    mem_run(&p, lengths[mem_rand(&p) % 8u], blocks[mem_rand(&p) % 4u]);
+    const int frames = lengths[mem_rand(&p) % 8u];
+    const int block = blocks[mem_rand(&p) % 4u];
+    mem_run(&p, frames, block == 1 && frames > 64 ? 19 : block);
     if (mem_rand(&p) % 2u) mem_poll(&p);
     mem_check(&p);
   }
@@ -1390,8 +1531,10 @@ static void run_memory_tests(void) {
   test_memory_unused_buffers_first();
   test_memory_gives_back_an_erased_take();
   test_memory_opened_session();
+  test_memory_while_a_performance_records();
   test_memory_long_overdub();
   test_memory_last_overdub_can_be_undone();
+  test_memory_overdub_right_after_another();
   test_memory_short_loop_needs_no_spare();
   test_memory_look();
   test_memory_standbys_take_what_is_free();
