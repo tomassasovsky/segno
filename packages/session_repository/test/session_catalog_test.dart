@@ -1477,6 +1477,15 @@ void main() {
       );
     });
 
+    test('a file that cannot be read is not taken for none', () async {
+      // Bytes that are no text are refused by the read, as a failed disk is.
+      setlistsFile().writeAsBytesSync([0xff, 0xfe, 0xff]);
+      await expectLater(
+        repo().readSetlists(),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
     test('a write that fails leaves the file as it was', () async {
       final r = repo();
       const one = SavedSetlists(

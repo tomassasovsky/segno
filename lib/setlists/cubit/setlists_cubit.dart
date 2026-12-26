@@ -40,6 +40,12 @@ class SetlistsCubit({
   /// The reads and writes of the file, one after another.
   Future<void> _files = Future<void>.value();
 
+  /// What the file holds, or null while it was never read.
+  SavedSetlists? _stored;
+
+  /// The writes that have not started yet.
+  int _writes = 0;
+
   /// How many session actions had failed when [SetlistsState.opening] was
   /// asked for.
   int _failuresAtOpen = 0;
@@ -55,10 +61,19 @@ class SetlistsCubit({
 
   Future<void> _read({bool saveFailed = false}) async {
     try {
-      final saved = await _sessions.readSetlists();
-      if (!isClosed) _emit(saved: saved, saveFailed: saveFailed);
+      final saved = _stored = await _sessions.readSetlists();
+      if (isClosed) return;
+      // A change made meanwhile is shown and is written after this: what was
+      // read is from before it.
+      if (_writes > 0) {
+        unawaited(load());
+        return;
+      }
+      _emit(saved: saved, saveFailed: saveFailed);
     } on Object catch (error, stack) {
       _log.error('setlists: not read', error: error, stack: stack);
+      if (isClosed || !saveFailed || _writes > 0) return;
+      _emit(saved: _stored ?? const SavedSetlists(), saveFailed: true);
     }
   }
 
@@ -182,9 +197,14 @@ class SetlistsCubit({
   Future<void> _write(SavedSetlists saved) {
     if (saved == state.saved) return Future<void>.value();
     _emit(saved: saved);
+    _writes++;
     return _files = _files.then((_) async {
+      _writes--;
       try {
+        // The file may hold setlists this change was made without.
+        if (_stored == null) throw StateError('the setlists were never read');
         await _sessions.writeSetlists(saved);
+        _stored = saved;
       } on Object catch (error, stack) {
         _log.error('setlists: not written', error: error, stack: stack);
         await _read(saveFailed: true);
@@ -192,9 +212,11 @@ class SetlistsCubit({
     });
   }
 
-  /// Emits [saved], with the waiting song only while its set still has it.
+  /// Emits [saved], with the waiting song and the one being opened only while
+  /// their setlists still have them.
   void _emit({required SavedSetlists saved, bool saveFailed = false}) {
     final waiting = state.waiting;
+    final opening = state.opening;
     final playing = saved[saved.playing?.setlist];
     emit(
       SetlistsState(
@@ -202,7 +224,11 @@ class SetlistsCubit({
         waiting: waiting != null && (playing?.indexOf(waiting) ?? -1) >= 0
             ? waiting
             : null,
-        opening: state.opening,
+        opening:
+            opening != null &&
+                (saved[opening.setlist]?.indexOf(opening.song) ?? -1) >= 0
+            ? opening
+            : null,
         saveFailed: saveFailed,
       ),
     );
@@ -217,8 +243,16 @@ class SetlistsCubit({
     if (first != null) _ask(SetlistPosition(setlist: id, song: first));
   }
 
-  /// Ends the set. The song that is open stays open.
-  Future<void> end() => _write(SavedSetlists(setlists: state.setlists));
+  /// Ends the set. The song that is open, or being opened, stays open.
+  Future<void> end() {
+    emit(SetlistsState(saved: state.saved));
+    return _write(SavedSetlists(setlists: state.setlists));
+  }
+
+  /// Takes a waiting song back, for loops that are stopped to shut down.
+  void stopWaiting() {
+    if (state.waiting != null) _wait(null);
+  }
 
   /// Opens [song] of the set being played now, whether loops play or not.
   void goTo(SessionId song) {
