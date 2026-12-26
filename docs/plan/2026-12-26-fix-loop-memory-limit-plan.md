@@ -3,7 +3,7 @@ title: "fix: loops and Undo steps never fill the RAM"
 type: fix
 date: 2026-12-26
 issue: SEG-300
-status: waiting for the owner's approval
+status: approved 2026-12-26
 ---
 
 <!-- cspell:words Echoplex -->
