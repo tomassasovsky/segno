@@ -257,6 +257,29 @@ static void test_drum_sampler_gate(void) {
 }
 
 /* What the shared voice budget and a choke ask of it. */
+/* Loop points set while the loop crosses back to its start are played from
+ * the end of that crossfade on. */
+static void test_drum_sampler_loop_moves(void) {
+  float l, r;
+  drs_reference(&g_drs, DRS_SR);
+  drs_set(&g_drs, LE_DRS_FX_ON, 1.0f);
+  drs_set(&g_drs, LE_DRS_FX_TYPE, 1.0f);
+  drs_set(&g_drs, LE_DRS_LOOP_OFFSET, 0.0f);
+  drs_set(&g_drs, LE_DRS_LOOP_LENGTH, 0.01f);
+  drs_set(&g_drs, LE_DRS_ENV_MODE, 1.0f);
+  CHECK(le_drum_sampler_note_on(&g_drs, 1, 60, 127, 0) == 0);
+  const le_drs_voice* v = &g_drs.v;
+  int32_t n = 0;
+  while (!v->crossing && ++n < DRS_SR) le_drum_sampler_render(&g_drs, &l, &r, 1);
+  CHECK(v->crossing);
+  const double end = v->loop_end;
+  drs_set(&g_drs, LE_DRS_LOOP_LENGTH, 0.02f);
+  CHECK(v->loop_end == end); /* the crossfade that runs keeps its points */
+  for (n = 0; v->crossing && n < DRS_SR; ++n) le_drum_sampler_render(&g_drs, &l, &r, 1);
+  CHECK(!v->crossing && v->loop_end > 1.9 * end);
+  le_pad_samples_free(&g_drs.samples);
+}
+
 static void test_drum_sampler_cut(void) {
   printf("test_drum_sampler_cut\n");
   static float l[256], r[256];
@@ -426,6 +449,7 @@ static void run_drum_sampler_tests(void) {
   test_drum_sampler_samples();
   test_drum_sampler_one_voice();
   test_drum_sampler_gate();
+  test_drum_sampler_loop_moves();
   test_drum_sampler_cut();
   test_drum_sampler_handover();
   test_drum_sampler_extremes();

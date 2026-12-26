@@ -61,7 +61,8 @@ typedef struct le_drs_voice {
   float step;    /* an oscillator's phase step */
   float shape;   /* the effect's own: see follow() */
   double grain;  /* Stretch: frames a grain */
-  double loop_at, loop_end;
+  double loop_at, loop_end;       /* Loop: the points it plays between */
+  double loop_at_set, loop_end_set; /* and those set, taken once no crossfade runs */
   int32_t punch_dip, punch_rise; /* samples */
   float punch_power, punch_depth;
   float sub[4]; /* b0, a1, a2; the output's level */

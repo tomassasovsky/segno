@@ -402,6 +402,11 @@ static void follow_sub(le_drs_voice* v, float decay, float rate) {
   v->held_fall = fminf(v->fall, fall_of(LN_1000 / (rate * 16.0f)));
 }
 
+static void take_loop(le_drs_voice* v) {
+  v->loop_at = v->loop_at_set;
+  v->loop_end = v->loop_end_set;
+}
+
 /* Everything the voice takes from the settings, at its start and whenever
  * they change. */
 static void follow(const le_drum_sampler* d, le_drs_voice* v) {
@@ -458,9 +463,9 @@ static void follow(const le_drum_sampler* d, le_drs_voice* v) {
       v->grain = v->inc * (double)d->sample_rate * (double)v->p2;
       break;
     case FX_LOOP:
-      if (v->crossing) break;
-      v->loop_at = (double)v->p1 * (double)v->frames;
-      v->loop_end = v->loop_at + (double)v->sample->rate * (double)v->p2;
+      v->loop_at_set = (double)v->p1 * (double)v->frames;
+      v->loop_end_set = v->loop_at_set + (double)v->sample->rate * (double)v->p2;
+      if (!v->crossing) take_loop(v);
       break;
     case FX_PITCH:
       v->fall = fall_of(LN_1000 / (rate * v->p2));
@@ -560,6 +565,7 @@ static void play_loop(le_drs_voice* v, float rate, float* x) {
   if (v->pos - v->cross_from > length) {
     v->pos = v->loop_at + (v->pos - v->cross_from);
     v->crossing = 0;
+    take_loop(v);
   }
 }
 
