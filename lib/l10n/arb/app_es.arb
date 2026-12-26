@@ -45,6 +45,10 @@
     "sessionDuplicate": "Duplicar",
     "sessionDuplicateTitle": "Duplicar como…",
     "sessionUnsaved": "Sin guardar",
+    "sessionEdited": "Editada",
+    "stageSessionMenuLabel": "Guardar o renombrar la sesión",
+    "a11yStageSession": "Sesión: {name}",
+    "a11yStageSessionEdited": "Sesión: {name}, editada",
     "sessionNewTitle": "Guardar como sesión nueva",
     "sessionRenameTitle": "Renombrar sesión",
     "sessionNameHint": "Nombre de la sesión",
@@ -592,6 +596,10 @@
     "networkWifiLabel": "Wi-Fi",
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
+    },
+    "networkWiredLabel": "Por cable",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
     },
     "networkUnavailableTitle": "El Wi-Fi no está disponible",
     "@networkUnavailableTitle": {
@@ -2761,7 +2769,8 @@
     "setupDisplaysCalibrateStage": "Calibrar el escenario",
     "setupDisplaysCalibrationKept": "Calibración guardada",
     "setupDisplaysCalibrationTimedOut": "Se acabó el tiempo. Queda tu calibración anterior.",
-    "setupDisplaysCalibrateHelp": "Si los toques no caen donde apuntas",
+    "setupDisplaysCalibrateUnavailable": "Calibración no disponible",
+    "setupDisplaysCalibrateHelp": "Si los toques se desvían",
     "setupMidiControllers": "Controladores",
     "setupMidiPlugAnother": "Conecta otro para agregarlo",
     "setupMidiListen": "Escuchar MIDI",
@@ -3384,5 +3393,6 @@
     "readoutStateStarting": "Ya empieza",
     "readoutStateStopping": "Por detenerse",
     "readoutCountdownStopsIn": "se detiene en",
-    "readoutCountdownBeats": "{count, plural, =1{tiempo} other{tiempos}}"
+    "readoutCountdownBeats": "{count, plural, =1{tiempo} other{tiempos}}",
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} enciende y apaga los efectos de {board}} other{{switches} encienden y apagan los efectos de {board}}}"
 }

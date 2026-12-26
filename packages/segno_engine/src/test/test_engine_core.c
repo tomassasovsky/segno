@@ -14760,7 +14760,7 @@ static void test_perf_checkpoint_on_its_interval(void) {
  * an un-backed gap that cycle 4's hook forces directly (#823). A ring
  * overflow is not driven here: it ends the take (#1198), which
  * test_perf_slow_storage_stops_at_first_drop covers at production geometry.
- * It does NOT cover le_pd_write_staged_layer
+ * It does NOT cover le_pd_drain_layer_staging
  * — that needs a retired overdub layer, and the layer tests below cover
  * that path's own allocation handoff. */
 typedef struct {
@@ -16064,7 +16064,7 @@ static void test_perf_layer_hand_off_ordering_on_write_failure(void) {
   static char json[262144];
   CHECK(read_file_for_test(sidecar_path, json, sizeof(json)) > 0);
   CHECK(strstr(json, "\"stopped_early\": \"disk_full\"") != NULL);
-  /* Never reported: the write failed, so le_pd_write_staged_layer never
+  /* Never reported: the write failed, so le_pd_layer_end never
    * reached the point where it records a manifest entry. */
   CHECK(count_layer_entries_for_test(json) == 0);
 
@@ -22266,19 +22266,14 @@ static void test_lane_phase_lock_matches_baseline(void) {
 }
 
 /* Real-time null-guard: when the active lane count claims more lanes than are
- * allocated (the lazy-alloc window, forced here), the audio thread plays/records
- * the allocated lanes and leaves the unallocated ones silent — never
- * dereferencing a NULL pool. */
+ * allocated (forced here, after the press, which gives every active lane its
+ * buffer), the audio thread plays/records the allocated lanes and leaves the
+ * unallocated ones silent — never dereferencing a NULL pool. */
 static void test_lane_null_guard(void) {
   printf("test_lane_null_guard\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 2, 2, 1000);
   float out[2 * LOOP_N];
-
-  /* Force three lanes without allocating lanes 1 and 2. */
-  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
 
   /* Record and play with a hot bus on every input: lane 0 (allocated) captures
    * input 0; lanes 1 and 2 (NULL buffers) record/play nothing, no crash. */
@@ -22288,6 +22283,10 @@ static void test_lane_null_guard(void) {
     in[i * 2 + 1] = 1.0f;
   }
   le_engine_record(e, 0);
+  /* Force three lanes without allocating lanes 1 and 2. */
+  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
   le_engine_process(e, out, in, LOOP_N);
   le_engine_record(e, 0); /* finalize -> PLAYING */
   drain(e);
@@ -42122,6 +42121,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
+#include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42239,6 +42239,26 @@ int main(void) {
   SHARD(run_overdub_stop_park_tests);
   SHARD(run_live_track_tests);
   SHARD(run_first_tempo_tests);
+  SHARD(test_own_rate_reads_the_audio);
+  SHARD(test_own_rate_kept_coefficients);
+  SHARD(test_own_rate_short_loops);
+  SHARD(test_own_rate_import_checks);
+  SHARD(test_own_rate_plays_and_edits);
+  SHARD(test_own_rate_plays_and_edits_heard);
+  SHARD(test_own_rate_plays_and_edits_as_jobs);
+  SHARD(test_own_rate_capture);
+  SHARD(test_own_rate_overdub_takes_a_slot);
+  SHARD(test_own_rate_lanes);
+  SHARD(test_own_rate_lanes_during_an_import);
+  SHARD(test_own_rate_overtaken_press);
+  SHARD(test_own_rate_heard_attach);
+  SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_tempo);
+  SHARD(test_own_rate_render_and_bounce);
+  SHARD(test_own_rate_performance_capture);
+  SHARD(test_own_rate_long_layer);
+  SHARD(test_own_rate_closed_during_capture);
+  SHARD(test_own_rate_random_presses);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();

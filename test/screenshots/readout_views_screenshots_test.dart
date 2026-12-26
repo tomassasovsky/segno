@@ -71,14 +71,15 @@ void main() {
   ];
 
   final l10n = lookupAppLocalizations(const Locale('en'));
-  ReadoutPedals? pedalsOf(String mode) => readoutPedalsOf(
-    l10n,
-    mode: InteractionMode.values.byName(mode),
-    bank: 0,
-    pedalSetup: PedalSetup.fresh,
-    trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
-    selected: (channel: 0, undoAlone: true, redoAlone: true),
-  );
+  ReadoutPedals? pedalsOf(String mode, {AppLocalizations? words}) =>
+      readoutPedalsOf(
+        words ?? l10n,
+        mode: InteractionMode.values.byName(mode),
+        bank: 0,
+        pedalSetup: PedalSetup.fresh,
+        trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
+      );
 
   const all = ReadoutViews(
     shown: [
@@ -127,6 +128,7 @@ void main() {
     ReadoutLevels? levels,
     TrackWait? wait,
     int waitBeatsLeft = 0,
+    AppLocalizations? words,
   }) => PerformanceReadout(
     selected: wait == null ? tracks.first : waitingTrack(wait),
     waitBeatsLeft: waitBeatsLeft,
@@ -146,7 +148,7 @@ void main() {
     mode: mode,
     views: views,
     tuner: tuner,
-    pedals: pedalsOf(mode),
+    pedals: pedalsOf(mode, words: words),
     levels: levels,
   );
 
@@ -264,6 +266,15 @@ void main() {
     'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
     'pedals_tempo': (readout(views: all, mode: 'tempo'), ReadoutView.pedals),
     'pedals_tracks': (readout(views: all), ReadoutView.pedals),
+    'pedals_mute': (readout(views: all, mode: 'mute'), ReadoutView.pedals),
+    'pedals_mute_es': (
+      readout(
+        views: all,
+        mode: 'mute',
+        words: lookupAppLocalizations(const Locale('es')),
+      ),
+      ReadoutView.pedals,
+    ),
     'pedals_custom': (readout(views: all, mode: 'custom'), ReadoutView.pedals),
     'levels': (readout(views: all, levels: levels), ReadoutView.levels),
   };

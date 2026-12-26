@@ -16,6 +16,7 @@ import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -242,7 +243,7 @@ class LibraryPreviewFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final summary = preview.summary;
-    final bpm = libraryBpm(summary.tempoBpm);
+    final bpm = tempoFigure(summary.tempoBpm);
     final mode = looperModeLabels(l10n)[preview.looperMode]!.label;
     final count = preview.tracks.length;
     final facts = <(String, String)>[

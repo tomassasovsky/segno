@@ -2952,6 +2952,29 @@ class SessionRepository {
   String fingerprint({
     required SessionSettings settings,
     SessionChains chains = const SessionChains(),
+  }) => jsonEncode(_fingerprinted(settings, chains).toJson());
+
+  /// As [fingerprint], of what the player edits in a session only: the lanes
+  /// in [stopMuted], muted by Stop, read as not muted, and the input trims
+  /// and pairs, which belong to the console (SEG-204), are left out. Only
+  /// ever compared with another one from this method.
+  String editsFingerprint({
+    required SessionSettings settings,
+    required Set<(int, int)> stopMuted,
+    SessionChains chains = const SessionChains(),
+  }) {
+    final json = _fingerprinted(settings, chains, stopMuted: stopMuted).toJson()
+      // Removed first: an empty setup has no key, and the order counts.
+      ..remove('inputSetup');
+    json['inputSetup'] = SessionInputSetup(pan: settings.inputSetup.pan)
+        .toJson();
+    return jsonEncode(json);
+  }
+
+  Session _fingerprinted(
+    SessionSettings settings,
+    SessionChains chains, {
+    Set<(int, int)> stopMuted = const {},
   }) {
     final snapshot = _engine.snapshot();
     final tracks = <SessionTrack>[];
@@ -2983,7 +3006,7 @@ class SessionRepository {
                 lane: l,
                 volume:
                     settings.laneMix[(i, l)]?.level ?? track.lanes[l].volume,
-                muted: track.lanes[l].muted,
+                muted: track.lanes[l].muted && !stopMuted.contains((i, l)),
                 outputMask: track.lanes[l].outputMask,
                 inputChannel: track.lanes[l].inputChannel,
                 layers: [SessionLayer(file: content)],
@@ -2998,7 +3021,7 @@ class SessionRepository {
         ),
       );
     }
-    final session = _sessionFrom(
+    return _sessionFrom(
       _Capture(
         snapshot: snapshot,
         laneStems: const {},
@@ -3010,7 +3033,6 @@ class SessionRepository {
       SessionSettings._detached(settings),
       null,
     );
-    return jsonEncode(session.toJson());
   }
 
   /// The manifest [save] would build from [settings] and [chains], without

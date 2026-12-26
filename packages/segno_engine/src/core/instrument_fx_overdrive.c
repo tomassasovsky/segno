@@ -16,10 +16,6 @@ typedef struct ovd_branch {
   float in[2], out[2];
 } ovd_branch;
 
-typedef struct ovd_filter {
-  float b0, b1, b2, a1, a2;
-} ovd_filter;
-
 typedef struct ovd_channel {
   float low[4], high[4]; /* the band's two filters: in, in, out, out */
   float low_out;         /* the low-pass's, a frame ago */
@@ -33,7 +29,7 @@ typedef struct ovd_channel {
 typedef struct overdrive {
   fx_glide v;
   float rate;
-  ovd_filter low, high;
+  fx_biquad low, high;
   float drive, wet, dry;
   float tone_b, tone_a, bright, dark;
   float makeup, threshold; /* the threshold in octaves */
@@ -81,32 +77,6 @@ static float ovd_clamp(int32_t p, float v) {
 
 static int ovd_jumps(int32_t p) { return p == LE_IFX_OVD_ON; }
 
-/* A second-order low or high-pass at `hz`. */
-static ovd_filter ovd_design(float hz, float rate, int high) {
-  float w = (1.0f / rate) * (hz * 6.2831855f);
-  if (w > 3.1101768f) w = 3.1101768f;
-  const float c = le_cosf(w), a = le_sinf(w) / 1.414f;
-  const float n = 1.0f / (a + 1.0f);
-  ovd_filter f = {.a1 = c * -2.0f * n, .a2 = (1.0f - a) * n};
-  if (high) {
-    f.b0 = f.b2 = (c + 1.0f) * 0.5f * n;
-    f.b1 = n * -(c + 1.0f);
-  } else {
-    f.b1 = (1.0f - c) * n;
-    f.b0 = f.b2 = f.b1 * 0.5f;
-  }
-  return f;
-}
-
-static float ovd_filter_run(const ovd_filter* f, float* z, float x) {
-  const float y = f->b0 * x + f->b1 * z[0] + f->b2 * z[1] - f->a1 * z[2] - f->a2 * z[3];
-  z[1] = z[0];
-  z[0] = x;
-  z[3] = z[2];
-  z[2] = y;
-  return y;
-}
-
 static void ovd_coefficients(overdrive* d) {
   const float* v = d->v.now;
   /* through its place in the range and back, as presets keep it */
@@ -114,8 +84,8 @@ static void ovd_coefficients(overdrive* d) {
   const float place = (float)(le_log10((double)v[LE_IFX_OVD_FREQUENCY] / 50.0) / range);
   const float hz = (float)(50.0 * le_exp10(range * (double)place));
   const float half = le_exp2f(v[LE_IFX_OVD_WIDTH] * 0.5f);
-  d->low = ovd_design(fminf(half * hz, 20000.0f), d->rate, 0);
-  d->high = ovd_design(fmaxf(hz * (1.0f / half), 50.0f), d->rate, 1);
+  d->low = fx_biquad_design(fminf(half * hz, 20000.0f), d->rate, 0);
+  d->high = fx_biquad_design(fmaxf(hz * (1.0f / half), 50.0f), d->rate, 1);
   d->makeup = le_exp10f(v[LE_IFX_OVD_DYNAMICS] * 18.0f * 0.05f);
   d->limit = le_exp10f(v[LE_IFX_OVD_DYNAMICS] * -32.0f * 0.05f);
   d->threshold = le_log2f(d->limit);
@@ -204,8 +174,8 @@ static float ovd_shaped(ovd_channel* c, float x) {
 /* ---- the effect ---- */
 
 static float ovd_band(overdrive* d, ovd_channel* c, float x) {
-  const float y = ovd_filter_run(&d->high, c->high, c->low_out);
-  c->low_out = ovd_filter_run(&d->low, c->low, x);
+  const float y = fx_biquad_run(&d->high, c->high, c->low_out);
+  c->low_out = fx_biquad_run(&d->low, c->low, x);
   return y;
 }
 

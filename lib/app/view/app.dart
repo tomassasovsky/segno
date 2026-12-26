@@ -67,7 +67,6 @@ import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
-import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
