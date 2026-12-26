@@ -7917,10 +7917,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('stage_keyboard_panel'), findsNothing);
     });
+
+    testWidgets('a message leaves the open panel its keys', (tester) async {
+      instruments = stageMenuInstruments([
+        played('Bass', 0),
+        played('Lead', 1),
+      ]);
+      await pump(tester);
+      await tester.tap(key('stage_keyboard_button'));
+      await tester.pumpAndSettle();
+      notices.show(
+        const Notice(id: 'said', tone: NoticeTone.warning, title: _said),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_keyboard_panel'), findsNothing);
+      notices.clear('said');
+      await tester.pump(const Duration(milliseconds: 400));
+    });
   });
 }
 
 /// Records every route pushed onto the navigator it observes.
+String _said(AppLocalizations l10n) => l10n.librarySaveFailed;
+
 class _PushObserver extends NavigatorObserver {
   new(this.onPush);
 

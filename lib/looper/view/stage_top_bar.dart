@@ -686,7 +686,7 @@ class _BandRowState extends State<_BandRow>
         id: _Band.keyboard,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: _Fades(going: _pillShort, child: const _KeyboardButton()),
+          child: _KeyboardButton(fades: _pillShort),
         ),
       ),
       // Last, so it is drawn over the readouts when they crowd the centre
@@ -1357,7 +1357,10 @@ class _TempoBlockState extends State<_TempoBlock> {
 /// name over `1 of 2 · Next: Azizam Lead`, or over `Keyboard` when it is the
 /// only one. A tap opens the panel that chooses it. Nothing without one.
 class _KeyboardButton extends StatefulWidget {
-  const new();
+  const new({required this.fades});
+
+  /// How far the button has faded out for a message. The panel stays.
+  final Animation<double> fades;
 
   @override
   State<_KeyboardButton> createState() => _KeyboardButtonState();
@@ -1403,61 +1406,64 @@ class _KeyboardButtonState extends State<_KeyboardButton> {
       overlayChildBuilder: (_) =>
           StageKeyboardPanelLayer(onClose: _hide, onAllInstruments: _openAll),
       // With no room between its neighbours it is not laid out at all.
-      child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth == 0
-            ? const SizedBox.shrink()
-            : _BandButton(
-                key: const Key('stage_keyboard_button'),
-                semanticLabel:
-                    '${l10n.stageKeyboardChoose}, ${chosen.name}, $place',
-                onTap: _toggle,
-                height: 80,
-                wide: true,
-                edge: _panel.isShowing ? context.stagePalette.ink : null,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 16,
-                  children: [
-                    StageGlyphView(
-                      glyph: StageGlyph.instruments,
-                      color: context.stagePalette.ink,
-                      size: 34,
-                    ),
-                    Flexible(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 6,
-                        children: [
-                          AppText(
-                            chosen.name,
-                            key: const Key('stage_keyboard_name'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.stagePalette.ink,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                              height: 1,
-                            ),
-                          ),
-                          AppText(
-                            place,
-                            key: const Key('stage_keyboard_place'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.stagePalette.muted,
-                              fontSize: 20,
-                              height: 1,
-                            ),
-                          ),
-                        ],
+      child: _Fades(
+        going: widget.fades,
+        child: LayoutBuilder(
+          builder: (context, box) => box.maxWidth == 0
+              ? const SizedBox.shrink()
+              : _BandButton(
+                  key: const Key('stage_keyboard_button'),
+                  semanticLabel:
+                      '${l10n.stageKeyboardChoose}, ${chosen.name}, $place',
+                  onTap: _toggle,
+                  height: 80,
+                  wide: true,
+                  edge: _panel.isShowing ? context.stagePalette.ink : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 16,
+                    children: [
+                      StageGlyphView(
+                        glyph: StageGlyph.instruments,
+                        color: context.stagePalette.ink,
+                        size: 34,
                       ),
-                    ),
-                  ],
+                      Flexible(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 6,
+                          children: [
+                            AppText(
+                              chosen.name,
+                              key: const Key('stage_keyboard_name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.stagePalette.ink,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                height: 1,
+                              ),
+                            ),
+                            AppText(
+                              place,
+                              key: const Key('stage_keyboard_place'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.stagePalette.muted,
+                                fontSize: 20,
+                                height: 1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }
