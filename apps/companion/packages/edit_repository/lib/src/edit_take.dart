@@ -24,12 +24,32 @@ class EditTake {
   /// The files of what came out of the console, one after the other in time.
   final List<String> mix;
 
-  /// The lanes of each looper track with a stem, by its channel.
+  /// The lanes of each looper track with a stem, by its channel. Here the pan
+  /// of a lane is its whole place.
   final Map<int, List<EditLane>> tracks;
 
   /// The files of each input as it was heard, by its id, one after the other in
   /// time.
   final Map<int, List<String>> inputs;
+
+  /// [trim] with each end moved to where a loop begins or ends, for an edit to
+  /// begin with whole columns. A loop stays when more than an eighth of it is
+  /// in there. An end outside of the loops stays where it is.
+  FrameRange wholeLoops(FrameRange trim) {
+    int moved(int frame, {required bool isEnd}) {
+      for (final TakeLoop(:start, :length) in timeline.loops) {
+        final into = frame - start;
+        if (into <= 0 || into >= length) continue;
+        final stays = (isEnd ? into : length - into) * 8 > length;
+        return stays == isEnd ? start + length : start;
+      }
+      return frame;
+    }
+
+    final from = moved(trim.from, isEnd: false);
+    final to = moved(trim.to, isEnd: true);
+    return from < to ? (from: from, to: to) : trim;
+  }
 }
 
 /// The picture of a track's recording, from its first frame to its last.

@@ -1,14 +1,16 @@
-// The clients are what a later part of SEG-295 works with.
-// ignore_for_file: avoid_unused_constructor_parameters
-
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:share_client/share_client.dart';
 import 'package:take_player_client/take_player_client.dart';
 import 'package:takes_repository/src/local_take.dart';
 import 'package:takes_repository/src/take_download.dart';
+import 'package:takes_repository/src/take_downloader.dart';
+import 'package:takes_repository/src/take_listening.dart';
+import 'package:takes_repository/src/take_store.dart';
 
 /// Keeps the takes on this device: gets their files from the console, plays
 /// and trims them, and hands files to other apps.
@@ -18,22 +20,28 @@ import 'package:takes_repository/src/take_download.dart';
 class TakesRepository {
   /// Creates a [TakesRepository].
   new({
-    required ConsoleLinkClient link,
+    required this._link,
     required this._documents,
     required TakePlayer player,
-    required ShareClient sharing,
-  });
+    required this._sharing,
+  }) : _listening = TakeListening(player);
 
+  final ConsoleLinkClient _link;
   final DocumentStore _documents;
-
-  // The store and the player come with a later part of SEG-295. Until then no
-  // take is here and none comes.
+  final ShareClient _sharing;
+  final TakeListening _listening;
+  late final TakeStore _store = TakeStore(_documents);
+  late final TakeDownloader _downloader = TakeDownloader(
+    link: _link,
+    store: _store,
+  );
 
   /// The takes this device knows, and again after each change.
-  Stream<List<LocalTake>> get local => Stream.value(const []);
+  Stream<List<LocalTake>> get local => _store.takes;
 
-  /// The download now, or null without one, and again as it goes on.
-  Stream<TakeDownload?> get download => Stream.value(null);
+  /// The download now, or null without one, and again as it goes on. One that
+  /// the app was closed in waits for [resume].
+  Stream<TakeDownload?> get download => _downloader.download;
 
   /// How many bytes [get] still has to bring for [files] of a take. Null when
   /// the console does not say.
@@ -41,10 +49,26 @@ class TakesRepository {
     String takeId, {
     required ConsoleAccess access,
     required TakeFiles files,
-  }) async => null;
+  }) async {
+    final order = TakeOrder(takeId: takeId, name: '', at: null, files: files);
+    try {
+      final reply = await _link.takeFiles(access, takeId);
+      final here = (await _store.record(takeId)).tags;
+      return order
+          .of(reply.files)
+          .where((file) => here[file.name] != file.etag)
+          .fold<int>(0, (bytes, file) => bytes + file.bytes);
+    } on LinkException {
+      return null;
+    }
+  }
 
   /// Gets [files] of a take, whole, in place of another download. What a
-  /// download before left here is used.
+  /// download before left here is used. The take keeps the [name] and the time
+  /// [at] that the console gives it now, for when there is no console.
+  ///
+  /// Of a take without stems, [TakeFiles.everyTrack] is only the mix, and so
+  /// says its folder.
   ///
   /// It ends when they are in [local], or when nothing comes any more, and
   /// never fails: [download] says why.
@@ -52,57 +76,117 @@ class TakesRepository {
     String takeId, {
     required ConsoleAccess access,
     required TakeFiles files,
-  }) async {}
+    required String name,
+    required DateTime? at,
+  }) => _downloader.get(
+    TakeOrder(takeId: takeId, name: name, at: at, files: files),
+    access,
+  );
 
-  /// Gets the dry stems of the looper track at [channel], as [get] does: they
-  /// have what it played while it was muted, without its pedals.
+  /// Gets the dry stems of the looper track at [channel] of a take that is
+  /// here, as [get] does: they have what it played while it was muted, without
+  /// its pedals.
   Future<void> getDry(
     String takeId, {
     required ConsoleAccess access,
     required int channel,
-  }) async {}
+  }) async {
+    final folder = (await _store.take(takeId))?.folder;
+    if (folder == null) return;
+    await _downloader.get(
+      TakeOrder(
+        takeId: takeId,
+        name: folder.name,
+        at: folder.at,
+        channel: channel,
+      ),
+      access,
+    );
+  }
 
   /// Goes on with the download that waits, now that the console is there. It
   /// does nothing without one.
-  Future<void> resume(ConsoleAccess access) async {}
+  Future<void> resume(ConsoleAccess access) => _downloader.resume(access);
 
   /// Ends the download. What came stays, for the next time.
-  Future<void> stopDownload() async {}
+  Future<void> stopDownload() => _downloader.stop();
 
   /// The picture of a take, each peak 0 to 255, from this device when it was
   /// here before. Null while the console gives none.
   Future<Uint8List?> peaks(
     String takeId, {
     required ConsoleAccess access,
-  }) async => null;
+  }) async {
+    final kept = await _peaksOf(takeId);
+    if (kept != null && kept.existsSync()) {
+      final peaks = await kept.readAsBytes();
+      // One that was cut short is asked for again.
+      if (peaks.length == kPeakCount) return peaks;
+    }
+    final Uint8List peaks;
+    try {
+      peaks = await _link.takePeaks(access, takeId);
+    } on LinkException {
+      return null;
+    }
+    try {
+      await kept?.writeAsBytes(peaks);
+    } on FileSystemException {
+      // The console gives it again.
+    }
+    return peaks;
+  }
+
+  Future<File?> _peaksOf(String takeId) async {
+    try {
+      final folder = await _documents.folder('peaks');
+      return File('$folder/${TakeStore.safe(takeId)}');
+    } on DocumentStoreException {
+      return null;
+    }
+  }
 
   /// Plays a take that is here, trimmed and balanced, from [from] in its trim.
   /// It is balanced only with every track here.
-  Future<void> listen(String takeId, {Duration from = Duration.zero}) async {}
+  ///
+  /// Throws: a [TakePlayerException] when it cannot be played.
+  Future<void> listen(String takeId, {Duration from = Duration.zero}) async {
+    final take = await _store.take(takeId);
+    if (take != null) await _listening.start(take, from: from);
+  }
 
   /// Stops playing. The player goes on from the last [position].
-  Future<void> pause() async {}
+  Future<void> pause() => _listening.stop();
 
   /// What is heard now, in the trim, and null once nothing plays any more: at
   /// the end of the take too.
-  Stream<Duration?> get position => const Stream.empty();
+  Stream<Duration?> get position => _listening.position;
 
-  /// Plays and sends only [stretch] of a take from now on.
-  Future<void> setTrim(String takeId, TakeStretch stretch) async {}
+  /// Plays and sends only [stretch] of a take from now on. It stops the take
+  /// when it plays.
+  Future<void> setTrim(String takeId, TakeStretch stretch) async {
+    if (_listening.playing == takeId) await _listening.stop();
+    await _store.change(takeId, (record) => record.copyWith(trim: stretch));
+  }
 
   /// Makes each track and input of a take as loud as [balance] says, also while
   /// it plays.
-  Future<void> setBalance(String takeId, TakeBalance balance) async {}
+  Future<void> setBalance(String takeId, TakeBalance balance) => Future.wait([
+    _store.change(takeId, (record) => record.copyWith(balance: balance)),
+    if (_listening.playing == takeId) _listening.balance(balance),
+  ]);
 
   /// Gives a take the player's star or takes it away, on this device only.
-  Future<void> setKept(String takeId, {required bool kept}) async {}
+  Future<void> setKept(String takeId, {required bool kept}) =>
+      _store.change(takeId, (record) => record.copyWith(kept: kept));
 
   /// The path of an own folder for the files that are made of a take to
   /// [share], which is made when it is not there.
-  Future<String> sendFolder(String takeId) => _documents.folder('send-$takeId');
+  Future<String> sendFolder(String takeId) =>
+      _documents.folder('send-${TakeStore.safe(takeId)}');
 
   /// Hands the files at [paths] to another app.
   ///
   /// Throws: a [ShareException] when the share sheet cannot be shown.
-  Future<void> share(List<String> paths) async {}
+  Future<void> share(List<String> paths) => _sharing.share(paths);
 }

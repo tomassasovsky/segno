@@ -4,8 +4,13 @@ import 'package:flutter/widgets.dart';
 
 /// The ground every page lies on: lightest just above the middle, darkest at
 /// the edges.
-class const PageGround({required final Widget child, super.key})
-    extends StatelessWidget {
+class CompanionGround extends StatelessWidget {
+  /// Creates a [CompanionGround].
+  const new({required this.child, super.key});
+
+  /// What is in it.
+  final Widget child;
+
   @override
   Widget build(BuildContext context) =>
       CustomPaint(painter: const _GroundPainter(), child: child);

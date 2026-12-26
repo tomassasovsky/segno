@@ -12,29 +12,6 @@ VoicePlan _plan() => const VoicePlan(
 );
 
 void main() {
-  group(SoLoudTakePlayer, () {
-    test('opens no file for now, and stays silent', () async {
-      const source = PlayerSource(path: '/bass.wav', length: _second);
-      final player = SoLoudTakePlayer()
-        ..schedule(source, _plan())
-        ..endAt(_second);
-
-      await expectLater(
-        player.load('/bass.wav'),
-        throwsA(
-          isA<TakePlayerException>().having(
-            (e) => '$e',
-            'text',
-            contains('/bass.wav'),
-          ),
-        ),
-      );
-      await expectLater(player.position, emitsDone);
-      await expectLater(player.stopAll(), completes);
-      await expectLater(player.close(source), completes);
-    });
-  });
-
   group(VoicePlan, () {
     test('plays the file as it is unless told otherwise', () {
       const plan = VoicePlan(at: _second, from: _second, length: _second);

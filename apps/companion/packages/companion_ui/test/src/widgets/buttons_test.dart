@@ -1,0 +1,216 @@
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/helpers.dart';
+
+void main() {
+  late List<String> taps;
+
+  void Function() tapped(String what) =>
+      () => taps.add(what);
+
+  group('The buttons', () {
+    setUp(() => taps = []);
+
+    for (final size in const [Size(1194, 834), Size(390, 844)]) {
+      testWidgets('are large enough for a finger at ${size.width}', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        tester.useScreen(size);
+        await tester.pumpLook(
+          Wrap(
+            children: [
+              CompanionButton(label: 'Go', onPressed: tapped('go')),
+              CompanionButton(
+                label: 'Start',
+                large: true,
+                icon: CompanionIcons.play,
+                onPressed: tapped('start'),
+              ),
+              CompanionButton.icon(
+                icon: CompanionIcons.close,
+                label: 'Close',
+                onPressed: tapped('close'),
+              ),
+              CompanionPlayButton(
+                playing: false,
+                label: 'Play',
+                onPressed: tapped('play'),
+              ),
+              CompanionPill(label: 'Clean', onPressed: tapped('pill')),
+              CompanionStepper(
+                value: '96',
+                caption: 'Tap',
+                lessLabel: 'Slower',
+                moreLabel: 'Faster',
+                valueLabel: 'Tap the tempo',
+                onLess: tapped('less'),
+                onMore: tapped('more'),
+                onValue: tapped('tempo'),
+              ),
+              ConsoleStatus(
+                on: false,
+                label: 'Segno is off',
+                onTap: tapped('status'),
+              ),
+              CompanionSegmented<int>(
+                segments: const {0: 'A', 1: 'B'},
+                selected: 0,
+                onSelected: (value) => taps.add('$value'),
+              ),
+            ],
+          ),
+        );
+
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+        for (final label in [
+          'Go',
+          'Start',
+          'Close',
+          'Play',
+          'Clean',
+          'Slower',
+          'Tap the tempo',
+          'Faster',
+          'Segno is off',
+          'B',
+        ]) {
+          tester.semantics.tap(find.semantics.byLabel(label));
+        }
+        expect(taps, [
+          'go',
+          'start',
+          'close',
+          'play',
+          'pill',
+          'less',
+          'tempo',
+          'more',
+          'status',
+          '1',
+        ]);
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('say whether they are on, chosen or out of use', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpLook(
+        Column(
+          children: [
+            CompanionButton(label: 'Mute', on: true, onPressed: tapped('')),
+            const CompanionButton(label: 'Undo', onPressed: null),
+            CompanionSegmented<int>(
+              segments: const {0: 'Loops', 1: 'Mix'},
+              selected: 1,
+              expanded: true,
+              onSelected: (_) {},
+            ),
+          ],
+        ),
+      );
+
+      expect(
+        tester.getSemantics(find.text('Mute')),
+        isSemantics(isButton: true, hasToggledState: true, isToggled: true),
+      );
+      expect(
+        tester.getSemantics(find.text('Undo')),
+        isSemantics(hasEnabledState: true, isEnabled: false),
+      );
+      expect(
+        tester.getSemantics(find.text('Mix')),
+        isSemantics(isSelected: true),
+      );
+      expect(
+        tester.getSemantics(find.text('Loops')),
+        isSemantics(isSelected: false),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('are pressed with the keyboard, which draws a ring', (
+      tester,
+    ) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic;
+      await tester.pumpLook(
+        Center(
+          child: CompanionButton(label: 'Go', onPressed: tapped('go')),
+        ),
+      );
+      final ring = find.byType(FocusRing);
+      final blue = paints..rrect(color: CompanionColors().focus);
+
+      expect(ring, isNot(blue));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+
+      expect(ring, blue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+
+      expect(taps, ['go']);
+
+      // A finger takes the ring away.
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+
+      expect(ring, isNot(blue));
+    });
+  });
+
+  group('The tabs', () {
+    const tabs = <CompanionTab>[
+      (icon: CompanionIcons.mix, label: 'Mix'),
+      (icon: CompanionIcons.songs, label: 'Songs'),
+    ];
+
+    for (final top in [true, false]) {
+      testWidgets('${top ? 'above' : 'below'} the page open the one that is '
+          'tapped', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final opened = <int>[];
+        tester.useScreen(top ? const Size(1280, 780) : const Size(390, 844));
+        await tester.pumpLook(
+          Align(
+            alignment: Alignment.topCenter,
+            child: top
+                ? CompanionTopTabs(
+                    label: 'Pages',
+                    tabs: tabs,
+                    current: 0,
+                    onOpen: opened.add,
+                    trailing: const Text('on'),
+                  )
+                : CompanionBottomTabs(
+                    label: 'Pages',
+                    tabs: tabs,
+                    current: 0,
+                    onOpen: opened.add,
+                  ),
+          ),
+        );
+        await tester.tap(find.text('Songs'));
+        await tester.tap(find.text('Mix'));
+
+        expect(opened, [1, 0]);
+        expect(find.semantics.byLabel('Pages'), findsOne);
+        expect(
+          tester.getSemantics(find.text('Mix')),
+          isSemantics(isSelected: true, isButton: true),
+        );
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        semantics.dispose();
+      });
+    }
+  });
+}

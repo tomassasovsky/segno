@@ -44,5 +44,7 @@ void main() {
       find.byType(App),
       matchesGoldenFile('goldens/tabs-360x780-es.png'),
     );
+    // The tab is kept a moment later.
+    await tester.pump(const Duration(seconds: 1));
   }, skip: !rendersScreenshots);
 }

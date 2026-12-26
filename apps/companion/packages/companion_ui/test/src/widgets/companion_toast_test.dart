@@ -1,0 +1,249 @@
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/helpers.dart';
+
+void main() {
+  group(CompanionToasts, () {
+    CompanionToastsState toasts(WidgetTester tester) =>
+        CompanionToasts.of(tester.element(find.text('page')));
+
+    const page = SizedBox.expand(child: Text('page'));
+
+    testWidgets('shows a message for a short time', (tester) async {
+      await tester.pumpLook(page);
+      toasts(tester).show('Saved');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsNothing);
+    });
+
+    testWidgets('puts a new message in place of the last, with its own time', (
+      tester,
+    ) async {
+      await tester.pumpLook(page);
+      toasts(tester).show('One');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      toasts(tester).show('Two');
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(find.text('One'), findsNothing);
+      expect(find.text('Two'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+    });
+
+    for (final atTop in [false, true]) {
+      testWidgets('offers a way back ${atTop ? 'at the top' : 'below'}', (
+        tester,
+      ) async {
+        var undone = 0;
+        await tester.pumpLook(page);
+        toasts(tester).show(
+          'Outro removed',
+          action: 'Undo',
+          onAction: () => undone++,
+          atTop: atTop,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 4));
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+
+        expect(undone, 1);
+        expect(find.text('Outro removed'), findsNothing);
+      });
+    }
+
+    testWidgets('lets the grid under a message at the top be touched', (
+      tester,
+    ) async {
+      var touched = 0;
+      await tester.pumpLook(
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => touched++,
+          child: page,
+        ),
+      );
+      toasts(tester).show('Moved', atTop: true);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(find.text('Moved')));
+
+      expect(touched, 1);
+    });
+
+    testWidgets('does not slide when motion is reduced', (tester) async {
+      await tester.pumpLook(page, stillPictures: true);
+      toasts(tester).show('Saved');
+      await tester.pump();
+      final at = tester.getCenter(find.text('Saved'));
+      await tester.pumpAndSettle();
+
+      expect(tester.getCenter(find.text('Saved')), at);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved'), findsNothing);
+    });
+
+    testWidgets('speaks, and waits for a screen reader to reach the button', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpLook(page, screenReader: true);
+      toasts(tester).show('Outro removed', action: 'Undo');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 1));
+
+      final node = find.semantics.byLabel('Outro removed');
+      expect(
+        node.evaluate().single,
+        isSemantics(isLiveRegion: true, hasDismissAction: true),
+      );
+      tester.semantics.dismiss(node);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Outro removed'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('stops its clock with the app', (tester) async {
+      await tester.pumpLook(page);
+      toasts(tester).show('Saved');
+      await tester.pump();
+      // A clock that still ran would fail the test.
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('showNameDialog', () {
+    late Future<String?> answer;
+
+    Future<void> open(WidgetTester tester, {String name = 'Set'}) async {
+      await tester.pumpLook(const Text('page'));
+      answer = showNameDialog(
+        context: tester.element(find.text('page')),
+        title: 'Name the set',
+        name: name,
+        fieldLabel: 'Name',
+        saveLabel: 'Save',
+        cancelLabel: 'Cancel',
+        emptyError: 'Type a name first.',
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('replaces the old name with what is typed', (tester) async {
+      await open(tester);
+      final field = tester.state<EditableTextState>(find.byType(EditableText));
+
+      expect(field.textEditingValue.selection.textInside('Set'), 'Set');
+
+      await tester.enterText(find.byType(TextField), '  Friday  ');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(await answer, 'Friday');
+    });
+
+    testWidgets('saves with the key of the keyboard', (tester) async {
+      await open(tester);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(await answer, 'Set');
+    });
+
+    testWidgets('asks again when there is no name', (tester) async {
+      await open(tester, name: '');
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Type a name first.'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(await answer, isNull);
+    });
+
+    testWidgets('takes no more than $kNameLength characters', (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'a' * 50);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(await answer, 'a' * kNameLength);
+    });
+  });
+
+  group(CompanionDialog, () {
+    Future<void> open(WidgetTester tester, {bool scrolls = true}) async {
+      await tester.pumpLook(const Text('page'));
+      showCompanionDialog<void>(
+        context: tester.element(find.text('page')),
+        builder: (_) => CompanionDialog(
+          title: 'Pedals',
+          closeLabel: 'Close',
+          scrolls: scrolls,
+          child: const SizedBox(height: 3000, child: Text('body')),
+        ),
+      ).ignore();
+      await tester.pumpAndSettle();
+    }
+
+    final closers = <String, Future<void> Function(WidgetTester)>{
+      'its cross': (tester) => tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CompanionIcon && widget.icon == CompanionIcons.close,
+        ),
+      ),
+      'a tap beside it': (tester) => tester.tapAt(const Offset(4, 4)),
+      'the escape key': (tester) =>
+          tester.sendKeyEvent(LogicalKeyboardKey.escape),
+    };
+    for (final MapEntry(key: name, value: close) in closers.entries) {
+      testWidgets('is closed by $name', (tester) async {
+        await open(tester);
+        expect(find.text('body'), findsOneWidget);
+
+        await close(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text('body'), findsNothing);
+      });
+    }
+
+    testWidgets('scrolls what is too long, unless that scrolls by itself', (
+      tester,
+    ) async {
+      await open(tester);
+      final scroll = find.descendant(
+        of: find.byType(CompanionDialog),
+        matching: find.byType(Scrollable),
+      );
+
+      expect(scroll, findsOneWidget);
+      expect(
+        tester.getSize(find.byType(Dialog)).height,
+        lessThanOrEqualTo(600),
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, scrolls: false);
+
+      expect(scroll, findsNothing);
+    });
+  });
+}

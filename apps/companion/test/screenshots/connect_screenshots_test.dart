@@ -1,0 +1,234 @@
+@Tags(['screenshots'])
+library;
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:companion/app/app.dart';
+import 'package:companion/app/app_tab.dart';
+import 'package:companion/connect/connect.dart';
+import 'package:companion/mix/mix.dart';
+import 'package:console_repository/console_repository.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../connect/test_console.dart';
+import '../helpers/helpers.dart';
+
+const _sizes = [
+  Size(1194, 834),
+  Size(1500, 960),
+  Size(1280, 800),
+  Size(1024, 768),
+  Size(768, 1024),
+  Size(440, 956),
+  Size(390, 844),
+];
+
+const _found = [
+  FoundConsole(name: 'segno-2', host: '192.168.1.34', port: 7346),
+];
+
+typedef _Act = Future<void> Function(WidgetTester tester, TestConsole console);
+
+void main() {
+  setUpAll(() async {
+    if (rendersScreenshots) await loadScreenshotFonts();
+  });
+
+  void shows(
+    String name, {
+    required _Act act,
+    TestConsole Function() console = _known,
+    List<Size> sizes = const [Size(1194, 834), Size(390, 844)],
+    TargetPlatform platform = TargetPlatform.android,
+  }) {
+    for (final size in sizes) {
+      final at = '$name-${size.width.toInt()}x${size.height.toInt()}';
+      testWidgets(
+        at,
+        (tester) async {
+          tester.useScreen(size);
+          final test = console();
+          await tester.pumpWholeApp(repositories: test.repositories);
+          await act(tester, test);
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(App),
+            matchesGoldenFile('goldens/connect-$at.png'),
+          );
+          await test.close(tester);
+        },
+        skip: !rendersScreenshots,
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+  }
+
+  // Over a page.
+
+  shows('first', console: TestConsole.new, act: (_, _) async {});
+  shows(
+    'off',
+    sizes: _sizes,
+    act: (tester, console) async {
+      console.link
+        ..endLink()
+        ..silent = true;
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+  shows(
+    'quiet',
+    act: (tester, console) async {
+      console.link.silent = true;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      await tester.tapAt(const Offset(200, 300));
+    },
+  );
+  shows(
+    'connecting',
+    console: () => _known()..link.delay = const Duration(seconds: 1),
+    act: (_, _) async {},
+  );
+  for (final refusal in ConsoleRefusal.values) {
+    shows(
+      'refused-${refusal.name}',
+      act: (tester, console) => console.refuse(tester, refusal),
+    );
+  }
+  shows(
+    'words-off',
+    console: () => TestConsole(isKnown: true, tab: AppTab.words),
+    act: (tester, console) async {
+      console.link
+        ..endLink()
+        ..silent = true;
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+  shows(
+    'pretend',
+    console: TestConsole.new,
+    act: (tester, _) => tester.tap(find.text('Try it without a console')),
+  );
+
+  for (final size in const [Size(1194, 834), Size(390, 844)]) {
+    final at = 'silent-${size.width.toInt()}x${size.height.toInt()}';
+    testWidgets(at, (tester) async {
+      tester.useScreen(size);
+      final link = _MockLink();
+      when(() => link.state).thenReturn(
+        const LinkState(
+          isReady: true,
+          console: ConsoleState(link: ConsoleLinkStatus.online),
+          hasValues: true,
+          isSilent: true,
+        ),
+      );
+      await tester.pumpApp(
+        BlocProvider<LinkCubit>.value(
+          value: link,
+          child: const LinkCover(
+            needsConsole: true,
+            isPlaying: true,
+            child: MixPage(),
+          ),
+        ),
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/connect-$at.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // The card.
+
+  shows(
+    'list',
+    sizes: _sizes,
+    console: () => _known()..discovery.there = _found,
+    act: (tester, console) async {
+      console.link
+        ..endLink()
+        ..silent = true;
+      await tester.pump(const Duration(seconds: 6));
+      await _open(tester);
+    },
+  );
+  shows(
+    'on',
+    console: () =>
+        TestConsole(isKnown: true, tab: AppTab.words)..discovery.there = _found,
+    sizes: const [Size(1194, 834)],
+    act: (tester, _) => tester.tap(find.text('Segno is on')),
+  );
+  shows('looking', console: TestConsole.new, act: (tester, _) => _open(tester));
+  shows(
+    'none-found',
+    console: TestConsole.new,
+    platform: TargetPlatform.iOS,
+    act: (tester, _) async {
+      await _open(tester);
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
+  shows(
+    'turned-off',
+    console: () => TestConsole()..discovery.there = _found,
+    act: (tester, console) async {
+      console.link.silent = true;
+      await _open(tester);
+      await tester.tap(find.text('segno-2'));
+    },
+  );
+  shows(
+    'code',
+    sizes: _sizes,
+    console: () => TestConsole()..discovery.there = _found,
+    act: (tester, _) => _askCode(tester),
+  );
+  for (final (name, refusal) in const [
+    ('wrong', WrongCode()),
+    ('closed', PairingClosed()),
+    ('busy', SlowDown()),
+  ]) {
+    shows(
+      'code-$name',
+      console: () => TestConsole()
+        ..discovery.there = _found
+        ..link.pairRefusal = refusal,
+      act: (tester, _) async {
+        await _askCode(tester);
+        await tester.enterText(find.byType(EditableText), '482913');
+      },
+    );
+  }
+  shows(
+    'pretend-card',
+    console: TestConsole.new,
+    sizes: const [Size(1194, 834)],
+    act: (tester, _) async {
+      await tester.tap(find.text('Try it without a console'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not a real Segno'));
+    },
+  );
+}
+
+class _MockLink extends MockCubit<LinkState> implements LinkCubit;
+
+TestConsole _known() => TestConsole(isKnown: true);
+
+Future<void> _open(WidgetTester tester) async {
+  await tester.tap(find.text('Find my Segno'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _askCode(WidgetTester tester) async {
+  await _open(tester);
+  await tester.tap(find.text('segno-2'));
+  await tester.pumpAndSettle();
+}

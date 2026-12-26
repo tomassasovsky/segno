@@ -4,8 +4,8 @@ import 'dart:developer';
 import 'package:bloc/bloc.dart';
 import 'package:flutter/widgets.dart';
 
-/// Logs what a cubit fails with. It does not log states: one of them holds
-/// the pairing code while it is typed.
+/// Logs what a cubit fails with. It does not log states: they have the words
+/// of the songs and the addresses of consoles.
 class const AppBlocObserver() extends BlocObserver {
   @override
   void onError(BlocBase<dynamic> bloc, Object error, StackTrace stackTrace) {

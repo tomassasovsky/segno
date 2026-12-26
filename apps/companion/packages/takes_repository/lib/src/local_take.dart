@@ -107,6 +107,11 @@ class TakeBalance extends Equatable {
   /// The gain of each input, by its id: what was played beside the loops.
   final Map<int, double> inputs;
 
+  /// Whether nothing is to be louder or quieter than it was played.
+  bool get isAsPlayed =>
+      tracks.values.every((gain) => gain == 1) &&
+      inputs.values.every((gain) => gain == 1);
+
   @override
   List<Object?> get props => [tracks, inputs];
 }

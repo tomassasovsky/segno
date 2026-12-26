@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:companion/app/router/routes.dart';
-import 'package:companion/app/view/page_ground.dart';
+import 'package:companion/connect/connect.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion/takes/takes.dart';
@@ -15,8 +15,8 @@ import 'package:screen_repository/screen_repository.dart';
 import 'package:songs_repository/songs_repository.dart';
 import 'package:takes_repository/takes_repository.dart';
 
-/// The app, above every page: the repositories, and the two cubits that live
-/// as long as it does.
+/// The app, above every page: the repositories, and the cubits that live as
+/// long as it does.
 class const App({
   required final ConsoleRepository console,
   required final SongsRepository songs,
@@ -31,18 +31,27 @@ class const App({
 
 class _AppState extends State<App> {
   final GoRouter _router = createRouter();
+  late final LinkCubit _link;
   late final PlayingCubit _playing;
   late final DownloadCubit _download;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _link = LinkCubit(console: widget.console);
+    unawaited(_link.start());
     _playing = PlayingCubit(console: widget.console, songs: widget.songs);
     _download = DownloadCubit(console: widget.console, takes: widget.takes);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(_link.resumed()),
+    );
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    unawaited(_link.close());
     unawaited(_playing.close());
     unawaited(_download.close());
     _router.dispose();
@@ -60,6 +69,7 @@ class _AppState extends State<App> {
     ],
     child: MultiBlocProvider(
       providers: [
+        BlocProvider.value(value: _link),
         BlocProvider.value(value: _playing),
         BlocProvider.value(value: _download),
       ],
@@ -70,7 +80,13 @@ class _AppState extends State<App> {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: _router,
-        builder: (context, child) => PageGround(child: child!),
+        // Above the navigator: a dialog has the scale too, and a message
+        // outlives its page.
+        builder: (context, child) => CompanionScaled(
+          child: CompanionGround(
+            child: CompanionToasts(child: LinkListener(child: child!)),
+          ),
+        ),
       ),
     ),
   );

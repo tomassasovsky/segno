@@ -23,7 +23,10 @@ class FakeDocumentStore implements DocumentStore {
     final text = documents[name];
     if (text == null) return null;
     try {
-      return jsonDecode(text) as Map<String, Object?>;
+      return switch (jsonDecode(text)) {
+        final Map<String, Object?> json => json,
+        _ => throw const FormatException('Not an object'),
+      };
     } on FormatException {
       throw DocumentStoreException(name);
     }

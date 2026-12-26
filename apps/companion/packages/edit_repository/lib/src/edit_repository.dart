@@ -1,40 +1,96 @@
-// The clients are what a later part of SEG-295 works with.
-// ignore_for_file: avoid_unused_constructor_parameters
+import 'dart:async';
+import 'dart:isolate';
 
-import 'package:daw_export/daw_export.dart';
 import 'package:document_store_client/document_store_client.dart';
+import 'package:edit_repository/src/edit_document.dart';
+import 'package:edit_repository/src/edit_picture.dart';
+import 'package:edit_repository/src/edit_playback.dart';
 import 'package:edit_repository/src/edit_run.dart';
 import 'package:edit_repository/src/edit_source.dart';
 import 'package:edit_repository/src/edit_take.dart';
+import 'package:edit_repository/src/edit_take_reader.dart';
 import 'package:edit_repository/src/mixdown.dart';
+import 'package:edit_repository/src/mixdown_job.dart';
+import 'package:edit_repository/src/mixdown_writer.dart';
 import 'package:edit_repository/src/take_edit.dart';
 import 'package:take_player_client/take_player_client.dart';
 
 /// Keeps the edit of each take, plays it and writes it to files.
 class EditRepository {
   /// Creates an [EditRepository].
-  new({required DocumentStore documents, required TakePlayer player});
+  new({required this._documents, required TakePlayer player})
+    : _playback = EditPlayback(player: player, documents: _documents);
 
-  // The model comes with a later part of SEG-295. Until then no take can be
-  // laid out.
+  final DocumentStore _documents;
+  final EditPlayback _playback;
 
-  /// What the take in [source] is made of, for [asPlayed].
+  // The last edit of each take that is not written yet.
+  final Map<String, TakeEdit> _unsaved = {};
+  Future<void>? _saving;
+
+  static String _documentOf(String takeId) => 'edit-$takeId';
+
+  /// What the take in [source] is made of, for `asPlayed` and `mixOf`.
   ///
   /// Throws: an [EditSourceException] when its files do not say.
   Future<EditTake> read(EditSource source) =>
-      Future.error(EditSourceException(source.takeId));
+      Isolate.run(() => readEditTake(source));
 
   /// The edit of [source] as it was saved, or null when it has none: then it
-  /// begins with [asPlayed].
+  /// begins with `asPlayed`.
   ///
-  /// Throws: an [EditSourceException] when a file it needs is not there.
-  Future<TakeEdit?> open(EditSource source) async => null;
+  /// Throws: an [EditDocumentException] when it cannot be read. It is set aside
+  /// then, so the next time there is none.
+  Future<TakeEdit?> open(EditSource source) async {
+    final document = _documentOf(source.takeId);
+    try {
+      final json = await _documents.read(document);
+      return json == null ? null : editFromJson(json, source: source);
+    } on DocumentStoreException {
+      await _setAside(source.takeId);
+    } on FormatException {
+      await _setAside(source.takeId);
+    }
+    throw EditDocumentException(source.takeId);
+  }
+
+  Future<void> _setAside(String takeId) async {
+    try {
+      await _documents.setAside(_documentOf(takeId));
+    } on DocumentStoreException {
+      // The next time it is tried again.
+    }
+  }
 
   /// Whether the take [takeId] has a saved edit.
-  Future<bool> hasEdit(String takeId) async => false;
+  Future<bool> hasEdit(String takeId) async {
+    try {
+      return await _documents.read(_documentOf(takeId)) != null;
+    } on DocumentStoreException {
+      return false;
+    }
+  }
 
-  /// Keeps [edit] in place of the one before of its take.
-  Future<void> save(TakeEdit edit) async {}
+  /// Keeps [edit] in place of the one before of its take. Of those that come
+  /// while another is written, only the last one is.
+  ///
+  /// Throws: an [EditDocumentException] when it cannot be written.
+  Future<void> save(TakeEdit edit) {
+    _unsaved[edit.source.takeId] = edit;
+    return _saving ??= _save().whenComplete(() => _saving = null);
+  }
+
+  Future<void> _save() async {
+    while (_unsaved.isNotEmpty) {
+      final takeId = _unsaved.keys.first;
+      final edit = _unsaved.remove(takeId)!;
+      try {
+        await _documents.write(_documentOf(takeId), editToJson(edit));
+      } on DocumentStoreException {
+        throw EditDocumentException(takeId);
+      }
+    }
+  }
 
   /// The picture of the recording that the track at [track] of [edit] plays
   /// from, all its lanes together. With [dry] it is that of its dry stems.
@@ -44,69 +100,62 @@ class EditRepository {
     TakeEdit edit, {
     required int track,
     bool dry = false,
-  }) => Future.error(EditSourceException(edit.source.takeId));
+  }) => Isolate.run(() => drawEditPicture(edit, track, dry: dry));
+
+  /// Opens the files of [edit], so that [play] is heard at once.
+  ///
+  /// Throws: an [EditSourceException] when one is not there.
+  Future<void> prepare(TakeEdit edit) => _playback.prepare(edit);
 
   /// Plays [edit] from [fromColumn], where 2.5 is the middle of the third
   /// column, and only [loop], over and over, when there is one. With [click] it
-  /// ticks on each beat, higher on the first of a bar. A call while it plays
-  /// goes on with the new edit, without a gap.
+  /// ticks on each beat, higher on the first of a bar. While the take plays it
+  /// goes there without a gap.
+  ///
+  /// Throws: an [EditSourceException] when a file it needs is not there.
   Future<void> play(
     TakeEdit edit, {
     required double fromColumn,
     EditLoop? loop,
     bool click = false,
-  }) async {}
+  }) => _playback.play(edit, fromColumn: fromColumn, loop: loop, click: click);
+
+  /// Goes on with [edit] in place of the one that plays, without a gap: after
+  /// each change, and to switch [loop] and [click]. It stays where it is, or
+  /// goes to the start of a [loop] that it is outside of. It does nothing while
+  /// nothing plays.
+  ///
+  /// Throws: an [EditSourceException] when a file it needs is not there. It
+  /// goes on as it was then.
+  Future<void> change(TakeEdit edit, {EditLoop? loop, bool click = false}) =>
+      _playback.change(edit, loop: loop, click: click);
 
   /// Stops playing.
-  Future<void> stop() async {}
+  Future<void> stop() => _playback.stop();
 
   /// Where in the columns it plays, and null once nothing plays any more: at
   /// the end of the edit too.
-  Stream<double?> get column => const Stream.empty();
+  Stream<double?> get column => _playback.column;
 
-  /// Writes [edit] as WAV files called after [name] to the folder [to], and
-  /// says how far it is. Cancel the subscription to stop: then nothing is left
-  /// there.
+  /// Writes [edit] as WAV files of 24 bits at the rate of the take, called
+  /// after [name], to the folder [to], and says how far it is. Cancel the
+  /// subscription to stop: then nothing is left there.
+  ///
+  /// Where it is too loud for a file, all of it is as much quieter as it needs
+  /// to be. A track that is not heard gets no file.
   ///
   /// Throws, in the stream: a [MixdownExistsException] when a file of that name
-  /// is there, unless [replace] says to write over it, and an
-  /// [EditSourceException] when a file it needs is not there.
+  /// is there, unless [replace] says to write over it, an
+  /// [EditSourceException] when a file it needs is not there, and a
+  /// [MixdownException] when they cannot be written.
   Stream<Mixdown> render(
     TakeEdit edit, {
     required String to,
     required String name,
     required MixdownKind kind,
     bool replace = false,
-  }) => Stream.error(EditSourceException(edit.source.takeId));
+  }) => MixdownWriter(
+    MixdownJob(edit: edit, to: to, name: name, kind: kind),
+    replace: replace,
+  ).progress;
 }
-
-/// [take] as it was played, laid out in columns by tracks: what an edit begins
-/// with, and what is sent of a take that was balanced.
-///
-/// Only [trim] of it is in it. Each looper track is as loud as [trackGains]
-/// says, by its channel, and each input as [inputGains] says, by its id.
-TakeEdit asPlayed(
-  EditTake take, {
-  FrameRange? trim,
-  Map<int, double> trackGains = const {},
-  Map<int, double> inputGains = const {},
-}) => TakeEdit(
-  source: take.source,
-  sampleRate: take.timeline.sampleRate,
-  tracks: const [],
-  columns: const [],
-);
-
-/// Only [trim] of what came out of the console for [take], as one track: what
-/// is sent of a take that nobody balanced. It needs no stems, and has what no
-/// stem has, such as a backing track.
-TakeEdit mixOf(EditTake take, {FrameRange? trim}) => TakeEdit(
-  source: take.source,
-  sampleRate: take.timeline.sampleRate,
-  tracks: const [],
-  columns: const [],
-);
-
-/// What the track at [track] of [edit] sounds, in order: what is played and
-/// what is written. All its lanes do the same.
-List<EditRun> runsOf(TakeEdit edit, int track) => const [];

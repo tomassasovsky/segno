@@ -21,14 +21,21 @@ abstract interface class TakePlayer {
 
   /// Plays [source] as [plan] says. One source can have many voices at once.
   ///
-  /// Plan some seconds ahead and not a whole song: 64 voices sound at once, and
-  /// one file that is played over and over has a voice for each time.
+  /// Plan some seconds ahead and not a whole song: there is room for 64
+  /// voices, planned ones too, and one file that is played over and over has a
+  /// voice for each time.
+  ///
+  /// A voice that is planned too late starts as soon as it can, as far into its
+  /// plan as the clock is by then, so it stays with the others. One of a closed
+  /// file is not heard.
   void schedule(PlayerSource source, VoicePlan plan);
 
-  /// Ends what sounds at the moment [at] of the clock, with a short fade, and
-  /// takes back what was planned from then on. New voices can be planned from
-  /// [at], so a change while it plays leaves no gap. It is at least 100 ms
-  /// ahead of [position].
+  /// Ends what sounds at the moment [at] of the clock and takes back what was
+  /// planned from then on. New voices can be planned from [at], so a change
+  /// while it plays leaves no gap. It is at least 100 ms ahead of [position].
+  ///
+  /// The old voices fade in the 20 ms from [at] on. New ones that rise in the
+  /// same time fill that, so what did not change stays as loud as it was.
   void endAt(Duration at);
 
   /// Ends every voice, planned ones too, with a short fade. The sources stay

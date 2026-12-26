@@ -19,8 +19,9 @@ abstract interface class DocumentStore {
   /// Throws: a [DocumentStoreException] when it cannot be moved.
   Future<void> setAside(String name);
 
-  /// The path of the folder [name], which is made when it is not there. It is
-  /// in no backup of the device.
+  /// The path of the folder [name], which is made when it is not there. The app
+  /// keeps Android from backing it up. On iOS a backup of the device has it: to
+  /// leave it out takes native code, which the app does not have.
   ///
   /// The path is another one after an update of the app on iOS, so nobody
   /// keeps it.

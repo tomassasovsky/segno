@@ -1,11 +1,16 @@
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:console_link_client/testing.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_link_client/console_link_client.dart';
+import 'package:document_store_client/document_store_client.dart';
 import 'package:document_store_client/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_client/testing.dart';
 import 'package:take_player_client/testing.dart';
 import 'package:takes_repository/takes_repository.dart';
+
+import '../helpers/take_console.dart';
 
 const _access = ConsoleAccess(
   address: ConsoleAddress('segno.local', 7346),
@@ -63,66 +68,249 @@ void main() {
   });
 
   group(TakesRepository, () {
-    late FakeTakePlayer player;
+    late Directory root;
+    late TakeConsole console;
+    late _Documents documents;
     late FakeShareClient sheet;
-    late FakeDocumentStore documents;
     late TakesRepository takes;
 
-    setUp(() {
-      player = FakeTakePlayer();
+    /// The repository of the app when it is started, or started again.
+    TakesRepository start() => TakesRepository(
+      link: console,
+      documents: documents,
+      player: FakeTakePlayer(),
+      sharing: sheet,
+    );
+
+    setUp(() async {
+      root = Directory.systemTemp.createTempSync('takes');
+      console = await TakeConsole.at('${root.path}/console');
+      documents = _Documents(root: '${root.path}/device');
       sheet = FakeShareClient();
-      documents = FakeDocumentStore();
-      takes = TakesRepository(
-        link: FakeConsoleLinkClient(),
-        documents: documents,
-        player: player,
-        sharing: sheet,
-      );
+      takes = start();
     });
 
-    test('has no take and no download for now', () async {
-      await takes.get('take-1', access: _access, files: TakeFiles.mix);
-      await takes.getDry('take-1', access: _access, channel: 0);
-      await takes.resume(_access);
-      await takes.stopDownload();
+    tearDown(() => root.deleteSync(recursive: true));
 
-      expect(await takes.local.first, isEmpty);
-      expect(await takes.download.first, isNull);
-      expect(await takes.peaks('take-1', access: _access), isNull);
-      expect(
-        await takes.bytesOf('take-1', access: _access, files: TakeFiles.mix),
-        isNull,
-      );
+    Future<void> get(String id) => takes.get(
+      id,
+      access: _access,
+      files: TakeFiles.everyTrack,
+      name: 'Paper Lanterns',
+      at: DateTime.utc(2026, 12, 20),
+    );
+
+    Future<LocalTake> take(String id) async =>
+        (await takes.local.first).firstWhere((take) => take.id == id);
+
+    group('local', () {
+      test('keeps what the player did to a take', () async {
+        const trim = TakeStretch(from: 800, to: 4000);
+        const balance = TakeBalance(tracks: {0: 0.5}, inputs: {0: 0});
+        await get('take-1');
+        await takes.setTrim('take-1', trim);
+        await takes.setBalance('take-1', balance);
+        await takes.setKept('take-1', kept: true);
+        final before = await take('take-1');
+
+        takes = start();
+
+        final after = await take('take-1');
+        expect(after, before);
+        expect(after.trim, trim);
+        expect(after.balance, balance);
+        expect(after.kept, isTrue);
+        expect(after.folder!.files, TakeFiles.everyTrack);
+      });
+
+      test('has a star of a take that is not here', () async {
+        await takes.setKept('take-1', kept: true);
+        expect((await take('take-1')).folder, isNull);
+
+        await takes.setKept('take-1', kept: false);
+        expect(await takes.local.first, isEmpty);
+      });
+
+      test('says each change to everyone', () async {
+        final first = expectLater(
+          takes.local.map((takes) => takes.length),
+          emitsInOrder([0, 1, 2]),
+        );
+        await takes.setKept('take-1', kept: true);
+        final second = expectLater(
+          takes.local.map((takes) => takes.length),
+          emitsInOrder([1, 2]),
+        );
+        await pumpEventQueue();
+        await takes.setKept('take-2', kept: true);
+
+        await first;
+        await second;
+      });
+
+      test('finds the folder where it is now', () async {
+        await get('take-1');
+        final text = documents.documents['takes']!;
+        expect(text, isNot(contains(root.path)));
+
+        final moved = Directory('${root.path}/device')
+            .renameSync('${root.path}/after the update');
+        documents = _Documents(root: moved.path)..documents['takes'] = text;
+        takes = start();
+
+        expect((await take('take-1')).folder!.path, startsWith(moved.path));
+      });
+
+      test('starts empty when nobody can read what it kept', () async {
+        documents.documents['takes'] = '{"takes": ';
+
+        expect(await takes.local.first, isEmpty);
+        await takes.setKept('take-1', kept: true);
+
+        expect(documents.aside['takes'], '{"takes": ');
+        takes = start();
+        expect(await takes.local.first, hasLength(1));
+      });
+
+      test('starts empty also when that cannot be put aside', () async {
+        documents
+          ..documents['takes'] = '{"takes": '
+          ..broken.addAll({'aside'});
+
+        expect(await takes.local.first, isEmpty);
+      });
+
+      test('leaves out what is not as it should be', () async {
+        documents.documents['takes'] = jsonEncode({
+          'takes': {
+            'none': 5,
+            'odd': {
+              'tags': 3,
+              'content': {'files': 'mix'},
+              'trim': [1],
+              'tracks': {'0': 'loud', 'x': 1, '2': 0.5},
+              'inputs': <Object?>[],
+              'kept': 'yes',
+            },
+            'bare': {
+              'content': {
+                'files': 'mix',
+                'name': 'Paper Lanterns',
+                'sampleRate': 800,
+                'frames': 5400,
+              },
+            },
+          },
+          'download': {'takeId': 5},
+        });
+
+        expect(await takes.local.first, hasLength(2));
+        final odd = await take('odd');
+        expect(odd.folder, isNull);
+        expect(odd.trim, isNull);
+        expect(odd.balance, const TakeBalance(tracks: {2: 0.5}));
+        expect(odd.kept, isFalse);
+        final bare = (await take('bare')).folder!;
+        expect(bare.at, isNull);
+        expect(bare.dry, isEmpty);
+        expect(await takes.download.first, isNull);
+      });
+
+      test('goes on when this device is full', () async {
+        documents.broken.add('write');
+        await takes.setKept('take-1', kept: true);
+        expect((await take('take-1')).kept, isTrue);
+
+        // The next one writes all of it.
+        documents.broken.clear();
+        await takes.setKept('take-2', kept: true);
+        takes = start();
+        expect(await takes.local.first, hasLength(2));
+      });
+
+      test('has no files while there is no folder', () async {
+        await get('take-1');
+        await takes.setKept('take-1', kept: true);
+        documents.broken.add('folder');
+
+        takes = start();
+        expect((await take('take-1')).folder, isNull);
+
+        documents.broken.clear();
+        takes = start();
+        expect((await take('take-1')).folder, isNotNull);
+      });
     });
 
-    test('plays, keeps and shares nothing for now', () async {
-      await takes.listen('take-1');
-      await takes.pause();
-      await takes.setTrim('take-1', const TakeStretch(from: 0, to: 48000));
-      await takes.setBalance('take-1', const TakeBalance(tracks: {0: 0.5}));
-      await takes.setKept('take-1', kept: true);
-      await takes.share(const ['/song.wav']);
+    group('peaks', () {
+      test('come from the console once', () async {
+        final peaks = await takes.peaks('take-1', access: _access);
+        expect(peaks, hasLength(kPeakCount));
 
-      await expectLater(takes.position, emitsDone);
-      expect(player.voices, isEmpty);
-      expect(documents.documents, isEmpty);
-      expect(sheet.shared, isEmpty);
+        console.refusal = const NoConsole();
+        expect(await takes.peaks('take-1', access: _access), peaks);
+        expect(await takes.peaks('take-2', access: _access), isNull);
+      });
+
+      test('come from the console again when they were cut short', () async {
+        final folder = await documents.folder('peaks');
+        File('$folder/take-1').writeAsBytesSync([1, 2, 3]);
+
+        expect(
+          await takes.peaks('take-1', access: _access),
+          hasLength(kPeakCount),
+        );
+      });
+
+      test('come also when this device cannot keep them', () async {
+        final folder = await documents.folder('peaks');
+        Directory('$folder/take-1').createSync();
+        expect(
+          await takes.peaks('take-1', access: _access),
+          hasLength(kPeakCount),
+        );
+
+        documents.broken.add('folder');
+        expect(
+          await takes.peaks('take-1', access: _access),
+          hasLength(kPeakCount),
+        );
+      });
     });
 
-    test('makes a folder for what is made to be shared', () async {
-      final root = await Directory.systemTemp.createTemp('takes');
-      addTearDown(() => root.delete(recursive: true));
-      final takes = TakesRepository(
-        link: FakeConsoleLinkClient(),
-        documents: FakeDocumentStore(root: root.path),
-        player: player,
-        sharing: sheet,
-      );
-
+    test('hands files to the share sheet', () async {
       final folder = await takes.sendFolder('take-1');
+      await takes.share(['$folder/song.wav']);
 
       expect(Directory(folder).existsSync(), isTrue);
-      expect(await takes.sendFolder('take-1'), folder);
+      expect(sheet.shared, [
+        ['$folder/song.wav'],
+      ]);
     });
   });
+}
+
+/// Documents of a device where some calls fail.
+class _Documents extends FakeDocumentStore {
+  new({required super.root});
+
+  /// The calls that fail: `write`, `aside`, `folder`.
+  final Set<String> broken = {};
+
+  Future<T> _answer<T>(String call, String name, Future<T> Function() answer) =>
+      broken.contains(call)
+      ? Future.error(DocumentStoreException(name))
+      : answer();
+
+  @override
+  Future<void> write(String name, Map<String, Object?> json) =>
+      _answer('write', name, () => super.write(name, json));
+
+  @override
+  Future<void> setAside(String name) =>
+      _answer('aside', name, () => super.setAside(name));
+
+  @override
+  Future<String> folder(String name) =>
+      _answer('folder', name, () => super.folder(name));
 }
