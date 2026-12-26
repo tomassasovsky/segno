@@ -61,6 +61,66 @@ class SoundsConsole extends ScriptedConsole {
     controls: [],
   );
 
+  /// It has more controls than any dialog shows at once.
+  static final PedalInfo harmonizer = PedalInfo(
+    slot: 'h',
+    chain: 'input:0',
+    look: 'Harmonizer',
+    name: 'Harmonizer',
+    plugin: false,
+    controls: [
+      for (var index = 0; index < 31; index++)
+        PedalControl(
+          index: index,
+          label: 'Control $index',
+          rest: .5,
+          face: index < 4,
+        ),
+    ],
+  );
+
+  /// Two sounds share a name, and the last pedal is newer than this app.
+  static const ShelfInfo shelfInfo = ShelfInfo(
+    groups: [
+      PedalGroup(
+        name: 'Drive',
+        pedals: [
+          PedalChoice(look: 'Overdrive', name: 'Overdrive'),
+          PedalChoice(look: 'Amp', name: 'Amp'),
+        ],
+      ),
+      PedalGroup(
+        name: 'Tone',
+        pedals: [PedalChoice(look: 'Prism', name: 'Prism')],
+      ),
+    ],
+    families: [
+      SoundFamily(
+        name: 'Studio',
+        sounds: [
+          SoundInfo(id: 'studio-double', name: 'Double', looks: []),
+          SoundInfo(id: 'studio-bass', name: 'Bass DI', looks: []),
+        ],
+      ),
+      SoundFamily(
+        name: 'Vocal',
+        sounds: [
+          SoundInfo(
+            id: 'vocal-double',
+            name: 'Double',
+            looks: [LookInfo(look: 'Reverb', on: true)],
+          ),
+          SoundInfo(id: 'vocal-long', name: 'Long Reverb', looks: []),
+        ],
+      ),
+      SoundFamily(
+        name: 'Guitar',
+        sounds: [SoundInfo(id: 'guitar-lead', name: 'Lead Wet', looks: [])],
+      ),
+    ],
+    saved: [SoundInfo(id: 'mine-1', name: 'My voice', looks: [])],
+  );
+
   final StreamController<List<int>> _ids = StreamController.broadcast();
   final StreamController<LiveLevels> _levels = StreamController.broadcast();
   List<int> _inputs = [0, 1];
@@ -140,10 +200,17 @@ class SoundsConsole extends ScriptedConsole {
     ),
   );
 
-  void board(String spot, List<BoardRun> runs, {String? sound}) => say(
+  void shelf([ShelfInfo info = shelfInfo]) => say(StateKeys.shelf, info);
+
+  void board(
+    String spot,
+    List<BoardRun> runs, {
+    String? sound,
+    String? soundId,
+  }) => say(
     StateKeys.board(spot),
     BoardInfo(
-      sound: BoardSound(name: sound, changed: false),
+      sound: BoardSound(id: soundId, name: sound, changed: false),
       runs: runs,
     ),
   );
@@ -158,6 +225,25 @@ class SoundsConsole extends ScriptedConsole {
         ),
     }),
   );
+
+  /// The first input with only the [harmonizer], every control in the middle.
+  void harmonies({double first = .5}) {
+    board('input:0', [
+      BoardRun(input: 0, chains: const ['input:0'], pedals: [harmonizer]),
+    ]);
+    say(
+      StateKeys.knobs('input:0'),
+      KnobsInfo({
+        'h': PedalSettings(
+          on: true,
+          values: {
+            for (final PedalControl(:index) in harmonizer.controls)
+              index: KnobValue(index == 0 ? first : .5, '0.0 dB'),
+          },
+        ),
+      }),
+    );
+  }
 
   /// Track 1 with a cable from each input: the reverb is on that of the
   /// first, the delay on that of the second, and [shared] is for both.

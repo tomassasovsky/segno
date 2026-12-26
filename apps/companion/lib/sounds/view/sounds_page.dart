@@ -5,6 +5,9 @@ import 'package:companion/playing/playing.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/levels_cubit.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/dialogs/add_pedal_dialog.dart';
+import 'package:companion/sounds/dialogs/knobs_dialog.dart';
+import 'package:companion/sounds/dialogs/show_sounds_dialog.dart';
 import 'package:companion/sounds/view/board_note.dart';
 import 'package:companion/sounds/view/sounds_header.dart';
 import 'package:companion/sounds/view/sounds_strip.dart';
@@ -84,7 +87,7 @@ class const SoundsView({super.key}) extends StatelessWidget {
                 Padding(padding: side, child: const SoundsHeader()),
                 Padding(padding: side, child: const BoardNote()),
                 Expanded(
-                  child: Padding(padding: side, child: const SoundBoard()),
+                  child: Padding(padding: side, child: const _Board()),
                 ),
                 SizedBox(height: isWide ? 12 : 8),
                 Padding(
@@ -95,6 +98,28 @@ class const SoundsView({super.key}) extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The board with the buttons that open its dialogs.
+class const _Board() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final hasPedals = context.select<SoundsCubit, bool>(
+      (cubit) => cubit.state.shelf?.groups.isNotEmpty ?? false,
+    );
+    return SoundBoard(
+      onAdd: hasPedals
+          ? () => showSoundsDialog(context, const AddPedalDialog())
+          : null,
+      onAllKnobs: (pedal) => showSoundsDialog(
+        context,
+        KnobsDialog(pedal: pedal),
+        // Somebody can take it off on the console.
+        staysWhile: (state) =>
+            state.board == null || state.pedalIn(pedal.slot) != null,
       ),
     );
   }

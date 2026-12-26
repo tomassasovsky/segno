@@ -206,8 +206,10 @@ void main() {
           'to open', (tester) async {
         await open(tester);
         final l10n = l10nOf(tester);
-        expect(find.text(l10n.soundsAllKnobs), findsNothing);
         expect(find.bySemanticsLabel(l10n.soundsAddPedal), findsNothing);
+        await tester.tap(find.text(l10n.soundsOwn));
+        await tester.pump();
+        expect(find.byType(CompanionDialog), findsNothing);
 
         final asked = <Object>[];
         await open(
@@ -373,9 +375,7 @@ void main() {
     });
 
     group('the name of the sound', () {
-      testWidgets('is that of the ready one, or says that it is none', (
-        tester,
-      ) async {
+      testWidgets('is that of the ready one, or asks for one', (tester) async {
         console
           ..board('track:0', [], sound: 'Warm Keys')
           ..board('track:1', const [BoardRun(chains: [], pedals: [])]);
@@ -385,7 +385,7 @@ void main() {
         await tapTile(tester, 'Track 1');
         expect(find.text('Warm Keys'), findsOneWidget);
         await tapTile(tester, 'Track 2');
-        expect(find.text(l10n.soundsNone), findsOneWidget);
+        expect(find.text(l10n.soundsChoose), findsOneWidget);
       });
     });
 

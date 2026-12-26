@@ -53,8 +53,23 @@ extension PedalLook on PedalInfo {
   }
 }
 
-/// What a control says.
+/// What a control says, and where it stops.
 extension ControlText on PedalControl {
+  /// How many positions it stops at, or null when it turns freely.
+  int? get steps => switch (choices) {
+    final choices? when choices.length > 1 => choices.length,
+    _ => null,
+  };
+
+  /// Its words at [value], which is null until the console says it.
+  String textOf(KnobValue? value) =>
+      value == null ? '–' : textAt(value.setting, text: value.text);
+
+  /// Its words anywhere else, for a screen reader. Null when only the console
+  /// knows them.
+  String Function(double setting)? get words =>
+      choices == null ? null : (setting) => textAt(setting, text: '');
+
   /// Its words while it stands at [setting]. One with a few positions knows
   /// what each is called. The [text] of any other is the console's newest, a
   /// moment behind the finger.

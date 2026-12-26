@@ -8,6 +8,7 @@ import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
+import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -43,6 +44,16 @@ void main() {
       ...kFxModules.map((m) => m.name),
       ...kFxBuiltInLooks.values,
     });
+  });
+
+  test('a look says how many knobs its pedal has when it is new', () {
+    for (final MapEntry(key: look, value: spec) in kFxStompSpecs.entries) {
+      final face = fxStompFace(
+        l10n,
+        fxEntryArt(shelfPedal(look)!.entry, live: false)!,
+      )!;
+      expect(spec.knobs, face.knobs.length, reason: look);
+    }
   });
 
   test('every standalone built-in is drawn with its look and shows its own '

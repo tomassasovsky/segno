@@ -293,7 +293,7 @@
     "@connectTurnedOffTitle": {
         "description": "The setting on the console that lets this app in is off"
     },
-    "connectTurnedOffText": "On Segno, open Settings, Network, Phones and tablets, and turn it on. This device connects by itself.",
+    "connectTurnedOffText": "On Segno, open Setup, Network, Phones and tablets, and turn it on. This device connects by itself.",
     "@connectTurnedOffText": {
         "description": "The setting on the console that lets this app in is off"
     },
@@ -397,7 +397,7 @@
     "@connectCodeTitle": {
         "description": "Title while the console's code is asked for"
     },
-    "connectCodeText": "On {name}, open Settings, Network, Phones and tablets. It shows six digits.",
+    "connectCodeText": "On {name}, open Setup, Network, Phones and tablets. It shows six digits.",
     "@connectCodeText": {
         "description": "Where the code of the console called {name} is",
         "placeholders": {
@@ -422,7 +422,7 @@
     "@connectNoAnswer": {
         "description": "Nothing answers at the console's address"
     },
-    "connectTurnedOff": "That Segno lets no phone in. On Segno, open Settings, Network, Phones and tablets, and turn it on.",
+    "connectTurnedOff": "That Segno lets no phone in. On Segno, open Setup, Network, Phones and tablets, and turn it on.",
     "@connectTurnedOff": {
         "description": "The console is there and the setting that lets this app in is off"
     },
@@ -802,6 +802,10 @@
                 "type": "String"
             }
         }
+    },
+    "soundsSaved": "Mine",
+    "@soundsSaved": {
+        "description": "Beside the families of ready sounds: those that the player saved on Segno"
     },
     "@@beat": "Beat",
     "beatKit": "Kit",

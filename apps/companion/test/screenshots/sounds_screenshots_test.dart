@@ -3,11 +3,11 @@ library;
 
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/sounds/board/sound_board.dart';
 import 'package:companion/sounds/cubit/sounds_cubit.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
-import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -116,37 +116,82 @@ void main() {
   );
   shows('es', locale: 'es');
 
-  // The buttons of the dialogs, which open in a later part.
-  for (final (name, channel) in const [('buttons', 0), ('empty', 5)]) {
-    testWidgets(name, (tester) async {
-      tester.useScreen(const Size(1194, 600));
-      await tester.runAsync(
-        () => FxStompTextures.instance.load(onError: (_, _) {}),
-      );
-      final console = pretendConsole()..show(CompanionPage.sounds);
-      console.connect(ConsoleAddress.pretend).ignore();
-      await tester.pumpApp(
-        CompanionGround(
-          child: BlocProvider(
-            create: (context) =>
-                SoundsCubit(console: context.read<ConsoleRepository>()),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: SoundBoard(onAdd: () {}, onAllKnobs: (_) {}),
-            ),
-          ),
-        ),
-        repositories: TestRepositories(console: console),
-      );
-      await tester.pumpASecond();
-      cubit(tester).choose(BoardPlace.track(channel));
-      await tester.pumpASecond();
-      await expectLater(
-        find.byType(SoundBoard),
-        matchesGoldenFile('goldens/sounds-$name.png'),
-      );
-      await console.close();
-      await tester.pump(const Duration(seconds: 8));
-    }, skip: !rendersScreenshots);
+  Future<void> tap(WidgetTester tester, Finder button) async {
+    await tester.pumpASecond();
+    await tester.ensureVisible(button.first);
+    await tester.tap(button.first);
+    await tester.pumpASecond();
   }
+
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  final allKnobs = find.text(l10n.soundsAllKnobs);
+  final sound = find.byType(CompanionPill);
+
+  shows(
+    'knobs',
+    sizes: _all,
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      await tap(tester, allKnobs);
+    },
+  );
+  shows(
+    'knobs-reverb',
+    act: (tester, _) async {
+      cubit(tester).choose(const BoardPlace.input(0));
+      await tester.pumpASecond();
+      final reverb = cubit(tester).state.pedals
+          .firstWhere((pedal) => pedal.look == 'Reverb');
+      await tap(
+        tester,
+        find.bySemanticsLabel(l10n.soundsEveryKnob(reverb.name)),
+      );
+    },
+  );
+  shows(
+    'knobs-plugin',
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      console.repository
+          .send(const LoadSound(spot: 'track:0', sound: 'mine-1'))
+          .ignore();
+      await tap(
+        tester,
+        find.bySemanticsLabel(l10n.soundsEveryKnob('Tape Machine')),
+      );
+    },
+  );
+  shows(
+    'shelf',
+    sizes: _all,
+    act: (tester, _) => tap(tester, find.bySemanticsLabel(l10n.soundsAddPedal)),
+  );
+  shows(
+    'sounds',
+    sizes: _all,
+    act: (tester, console) async {
+      cubit(tester).choose(const BoardPlace.track(0));
+      console.repository
+          .send(const LoadSound(spot: 'track:0', sound: 'drums-gate'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-long-names',
+    act: (tester, console) async {
+      console.repository
+          .send(const LoadSound(spot: 'input:0', sound: 'ed-s-keys'))
+          .ignore();
+      await tap(tester, sound);
+    },
+  );
+  shows(
+    'sounds-saved',
+    act: (tester, _) async {
+      await tap(tester, sound);
+      await tap(tester, find.text(l10n.soundsSaved));
+    },
+  );
+  shows('sounds-es', locale: 'es', act: (tester, _) => tap(tester, sound));
 }
