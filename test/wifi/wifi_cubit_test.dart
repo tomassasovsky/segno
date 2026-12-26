@@ -179,6 +179,19 @@ class _FakeWifiClient implements WifiClient {
     return internet;
   }
 
+  /// What the wired internet check answers, held open by [wiredGate].
+  bool wiredInternet = true;
+  int wiredChecks = 0;
+  Completer<void>? wiredGate;
+
+  @override
+  Future<bool> checkWiredConnectivity() async {
+    wiredChecks++;
+    final gate = wiredGate;
+    if (gate != null) await gate.future;
+    return wiredInternet;
+  }
+
   @override
   Future<void> holdReconnects({required bool hold}) async {}
 
@@ -1558,6 +1571,23 @@ void main() {
       });
     });
 
+    test('checks the wired link every 30 s too', () {
+      final client = _FakeWifiClient(
+        status: const WifiStatus(
+          supported: true,
+          enabled: false,
+          connected: false,
+          wired: WiredStatus(connected: true, ip: '10.0.0.9'),
+        ),
+      );
+      open(client, (async, cubit) {
+        final opened = client.wiredChecks;
+        async.elapse(WifiCubit.connectivityInterval * 2);
+        expect(client.wiredChecks, opened + 2);
+        expect(client.connectivityChecks, 0);
+      });
+    });
+
     test('a monitor that ends is started again, and what changed is read', () {
       final client = _FakeWifiClient(status: studio);
       open(client, (async, cubit) {
@@ -1825,6 +1855,111 @@ void main() {
       expect(client.connectivityChecks, 2);
       expect(cubit.state.noInternet, isFalse);
       expect(cubit.state.internet, (ssid: 'The Studio', online: true));
+    });
+  });
+
+  group('wired connectivity', () {
+    WifiStatus wired(WiredStatus? wired) => WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: true,
+      ssid: 'The Studio',
+      wired: wired,
+    );
+    const up = WiredStatus(connected: true, ip: '10.0.0.9');
+
+    Future<WifiCubit> loaded(
+      _FakeWifiClient client, {
+      DateTime Function() clock = DateTime.now,
+    }) async {
+      final cubit = WifiCubit(
+        log: silentLog,
+        repository: _repo(client),
+        clock: clock,
+      );
+      addTearDown(cubit.close);
+      await cubit.load();
+      return cubit;
+    }
+
+    test('answers for the wired link alone', () async {
+      final client = _FakeWifiClient(status: wired(up))..wiredInternet = false;
+      final cubit = await loaded(client);
+      await cubit.checkWiredConnectivity();
+      await cubit.checkConnectivity();
+      expect(cubit.state.wiredNoInternet, isTrue);
+      expect(cubit.state.noInternet, isFalse);
+    });
+
+    test('runs while the Wi-Fi radio is off', () async {
+      final client = _FakeWifiClient(
+        status: const WifiStatus(
+          supported: true,
+          enabled: false,
+          connected: false,
+          wired: up,
+        ),
+      )..wiredInternet = false;
+      final cubit = await loaded(client);
+      await cubit.checkWiredConnectivity();
+      expect(cubit.state.wiredNoInternet, isTrue);
+    });
+
+    for (final (name, link) in [
+      ('no cable', null),
+      ('no address yet', const WiredStatus(connected: false, connecting: true)),
+    ]) {
+      test('asks nothing with $name', () async {
+        final client = _FakeWifiClient(status: wired(link));
+        final cubit = await loaded(client);
+        await cubit.checkWiredConnectivity();
+        expect(client.wiredChecks, 0);
+      });
+    }
+
+    test('at most every 30 s for one address, and at once for a new one '
+        'or a link that came back', () async {
+      var now = DateTime(2026, 12, 25, 12);
+      final client = _FakeWifiClient(status: wired(up));
+      final cubit = await loaded(client, clock: () => now);
+      await cubit.checkWiredConnectivity();
+      now = now.add(const Duration(seconds: 10));
+      await cubit.checkWiredConnectivity();
+      expect(client.wiredChecks, 1);
+      now = now.add(WifiCubit.connectivityInterval);
+      await cubit.checkWiredConnectivity();
+      expect(client.wiredChecks, 2);
+
+      client.statusValue = wired(
+        const WiredStatus(connected: true, ip: '10.0.0.10'),
+      );
+      await cubit.load();
+      await cubit.checkWiredConnectivity();
+      expect(client.wiredChecks, 3);
+
+      final back = client.statusValue;
+      client.statusValue = wired(null);
+      await cubit.load();
+      client.statusValue = back;
+      await cubit.load();
+      await cubit.checkWiredConnectivity();
+      expect(client.wiredChecks, 4);
+    });
+
+    test('an answer that comes back after the cable went is dropped', () async {
+      final client = _FakeWifiClient(status: wired(up))
+        ..wiredInternet = false
+        ..wiredGate = Completer<void>();
+      final cubit = await loaded(client);
+      final check = cubit.checkWiredConnectivity();
+      client.statusValue = wired(null);
+      await cubit.load();
+      client.statusValue = wired(up);
+      await cubit.load();
+      client.wiredGate!.complete();
+      await check;
+      expect(cubit.state.wiredInternet, isNull);
+      expect(cubit.state.wiredNoInternet, isFalse);
     });
   });
 

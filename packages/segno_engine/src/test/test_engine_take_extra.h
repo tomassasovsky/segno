@@ -576,6 +576,39 @@ static void test_take_extra_boundary_waits_for_the_fold(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-299: both tracks stop while the fold is still laying the overdub down, so
+ * Record starts the next one at the loop's top, ahead of the fold. Undo gives
+ * back the take alone, and until then the loop is what it is when Record comes
+ * later. */
+static void test_take_extra_record_ahead_of_the_fold(void) {
+  printf("test_take_extra_record_ahead_of_the_fold\n");
+  enum { L = 2 * TX_BASE };
+  static float live[2][L];
+  const tx_take c = {TX_BASE, TX_CAP, 3000, 0, L + 5900, 0, 0, 8};
+  for (int later = 0; later < 2; ++later) {
+    le_engine* e = tx_record(&c);
+    int64_t at = c.played;
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    for (int i = 0; i < (later ? 640 : 2 * TX_FADE); ++i) tx_feed(e, &at, 1);
+    CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    CHECK(le_engine_stop_track(e, 1) == LE_OK);
+    tx_feed(e, &at, 1);
+    CHECK((e->tracks[1].fold.left > 0) == !later);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    at = 2 * L;
+    for (int i = 0; i < 300; ++i) tx_feed(e, &at, 1);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    tx_feed(e, &at, 64);
+    settle_layers(e);
+    /* While the fold runs, both overdubs are one step. */
+    CHECK(tx_track(e).undo_depth == 1 + later);
+    CHECK(tx_wrong(e, &c, L, 0, 0, 0) == 0);
+    CHECK(le_engine_export_track(e, 1, live[later], L) == L);
+    le_engine_destroy(e);
+  }
+  CHECK(memcmp(live[0], live[1], sizeof(live[0])) == 0);
+}
+
 /* The control thread zeroes a cleared track's length before its CLEAR can
  * reach the callback: a block in between leaves the fold as it is. */
 static void test_take_fold_waits_for_a_clear(void) {
@@ -922,6 +955,7 @@ static void run_take_extra_tests(void) {
   test_take_extra_images_keep_their_keys();
   test_take_extra_quantized_round_back();
   test_take_extra_boundary_waits_for_the_fold();
+  test_take_extra_record_ahead_of_the_fold();
   test_take_fold_waits_for_a_clear();
   test_take_cancel_redo_keeps_all();
   test_primary_again_clear_undo_keeps_all();

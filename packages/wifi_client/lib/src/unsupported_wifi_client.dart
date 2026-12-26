@@ -40,5 +40,8 @@ class UnsupportedWifiClient implements WifiClient {
   Future<bool> checkConnectivity() async => false;
 
   @override
+  Future<bool> checkWiredConnectivity() async => false;
+
+  @override
   Future<void> holdReconnects({required bool hold}) async {}
 }

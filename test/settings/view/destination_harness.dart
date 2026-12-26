@@ -228,7 +228,8 @@ class DestinationHarness {
 
   /// Mounts [home] under a root navigator that carries every provider the
   /// five destination pages read, the way the app provides them above its
-  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large.
+  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large;
+  /// [isConsole] mounts them as the console does.
   Future<void> pump(
     WidgetTester tester, {
     Widget home = const SizedBox.shrink(),
@@ -240,6 +241,9 @@ class DestinationHarness {
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
     bool largeText = false,
+    bool isConsole = false,
+    Locale? locale,
+    bool effectsFailed = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -370,9 +374,7 @@ class DestinationHarness {
           RepositoryProvider<GuardRegistry>.value(value: guards),
           RepositoryProvider<StorageRepository>.value(value: storage),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
-          RepositoryProvider.value(
-            value: const ApplianceHost(isConsole: false),
-          ),
+          RepositoryProvider.value(value: ApplianceHost(isConsole: isConsole)),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -399,6 +401,10 @@ class DestinationHarness {
             BlocProvider.value(value: leds),
             BlocProvider.value(value: readoutViews),
             BlocProvider.value(value: facts),
+            BlocProvider(
+              create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+              lazy: false,
+            ),
             ...extraProviders(),
           ],
           // The app's notice centre, so a page's messages can be read here
@@ -410,6 +416,7 @@ class DestinationHarness {
               MaterialApp(
                 navigatorKey: segnoNavigatorKey,
                 debugShowCheckedModeBanner: false,
+                locale: locale,
                 theme: AppTheme.neon,
                 localizationsDelegates: appLocalizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,

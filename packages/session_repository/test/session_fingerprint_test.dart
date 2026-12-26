@@ -94,6 +94,53 @@ void main() {
     });
   });
 
+  group('editsFingerprint', () {
+    late FakeSessionEngine engine;
+    late SessionRepository repository;
+
+    setUp(() {
+      engine = FakeSessionEngine()
+        ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+      repository = SessionRepository(
+        engine: engine,
+        guards: GuardRegistry(),
+        syncDirectory: (_) {},
+      );
+    });
+
+    String edits({
+      SessionInputSetup inputSetup = const SessionInputSetup(),
+      Set<(int, int)> stopMuted = const {},
+    }) => repository.editsFingerprint(
+      settings: SessionSettings(inputSetup: inputSetup),
+      stopMuted: stopMuted,
+    );
+
+    test("reads a lane muted by Stop as not muted, and the player's mute as "
+        'an edit', () {
+      final before = edits();
+      engine.setLaneMute(muted: true);
+      expect(edits(stopMuted: {(0, 0)}), before);
+      expect(edits(), isNot(before));
+    });
+
+    test('leaves out the input trims and pairs, and keeps the pans', () {
+      final before = edits();
+      expect(
+        edits(inputSetup: const SessionInputSetup(trimDb: {0: 6})),
+        before,
+      );
+      expect(
+        edits(inputSetup: const SessionInputSetup(pairs: {0: 0.5})),
+        before,
+      );
+      expect(
+        edits(inputSetup: const SessionInputSetup(pan: {0: 0.5})),
+        isNot(before),
+      );
+    });
+  });
+
   group('liveSession', () {
     test('is the manifest a save would write, without tracks, audio or '
         'name', () {

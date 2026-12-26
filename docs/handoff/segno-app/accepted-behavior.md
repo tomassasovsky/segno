@@ -100,8 +100,10 @@ Sources:
    button. Encoder press enters a draft, turn adjusts, press commits and Back
    cancels. Outside a draft a turn moves focus to the next or previous control
    and a press activates it. On the Stage, with nothing open above it, a turn
-   stays master volume (the level in foot Mixer) and a press opens Settings
-   (#1276). Changing target/editor cancels unfinished edits; unrelated saves do
+   stays master volume and a press opens Settings (#1276). Three foot modes use
+   the turn for the value they set: the level in foot Mixer; in Fade the
+   selected time, one Undo/Clear step per detent in the unit in use; in the
+   Tuner the A4 reference, 1 Hz per detent within 420–460 Hz (SEG-170). Changing target/editor cancels unfinished edits; unrelated saves do
    not commit them. Focus scrolls into view, stays inside unclipped bounds, is
    trapped in the active dialog and returns to the opener. Fixed/readout controls
    never enter focus. Rename/password entry uses a fixed bottom keyboard sheet:
@@ -133,8 +135,10 @@ Sources:
    completion. Start is Pedal or Sound; Sound requires arming then a signal from
    a chosen recording source. No selected source yields a repair reason rather
    than an invented input. Count-in and Sound arming are mutually exclusive.
-4. Keep Tempo, time signature, click behavior and count-in together. Tempo has
-   whole-BPM and 0.01-BPM adjustment. Count-in is Off/1/2/4 bars, counts in captures
+4. Keep Tempo, time signature, click behavior and count-in together. Tempo
+   moves by 1 BPM (minus and plus, which repeat while held; a slider
+   that changes it only when dragged, by the distance dragged; the encoder), and an exact tempo to
+   0.01 BPM is typed on the keypad the number opens. Count-in is Off/1/2/4 bars, counts in captures
    only (a stopped Play starts at once, and joins a take's count-in already
    running), is shared for a simultaneous launch from stopped, and is canceled
    by Stop. Adding while music
@@ -624,6 +628,8 @@ Sources:
    Calibration gathers targets, then tests before Keep; cancel, timeout, disconnect
    or failed save preserves the old profile. Encoder cancellation remains possible
    with bad touch alignment. Production profiles bind the correct physical panel.
+   A screen that cannot be calibrated keeps its row, faded, with the reason. The
+   console leaves out Keyboard shortcuts, since it has no keyboard (SEG-190).
 7. Storage shows actual Internal/USB capacity and shared transfer state. Eject is
    unavailable during USB work; successful OS unmount alone allows Safe to remove.
    Cancel/failure retains the drive; reconnect cannot be consumed by an old callback.

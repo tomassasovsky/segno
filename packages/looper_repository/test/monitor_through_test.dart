@@ -570,5 +570,27 @@ void main() {
       repo.setMute(muted: true, byStop: true);
       expect(shown(muted: true).tracks[0].lanes[0].mutedByStop, isFalse);
     });
+
+    test('a restart keeps which lanes Stop muted, as ordinary mutes, until '
+        'the player mutes or unmutes them (SEG-193)', () async {
+      start();
+      addTearDown(repo.looperState.listen((_) {}).cancel);
+      await pumpEventQueue();
+      shown();
+      repo.setMute(muted: true, byStop: true);
+      expect(repo.stopMutedLanes, {(0, 0)});
+      repo
+        ..stopEngine()
+        ..startEngine(const EngineConfig(sampleRate: 96000));
+      expect(repo.stopMutedLanes, {(0, 0)});
+      expect(shown(muted: true).tracks[0].lanes[0].mutedByStop, isFalse);
+      repo.setMute(muted: true);
+      expect(repo.stopMutedLanes, isEmpty);
+      repo.setMute(muted: false);
+      shown();
+      repo.setMute(muted: true, byStop: true);
+      expect(repo.stopMutedLanes, {(0, 0)});
+      expect(shown(muted: true).tracks[0].lanes[0].mutedByStop, isTrue);
+    });
   });
 }

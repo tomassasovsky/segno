@@ -18,6 +18,8 @@ class AssetBundleFxCatalogueSource implements FxCatalogueSource {
     return manifest.listAssets().toSet();
   }
 
+  /// Read past the bundle's own cache, which keeps a failed read for the life
+  /// of the process: a later call must be able to read again.
   @override
-  Future<String> loadString(String key) => bundle.loadString(key);
+  Future<String> loadString(String key) => bundle.loadString(key, cache: false);
 }

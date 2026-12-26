@@ -67,6 +67,9 @@ LIB='
 check() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1 (expected: $2; got: $3)"; fi; }
 look() { echo "  look $1: $2"; }
 wifi_state() { nmcli -t -f DEVICE,STATE device | sed -n "s/^wlan0://p"; }
+# Whether Wi-Fi is up in a segno-wifi-ctl status line on stdin: the top-level
+# "connected", never the one inside "wired".
+status_connected() { sed -n "s/^{\"supported\":[a-z]*,\"enabled\":[a-z]*,\"connected\":\([a-z]*\),.*/\1/p"; }
 wait_connected() {
     i=0
     while [ "$i" -lt "$1" ]; do
@@ -136,7 +139,7 @@ while read -r uuid; do
         check "\$ssid join \$round" "0 {}" "\$rc \$out"
         [ "\$rc" -eq 0 ] || look "\$ssid join \$round said" "\$(tail -n 2 /tmp/verify-1843-err | tr '\n' ' ')"
         look "\$ssid join \$round took" "\${took}s"
-        check "\$ssid status after join \$round" "true" "\$(segno-wifi-ctl status | sed -n 's/.*"connected":\([a-z]*\).*/\1/p')"
+        check "\$ssid status after join \$round" "true" "\$(segno-wifi-ctl status | status_connected)"
     done
 done < /run/verify-1843-uuids
 rm -f /run/verify-1843-uuids /tmp/verify-1843-err
