@@ -110,26 +110,38 @@ static inline float le_own_at_row(struct le_own_row* r,
   return le_own_dot(pcm + c->first, c->w, c->taps);
 }
 
-float le_own_sample(struct le_own_row* rows, const struct le_own_image* img,
-                    const float* pcm, int32_t p) {
-  if (pcm == NULL || p < 0 || p >= img->len) return 0.0f;
-  return le_own_at_row(&rows[0], img, pcm, p);
+/* Device frame [p] of [v], inside the image: what the slot's buffer holds of
+ * it, or the filter's sample. */
+static inline float le_own_get(struct le_own_row* r, const le_own_view* v,
+                               int32_t p) {
+  if (v->map != NULL &&
+      ((atomic_load_explicit(
+            &((_Atomic uint8_t*)v->map)[p >> LE_DUB_CHUNK_SHIFT],
+            memory_order_acquire) >>
+        ((p >> LE_OWN_PIECE_SHIFT) & 7)) &
+       1u)) {
+    return v->made[p];
+  }
+  return v->pcm != NULL ? le_own_at_row(r, v->img, v->pcm, p) : 0.0f;
+}
+
+float le_own_sample(struct le_own_row* rows, const le_own_view* view,
+                    int32_t p) {
+  if (p < 0 || p >= view->img->len) return 0.0f;
+  return le_own_get(&rows[0], view, p);
 }
 
 /* A play head's read keeps a row per position: at half speed two frames in a
  * row read the same pair, and at twice the speed and up a frame reads
  * several. */
 static inline float le_own_head_at(struct le_own_row* rows,
-                                   const struct le_own_image* img,
-                                   const float* pcm, int64_t p) {
-  return le_own_at_row(&rows[1 + (p & (LE_OWN_HEAD_ROWS - 1))], img, pcm,
-                       (int32_t)p);
+                                   const le_own_view* v, int64_t p) {
+  return le_own_get(&rows[1 + (p & (LE_OWN_HEAD_ROWS - 1))], v, (int32_t)p);
 }
 
-float le_own_head_read(struct le_own_row* rows, const struct le_own_image* img,
-                       const float* pcm, int32_t len, const le_read_head* h,
-                       double index) {
-  if (pcm == NULL || len <= 0 || len > img->len) return 0.0f;
+float le_own_head_read(struct le_own_row* rows, const le_own_view* view,
+                       int32_t len, const le_read_head* h, double index) {
+  if (len <= 0 || len > view->img->len) return 0.0f;
   /* le_head_sample and le_head_sample_decimated, step for step, over
    * converted frames. */
   int64_t i = (int64_t)index;
@@ -138,10 +150,9 @@ float le_own_head_read(struct le_own_row* rows, const struct le_own_image* img,
   if (i < 0) i = 0;
   int32_t n = h->rate >= 2.0 ? (int32_t)h->rate : 1;
   if (n < 2) {
-    const float a = le_own_head_at(rows, img, pcm, i);
+    const float a = le_own_head_at(rows, view, i);
     if (frac == 0.0f) return a;
-    const float b =
-        le_own_head_at(rows, img, pcm, i + 1 >= len ? 0 : i + 1);
+    const float b = le_own_head_at(rows, view, i + 1 >= len ? 0 : i + 1);
     return a + frac * (b - a);
   }
   if (n > len) n = len;
@@ -152,44 +163,77 @@ float le_own_head_read(struct le_own_row* rows, const struct le_own_image* img,
   float s0 = 0.0f;
   float s1 = 0.0f;
   for (int32_t k = 0; k < n; ++k) {
-    const float x = le_own_head_at(rows, img, pcm, j);
+    const float x = le_own_head_at(rows, view, j);
     s0 += x;
     if (k > 0) s1 += x;
     if (++j >= len) j = 0;
   }
   const float b0 = s0 / (float)n;
   if (frac == 0.0f) return b0;
-  s1 += le_own_head_at(rows, img, pcm, j);
+  s1 += le_own_head_at(rows, view, j);
   return b0 + frac * (s1 / (float)n - b0);
 }
 
-void le_own_gather(const struct le_own_image* img, const float* pcm,
-                   int32_t len, int64_t i, int64_t by, int32_t n, float* out) {
-  if (pcm == NULL) {
-    memset(out, 0, (size_t)n * sizeof(float));
-    return;
+/* What a slot's buffer holds as the frame, else the line between the two
+ * recorded frames around it. */
+static inline float le_own_near(const le_own_view* v, double k, int64_t i) {
+  if (v->map != NULL &&
+      ((atomic_load_explicit(
+            &((_Atomic uint8_t*)v->map)[i >> LE_DUB_CHUNK_SHIFT],
+            memory_order_acquire) >>
+        ((i >> LE_OWN_PIECE_SHIFT) & 7)) &
+       1u)) {
+    return v->made[i];
   }
-  const double k = (double)img->frames / (double)img->len;
+  if (v->pcm == NULL) return 0.0f;
+  const double x = (double)i * k;
+  const int64_t a = (int64_t)x;
+  return v->pcm[a] + (float)(x - (double)a) * (v->pcm[a + 1] - v->pcm[a]);
+}
+
+void le_own_gather(const le_own_view* view, int32_t len, int64_t i, int64_t by,
+                   int32_t n, float* out) {
+  const double k = (double)view->img->frames / (double)view->img->len;
   for (int32_t j = 0; j < n; ++j) {
-    const double x = (double)i * k;
-    const int64_t a = (int64_t)x;
-    out[j] = pcm[a] + (float)(x - (double)a) * (pcm[a + 1] - pcm[a]);
+    out[j] = le_own_near(view, k, i);
     i += by;
     if (i >= len) i -= len;
     if (i < 0) i += len;
   }
 }
 
+/* Lane [l]'s audio in slot [slot], which has [own] of the image [img]: its clean
+ * take, or side [plane] of the heard image of a lane that has one. */
+static le_own_view le_own_view_of(const le_engine* e, int32_t ch, int32_t l,
+                                  int32_t slot, const struct le_own_slot* own,
+                                  const struct le_own_image* img, int plane) {
+  le_own_view v = {img, plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l),
+                   NULL, NULL};
+  if (own->map != NULL) {
+    v.made = plane < 0 ? e->tracks[ch].lanes[l].pool[slot]
+                       : le_heard_plane(&e->heard[ch][l], plane, slot);
+    if (v.made != NULL) v.map = own->map;
+  }
+  return v;
+}
+
+int le_own_frame_at(const le_engine* e, int t, int32_t slot,
+                    le_own_frame* at) {
+  at->slot = slot;
+  at->own = le_own_at(e, t, slot);
+  at->img = le_own_needs(at->own);
+  return at->img != NULL;
+}
+
 /* What a lane reads under a play head: the source render [ent] (Transpose, a
- * tempo stretch) the track chose for it, or the image's [pcm]. [plane] is
- * LE_SLOT_CLEAN or a side of the heard image, which a render made before
- * there was one has the clean take for. */
+ * tempo stretch) the track chose for it, or [view]. [plane] is LE_SLOT_CLEAN or
+ * a side of the heard image, which a render made before there was one has the
+ * clean take for. */
 static le_bridge_src le_own_source_of(const le_wet_entry* ent,
-                                      const struct le_own_image* img,
-                                      const float* pcm, int plane,
+                                      const le_own_view* view, int plane,
                                       struct le_own_row* rows) {
   if (ent == NULL) {
-    const le_bridge_src own = {pcm, img, rows};
+    const le_bridge_src own = {NULL, view, rows};
     return own;
   }
   const int32_t part = ent->planes > 1 ? 1 + plane : 0;
@@ -201,108 +245,136 @@ static float le_own_source_read(const le_bridge_src* s,
                                 const le_wet_entry* ent, int32_t len,
                                 const le_read_head* h, double index) {
   return s->own != NULL
-             ? le_own_head_read(s->rows, s->own, s->buf, len, h, index)
+             ? le_own_head_read(s->rows, s->own, len, h, index)
              : le_head_read_scaled(s->buf, ent->out_len, len, h, index);
 }
 
-/* A frame of one lane or plane: the reads mix_tracks_frame and
- * le_heard_lane_wet make of buffers, at the same indexes and gains. */
-static float le_own_mix(le_engine* e, int t, int l,
-                        const struct le_own_image* img, int plane,
-                        const le_own_frame* at) {
-  const le_track* tr = &e->tracks[t];
+/* Where the grains of lane [l] stand in their hop at frame [at]. */
+static inline int32_t le_own_phase(const le_engine* e, int t, int l,
+                                   const le_own_frame* at) {
+  const int32_t hop = e->bridge_hop;
+  return hop > 0 ? (int32_t)((at->clock + le_bridge_offset(t, l, hop)) &
+                             (uint32_t)(hop - 1))
+                 : 0;
+}
+
+/* A frame of a sounding lane, clean or a side of its heard image: the reads
+ * mix_tracks_frame and le_heard_lane_wet make of buffers, at the same
+ * indexes. */
+static float le_own_loop(const le_engine* e, int t, int l, int plane,
+                         const le_own_frame* at) {
+  const le_own_view v =
+      le_own_view_of(e, t, l, at->slot, at->own, at->img, plane);
   struct le_own_row* rows = &e->own_rows[t * LE_OWN_ROWS];
-  const float* pcm =
-      plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l);
-  if (at->sounding && at->head_i < 0.0 && at->turn_i < 0.0 && !at->tail) {
-    return le_own_sample(rows, img, pcm, at->plain) * at->pg;
+  if (at->head_i < 0.0 && at->turn_i < 0.0) {
+    return le_own_sample(rows, &v, at->plain);
   }
+  const le_track* tr = &e->tracks[t];
   const le_wet_entry* se = tr->src_ent[l];
-  const le_wet_entry* oe = at->turn_i >= 0.0 ? tr->turn_ent[l] : NULL;
-  const le_bridge_src fresh = le_own_source_of(se, img, pcm, plane, rows);
-  const le_bridge_src old = le_own_source_of(oe, img, pcm, plane, rows);
   const le_bridge* b = &e->bridges[t].lane[l];
   const int32_t hop = e->bridge_hop;
-  const int32_t phase =
-      hop > 0 ? (int32_t)((at->clock + le_bridge_offset(t, l, hop)) &
-                          (uint32_t)(hop - 1))
-              : 0;
-  float x = 0.0f;
-  if (at->sounding) {
-    if (at->bridging & LE_BRIDGE_NEW) {
-      x = le_bridge_read(b, &fresh, at->src_n, phase, hop);
-    } else if (at->head_i >= 0.0) {
-      x = le_own_source_read(&fresh, se, at->src_n, &tr->head, at->head_i);
-    } else {
-      x = le_own_sample(rows, img, pcm, at->plain);
-    }
-    if (at->turn_i >= 0.0) {
-      const float y =
-          at->bridging & LE_BRIDGE_OLD
-              ? le_bridge_read(b, &old, at->src_n, phase, hop)
-              : le_own_source_read(&old, oe, at->src_n, &tr->prev_head,
-                                   at->turn_i);
-      x = x * at->turn_x + y * at->turn_y;
-    }
+  const int32_t phase = le_own_phase(e, t, l, at);
+  const le_bridge_src fresh = le_own_source_of(se, &v, plane, rows);
+  float x;
+  if (at->bridging & LE_BRIDGE_NEW) {
+    x = le_bridge_read(b, &fresh, at->src_n, phase, hop);
+  } else if (at->head_i >= 0.0) {
+    x = le_own_source_read(&fresh, se, at->src_n, &tr->head, at->head_i);
+  } else {
+    x = le_own_sample(rows, &v, at->plain);
   }
-  x *= at->pg;
-  if (at->tail && at->tail_len > 0) {
-    float y = 0.0f;
-    if (!at->sounding && at->tail_len <= img->len && e->bridges[t].on &&
-        b->live && b->last_clock == at->clock) {
-      y = le_bridge_read(b, &fresh, at->tail_len, phase, hop);
-    } else if (!at->tail_head) {
-      y = le_own_sample(rows, img, pcm, (int32_t)at->tail_at);
-    } else if (at->tail_len <= img->len) {
-      y = le_own_source_read(&fresh, se, at->tail_len, &tr->head, at->tail_at);
-    }
-    x += y * at->tg;
-  }
-  return x;
+  if (at->turn_i < 0.0) return x;
+  const le_wet_entry* oe = tr->turn_ent[l];
+  const le_bridge_src old = le_own_source_of(oe, &v, plane, rows);
+  const float y =
+      at->bridging & LE_BRIDGE_OLD
+          ? le_bridge_read(b, &old, at->src_n, phase, hop)
+          : le_own_source_read(&old, oe, at->src_n, &tr->prev_head,
+                               at->turn_i);
+  return x * at->turn_x + y * at->turn_y;
 }
 
-float le_own_mix_clean(le_engine* e, int t, int l,
-                       const struct le_own_image* img, const le_own_frame* at) {
-  /* The bridge's grains step over the side it reads, as le_bridge_frame
-   * steps them; a Stop's fade-out goes on from the grains it stopped on. */
-  le_bridge* b = &e->bridges[t].lane[l];
-  const int on_tail = e->bridge_any && e->bridges[t].on && !at->sounding &&
-                      at->tail && at->tail_len > 0 &&
-                      at->tail_len <= img->len &&
-                      le_bridge_continues(b, at->clock);
-  if (at->bridging != 0 || on_tail) {
+/* A frame of its Stop's fade-out: [grains] on the bridge's, where the lane has
+ * some that read this frame. */
+static float le_own_fade(const le_engine* e, int t, int l, int plane,
+                         const le_own_frame* at, int grains) {
+  const le_own_view v =
+      le_own_view_of(e, t, l, at->slot, at->own, at->img, plane);
+  struct le_own_row* rows = &e->own_rows[t * LE_OWN_ROWS];
+  if (!grains && !at->tail_head) {
+    return le_own_sample(rows, &v, (int32_t)at->tail_at);
+  }
+  if (at->tail_len > at->img->len) return 0.0f;
+  const le_track* tr = &e->tracks[t];
+  const le_wet_entry* se = tr->src_ent[l];
+  const le_bridge_src src = le_own_source_of(se, &v, plane, rows);
+  return grains ? le_bridge_read(&e->bridges[t].lane[l], &src, at->tail_len,
+                                 le_own_phase(e, t, l, at), e->bridge_hop)
+                : le_own_source_read(&src, se, at->tail_len, &tr->head,
+                                     at->tail_at);
+}
+
+/* Steps the grains of lane [l] over the clean side they read, [len] frames of
+ * it, as le_bridge_frame steps them. */
+static void le_own_step(le_engine* e, int t, int l, const le_own_frame* at,
+                        const le_wet_entry* ent, int32_t len, double index,
+                        int64_t pos) {
+  const le_own_view v =
+      le_own_view_of(e, t, l, at->slot, at->own, at->img, LE_SLOT_CLEAN);
+  const le_bridge_src src = le_own_source_of(
+      ent, &v, LE_SLOT_CLEAN, &e->own_rows[t * LE_OWN_ROWS]);
+  const int32_t hop = e->bridge_hop;
+  le_bridge_step(&e->bridges[t].lane[l], &src, len, &e->tracks[t].head,
+                 (double)e->speed_numer / (double)e->speed_denom, index, pos,
+                 at->clock, le_bridge_offset(t, l, hop), hop,
+                 e->sample_rate > 0 ? e->sample_rate : 48000);
+}
+
+float le_own_mix_clean(le_engine* e, int t, int l, const le_own_frame* at) {
+  if (at->bridging != 0) {
     const le_track* tr = &e->tracks[t];
-    const int turned = !on_tail && !(at->bridging & LE_BRIDGE_NEW);
-    const le_bridge_src src = le_own_source_of(
-        turned ? tr->turn_ent[l] : tr->src_ent[l], img, img->pcm[l],
-        LE_SLOT_CLEAN, &e->own_rows[t * LE_OWN_ROWS]);
-    const int32_t hop = e->bridge_hop;
-    le_bridge_step(b, &src, on_tail ? at->tail_len : at->src_n, &tr->head,
-                   (double)e->speed_numer / (double)e->speed_denom,
-                   on_tail ? at->tail_at : at->head_i,
-                   on_tail ? 0 : at->bridge_pos, at->clock,
-                   le_bridge_offset(t, l, hop), hop,
-                   e->sample_rate > 0 ? e->sample_rate : 48000);
+    le_own_step(e, t, l, at,
+                at->bridging & LE_BRIDGE_NEW ? tr->src_ent[l] : tr->turn_ent[l],
+                at->src_n, at->head_i, at->bridge_pos);
   }
-  return le_own_mix(e, t, l, img, LE_SLOT_CLEAN, at);
+  return le_own_loop(e, t, l, LE_SLOT_CLEAN, at);
 }
 
-float le_own_mix_heard(le_engine* e, int t, int l,
-                       const struct le_own_image* img, int p,
-                       const le_own_frame* at) {
-  return le_own_mix(e, t, l, img, p, at);
+float le_own_mix_tail(le_engine* e, int t, int l, const le_own_frame* at) {
+  /* A Stop's fade-out goes on from the grains the lane stopped on. */
+  const int grains = e->bridge_any && e->bridges[t].on && !at->sounding &&
+                     at->tail_len <= at->img->len &&
+                     le_bridge_continues(&e->bridges[t].lane[l], at->clock);
+  if (grains) {
+    le_own_step(e, t, l, at, e->tracks[t].src_ent[l], at->tail_len,
+                at->tail_at, 0);
+  }
+  return le_own_fade(e, t, l, LE_SLOT_CLEAN, at, grains);
 }
 
-void le_own_read(const struct le_own_image* img, const float* const* pcm,
-                 int32_t count, int32_t from, int32_t n, float* out,
-                 int32_t stride) {
+float le_own_heard_clean(const le_engine* e, int t, int l, int p,
+                         const le_own_frame* at) {
+  return le_own_loop(e, t, l, p, at);
+}
+
+float le_own_heard_tail(const le_engine* e, int t, int l, int p,
+                        const le_own_frame* at) {
+  const le_bridge* b = &e->bridges[t].lane[l];
+  return le_own_fade(e, t, l, p, at,
+                     e->bridge_any && e->bridges[t].on && !at->sounding &&
+                         at->tail_len <= at->img->len && b->live &&
+                         b->last_clock == at->clock);
+}
+
+void le_own_read(const le_own_view* view, int32_t count, int32_t from,
+                 int32_t n, float* out, int32_t stride) {
   struct le_own_row row;
   row.image = 0;
   row.p = 0;
   for (int32_t j = 0; j < n; ++j) {
     float* at = out + (size_t)j * (size_t)stride;
     for (int32_t k = 0; k < count; ++k) {
-      at[k] = le_own_sample(&row, img, pcm[k], from + j);
+      at[k] = le_own_sample(&row, &view[k], from + j);
     }
   }
 }
@@ -312,42 +384,178 @@ int32_t le_slot_frames(const le_engine* e, int32_t ch, int32_t l,
   if (slot < 0 || slot >= LE_POOL_SLOTS) return 0;
   const le_lane* ln = &e->tracks[ch].lanes[l];
   if (ln->pool[slot] != NULL) return ln->pool_cap[slot];
-  const struct le_own_image* img = le_own_at(e, ch, slot);
-  return img != NULL ? img->len : 0;
+  return le_own_alone(e, ch, slot)
+             ? le_own_image_of(le_own_at(e, ch, slot))->len
+             : 0;
 }
 
 int le_slot_heard(const le_engine* e, int32_t ch, int32_t l, int32_t slot) {
   if (le_heard_has(e, ch, l, slot)) return 1;
-  const struct le_own_image* img = le_own_at(e, ch, slot);
-  return img != NULL && le_own_heard(img, l);
+  return le_own_alone(e, ch, slot) && le_own_heard(le_own_at(e, ch, slot), l);
 }
 
 int le_slot_read(const le_engine* e, int32_t ch, int32_t l, int32_t slot,
                  int plane, int32_t from, int32_t n, float* out,
                  int32_t stride) {
   if (from < 0 || n < 0 || n > le_slot_frames(e, ch, l, slot) - from) return 0;
-  const float* src = e->tracks[ch].lanes[l].pool[slot];
-  if (src != NULL) {
-    if (plane >= 0) src = le_heard_plane(&e->heard[ch][l], plane, slot);
-    if (src == NULL) return 0;
-    if (stride == 1) {
-      memcpy(out, src + from, (size_t)n * sizeof(float));
-      return 1;
-    }
-    for (int32_t j = 0; j < n; ++j) {
-      out[(size_t)j * (size_t)stride] = src[from + j];
-    }
+  if (plane >= 0 && !le_slot_heard(e, ch, l, slot)) return 0;
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  const struct le_own_image* img = le_own_needs(own);
+  if (img != NULL) {
+    const le_own_view v = le_own_view_of(e, ch, l, slot, own, img, plane);
+    le_own_read(&v, 1, from, n, out, stride);
     return 1;
   }
-  const struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL || (plane >= 0 && !le_own_heard(img, l))) return 0;
-  const float* pcm =
-      plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l);
-  le_own_read(img, &pcm, 1, from, n, out, stride);
+  const float* src = plane < 0
+                         ? e->tracks[ch].lanes[l].pool[slot]
+                         : le_heard_plane(&e->heard[ch][l], plane, slot);
+  if (src == NULL) return 0;
+  if (stride == 1) {
+    memcpy(out, src + from, (size_t)n * sizeof(float));
+    return 1;
+  }
+  for (int32_t j = 0; j < n; ++j) {
+    out[(size_t)j * (size_t)stride] = src[from + j];
+  }
   return 1;
 }
 
-/* ---- the object (control thread, but for le_own_release) ---- */
+/* ---- the writes (audio thread) ---- */
+
+/* Makes piece [k] of slot [slot]'s buffers from [img], on [lanes] lanes. */
+static void le_own_make_piece(le_engine* e, int32_t ch, int32_t slot,
+                              int32_t lanes, const struct le_own_image* img,
+                              int32_t k) {
+  const int32_t from = k << LE_OWN_PIECE_SHIFT;
+  const int32_t left = img->len - from;
+  const int32_t n = left < LE_OWN_PIECE ? left : LE_OWN_PIECE;
+  const float* pcm[LE_MAX_LANES * (1 + LE_HEARD_PLANES)];
+  float* out[LE_MAX_LANES * (1 + LE_HEARD_PLANES)];
+  int32_t count = 0;
+  for (int32_t l = 0; l < lanes; ++l) {
+    float* buf[1 + LE_HEARD_PLANES];
+    const int have = le_lane_slot_buffers(e, ch, l, slot, buf);
+    for (int b = 0; b < have; ++b) {
+      pcm[count] = b == 0 ? img->pcm[l] : le_own_plane(img, b - 1, l);
+      out[count++] = buf[b] + from;
+    }
+  }
+  struct le_own_row row;
+  row.image = 0;
+  row.p = 0;
+  for (int32_t j = 0; j < n; ++j) {
+    float x = 0.0f;
+    for (int32_t i = 0; i < count; ++i) {
+      if (i == 0 || pcm[i] != pcm[i - 1]) {
+        x = pcm[i] != NULL ? le_own_at_row(&row, img, pcm[i], from + j) : 0.0f;
+      }
+      out[i][j] = x;
+    }
+  }
+}
+
+int32_t le_own_fill(le_engine* e, int32_t ch, int32_t slot, int32_t lanes,
+                    int32_t from, int32_t n) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  const struct le_own_image* img = le_own_needs(own);
+  if (img == NULL || own->map == NULL || n <= 0 || from >= img->len) return 0;
+  const int32_t end = n < img->len - from ? from + n : img->len;
+  int32_t made = 0;
+  for (int32_t k = from >> LE_OWN_PIECE_SHIFT;
+       (k << LE_OWN_PIECE_SHIFT) < end; ++k) {
+    _Atomic uint8_t* const marks = &own->map[k >> 3];
+    const uint8_t had = atomic_load_explicit(marks, memory_order_relaxed);
+    const uint8_t bit = (uint8_t)(1u << (k & 7));
+    if (had & bit) continue;
+    le_own_make_piece(e, ch, slot, lanes, img, k);
+    atomic_store_explicit(marks, (uint8_t)(had | bit), memory_order_release);
+    atomic_fetch_add_explicit(&own->a_made, 1, memory_order_release);
+    ++made;
+  }
+  return made;
+}
+
+static inline int32_t le_own_bits(uint8_t marks) {
+  int32_t n = 0;
+  for (; marks != 0u; marks &= (uint8_t)(marks - 1u)) ++n;
+  return n;
+}
+
+/* The marks of chunk [c] of an image of [len] frames, all of its pieces
+ * made. */
+static inline uint8_t le_own_all(int32_t len, int32_t c) {
+  const int32_t left = le_own_pieces(len) - (c << 3);
+  return left >= 8 ? 0xffu : (uint8_t)((1u << left) - 1u);
+}
+
+int le_own_before_copy(le_engine* e, int32_t ch, int32_t lanes, int32_t from,
+                       int32_t to, int32_t at, int32_t n) {
+  struct le_own_slot* const s = le_own_at(e, ch, from);
+  struct le_own_slot* const d = le_own_at(e, ch, to);
+  struct le_own_image* const need = s != NULL ? le_own_image_of(s) : NULL;
+  struct le_own_image* has = d != NULL ? le_own_image_of(d) : NULL;
+  if (need == NULL && has == NULL) return 1; /* two slots like any other */
+  if (d == NULL || (s != NULL && s->map == NULL)) {
+    /* Nowhere to mark what is missing, so nothing may be. Every layer posted
+     * for a track with an image has the room (le_own_shadow). */
+    (void)le_own_fill(e, ch, from, lanes, at, n);
+    return 1;
+  }
+  const int32_t len = need != NULL ? need->len : has->len;
+  int any = 0;
+  for (int32_t c = at >> LE_DUB_CHUNK_SHIFT;
+       c <= (at + n - 1) >> LE_DUB_CHUNK_SHIFT; ++c) {
+    const uint8_t all = le_own_all(len, c);
+    const uint8_t have =
+        need != NULL ? atomic_load_explicit(&s->map[c], memory_order_relaxed)
+                     : all;
+    const uint8_t had = atomic_load_explicit(&d->map[c], memory_order_relaxed);
+    if (have != all && has == NULL) {
+      has = le_own_retain(need);
+      atomic_store_explicit(&d->img, has, memory_order_release);
+    }
+    if (have != had) {
+      atomic_store_explicit(&d->map[c], have, memory_order_release);
+      atomic_fetch_add_explicit(&d->a_made,
+                                le_own_bits(have) - le_own_bits(had),
+                                memory_order_release);
+    }
+    if (have != 0u) any = 1;
+  }
+  return any;
+}
+
+/* Copies the pieces [marks] names of chunk [c] of lane [ln]'s buffer in slot
+ * [slot] into both of [plane]. */
+static void le_own_copy_pieces(const le_lane* ln, int32_t slot, int32_t c,
+                               uint8_t marks,
+                               float* const plane[LE_HEARD_PLANES]) {
+  for (int32_t i = 0; marks >> i != 0; ++i) {
+    if (!((marks >> i) & 1)) continue;
+    const int32_t at = (c << LE_DUB_CHUNK_SHIFT) + (i << LE_OWN_PIECE_SHIFT);
+    const int32_t left = ln->pool_cap[slot] - at;
+    const int32_t n = left < LE_OWN_PIECE ? left : LE_OWN_PIECE;
+    for (int p = 0; p < LE_HEARD_PLANES; ++p) {
+      memcpy(plane[p] + at, ln->pool[slot] + at, (size_t)n * sizeof(float));
+    }
+  }
+}
+
+void le_own_attached(le_engine* e, int32_t ch, int32_t slot, int32_t l,
+                     float* const plane[LE_HEARD_PLANES]) {
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL || own->copied[l] == NULL) return;
+  for (int32_t c = 0; c < own->chunks; ++c) {
+    const uint8_t made =
+        atomic_load_explicit(&own->map[c], memory_order_relaxed);
+    if (made != own->copied[l][c]) {
+      le_own_copy_pieces(&e->tracks[ch].lanes[l], slot, c,
+                         (uint8_t)(made & ~own->copied[l][c]), plane);
+    }
+  }
+}
+
+/* ---- the image (control thread, but for le_own_release) ---- */
 
 /* [frames] samples of [in], every [stride]th, and the first [tail] of them
  * again: a loop shorter than the tail repeats in it. */
@@ -420,44 +628,181 @@ void le_own_release(struct le_own_image* img) {
   free(img);
 }
 
-void le_own_publish(le_engine* e, int32_t ch, int32_t slot,
-                    struct le_own_image* img) {
-  le_own_drop(e, ch, slot);
-  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
-    if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], 1);
-  }
+/* ---- the slot (control thread, but for le_own_attach) ---- */
+
+/* Counts [own], with an image now, among the track's and the engine's. */
+static void le_own_list(le_engine* e, int32_t ch, struct le_own_slot* own) {
+  if (own->listed) return;
+  own->listed = 1;
   ++e->own_count[ch];
   atomic_fetch_add_explicit(&e->a_own_images, 1, memory_order_relaxed);
-  atomic_store_explicit(&e->own_image[ch][slot], img, memory_order_release);
+}
+
+/* The heard images of an image alone count with the lanes' planes (a_slots):
+ * [d] 1 as a slot becomes one, -1 as it no longer is. */
+static void le_own_count_heard(le_engine* e, int32_t ch,
+                               const struct le_own_slot* own, int32_t d) {
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    if (le_own_heard(own, l)) le_heard_slots_add(e, &e->heard[ch][l], d);
+  }
+}
+
+int le_own_publish(le_engine* e, int32_t ch, int32_t slot,
+                   struct le_own_image* img) {
+  struct le_own_slot* own =
+      (struct le_own_slot*)calloc(1, sizeof(struct le_own_slot));
+  if (own == NULL) return 0;
+  le_own_drop(e, ch, slot);
+  atomic_init(&own->img, img);
+  le_own_count_heard(e, ch, own, 1);
+  le_own_list(e, ch, own);
+  atomic_store_explicit(&e->own[ch][slot], own, memory_order_release);
+  return 1;
+}
+
+/* Frees slot [slot]'s buffers on every lane, its heard images' with them. */
+static void le_own_free_buffers(le_engine* e, int32_t ch, int32_t slot) {
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    le_lane* ln = &e->tracks[ch].lanes[l];
+    (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
+    le_free_audio_buffer(e, ln->pool[slot]);
+    ln->pool[slot] = NULL;
+    ln->pool_cap[slot] = 0;
+  }
+}
+
+/* A map for buffers of [frames] frames, nothing marked. */
+static _Atomic uint8_t* le_own_map(int32_t frames) {
+  return (_Atomic uint8_t*)le_rt_alloc_prefaulted(
+      (size_t)le_dub_chunks(frames));
+}
+
+int le_own_open(le_engine* e, int32_t ch, int32_t slot) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL || own->map != NULL) return 1;
+  const int32_t frames = le_layer_slot_frames(e, le_own_image_of(own)->len);
+  _Atomic uint8_t* const map = le_own_map(frames);
+  int ok = map != NULL;
+  const int32_t lanes = le_lanes_to_prepare(e, ch);
+  for (int32_t l = 0; l < lanes && ok; ++l) {
+    ok = le_lane_ensure_slot(e, &e->tracks[ch].lanes[l], slot, frames) !=
+             LE_SLOT_FAILED &&
+         (!le_own_heard(own, l) ||
+          le_heard_match(e, ch, l, slot, 1, LE_HEARD_FREE));
+  }
+  if (!ok) {
+    le_own_free_buffers(e, ch, slot);
+    le_rt_free((void*)map);
+    return 0;
+  }
+  le_own_count_heard(e, ch, own, -1); /* the planes count now */
+  atomic_store_explicit(&own->a_dry_heard, 0u, memory_order_relaxed);
+  own->chunks = le_dub_chunks(frames);
+  own->map = map;
+  return 1;
+}
+
+int le_own_shadow(le_engine* e, int32_t ch, int32_t slot, int32_t frames) {
+  if (e->own_count[ch] == 0 || le_own_at(e, ch, slot) != NULL) return 1;
+  struct le_own_slot* own =
+      (struct le_own_slot*)calloc(1, sizeof(struct le_own_slot));
+  _Atomic uint8_t* const map = own != NULL ? le_own_map(frames) : NULL;
+  if (map == NULL) {
+    free(own);
+    return 0;
+  }
+  own->map = map;
+  own->chunks = le_dub_chunks(frames);
+  atomic_store_explicit(&e->own[ch][slot], own, memory_order_release);
+  return 1;
+}
+
+void le_own_filed(le_engine* e, int32_t ch, int32_t slot) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL) return;
+  if (le_own_needs(own) == NULL) {
+    le_own_drop(e, ch, slot);
+    return;
+  }
+  le_own_list(e, ch, own);
+  if (atomic_load_explicit(&own->a_made, memory_order_acquire) > 0) return;
+  /* Nothing of it was made, so nothing is lost with the buffers. A heard image
+   * the image does not have itself was the clean take. */
+  uint32_t dry = 0u;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    if (le_heard_has(e, ch, l, slot) &&
+        le_own_image_of(own)->plane[0][l] == NULL) {
+      dry |= 1u << l;
+    }
+  }
+  atomic_store_explicit(&own->a_dry_heard, dry, memory_order_relaxed);
+  le_own_count_heard(e, ch, own, 1); /* before the planes' own go */
+  le_own_free_buffers(e, ch, slot);
+  le_rt_free((void*)own->map);
+  own->map = NULL;
+  own->chunks = 0;
+}
+
+void le_own_settle(le_engine* e, int32_t ch) {
+  if (e->own_count[ch] == 0) return;
+  const le_track* t = &e->tracks[ch];
+  for (int k = 0; k < t->outstanding_count; ++k) {
+    const struct le_own_slot* own = le_own_at(e, ch, t->outstanding_slots[k]);
+    if (own != NULL && le_own_image_of(own) != NULL) return;
+  }
+  for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+    const struct le_own_slot* own = le_own_at(e, ch, s);
+    if (own != NULL && own->listed && le_own_needs(own) == NULL) {
+      le_own_drop(e, ch, s);
+    }
+  }
 }
 
 void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
-  if (e->own_count[ch] == 0) return;
-  struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL) return;
-  atomic_store_explicit(&e->own_image[ch][slot], NULL, memory_order_release);
-  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
-    if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], -1);
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL) return;
+  atomic_store_explicit(&e->own[ch][slot], NULL, memory_order_release);
+  if (own->map == NULL) le_own_count_heard(e, ch, own, -1);
+  if (own->listed) {
+    --e->own_count[ch];
+    atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
   }
-  --e->own_count[ch];
-  atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
-  img->ticket = e->commands_posted + 1;
-  img->next_retired = e->own_retired;
-  e->own_retired = img;
+  own->ticket = e->commands_posted + 1;
+  own->next_retired = e->own_retired;
+  e->own_retired = own;
+}
+
+int le_own_attaching(le_engine* e, int32_t ch, int32_t slot, int32_t l,
+                     float* const plane[LE_HEARD_PLANES]) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own->copied[l] == NULL) {
+    own->copied[l] = (uint8_t*)le_rt_alloc_prefaulted((size_t)own->chunks);
+    if (own->copied[l] == NULL) return 0;
+  }
+  for (int32_t c = 0; c < own->chunks; ++c) {
+    own->copied[l][c] =
+        atomic_load_explicit(&own->map[c], memory_order_acquire);
+    le_own_copy_pieces(&e->tracks[ch].lanes[l], slot, c, own->copied[l][c],
+                       plane);
+  }
+  return 1;
 }
 
 void le_own_detach(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
-  struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL || !le_own_dry_heard(img, l)) return;
-  atomic_fetch_and_explicit(&img->a_dry_heard, ~(1u << l),
-                            memory_order_relaxed);
-  le_heard_slots_add(e, &e->heard[ch][l], -1);
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL || own->map != NULL) return;
+  const uint32_t bit = 1u << l;
+  if (atomic_fetch_and_explicit(&own->a_dry_heard, ~bit,
+                                memory_order_relaxed) &
+      bit) {
+    le_heard_slots_add(e, &e->heard[ch][l], -1);
+  }
 }
 
 int le_own_attach(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
-  struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL || le_own_heard(img, l)) return 0;
-  atomic_fetch_or_explicit(&img->a_dry_heard, 1u << l, memory_order_relaxed);
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL || own->map != NULL || le_own_heard(own, l)) return 0;
+  atomic_fetch_or_explicit(&own->a_dry_heard, 1u << l, memory_order_relaxed);
   le_heard_slots_add(e, &e->heard[ch][l], 1);
   return 1;
 }
@@ -465,15 +810,18 @@ int le_own_attach(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
 void le_own_collect(le_engine* e, int all) {
   const uint64_t published =
       atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
-  struct le_own_image** at = &e->own_retired;
+  struct le_own_slot** at = &e->own_retired;
   while (*at != NULL) {
-    struct le_own_image* img = *at;
-    if (!all && img->ticket > published) {
-      at = &img->next_retired;
+    struct le_own_slot* own = *at;
+    if (!all && own->ticket > published) {
+      at = &own->next_retired;
       continue;
     }
-    *at = img->next_retired;
-    le_own_release(img);
+    *at = own->next_retired;
+    le_own_release(le_own_image_of(own));
+    le_rt_free((void*)own->map);
+    for (int32_t l = 0; l < LE_MAX_LANES; ++l) le_rt_free(own->copied[l]);
+    free(own);
   }
 }
 

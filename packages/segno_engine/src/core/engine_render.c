@@ -720,7 +720,7 @@ static void le_render_stage(le_engine* e, le_render_job* j) {
     /* An image at a rate of its own is converted as it is staged (SEG-288):
      * smaller chunks, so one keeps to the time budget. */
     int32_t n = LE_RENDER_COPY_CHUNK_FRAMES;
-    if (le_own_at(e, s->channel, s->slot) != NULL) n /= LE_OWN_READ_COST;
+    n /= le_slot_read_cost(e, s->channel, s->slot);
     if (n > s->take - at) n = s->take - at;
     if (held > 0) {
       if (held < s->take) {

@@ -4267,23 +4267,23 @@ struct le_engine {
   uint32_t* held_fold_map[LE_MAX_TRACKS];
   /* Images kept at the rate they were recorded at (SEG-288,
    * engine_own_rate.h), at the end so no field the mixer reads moves.
-   * own_image[t][slot]: slot [slot] of track t's pool as such an image, in
-   * place of its buffers (pool[slot] is NULL on every lane while it is set);
-   * control publishes it (release), the callback loads it per frame.
-   * a_own_images: how many are published in the engine. The callback reads it
+   * own[t][slot]: what slot [slot] of track t's pool has of such an image, NULL
+   * for a slot like any other; control publishes it (release), the callback
+   * loads it per frame.
+   * a_own_images: how many slots in the engine have one. The callback reads it
    * as a block starts and mixes the block with a copy that reads them while
    * there are any: an Undo inside the block may make any of them live, but a
    * new one waits for a command, so for a later block.
    * own_rows: LE_OWN_ROWS coefficient rows per track, the callback's, made
-   * with the first image. The rest is control's: how many images a track
-   * holds, the coefficient tables, the images dropped and not freed yet, and
-   * the last id given. */
-  struct le_own_image* _Atomic own_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
+   * with the first image. The rest is control's: how many slots of a track
+   * have an image, the coefficient tables, what was dropped and is not freed
+   * yet, and the last id given. */
+  struct le_own_slot* _Atomic own[LE_MAX_TRACKS][LE_POOL_SLOTS];
   _Atomic int32_t a_own_images;
   struct le_own_row* own_rows;
   int32_t own_count[LE_MAX_TRACKS];
   struct le_rate_table* rate_tables;
-  struct le_own_image* own_retired;
+  struct le_own_slot* own_retired;
   uint32_t own_next_id;
 };
 

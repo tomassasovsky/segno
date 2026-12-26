@@ -1648,7 +1648,7 @@ static int32_t le_cache_copy_take(int64_t* budget, int32_t left, int32_t ways) {
 static int32_t le_cache_read_cost(const le_engine* e, int32_t t) {
   const int32_t live =
       load_i32(&((le_engine*)e)->tracks[t].lanes[0].a_live);
-  return le_own_at(e, t, live) != NULL ? LE_OWN_READ_COST : 1;
+  return le_slot_read_cost(e, t, live);
 }
 
 static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {

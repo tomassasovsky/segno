@@ -226,6 +226,15 @@ uint32_t le_heard_match_shadow(le_engine* e, int32_t ch, int32_t slot,
   return from_standby;
 }
 
+void le_heard_filed(le_engine* e, int32_t ch, int32_t slot) {
+  le_track* t = &e->tracks[ch];
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    if (!le_slot_heard(e, ch, l, load_i32(&t->lanes[l].a_live))) {
+      le_heard_drop(e, ch, l, slot, LE_HEARD_FREE);
+    }
+  }
+}
+
 void le_heard_shrink(le_engine* e, int32_t ch, int32_t l, int32_t slot,
                      int32_t frames) {
   le_heard* h = &e->heard[ch][l];
@@ -449,14 +458,26 @@ int32_t le_engine_heard_attach(le_engine* engine, int32_t channel,
   }
   /* A dry take sounded as its clean signal, so that is what it was heard
    * as, in both planes. Copying it faults the planes in. A take at a rate of
-   * its own (SEG-288) needs no copy: the callback marks the lane. */
+   * its own (SEG-288) is copied as far as its buffers hold it; one that is an
+   * image alone needs no copy, and the callback marks the lane. */
   if (ln->pool[live] != NULL) {
     const int32_t cap = ln->pool_cap[live];
     float* pl;
     float* pr;
     if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_INVALID;
-    memcpy(pl, ln->pool[live], (size_t)len * sizeof(float));
-    memcpy(pr, ln->pool[live], (size_t)len * sizeof(float));
+    if (le_own_at(engine, channel, live) != NULL) {
+      float* const planes[LE_HEARD_PLANES] = {pl, pr};
+      le_rt_prefault(pl, (size_t)len * sizeof(float));
+      le_rt_prefault(pr, (size_t)len * sizeof(float));
+      if (!le_own_attaching(engine, channel, live, lane, planes)) {
+        le_rt_free(pl);
+        le_rt_free(pr);
+        return LE_ERR_INVALID;
+      }
+    } else {
+      memcpy(pl, ln->pool[live], (size_t)len * sizeof(float));
+      memcpy(pr, ln->pool[live], (size_t)len * sizeof(float));
+    }
     h->attach[0] = pl;
     h->attach[1] = pr;
     h->cap[live] = cap; /* the planes' size, should the callback install
@@ -563,7 +584,8 @@ static void le_heard_add_jobs(
 int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
                          le_fx_par* par, const float* in, int ch_in,
                          uint32_t excluded, const int* mon_has_fx,
-                         const int32_t* mon_fx_count, uint64_t frame) {
+                         const int32_t* mon_fx_count, uint64_t frame,
+                         uint32_t frames) {
   /* The chains that ran last block, and the ones queued so far for this one
    * (the monitored ones): le_heard_add_jobs adds the rest, and a chain it
    * adds that did not run last block comes back through its ramp. */
@@ -575,7 +597,7 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
   e->heard_tap_mask = 0u;
   /* A pass's end and a published tail first: an image dropped since must
    * still end its pass and let go of its tail (part 3). */
-  le_heard_tail_block(e, tc);
+  le_heard_tail_block(e, tc, frames);
   /* No lane anywhere holds an image, and none did last block: nothing to
    * enter, leave or log. */
   if (e->heard_trk == 0u &&
@@ -976,6 +998,7 @@ void le_heard_attach_apply(le_engine* e, int32_t ch, int32_t l) {
     if (h->attach[0] == NULL) {
       ok = le_own_attach(e, ch, slot, l); /* SEG-288 */
     } else if (le_heard_plane(h, 0, slot) == NULL) {
+      le_own_attached(e, ch, slot, l, h->attach);
       le_heard_plane_set(h, 0, slot, h->attach[0]);
       le_heard_plane_set(h, 1, slot, h->attach[1]);
       le_heard_slots_add(e, h, 1);

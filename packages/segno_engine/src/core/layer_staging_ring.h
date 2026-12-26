@@ -42,11 +42,14 @@ struct le_own_image; /* engine_own_rate.h */
  * heap buffer of `frame_count` floats (mono per lane — the same shape as the
  * live pool buffer it was copied from), followed, for a lane in
  * `heard_mask`, by its heard image as `frame_count` (L, R) pairs (#1713);
- * entries at `i >= lane_count` are unused. With `own_rate` the layer is an
- * image at a rate of its own (SEG-288) instead: the entry holds a reference
- * to it, and its first `frame_count` frames at the device's rate are the
- * layer. The consumer (perf_drain.c) takes ownership on pop and must hand the
- * entry to le_staged_layer_free once written.
+ * entries at `i >= lane_count` are unused. With `own_rate` the layer is read
+ * from an image at a rate of its own (SEG-288) instead: the entry holds a
+ * reference to it, and its first `frame_count` frames at the device's rate are
+ * the layer, but for the pieces `own_map` marks (le_own_slot.map; NULL for
+ * none), which are in `own_made`: `frame_count` floats of each lane's take,
+ * followed for a lane in `heard_mask` by those of each side of its heard image.
+ * The consumer (perf_drain.c) takes ownership on pop and must hand the entry to
+ * le_staged_layer_free once written.
  *
  * `frame` is a control-thread snapshot of a_perf_frames taken when the copy
  * was made — a best-effort anchor for the on-disk filename/manifest, NOT
@@ -64,7 +67,11 @@ typedef struct le_staged_layer {
   int32_t lane_count;
   union {
     float* lane_pcm[LE_MAX_LANES];
-    struct le_own_image* own;
+    struct {
+      struct le_own_image* own;
+      _Atomic uint8_t* own_map;
+      float* own_made;
+    };
   };
   int32_t frame_count;
   int32_t slot;

@@ -55,7 +55,11 @@ void le_layer_staging_ring_drain_free(le_layer_staging_ring* ring) {
 void le_staged_layer_free(le_staged_layer* entry) {
   if (entry->own_rate) {
     le_own_release(entry->own);
+    free((void*)entry->own_map);
+    free(entry->own_made);
     entry->own = NULL;
+    entry->own_map = NULL;
+    entry->own_made = NULL;
     entry->own_rate = 0;
     return;
   }
