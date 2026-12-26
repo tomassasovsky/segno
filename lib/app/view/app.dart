@@ -1115,7 +1115,8 @@ class _AppViewState extends State<_AppView> {
   /// Whether a USB update's failure still has to be said.
   bool _usbUpdateFailedWaiting = false;
 
-  /// What the charger offered in the last contract reported, in watts.
+  /// What the charger offered, in watts, in the last contract judged: not one
+  /// whose message low power held back or cut short, so that is said later.
   double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
@@ -1666,11 +1667,15 @@ class _AppViewState extends State<_AppView> {
   ///
   /// One message for one cause: while the power-cycle message stands, that
   /// names the exact fix and this waits behind it; the weak charger's passing
-  /// message gives way to this one, which is measured, not judged by watts.
+  /// message gives way to this one, which is measured, not judged by watts,
+  /// and is said once the voltage recovers if the charger is still weak.
   void _showLowPower() {
     final low = context.read<LowPowerCubit>().state;
     if (!low) _lowPowerDismissed = false;
-    if (low) _notices.clear(AppNoticeId.weakCharger);
+    if (low && _notices.state.message?.notice.id == AppNoticeId.weakCharger) {
+      _chargerWatts = null;
+      _notices.clear(AppNoticeId.weakCharger);
+    }
     final supply = context.read<PedalCubit>().state.powerSupply;
     final cycleSaysIt =
         (supply?.needsPowerCycle ?? false) && !_powerCycleDismissed;
@@ -1697,9 +1702,11 @@ class _AppViewState extends State<_AppView> {
   void _showWeakCharger(PedalPowerSupply? supply) {
     if (supply == null || !supply.contracted) return;
     final before = _chargerWatts;
+    final dropped = before == null || supply.offeredWatts < before;
+    final due = chargerIsWeak(supply) && dropped;
+    if (due && context.read<LowPowerCubit>().state) return;
     _chargerWatts = supply.offeredWatts;
-    if (!chargerIsWeak(supply) || context.read<LowPowerCubit>().state) return;
-    if (before != null && supply.offeredWatts >= before) return;
+    if (!due) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
@@ -2264,7 +2271,14 @@ class _AppViewState extends State<_AppView> {
             _showLowPower();
           },
         ),
-        BlocListener<LowPowerCubit, bool>(listener: (_, _) => _showLowPower()),
+        BlocListener<LowPowerCubit, bool>(
+          listener: (context, low) {
+            _showLowPower();
+            if (!low) {
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply);
+            }
+          },
+        ),
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
           listenWhen: (previous, current) =>
               previous.openFailures != current.openFailures,

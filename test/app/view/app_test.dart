@@ -4409,6 +4409,79 @@ void main() {
           await end(tester, pedal);
         });
 
+        int weakSaid() => _noticeLog!.shown
+            .where((notice) => notice.id == AppNoticeId.weakCharger)
+            .length;
+
+        /// Makes the voltage normal long enough to count, over a weak charger
+        /// whose board is still linked when it does.
+        Future<void> recover(WidgetTester tester, FakePedalLink link) async {
+          alarm.add(false);
+          await tester.pump();
+          await tester.pump(
+            ConsoleFactsRepository.lowPowerSettle - const Duration(seconds: 1),
+          );
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+        }
+
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pumpAndSettle();
+          // Said now, so the next recovery does not repeat it.
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message it replaced is said again once '
+            'the voltage recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 5));
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isFalse);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          expect(weakSaid(), 2);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message gone before the voltage dropped '
+            'is not repeated when it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, weak);
+          noticesOf(tester).clear(AppNoticeId.weakCharger);
+          await tester.pump();
+          expect(weakSaid(), 1);
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
         testWidgets('waits behind the power-cycle message, which names the '
             'fix, and follows its Not now', (tester) async {
           final (link, pedal) = await pumpPower(tester);

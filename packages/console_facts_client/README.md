@@ -48,9 +48,9 @@ Future<void> printFacts({
   console board flash record under `/data/segno`) and never starts a
   process. Volume capacity comes from the caller's `diskSpace` function; the
   app passes the engine's `statvfs` reading.
-- `undervoltage()` follows the `rpi_volt` alarm under `/sys/class/hwmon`, read
-  once a second. It reports every change; `ConsoleFactsRepository.lowPower`
-  decides when a dip is worth a message.
+- The under-voltage alarm is the `rpi_volt` one under `/sys/class/hwmon`, read
+  once a second. The client reports every change;
+  `ConsoleFactsRepository.lowPower` decides when a dip is worth a message.
 - Plugin bytes in a local reading are always 0 (plugin data is counted in
   `systemBytes`).
 
