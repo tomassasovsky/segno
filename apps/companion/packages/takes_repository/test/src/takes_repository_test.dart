@@ -252,6 +252,13 @@ void main() {
         expect(await takes.peaks('take-2', access: _access), isNull);
       });
 
+      test('come without a console when they were here before', () async {
+        final peaks = await takes.peaks('take-1', access: _access);
+
+        expect(await takes.peaks('take-1', access: null), peaks);
+        expect(await takes.peaks('take-2', access: null), isNull);
+      });
+
       test('come from the console again when they were cut short', () async {
         final folder = await documents.folder('peaks');
         File('$folder/take-1').writeAsBytesSync([1, 2, 3]);

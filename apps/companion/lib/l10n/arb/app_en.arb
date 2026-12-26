@@ -1557,6 +1557,114 @@
     "@takesDownloadDone": {
         "description": "Toast after a download"
     },
+    "takesStarsHere": "Stars stay on this device",
+    "@takesStarsHere": {
+        "description": "In the list: the console does not know which takes have a star"
+    },
+    "takesOff": "Switch Segno on to see its recordings.",
+    "@takesOff": {
+        "description": "In the list when no take is on this device and the console is off"
+    },
+    "takesToday": "Today",
+    "@takesToday": {
+        "description": "The day of a take, under its name"
+    },
+    "takesYesterday": "Yesterday",
+    "@takesYesterday": {
+        "description": "The day of a take, under its name"
+    },
+    "takesSeconds": "{seconds} s",
+    "@takesSeconds": {
+        "description": "How long a short take is",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "takesMinutes": "{minutes} min",
+    "@takesMinutes": {
+        "description": "How long a take is",
+        "placeholders": {
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "takesHours": "{hours} h {minutes} min",
+    "@takesHours": {
+        "description": "How long a long take is",
+        "placeholders": {
+            "hours": {
+                "type": "int"
+            },
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "takesComing": "Its tracks are still being made ready",
+    "@takesComing": {
+        "description": "Under a take that has just been recorded"
+    },
+    "takesOnlyHere": "Segno does not have this take any more. It is still on this device.",
+    "@takesOnlyHere": {
+        "description": "Under a take that was deleted on the console"
+    },
+    "takesGone": "Segno does not have this take any more.",
+    "@takesGone": {
+        "description": "In place of a take that was deleted on the console"
+    },
+    "takesPlace": "Place in the take",
+    "@takesPlace": {
+        "description": "Read by a screen reader for the waveform, which sets where to play from"
+    },
+    "takesPicturePlaying": "The picture comes when Segno stops playing",
+    "@takesPicturePlaying": {
+        "description": "In place of the waveform"
+    },
+    "takesPictureRecording": "The picture comes when Segno stops recording",
+    "@takesPictureRecording": {
+        "description": "In place of the waveform"
+    },
+    "takesPictureOff": "The picture comes when Segno is on",
+    "@takesPictureOff": {
+        "description": "In place of the waveform"
+    },
+    "takesListenBrings": "Listening first brings {size} to this device",
+    "@takesListenBrings": {
+        "description": "Under a take that is not on this device",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "takesListenOff": "Segno is off. Switch it on to listen to this take.",
+    "@takesListenOff": {
+        "description": "Under a take that is only on the console"
+    },
+    "takesWaitsRecording": "Waits while Segno records",
+    "@takesWaitsRecording": {
+        "description": "In place of the progress of a download"
+    },
+    "takesNoRoom": "This take needs {size} and did not fit on this device",
+    "@takesNoRoom": {
+        "description": "In place of the progress of a download",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "takesNoRoomUnknown": "This take did not fit on this device",
+    "@takesNoRoomUnknown": {
+        "description": "In place of the progress of a download when the size is not known"
+    },
+    "takesUnplayable": "This device could not play this take",
+    "@takesUnplayable": {
+        "description": "After Listen did not work"
+    },
     "@@edit": "Edit",
     "editTitle": "Edit",
     "@editTitle": {

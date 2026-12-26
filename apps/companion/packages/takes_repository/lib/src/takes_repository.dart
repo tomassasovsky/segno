@@ -112,10 +112,11 @@ class TakesRepository {
   Future<void> stopDownload() => _downloader.stop();
 
   /// The picture of a take, each peak 0 to 255, from this device when it was
-  /// here before. Null while the console gives none.
+  /// here before. Null while the console gives none, or when it is not here and
+  /// there is no [access] to a console.
   Future<Uint8List?> peaks(
     String takeId, {
-    required ConsoleAccess access,
+    required ConsoleAccess? access,
   }) async {
     final kept = await _peaksOf(takeId);
     if (kept != null && kept.existsSync()) {
@@ -123,6 +124,7 @@ class TakesRepository {
       // One that was cut short is asked for again.
       if (peaks.length == kPeakCount) return peaks;
     }
+    if (access == null) return null;
     final Uint8List peaks;
     try {
       peaks = await _link.takePeaks(access, takeId);
