@@ -38,6 +38,7 @@ import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart';
@@ -249,6 +250,11 @@ class AppRuntime {
       controls: sessions.controls,
       guards: guards,
     );
+    setlists = SetlistsCubit(
+      sessions: sessions,
+      looper: repository,
+      log: AppLog.sink,
+    );
     backingView = BackingCubit(
       player: backingPlayer,
       sessionBlocked: () => fxPersistence.sessionTransitionActive,
@@ -306,6 +312,9 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
+  /// The setlists and the set being played.
+  late final SetlistsCubit setlists;
+
   /// The player's settings as a session keeps them.
   late final SessionSettingsCoordinator sessionSettings;
 
@@ -360,6 +369,7 @@ class AppRuntime {
       backingPlayer.start(),
       ?instruments?.load(),
       control.load(),
+      setlists.load(),
     ]).then((_) => session.recordBaseline());
   }
 
@@ -433,6 +443,7 @@ class AppRuntime {
     for (final dispose in [
       () => powerClosed,
       () => sessionClosed,
+      setlists.close,
       control.close,
       looper.close,
       looperNotices.close,
