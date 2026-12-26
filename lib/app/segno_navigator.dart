@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
@@ -27,6 +28,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
@@ -77,7 +79,8 @@ class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
 }
 
 /// The root navigator's [SegnoRouteStack].
-final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack()
+  ..addListener(_sayWaiting);
 
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
@@ -166,26 +169,66 @@ const String segnoControllerFirmwareRouteName =
 final Set<String> _openRoutes = {};
 
 /// Reads the factory catalogue the add sheet offers, once per process:
-/// true when it is read. A catalogue that fails to load opens nothing.
-Future<bool> _catalogueRead() async {
+/// true when it is read and what was on top when it was asked for still is.
+/// A player who has moved on meanwhile is left alone. When it cannot be read
+/// a warning says so, with Try again, which runs [open], the call that asked.
+Future<bool> _catalogueRead(Future<void> Function() open) async {
   final context = segnoNavigatorKey.currentContext;
   if (context == null) return true;
+  final asked = _topRoute();
   final catalogue = context.read<FxCatalogueCubit>()..load();
   final read = catalogue.state.status == FxCatalogueStatus.loading
       ? await catalogue.stream.firstWhere(
           (state) => state.status != FxCatalogueStatus.loading,
         )
       : catalogue.state;
-  return read.status == FxCatalogueStatus.loaded;
+  if (!context.mounted || _topRoute() != asked) return false;
+  final notices = context.read<NoticesCubit>();
+  _catalogueNotice = null;
+  if (read.status == FxCatalogueStatus.loaded) {
+    notices.clear(AppNoticeId.fxCatalogue);
+    return true;
+  }
+  void say() {
+    if (notices.isClosed ||
+        catalogue.state.status != FxCatalogueStatus.failed) {
+      return;
+    }
+    notices.show(fxCatalogueFailedNotice(() => unawaited(open())));
+  }
+
+  if (segnoRouteStack.coversMessageBar) {
+    _catalogueNotice = say;
+  } else {
+    say();
+  }
+  return false;
+}
+
+/// The message of a failed catalogue read that waits for the message bar: a
+/// failure closes no page. The rows that lead to the effects and to Sound
+/// say it in the meantime.
+void Function()? _catalogueNotice;
+
+/// Says what waited, once nothing covers the message bar.
+void _sayWaiting() {
+  if (segnoRouteStack.coversMessageBar) return;
+  final say = _catalogueNotice;
+  _catalogueNotice = null;
+  say?.call();
 }
 
 /// Pushes Sound (SEG-248), open on the board of [item], or of the selected
 /// track. Guarded against stacking duplicates
 /// like the routes below.
-Future<void> openSound({FxDestination? item}) => _pushOnce(
-  segnoSoundRouteName,
-  () async => await _catalogueRead() ? (_) => SoundPage(initial: item) : null,
-);
+Future<void> openSound({FxDestination? item}) async {
+  if (!await _catalogueRead(() => openSound(item: item))) return;
+  await _pushOnce(
+    segnoSoundRouteName,
+    () =>
+        (_) => SoundPage(initial: item),
+  );
+}
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
 /// with the add sheet over it when [add]: every chain is edited there, so a
@@ -194,50 +237,88 @@ Future<void> openFx({
   required FxDestination destination,
   bool add = false,
 }) async {
-  if (!await _catalogueRead()) return;
-  final navigator = segnoNavigatorKey.currentState;
-  final context = segnoNavigatorKey.currentContext;
-  if (navigator == null || context == null || !context.mounted) return;
-  navigator.popUntil((route) => route.isFirst);
-  context.read<StageEditCubit>().open(destination, add: add);
+  if (!await _catalogueRead(() => openFx(destination: destination, add: add))) {
+    return;
+  }
+  await _overStage(
+    () => segnoNavigatorKey.currentContext?.read<StageEditCubit>().open(
+      destination,
+      add: add,
+    ),
+  );
 }
 
 /// Opens the backing panel over the stage (SEG-232): the band's backing
 /// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
-void openBackingPanel() {
-  _toStageBand();
-  StageBackingPanelHost.show();
-}
-
-/// Closes the pages above the stage, whose band the panels hang from.
-void _toStageBand() =>
-    segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+void openBackingPanel() => unawaited(_overStage(StageBackingPanelHost.show));
 
 /// Opens the tempo panel over the stage, as a tap on the band's tempo does.
 /// The pages above the stage close first.
-void openTempoPanel() {
-  _toStageBand();
-  StageTempoPanelHost.show();
+void openTempoPanel() => unawaited(_overStage(StageTempoPanelHost.show));
+
+/// What is on top of the root navigator: the stage's own route while nothing
+/// is over it. Asked of the navigator itself, so it is never out of date.
+Route<dynamic>? _topRoute() {
+  Route<dynamic>? top;
+  // True for the first route seen, so nothing is popped.
+  segnoNavigatorKey.currentState?.popUntil((route) {
+    top = route;
+    return true;
+  });
+  return top;
+}
+
+/// Whether [page] is gone, now or at the next change over the stage.
+Future<bool> _leaves(Route<dynamic> page) async {
+  if (!page.isActive) return true;
+  final left = Completer<bool>();
+  void changed() {
+    segnoRouteStack.removeListener(changed);
+    left.complete(!page.isActive);
+  }
+
+  segnoRouteStack.addListener(changed);
+  return await left.future;
+}
+
+/// Runs [open] once the pages above the stage are closed. A page with changes
+/// it has not saved asks about them first (`LeaveGuard`), and [open] runs only
+/// if the player leaves it.
+Future<void> _overStage(VoidCallback open) async {
+  while (true) {
+    final navigator = segnoNavigatorKey.currentState;
+    final page = _topRoute();
+    if (navigator == null || page == null || page.isFirst) break;
+    if (page.popDisposition != RoutePopDisposition.doNotPop) {
+      navigator.pop();
+      continue;
+    }
+    await navigator.maybePop();
+    final question = _topRoute();
+    if (question == null || question == page) return;
+    if (await question.popped == null) return;
+    if (!await _leaves(page)) return;
+  }
+  open();
 }
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
 /// a second call while that route is on the stack does nothing, so rapid
 /// triggers (a tap, a key and a menu item in one frame) cannot stack
-/// duplicates. [page] may load what the page needs first, and answers null
-/// when that fails and nothing opens; the guard is held from the call, so a
-/// load in flight also counts as open. A [board] page opens with the
-/// redesign's own transition.
+/// duplicates. [page] may load what the page needs first; the guard is held
+/// from the call, so a load in flight also counts as open. A [board] page
+/// opens with the redesign's own transition.
 Future<void> _pushOnce(
   String name,
-  FutureOr<WidgetBuilder?> Function() page, {
+  FutureOr<WidgetBuilder> Function() page, {
   bool board = false,
 }) async {
   final navigator = segnoNavigatorKey.currentState;
   if (navigator == null || !_openRoutes.add(name)) return;
   try {
     final builder = await page();
-    if (builder == null || segnoNavigatorKey.currentState == null) return;
+    if (segnoNavigatorKey.currentState == null) return;
     final settings = RouteSettings(name: name);
     await navigator.push(
       _opensAsSheet(name)
@@ -493,6 +574,7 @@ Future<void> openControllerFirmware() => _pushOnce(
 @visibleForTesting
 void resetSegnoNavigatorForTest() {
   _openRoutes.clear();
+  _catalogueNotice = null;
   setupSheetEnabled = false;
 }
 

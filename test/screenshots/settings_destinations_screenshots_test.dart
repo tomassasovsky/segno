@@ -194,6 +194,18 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // Inputs and outputs when the factory effects could not be read: the
+  // Routing row says so.
+  testWidgets('device_effects_failed', (tester) async {
+    await DestinationHarness().pump(tester, effectsFailed: true);
+    unawaited(openDeviceSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_device_effects_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // The stage while the readout's visible area is found on the readout.
   testWidgets('displays_calibrate_readout', (tester) async {
     final harness = DestinationHarness()

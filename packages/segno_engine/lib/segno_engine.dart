@@ -96,6 +96,7 @@ export 'src/instruments.dart'
         ImpulseSample,
         InstrumentDevice,
         InstrumentEffect,
+        InstrumentEffectSound,
         InstrumentEffectValues,
         InstrumentRemap,
         InstrumentRoute,

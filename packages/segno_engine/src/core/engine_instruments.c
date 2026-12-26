@@ -430,10 +430,12 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
 
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
-                                                   const float* values) {
+                                                   const float* values,
+                                                   const le_inst_fx_sound* sounds) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
-  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values);
+  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values,
+                        sounds);
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
