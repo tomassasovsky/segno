@@ -8,6 +8,7 @@ import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
+import 'package:segno_engine/src/held_image.dart';
 import 'package:segno_engine/src/history_entry.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/interface_inputs.dart';
@@ -1556,6 +1557,31 @@ abstract interface class SessionIo {
   /// a settled track only; it copies no audio. Empty for an out-of-range
   /// [channel].
   List<int> exportImageKeys(int channel);
+
+  /// Keeps track [channel]'s image at [ordinal] ([exportLayer]) readable while
+  /// the player plays on, and returns the hold's id for [readHeldImage].
+  ///
+  /// It stays the image held whatever Undo, Clear, an overdub or a new take do
+  /// to the track. An Undo or Redo step can still be given up when memory runs
+  /// short; the loop itself is gone only when a Clear cuts off an overdub over
+  /// it. Every hold is given back with [releaseHold]. For a settled track;
+  /// throws a [StateError] when there is no such image.
+  int holdImage(int channel, int ordinal);
+
+  /// Reads lane [lane] of the image [hold] keeps, from frame [offset], into
+  /// [into]: the clean image (mono), or with [heard] the heard one
+  /// (interleaved stereo). Without [into] nothing is copied and the frames
+  /// reported are the image's length. `HeldImage` reads one to its end.
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard,
+    int offset,
+    Float32List? into,
+  });
+
+  /// Lets go of [hold].
+  void releaseHold(int hold);
 
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either

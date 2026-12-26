@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 class _FakeLane {
   double volume = 1;
@@ -32,7 +33,7 @@ class _FakeTrack {
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
 class FakePerformanceEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   new({this.sampleRate = 48000});
 

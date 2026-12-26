@@ -4920,7 +4920,8 @@ LE_EXPORT int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
 
 /* Copies up to `frames` frames of lane `lane` of a held image, from frame
  * `offset`, into `out`: mono, or with `heard` the heard image as L, R pairs.
- * Returns the frames written; 0 past the end or when the lane has none.
+ * Returns the frames written; 0 past the end or when the lane has none. With
+ * `frames` 0 nothing is copied and the image's length is returned.
  * `stamp` names the content read: a take's own ending (its seam fold, its
  * effects' tail) can still be added to a loop that has just closed, and then
  * the stamp changes and what was read before is to be read again.

@@ -100,6 +100,9 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
                                   LE_LOOPER_MODE_BAND};
   const int heard = (seed & 1u) != 0;
   mem_pair p = mem_open(modes[seed % 5u], heard, seed);
+  /* As with a device: what is on its way will arrive. */
+  atomic_store(&p.a->a_running, 1);
+  atomic_store(&p.b->a_running, 1);
   hold_ref refs[HOLD_MAX] = {{0}};
   for (int i = 0; i < 120 && !p.failed; ++i) {
     mem_random_op(&p, heard);
@@ -149,6 +152,8 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
       CHECK(p.b->tracks[c].held[s] == 0);
     }
   }
+  atomic_store(&p.a->a_running, 0);
+  atomic_store(&p.b->a_running, 0);
   mem_close(&p);
 }
 

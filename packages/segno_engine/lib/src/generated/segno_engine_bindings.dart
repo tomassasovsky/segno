@@ -1249,6 +1249,58 @@ external int le_engine_history_mode_gate(
   int redo,
 );
 
+/// Keeps track `channel`'s image at `ordinal` (le_engine_export_layer) readable
+/// while the player plays on, and returns the hold's id, or a negative error.
+/// The image stays the one held whatever Undo, Clear, an overdub or a new take
+/// do to the track. An Undo or Redo step can still be given up when memory runs
+/// short; the image that was the loop when it was held never is. It is gone only
+/// when a Clear ends an overdub over it before the overdub's layer was whole:
+/// then nobody has it any more. An image held twice has one id, released twice.
+/// Release every hold with le_engine_hold_release. For a settled track. Control
+/// thread.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
+external int le_engine_hold_image(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int ordinal,
+);
+
+/// Copies up to `frames` frames of lane `lane` of a held image, from frame
+/// `offset`, into `out`: mono, or with `heard` the heard image as L, R pairs.
+/// Returns the frames written; 0 past the end or when the lane has none. With
+/// `frames` 0 nothing is copied and the image's length is returned.
+/// `stamp` names the content read: a take's own ending (its seam fold, its
+/// effects' tail) can still be added to a loop that has just closed, and then
+/// the stamp changes and what was read before is to be read again.
+/// LE_ERR_NOT_READY while an overdub moves the image: ask again later.
+/// LE_ERR_NOT_FOUND once the image is gone. Control thread.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>()
+external int le_engine_hold_read(
+  ffi.Pointer<le_engine> engine,
+  int hold,
+  int lane,
+  int heard,
+  int offset,
+  int frames,
+  ffi.Pointer<ffi.Float> out,
+  ffi.Pointer<ffi.Uint32> stamp,
+);
+
+/// Lets go of a hold. LE_ERR_INVALID for an id that is not held.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_hold_release(ffi.Pointer<le_engine> engine, int hold);
+
 /// Sets the lap an imported take was played on (#854), as a Session saved it
 /// from le_track_snapshot.anchor_lap. Track `channel` must be EMPTY with lane
 /// 0 imported (LE_ERR_INVALID otherwise, and for a negative lap); 0 clears

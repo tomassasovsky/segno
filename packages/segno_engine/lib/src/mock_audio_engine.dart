@@ -24,6 +24,7 @@ import 'package:segno_engine/src/plugin_descriptor.dart';
 import 'package:segno_engine/src/selected_render.dart';
 import 'package:segno_engine/src/simulated_clock_sync.dart';
 import 'package:segno_engine/src/simulated_instruments.dart';
+import 'package:segno_engine/src/testing/copied_holds.dart';
 import 'package:segno_engine/src/track_effect.dart';
 import 'package:segno_engine/src/volume_space.dart';
 
@@ -35,7 +36,7 @@ import 'package:segno_engine/src/volume_space.dart';
 /// Instrument slots follow [SimulatedInstruments]: events are recorded and
 /// voices reported, no audio is made.
 class MockAudioEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   /// Creates a [MockAudioEngine].
   new({

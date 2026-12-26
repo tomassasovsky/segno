@@ -16,6 +16,7 @@ import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/ffi_strings.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
+import 'package:segno_engine/src/held_image.dart';
 import 'package:segno_engine/src/history_entry.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/interface_inputs.dart';
@@ -1450,6 +1451,65 @@ class NativeAudioEngine implements AudioEngine {
     } finally {
       calloc.free(keys);
     }
+  }
+
+  @override
+  int holdImage(int channel, int ordinal) {
+    _checkAlive();
+    final hold = le_engine_hold_image(_engine, channel, ordinal);
+    if (hold > 0) return hold;
+    throw StateError(
+      'layer $ordinal of track $channel cannot be held: '
+      '${EngineResult.fromCode(hold).name}',
+    );
+  }
+
+  @override
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard = false,
+    int offset = 0,
+    Float32List? into,
+  }) {
+    _checkAlive();
+    final samples = into?.length ?? 0;
+    final buf = samples == 0 ? nullptr : malloc<Float>(samples);
+    final stamp = calloc<Uint32>();
+    try {
+      final n = le_engine_hold_read(
+        _engine,
+        hold,
+        lane,
+        heard ? 1 : 0,
+        offset,
+        heard ? samples ~/ 2 : samples,
+        buf,
+        stamp,
+      );
+      if (n < 0) {
+        if (n == le_result.LE_ERR_NOT_READY.value) return const HeldBusy();
+        if (n == le_result.LE_ERR_NOT_FOUND.value) return const HeldGone();
+        throw StateError(
+          'lane $lane of hold $hold cannot be read: '
+          '${EngineResult.fromCode(n).name}',
+        );
+      }
+      if (into != null && n > 0) {
+        final read = heard ? 2 * n : n;
+        into.setRange(0, read, buf.asTypedList(read));
+      }
+      return HeldFrames(n, stamp: stamp.value);
+    } finally {
+      calloc.free(stamp);
+      if (buf != nullptr) malloc.free(buf);
+    }
+  }
+
+  @override
+  void releaseHold(int hold) {
+    _checkAlive();
+    le_engine_hold_release(_engine, hold);
   }
 
   @override
