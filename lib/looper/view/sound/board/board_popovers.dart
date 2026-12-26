@@ -17,6 +17,7 @@ class BoardPopover extends StatelessWidget {
     required this.origin,
     required this.child,
     this.width = 430,
+    this.tip,
     super.key,
   });
 
@@ -29,36 +30,46 @@ class BoardPopover extends StatelessWidget {
   /// Its width, or null for its content's.
   final double? width;
 
+  /// The edge an arrow to what opened it stands on, and how far along that edge
+  /// its middle is, or null for no arrow. With one, [child] fills the popover
+  /// to its edges.
+  final ({AxisDirection edge, double at})? tip;
+
   /// What it holds, kept while it closes.
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
+    final tip = this.tip;
     return IgnorePointer(
       ignoring: !open,
       child: ExcludeFocus(
         excluding: !open,
         child: ExcludeSemantics(
           excluding: !open,
-          child: AnimatedOpacity(
-            opacity: open ? 1 : 0,
+          // From nothing the first time too, which AnimatedOpacity skips.
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: open ? 1 : 0),
             duration: still ? Duration.zero : const Duration(milliseconds: 180),
             curve: boardEase,
-            child: AnimatedScale(
-              scale: open ? 1 : 0.94,
-              alignment: origin,
+            builder: (context, shown, child) =>
+                Opacity(opacity: shown, child: child),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.94, end: open ? 1 : 0.94),
               duration: still
                   ? Duration.zero
                   : const Duration(milliseconds: 240),
               curve: const Cubic(0.2, 0.8, 0.3, 1),
+              builder: (context, size, child) =>
+                  Transform.scale(scale: size, alignment: origin, child: child),
               child: Container(
                 width: width,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
+                padding: tip == null ? const EdgeInsets.all(12) : null,
+                decoration: ShapeDecoration(
                   color: context.soundBoardPalette.popover,
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
+                  shape: _PopoverShape(tip),
+                  shadows: [
                     BoxShadow(
                       color: context.soundBoardPalette.popoverShadow,
                       blurRadius: 40,
@@ -70,6 +81,170 @@ class BoardPopover extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A popover's outline, with its arrow.
+class _PopoverShape extends ShapeBorder {
+  const new(this.tip);
+
+  final ({AxisDirection edge, double at})? tip;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  @override
+  ShapeBorder scale(double t) => this;
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      getOuterPath(rect);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    final tip = this.tip;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(tip == null ? 28 : 24)),
+      );
+    if (tip == null) return path;
+    final arrow = switch (tip.edge) {
+      AxisDirection.right => [
+        Offset(rect.right, rect.top + tip.at - 18),
+        Offset(rect.right, rect.top + tip.at + 18),
+        Offset(rect.right + 18, rect.top + tip.at),
+      ],
+      AxisDirection.left => [
+        Offset(rect.left, rect.top + tip.at - 18),
+        Offset(rect.left, rect.top + tip.at + 18),
+        Offset(rect.left - 18, rect.top + tip.at),
+      ],
+      AxisDirection.down => [
+        Offset(rect.left + tip.at - 18, rect.bottom),
+        Offset(rect.left + tip.at + 18, rect.bottom),
+        Offset(rect.left + tip.at, rect.bottom + 18),
+      ],
+      AxisDirection.up => [
+        Offset(rect.left + tip.at - 18, rect.top),
+        Offset(rect.left + tip.at + 18, rect.top),
+        Offset(rect.left + tip.at, rect.top - 18),
+      ],
+    };
+    return Path.combine(
+      PathOperation.union,
+      path,
+      Path()..addPolygon(arrow, true),
+    );
+  }
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}
+}
+
+/// The heading of a popover with an arrow, on the line the first of its
+/// buttons starts under.
+class BoardPopoverHead extends StatelessWidget {
+  /// Creates a [BoardPopoverHead].
+  const new(this.text, {super.key});
+
+  /// The words.
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 34,
+    child: FitText(
+      text,
+      style: TextStyle(
+        color: context.soundBoardPalette.muted,
+        fontSize: 26,
+        height: 1.2,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
+/// A button of a popover with an arrow, white when it is the chosen one.
+class BoardPopoverKey extends StatelessWidget {
+  /// Creates a [BoardPopoverKey].
+  const new({
+    required this.label,
+    required this.on,
+    required this.onTap,
+    required this.width,
+    required this.height,
+    this.fontSize = 28,
+    this.note,
+    this.semanticLabel,
+    super.key,
+  });
+
+  /// Its words.
+  final String label;
+
+  /// Smaller words under them, or null.
+  final String? note;
+
+  /// What a screen reader calls it, or null for its words.
+  final String? semanticLabel;
+
+  /// Whether it is the chosen one.
+  final bool on;
+
+  /// What it does.
+  final VoidCallback onTap;
+
+  /// Its size.
+  final double width;
+
+  /// See [width].
+  final double height;
+
+  /// The size of [label].
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.soundBoardPalette;
+    final note = this.note;
+    return BoardTap(
+      selected: on,
+      semanticLabel: semanticLabel ?? [label, ?note].join(', '),
+      borderRadius: 16,
+      color: on ? palette.ink : palette.popoverKey,
+      pressedColor: on ? null : palette.buttonPressed,
+      back: Duration.zero,
+      onTap: onTap,
+      child: Container(
+        width: width,
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FitText(
+              label,
+              style: TextStyle(
+                color: on ? palette.onInk : palette.ink,
+                fontSize: fontSize,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (note != null)
+              FitText(
+                note,
+                style: TextStyle(
+                  color: on ? palette.onInk : palette.muted,
+                  fontSize: 22,
+                  height: 1.2,
+                ),
+              ),
+          ],
         ),
       ),
     );
