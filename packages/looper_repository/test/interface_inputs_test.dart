@@ -173,4 +173,22 @@ void main() {
       );
     });
   });
+
+  test("another interface's setup leaves the instruments where they are", () {
+    final live = InputSetup(
+      trimDb: const {0: 3},
+      pan: const {1: -1, kInstrumentSourceBase: 0.5},
+    );
+    final saved = InputSetup(
+      trimDb: const {2: 6},
+      pan: const {1: 0.25, kInstrumentSourceBase + 1: 1},
+    );
+    expect(
+      saved.withInstrumentPansOf(live),
+      InputSetup(
+        trimDb: const {2: 6},
+        pan: const {1: 0.25, kInstrumentSourceBase: 0.5},
+      ),
+    );
+  });
 }

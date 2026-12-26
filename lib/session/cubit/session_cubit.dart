@@ -1048,6 +1048,12 @@ class SessionCubit({
           throw StateError('audio device must be running before session load');
         }
       }
+      // The session is written into the open interface's setup, so that has to
+      // be the one that plays.
+      final setup = await _mixSettings.loadInterface();
+      if (!setup.isOk) {
+        throw StateError('interface setup not loaded: ${setup.error}');
+      }
       final candidate = MixSettingsSnapshot.fromRig(rig);
       if (!candidate.isValid) throw StateError('session mix is invalid');
       // The commit point: nothing has changed yet, and from here the rig

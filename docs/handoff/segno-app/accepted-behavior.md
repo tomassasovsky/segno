@@ -248,6 +248,9 @@ Sources:
    Pair/unpair preserves routes and recordings. Use reported stereo grouping,
    not guessed adjacency when repairing a different interface. Mono Pan/stereo
    Balance affect live input and future capture; unlink restores prior mono pans.
+   Trims, pans, pairs and the output mix are kept per audio interface. An
+   interface that opens or changes while running brings its own, or the
+   defaults; nothing carries over from the one before.
 9. Recording trim is capture gain, independent from analog preamp and live Mixer
    level. Lower software trim cannot repair clipped source audio. Hear live is
    Off/Auto/On; Auto follows armed/capturing tracks using that source. Input Mixer

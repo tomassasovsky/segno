@@ -54,6 +54,13 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   int restores = 0;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async => (
+    inputs: const InputSetup.empty(),
+    outputs: const OutputSetup(),
+    disabledOutputs: const <int>{},
+  );
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override

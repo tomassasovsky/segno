@@ -155,6 +155,16 @@ class InputSetup extends Equatable {
     },
   );
 
+  /// A copy whose instruments sit where [live] has them. An instrument
+  /// belongs to the console, not to the audio interface this is saved for.
+  InputSetup withInstrumentPansOf(InputSetup live) => copyWith(
+    pan: {
+      ...withInstrumentsCentred().pan,
+      for (final MapEntry(:key, :value) in live.pan.entries)
+        if (key >= kInstrumentSourceBase) key: value,
+    },
+  );
+
   /// A copy with the pair whose lower member is [input] linked (at an even
   /// balance, or the balance it had) or unlinked.
   InputSetup withPair(int input, {required bool paired}) {

@@ -997,7 +997,14 @@ class LooperRepository {
   );
 
   /// Validates a detached candidate before durable storage is touched.
-  EngineResult validateMixSettings(MixSettingsSnapshot value) {
+  ///
+  /// An edit may not leave a track recording one input of a pair. With
+  /// [restoring] (a saved setup coming back) that is accepted: the pair and
+  /// the track's inputs were saved apart, and neither may be lost.
+  EngineResult validateMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
     if (!value.isValid) return EngineResult.invalid;
     for (var channel = 0; channel < 8; channel++) {
       final count = value.laneCounts[channel] ?? 1;
@@ -1011,6 +1018,7 @@ class LooperRepository {
       if (sourceChanged && recordingInputsLocked(channel)) {
         return EngineResult.invalid;
       }
+      if (restoring) continue;
       for (final lower in value.inputSetup.pairs.keys) {
         if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
         final selected = {
@@ -1037,8 +1045,12 @@ class LooperRepository {
 
   /// Publishes all live controls in one bounded native command. Recorded
   /// source images are retained from the current confirmed repository.
-  EngineResult applyMixSettings(MixSettingsSnapshot value) {
-    final valid = validateMixSettings(value);
+  /// [restoring] is [validateMixSettings]'s.
+  EngineResult applyMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
+    final valid = validateMixSettings(value, restoring: restoring);
     if (!valid.isOk) return _mixFailure(valid);
     return _requestMix(_mixIntentOf(value));
   }
