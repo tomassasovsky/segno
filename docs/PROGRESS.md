@@ -637,6 +637,24 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Instruments and their effects run faster (SEG-109)
+
+- On the pedal, the 60 heaviest of Live's presets that play take 11 to 72% of
+  one core on average, 34% over all of them. Before, the highest took 119%.
+  The test plays overlapping chords of four notes, or a drum kit
+  twice every eighth note, in blocks of 64 frames, with the app running. In
+  all but one, 99 blocks of 100 are done within the time a block lasts; that
+  one, Frozen Rings Pad, needs 112%.
+- Wavetable and Drift take a third to a half of what they did, and Meld, EQ
+  Eight, Overdrive, Dynamic Tube and Echo less too. Their sound is the same
+  to the bit in all the presets that play. Several values are worked out at
+  once (`engine_fx_simd.h`), and what a voice's settings come to is worked out
+  when they move, not every frame.
+- An impulse response of ten seconds takes 5.7% of a core, not 13.7%. What is
+  more than 0.3 seconds in is applied in blocks of 8192 frames, spread as the
+  shorter ones are. This one rounds differently: -127 dB or better against
+  what it gave before.
+
 ## December 2026 Spectral Resonator after an instrument (SEG-109)
 
 - An instrument's effects include Live's Spectral Resonator: up to 2048 sines a
@@ -653,8 +671,7 @@ rules follow the Looper X.
 - Not yet compared with Live's renders: 28 cases are ready. The output agrees
   with the reference values within 5e-6 in the 13 cases checked. Where Live
   draws its sines' phases at random, only the level and the spectrum can agree.
-- On a Mac it takes about 0.2% of real time at its defaults. Not yet timed on
-  the pedal.
+- On a Mac it takes about 0.2% of real time at its defaults.
 
 ## December 2026 An effect's synced LFO follows the song (SEG-109)
 
@@ -693,7 +710,7 @@ rules follow the Looper X.
   difference up to the first pause, where Live waits for sound to return and
   Segno plays on. The Vocoder: -114 dB or better without its noise, which is
   random in Live.
-- Not yet timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Simpler plays warped samples at the song's tempo (SEG-109)
 
@@ -739,8 +756,8 @@ rules follow the Looper X.
   sound, so a preset saved frozen holds the first note, not the silence before.
 - A rack's chain stays awake for as long as its effects can still repeat
   something, 32 seconds with the longest of these delays, not ten.
-- One takes 32 MB, whatever its settings. It has not been timed on the pedal;
-  on the Mac it takes under 0.5% of a core.
+- One takes 32 MB, whatever its settings. On the Mac it takes
+  under 0.5% of a core.
 
 ## December 2026 Roar after an instrument (SEG-109)
 
@@ -759,7 +776,7 @@ rules follow the Looper X.
   crusher, is at -61 dB: single samples round to the next step.
 - Not played: a Roar whose envelope follows another track, or whose feedback
   follows the notes of one. No preset that Live installs does either.
-- It has not been timed on the pedal.
+- Its times on the pedal are above.
 
 ## December 2026 Racks play Live's Arpeggiator and Note Length (SEG-109)
 
@@ -777,7 +794,7 @@ rules follow the Looper X.
   test; the others there are at -70 dB.
 - Not played: an Arpeggiator with a groove, one that follows the set's scale, or
   one that transposes in a scale other than major and minor.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Racks play Live's note effects (SEG-109)
 
@@ -798,7 +815,7 @@ rules follow the Looper X.
 - Not played: a Chord with Strum, a Scale that follows
   the set, chains side by side inside a MIDI rack, and other Max devices.
 - Sessions keep a chain's note effects (schema 31).
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 The older Flanger, Phaser and Redux, and Filter Delay after an instrument (SEG-109)
 
@@ -821,7 +838,7 @@ rules follow the Looper X.
   Phaser is at another place.
 - Auto Pan, the older Auto Filter and Erosion share code with them and play the
   same to the bit as before.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Erosion, Dynamic Tube, Vinyl Distortion and Gate after an instrument (SEG-109)
 
@@ -837,7 +854,7 @@ rules follow the Looper X.
 - Live stops an effect while its input is silent. Here Erosion's sine goes on,
   so after a pause it is at another place in its turn.
 - A rack whose Gate listens to another track does not play.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Live's Drum Sampler plays, with an editor (SEG-109)
 
@@ -852,7 +869,7 @@ rules follow the Looper X.
 - Slide as the modulation's source stays at rest: Segno sends no slide.
 - The editor has a Sample tab and a Filter tab. The effect shows the two
   settings of the type picked.
-- Not timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 drum racks and racks of several instruments (SEG-109)
 
@@ -875,7 +892,7 @@ rules follow the Looper X.
   loud.
 - Sessions keep a rack's chains and returns, and the samples of an effect's
   impulse response (schema 30).
-- A rack's sound has no editor. Large racks have not been timed on the pedal.
+- A rack's sound has no editor. The times on the pedal are above.
 
 ## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
 
@@ -889,8 +906,8 @@ rules follow the Looper X.
   with it. Here they go on, so after a pause a grain starts at another moment.
 - A rack whose Multiband Dynamics listens to another track, or plays what it
   listens to, does not play.
-- They take 0.5% and 0.1% of one core of an M-series Mac. They have not been
-  timed on the pedal.
+- They take 0.5% and 0.1% of one core of an M-series Mac. The times
+  on the pedal are above.
 
 ## December 2026 both Auto Filters after an instrument (SEG-109)
 
@@ -906,7 +923,7 @@ rules follow the Looper X.
 - High quality, an external side chain and the older filter's legacy mode are
   not played, so a rack that uses one does not play.
 - The plain filters take up to 0.3% of one core of an M-series Mac, the
-  circuits up to 1.5%. They have not been timed on the pedal.
+  circuits up to 1.5%. The times on the pedal are above.
 
 ## December 2026 five more of Live's effects after an instrument (SEG-109)
 
@@ -924,7 +941,7 @@ rules follow the Looper X.
 - Shifter's MIDI pitch mode is not played, so a rack that uses it does not
   play. None of Live's presets does.
 - Pedal takes up to 1.6% of one core of an M-series Mac, 5.6% oversampled;
-  the other four 0.3% or less. They have not been timed on the pedal.
+  the other four 0.3% or less. The times on the pedal are above.
 
 ## December 2026 Hybrid Reverb after an instrument (SEG-109)
 
@@ -941,7 +958,7 @@ rules follow the Looper X.
   own motion is random, so two renders of Live differ too: there the levels
   agree within 1.5 dB in every octave, 2.6 in Prism.
 - It takes 1.3 to 2.6% of one core of an M-series Mac, 2.8 MB, and what the
-  response needs. It has not been timed on the pedal.
+  response needs. Its times on the pedal are above.
 
 ## December 2026 eight more of Live's effects after an instrument (SEG-109)
 
@@ -963,7 +980,7 @@ rules follow the Looper X.
 - Three play late and Segno does not make up for it: Redux 64 frames (none
   in Eco), Glue Compressor 32 with oversampling, Compressor its look-ahead.
 - The heaviest, Echo with everything on, takes about 2.4% of one core of an
-  M-series Mac. They have not been timed on the pedal.
+  M-series Mac. The times on the pedal are above.
 
 ## December 2026 four more of Live's effects after an instrument (SEG-109)
 

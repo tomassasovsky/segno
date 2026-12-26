@@ -13,7 +13,6 @@ enum { TUB_LATE = 4 };
 typedef struct tube_channel {
   float pre[2][4], post[2][4]; /* the shelves', low then high */
   double envelope;
-  fx_over4 over;
   float dc_in[2], dc_out[2];
   float dry[TUB_LATE];
 } tube_channel;
@@ -27,6 +26,7 @@ typedef struct tube {
   float bias, bias_goal, bias_step;
   float dc, dc4; /* the blockers', at the rate and at four times it */
   int32_t at;
+  fx_over4 over;
   tube_channel ch[2];
 } tube;
 
@@ -156,6 +156,7 @@ static int tub_type(const tube* d) { return (int)d->v.now[LE_IFX_TUB_TYPE]; }
 static int tub_reset(void* p) {
   tube* d = (tube*)p;
   memset(d->ch, 0, sizeof(d->ch));
+  memset(&d->over, 0, sizeof(d->over));
   d->at = 0;
   d->bias = d->bias_goal;
   const float shaped = tub_shape(tub_type(d), d->bias);
@@ -177,7 +178,7 @@ static void tub_init(void* p, int32_t sample_rate, const float* v) {
 static void tub_set_values(void* p, const float* v) {
   tube* d = (tube*)p;
   if (d->v.now[LE_IFX_TUB_OVERSAMPLE] != v[LE_IFX_TUB_OVERSAMPLE]) {
-    for (int k = 0; k < 2; ++k) memset(&d->ch[k].over, 0, sizeof(d->ch[k].over));
+    memset(&d->over, 0, sizeof(d->over));
   }
   fx_glide_to(&d->v, v, tub_jumps);
   tub_coefficients(d);
@@ -193,29 +194,50 @@ static float tub_block_dc(tube_channel* c, float keep, float x) {
   return x;
 }
 
-static float tub_channel(tube* d, tube_channel* c, int type, int over, float x) {
-  static const fx_over4_design kOver = {.even = {0.12073212f, 0.66320205f},
-                                        .odd = {0.39036217f, 0.8907868f}};
-  float y = fx_biquad_fused(&d->pre[1], c->pre[1], fx_biquad_fused(&d->pre[0], c->pre[0], x));
+/* Up to the shaper: what goes in, and what the envelope adds to it. */
+static float tub_in(const tube* d, tube_channel* c, float x, float* at) {
+  const float y = fx_biquad_fused(&d->pre[1], c->pre[1], fx_biquad_fused(&d->pre[0], c->pre[0], x));
   const double level = fabsf(y);
   c->envelope =
       fma(c->envelope - level, c->envelope <= level ? d->attack : d->release, level);
-  const float at = fmaf((float)c->envelope, -d->v.now[LE_IFX_TUB_ENVELOPE], d->bias);
-  float dry = x;
-  if (over) {
-    float four[4];
-    fx_over4_up(&c->over, &kOver, y * d->drive, four);
-    for (int k = 0; k < 4; ++k) {
-      four[k] = tub_block_dc(c, d->dc4, tub_shape(type, four[k] + at));
-    }
-    y = fx_over4_down(&c->over, &kOver, four);
-    dry = c->dry[d->at];
-  } else {
-    y = tub_block_dc(c, d->dc, tub_shape(type, y * d->drive + at));
-  }
-  c->dry[d->at] = x;
+  *at = fmaf((float)c->envelope, -d->v.now[LE_IFX_TUB_ENVELOPE], d->bias);
+  return y * d->drive;
+}
+
+static float tub_out(const tube* d, tube_channel* c, float dry, float y) {
   y = fx_biquad_fused(&d->post[1], c->post[1], fx_biquad_fused(&d->post[0], c->post[0], y));
   return d->dry * dry + d->wet * y;
+}
+
+static void tub_frame(tube* d, int type, int over, float* left, float* right) {
+  static const fx_over4_design kOver =
+      FX_OVER4_DESIGN(0.12073212f, 0.66320205f, 0.39036217f, 0.8907868f);
+  float* x[2] = {left, right};
+  float y[2], at[2], dry[2] = {*left, *right};
+  for (int k = 0; k < 2; ++k) y[k] = tub_in(d, &d->ch[k], *x[k], &at[k]);
+  if (over) {
+    le_f4 four[2];
+    fx_over4_up(&d->over, &kOver, (le_f4){y[0], y[0], y[1], y[1]}, four);
+    for (int s = 0; s < 2; ++s) {
+      for (int b = 0; b < 4; ++b) {
+        const int k = b >> 1;
+        four[s][b] = tub_block_dc(&d->ch[k], d->dc4, tub_shape(type, four[s][b] + at[k]));
+      }
+    }
+    const le_f4 down = fx_over4_down(&d->over, &kOver, four);
+    y[0] = down[0];
+    y[1] = down[2];
+  } else {
+    for (int k = 0; k < 2; ++k) {
+      y[k] = tub_block_dc(&d->ch[k], d->dc, tub_shape(type, y[k] + at[k]));
+    }
+  }
+  for (int k = 0; k < 2; ++k) {
+    tube_channel* c = &d->ch[k];
+    if (over) dry[k] = c->dry[d->at];
+    c->dry[d->at] = *x[k];
+    *x[k] = tub_out(d, c, dry[k], y[k]);
+  }
 }
 
 static void tub_process(void* p, float* left, float* right, int32_t frames) {
@@ -227,8 +249,7 @@ static void tub_process(void* p, float* left, float* right, int32_t frames) {
     if (moved) tub_coefficients(d);
     for (int32_t i = at; i < at + n; ++i) {
       d->bias = fmaf(d->bias_goal - d->bias, d->bias_step, d->bias);
-      left[i] = tub_channel(d, &d->ch[0], type, over, left[i]);
-      right[i] = tub_channel(d, &d->ch[1], type, over, right[i]);
+      tub_frame(d, type, over, &left[i], &right[i]);
       d->at = (d->at + 1) % TUB_LATE;
     }
     at += n;

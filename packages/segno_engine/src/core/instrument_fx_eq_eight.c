@@ -4,6 +4,7 @@
  * a shelf, a bell or a notch, on left and right together, on each of them or
  * on the middle and the sides, at the rate or at twice the rate.
  */
+#include "engine_fx_simd.h"
 #include "instrument_fx_dsp.h"
 
 #define EQ8_BANDS 8
@@ -305,13 +306,75 @@ static void eq8_filter_run(const eq8_filter* f, eq8_state* z, float* x, int32_t 
   z->up = up;
 }
 
-static void eq8_bands(eq_eight* e, int c, float* x, int32_t n) {
+/* The filters a channel's sound goes through, in order. */
+typedef struct eq8_chain {
+  const eq8_filter* f[EQ8_BANDS * EQ8_STAGES];
+  eq8_state* z[EQ8_BANDS * EQ8_STAGES];
+  int32_t n;
+} eq8_chain;
+
+static eq8_chain eq8_chain_of(eq_eight* e, int c) {
+  eq8_chain k;
+  k.n = 0;
   for (int b = 0; b < EQ8_BANDS; ++b) {
     const eq8_band* band = &e->band[c][b];
     for (int s = 0; s < band->stages; ++s) {
-      eq8_filter_run(&band->filter[s], &e->state[c][b][s], x, n);
+      k.f[k.n] = &band->filter[s];
+      k.z[k.n++] = &e->state[c][b][s];
     }
   }
+  return k;
+}
+
+/* eq8_filter_run on two filters of each channel at once: the second of each
+ * a frame behind the first, whose sound it takes. */
+static void eq8_two_run(const eq8_filter* const f[4], eq8_state* const z[4], float* l, float* r,
+                        int32_t n) {
+  /* the first filters' first frame, then both, then the second's last */
+  eq8_filter_run(f[0], z[0], l, 1);
+  eq8_filter_run(f[1], z[1], r, 1);
+  if (n > 1) {
+#define EQ8_FOUR(name) {f[0]->name, f[1]->name, f[2]->name, f[3]->name}
+    const le_f4 c1 = EQ8_FOUR(c1), c2 = EQ8_FOUR(c2), c3 = EQ8_FOUR(c3), c4 = EQ8_FOUR(c4);
+    const le_f4 in = EQ8_FOUR(in), dry = EQ8_FOUR(dry), band = EQ8_FOUR(band), low = EQ8_FOUR(low);
+#undef EQ8_FOUR
+    le_f4 s1 = {z[0]->s1, z[1]->s1, z[2]->s1, z[3]->s1};
+    le_f4 s2 = {z[0]->s2, z[1]->s2, z[2]->s2, z[3]->s2};
+    le_f4 up = {z[0]->up, z[1]->up, z[2]->up, z[3]->up};
+    le_f4 x = {0.0f, 0.0f, l[0], r[0]};
+    for (int32_t i = 1; i < n; ++i) {
+      x[0] = l[i];
+      x[1] = r[i];
+      const le_f4 u = in * x;
+      const le_f4 e = u + (up - (s2 + s2));
+      const le_f4 n2 = c4 * e + s2 + c3 * s1;
+      const le_f4 n1 = c2 * e + s1 + c1 * s1;
+      s1 = n1;
+      s2 = n2;
+      up = u;
+      const le_f4 y = dry * x + band * n1 + low * n2;
+      l[i - 1] = y[2];
+      r[i - 1] = y[3];
+      x = le_f4_low_twice(y);
+    }
+    for (int k = 0; k < 4; ++k) *z[k] = (eq8_state){.s1 = s1[k], .s2 = s2[k], .up = up[k]};
+    l[n - 1] = x[2];
+    r[n - 1] = x[3];
+  }
+  eq8_filter_run(f[2], z[2], l + n - 1, 1);
+  eq8_filter_run(f[3], z[3], r + n - 1, 1);
+}
+
+static void eq8_bands(eq_eight* e, float* l, float* r, int32_t n) {
+  const eq8_chain a = eq8_chain_of(e, 0), b = eq8_chain_of(e, 1);
+  int32_t s = 0;
+  for (; s + 2 <= a.n && s + 2 <= b.n; s += 2) {
+    const eq8_filter* const f[4] = {a.f[s], b.f[s], a.f[s + 1], b.f[s + 1]};
+    eq8_state* const z[4] = {a.z[s], b.z[s], a.z[s + 1], b.z[s + 1]};
+    eq8_two_run(f, z, l, r, n);
+  }
+  for (int32_t k = s; k < a.n; ++k) eq8_filter_run(a.f[k], a.z[k], l, n);
+  for (int32_t k = s; k < b.n; ++k) eq8_filter_run(b.f[k], b.z[k], r, n);
 }
 
 static float eq8_allpass_run(eq8_allpass* z, const float a[2], float x) {
@@ -324,14 +387,16 @@ static float eq8_allpass_run(eq8_allpass* z, const float a[2], float x) {
   return x;
 }
 
-/* The bands at twice the rate, on up to EQ8_CHUNK frames from `at`. */
-static void eq8_doubled(eq_eight* e, int c, float* x, int32_t n, int32_t at) {
-  float v[2 * EQ8_CHUNK];
+/* One frame as two. */
+static void eq8_double(eq_eight* e, int c, const float* x, float* v, int32_t n) {
   for (int32_t i = 0; i < n; ++i) {
     v[2 * i] = e->old ? eq8_allpass_run(&e->up[c][0], kOldEven, x[i]) : 2.0f * x[i];
     v[2 * i + 1] = e->old ? eq8_allpass_run(&e->up[c][1], kOldOdd, x[i]) : 0.0f;
   }
-  eq8_bands(e, c, v, 2 * n);
+}
+
+/* And two as one, on up to EQ8_CHUNK frames from `at`. */
+static void eq8_halve(eq_eight* e, int c, const float* v, float* x, int32_t n, int32_t at) {
   if (e->old) {
     for (int32_t i = 0; i < n; ++i) {
       x[i] = 0.5f * (eq8_allpass_run(&e->down[c][0], kOldEven, v[2 * i]) +
@@ -364,12 +429,15 @@ static void eq8_run(eq_eight* e, float* left, float* right, int32_t n) {
     }
   }
   if (e->doubled) {
-    eq8_doubled(e, 0, left, n, e->at);
-    eq8_doubled(e, 1, right, n, e->at);
+    float l[2 * EQ8_CHUNK], r[2 * EQ8_CHUNK];
+    eq8_double(e, 0, left, l, n);
+    eq8_double(e, 1, right, r, n);
+    eq8_bands(e, l, r, 2 * n);
+    eq8_halve(e, 0, l, left, n, e->at);
+    eq8_halve(e, 1, r, right, n, e->at);
     e->at = (e->at + n) & (EQ8_DELAY - 1);
   } else {
-    eq8_bands(e, 0, left, n);
-    eq8_bands(e, 1, right, n);
+    eq8_bands(e, left, right, n);
   }
   for (int32_t i = 0; i < n; ++i) {
     const float l = left[i] * e->gain, r = right[i] * e->gain;
