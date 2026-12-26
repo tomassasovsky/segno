@@ -1724,48 +1724,71 @@ void main() {
   });
 
   group('showRecording (SEG-142)', () {
-    PerformanceManifest manifest() =>
-        const PerformanceManifest(slug: 'take', finalized: true, native: {});
+    late String onDrive;
 
     setUp(() {
+      onDrive = '${temp.path}/usb/Segno/Performances/take';
       when(performance.exportsRoot).thenAnswer((_) async => exports);
       when(() => performance.readManifest(any())).thenReturn(null);
     });
 
-    test('finds a take on its drive, mounted somewhere else since', () async {
-      when(
-        () => performance.readManifest(
-          '${temp.path}/usb/Segno/Performances/take',
-        ),
-      ).thenReturn(manifest());
+    void takeIsOnDrive() => when(() => performance.readManifest(onDrive))
+        .thenReturn(
+          const PerformanceManifest(slug: 'take', finalized: true, native: {}),
+        );
+
+    test('names the drive that holds the take, through a reload', () async {
+      takeIsOnDrive();
       final cubit = build();
       addTearDown(cubit.close);
-      await cubit.showRecording('/media/1-SEGNO_USB/Segno/Performances/take');
+      await cubit.showRecording(onDrive);
       expect(cubit.state.unlisted, const LibraryRecordingOnDrive('USB'));
+      await cubit.load();
+      expect(cubit.state.unlisted, const LibraryRecordingOnDrive('USB'));
+
+      when(() => performance.readManifest(onDrive)).thenReturn(null);
+      await cubit.load();
+      expect(cubit.state.unlisted, const LibraryRecordingGone());
     });
 
-    test('says a drive is not connected when no drive has the take', () async {
+    test('does not name another drive that has a take of that name', () async {
+      takeIsOnDrive();
       final cubit = build();
       addTearDown(cubit.close);
-      await cubit.showRecording('/media/1-SEGNO_USB/Segno/Performances/take');
-      expect(cubit.state.unlisted, const LibraryRecordingDriveGone());
+      await cubit.showRecording('/media/other/Segno/Performances/take');
+      expect(cubit.state.unlisted, const LibraryRecordingOnDrive(null));
     });
 
-    test('a folder opened while it looks drops the request', () async {
-      final root = Completer<String>();
-      when(performance.exportsRoot).thenAnswer((_) => root.future);
+    test('a take on an ejected drive still plugged in is not gone', () async {
+      drive.status = RemovableVolumeStatus.ejected;
       final cubit = build();
       addTearDown(cubit.close);
-      final showing = cubit.showRecording('$exports/gone');
+      await cubit.showRecording(onDrive);
+      expect(cubit.state.unlisted, const LibraryRecordingOnDrive(null));
+    });
+
+    test('the newest request wins over a save that loads late', () async {
+      final wanted = take('Evening loop');
+      const file = '/saved/loop.wav';
+      final late = Completer<List<SavedAudio>>();
+      when(performance.listSavedAudio).thenAnswer((_) => late.future);
+      final cubit = build();
+      addTearDown(cubit.close);
+      final saving = cubit.showSaved(file);
       await pumpEventQueue();
-      cubit.openFolder(LibraryAudioFolder.saved);
-      root.complete(exports);
-      await showing;
-      expect(cubit.state.folder, LibraryAudioFolder.saved);
-      expect(cubit.state.unlisted, isNull);
+
+      when(performance.listSavedAudio).thenAnswer((_) async => []);
+      when(performance.listCaptures).thenAnswer((_) async => [wanted]);
+      await cubit.showRecording(wanted.path);
+      expect(cubit.state.selectedKey, wanted.path);
+
+      late.complete([]);
+      await saving;
+      expect(cubit.state.folder, LibraryAudioFolder.performances);
+      expect(cubit.state.selectedKey, wanted.path);
     });
 
-    test('a folder opened while the list loads drops the request', () async {
+    test('a folder opened while the list loads ends the request', () async {
       final captures = Completer<List<CaptureSummary>>();
       when(performance.listCaptures).thenAnswer((_) => captures.future);
       final cubit = build();
@@ -1777,6 +1800,19 @@ void main() {
       await showing;
       expect(cubit.state.folder, LibraryAudioFolder.saved);
       expect(cubit.state.unlisted, isNull);
+    });
+
+    test('a selection ends the request', () async {
+      final other = take('Evening loop');
+      when(performance.listCaptures).thenAnswer((_) async => [other]);
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.showRecording('$exports/gone');
+      expect(cubit.state.unlisted, const LibraryRecordingGone());
+      await cubit.select(cubit.state.recordings.single);
+      await cubit.load();
+      expect(cubit.state.unlisted, isNull);
+      expect(cubit.state.selectedKey, other.path);
     });
 
     test('Try again after a list that did not read shows the take', () async {

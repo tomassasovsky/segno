@@ -1013,18 +1013,17 @@ void main() {
       expect(row(takes[1].path).hitTestable(), findsOneWidget);
     });
 
-    PerformanceManifest manifest({required bool finalized}) =>
-        PerformanceManifest(
-          slug: 'take',
-          finalized: finalized,
-          native: const {},
-        );
+    const manifest = PerformanceManifest(
+      slug: 'take',
+      finalized: true,
+      native: {},
+    );
 
     for (final (why, folder, found, text) in [
       (
         'is on the connected drive',
         'usb/Segno/Performances',
-        manifest(finalized: true),
+        manifest,
         (AppLocalizations l) => l.libraryRecordingOnDrive('USB'),
       ),
       (
@@ -1032,12 +1031,6 @@ void main() {
         'gone/Segno/Performances',
         null,
         (AppLocalizations l) => l.libraryRecordingDriveGone,
-      ),
-      (
-        'is still being written',
-        'exports',
-        manifest(finalized: false),
-        (AppLocalizations l) => l.libraryRecordingSaving,
       ),
       (
         'was renamed or deleted',

@@ -379,10 +379,9 @@ class LibraryAudioSide extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       child: item == null
           ? LibraryPreviewNotice(switch (unlisted) {
-              LibraryRecordingOnDrive(:final drive) =>
+              LibraryRecordingOnDrive(:final drive?) =>
                 l10n.libraryRecordingOnDrive(libraryDriveName(l10n, drive)),
-              LibraryRecordingDriveGone() => l10n.libraryRecordingDriveGone,
-              LibraryRecordingSaving() => l10n.libraryRecordingSaving,
+              LibraryRecordingOnDrive() => l10n.libraryRecordingDriveGone,
               LibraryRecordingGone() => l10n.libraryRecordingGone,
               null when saved => l10n.librarySavedAudioNoSelection,
               null => l10n.libraryAudioNoSelection,

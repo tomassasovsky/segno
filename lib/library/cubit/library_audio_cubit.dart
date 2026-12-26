@@ -64,9 +64,13 @@ class LibraryAudioCubit({
   int _renames = 0;
   int _selectRequest = 0;
 
-  /// The recording asked for ([showRecording]) and not yet found in its list,
-  /// by its directory: a list that does not read keeps it for the next read.
+  /// The file asked for ([showRecording], [showSaved]), by its key, until
+  /// one is selected or another folder is opened.
   String? _requested;
+
+  /// Counts what was asked for: a load begun before the newest is dropped,
+  /// as the newest has its own.
+  int _requests = 0;
   int _previewRequest = 0;
   Timer? _previewTimer;
   bool _previewSeenPlaying = false;
@@ -90,14 +94,23 @@ class LibraryAudioCubit({
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
   /// stays as it was, so the running item keeps its progress and `Cancel`.
-  /// A recording asked for before the read is shown once its list has read.
+  /// A file asked for is selected once its list has it; a recording the list
+  /// does not have says why ([LibraryAudioState.unlisted]).
   Future<void> load() async {
     final renames = _renames;
-    final requested = _requested;
+    final requests = _requests;
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
     final saved = await _readSaved();
-    if (isClosed) return;
+    final sought = _requested;
+    final unlisted =
+        sought == null ||
+            recordings == null ||
+            state.folder != LibraryAudioFolder.performances ||
+            recordings.any((i) => i.key == sought)
+        ? null
+        : await _whyUnlisted(sought);
+    if (isClosed || requests != _requests) return;
     // A rename since has made the list old.
     if (renames != _renames) return await load();
     final running = state.export is LibraryExportRunning;
@@ -129,11 +142,11 @@ class LibraryAudioCubit({
         mixdowns: shownMixdowns,
         saved: shownSaved,
         clearSelection: !keep,
+        unlisted: _requested == null ? null : unlisted,
       ),
     );
-    if (requested != null && requested == _requested && recordings != null) {
-      await _showRequested(requested);
-    }
+    final found = state.items.where((i) => i.key == _requested).firstOrNull;
+    if (found != null) await select(found);
   }
 
   /// The finished recordings, or null when they do not read.
@@ -179,7 +192,6 @@ class LibraryAudioCubit({
   void openFolder(LibraryAudioFolder folder) {
     if (folder == state.folder) return;
     _requested = null;
-    _selectRequest++;
     stopPreview();
     emit(
       state.copyWith(
@@ -194,60 +206,33 @@ class LibraryAudioCubit({
   }
 
   /// Shows the file just saved at [path], selected in its list.
-  Future<void> showSaved(String path) async {
-    openFolder(LibraryAudioFolder.saved);
-    search('');
-    await load();
-    if (isClosed) return;
-    final item = state.saved.where((i) => i.key == path).firstOrNull;
-    if (item != null) await select(item);
-  }
+  Future<void> showSaved(String path) => _show(LibraryAudioFolder.saved, path);
 
   /// Shows the recording in the directory [path], selected in Performances;
   /// one the list does not have says why ([LibraryAudioState.unlisted]).
-  Future<void> showRecording(String path) async {
-    openFolder(LibraryAudioFolder.performances);
+  Future<void> showRecording(String path) =>
+      _show(LibraryAudioFolder.performances, path);
+
+  Future<void> _show(LibraryAudioFolder folder, String path) async {
+    openFolder(folder);
     stopPreview();
     // Selected afresh, so the list scrolls to it even if it was selected.
     emit(state.copyWith(query: '', clearSelection: true));
-    _selectRequest++;
+    _requests++;
     _requested = path;
     await load();
   }
 
-  Future<void> _showRequested(String path) async {
-    _requested = null;
-    final item = state.recordings.where((i) => i.key == path).firstOrNull;
-    if (item != null) return await select(item);
-    final request = ++_selectRequest;
-    final unlisted = await _whyUnlisted(path);
-    if (isClosed || request != _selectRequest) return;
-    emit(state.copyWith(unlisted: unlisted));
-  }
-
   Future<LibraryUnlisted> _whyUnlisted(String path) async {
     if (path.startsWith('${await _performance.exportsRoot()}/')) {
-      final manifest = _performance.readManifest(path);
-      return manifest != null && !manifest.finalized
-          ? const LibraryRecordingSaving()
-          : const LibraryRecordingGone();
+      return const LibraryRecordingGone();
     }
-    // A drive plugged in again can be mounted somewhere else, so the take is
-    // looked for by its name on each one.
-    final name = path.split('/').last;
-    final drives = [
-      for (final drive in _storage.current)
-        if (drive.mountPoint case final mount?) (mount, drive.label),
-    ];
-    for (final (mount, label) in drives) {
-      final here = '$mount/${AudioExportFolders.performances}/$name';
-      if (_performance.readManifest(here) != null) {
-        return LibraryRecordingOnDrive(label);
-      }
-    }
-    return drives.any((drive) => path.startsWith('${drive.$1}/'))
+    final drive = _storage.current
+        .where((d) => d.readable && path.startsWith('${d.mountPoint}/'))
+        .firstOrNull;
+    return drive != null && _performance.readManifest(path) == null
         ? const LibraryRecordingGone()
-        : const LibraryRecordingDriveGone();
+        : LibraryRecordingOnDrive(drive?.label);
   }
 
   /// Whether the last copy failed and the selected item has said so: moving

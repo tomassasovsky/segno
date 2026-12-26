@@ -6580,10 +6580,6 @@
     "@libraryRecordingDriveGone": {
         "description": "Library > Audio, opened from the notice of a recording made directly to a USB drive that is no longer connected."
     },
-    "libraryRecordingSaving": "This recording is still being saved. It will be in this list when it's done.",
-    "@libraryRecordingSaving": {
-        "description": "Library > Audio, opened from the notice of a recording whose files are still being written."
-    },
     "libraryRecordingGone": "This recording was renamed or deleted.",
     "@libraryRecordingGone": {
         "description": "Library > Audio, opened from the notice of a recording that is no longer in the list under its name."

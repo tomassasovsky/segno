@@ -145,6 +145,8 @@ const _bars = <double>[
 /// Images of Library > Audio to compare with the boards LibAudio,
 /// LibAudioCopy, LibAudioCopying and LibAudioCopied.
 /// CI renders them into the `screenshots` artifact; nothing compares pixels.
+const _manifest = PerformanceManifest(slug: 'x', finalized: true, native: {});
+
 void main() {
   setUpAll(() async {
     registerFallbackValue(
@@ -560,10 +562,9 @@ void main() {
         opensOn: (path: '${temp.path}/exports/$take1', manifest: null),
       );
     });
-    for (final (name, path, finalized) in const [
-      ('on_drive', 'usb/Segno/Performances/x', true),
+    for (final (name, path, manifest) in const [
+      ('on_drive', 'usb/Segno/Performances/x', _manifest),
       ('drive_gone', 'gone/Segno/Performances/x', null),
-      ('still_saving', 'exports/x', false),
       ('renamed_or_deleted', 'exports/x', null),
     ]) {
       shoot('${language}from_notice_$name', (tester) async {
@@ -571,16 +572,7 @@ void main() {
           tester,
           locale: locale,
           textScale: textScale,
-          opensOn: (
-            path: '${temp.path}/$path',
-            manifest: finalized == null
-                ? null
-                : PerformanceManifest(
-                    slug: 'x',
-                    finalized: finalized,
-                    native: const {},
-                  ),
-          ),
+          opensOn: (path: '${temp.path}/$path', manifest: manifest),
         );
       });
     }

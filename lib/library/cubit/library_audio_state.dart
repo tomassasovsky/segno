@@ -294,29 +294,18 @@ sealed class LibraryUnlisted extends Equatable {
   List<Object?> get props => const [];
 }
 
-/// It was recorded to the USB drive called [drive], which is connected: the
-/// list holds the console's own recordings.
+/// It was recorded to a USB drive: the list holds the console's own
+/// recordings.
 final class LibraryRecordingOnDrive extends LibraryUnlisted {
   /// Creates the reason for a recording on [drive].
   const new(this.drive);
 
-  /// The drive's label; empty when it has none.
-  final String drive;
+  /// The drive's label, empty when it has none; null when the drive is not
+  /// connected.
+  final String? drive;
 
   @override
   List<Object?> get props => [drive];
-}
-
-/// It was recorded to a USB drive that is not connected.
-final class LibraryRecordingDriveGone extends LibraryUnlisted {
-  /// Creates the reason.
-  const new();
-}
-
-/// Its files are still being written.
-final class LibraryRecordingSaving extends LibraryUnlisted {
-  /// Creates the reason.
-  const new();
 }
 
 /// It was renamed or deleted.

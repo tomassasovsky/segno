@@ -1858,7 +1858,6 @@
     "libraryAudioNoSelection": "Elige una grabación para escucharla.",
     "libraryRecordingOnDrive": "Esta grabación está en {drive}, en Segno/Performances. Esta lista muestra las grabaciones de la memoria interna.",
     "libraryRecordingDriveGone": "Esta grabación está en una unidad USB que no está conectada.",
-    "libraryRecordingSaving": "Esta grabación todavía se está guardando. Aparecerá en esta lista cuando termine.",
     "libraryRecordingGone": "Esta grabación se renombró o se eliminó.",
     "libraryAudioRecovered": "RECUPERADA",
     "libraryAudioExportUsb": "Copiar al USB",
