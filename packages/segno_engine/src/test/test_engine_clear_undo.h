@@ -1,0 +1,373 @@
+/* SEG-311: Undo pressed right after a Clear. The callback has not applied the
+ * Clear yet, and the overdub before it may still be on its way to its Undo
+ * step. However short the gap, the loop comes back as the Clear found it, and
+ * a press behind that Undo cannot lose it. Included by test_engine_core.c. */
+
+enum { CU_LEN = 4800, CU_BLOCK = 64 };
+
+/* What stands before the Clear. */
+enum { CU_TAKE, CU_OVERDUB, CU_SAVING, CU_CASES };
+static const char* const cu_names[CU_CASES] = {
+    "a take", "an overdub", "an overdub still being saved"};
+
+typedef struct cu_rig {
+  le_engine* e;
+  float before[CU_LEN]; /* the loop when Clear was pressed */
+} cu_rig;
+
+/* `frames` of a constant input, with no poll, so nothing held is applied. */
+static void cu_run(le_engine* e, int frames, float level) {
+  float in[CU_BLOCK], out[2 * CU_BLOCK];
+  for (int i = 0; i < CU_BLOCK; ++i) in[i] = level;
+  while (frames > 0) {
+    const int n = frames < CU_BLOCK ? frames : CU_BLOCK;
+    le_engine_process(e, out, in, (uint32_t)n);
+    frames -= n;
+  }
+}
+
+/* The control thread comes round, as on the app's poll. */
+static void cu_poll(le_engine* e) {
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+}
+
+static le_track_snapshot cu_track(const cu_rig* r) {
+  le_track_snapshot t;
+  le_engine_get_track(r->e, 0, &t);
+  return t;
+}
+
+/* Blocks and polls until nothing is on its way. */
+static void cu_settle(le_engine* e) {
+  for (int i = 0; i < 40; ++i) {
+    cu_run(e, CU_BLOCK, 0.0f);
+    cu_poll(e);
+  }
+}
+
+static cu_rig cu_make(int state) {
+  cu_rig r = {.e = le_engine_create()};
+  CHECK(le_engine_configure(r.e, 48000, 1, 2, 4 * CU_LEN) == LE_OK);
+  le_engine_set_rec_dub(r.e, 0);
+  CHECK(le_engine_record(r.e, 0) == LE_OK);
+  cu_run(r.e, CU_LEN, 0.25f);
+  CHECK(le_engine_record(r.e, 0) == LE_OK);
+  cu_run(r.e, 2 * CU_LEN, 0.0f);
+  if (state != CU_TAKE) {
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    cu_run(r.e, 512, 0.25f);
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    cu_run(r.e, CU_BLOCK, 0.0f);
+  }
+  if (state != CU_SAVING) cu_settle(r.e);
+  CHECK(load_i32(&r.e->tracks[0].a_layer_in_flight) == (state == CU_SAVING));
+  CHECK(le_engine_export_track(r.e, 0, r.before, CU_LEN) == CU_LEN);
+  return r;
+}
+
+/* The loop plays as the Clear found it, sample for sample. */
+static int cu_is_back(const cu_rig* r) {
+  float now[CU_LEN];
+  const le_track_snapshot t = cu_track(r);
+  return t.state == LE_TRACK_PLAYING && t.length_frames == CU_LEN &&
+         le_engine_export_track(r->e, 0, now, CU_LEN) == CU_LEN &&
+         memcmp(now, r->before, sizeof(now)) == 0;
+}
+
+static int cu_is_cleared(const cu_rig* r) {
+  const le_track_snapshot t = cu_track(r);
+  return t.state == LE_TRACK_EMPTY && t.length_frames == 0 &&
+         t.clear_restore == 1;
+}
+
+/* A failed CHECK says which row it was. */
+#define CU_ROW(before, ...)                  \
+  do {                                       \
+    if (g_failures != (before)) {            \
+      printf("    ");                        \
+      printf(__VA_ARGS__);                   \
+      printf("\n");                          \
+    }                                        \
+  } while (0)
+
+/* Any gap: none, a few frames, a block, several. With and without a poll
+ * before the callback comes round, which finds the Clear still on its way. */
+static void test_undo_at_any_gap_after_a_clear(void) {
+  printf("test_undo_at_any_gap_after_a_clear\n");
+  static const int gaps[] = {0,  1,   5,   37,   CU_BLOCK - 1, CU_BLOCK,
+                             65, 200, 640, 1024, 2 * CU_LEN + 11};
+  for (int state = 0; state < CU_CASES; ++state) {
+    for (size_t g = 0; g < sizeof(gaps) / sizeof(gaps[0]); ++g) {
+      for (int poll = 0; poll < 2; ++poll) {
+        const int failures = g_failures;
+        cu_rig r = cu_make(state);
+        CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+        cu_run(r.e, gaps[g], 0.0f);
+        CHECK(le_engine_undo(r.e, 0) == LE_OK);
+        if (poll) cu_poll(r.e);
+        cu_settle(r.e);
+        CHECK(cu_is_back(&r));
+        CHECK(cu_track(&r).redo_depth == 1);
+        /* And it is an ordinary Undo: Redo clears again, Undo restores. */
+        CHECK(le_engine_redo(r.e, 0) == LE_OK);
+        cu_settle(r.e);
+        CHECK(cu_is_cleared(&r));
+        CHECK(le_engine_undo(r.e, 0) == LE_OK);
+        cu_settle(r.e);
+        CHECK(cu_is_back(&r));
+        le_engine_destroy(r.e);
+        CU_ROW(failures, "%s, %d frames, poll %d", cu_names[state], gaps[g],
+               poll);
+      }
+    }
+  }
+}
+
+/* A second press in the same block as the Clear and its Undo. Undo works on
+ * the take that comes back; what would lose that take is refused, and works
+ * once it is back. */
+static void test_presses_behind_a_held_clear_undo(void) {
+  printf("test_presses_behind_a_held_clear_undo\n");
+  for (int state = 0; state < CU_CASES; ++state) {
+    for (int press = 0; press < 6; ++press) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(state);
+      const int32_t layers = cu_track(&r).undo_depth;
+      CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+      CHECK(le_engine_undo_restores_clear(r.e, 0) == 1);
+      CHECK(le_engine_undo(r.e, 0) == LE_OK);
+      CHECK(le_engine_undo_restores_clear(r.e, 0) == 0);
+      switch (press) {
+        case 0: { /* Undo: the overdub's step, or the take itself */
+          CHECK(le_engine_undo(r.e, 0) == LE_OK);
+          cu_settle(r.e);
+          const le_track_snapshot t = cu_track(&r);
+          CHECK(t.state == (layers ? LE_TRACK_PLAYING : LE_TRACK_EMPTY));
+          CHECK(t.undo_depth == 0 && t.redo_depth == 2);
+          CHECK(!cu_is_back(&r));
+          CHECK(le_engine_redo(r.e, 0) == LE_OK);
+          break;
+        }
+        case 1:
+          CHECK(le_engine_record(r.e, 0) == LE_ERR_NOT_READY);
+          break;
+        case 2: /* a first take on another track sets a new loop length */
+          CHECK(le_engine_record(r.e, 1) == LE_ERR_NOT_READY);
+          break;
+        case 3:
+          CHECK(le_engine_clear_undoable(r.e, 0) == LE_ERR_NOT_READY);
+          break;
+        case 4:
+          CHECK(le_engine_redo(r.e, 0) == LE_ERR_NOT_READY);
+          break;
+        default:
+          CHECK(le_engine_looper_mode_gate(r.e, LE_LOOPER_MODE_FREE) !=
+                LE_MODE_GATE_OPEN);
+          CHECK(le_engine_set_looper_mode(r.e, LE_LOOPER_MODE_FREE) != LE_OK);
+          break;
+      }
+      cu_settle(r.e);
+      CHECK(cu_is_back(&r));
+      /* Nothing is left waiting. */
+      CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+      cu_settle(r.e);
+      CHECK(cu_is_cleared(&r));
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "%s, press %d", cu_names[state], press);
+    }
+  }
+}
+
+/* Record pressed before the callback has the take back, held Undo or not, is
+ * refused: the overdub would have no Undo step, and the next Undo would take
+ * the whole loop off. The same press a block later has one. */
+static void test_record_while_a_cleared_take_returns(void) {
+  printf("test_record_while_a_cleared_take_returns\n");
+  for (int held = 0; held < 2; ++held) {
+    const int failures = g_failures;
+    cu_rig r = cu_make(CU_TAKE);
+    CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+    if (!held) cu_run(r.e, CU_BLOCK, 0.0f);
+    CHECK(le_engine_undo(r.e, 0) == LE_OK);
+    if (held) cu_run(r.e, CU_BLOCK, 0.0f);
+    CHECK(le_engine_record(r.e, 0) == LE_ERR_NOT_READY);
+    cu_run(r.e, CU_BLOCK, 0.0f);
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    cu_run(r.e, 512, 0.25f);
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    cu_settle(r.e);
+    CHECK(!cu_is_back(&r));
+    CHECK(cu_track(&r).undo_depth == 1 && cu_track(&r).redo_depth == 0);
+    CHECK(le_engine_undo(r.e, 0) == LE_OK);
+    cu_settle(r.e);
+    CHECK(cu_is_back(&r));
+    le_engine_destroy(r.e);
+    CU_ROW(failures, "held %d", held);
+  }
+}
+
+/* A first take waiting on another track is about to set the loop's length, and
+ * refuses the Undo as it refuses any. Held by then, it is spent: it does not
+ * bring the loop back into that take later. The loop stays one Undo away. */
+static void test_held_clear_undo_refused_by_a_first_take(void) {
+  printf("test_held_clear_undo_refused_by_a_first_take\n");
+  cu_rig r = cu_make(CU_TAKE);
+  CHECK(le_engine_set_record_start(r.e, 0, 1, LE_RECORD_START_SOUND) == LE_OK);
+  cu_settle(r.e);
+  CHECK(le_engine_record(r.e, 1) == LE_OK);
+  cu_settle(r.e);
+  CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+  CHECK(le_engine_undo(r.e, 0) == LE_OK);
+  cu_settle(r.e);
+  CHECK(cu_is_cleared(&r));
+  CHECK(le_engine_undo(r.e, 0) == LE_ERR_NOT_READY);
+  CHECK(le_engine_cancel_arm(r.e, 1) == LE_OK);
+  cu_settle(r.e);
+  CHECK(cu_is_cleared(&r));
+  CHECK(le_engine_undo(r.e, 0) == LE_OK);
+  cu_settle(r.e);
+  CHECK(cu_is_back(&r));
+  le_engine_destroy(r.e);
+}
+
+/* Stop, Play and Mute in the block of a held Undo would reach the callback
+ * before the take does and be lost: they are refused. Once the callback has
+ * applied the Clear they are taken, polled in between or not. */
+static void test_transport_behind_a_held_clear_undo(void) {
+  printf("test_transport_behind_a_held_clear_undo\n");
+  for (int press = 0; press < 5; ++press) {
+    for (int applied = 0; applied < 2; ++applied) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(CU_TAKE);
+      if (press == 1) {
+        CHECK(le_engine_stop_track(r.e, 0) == LE_OK);
+        cu_settle(r.e);
+      }
+      CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+      CHECK(le_engine_undo(r.e, 0) == LE_OK);
+      if (applied) cu_run(r.e, CU_BLOCK, 0.0f);
+      int32_t rc = LE_OK;
+      switch (press) {
+        case 0: rc = le_engine_stop_track(r.e, 0); break;
+        case 1: rc = le_engine_play(r.e, 0); break;
+        case 2: rc = le_engine_set_track_mute(r.e, 0, 1); break;
+        case 3: rc = le_engine_set_lane_mute(r.e, 0, 0, 1); break;
+        default: rc = le_engine_stop_record_park(r.e, 0, 0); break;
+      }
+      CHECK(rc == (applied ? LE_OK : LE_ERR_NOT_READY));
+      cu_settle(r.e);
+      const int stopped = (press == 0 || press == 4) ? applied
+                          : press == 1               ? !applied
+                                                     : 0;
+      CHECK(cu_track(&r).state ==
+            (stopped ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+      CHECK(load_i32(&r.e->tracks[0].lanes[0].a_muted) ==
+            ((press == 2 || press == 3) && applied));
+      CHECK(cu_track(&r).length_frames == CU_LEN);
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "press %d, applied %d", press, applied);
+    }
+  }
+}
+
+/* A length edit that would re-clock the loop waits for the take an Undo is
+ * bringing back, which the new loop could refuse. */
+static void test_length_edit_behind_a_held_clear_undo(void) {
+  printf("test_length_edit_behind_a_held_clear_undo\n");
+  for (int edit = LE_LENGTH_DOUBLE; edit <= LE_LENGTH_LAST_HALF; ++edit) {
+    cu_rig r = cu_make(CU_TAKE);
+    CHECK(le_engine_record(r.e, 1) == LE_OK);
+    cu_run(r.e, CU_LEN, 0.25f);
+    CHECK(le_engine_record(r.e, 1) == LE_OK);
+    for (int i = 0; i < 5; ++i) cu_settle(r.e);
+    uint64_t request = 0;
+    CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+    CHECK(le_engine_undo(r.e, 0) == LE_OK);
+    CHECK(le_engine_edit_length(r.e, 1, edit, &request) == LE_ERR_NOT_READY);
+    cu_settle(r.e);
+    CHECK(cu_is_back(&r));
+    CHECK(load_i32(&r.e->a_master_len) == CU_LEN);
+    le_engine_destroy(r.e);
+  }
+}
+
+static int cu_blocks_left;
+static void cu_block_before_restore(le_engine* e, int stage) {
+  if (stage != 6 || cu_blocks_left == 0) return;
+  --cu_blocks_left;
+  cu_run(e, CU_BLOCK, 0.0f);
+}
+
+/* A take cancelled on another track holds the restore back until its report
+ * is filed. The callback may publish that report after the drain has read the
+ * ring; the Undo still brings the loop back. */
+static void test_held_clear_undo_beside_a_cancelled_take(void) {
+  printf("test_held_clear_undo_beside_a_cancelled_take\n");
+  for (int race = 0; race < 2; ++race) {
+    cu_rig r = cu_make(CU_TAKE);
+    CHECK(le_engine_record(r.e, 1) == LE_OK);
+    cu_run(r.e, 512, 0.25f);
+    CHECK(cu_track(&r).state == LE_TRACK_PLAYING);
+    CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+    CHECK(le_engine_undo(r.e, 0) == LE_OK);
+    CHECK(le_engine_undo(r.e, 1) == LE_OK);
+    cu_blocks_left = race;
+    le_test_fade_hook = cu_block_before_restore;
+    if (!race) cu_run(r.e, CU_BLOCK, 0.0f);
+    cu_poll(r.e);
+    le_test_fade_hook = NULL;
+    CHECK(cu_blocks_left == 0);
+    cu_settle(r.e);
+    CHECK(cu_is_back(&r));
+    le_engine_destroy(r.e);
+  }
+}
+
+/* A performance capture replays both Undos held behind one Clear: the second
+ * names the image it brings back though the take has no length yet. */
+static void test_held_clear_undos_replay(void) {
+  printf("test_held_clear_undos_replay\n");
+  le_engine* e = history_fixture();
+  float a[HR_LEN], b[HR_LEN], c[HR_LEN];
+  history_layer_patterns(a, b, c);
+  const char* dir = render_test_dir("held-clear-undos");
+  const char* arm = history_arm_image(e, dir);
+  CHECK(perf_arm_dir(e, dir) == LE_OK);
+  drain(e);
+  static float live[1024];
+  int at = history_process(e, live, 0, 37, 1);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  at = history_process(e, live, at, 5, 1);
+  le_engine_drain_events(e);
+  const int back = at;
+  at = history_process(e, live, at, 2 * HR_LEN, 1);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  for (int i = back; i < at; ++i) {
+    CHECK(fabsf(live[i] - (a[i % HR_LEN] + b[i % HR_LEN])) < 1e-6f);
+  }
+  le_perf_log_entry facts[16];
+  const int n = history_source_facts(dir, 0, facts, 16);
+  int named = 0;
+  for (int i = 0; i < n; ++i) {
+    if (facts[i].frame < (uint64_t)back) continue;
+    CHECK(facts[i].cmd.restore_log.image_id != 0);
+    ++named;
+  }
+  CHECK(named > 0);
+  history_render_parity(e, dir, arm, live, at);
+  le_engine_destroy(e);
+}
+
+static void run_clear_undo_tests(void) {
+  test_undo_at_any_gap_after_a_clear();
+  test_presses_behind_a_held_clear_undo();
+  test_record_while_a_cleared_take_returns();
+  test_held_clear_undo_refused_by_a_first_take();
+  test_transport_behind_a_held_clear_undo();
+  test_length_edit_behind_a_held_clear_undo();
+  test_held_clear_undo_beside_a_cancelled_take();
+  test_held_clear_undos_replay();
+}

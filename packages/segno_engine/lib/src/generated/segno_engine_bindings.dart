@@ -3826,6 +3826,13 @@ external int le_engine_transpose_step(
 /// or preceding clock changes are pending. Neither refusal changes history,
 /// audio, mutes, or transport; retry after an explicit compatible mode choice
 /// or after pending work settles.
+/// The exception is the track's own le_engine_clear_undoable, unless it froze a
+/// capture: an undo right behind it is held until the callback has applied the
+/// clear, and returns LE_OK. Until then what would lose the take or act before
+/// it is back returns LE_ERR_NOT_READY: a record, an undoable clear, a redo, a
+/// stop, a play, a mute, a length edit that re-clocks the loop. A held undo the
+/// mode or a sibling's defining take refuses by then is dropped, and the next
+/// undo still restores the take.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_undo(ffi.Pointer<le_engine> engine, int channel);
 

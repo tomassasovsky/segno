@@ -450,7 +450,8 @@ static void test_fade_clear_boundary(void) {
       CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
     }
     CHECK(le_engine_clear_restore_pending(e, 0) == 0); // ordinary stays synchronous
-    if (!interleave) CHECK(le_engine_undo(e, 0) == LE_ERR_NOT_READY);
+    if (!interleave)
+      CHECK(le_engine_history_mode_gate(e, 1, 0) == LE_ERR_NOT_READY);
     drain(e);
     fade_check_stationary(e, 1);
     le_track_snapshot empty; le_engine_get_track(e, 0, &empty);
@@ -479,6 +480,28 @@ static void test_fade_clear_boundary(void) {
     for (int i = 0; i < 128; ++i) CHECK(pcm[i] == .5f);
     le_engine_destroy(e);
   }
+}
+
+/* An Undo held until the callback has applied its Clear (SEG-311) brings the
+ * Fade back where the Clear stopped it, not where control last read it. */
+static void test_fade_undo_held_behind_clear(void) {
+  printf("test_fade_undo_held_behind_clear\n");
+  le_engine* e = fade_fixture(48000);
+  const uint64_t request = fade_install_at(e, .75f, 0, 1);
+  drain(e); fade_result(e, request, LE_OK);
+  le_track_snapshot seen; le_engine_get_track(e, 0, &seen);
+  CHECK(seen.fade.amount == .75f);
+  le_test_fade_hook = fade_clear_before_publication;
+  fade_process(e, 12000, 512, .75, -1.0 / 48000, .5f);
+  CHECK(le_test_fade_hook == NULL);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  fade_check_stationary(e, 1); // EMPTY, and the Undo still held
+  le_snapshot s; le_engine_get_snapshot(e, &s);
+  fade_process(e, 512, 127, .5, 0, .5f); // includes first restored sample
+  fade_check_stationary(e, .5f);
+  CHECK(e->tracks[0].redo_count == 1);
+  le_engine_destroy(e);
 }
 
 static void test_fade_clear_pressure_and_frozen(void) {

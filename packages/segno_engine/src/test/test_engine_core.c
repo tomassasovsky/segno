@@ -42083,6 +42083,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_take_extra.h"
 #include "test_engine_punch_out.h"
 #include "test_engine_repunch.h"
+#include "test_engine_clear_undo.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -42300,6 +42301,7 @@ int main(void) {
   SHARD(test_reopen_ends_performance_capture);
   SHARD(test_session_commit_stays_stopped_until_play);
   SHARD(test_fade_clear_boundary);
+  SHARD(test_fade_undo_held_behind_clear);
   SHARD(test_fade_clear_pressure_and_frozen);
   SHARD(test_fade_clear_coherent_read);
   SHARD(test_fade_clear_history);
@@ -42642,6 +42644,7 @@ int main(void) {
   SHARD(test_clear_undoable_restores_master_grid);
   SHARD(test_clear_undoable_restores_state_and_mutes);
   SHARD(test_record_after_undoable_clear_drops_restore_point);
+  SHARD(run_clear_undo_tests);
   SHARD(test_plain_clear_leaves_no_restore_point);
   SHARD(test_undoable_clear_of_empty_track_is_plain);
   SHARD(test_cleared_sibling_does_not_hold_grid);
