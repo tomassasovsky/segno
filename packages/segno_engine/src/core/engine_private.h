@@ -1798,7 +1798,8 @@ typedef struct le_track {
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */
   struct le_bounce_bundle* bounce_inflight;
   int outstanding_count;
-  int queued_undo;   /* undo taps deferred until the in-flight layer retires */
+  int queued_undo;   /* undo taps deferred until the in-flight layer retires,
+                      * or the Clear they take back has applied */
   /* An undo's overdub punch-out has been posted and not yet applied.
    *
    * LE_CMD_RECORD does not bump a_state_acks, so le_effective_state cannot

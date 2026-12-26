@@ -1288,6 +1288,19 @@ static void tw_called_off(tw_rig* r, int c) {
   }
 }
 
+/* Whether an Undo waits for its Clear on any track (SEG-311): every Play and
+ * every stop is refused until it has it. */
+static int tw_undo_held(const le_engine* e) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const le_track* t = &e->tracks[c];
+    if (t->queued_undo > 0 && t->undo_count > 0 &&
+        t->undo_stack[t->undo_count - 1].kind == LE_HIST_CLEAR) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static uint32_t tw_word(const tw_rig* r, int c) {
   const le_track_snapshot s = tw_snap(r->e, tw_ch(r, c));
   return (uint32_t)s.state | (uint32_t)s.pending << 4 |
@@ -1319,8 +1332,10 @@ static void tw_do(tw_rig* r, const tw_press* p) {
   switch (p->op) {
     case TW_PLAY:
     case TW_ALIGNED: {
-      CHECK((p->op == TW_PLAY ? le_engine_play(e, ch)
-                              : le_engine_play_aligned(e, ch)) == LE_OK);
+      const int32_t rc = p->op == TW_PLAY ? le_engine_play(e, ch)
+                                          : le_engine_play_aligned(e, ch);
+      CHECK(rc == (tw_undo_held(e) ? LE_ERR_NOT_READY : LE_OK));
+      if (rc != LE_OK) break;
       if (may_run) tw_called_off(r, c);
       if (p->frames == 0) break;
       drain(e);
@@ -1383,7 +1398,9 @@ static void tw_do(tw_rig* r, const tw_press* p) {
     default: {
       const int all = p->op >= TW_ALL_NOW;
       const int when = (p->op - (all ? TW_ALL_NOW : TW_NOW));
-      CHECK(le_engine_stop_track_when(e, ch, when, 0.011f, all) == LE_OK);
+      const int32_t rc = le_engine_stop_track_when(e, ch, when, 0.011f, all);
+      CHECK(rc == (tw_undo_held(e) ? LE_ERR_NOT_READY : LE_OK));
+      if (rc != LE_OK) break;
       const int primary = ran && !unread &&
                           load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SYNC &&
                           load_i32(&e->a_primary_track) == ch;
