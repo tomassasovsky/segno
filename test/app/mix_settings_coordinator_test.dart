@@ -33,6 +33,13 @@ class _Persistence implements MixSettingsPersistence {
   );
 
   @override
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  }) async {}
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override
@@ -1638,7 +1645,8 @@ void main() {
       audio.calls.clear();
       persistence.writeGate!.complete();
       expect((await operation).status, MixSettingsStatus.superseded);
-      expect(audio.calls, isNot(contains('setMix')));
+      // What is sent is the setup of the new interface, without the edit.
+      expect(audio.lanePan[(0, 0)] ?? 0, 0);
       expect(repository.trackPan(0), 0);
       expect(persistence.durable, 'exact prior durable value');
     },

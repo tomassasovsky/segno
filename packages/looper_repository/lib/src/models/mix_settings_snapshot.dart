@@ -75,6 +75,20 @@ class MixSettingsSnapshot extends Equatable {
     );
   }
 
+  /// The input of the pair [left] that [channel] records without the other
+  /// one. Null when it records both or neither.
+  int? loneSideOf(int channel, int left) {
+    final inputs = {
+      for (var lane = 0; lane < (laneCounts[channel] ?? 1); lane++)
+        laneInputs[(channel, lane)] ?? lane,
+    };
+    return switch ((inputs.contains(left), inputs.contains(left + 1))) {
+      (true, false) => left,
+      (false, true) => left + 1,
+      _ => null,
+    };
+  }
+
   /// Independent whole-track gains, including tracks without audio.
   final Map<int, double> trackLevels;
 

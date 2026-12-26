@@ -1019,13 +1019,13 @@ class LooperRepository {
         return EngineResult.invalid;
       }
       if (restoring) continue;
+      final live = mixSettingsSnapshot;
       for (final lower in value.inputSetup.pairs.keys) {
-        if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
-        final selected = {
-          for (var lane = 0; lane < count; lane++)
-            value.laneInputs[(channel, lane)] ?? lane,
-        };
-        if (selected.contains(lower) != selected.contains(lower + 1)) {
+        // A track may hold one side already, as a restored setup left it.
+        final side = value.loneSideOf(channel, lower);
+        if (side != null &&
+            !(_inputSetup.pairs.containsKey(lower) &&
+                live.loneSideOf(channel, lower) == side)) {
           return EngineResult.invalid;
         }
       }

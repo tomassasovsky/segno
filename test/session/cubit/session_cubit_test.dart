@@ -61,6 +61,13 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   );
 
   @override
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  }) async {}
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override

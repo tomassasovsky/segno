@@ -37,6 +37,17 @@ class SettingsMixPersistence implements MixSettingsPersistence {
   }
 
   @override
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  }) => settings.saveOutputEnabled(
+    device: device,
+    output: output,
+    enabled: enabled,
+  );
+
+  @override
   Future<String?> read(String device) => settings.readMixSettingsCheckpoint();
 
   @override
