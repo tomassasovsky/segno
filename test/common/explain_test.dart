@@ -165,7 +165,6 @@ void main() {
       ),
     );
     await menu(open: true);
-    await tester.pumpAndSettle();
     await tester.tap(mark);
     await tester.pumpAndSettle();
     expect(bubble, findsOneWidget);

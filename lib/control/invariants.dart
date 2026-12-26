@@ -33,7 +33,6 @@ library;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
-import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -404,8 +403,8 @@ final List<ControlInvariant> controlInvariants = [
     }
     return null;
   }),
-  // FX mode's LED rule: every track LED reads the track's effects, unless they
-  // are held off for room — blue engaged, dark otherwise (R8: the
+  // FX mode's LED rule: every track LED reads the Track-stage chain flag and
+  // whether it is held off for room — blue engaged, dark otherwise (R8: the
   // meaning changes per mode, the wire does not). A channel the engine does
   // not expose reads dark.
   // Named for the unbound case, which is still most of them: a switch with no
@@ -419,10 +418,10 @@ final List<ControlInvariant> controlInvariants = [
       final bound = c.boundChains.containsKey(ch);
       final on = bound
           ? c.boundChains[ch] ?? false
-          : switch (_trackAt(c.looper, ch)) {
-              null => false,
-              final track => trackEffectsOn(track, c.looper.fxHeld),
-            };
+          : (_trackAt(c.looper, ch)?.chainEnabled ?? false) &&
+                !c.looper.fxHeld.contains(
+                  FxAddress(stage: FxStage.track, index: ch),
+                );
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
         return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '
