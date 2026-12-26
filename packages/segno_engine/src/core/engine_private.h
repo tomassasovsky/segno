@@ -2947,6 +2947,32 @@ typedef struct le_clock_send {
   uint32_t thru_begun; /* the last number given to a port's a_thru */
 } le_clock_send;
 
+/* What waits on a track (SEG-201, engine_track_wait.inc). GRID: a stop that
+ * waits for the capture's armed end; WITH: one that lands with `lead`'s. */
+enum {
+  LE_WAIT_NONE = 0,
+  LE_WAIT_START,
+  LE_WAIT_END,
+  LE_WAIT_FADE,
+  LE_WAIT_GRID,
+  LE_WAIT_WITH,
+};
+typedef struct le_track_wait {
+  int32_t kind;
+  int32_t lead;    /* the track whose stop this one lands with (itself) */
+  int32_t all;     /* the stop takes every running track along */
+  int32_t when;    /* GRID: what the stop does once the capture has ended */
+  float seconds;
+  int32_t alone;    /* stopped while others ran: le_unpark_stopped skips it */
+  int32_t from_top; /* its next start is from its own beginning */
+  /* A stop's fade-out drives le_track::fade; the track's own Fade is kept
+   * here until the track is silent. */
+  int32_t fade_kept;
+  le_fade keep;
+  int64_t elapsed, total; /* frames waited; FADE: the whole fade-out */
+  _Atomic uint32_t a_wait; /* published: progress (24 bits) << 8 | le_track_transport_wait */
+} le_track_wait;
+
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
    * remembered so le_engine_stop / le_engine_destroy release the device through
@@ -4215,6 +4241,12 @@ struct le_engine {
    * (le_fx_monitor_job), which a live track's job waits for. */
   le_live live;
   _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
+  /* Track start and Track stop (SEG-201, engine_track_wait.inc), at the end
+   * so no field the mixer reads moves. waits has a bit for each track with a
+   * wait, start_waits for those whose Play waits: the shared clock runs on to
+   * the top for them. Callback-owned but for a_wait. */
+  uint32_t waits, start_waits;
+  le_track_wait wait[LE_MAX_TRACKS];
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

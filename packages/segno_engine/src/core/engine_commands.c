@@ -1819,6 +1819,11 @@ static int le_transport_active(le_engine* engine) {
         st == LE_TRACK_OVERDUBBING) {
       return 1;
     }
+    /* A Play waiting for the loop's top keeps the clock running (SEG-201). */
+    if ((atomic_load_explicit(&engine->wait[c].a_wait, memory_order_relaxed) &
+         0xFFu) == LE_TRACK_WAIT_START) {
+      return 1;
+    }
   }
   return 0;
 }
@@ -3144,17 +3149,24 @@ int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
   }
   return le_push(engine, LE_CMD_SPARE_TAIL, channel, 0.0f);
 }
-int32_t le_engine_play(le_engine* engine, int32_t channel) {
+static int32_t le_play(le_engine* engine, int32_t channel, int aligned) {
   if (!engine || channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
   if (le_launch_cancellable(&engine->tracks[channel]))
     return le_engine_cancel_arm(engine, channel);
   if (engine && engine->record_start_command > atomic_load_explicit(
       &engine->a_commands_published, memory_order_acquire)) return LE_ERR_NOT_READY;
-  const int32_t rc = le_push(engine, LE_CMD_PLAY, channel, 0.0f);
+  const int32_t rc =
+      le_push(engine, LE_CMD_PLAY, channel, aligned ? 1.0f : 0.0f);
   /* handle_play routes a track still in its launch grace to handle_record,
    * which empties the take: ticket a PLAY that drains against one (#1146). */
   if (rc == LE_OK) le_ticket_launch_cancel(engine, channel);
   return rc;
+}
+int32_t le_engine_play(le_engine* engine, int32_t channel) {
+  return le_play(engine, channel, 0);
+}
+int32_t le_engine_play_aligned(le_engine* engine, int32_t channel) {
+  return le_play(engine, channel, 1);
 }
 /* Builds the restore point for a clear about to be posted on `t` (control
  * thread), or returns 0 when there is nothing worth restoring — an already-empty
@@ -4743,6 +4755,45 @@ int32_t le_engine_stop_record_control(le_engine* engine, int32_t channel) {
 int32_t le_engine_stop_record_park(le_engine* engine, int32_t channel,
                                    int32_t following) {
   return le_stop_record(engine, channel, 1, following);
+}
+
+int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
+                                  int32_t when, float seconds, int32_t all) {
+  if (!engine || channel < 0 || channel >= engine->track_count ||
+      when < LE_STOP_NOW || when > LE_STOP_FADE ||
+      (when == LE_STOP_FADE && (!isfinite(seconds) || seconds < 0.0f))) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire))
+    return LE_ERR_NOT_RUNNING;
+  le_engine_drain_events(engine);
+  int cohort = load_i32(&engine->a_counting_in);
+  for (int32_t c = 0; c < engine->track_count; ++c)
+    cohort |= load_i32(&engine->tracks[c].a_launch_grace);
+  /* As le_stop_record: a stop that saw a countdown cancels it, and never
+   * finishes the take that begins meanwhile. */
+  if (cohort) return le_engine_cancel_count_in(engine);
+  const int state = le_effective_state(&engine->tracks[channel]);
+  const int grid =
+      (state == LE_TRACK_RECORDING ||
+       (state == LE_TRACK_OVERDUBBING && when != LE_STOP_END)) &&
+      le_effective_quantize(engine, channel) &&
+      le_rig_effective_master_len(engine) > 0 && le_transport_active(engine);
+  const int32_t rc = le_push_cmd(
+      engine, (le_command){.code = LE_CMD_STOP_TRACK,
+                           .stop_track = {.channel = channel,
+                                          .when = (uint8_t)when,
+                                          .all = all != 0,
+                                          .grid = (uint8_t)grid,
+                                          .seconds = seconds}});
+  if (rc != LE_OK) return rc;
+  engine->armed[channel] = grid;
+  engine->armed_trigger[channel] = 0;
+  /* Any capture it ends may be a void take, on the tracks it takes along
+   * too. */
+  for (int32_t c = 0; c < engine->track_count; ++c)
+    le_ticket_emptying(engine, c);
+  return rc;
 }
 
 int32_t le_engine_finalize_take(le_engine* engine, int32_t channel) {

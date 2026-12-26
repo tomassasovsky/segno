@@ -635,6 +635,7 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_primary_track, -1);
   le_loop_clock_reset(&engine->clock);
   le_song_cancel(engine);
+  le_waits_reset(engine);
   le_song_forget(engine);
   store_i32(&engine->a_master_len, 0);
   /* The loop-derived half of the tempo grid dies with the loop; the SETTINGS
@@ -1504,6 +1505,7 @@ le_engine* le_engine_create(void) {
    * default is legible at the seed site rather than implied by the zeroing. */
   store_i32(&engine->a_looper_mode, LE_LOOPER_MODE_MULTI);
   le_song_cancel(engine);
+  le_waits_reset(engine);
   le_song_forget(engine);
   /* Primary track (B3, D18 as revised): -1 (none) until the first completed
    * take or an explicit crown. Unlike a_looper_mode it does NOT survive
@@ -1870,6 +1872,7 @@ int32_t le_engine_stop(le_engine* engine) {
   le_fx_pool_stop(engine); /* joined once no callback can release a round */
   engine->device_name[0] = '\0';
   le_song_cancel(engine);
+  le_waits_reset(engine);
   /* A measurement the stop cut short ends CANCELLED: a device that left stops
    * its callback, so the frame-side loss check never runs. The callback is
    * gone, so the control thread owns the latency fields here. */
@@ -1957,6 +1960,7 @@ int32_t le_engine_post_command(le_engine* engine, int32_t code, int32_t arg_i,
    * bypass that reservation or publish revisionless competing settings. */
   if (code == LE_CMD_RESET_TRANSFORMS) return LE_ERR_INVALID;
   if (code == LE_CMD_FADE) return LE_ERR_INVALID;
+  if (code == LE_CMD_STOP_TRACK) return LE_ERR_INVALID;
   if (code == LE_CMD_REVERSE) return LE_ERR_INVALID;
   if (code == LE_CMD_SET_SPEED) return LE_ERR_INVALID;
   if (code == LE_CMD_SET_FOLLOW_TEMPO || code == LE_CMD_SET_PITCH_MODE) {
