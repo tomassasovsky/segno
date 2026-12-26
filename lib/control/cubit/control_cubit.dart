@@ -5719,7 +5719,9 @@ class ControlCubit({
           _ => isOn(pair.hold),
         };
     final last = _customLastActions[key];
+    // One whose instrument is gone is not off: it has nothing to switch.
     if (last == null ||
+        !state.rig.actionResolves(last.action) ||
         (last.action != pair.press && last.action != pair.hold)) {
       return own;
     }
