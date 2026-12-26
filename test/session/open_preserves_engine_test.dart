@@ -278,6 +278,113 @@ void main() {
       expect(session.state.unsavedChanges, isFalse);
     });
 
+    /// Whether the stage marks the session as edited, once the engine and the
+    /// settings have settled.
+    Future<bool> edited() async {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      session.followEdits();
+      return session.state.edited;
+    }
+
+    /// Which of [actions] mark a session that was just saved. A save after
+    /// each one takes the mark away again.
+    Future<Map<String, bool>> marking(
+      Map<String, Future<void> Function()> actions,
+    ) async {
+      final marks = <String, bool>{};
+      for (final MapEntry(key: name, value: act) in actions.entries) {
+        expect(await edited(), isFalse, reason: 'before $name');
+        await act();
+        marks[name] = await edited();
+        await session.save();
+        expect(session.state.status, SessionStatus.success, reason: name);
+        expect(session.state.edited, isFalse, reason: 'saved after $name');
+      }
+      return marks;
+    }
+
+    test('every edit a save keeps marks the session, and a save takes the '
+        'mark away (SEG-193)', () async {
+      await session.saveAs('Set');
+      final marks = await marking({
+        'take': () async => take(1, .25),
+        'overdub': () async => take(0, .1),
+        'undo': () async => looper.undo(),
+        'redo': () async => looper.redo(),
+        'mute': () async => looper.setMute(muted: true),
+        'unmute': () async => looper.setMute(muted: false),
+        'volume': () => mix.setTrackVolume(.5),
+        'pan': () => mix.setTrackPan(.3),
+        'reverse': () => looper.toggleReverse(channel: 0),
+        'speed': () => looper.setSpeed(
+          SpeedFactor.values.firstWhere((s) => s != SpeedFactor.normal),
+        ),
+        'effect': () async => looper.setTrackEffects(
+          channel: 0,
+          effects: [BuiltInEffect(type: TrackEffectType.drive)],
+        ),
+        'effect value': () async => looper.setTrackEffectParam(
+          channel: 0,
+          index: 0,
+          param: 0,
+          value: .77,
+        ),
+        'record timing': () => timing.setTiming(RecordTiming.bar),
+        'clear': () async => looper.clearAll([0, 1]),
+        'Rec Dub': () => record.setRecDub(value: true),
+        'tempo': () => tempo.setTempo(97.3),
+        'time signature': () => tempo.setTimeSignature(3, 4),
+      });
+      expect(marks, {for (final name in marks.keys) name: true});
+    });
+
+    test('playing, stopping, input trims and pairs do not mark the session '
+        '(SEG-193)', () async {
+      await session.saveAs('Set');
+      final marks = await marking({
+        'stop': () async => looper.stopTrack(),
+        'play': () async => looper.play(),
+        // Stop in Record mutes the track as well (SEG-125).
+        'stop in Record': () async {
+          looper
+            ..setMute(muted: true, byStop: true)
+            ..stopTrack();
+        },
+        'play again': () async {
+          looper
+            ..setMute(muted: false)
+            ..play();
+        },
+        'trim': () => mix.setInputTrimDb(input: 0, db: 3),
+        'pair': () => mix.setInputPair(input: 0, paired: true),
+        'unpair': () => mix.setInputPair(input: 0, paired: false),
+      });
+      expect(marks, {for (final name in marks.keys) name: false});
+    });
+
+    test('an edit taken back takes the mark away', () async {
+      await mix.setTrackVolume(.5);
+      await session.saveAs('Set');
+      await mix.setTrackVolume(.7);
+      expect(await edited(), isTrue);
+      await mix.setTrackVolume(.5);
+      expect(await edited(), isFalse);
+    });
+
+    test('an opened session is not marked, nor when its audio stops', () async {
+      expect(looper.setTempo(97.3), isNotNull);
+      await session.saveAs('First');
+      await session.saveAs('Second');
+      take(1, .25);
+      await session.open(await idOf('First'));
+      expect(session.state.status, SessionStatus.success);
+      for (var look = 0; look < 5; look++) {
+        expect(await edited(), isFalse, reason: 'look $look');
+      }
+      looper.stopEngine();
+      expect(await edited(), isFalse);
+    });
+
     test('a Save As that fails after its manifest landed leaves no bundle, '
         'and a Retry under the same name saves (SEG-106)', () async {
       SessionRepository.debugOnSaveWrite = (path) {
