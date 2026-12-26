@@ -5333,11 +5333,15 @@ const int LE_MONITOR_THROUGH_OFF = 0;
 
 const int LE_MONITOR_THROUGH_RECORDING = 2;
 
+const int LE_NOTE_FX_ARPEGGIATOR = 6;
+
 const int LE_NOTE_FX_CHORD = 2;
+
+const int LE_NOTE_FX_LENGTH = 7;
 
 const int LE_NOTE_FX_MAX = 8;
 
-const int LE_NOTE_FX_MAX_PARAMS = 18;
+const int LE_NOTE_FX_MAX_PARAMS = 19;
 
 const int LE_NOTE_FX_PITCH = 3;
 
@@ -11728,6 +11732,101 @@ final class le_mix_settings extends ffi.Struct {
   external ffi.Array<ffi.Int32> lane_count;
 }
 
+/// Plays the keys held one after another, in time with the song.
+enum le_nfx_arp_param {
+  /// the order: 0 up, 1 down, 2 up and down, 3 down and up, 4
+  /// and 5 those with the ends twice, 6 converge, 7 diverge,
+  /// 8 both, 9 the highest between, 10 and back, 11 the
+  /// lowest between, 12 and back, 13 as struck, 14 all at
+  /// once, 15 random, 16 every key once at random, 17 one
+  /// random order
+  LE_NFX_ARP_MODE(0),
+
+  /// the step it starts at, -8..8
+  LE_NFX_ARP_OFFSET(1),
+
+  /// how often it plays, 0..16; 0: on and on
+  LE_NFX_ARP_REPEATS(2),
+
+  /// 0/1: RATE, not TIME, says how long a step is
+  LE_NFX_ARP_SYNC(3),
+
+  /// 1/32 to 4 quarter notes, 0..13
+  LE_NFX_ARP_RATE(4),
+
+  /// 10..1000 ms
+  LE_NFX_ARP_TIME(5),
+
+  /// how much of a step a key lasts, 1..200 %
+  LE_NFX_ARP_GATE(6),
+
+  /// the pattern starts again: 0 never, 1 with each new key,
+  /// 2 every RESTART_BEATS
+  LE_NFX_ARP_RESTART(7),
+
+  /// a quarter note to 4 bars, 0..14
+  LE_NFX_ARP_RESTART_BEATS(8),
+
+  /// 0/1: it goes on once the keys are let go
+  LE_NFX_ARP_HOLD(9),
+
+  /// DISTANCE is in 0 semitones, 1 steps of the major scale of
+  /// KEY, 2 of the minor
+  LE_NFX_ARP_SCALE(10),
+
+  /// 0..11
+  LE_NFX_ARP_KEY(11),
+
+  /// how often it moves by DISTANCE, 0..8
+  LE_NFX_ARP_OCTAVES(12),
+
+  /// -24..24
+  LE_NFX_ARP_DISTANCE(13),
+
+  /// 0/1: velocities go to TARGET over DECAY
+  LE_NFX_ARP_VELOCITY(14),
+
+  /// 0/1: and again each time the pattern starts again
+  LE_NFX_ARP_VELOCITY_RESTART(15),
+
+  /// 10..60000 ms
+  LE_NFX_ARP_DECAY(16),
+
+  /// 0..127
+  LE_NFX_ARP_TARGET(17),
+
+  /// 0/1: random never moves a key the last of OCTAVES
+  LE_NFX_ARP_FEWER_OCTAVES(18),
+  LE_NFX_ARP_PARAMS(19);
+
+  final int value;
+  const le_nfx_arp_param(this.value);
+
+  static le_nfx_arp_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_ARP_MODE,
+    1 => LE_NFX_ARP_OFFSET,
+    2 => LE_NFX_ARP_REPEATS,
+    3 => LE_NFX_ARP_SYNC,
+    4 => LE_NFX_ARP_RATE,
+    5 => LE_NFX_ARP_TIME,
+    6 => LE_NFX_ARP_GATE,
+    7 => LE_NFX_ARP_RESTART,
+    8 => LE_NFX_ARP_RESTART_BEATS,
+    9 => LE_NFX_ARP_HOLD,
+    10 => LE_NFX_ARP_SCALE,
+    11 => LE_NFX_ARP_KEY,
+    12 => LE_NFX_ARP_OCTAVES,
+    13 => LE_NFX_ARP_DISTANCE,
+    14 => LE_NFX_ARP_VELOCITY,
+    15 => LE_NFX_ARP_VELOCITY_RESTART,
+    16 => LE_NFX_ARP_DECAY,
+    17 => LE_NFX_ARP_TARGET,
+    18 => LE_NFX_ARP_FEWER_OCTAVES,
+    19 => LE_NFX_ARP_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_arp_param: $value'),
+  };
+}
+
 /// Up to six notes with each note.
 enum le_nfx_chord_param {
   /// semitones, -36..36; 0, or one before it: no note
@@ -11749,6 +11848,56 @@ enum le_nfx_chord_param {
     12 => LE_NFX_CHORD_CHANCE_1,
     18 => LE_NFX_CHORD_PARAMS,
     _ => throw ArgumentError('Unknown value for le_nfx_chord_param: $value'),
+  };
+}
+
+/// Gives every key the same length.
+enum le_nfx_length_param {
+  /// it plays when a key is 0 struck, 1 let go
+  LE_NFX_LENGTH_TRIGGER(0),
+
+  /// 0/1: until the first key after all were let go
+  LE_NFX_LENGTH_LATCH(1),
+
+  /// 0/1: BEATS, not TIME, says how long
+  LE_NFX_LENGTH_SYNC(2),
+
+  /// 1/16 to 1 quarter notes, 1..9; 0: no notes
+  LE_NFX_LENGTH_BEATS(3),
+
+  /// 10..60000 ms
+  LE_NFX_LENGTH_TIME(4),
+
+  /// how much of it, 1..200 %
+  LE_NFX_LENGTH_GATE(5),
+
+  /// of a key let go: its velocity then, not when it was
+  /// struck, 0..100 %
+  LE_NFX_LENGTH_BALANCE(6),
+
+  /// softer the longer it was held, 10..60000 ms; the
+  /// most: no softer
+  LE_NFX_LENGTH_DECAY(7),
+
+  /// and high keys later, -1..1
+  LE_NFX_LENGTH_KEY_SCALE(8),
+  LE_NFX_LENGTH_PARAMS(9);
+
+  final int value;
+  const le_nfx_length_param(this.value);
+
+  static le_nfx_length_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_LENGTH_TRIGGER,
+    1 => LE_NFX_LENGTH_LATCH,
+    2 => LE_NFX_LENGTH_SYNC,
+    3 => LE_NFX_LENGTH_BEATS,
+    4 => LE_NFX_LENGTH_TIME,
+    5 => LE_NFX_LENGTH_GATE,
+    6 => LE_NFX_LENGTH_BALANCE,
+    7 => LE_NFX_LENGTH_DECAY,
+    8 => LE_NFX_LENGTH_KEY_SCALE,
+    9 => LE_NFX_LENGTH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_length_param: $value'),
   };
 }
 

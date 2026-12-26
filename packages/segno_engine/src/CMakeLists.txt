@@ -83,6 +83,7 @@ add_library(segno_engine SHARED
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
   core/instrument_rack.c     # several instruments side by side (SEG-109)
   core/instrument_note_fx.c  # the note effects of a rack's chain (SEG-109)
+  core/instrument_note_timed.c  # those that keep time (SEG-109)
   core/instrument_fx_auto_filter.c
   core/instrument_fx_auto_pan.c
   core/instrument_fx_channel_eq.c

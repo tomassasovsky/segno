@@ -516,7 +516,7 @@ void main() {
     expect(InstrumentDevice.rack.params, 0);
     expect(
       [for (final effect in InstrumentNoteEffect.values) effect.params],
-      [8, 18, 4, 17, 5],
+      [8, 18, 4, 17, 5, 19, 9],
     );
     engine.stop();
   });

@@ -13,6 +13,7 @@ final class AbletonNoteEffectTable {
     required this.engine,
     required this.parameters,
     this.off = const [],
+    this.most = const {},
     this.idle = const {},
   });
 
@@ -27,11 +28,15 @@ final class AbletonNoteEffectTable {
   /// preset: each at 0 or off.
   final List<String> off;
 
+  /// The highest value the engine plays of a parameter that has higher ones.
+  final Map<String, double> most;
+
   /// The settings with which it leaves the notes as they are.
   final Map<String, double> idle;
 
   /// The effect [device] stores, or null when it does not store every
-  /// parameter as a finite number, or has one of [off] on.
+  /// parameter as a finite number, has one of [off] on or one above its
+  /// [most].
   AbletonEffect? effectOf(AbletonPreset device) {
     double? stored(String name) {
       final value = switch (device.values[name]?.raw) {
@@ -46,7 +51,7 @@ final class AbletonNoteEffectTable {
     final values = <String, double>{};
     for (final name in [...parameters, ...idle.keys]) {
       final value = stored(name);
-      if (value == null) return null;
+      if (value == null || value > (most[name] ?? value)) return null;
       values[name] = value;
     }
     return AbletonEffect(
@@ -135,6 +140,47 @@ const Map<String, AbletonNoteEffectTable> abletonNoteEffects = {
     engine: InstrumentNoteEffect.random,
     parameters: ['Chance', 'Choices', 'Scale', 'Sign', 'Alternate'],
     off: ['UseCurrentScale'],
+  ),
+  'MidiArpeggiator': AbletonNoteEffectTable(
+    engine: InstrumentNoteEffect.arpeggiator,
+    parameters: [
+      'Mode',
+      'PatternOffset',
+      'RepeatCount',
+      'SyncState',
+      'SyncedRate',
+      'FreeRate',
+      'Gate',
+      'Retrigger',
+      'RetriggerInterval',
+      'Hold',
+      'TransposeMode',
+      'TransposeKey',
+      'TransposeSteps',
+      'TransposeDistance',
+      'VelocitySwitch',
+      'RetriggerVelocity',
+      'VelocityDecay',
+      'VelocityTarget',
+      'RandomStepsCompatibilityMode',
+    ],
+    off: ['Groove', 'UseCurrentScale'],
+    // Semitones, major and minor; the other scales come after them.
+    most: {'TransposeMode': 2},
+  ),
+  'MidiNoteLength': AbletonNoteEffectTable(
+    engine: InstrumentNoteEffect.noteLength,
+    parameters: [
+      'Mode',
+      'Latch',
+      'SyncState',
+      'SyncedLength',
+      'TimeLength',
+      'Gate',
+      'Balance',
+      'DecayTime',
+      'DecayKeyScale',
+    ],
   ),
 };
 
