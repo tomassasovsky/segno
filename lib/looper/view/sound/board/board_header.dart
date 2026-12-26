@@ -83,6 +83,15 @@ class BoardButton extends StatelessWidget {
   }
 }
 
+/// The footswitch of a whole board: its name, or null for none, whether its
+/// menu is open, the button's place and what it does.
+typedef BoardWholeFootswitch = ({
+  String? name,
+  bool open,
+  Key key,
+  VoidCallback onTap,
+});
+
 /// The top of the page: back, what is on show, its sound, and what is done to
 /// all of it.
 class BoardHeader extends StatelessWidget {
@@ -92,6 +101,7 @@ class BoardHeader extends StatelessWidget {
     required this.onBack,
     required this.onUndo,
     this.sound,
+    this.footswitch,
     this.solo,
     this.effects,
     this.onLevels,
@@ -111,6 +121,10 @@ class BoardHeader extends StatelessWidget {
   /// to the next. Null where there is none to choose.
   final BoardSoundPill? sound;
 
+  /// The footswitch that turns all the effects. Null where the board has none
+  /// to choose.
+  final BoardWholeFootswitch? footswitch;
+
   /// Plays the track alone, and whether it does. Null where there is no single
   /// track to play.
   final ({bool on, String label, VoidCallback onTap})? solo;
@@ -125,6 +139,7 @@ class BoardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final footswitch = this.footswitch;
     final solo = this.solo;
     final effects = this.effects;
     final onUndo = this.onUndo;
@@ -186,6 +201,8 @@ class BoardHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (footswitch != null)
+              _FootswitchButton(key: footswitch.key, footswitch: footswitch),
             if (solo != null)
               BoardButton(
                 key: const Key('board_solo'),
@@ -215,6 +232,35 @@ class BoardHeader extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Opens the footswitches of the whole board, and eases to the width of what
+/// it says.
+class _FootswitchButton extends StatelessWidget {
+  const new({required this.footswitch, super.key});
+
+  final BoardWholeFootswitch footswitch;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final button = BoardButton(
+      key: const Key('board_whole_footswitch'),
+      label: footswitch.name ?? l10n.boardFootswitch,
+      semanticLabel: [l10n.boardFootswitch, ?footswitch.name].join(', '),
+      glyph: BoardGlyph.footswitch,
+      on: footswitch.open,
+      onTap: footswitch.onTap,
+    );
+    // An AnimatedSize that takes no time asks for a layout during its own.
+    if (MediaQuery.disableAnimationsOf(context)) return button;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: boardEase,
+      alignment: Alignment.centerRight,
+      child: button,
     );
   }
 }

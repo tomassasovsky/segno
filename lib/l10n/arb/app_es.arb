@@ -3357,5 +3357,6 @@
     "boardFootswitchTitle": "Interruptor en modo FX",
     "boardFootswitchNone": "Sin interruptor",
     "boardFootswitchClear": "No usar ninguno",
-    "boardFootswitchTurns": "{count, plural, one{{switches} enciende y apaga {pedal}} other{{switches} encienden y apagan {pedal}}}"
+    "boardFootswitchTurns": "{count, plural, one{{switches} enciende y apaga {pedal}} other{{switches} encienden y apagan {pedal}}}",
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} enciende y apaga los efectos de {board}} other{{switches} encienden y apagan los efectos de {board}}}"
 }

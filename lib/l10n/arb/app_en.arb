@@ -14248,5 +14248,20 @@
                 "type": "String"
             }
         }
+    },
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} turns {board}'s effects on and off} other{{switches} turn {board}'s effects on and off}}",
+    "@boardFootswitchTurnsAll": {
+        "description": "What the chosen footswitches do for a whole track or input.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "switches": {
+                "type": "String"
+            },
+            "board": {
+                "type": "String"
+            }
+        }
     }
 }
