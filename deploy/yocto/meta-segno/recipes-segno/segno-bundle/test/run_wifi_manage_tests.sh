@@ -818,6 +818,22 @@ check "no connection over it" yes \
     "$(has '"wired":{"connected":false,"connecting":false,"ip":""}}' "$work/stdout")"
 teardown
 
+echo "verify-network-on-device.sh reads Wi-Fi's connection, not the cable's"
+setup
+VERIFY="$here/../../../../../rpi/verify-network-on-device.sh"
+grep '^status_connected() ' "$VERIFY" > "$work/lib"
+echo 'status_connected' >> "$work/lib"
+UP="$(printf 'GENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:192.168.1.50/24')"
+carrier 1
+WIRED="$UP" run status
+check "Wi-Fi down, cable up" false "$("$TEST_SHELL" "$work/lib" < "$work/stdout")"
+WIRED="GENERAL.STATE:30 (disconnected)" GENERAL_STATE='100 (connected)' run status
+check "Wi-Fi up, cable down" true "$("$TEST_SHELL" "$work/lib" < "$work/stdout")"
+carrier 0
+GENERAL_STATE='100 (connected)' run status
+check "Wi-Fi up, no cable" true "$("$TEST_SHELL" "$work/lib" < "$work/stdout")"
+teardown
+
 echo "status reads the wired connection with Wi-Fi off"
 setup
 carrier 1
