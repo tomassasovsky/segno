@@ -433,6 +433,17 @@ void main() {
       expect(File(path).readAsStringSync(), 'experimental\n');
     });
 
+    test('a write the drive refuses leaves the old file whole', () {
+      final path = '${dir.path}/segno/update-channel';
+      env().writeTextSync(path, 'experimental\n');
+      Directory('$path.part').createSync();
+      expect(
+        () => env().writeTextSync(path, 'production\n'),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(File(path).readAsStringSync(), 'experimental\n');
+    });
+
     test('clears a directory and keeps it, and skips one not there', () {
       final staging = Directory('${dir.path}/staging')..createSync();
       File('${staging.path}/segno.raucb').writeAsStringSync('x');
