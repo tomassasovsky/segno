@@ -5,8 +5,12 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
@@ -17,6 +21,7 @@ import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_through.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../../../helpers/sound_harness.dart';
@@ -800,11 +805,13 @@ void main() {
   group('what the player does', () {
     void testLive(
       String name,
-      Future<void> Function(WidgetTester tester, LiveSound sound) body,
-    ) => testWidgets(name, (tester) async {
+      Future<void> Function(WidgetTester tester, LiveSound sound) body, {
+      Set<PedalCtrlJack> ctrl = const {},
+    }) => testWidgets(name, (tester) async {
       final sound = LiveSound();
       await sound.pump(
         tester,
+        ctrl: ctrl,
         tracks: [
           (
             inputs: [
@@ -884,6 +891,109 @@ void main() {
       await finger.up();
       await sound.settle(tester);
     }
+
+    testLive('Solo is on a single track’s board alone, and a second tap '
+        'takes it off', (tester, sound) async {
+      bool solo() => sound.repository.state.tracks[0].solo;
+      double veil(int track) => tester
+          .widget<AnimatedOpacity>(
+            find.byKey(ValueKey(('board_silenced', track))),
+          )
+          .opacity;
+      expect(veil(1), 0);
+      for (final on in [true, false]) {
+        await tester.tap(key('board_solo'));
+        await sound.settle(tester);
+        expect(solo(), on);
+        expect((veil(0), veil(1)), (0, on ? 1 : 0));
+      }
+      for (final other in const [
+        FxDestination.liveInput(0),
+        FxDestination.allTracks(),
+        FxDestination.output(0),
+      ]) {
+        await tap(tester, tile(other));
+        expect(key('board_solo'), findsNothing, reason: '$other');
+        expect(key('board_trails'), findsNothing, reason: '$other');
+      }
+    });
+
+    testLive('Trails sets every pedal of the board, a new one follows, and one '
+        'undo puts each back', (tester, sound) async {
+      final repository = sound.repository;
+      Set<FxPlacement> set() => {
+        for (final fx in [
+          ...repository.laneEffects(0, 0),
+          ...repository.trackEffects(0),
+        ])
+          fx.placement,
+      };
+      final own = repository.laneEffects(0, 0).map((fx) => fx.placement);
+      final before = [...own];
+      Future<void> trails({required bool on}) async {
+        await tap(tester, key('board_trails'));
+        await tester.tap(find.byKey(ValueKey(('board_trails', on))));
+        await sound.settle(tester);
+        await tap(tester, key('board_trails'));
+      }
+
+      await trails(on: false);
+      expect(set(), {FxPlacement.pre});
+      await undo(tester, sound);
+      expect(repository.laneEffects(0, 0).map((fx) => fx.placement), before);
+      await trails(on: true);
+      expect(set(), {FxPlacement.post});
+    });
+
+    testLive('a pedal is given a footswitch, moved to another and freed, each '
+        'one step', (tester, sound) async {
+      const target = FxSlotTarget(
+        address: FxAddress(stage: FxStage.loop, lane: 0),
+        slotId: 't0-0 Overdrive',
+      );
+      FxFootswitches now() => FxFootswitches(
+        sound.control.state.globalBindings,
+        sound.control.state.pedalSetup.external,
+      );
+      Finder on(FxFootswitch each) =>
+          find.byKey(ValueKey(('board_footswitch', each)));
+      final third = ConsoleFootswitch.all[2];
+      const jack = JackFootswitch(PedalCtrlJack.ctrl1, 0);
+      await tester.tapAt(faceOf(tester, 't0-0 Overdrive'));
+      await tester.pumpAndSettle();
+      await tap(tester, key('board_footswitch'));
+      expect(find.text('No footswitch'), findsOneWidget);
+      expect(on(const JackFootswitch(PedalCtrlJack.ctrl2, 0)), findsNothing);
+
+      await tap(tester, on(third));
+      expect(now().of(target), [third]);
+      expect(find.text('Track 3 turns Overdrive on and off'), findsOneWidget);
+      await tap(tester, on(jack));
+      expect(now().of(target), [jack]);
+      expect(find.text('CTRL 1 turns Overdrive on and off'), findsOneWidget);
+      await tap(tester, key('board_footswitch_none'));
+      expect(now().of(target), isEmpty);
+
+      await undo(tester, sound);
+      expect(now().of(target), [jack]);
+      await undo(tester, sound);
+      expect(now().of(target), [third]);
+      await undo(tester, sound);
+      expect(now().of(target), isEmpty);
+
+      sound.control.fill();
+      await tap(tester, key('board_footswitch'));
+      await tap(tester, on(third));
+      expect(now().of(target), isEmpty);
+      expect(
+        BlocProvider.of<NoticesCubit>(tester.element(find.byType(SoundPage)))
+            .state
+            .message
+            ?.notice
+            .id,
+        AppNoticeId.fxBindOverBudget,
+      );
+    }, ctrl: {PedalCtrlJack.ctrl1});
 
     testLive('a tap on its switch turns a pedal off, and undo turns it on', (
       tester,

@@ -243,6 +243,7 @@ class _ControlsState extends State<_Controls> {
             onSwap: () {},
             onCopy: () {},
             onReset: () {},
+            onFootswitch: () {},
             onRemove: () {},
           ),
         ),
