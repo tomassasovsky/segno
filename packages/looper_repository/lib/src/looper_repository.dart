@@ -2257,6 +2257,10 @@ class LooperRepository {
   /// ordinary mute after a restart.
   final Set<(int, int)> _stopMuted = {};
 
+  /// The `(channel, lane)` pairs muted by Record mode's Stop and by nothing
+  /// since ([setLaneMute]'s `byStop`).
+  Set<(int, int)> get stopMutedLanes => Set.unmodifiable(_stopMuted);
+
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
   /// sat (`-1`/`1` for a pair member, its pan otherwise) and [_laneBalance]

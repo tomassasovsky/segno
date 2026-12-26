@@ -473,26 +473,83 @@ class SessionCubit({
   /// called saved.
   void checkUnsavedChanges() {
     if (_closing || isClosed) return;
-    var changed = true;
-    if (state.status != SessionStatus.working &&
-        _savedFingerprint != null &&
-        _captureSettings.mixSettled) {
-      try {
-        final (:chains, :settings) = _captureSettings.peek();
-        changed =
-            _repository.fingerprint(settings: settings, chains: chains) !=
-            _savedFingerprint;
-      } on Object {
-        // Cannot be compared.
-      }
+    final saved = _savedFingerprint;
+    _emitQuietly(unsavedChanges: saved == null || _fingerprintNow() != saved);
+  }
+
+  /// The edits of the rig [_savedFingerprint] names, for [followEdits].
+  ({String saved, String edits})? _savedEdits;
+
+  /// Reads [SessionState.edited] again, for the mark beside the session name,
+  /// which asks again and again. Writes nothing and is quiet, as
+  /// [checkUnsavedChanges]; it differs from it in two ways:
+  ///
+  /// - A rig that cannot be compared yet, as during another action or while a
+  ///   mix edit settles, keeps the last answer: the next look will tell. With
+  ///   audio stopped the rig reads its tempo and loop from the settings and
+  ///   not from the engine, so it is not compared either.
+  /// - A save writes more than the player edits: Stop in Record mutes the
+  ///   track it stops (SEG-125), and the input trims and pairs are the
+  ///   console's (SEG-204). Neither marks the session.
+  void followEdits() {
+    if (_closing || isClosed || !_looper.state.status.isConnected) return;
+    final saved = _savedFingerprint;
+    if (saved == null) return;
+    final bool edited;
+    if (_savedEdits case final known? when known.saved == saved) {
+      final edits = _editsNow();
+      if (edits == null) return;
+      edited = edits != known.edits;
+    } else {
+      final live = _fingerprintNow();
+      final edits = _editsNow();
+      if (live == null || edits == null) return;
+      if (live == saved) _savedEdits = (saved: saved, edits: edits);
+      edited = live != saved;
     }
+    if (edited != state.edited) _emitQuietly(edited: edited);
+  }
+
+  /// The live rig's fingerprint read at once, or null when it cannot be
+  /// compared now.
+  String? _fingerprintNow() => _readNow(
+    (rig) =>
+        _repository.fingerprint(settings: rig.settings, chains: rig.chains),
+  );
+
+  String? _editsNow() => _readNow(
+    (rig) => _repository.editsFingerprint(
+      settings: rig.settings,
+      chains: rig.chains,
+      stopMuted: _looper.stopMutedLanes,
+    ),
+  );
+
+  String? _readNow(
+    String Function(({SessionChains chains, SessionSettings settings}) rig)
+    read,
+  ) {
+    if (state.status == SessionStatus.working || !_captureSettings.mixSettled) {
+      return null;
+    }
+    try {
+      return read(_captureSettings.peek());
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Emits a new look at the rig; the last action's result stays as it was.
+  void _emitQuietly({bool? unsavedChanges, bool? edited}) {
     emit(
       state.copyWith(
-        unsavedChanges: changed,
+        unsavedChanges: unsavedChanges,
+        edited: edited,
         outcome: state.outcome,
         error: state.error,
         errorMessage: state.errorMessage,
         failedSessionId: state.failedSessionId,
+        audioToRepair: state.audioToRepair,
         takenName: state.takenName,
         conversion: state.conversion,
         refusedBy: state.refusedBy,
@@ -1579,6 +1636,14 @@ class SessionCubit({
       final folders = relisted ? await _listFolders() : null;
       final hiddenFromFace = relisted ? await _readHiddenFromFace() : null;
       if (isClosed) return;
+      // Whether what is live is now what is on disk.
+      final onDisk = switch (result.outcome) {
+        SessionOutcome.saved ||
+        SessionOutcome.savedAs ||
+        SessionOutcome.loaded ||
+        SessionOutcome.newLoop => true,
+        _ => false,
+      };
       emit(
         state.copyWith(
           status: SessionStatus.success,
@@ -1595,16 +1660,12 @@ class SessionCubit({
           savedApart: outgoing?.apart,
           droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
-          // What is live is now what is on disk.
-          unsavedChanges: switch (result.outcome) {
-            SessionOutcome.saved ||
-            SessionOutcome.savedAs ||
-            SessionOutcome.loaded ||
-            SessionOutcome.newLoop => false,
-            _ => null,
-          },
+          unsavedChanges: onDisk ? false : null,
+          edited: onDisk ? false : null,
         ),
       );
+      // So the first edit is compared with what was just written.
+      if (onDisk) followEdits();
     } on _SessionRefusal catch (refusal) {
       if (isClosed) return;
       emit(

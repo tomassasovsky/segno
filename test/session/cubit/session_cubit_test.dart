@@ -1811,6 +1811,95 @@ void main() {
         verifyNoSave();
       });
 
+      group('followEdits (SEG-193)', () {
+        late String edits;
+
+        setUp(() {
+          edits = 'edits';
+          when(
+            () => repository.editsFingerprint(
+              settings: any(named: 'settings'),
+              stopMuted: any(named: 'stopMuted'),
+              chains: any(named: 'chains'),
+            ),
+          ).thenAnswer((_) => edits);
+          when(() => looper.stopMutedLanes).thenReturn(const {});
+          when(() => looper.state).thenReturn(
+            const LooperState(status: EngineStatus(isConnected: true)),
+          );
+        });
+
+        Future<SessionCubit> saved() async {
+          stubOpen();
+          final cubit = build();
+          addTearDown(cubit.close);
+          cubit.emit(
+            const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+          );
+          await cubit.save();
+          clearInteractions(repository);
+          return cubit;
+        }
+
+        bool looked(SessionCubit cubit) {
+          cubit.followEdits();
+          return cubit.state.edited;
+        }
+
+        test('marks an edit, a save clears it, and it saves nothing', () async {
+          final cubit = await saved();
+          expect(looked(cubit), isFalse);
+          final before = cubit.state;
+          liveFingerprint = edits = 'edited';
+          expect(looked(cubit), isTrue);
+          expect(cubit.state.outcome, before.outcome);
+          expect(cubit.state.unsavedChanges, isFalse);
+          verifyNoSave();
+          await cubit.save();
+          expect(cubit.state.edited, isFalse);
+          expect(looked(cubit), isFalse);
+        });
+
+        test('an edit taken back is no longer marked', () async {
+          final cubit = await saved();
+          edits = 'edited';
+          expect(looked(cubit), isTrue);
+          edits = 'edits';
+          expect(looked(cubit), isFalse);
+        });
+
+        test('what a save writes and no edit changed is not marked', () async {
+          final cubit = await saved();
+          // Stop muted a track, or an input trim moved.
+          liveFingerprint = 'other';
+          expect(looked(cubit), isFalse);
+        });
+
+        test(
+          'keeps its answer while the mix settles or audio is stopped',
+          () async {
+            final cubit = await saved();
+            edits = 'edited';
+            when(() => looper.mixSettingsSettled).thenReturn(false);
+            expect(looked(cubit), isFalse);
+            when(() => looper.mixSettingsSettled).thenReturn(true);
+            when(() => looper.state).thenReturn(const LooperState());
+            expect(looked(cubit), isFalse);
+            when(() => looper.state).thenReturn(
+              const LooperState(status: EngineStatus(isConnected: true)),
+            );
+            expect(looked(cubit), isTrue);
+          },
+        );
+
+        test('with nothing saved or opened there is no mark', () {
+          stubOpen();
+          final cubit = build();
+          addTearDown(cubit.close);
+          expect(looked(cubit), isFalse);
+        });
+      });
+
       test('during a save the session counts as changed, and the save clears '
           'it', () async {
         stubOpen();

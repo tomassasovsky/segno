@@ -5,11 +5,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/view/library_manage.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -22,6 +24,7 @@ import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_session_menu.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
@@ -31,8 +34,9 @@ import 'package:segno/theme/theme.dart';
 /// at the leading edge with the foot mode under it outside Record, then the
 /// tempo and the loop mode with its start rule, then Menu and Lock.
 ///
-/// The tempo opens the tempo panel under the band, and the loop mode Loop
-/// settings on its Loop mode tab. Sessions, Sound, Instruments, Setup and
+/// The session name opens Save, Save as… and Rename under the band
+/// (SEG-193), the tempo the tempo panel, and the loop mode Loop settings on
+/// its Loop mode tab. Sessions, Sound, Instruments, Setup and
 /// Record performance are behind the menu button ([StageMenuLayer]).
 ///
 /// Locked, the readouts ignore touches, Menu folds away and Lock turns into
@@ -597,11 +601,17 @@ class _BandRowState extends State<_BandRow>
           child: const Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
-            children: [_SessionName(), _FootModeChip()],
+            children: [
+              _SessionName(),
+              Padding(
+                padding: EdgeInsets.only(left: _BandReadout.inset),
+                child: _FootModeChip(),
+              ),
+            ],
           ),
         ),
       ),
+      LayoutId(id: _Band.edited, child: const _EditedWord()),
       // The readouts on the right, in four parts so the take's warnings and
       // the backing pill can be given what is left: the MIDI clock, the Loop
       // speed, a count-in and the REC timer; the warnings; the backing pill;
@@ -714,11 +724,12 @@ class _MessageClip extends CustomClipper<Rect> {
 }
 
 /// Which of [_BandLayout]'s children.
-enum _Band { name, message, lead, warnings, backing, tail }
+enum _Band { name, edited, message, lead, warnings, backing, tail }
 
 /// The trailing group at the end and the name at the start, each centred
 /// on the line; the message on the row's centre, which is the band's,
-/// as wide as it can be while it stays 24 clear of both.
+/// as wide as it can be while it stays 24 clear of both. `Edited` takes what
+/// is free after the name.
 class _BandLayout extends MultiChildLayoutDelegate {
   new({required this.backing, required this.pillShort})
     : super(relayout: pillShort);
@@ -796,24 +807,32 @@ class _BandLayout extends MultiChildLayoutDelegate {
       BoxConstraints.loose(
         Size(
           math.max(
-            0,
-            math.min(
-              tailLeft - leadWidth - (backing?.timed ?? 0) - StageTopBar._gap,
-              centre - _clear - room / 2,
-            ),
-          ),
+                0,
+                math.min(
+                  tailLeft -
+                      leadWidth -
+                      (backing?.timed ?? 0) -
+                      StageTopBar._gap,
+                  centre - _clear - room / 2,
+                ),
+              )
+              // Its pressed fill reaches past the row's edge, so the words stay
+              // on it.
+              +
+              _BandReadout.inset,
           size.height,
         ),
       ),
     );
-    positionChild(_Band.name, Offset(0, middle(name)));
+    positionChild(_Band.name, Offset(-_BandReadout.inset, middle(name)));
+    final nameRight = name.width - _BandReadout.inset;
     // The backing pill takes what is left beside the session name. A
     // message coming takes room back from it, down to what the message needs
     // on this side of the centre.
     var pillRoom = size.width;
     if (backing case final backing?) {
       final free = tailLeft - leadWidth;
-      final alone = _pillRoom(backing, free - name.width - StageTopBar._gap);
+      final alone = _pillRoom(backing, free - nameRight - StageTopBar._gap);
       final beside = _pillRoom(
         backing,
         free - centre - _clear - room / 2,
@@ -837,7 +856,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
     // distance from the centre to the nearer neighbour.
     final half = math.max(
       0,
-      math.min(centre - name.width - _clear, trailingLeft - _clear - centre),
+      math.min(centre - nameRight - _clear, trailingLeft - _clear - centre),
     );
     // Never nothing: a count-in, the REC timer and a backing pill all up
     // can reach past the centre. The message then keeps [crowded] there,
@@ -851,6 +870,20 @@ class _BandLayout extends MultiChildLayoutDelegate {
       ),
     );
     positionChild(_Band.message, Offset(centre - message.width / 2, 0));
+    // Up to a message's own room, whether one is up or not: the word does
+    // not come and go with messages.
+    final free = math.min(trailingLeft, centre - message.width / 2);
+    final edited = layoutChild(
+      _Band.edited,
+      BoxConstraints.loose(
+        Size(math.max(0, free - _clear - nameRight), size.height),
+      ),
+    );
+    // On the name's line, which the foot mode's chip lifts off the middle.
+    positionChild(
+      _Band.edited,
+      Offset(nameRight, middle(name) + (_BandButton.size - edited.height) / 2),
+    );
   }
 
   @override
@@ -858,30 +891,195 @@ class _BandLayout extends MultiChildLayoutDelegate {
       backing != oldDelegate.backing;
 }
 
-/// The open session's name at the band's leading edge — a readout; the
-/// menu's Sessions is the way to the sessions. `Unsaved` while no session
-/// is open.
-class _SessionName extends StatelessWidget {
+/// Whether the stage marks the open session as edited. One that is not on
+/// disk, as after a New session that could not be written, is marked too.
+/// With no session open the name already says `Unsaved`.
+bool _marksEdited(SessionState state) =>
+    state.currentSessionId != null &&
+    (state.edited || !state.currentSessionSaved);
+
+/// The open session's name at the band's leading edge, `Unsaved` while no
+/// session is open, with a small chevron: a tap opens Save, Save as… and
+/// Rename under it (SEG-193). A dot after it says that something changed
+/// since the last save. The dot's place is kept while there is none, so it
+/// moves and shortens nothing.
+class _SessionName extends StatefulWidget {
   const new();
+
+  @override
+  State<_SessionName> createState() => _SessionNameState();
+}
+
+class _SessionNameState extends State<_SessionName> {
+  final OverlayPortalController _menu = OverlayPortalController();
+
+  /// Looks for edits while the stage is up. Every setting, take and effect a
+  /// session keeps is compared, and they have no one stream to listen to.
+  late final Timer _look;
+
+  static const Duration _lookEvery = Duration(seconds: 1);
+
+  @override
+  void initState() {
+    super.initState();
+    final session = context.read<SessionCubit>();
+    _look = Timer.periodic(_lookEvery, (_) => session.followEdits());
+  }
+
+  @override
+  void dispose() {
+    _look.cancel();
+    super.dispose();
+  }
+
+  /// A toggle: a tap while its menu is open closes it.
+  void _toggle() {
+    if (context.read<StageLockCubit>().state.locked) return;
+    if (_menu.isShowing) {
+      StageLayers.closeOpen();
+      return;
+    }
+    StageLayers.dismissOpen();
+    _menu.show();
+  }
+
+  /// The name sheet says why it refused, so the band does not say it too.
+  void _answeredInSheet() {
+    if (mounted) context.read<NoticesCubit>().clear(AppNoticeId.session);
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final name = context.select<SessionCubit, String?>(
-      (cubit) => cubit.state.currentSessionName,
+    final name =
+        context.select<SessionCubit, String?>(
+          (cubit) => cubit.state.currentSessionName,
+        ) ??
+        l10n.sessionUnsaved;
+    final edited = context.select<SessionCubit, bool>(
+      (cubit) => _marksEdited(cubit.state),
     );
-    // The top bar's centre line, which a message takes over in its place.
-    return AppText(
-      name ?? l10n.sessionUnsaved,
-      key: const Key('stage_session_name'),
-      textAlign: TextAlign.start,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: context.noticeTheme.barTitle.copyWith(
-        color: context.stagePalette.ink,
-        fontSize: 32,
-        fontWeight: FontWeight.w700,
+    return OverlayPortal(
+      controller: _menu,
+      overlayChildBuilder: (_) => StageSessionMenuLayer(
+        onClose: _menu.hide,
+        onSaveAs: () =>
+            unawaited(saveOpenSessionAs(context, onRefused: _answeredInSheet)),
+        onRename: () =>
+            unawaited(renameOpenSession(context, onRefused: _answeredInSheet)),
       ),
+      child: _BandReadout(
+        semanticLabel: edited
+            ? l10n.a11yStageSessionEdited(name)
+            : l10n.a11yStageSession(name),
+        onTap: _toggle,
+        child: Row(
+          key: const Key('stage_session_button'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              // The top bar's centre line, which a message takes over in its
+              // place.
+              child: AppText(
+                name,
+                key: const Key('stage_session_name'),
+                textAlign: TextAlign.start,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                // So the chevron follows a name that is cut short.
+                textWidthBasis: TextWidthBasis.longestLine,
+                style: context.noticeTheme.barTitle.copyWith(
+                  color: context.stagePalette.ink,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            RotatedBox(
+              quarterTurns: 1,
+              child: StageGlyphView(
+                glyph: StageGlyph.chevron,
+                color: context.stagePalette.muted,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 8),
+            _EditedFade(
+              edited: edited,
+              child: SizedBox.square(
+                key: const Key('stage_session_edited'),
+                dimension: 12,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.stagePalette.ink,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The edited mark coming and going as the band's readouts do, in 160 ms.
+class _EditedFade extends StatelessWidget {
+  const new({required this.edited, required this.child});
+
+  final bool edited;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: edited ? 1 : 0,
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : _BandButton.morph,
+    curve: Curves.easeOut,
+    child: child,
+  );
+}
+
+/// `Edited` after the session name's dot, where the band has the room for
+/// the whole word; nothing where it has not. The name's button says it to a
+/// screen reader.
+class _EditedWord extends StatelessWidget {
+  const new();
+
+  static const double _gap = 4;
+
+  @override
+  Widget build(BuildContext context) {
+    final edited = context.select<SessionCubit, bool>(
+      (cubit) => _marksEdited(cubit.state),
+    );
+    final word = context.l10n.sessionEdited;
+    final style = TextStyle(color: context.stagePalette.muted, fontSize: 20);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = noticeTextWidth(context, word, style).ceilToDouble();
+        if (_gap + width > box.maxWidth) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(left: _gap),
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: _EditedFade(
+                edited: edited,
+                child: AppText(
+                  word,
+                  key: const Key('stage_session_edited_word'),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: style,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1251,6 +1449,9 @@ class _BandReadout extends StatefulWidget {
   final VoidCallback onTap;
   final Widget child;
 
+  /// How far its pressed fill reaches past its content at either side.
+  static const double inset = 6;
+
   @override
   State<_BandReadout> createState() => _BandReadoutState();
 }
@@ -1276,7 +1477,7 @@ class _BandReadoutState extends State<_BandReadout> {
         duration: _pressed ? Duration.zero : _BandButton.morph,
         curve: Curves.easeOut,
         constraints: const BoxConstraints(minHeight: _BandButton.size),
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        padding: const EdgeInsets.symmetric(horizontal: _BandReadout.inset),
         decoration: BoxDecoration(
           color: _pressed
               ? context.stagePalette.buttonPressed
