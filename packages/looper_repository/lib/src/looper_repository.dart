@@ -2264,10 +2264,14 @@ class LooperRepository {
   Map<int, double> get trackLevels => Map.unmodifiable(_trackVolume);
   final Map<(int, int), bool> _laneMute = {};
 
-  /// The lanes whose mute is the one Stop sends in Record mode, as the engine
-  /// marks them (SEG-125): only a lane that was not muted already, and an
-  /// ordinary mute after a restart.
-  final Set<(int, int)> _stopMuted = {};
+  /// The lanes whose mute is the one Stop sent in Record mode (SEG-125): only
+  /// a lane that was not muted already. True while the engine marks it as
+  /// Stop's; a restart puts it back as an ordinary mute there.
+  final Map<(int, int), bool> _stopMuted = {};
+
+  /// The `(channel, lane)` pairs muted by Record mode's Stop and by nothing
+  /// since ([setLaneMute]'s `byStop`), also after a restart.
+  Set<(int, int)> get stopMutedLanes => Set.unmodifiable(_stopMuted.keys);
 
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
@@ -3359,7 +3363,7 @@ class LooperRepository {
                     muted: s.tracks[i].lanes[l].muted,
                     mutedByStop:
                         s.tracks[i].lanes[l].muted &&
-                        _stopMuted.contains((i, l)),
+                        (_stopMuted[(i, l)] ?? false),
                     lengthFrames: s.tracks[i].lanes[l].lengthFrames,
                     effects: _laneEffects[(i, l)] ?? const [],
                     chainEnabled: laneChainEnabled(i, l),
@@ -3980,7 +3984,7 @@ class LooperRepository {
       _mixReplay = false;
       // As before: observe the replay at once, so an edit right after start
       // is not refused behind an already published receipt.
-      _stopMuted.clear();
+      _stopMuted.updateAll((_, _) => false);
       if (mixResult.isOk) _reproject();
       if (!mixResult.isOk) {
         stopEngine();
@@ -4843,7 +4847,7 @@ class LooperRepository {
         if (entry.key.$1 == channel && entry.value) entry.key.$2,
     ];
     _laneMute.removeWhere((key, _) => key.$1 == channel);
-    _stopMuted.removeWhere((key) => key.$1 == channel);
+    _stopMuted.removeWhere((key, _) => key.$1 == channel);
     if (notify) {
       for (final lane in mutedLanes) {
         onLaneChainChanged?.call(channel, lane);
@@ -7936,7 +7940,7 @@ class LooperRepository {
     if (!muted || !byStop) {
       _stopMuted.remove((channel, lane));
     } else if (!_laneShownMuted(channel, lane)) {
-      _stopMuted.add((channel, lane));
+      _stopMuted[(channel, lane)] = true;
     }
     _laneMute[(channel, lane)] = muted;
     return EngineResult.ok;

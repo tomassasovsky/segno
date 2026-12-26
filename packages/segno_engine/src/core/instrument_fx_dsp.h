@@ -37,6 +37,8 @@ extern const le_inst_fx le_ifx_pedal;
 extern const le_inst_fx le_ifx_old_chorus;
 extern const le_inst_fx le_ifx_auto_pan;
 extern const le_inst_fx le_ifx_shifter;
+extern const le_inst_fx le_ifx_auto_filter;
+extern const le_inst_fx le_ifx_old_auto_filter;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 

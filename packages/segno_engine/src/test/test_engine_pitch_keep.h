@@ -545,11 +545,12 @@ static int pb_run(double bpm, float* out, int frames, double* starts,
   le_bridge b;
   memset(&b, 0, sizeof(b));
   int hops = 0;
+  const le_bridge_src take = le_bridge_buffer(pb_take);
   for (int i = 0; i < frames; ++i) {
     const int64_t pos = pos0 + i;
     const double index = le_head_index(&h, pos, PB_LEN);
     float x = 0.0f, y = 0.0f;
-    le_bridge_frame(&b, 1, 0, pb_take, NULL, PB_LEN, &h, 1.0, index, pos,
+    le_bridge_frame(&b, 1, 0, &take, NULL, PB_LEN, &h, 1.0, index, pos,
                     (uint32_t)i, 0, hop, PB_SR, &x, &y);
     out[i] = x;
     if ((i & (hop - 1)) == 0 && hops < max_hops) {

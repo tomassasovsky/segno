@@ -4947,6 +4947,8 @@ const int LE_INST_DEVICE_WAVETABLE = 8;
 
 const int LE_INST_EVENT_CAPACITY = 256;
 
+const int LE_INST_FX_AUTO_FILTER = 23;
+
 const int LE_INST_FX_AUTO_PAN = 21;
 
 const int LE_INST_FX_CHANNEL_EQ = 5;
@@ -4976,6 +4978,8 @@ const int LE_INST_FX_MAX = 24;
 const int LE_INST_FX_MAX_PARAMS = 96;
 
 const int LE_INST_FX_MIXER = 1;
+
+const int LE_INST_FX_OLD_AUTO_FILTER = 24;
 
 const int LE_INST_FX_OLD_CHORUS = 20;
 
@@ -7543,6 +7547,201 @@ final class le_fx_workers_telemetry extends ffi.Struct {
   external ffi.Array<le_fx_worker_snapshot> worker;
 }
 
+/// LE_INST_FX_AUTO_FILTER's parameters: each one's range, then its default.
+enum le_ifx_auto_filter_param {
+  LE_IFX_AFL_ON(0),
+
+  /// 0 low-pass, 1 high-pass, 2 band-pass, 3 notch,
+  /// 4 morph, 5 DJ, 6 comb, 7 resampling, 8 notch
+  /// and low-pass, 9 vowel; 0
+  LE_IFX_AFL_TYPE(1),
+
+  /// 24 dB an octave, not 12; 1
+  LE_IFX_AFL_STEEP(2),
+
+  /// the plain morph's: 6, 12, 24 or 48 dB, 0..3; 2
+  LE_IFX_AFL_MORPH_SLOPE(3),
+
+  /// of types 0..4: 0 SVF, 1 DFM, 2 MS2, 3 PRD, 4 as
+  /// 0; 0
+  LE_IFX_AFL_CIRCUIT(4),
+
+  /// 20..20000 Hz, 10000
+  LE_IFX_AFL_FREQUENCY(5),
+
+  /// 0..1, 0
+  LE_IFX_AFL_RESONANCE(6),
+
+  /// 0..1, 0
+  LE_IFX_AFL_MORPH(7),
+
+  /// 0..1, up to 36 dB; 0
+  LE_IFX_AFL_DRIVE(8),
+
+  /// -1..1, 0
+  LE_IFX_AFL_DJ_CONTROL(9),
+
+  /// the vowel's, -36..36 semitones, 0
+  LE_IFX_AFL_PITCH(10),
+
+  /// from a to u, 0..1, 0
+  LE_IFX_AFL_FORMANT(11),
+
+  /// 0..1, eight octaves; 0
+  LE_IFX_AFL_LFO_AMOUNT(12),
+
+  /// 0..7: sine, triangle, saw, square, ramp up,
+  /// ramp down, wander, random; 0
+  LE_IFX_AFL_LFO_WAVE(13),
+
+  /// 0 Hz, 1 seconds, 2 synced, 3 triplet, 4 dotted,
+  /// 5 sixteenths; 0
+  LE_IFX_AFL_LFO_TIME(14),
+
+  /// 0.1..60, 1
+  LE_IFX_AFL_LFO_HZ(15),
+
+  /// 0.1..200, 1
+  LE_IFX_AFL_LFO_SECONDS(16),
+
+  /// 0..21, from 8 bars to 1/64; 4
+  LE_IFX_AFL_LFO_BEATS(17),
+
+  /// 1..64, 16
+  LE_IFX_AFL_LFO_SIXTEENTHS(18),
+
+  /// the right ahead, 0..360 degrees, 0
+  LE_IFX_AFL_LFO_PHASE(19),
+
+  /// while synced, 0..360 degrees, 0
+  LE_IFX_AFL_LFO_OFFSET(20),
+
+  /// 0
+  LE_IFX_AFL_LFO_SPIN_ON(21),
+
+  /// 0..0.5, 0
+  LE_IFX_AFL_LFO_SPIN(22),
+
+  /// -1..1, 0
+  LE_IFX_AFL_LFO_BEND(23),
+
+  /// the random wave's, 0..1, 0
+  LE_IFX_AFL_LFO_SMOOTH(24),
+
+  /// 0 off, 1 steps a cycle, 2 a grid; 0
+  LE_IFX_AFL_LFO_QUANTIZE(25),
+
+  /// 2..64, 8
+  LE_IFX_AFL_LFO_STEPS(26),
+
+  /// -6..0, powers of 2 of a whole note; -4
+  LE_IFX_AFL_LFO_GRID(27),
+
+  /// -1..1, eight octaves; 0
+  LE_IFX_AFL_ENV_AMOUNT(28),
+
+  /// 0..0.1 s, 0.001
+  LE_IFX_AFL_ATTACK(29),
+
+  /// 1
+  LE_IFX_AFL_HOLD(30),
+
+  /// 0..3 s, 0.25
+  LE_IFX_AFL_RELEASE(31),
+
+  /// in steps, 0
+  LE_IFX_AFL_ENV_HELD(32),
+
+  /// -6..0, as LFO_GRID; -4
+  LE_IFX_AFL_ENV_GRID(33),
+
+  /// before the envelope, 0
+  LE_IFX_AFL_KEY_EQ(34),
+
+  /// 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+  /// 4 band-pass, 5 high-pass; 5
+  LE_IFX_AFL_KEY_MODE(35),
+
+  /// 30..15000 Hz, 200
+  LE_IFX_AFL_KEY_FREQUENCY(36),
+
+  /// 0.1..12, 0.707
+  LE_IFX_AFL_KEY_Q(37),
+
+  /// -15..15 dB, 0
+  LE_IFX_AFL_KEY_GAIN(38),
+
+  /// 1
+  LE_IFX_AFL_KEY_MONO(39),
+
+  /// 0
+  LE_IFX_AFL_KEY_LISTEN(40),
+
+  /// 0..1, 1
+  LE_IFX_AFL_OUTPUT(41),
+
+  /// 0
+  LE_IFX_AFL_SOFT_CLIP(42),
+
+  /// 0..1, 1
+  LE_IFX_AFL_DRY_WET(43),
+  LE_IFX_AFL_PARAMS(44);
+
+  final int value;
+  const le_ifx_auto_filter_param(this.value);
+
+  static le_ifx_auto_filter_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_AFL_ON,
+    1 => LE_IFX_AFL_TYPE,
+    2 => LE_IFX_AFL_STEEP,
+    3 => LE_IFX_AFL_MORPH_SLOPE,
+    4 => LE_IFX_AFL_CIRCUIT,
+    5 => LE_IFX_AFL_FREQUENCY,
+    6 => LE_IFX_AFL_RESONANCE,
+    7 => LE_IFX_AFL_MORPH,
+    8 => LE_IFX_AFL_DRIVE,
+    9 => LE_IFX_AFL_DJ_CONTROL,
+    10 => LE_IFX_AFL_PITCH,
+    11 => LE_IFX_AFL_FORMANT,
+    12 => LE_IFX_AFL_LFO_AMOUNT,
+    13 => LE_IFX_AFL_LFO_WAVE,
+    14 => LE_IFX_AFL_LFO_TIME,
+    15 => LE_IFX_AFL_LFO_HZ,
+    16 => LE_IFX_AFL_LFO_SECONDS,
+    17 => LE_IFX_AFL_LFO_BEATS,
+    18 => LE_IFX_AFL_LFO_SIXTEENTHS,
+    19 => LE_IFX_AFL_LFO_PHASE,
+    20 => LE_IFX_AFL_LFO_OFFSET,
+    21 => LE_IFX_AFL_LFO_SPIN_ON,
+    22 => LE_IFX_AFL_LFO_SPIN,
+    23 => LE_IFX_AFL_LFO_BEND,
+    24 => LE_IFX_AFL_LFO_SMOOTH,
+    25 => LE_IFX_AFL_LFO_QUANTIZE,
+    26 => LE_IFX_AFL_LFO_STEPS,
+    27 => LE_IFX_AFL_LFO_GRID,
+    28 => LE_IFX_AFL_ENV_AMOUNT,
+    29 => LE_IFX_AFL_ATTACK,
+    30 => LE_IFX_AFL_HOLD,
+    31 => LE_IFX_AFL_RELEASE,
+    32 => LE_IFX_AFL_ENV_HELD,
+    33 => LE_IFX_AFL_ENV_GRID,
+    34 => LE_IFX_AFL_KEY_EQ,
+    35 => LE_IFX_AFL_KEY_MODE,
+    36 => LE_IFX_AFL_KEY_FREQUENCY,
+    37 => LE_IFX_AFL_KEY_Q,
+    38 => LE_IFX_AFL_KEY_GAIN,
+    39 => LE_IFX_AFL_KEY_MONO,
+    40 => LE_IFX_AFL_KEY_LISTEN,
+    41 => LE_IFX_AFL_OUTPUT,
+    42 => LE_IFX_AFL_SOFT_CLIP,
+    43 => LE_IFX_AFL_DRY_WET,
+    44 => LE_IFX_AFL_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_auto_filter_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_AUTO_PAN's parameters: each one's range, then its default.
 enum le_ifx_auto_pan_param {
   LE_IFX_APN_ON(0),
@@ -8755,6 +8954,122 @@ enum le_ifx_mixer_param {
     2 => LE_IFX_MIXER_PAN,
     3 => LE_IFX_MIXER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_mixer_param: $value'),
+  };
+}
+
+/// LE_INST_FX_OLD_AUTO_FILTER's parameters: each one's range, then its default.
+enum le_ifx_old_auto_filter_param {
+  LE_IFX_OAF_ON(0),
+
+  /// 0 low-pass, 1 high-pass, 2 band-pass, 3 notch, 4
+  /// morph; 0
+  LE_IFX_OAF_TYPE(1),
+
+  /// of types 0 and 1: 0 clean, 1 OSR, 2 MS2, 3 SMP, 4
+  /// PRD; 0
+  LE_IFX_OAF_CIRCUIT(2),
+
+  /// of the others, 0
+  LE_IFX_OAF_OSR_CIRCUIT(3),
+
+  /// 24 dB an octave, not 12; 1
+  LE_IFX_OAF_STEEP(4),
+
+  /// a note, 20..135, 127
+  LE_IFX_OAF_CUTOFF(5),
+
+  /// the highest note it moves to, 127..135, 135
+  LE_IFX_OAF_LIMIT(6),
+
+  /// 0..1.25, 0
+  LE_IFX_OAF_RESONANCE(7),
+
+  /// 0..1, 0
+  LE_IFX_OAF_MORPH(8),
+
+  /// 0..24 dB, 0
+  LE_IFX_OAF_DRIVE(9),
+
+  /// -127..127 semitones, 0
+  LE_IFX_OAF_ENV_AMOUNT(10),
+
+  /// 0.1..30 ms, 6
+  LE_IFX_OAF_ATTACK(11),
+
+  /// 0.1..400 ms, 200
+  LE_IFX_OAF_RELEASE(12),
+
+  /// 0..30 semitones, 0
+  LE_IFX_OAF_LFO_AMOUNT(13),
+
+  /// 0..6: sine, square, triangle, saw up, saw down,
+  /// random, random together; 0
+  LE_IFX_OAF_LFO_WAVE(14),
+
+  /// 0.01..10 Hz, 0.11
+  LE_IFX_OAF_LFO_RATE(15),
+
+  /// 0
+  LE_IFX_OAF_LFO_SYNC(16),
+
+  /// 0..21, from 1/64 to 8 bars; 4
+  LE_IFX_OAF_LFO_BEATS(17),
+
+  /// 0
+  LE_IFX_OAF_LFO_SPIN_ON(18),
+
+  /// 0..0.5, 0
+  LE_IFX_OAF_LFO_SPIN(19),
+
+  /// the right ahead, 0..360 degrees, 180
+  LE_IFX_OAF_LFO_PHASE(20),
+
+  /// while synced, 0..360 degrees, 0
+  LE_IFX_OAF_LFO_OFFSET(21),
+
+  /// 1
+  LE_IFX_OAF_LFO_ON(22),
+
+  /// moves in steps, 0
+  LE_IFX_OAF_LFO_QUANTIZE(23),
+
+  /// 0..9, from 1/32 to a bar; 2
+  LE_IFX_OAF_LFO_GRID(24),
+  LE_IFX_OAF_PARAMS(25);
+
+  final int value;
+  const le_ifx_old_auto_filter_param(this.value);
+
+  static le_ifx_old_auto_filter_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_OAF_ON,
+    1 => LE_IFX_OAF_TYPE,
+    2 => LE_IFX_OAF_CIRCUIT,
+    3 => LE_IFX_OAF_OSR_CIRCUIT,
+    4 => LE_IFX_OAF_STEEP,
+    5 => LE_IFX_OAF_CUTOFF,
+    6 => LE_IFX_OAF_LIMIT,
+    7 => LE_IFX_OAF_RESONANCE,
+    8 => LE_IFX_OAF_MORPH,
+    9 => LE_IFX_OAF_DRIVE,
+    10 => LE_IFX_OAF_ENV_AMOUNT,
+    11 => LE_IFX_OAF_ATTACK,
+    12 => LE_IFX_OAF_RELEASE,
+    13 => LE_IFX_OAF_LFO_AMOUNT,
+    14 => LE_IFX_OAF_LFO_WAVE,
+    15 => LE_IFX_OAF_LFO_RATE,
+    16 => LE_IFX_OAF_LFO_SYNC,
+    17 => LE_IFX_OAF_LFO_BEATS,
+    18 => LE_IFX_OAF_LFO_SPIN_ON,
+    19 => LE_IFX_OAF_LFO_SPIN,
+    20 => LE_IFX_OAF_LFO_PHASE,
+    21 => LE_IFX_OAF_LFO_OFFSET,
+    22 => LE_IFX_OAF_LFO_ON,
+    23 => LE_IFX_OAF_LFO_QUANTIZE,
+    24 => LE_IFX_OAF_LFO_GRID,
+    25 => LE_IFX_OAF_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_old_auto_filter_param: $value',
+    ),
   };
 }
 
