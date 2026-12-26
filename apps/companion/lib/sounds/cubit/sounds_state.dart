@@ -1,0 +1,109 @@
+part of 'sounds_cubit.dart';
+
+/// The tracks and the inputs, and the board of the one that is chosen.
+class const SoundsState({
+  /// The inputs, by their ids and in the order of the console.
+  final Map<int, InputInfo> inputs = const {},
+
+  /// The tracks, by their channels.
+  final Map<int, TrackInfo> tracks = const {},
+
+  /// Whose board shows. Null until the console says what there is.
+  final BoardPlace? spot,
+  final BoardInfo? board,
+  final KnobsInfo? knobs,
+
+  /// Of a track that several inputs record to: the one whose cable shows, as
+  /// the player chose it.
+  final int? pickedInput,
+
+  /// Whether the music plays.
+  final bool isPlaying = false,
+}) extends Equatable {
+  /// The chosen input, or null when a track is chosen.
+  InputInfo? get input => switch (spot) {
+    BoardPlace(stage: BoardStage.input, :final index) => inputs[index],
+    _ => null,
+  };
+
+  /// The chosen track, or null when an input is chosen.
+  TrackInfo? get track => switch (spot) {
+    BoardPlace(stage: BoardStage.track, :final index) => tracks[index],
+    _ => null,
+  };
+
+  /// How the chosen one is called, or null when nothing is chosen.
+  String? get name => input?.name ?? track?.name;
+
+  /// Its level, a linear gain.
+  double? get gain => input?.gain ?? track?.gain;
+
+  /// Where it is, from -1 (left) to 1 (right).
+  double? get pan => input?.pan ?? track?.pan;
+
+  /// The inputs that each have a cable on this board. Empty when it has one
+  /// cable from end to end.
+  List<int> get runInputs => switch (board) {
+    BoardInfo(:final runs) when runs.length > 1 => [
+      for (final run in runs) ?run.input,
+    ],
+    _ => const [],
+  };
+
+  /// The input at the start of the cable that shows, or null when it starts
+  /// with what the track recorded.
+  int? get shownInput => switch (spot) {
+    BoardPlace(stage: BoardStage.input, :final index) => index,
+    _ when runInputs.contains(pickedInput) => pickedInput,
+    _ => runInputs.firstOrNull,
+  };
+
+  /// The pedals on the cable that shows: those of its input, then those that
+  /// all share.
+  List<PedalInfo> get pedals => [
+    for (final run in board?.runs ?? const <BoardRun>[])
+      if (runInputs.isEmpty || run.input == null || run.input == shownInput)
+        ...run.pedals,
+  ];
+
+  /// The pedal where the cables of the other inputs come together with the one
+  /// that shows, or null when they do at the speaker.
+  PedalInfo? get joinedPedal => [
+    for (final run in board?.runs ?? const <BoardRun>[])
+      if (run.input == null) ...run.pedals,
+  ].firstOrNull;
+
+  /// How [pedal] stands, or null until the console says it.
+  PedalSettings? settingsOf(PedalInfo pedal) => knobs?.pedals[pedal.slot];
+
+  /// The names of the other inputs whose cables join the one that shows.
+  List<String> get joining => [
+    for (final input in runInputs)
+      if (input != shownInput) ?inputs[input]?.name,
+  ];
+
+  /// Whether this board has pedals, and none is on.
+  bool get areEffectsOff {
+    final all = knobs?.pedals.values ?? const <PedalSettings>[];
+    return all.isNotEmpty && all.every((pedal) => !pedal.on);
+  }
+
+  /// The first track that [input] records to, whose colour it has.
+  int? firstTrackOf(int input) {
+    for (final MapEntry(key: channel, value: track) in tracks.entries) {
+      if (track.inputs.contains(input)) return channel;
+    }
+    return null;
+  }
+
+  @override
+  List<Object?> get props => [
+    inputs,
+    tracks,
+    spot,
+    board,
+    knobs,
+    pickedInput,
+    isPlaying,
+  ];
+}

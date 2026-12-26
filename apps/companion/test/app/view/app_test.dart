@@ -48,7 +48,7 @@ void main() {
           await tester.tap(
             find.descendant(of: find.byType(bar), matching: find.text(label)),
           );
-          await tester.pumpAndSettle();
+          await tester.settle();
           expect(find.byType(page), findsOneWidget, reason: label);
         }
         await console.close(tester);
@@ -61,10 +61,10 @@ void main() {
       tester.useScreen(tablet);
       await tester.pumpWholeApp();
       await tester.tap(find.text('Songs'));
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       tester.view.physicalSize = phone;
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       expect(find.byType(CompanionBottomTabs), findsOneWidget);
       expect(find.byType(SongsPage), findsOneWidget);
@@ -83,7 +83,7 @@ void main() {
       expect(console.screen.calls, [true]);
 
       await tester.tap(find.text('Songs'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await console.close(tester);
       expect(console.documents.documents['songs'], contains('"page":"songs"'));
       expect(console.screen.calls, [true, false]);
@@ -106,7 +106,7 @@ void main() {
         AppLifecycleState.inactive,
         AppLifecycleState.resumed,
       ].forEach(tester.binding.handleAppLifecycleStateChanged);
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(console.repository.state.link, ConsoleLinkStatus.online);
       await console.close(tester);
     });
@@ -130,7 +130,7 @@ void main() {
 
       expect(find.text('Hello'), findsOneWidget);
       // Its time runs out before the test ends.
-      await tester.pumpAndSettle(const Duration(seconds: 3));
+      await tester.settle(after: const Duration(seconds: 3));
       expect(find.text('Hello'), findsNothing);
     });
 

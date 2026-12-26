@@ -1,0 +1,277 @@
+import 'dart:math' as math;
+
+import 'package:companion/common/small_pedals.dart';
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion/sounds/board/spot_look.dart';
+import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/view/level_line.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Every input and every track with what is on its board. A tap opens it.
+class const SoundsStrip({super.key}) extends StatelessWidget {
+  static const double _lowBelow = 790;
+
+  static bool _isLow(BuildContext context) =>
+      context.isWide && MediaQuery.heightOf(context) <= _lowBelow;
+
+  /// The height it takes.
+  static double heightOf(BuildContext context) {
+    final name = context.type.small.fontSize! * 1.35;
+    return context.scale(
+          _isLow(context)
+              ? 92
+              : context.isWide
+              ? 112
+              : 96,
+        ) +
+        MediaQuery.textScalerOf(context).scale(name) -
+        name;
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: context.l10n.soundsRigs,
+    explicitChildNodes: true,
+    child: SizedBox(
+      height: heightOf(context),
+      child: BlocBuilder<SoundsCubit, SoundsState>(
+        buildWhen: (previous, current) =>
+            !listEquals([...previous.inputs.keys], [...current.inputs.keys]) ||
+            previous.tracks.length != current.tracks.length,
+        builder: (context, state) {
+          final spots = [
+            for (final id in state.inputs.keys) BoardPlace.input(id),
+            for (final channel in state.tracks.keys) BoardPlace.track(channel),
+          ];
+          // The tracks stand a little apart from the inputs.
+          double before(int index) => index == 0
+              ? 0
+              : index == state.inputs.length
+              ? 18
+              : 6;
+          if (context.isWide) {
+            return Row(
+              children: [
+                for (final (index, spot) in spots.indexed) ...[
+                  SizedBox(width: before(index)),
+                  Expanded(child: _Tile(spot: spot)),
+                ],
+              ],
+            );
+          }
+          return _ScrollingTiles(spots: spots, before: before);
+        },
+      ),
+    ),
+  );
+}
+
+/// The tiles on a phone, which has no room for all. The chosen one is in
+/// sight, also when another page chose it.
+class const _ScrollingTiles({
+  required final List<BoardPlace> spots,
+
+  /// The room before a tile, by its index.
+  required final double Function(int index) before,
+}) extends StatefulWidget {
+  @override
+  State<_ScrollingTiles> createState() => _ScrollingTilesState();
+}
+
+class _ScrollingTilesState extends State<_ScrollingTiles> {
+  static const double _tile = 74;
+  static const double _edge = 12;
+
+  late final ScrollController _scroll = ScrollController(
+    onAttach: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show(context.read<SoundsCubit>().state.spot);
+    }),
+  );
+
+  void _show(BoardPlace? spot) {
+    final index = spot == null ? -1 : widget.spots.indexOf(spot);
+    if (index < 0 || !_scroll.hasClients) return;
+    var left = 0.0;
+    for (var i = 0; i <= index; i++) {
+      left += widget.before(i) + (i < index ? _tile : 0);
+    }
+    final position = _scroll.position;
+    // With the edge before it and after it.
+    final least = left + _tile + _edge * 2 - position.viewportDimension;
+    final to = clampDouble(position.pixels, math.min(least, left), left);
+    if (to != position.pixels) position.jumpTo(to);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => BlocListener<SoundsCubit, SoundsState>(
+    listenWhen: (previous, current) => previous.spot != current.spot,
+    listener: (context, state) => _show(state.spot),
+    child: ListView.builder(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: _edge),
+      itemCount: widget.spots.length,
+      itemBuilder: (context, index) => Padding(
+        padding: EdgeInsets.only(left: widget.before(index)),
+        child: SizedBox(
+          width: _tile,
+          child: _Tile(spot: widget.spots[index]),
+        ),
+      ),
+    ),
+  );
+}
+
+/// What a tile shows. A level that turns is not in it, so it changes nothing.
+typedef _TileFacts = ({
+  String name,
+  CompanionIcons? icon,
+  bool isMuted,
+  bool isEmpty,
+  bool isChosen,
+  Color color,
+  List<LookInfo> looks,
+});
+
+class const _Tile({required final BoardPlace spot}) extends StatelessWidget {
+  _TileFacts? _factsIn(SoundsState state, CompanionColors colors) {
+    final isChosen = state.spot == spot;
+    final color = state.colorOf(spot, colors);
+    if (spot.stage == BoardStage.input) {
+      final input = state.inputs[spot.index];
+      if (input == null) return null;
+      return (
+        name: input.name,
+        icon: input.source.icon,
+        isMuted: input.muted,
+        isEmpty: false,
+        isChosen: isChosen,
+        color: color,
+        looks: input.looks,
+      );
+    }
+    final track = state.tracks[spot.index];
+    if (track == null) return null;
+    return (
+      name: track.name,
+      icon: null,
+      isMuted: track.muted,
+      isEmpty: track.state == TrackState.empty,
+      isChosen: isChosen,
+      color: color,
+      looks: track.looks,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocSelector<SoundsCubit, SoundsState, Object?>(
+        selector: (state) => _factsIn(state, context.colors),
+        builder: (context, _) {
+          final facts = _factsIn(
+            context.read<SoundsCubit>().state,
+            context.colors,
+          );
+          return facts == null
+              ? const SizedBox.shrink()
+              : _TileBody(spot: spot, facts: facts);
+        },
+      );
+}
+
+class const _TileBody({
+  required final BoardPlace spot,
+  required final _TileFacts facts,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final scale = context.scale;
+    final colors = context.colors;
+    final isLow = SoundsStrip._isLow(context);
+    final radius = context.spacing.tileCorner;
+    final isDim = facts.isMuted || facts.isEmpty;
+    final mark = facts.isChosen ? colors.onInk : facts.color;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: CompanionTap(
+        onTap: () => context.read<SoundsCubit>().choose(spot),
+        label: facts.isMuted
+            ? '${facts.name}, ${context.l10n.trackMuted}'
+            : facts.name,
+        selected: facts.isChosen,
+        radius: radius,
+        ground: facts.isChosen ? facts.color : colors.tile,
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  scale(6),
+                  scale(isLow ? 7 : 9),
+                  scale(6),
+                  scale(4),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Opacity(
+                      opacity: isDim && !facts.isChosen ? .45 : 1,
+                      child: SizedBox(
+                        height: scale(24),
+                        child: facts.icon == null
+                            ? FittedBox(
+                                child: Text(
+                                  '${spot.index + 1}',
+                                  style: context.type.step.copyWith(
+                                    color: mark,
+                                    height: 1.15,
+                                  ),
+                                ),
+                              )
+                            : CompanionIcon(
+                                facts.icon!,
+                                size: scale(24),
+                                color: mark,
+                              ),
+                      ),
+                    ),
+                    SmallPedals(
+                      looks: facts.looks,
+                      most: 3,
+                      height: scale(isLow ? 18 : 24),
+                    ),
+                    Text(
+                      facts.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.type.small.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: facts.isChosen
+                            ? colors.onInk
+                            : isDim
+                            ? colors.dim
+                            : colors.label,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            LevelLine(spot: spot, color: mark),
+          ],
+        ),
+      ),
+    );
+  }
+}

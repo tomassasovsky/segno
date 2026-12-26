@@ -22,6 +22,10 @@ extension CompanionLook on BuildContext {
 
   /// Whether pages show two things side by side ([kWideWidth]).
   bool get isWide => MediaQuery.widthOf(this) >= kWideWidth;
+
+  /// Whether this device asks for less motion.
+  bool get isStill =>
+      MediaQuery.disableAnimationsOf(this) || MediaQuery.reduceMotionOf(this);
 }
 
 /// Gives [child] the theme at the scale of the screen. It goes above the

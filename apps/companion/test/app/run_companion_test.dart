@@ -8,6 +8,8 @@ import 'package:companion/mix/mix.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/helpers.dart';
+
 void main() {
   group('runCompanion', () {
     for (final (flavor, start) in [
@@ -26,7 +28,7 @@ void main() {
             FlutterError.onError = onError;
             Bloc.observer = observer;
           }
-          await tester.pumpAndSettle();
+          await tester.settle();
           // It reads the consoles from the disk, which the fake time never
           // waits for.
           for (var i = 0; i < 20 && _isStarting(); i++) {

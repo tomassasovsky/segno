@@ -39,7 +39,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWholeApp();
     await tester.tap(find.text('Canciones'));
-    await tester.pumpAndSettle();
+    await tester.settle();
     await expectLater(
       find.byType(App),
       matchesGoldenFile('goldens/tabs-360x780-es.png'),

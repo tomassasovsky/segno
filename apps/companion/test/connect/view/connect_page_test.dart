@@ -22,7 +22,7 @@ void main() {
     Future<void> open(WidgetTester tester) async {
       await tester.pumpWholeApp(repositories: console.repositories);
       await tester.tap(find.text('Find my Segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
     }
 
     // Each step has one.
@@ -33,7 +33,7 @@ void main() {
       console.discovery.there = [_found];
       await open(tester);
       await tester.tap(find.text('segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.text('Type the code'), findsOneWidget);
 
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -46,7 +46,7 @@ void main() {
       await tester
           .state<EditableTextState>(field)
           .pasteText(SelectionChangedCause.toolbar);
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       expect(console.link.code, '123456');
       expect(console.link.deviceName, 'Android tablet');
@@ -63,9 +63,9 @@ void main() {
       console.link.pairRefusal = const WrongCode();
       await open(tester);
       await tester.tap(find.text('segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await tester.enterText(field, '111111');
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       expect(find.textContaining('That isn’t the code'), findsOneWidget);
       final typed = tester.state<EditableTextState>(field).textEditingValue;
@@ -73,7 +73,7 @@ void main() {
 
       console.link.pairRefusal = null;
       await tester.enterText(field, '222222');
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(console.link.code, '222222');
       expect(find.byType(ConnectPage), findsNothing);
       await console.close(tester);
@@ -86,17 +86,17 @@ void main() {
       await open(tester);
       await tester.enterText(field, 'segno.local');
       await tester.testTextInput.receiveAction(TextInputAction.go);
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.textContaining('Nothing answers there'), findsOneWidget);
 
       console.link.silent = false;
       await tester.enterText(field, '192.168.1.20');
       await tester.testTextInput.receiveAction(TextInputAction.go);
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.text('Type the code'), findsOneWidget);
       await tester.ensureVisible(find.text('Back to the list'));
       await tester.tap(find.text('Back to the list'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.text('Your consoles'), findsOneWidget);
       await console.close(tester);
     });
@@ -123,14 +123,14 @@ void main() {
       tester.useScreen(const Size(1194, 834));
       await open(tester);
       await tester.tap(find.text('Try it without a console').last);
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(ConnectPage), findsNothing);
       expect(find.byType(MixPage), findsOneWidget);
 
       await tester.tap(find.text('Not a real Segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await tester.tap(find.text('Leave the try-out'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(console.repository.state.link, ConsoleLinkStatus.none);
       await console.close(tester);
     });
@@ -140,19 +140,19 @@ void main() {
       console = TestConsole(isKnown: true, tab: AppTab.songs);
       await tester.pumpWholeApp(repositories: console.repositories);
       await tester.tap(find.text('Segno is on'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.text('This device is connected to Segno.'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('Forget Segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(console.repository.state.known, hasLength(1));
 
       await tester.tap(find.bySemanticsLabel('Forget Segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await tester.tap(find.text('Forget'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(console.repository.state.known, isEmpty);
       expect(console.tokens.tokens, isEmpty);
       await console.close(tester);
@@ -162,7 +162,7 @@ void main() {
       tester.useScreen(const Size(1194, 834));
       await open(tester);
       await tester.tapAt(const Offset(20, 400));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(ConnectPage), findsNothing);
       await console.close(tester);
     });
@@ -201,10 +201,10 @@ void main() {
           );
 
           await tester.tap(find.text('Buscar mi Segno'));
-          await tester.pumpAndSettle();
+          await tester.settle();
           expect(await clippedTextsAtScrollEnds(tester), isEmpty);
           await tester.tap(find.text('segno'));
-          await tester.pumpAndSettle();
+          await tester.settle();
           expect(await clippedTextsAtScrollEnds(tester), isEmpty);
           await console.close(tester);
         },

@@ -73,9 +73,7 @@ class CompanionToastsState extends State<CompanionToasts>
   }
 
   void _slide({required bool shown}) {
-    final still =
-        MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.reduceMotionOf(context);
+    final still = context.isStill;
     _in.duration = still ? Duration.zero : const Duration(milliseconds: 200);
     unawaited(shown ? _in.forward() : _in.reverse());
   }

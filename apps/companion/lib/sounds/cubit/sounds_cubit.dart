@@ -1,0 +1,295 @@
+import 'dart:async';
+
+import 'package:bloc/bloc.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_repository/console_repository.dart';
+import 'package:equatable/equatable.dart';
+
+part 'sounds_state.dart';
+
+/// What sets a control of the board of a spot to a value.
+typedef _CommandAt = Command Function(BoardPlace spot, double value);
+
+/// The pedals of a track or an input: which board shows, and what the player
+/// turns on it.
+class SoundsCubit extends Cubit<SoundsState> {
+  new({required this._console}) : super(const SoundsState()) {
+    _hear(_hearing, _console.watchValue<RigInfo>(StateKeys.rig), _hearTracks);
+    _hear(_hearing, _console.inputs, _hearInputs);
+    _hear(
+      _hearing,
+      _console.watchValue<TransportInfo>(StateKeys.transport),
+      (transport) => _isPlaying = transport?.playing ?? false,
+    );
+    _show();
+  }
+
+  final ConsoleRepository _console;
+  final List<StreamSubscription<void>> _hearing = [];
+  final List<StreamSubscription<void>> _hearingTracks = [];
+  final List<StreamSubscription<void>> _hearingInputs = [];
+  final List<StreamSubscription<void>> _hearingBoard = [];
+
+  /// The fingers on the page's controls, each by what it turns.
+  final Map<Object, ControlHold> _holds = {};
+
+  /// What there is, in order. One is null until the console says it.
+  Map<int, InputInfo?> _inputs = {};
+  Map<int, TrackInfo?> _tracks = {};
+  BoardPlace? _spot;
+
+  /// Whether the player chose [_spot]. Until then it is the first there is,
+  /// and the console says the inputs after the tracks.
+  bool _isPicked = false;
+  BoardInfo? _board;
+  KnobsInfo? _knobs;
+  int? _pickedInput;
+  bool _isPlaying = false;
+
+  void _hear<T>(
+    List<StreamSubscription<void>> among,
+    Stream<T> stream,
+    void Function(T value) keep,
+  ) => among.add(
+    stream.listen((value) {
+      keep(value);
+      _show();
+    }),
+  );
+
+  static void _stop(List<StreamSubscription<void>> hearing) {
+    for (final heard in hearing) {
+      unawaited(heard.cancel());
+    }
+    hearing.clear();
+  }
+
+  void _hearTracks(RigInfo? rig) {
+    final count = rig?.trackCount ?? 0;
+    if (count == _tracks.length) return;
+    _stop(_hearingTracks);
+    _tracks = {for (var channel = 0; channel < count; channel++) channel: null};
+    for (final channel in _tracks.keys) {
+      _hear(
+        _hearingTracks,
+        _console.watchValue<TrackInfo>(StateKeys.track(channel)),
+        (track) => _tracks[channel] = track,
+      );
+    }
+  }
+
+  void _hearInputs(List<int> ids) {
+    _stop(_hearingInputs);
+    _inputs = {for (final id in ids) id: _inputs[id]};
+    for (final id in ids) {
+      _hear(
+        _hearingInputs,
+        _console.watchValue<InputInfo>(StateKeys.input(id)),
+        (input) => _inputs[id] = input,
+      );
+    }
+  }
+
+  void _show() {
+    if (isClosed) return;
+    final inputs = _known(_inputs);
+    final tracks = _known(_tracks);
+    final isGone = switch (_spot) {
+      // Nothing is gone before the console says what there is.
+      null => false,
+      _ when _tracks.isEmpty => false,
+      BoardPlace(stage: BoardStage.input, :final index) => !_inputs.containsKey(
+        index,
+      ),
+      BoardPlace(:final index) => !_tracks.containsKey(index),
+    };
+    // An input that is unplugged takes its board along.
+    if (isGone) _isPicked = false;
+    if (!_isPicked) {
+      final first = switch ((
+        inputs.keys.firstOrNull,
+        tracks.keys.firstOrNull,
+      )) {
+        (final int input, _) => BoardPlace.input(input),
+        (_, final int track) => BoardPlace.track(track),
+        _ => null,
+      };
+      if (first != _spot) _open(first);
+    }
+    emit(
+      SoundsState(
+        inputs: inputs,
+        tracks: tracks,
+        spot: _spot,
+        board: _board,
+        knobs: _knobs,
+        pickedInput: _pickedInput,
+        isPlaying: _isPlaying,
+      ),
+    );
+  }
+
+  static Map<int, T> _known<T extends Object>(Map<int, T?> all) => {
+    for (final MapEntry(:key, :value) in all.entries) key: ?value,
+  };
+
+  void _open(BoardPlace? spot) {
+    _releaseAll();
+    _stop(_hearingBoard);
+    _spot = spot;
+    _pickedInput = null;
+    _board = null;
+    _knobs = null;
+    _console.showBoard(spot?.text);
+    if (spot == null) return;
+    // What is known of it shows at once.
+    _board = _console.value<BoardInfo>(StateKeys.board(spot.text));
+    _knobs = _console.value<KnobsInfo>(StateKeys.knobs(spot.text));
+    _hear(
+      _hearingBoard,
+      _console.watchValue<BoardInfo>(StateKeys.board(spot.text)),
+      (board) => _board = board,
+    );
+    _hear(
+      _hearingBoard,
+      _console.watchValue<KnobsInfo>(StateKeys.knobs(spot.text)),
+      (knobs) => _knobs = knobs,
+    );
+  }
+
+  /// Shows the board of [spot].
+  void choose(BoardPlace spot) {
+    _isPicked = true;
+    if (spot == _spot) return;
+    _open(spot);
+    _show();
+  }
+
+  /// Shows the cable of [input], of a track that several record to.
+  void chooseInput(int input) {
+    _pickedInput = input;
+    _show();
+  }
+
+  /// The finger turns the level of the chosen one to a linear [gain].
+  void turnLevel(double gain) => _turn(_levelOf, from: state.gain, to: gain);
+
+  /// The finger leaves the level.
+  void releaseLevel() => _release(_levelOf);
+
+  static Command _levelOf(BoardPlace spot, double gain) =>
+      spot.stage == BoardStage.input
+      ? SetInputLevel(input: spot.index, gain: gain)
+      : SetTrackLevel(channel: spot.index, gain: gain);
+
+  /// The finger moves the chosen one to [pan].
+  void turnPan(double pan) => _turn(_panOf, from: state.pan, to: pan);
+
+  /// The finger leaves the pan.
+  void releasePan() => _release(_panOf);
+
+  static Command _panOf(BoardPlace spot, double pan) =>
+      spot.stage == BoardStage.input
+      ? SetInputPan(input: spot.index, pan: pan)
+      : SetTrackPan(channel: spot.index, pan: pan);
+
+  /// The finger turns [control] of [pedal] to [setting].
+  void turnKnob(PedalInfo pedal, PedalControl control, double setting) => _turn(
+    _knobOf(pedal, control),
+    from: state.settingsOf(pedal)?.values[control.index]?.setting,
+    to: setting,
+  );
+
+  /// The finger leaves [control] of [pedal].
+  void releaseKnob(PedalInfo pedal, PedalControl control) =>
+      _release(_knobOf(pedal, control));
+
+  static _CommandAt _knobOf(PedalInfo pedal, PedalControl control) =>
+      (_, setting) => SetKnob(
+        chain: pedal.chain,
+        slot: pedal.slot,
+        index: control.index,
+        setting: setting,
+      );
+
+  void _turn(_CommandAt command, {required double? from, required double to}) {
+    final spot = _spot;
+    // The console did not say how it stands yet.
+    if (spot == null || from == null) return;
+    final turned = command(spot, to);
+    (_holds[turned.control] ??= _console.hold(
+      back: command(spot, from),
+    )).turn(turned);
+  }
+
+  void _release(_CommandAt command) {
+    if (_spot case final spot?) {
+      final hold = _holds.remove(command(spot, 0).control);
+      if (hold != null) unawaited(hold.release());
+    }
+  }
+
+  void _releaseAll() {
+    final holds = _holds.values.toList();
+    _holds.clear();
+    for (final hold in holds) {
+      unawaited(hold.release());
+    }
+  }
+
+  /// Switches [pedal] on or off.
+  void switchPedal(PedalInfo pedal) {
+    final settings = _knobs?.pedals[pedal.slot];
+    if (settings == null) return;
+    unawaited(
+      _console.send(
+        SetPedalOn(chain: pedal.chain, slot: pedal.slot, on: !settings.on),
+      ),
+    );
+  }
+
+  /// Switches every pedal of the board off, or on again when none is on.
+  void switchEffects() {
+    final spot = _spot;
+    if (spot == null) return;
+    unawaited(
+      _console.send(SetEffectsOn(spot: spot.text, on: state.areEffectsOff)),
+    );
+  }
+
+  /// Silences the chosen input, or lets it be heard again.
+  void switchMute() {
+    if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
+      final muted = _inputs[index]?.muted;
+      if (muted == null) return;
+      unawaited(
+        _console.edit(
+          SetInputMute(input: index, muted: !muted),
+          back: SetInputMute(input: index, muted: muted),
+        ),
+      );
+    }
+  }
+
+  /// Lets the chosen input record to the track [channel], or no longer.
+  void switchRecords(int channel) {
+    if (_spot case BoardPlace(stage: BoardStage.input, :final index)) {
+      final on = _tracks[channel]?.inputs.contains(index);
+      if (on == null) return;
+      // A track that records says no, and the player reads why.
+      unawaited(
+        _console.edit(
+          SetInputRecords(input: index, channel: channel, on: !on),
+          back: SetInputRecords(input: index, channel: channel, on: on),
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    _releaseAll();
+    [_hearing, _hearingTracks, _hearingInputs, _hearingBoard].forEach(_stop);
+    await super.close();
+  }
+}

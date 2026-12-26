@@ -18,11 +18,11 @@ void main() {
       final console = TestConsole();
       await tester.pumpWholeApp(repositories: console.repositories);
       await tester.tap(find.text('Try it without a console'));
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       const EditRoute(takeId: 'Take 3/4')
           .go(tester.element(find.byType(MixPage)));
-      await tester.pumpAndSettle();
+      await tester.settle();
 
       expect(tester.widget<EditPage>(find.byType(EditPage)).takeId, 'Take 3/4');
       expect(find.byType(CompanionBottomTabs), findsNothing);
@@ -30,7 +30,7 @@ void main() {
       expect(find.text('Not a real Segno'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(TakesPage), findsOneWidget);
       expect(find.byType(EditPage), findsNothing);
       await console.close(tester);
@@ -42,12 +42,12 @@ void main() {
       await tester.pumpWholeApp();
 
       await tester.tap(find.text('Find my Segno'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(ConnectPage), findsOneWidget);
       expect(find.byType(CompanionTopTabs).hitTestable(), findsNothing);
 
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(ConnectPage), findsNothing);
       expect(find.byType(LinkOffPage), findsOneWidget);
     });

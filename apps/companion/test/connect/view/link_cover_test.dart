@@ -41,7 +41,7 @@ void main() {
       expect(find.byType(MixPage), findsOneWidget);
       expect(find.text('Segno isn’t answering'), findsOneWidget);
       await tester.tapAt(tester.getCenter(find.byType(MixPage)));
-      await tester.pumpAndSettle();
+      await tester.settle();
       // In the tabs, and in the message.
       expect(find.text('Segno isn’t answering'), findsNWidgets(2));
       await console.close(tester);
@@ -63,7 +63,7 @@ void main() {
 
       console.link.silent = false;
       await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(find.byType(MixPage), findsOneWidget);
       await console.close(tester);
     });
@@ -75,8 +75,14 @@ void main() {
         ..silent = true;
       await tester.pump(const Duration(seconds: 6));
       await tester.pump();
-      expect(find.text('Segno is off'), findsOneWidget);
-      expect(find.byType(WordsPage), findsOneWidget);
+      // Beside the words too.
+      expect(
+        find.descendant(
+          of: find.byType(WordsPage),
+          matching: find.text('Segno is off'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(LinkOffPage), findsNothing);
       await console.close(tester);
     });
@@ -93,17 +99,17 @@ void main() {
       testWidgets('leads on from $refusal', (tester) async {
         await openOn(tester, AppTab.mix);
         await console.refuse(tester, refusal);
-        await tester.pumpAndSettle();
+        await tester.settle();
         expect(find.byType(LinkOffPage), findsOneWidget);
 
         console.link
           ..silent = false
           ..openRefusal = null;
         await tester.tap(find.text(step));
-        await tester.pumpAndSettle();
+        await tester.settle();
         if (refusal == ConsoleRefusal.forgotten) {
           await tester.enterText(find.byType(EditableText), '123456');
-          await tester.pumpAndSettle();
+          await tester.settle();
         }
         expect(find.byType(MixPage), findsOneWidget);
         await console.close(tester);
@@ -132,11 +138,11 @@ void main() {
             child: LinkCover(
               needsConsole: true,
               isPlaying: isPlaying,
-              child: const MixPage(),
+              child: const Text('the page'),
             ),
           ),
         );
-        expect(find.byType(MixPage), findsOneWidget);
+        expect(find.text('the page'), findsOneWidget);
         expect(find.text('Segno has no sound right now'), shows);
       });
     }
@@ -151,7 +157,7 @@ void main() {
           final console = TestConsole();
           await tester.pumpWholeApp(repositories: console.repositories);
           await tester.tap(find.text('Try it without a console'));
-          await tester.pumpAndSettle();
+          await tester.settle();
 
           for (final tab in [
             'Sounds',
@@ -171,7 +177,7 @@ void main() {
                 matching: find.text(tab),
               ),
             );
-            await tester.pumpAndSettle();
+            await tester.settle();
             expect(find.text('Not a real Segno'), findsOneWidget, reason: tab);
           }
           await console.close(tester);
@@ -192,9 +198,9 @@ void main() {
             ),
           );
         }
-        await tester.pumpAndSettle();
+        await tester.settle();
         expect(find.text('That is locked on Segno right now'), findsOneWidget);
-        await tester.pumpAndSettle(const Duration(seconds: 3));
+        await tester.settle(after: const Duration(seconds: 3));
         expect(find.text('That is locked on Segno right now'), findsNothing);
       });
     });

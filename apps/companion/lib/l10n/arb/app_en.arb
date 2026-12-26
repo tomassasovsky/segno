@@ -634,10 +634,13 @@
         "description": "Button: opens the session all the same"
     },
     "@@mix": "Mix",
-    "mixRecordsHere": "{inputs} records here",
+    "mixRecordsHere": "{count, plural, =1{{inputs} records here} other{{inputs} record here}}",
     "@mixRecordsHere": {
-        "description": "On an empty track: the input it would record",
+        "description": "On an empty track: the inputs it would record, as “Vocal mic + Guitar”",
         "placeholders": {
+            "count": {
+                "type": "int"
+            },
             "inputs": {
                 "type": "String"
             }
@@ -646,6 +649,14 @@
     "mixEmpty": "Empty",
     "@mixEmpty": {
         "description": "On a track with nothing recorded"
+    },
+    "mixRecording": "Recording",
+    "@mixRecording": {
+        "description": "Under the name of a track that records or overdubs"
+    },
+    "mixNoLoops": "Record a loop on Segno and it shows up here.",
+    "@mixNoLoops": {
+        "description": "Over the tracks while all of them are empty"
     },
     "@@sounds": "Sounds",
     "soundsOwn": "Your own sound",
@@ -722,6 +733,76 @@
     "@soundsRemove": {
         "description": "Button: takes the pedal away"
     },
+    "soundsKnobOf": "{knob} of {pedal}",
+    "@soundsKnobOf": {
+        "description": "Read by a screen reader for the slider under a pedal",
+        "placeholders": {
+            "knob": {
+                "type": "String"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsRecordsToTrack": "Records to {name}",
+    "@soundsRecordsToTrack": {
+        "description": "Read by a screen reader for the number of a track under “Records to track”",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsNotHeard": "You don’t hear {name} live. It records all the same.",
+    "@soundsNotHeard": {
+        "description": "Over the board of an input whose live sound is off on Segno",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsHeardWhileRecording": "You hear {name} live only while its track is armed or records.",
+    "@soundsHeardWhileRecording": {
+        "description": "Over the board of an input that is heard live only with its tracks",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsWhoseCable": "Whose cable",
+    "@soundsWhoseCable": {
+        "description": "Read by a screen reader for the row that chooses one of the inputs of a track"
+    },
+    "soundsJoinBefore": "{count, plural, one{{names} joins before {pedal}} other{{names} join before {pedal}}}",
+    "@soundsJoinBefore": {
+        "description": "Over the board of a track with several inputs: where the cables of the others join the one that shows",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "names": {
+                "type": "String"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsJoinAtSpeaker": "{count, plural, one{{names} joins at the speaker} other{{names} join at the speaker}}",
+    "@soundsJoinAtSpeaker": {
+        "description": "Over the board of a track with several inputs and no pedal that they share",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "names": {
+                "type": "String"
+            }
+        }
+    },
     "@@beat": "Beat",
     "beatKit": "Kit",
     "@beatKit": {
@@ -746,6 +827,119 @@
     "beatHats": "Hats",
     "@beatHats": {
         "description": "A drum pad"
+    },
+    "beatPad": "Pad {number}",
+    "@beatPad": {
+        "description": "A drum pad of a kit with the player's own sounds",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "beatHits": "Your hits play as they arrive, not on the beat.",
+    "@beatHits": {
+        "description": "Beside the level of the drum kit. No longer than two short lines"
+    },
+    "beatKitMuted": "This kit is muted. You can turn it on under Sounds.",
+    "@beatKitMuted": {
+        "description": "Why the pads are not heard"
+    },
+    "beatKitUnheard": "Segno doesn’t play this kit live.",
+    "@beatKitUnheard": {
+        "description": "Why the pads are not heard"
+    },
+    "beatKitRecordingOnly": "You hear this kit only while it records.",
+    "@beatKitRecordingOnly": {
+        "description": "Why the pads are not heard"
+    },
+    "beatSound": "Sound",
+    "@beatSound": {
+        "description": "Over the sounds that a drum kit can have"
+    },
+    "beatAddKit": "Add a drum kit",
+    "@beatAddKit": {
+        "description": "Button: adds a drum kit to Segno's instruments"
+    },
+    "beatNoKit": "Segno has no drum kit yet",
+    "@beatNoKit": {
+        "description": "Where the drum pads would be"
+    },
+    "beatNoRoom": "There is no room for another instrument.",
+    "@beatNoRoom": {
+        "description": "Why no drum kit can be added"
+    },
+    "beatNoInstruments": "This Segno has no instruments",
+    "@beatNoInstruments": {
+        "description": "Where the drum pads would be"
+    },
+    "beatSignature": "Time signature",
+    "@beatSignature": {
+        "description": "Under the time signature, and the title of its dialog"
+    },
+    "beatSignatureLoops": "Set by the loops",
+    "@beatSignatureLoops": {
+        "description": "Why the time signature cannot change"
+    },
+    "beatClick": "Click",
+    "@beatClick": {
+        "description": "Under when the click is heard, and the title of its dialog"
+    },
+    "beatClickOff": "Off",
+    "@beatClickOff": {
+        "description": "When the click is heard: never"
+    },
+    "beatClickFirst": "First loop",
+    "@beatClickFirst": {
+        "description": "When the click is heard"
+    },
+    "beatClickRecording": "Recording",
+    "@beatClickRecording": {
+        "description": "When the click is heard"
+    },
+    "beatClickAlways": "Always",
+    "@beatClickAlways": {
+        "description": "When the click is heard"
+    },
+    "beatClickLevel": "Click level",
+    "@beatClickLevel": {
+        "description": "Over the slider of the click"
+    },
+    "beatTiming": "Record timing",
+    "@beatTiming": {
+        "description": "Under when a press on Record takes effect, and the title of its dialog"
+    },
+    "beatTimingText": "When a press on Record takes effect, once there is a loop.",
+    "@beatTimingText": {
+        "description": "In the dialog of the record timing"
+    },
+    "beatTimingNow": "Immediately",
+    "@beatTimingNow": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingLoop": "Loop start",
+    "@beatTimingLoop": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingBar": "1 bar",
+    "@beatTimingBar": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingHalf": "1/2 note",
+    "@beatTimingHalf": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingQuarter": "1/4 note",
+    "@beatTimingQuarter": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingEighth": "1/8 note",
+    "@beatTimingEighth": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingSixteenth": "1/16 note",
+    "@beatTimingSixteenth": {
+        "description": "Choice of the record timing"
     },
     "@@words": "Words",
     "wordsStart": "Start",
@@ -856,6 +1050,35 @@
     "wordsIsLast": "This is the last part",
     "@wordsIsLast": {
         "description": "Toast: there is no next part"
+    },
+    "wordsNotFollowing": "Not following Segno",
+    "@wordsNotFollowing": {
+        "description": "The console does not answer, and the words go on by themselves"
+    },
+    "wordsNoBars": "No bars to follow. Go on with Next part.",
+    "@wordsNoBars": {
+        "description": "The console has no loop with bars, so the words only move by hand"
+    },
+    "wordsTrack": "Track {number}",
+    "@wordsTrack": {
+        "description": "A track of a part whose name on the console is not known",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "wordsNoSong": "No songs yet",
+    "@wordsNoSong": {
+        "description": "In place of the words when there is no song"
+    },
+    "wordsNoSongText": "Write a song with its words, and they follow your loops here.",
+    "@wordsNoSongText": {
+        "description": "Under “No songs yet”"
+    },
+    "wordsToSongs": "Go to Songs",
+    "@wordsToSongs": {
+        "description": "Button: opens the page where songs are written"
     },
     "@@songs": "Songs",
     "songsSummary": "{count, plural, =1{1 song} other{{count} songs}} · {minutes} min",
@@ -1028,6 +1251,128 @@
             },
             "number": {
                 "type": "int"
+            }
+        }
+    },
+    "songsYourSet": "Your set",
+    "@songsYourSet": {
+        "description": "The name of the set until the player gives it one"
+    },
+    "songsUnnamed": "Song",
+    "@songsUnnamed": {
+        "description": "The name of a song whose name was left empty"
+    },
+    "songsUnnamedPart": "Part",
+    "@songsUnnamedPart": {
+        "description": "The name of a part whose name was left empty"
+    },
+    "songsTrack": "Track {number}",
+    "@songsTrack": {
+        "description": "The name of a track while the console does not say it",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "songsFirstTitle": "Plan your set",
+    "@songsFirstTitle": {
+        "description": "Title before there is a song"
+    },
+    "songsFirstText": "A song has parts. For each part you choose the tracks that play in it and write its words. Make the first one: it works without Segno.",
+    "@songsFirstText": {
+        "description": "Before there is a song: what to do"
+    },
+    "songsWhere": "Songs are kept on this device. Their order here doesn’t change the list of sessions on Segno.",
+    "@songsWhere": {
+        "description": "Under the list of songs"
+    },
+    "songsNotHere": "Not on this Segno",
+    "@songsNotHere": {
+        "description": "Under the name of the session that a song belongs to, when the console does not have it"
+    },
+    "songsSession": "Session on Segno",
+    "@songsSession": {
+        "description": "Under the name of the session that a song belongs to"
+    },
+    "songsSessionChoose": "Choose a session",
+    "@songsSessionChoose": {
+        "description": "Button: chooses the session on the console that a song belongs to"
+    },
+    "songsSessionTitle": "Session for {song}",
+    "@songsSessionTitle": {
+        "description": "Title of the dialog with the sessions of the console",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsSessionText": "Its loops, sounds and levels are in a session on Segno. Going to this song on another page opens it.",
+    "@songsSessionText": {
+        "description": "In the dialog with the sessions of the console"
+    },
+    "songsSessionNone": "No session",
+    "@songsSessionNone": {
+        "description": "In the dialog with the sessions: the song belongs to none"
+    },
+    "songsSessionOff": "Connect to Segno to see its sessions.",
+    "@songsSessionOff": {
+        "description": "In the dialog with the sessions, while the console did not say them"
+    },
+    "songsSessionEmpty": "Segno has no saved sessions yet.",
+    "@songsSessionEmpty": {
+        "description": "In the dialog with the sessions, when the console has none"
+    },
+    "songsRemove": "Remove {song}",
+    "@songsRemove": {
+        "description": "Read by a screen reader for the button that takes a song out of the set or deletes it",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsRemoveTitle": "Remove {song}?",
+    "@songsRemoveTitle": {
+        "description": "Title of the question before a song goes",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsRemoveSet": "Out of the set, it stays on this device. Deleted, its parts and words go too.",
+    "@songsRemoveSet": {
+        "description": "Question before a song of the set goes"
+    },
+    "songsRemoveOther": "Its parts and words go too.",
+    "@songsRemoveOther": {
+        "description": "Question before a song that is not in the set goes"
+    },
+    "songsTakeOut": "Take out of the set",
+    "@songsTakeOut": {
+        "description": "Button: the song stays, but not in the set"
+    },
+    "songsDelete": "Delete",
+    "@songsDelete": {
+        "description": "Button: deletes the song"
+    },
+    "songsTakenOut": "{song} is out of the set",
+    "@songsTakenOut": {
+        "description": "Toast after a song was taken out of the set",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsDeleted": "{song} deleted",
+    "@songsDeleted": {
+        "description": "Toast after a song was deleted",
+        "placeholders": {
+            "song": {
+                "type": "String"
             }
         }
     },

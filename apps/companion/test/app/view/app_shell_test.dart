@@ -17,7 +17,7 @@ void main() {
         tester.useScreen(size);
         await tester.pumpWholeApp();
         await tester.tap(find.text('Beat'));
-        await tester.pumpAndSettle();
+        await tester.settle();
 
         Finder tab(String label) =>
             find.descendant(of: find.byType(bar), matching: find.text(label));
