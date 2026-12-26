@@ -7,12 +7,15 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -28,6 +31,7 @@ import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
@@ -41,7 +45,40 @@ class MockSoundBloc extends MockBloc<LooperEvent, LooperState>
 
 class MockSoundRepository extends Mock implements LooperRepository;
 
-class _MockControlCubit extends MockCubit<ControlState> implements ControlCubit;
+/// The control's own state, taking the two changes the page makes to it.
+class FakeSoundControl extends Cubit<ControlState> implements ControlCubit {
+  new() : super(const ControlState());
+
+  /// Whether the next change is refused for room.
+  bool full = false;
+
+  void _admit() {
+    if (full) throw const FxReachOverBudget();
+  }
+
+  /// Puts [next] in force, as another page would.
+  void put(ControlState next) => emit(next);
+
+  @override
+  Future<void> setGlobalBindings(PedalBindingSet next) async {
+    if (next == state.globalBindings) return;
+    _admit();
+    emit(state.copyWith(globalBindings: next));
+  }
+
+  @override
+  Future<void> changePedalSetup(
+    PedalSetup Function(PedalSetup current) change,
+  ) async {
+    _admit();
+    emit(state.copyWith(pedalSetup: change(state.pedalSetup)));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _MockSoundPedal extends MockCubit<PedalState> implements PedalCubit;
 
 class MockSoundTempo extends MockCubit<TempoState> implements TempoCubit;
 
@@ -464,6 +501,7 @@ class SoundHarness {
   );
   final MockSoundTempo tempo = MockSoundTempo();
   final MockSoundBacking backing = MockSoundBacking();
+  final FakeSoundControl control = FakeSoundControl();
   late MonitorCubit monitors;
 
   /// The rig's later states.
@@ -483,6 +521,7 @@ class SoundHarness {
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
     bool highContrast = false,
+    Set<PedalCtrlJack> ctrl = const {},
   }) async {
     addTearDown(changes.close);
     when(() => repository.state).thenReturn(rig);
@@ -493,6 +532,19 @@ class SoundHarness {
       repository: repository,
       settings: settings,
       bloc: bloc,
+      control: control,
+      rig: ControlRig(
+        chains: {
+          for (final track in rig.tracks) ...{
+            FxAddress(stage: FxStage.track, index: track.channel):
+                track.effects,
+            for (final (lane, each) in track.lanes.indexed)
+              FxAddress(stage: FxStage.loop, index: track.channel, lane: lane):
+                  each.effects,
+          },
+        },
+      ),
+      ctrl: ctrl,
       tempo: tempo,
       backing: backing,
       page: page,
@@ -517,6 +569,7 @@ class LiveSound {
   );
   final MockSoundTempo tempo = MockSoundTempo();
   final MockSoundBacking backing = MockSoundBacking();
+  final FakeSoundControl control = FakeSoundControl();
   final StreamController<void> _polls = StreamController.broadcast();
   late final LooperRepository repository = LooperRepository(
     engine: engine,
@@ -535,6 +588,7 @@ class LiveSound {
     Widget page = const SoundPage(),
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
+    Set<PedalCtrlJack> ctrl = const {},
   }) async {
     _moving = moving;
     le.TrackSnapshot track(
@@ -610,6 +664,9 @@ class LiveSound {
       settings: settings,
       bloc: bloc,
       persistence: persistence,
+      control: control,
+      rig: readControlRig(repository),
+      ctrl: ctrl,
       tempo: tempo,
       backing: backing,
       page: page,
@@ -651,6 +708,9 @@ Future<MonitorCubit> _mountSound(
   required LooperRepository repository,
   required SettingsRepository settings,
   required LooperBloc bloc,
+  required FakeSoundControl control,
+  required ControlRig rig,
+  required Set<PedalCtrlJack> ctrl,
   required MockSoundTempo tempo,
   required MockSoundBacking backing,
   required Widget page,
@@ -725,8 +785,21 @@ Future<MonitorCubit> _mountSound(
       await tracks.rename(i, name);
     }
   }
-  final control = _MockControlCubit();
-  when(() => control.state).thenReturn(ControlState(cursor: cursor));
+  control.put(control.state.copyWith(cursor: cursor, rig: rig));
+  addTearDown(() => unawaited(control.close()));
+  final pedal = _MockSoundPedal();
+  when(() => pedal.state).thenReturn(
+    PedalState(
+      status: PedalLinkStatus.connected,
+      ctrl: {
+        for (final jack in ctrl)
+          PedalCtrlInput(jack, PedalCtrlContact.tip): const PedalCtrlReading(
+            kind: PedalCtrlKind.switchPedal,
+            value: 0,
+          ),
+      },
+    ),
+  );
   when(() => tempo.state)
       .thenReturn(const TempoState(bpm: 84, clickOutputMask: 0xC));
   when(() => backing.state)
@@ -750,6 +823,7 @@ Future<MonitorCubit> _mountSound(
           BlocProvider.value(value: presets),
           BlocProvider.value(value: catalogues),
           BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<PedalCubit>.value(value: pedal),
           BlocProvider<TempoCubit>.value(value: tempo),
           BlocProvider<BackingMixCubit>.value(value: backing),
           BlocProvider<NoticesCubit>(create: (_) => NoticesCubit()),
