@@ -256,7 +256,6 @@ static void test_drum_sampler_gate(void) {
   le_pad_samples_free(&g_drs.samples);
 }
 
-/* What the shared voice budget and a choke ask of it. */
 /* Loop points set while the loop crosses back to its start are played from
  * the end of that crossfade on. */
 static void test_drum_sampler_loop_moves(void) {
@@ -280,6 +279,7 @@ static void test_drum_sampler_loop_moves(void) {
   le_pad_samples_free(&g_drs.samples);
 }
 
+/* What the shared voice budget and a choke ask of it. */
 static void test_drum_sampler_cut(void) {
   printf("test_drum_sampler_cut\n");
   static float l[256], r[256];
