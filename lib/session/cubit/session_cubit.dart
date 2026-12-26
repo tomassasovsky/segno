@@ -1390,6 +1390,7 @@ class SessionCubit({
         applied = true;
         // Stored for no interface, its input and output settings are none's.
         if (device.isEmpty) _mixSettings.interfaceReplaced();
+        if (instruments != null) _captureSettings.playFirstInstrument();
         // At once, before anything can be recorded over the opened audio.
         _repository.noteOpened(id);
         final notice = conversion == null || path == null
