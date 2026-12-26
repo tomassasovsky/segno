@@ -457,6 +457,7 @@ static void le_clock_fade_move(le_engine* e, int32_t c, uint64_t frame) {
 static void le_clock_play(le_engine* e, int32_t c, uint64_t frame) {
   le_track* t = &e->tracks[c];
   store_i32(&t->a_state, LE_TRACK_PLAYING);
+  e->wait[c].alone = 0;
   le_track_gate_mutes(t);
   le_plog_push(e, frame, (le_command){.code = LE_CMD_PLAY, .arg_i = c});
   if (e->trk_play_gain[c] > 0.0f) le_clock_fade_move(e, c, frame);

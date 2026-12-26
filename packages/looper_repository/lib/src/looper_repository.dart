@@ -4960,9 +4960,11 @@ class LooperRepository {
   /// over [fadeSeconds], after which its own Fade is back. A second call
   /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
   ///
-  /// With [all] every running track stops with it, on the same frame. In
-  /// Sync the primary track always takes the others along. A track stopped
-  /// alone stays stopped when the rig later starts again from a full stop.
+  /// With [all] whatever runs when the stop lands stops on that frame, but
+  /// for the tracks a [play] or [record] called off, and [channel] may be
+  /// stopped itself. Calling off [channel] calls all of it off. In Sync the
+  /// primary track always takes the others along. A track stopped alone stays
+  /// stopped when the rig later starts again from a full stop.
   EngineResult stopTrackWhen(
     TrackStop when, {
     int channel = 0,

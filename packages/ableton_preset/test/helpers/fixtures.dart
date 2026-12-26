@@ -5,7 +5,6 @@
 //
 // Markup is split across adjacent strings where no whitespace belongs.
 // ignore_for_file: missing_whitespace_between_adjacent_strings
-// ignore_for_file: no_adjacent_strings_in_list
 
 import 'dart:convert';
 import 'dart:io';
@@ -203,12 +202,13 @@ String samplePart(String place, {int root = 60}) =>
 
 /// A sample player preset document ([device]) playing [parts].
 String samplerPreset(String device, Iterable<String> parts) =>
-    devicePreset(device, [
-      manual('On', true),
-      '<Player><MultiSampleMap><SampleParts>${parts.join()}</SampleParts>'
-          '${leaf('LayerCrossfade', 0)}</MultiSampleMap>'
-          '${manual('Reverse', false)}</Player>',
-    ]);
+    devicePreset(device, [manual('On', true), samplerPlayer(parts)]);
+
+/// A sample player's settings that hold its samples, [parts].
+String samplerPlayer(Iterable<String> parts) =>
+    '<Player><MultiSampleMap><SampleParts>${parts.join()}</SampleParts>'
+    '${leaf('LayerCrossfade', 0)}</MultiSampleMap>'
+    '${manual('Reverse', false)}</Player>';
 
 /// The settings of Impulse's slot [slot], with invented values.
 List<String> impulseSlot(int slot) => [

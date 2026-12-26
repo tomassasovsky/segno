@@ -171,6 +171,7 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
       values: Map.unmodifiable(state.values),
       wavetables: sound.wavetables,
       zones: sound.zones,
+      effects: sound.effects,
     );
     final saved = await _settings.saveSound(
       name: sound.presetName,

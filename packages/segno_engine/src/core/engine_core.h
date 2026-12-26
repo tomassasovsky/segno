@@ -72,11 +72,13 @@ static inline void le_waits_reset(le_engine* e) {
   e->waits = 0u;
   e->start_waits = 0u;
   e->stops_landed = 0u;
+  e->stop_all.w.kind = LE_WAIT_NONE;
   for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
     le_track_wait* w = &e->wait[c];
     if (w->fade_kept) e->tracks[c].fade = w->keep;
-    w->kind = LE_WAIT_NONE;
+    w->w.kind = LE_WAIT_NONE;
     w->fade_kept = 0;
+    w->fading = 0;
     w->alone = 0;
     atomic_store_explicit(&w->a_wait, 0u, memory_order_relaxed);
   }

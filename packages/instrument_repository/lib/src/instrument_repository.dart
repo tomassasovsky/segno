@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/ableton_effects.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
 import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
@@ -155,6 +156,12 @@ class InstrumentRepository {
     (_) => ['', ''],
   );
 
+  /// The effects each slot was last given.
+  final _effectsSent = List<List<AbletonEffect>>.filled(
+    kMaxInstruments,
+    const [],
+  );
+
   /// The zones each slot's sample player was handed, or asked for and still
   /// being read; null when none were.
   final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
@@ -236,7 +243,8 @@ class InstrumentRepository {
   bool plays(Sound sound) => switch (sound) {
     PatchSound(:final id) => _sounds.byId(id) != null,
     final AbletonSound sound =>
-      abletonDevices[sound.device]?.engineValues(sound) != null,
+      abletonDevices[sound.device]?.engineValues(sound) != null &&
+          engineEffects(sound.effects) != null,
   };
 
   /// The parameters of Live device [device] (its element name, `Drift`) in
@@ -573,7 +581,11 @@ class InstrumentRepository {
       case final AbletonSound saved:
         final table = abletonDevices[saved.device];
         final values = table?.engineValues(deviceDraft ?? saved);
-        if (table == null || values == null) return _silent;
+        if (table == null ||
+            values == null ||
+            engineEffects(saved.effects) == null) {
+          return _silent;
+        }
         return (
           patch: null,
           device: table.engine,
@@ -593,6 +605,7 @@ class InstrumentRepository {
       for (final tables in _tablesSent) {
         tables.fillRange(0, tables.length, '');
       }
+      _effectsSent.fillRange(0, kMaxInstruments, const []);
       _zonesSent.fillRange(0, kMaxInstruments, null);
       _padsSent.fillRange(0, kMaxInstruments, null);
       for (final places in [..._zonesMissing, ..._padsMissing]) {
@@ -814,6 +827,7 @@ class InstrumentRepository {
       want.device == InstrumentDevice.impulse ? want.saved : null,
       _padsSent,
     );
+    _sendEffects(slot, want.saved?.effects ?? const []);
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -867,6 +881,16 @@ class InstrumentRepository {
           .isOk;
     }
     if (all) _sent[slot] = want;
+  }
+
+  /// Gives [slot] the effects its rack plays, once: whatever the slot plays
+  /// passes them, so one that plays no rack has none.
+  void _sendEffects(int slot, List<AbletonEffect> effects) {
+    if (_listEquals(_effectsSent[slot], effects)) return;
+    final values = engineEffects(effects);
+    if (values == null) return;
+    final result = _engine.setInstrumentEffects(slot: slot, effects: values);
+    if (result.isOk) _effectsSent[slot] = effects;
   }
 
   /// Hands [slot]'s two oscillators the wavetables [names] give, each once

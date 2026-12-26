@@ -112,6 +112,7 @@ typedef struct le_command {
       int32_t value;
       uint32_t sequence;
       int32_t cancel_count_in; /* admission was an owned countdown cancellation */
+      int32_t undo; /* an Undo ends the pass: a stop that waits is kept */
     } clock;
     struct { /* SET_CLOCK_SYNC (#1228): one complete sync vector. */
       int32_t port, follow_transport, loss_policy;

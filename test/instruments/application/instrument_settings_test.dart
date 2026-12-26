@@ -709,6 +709,20 @@ void main() {
     expect(looper.isSource(kInstrumentSourceBase + 1), isFalse);
   });
 
+  test("Save as sound keeps a rack's effects", () async {
+    const effects = [
+      AbletonEffect(device: 'Reverb', values: {'DryWet': 0.5}),
+    ];
+    const sound = AbletonSound(
+      device: 'Drift',
+      presetName: 'Deep',
+      values: {},
+      effects: effects,
+    );
+    expect(await settings.saveSound(name: 'Deep', sound: sound), isTrue);
+    expect(settings.savedSounds.single.sound.effects, effects);
+  });
+
   test('two quick Save as sound taps keep both copies', () async {
     const sound = AbletonSound(device: 'Drift', presetName: 'Pad', values: {});
     final gate = store.hold('instruments.saved_sounds');

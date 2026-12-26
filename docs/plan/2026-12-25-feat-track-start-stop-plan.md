@@ -50,7 +50,7 @@ whether every track stops too). `le_engine_play` and `le_engine_stop_track`
 do what they did.
 
 At most one start or stop waits on a track (`le_track_wait`,
-`engine_track_wait.inc`):
+`engine_track_wait.inc`), and one stop of the whole rig beside them:
 
 | Wait | Lands | Then |
 | --- | --- | --- |
@@ -70,8 +70,16 @@ At most one start or stop waits on a track (`le_track_wait`,
 - **The loop runs on for a waiting start** even if every other track stops.
 - **Captures.** A take or an overdub ends first, on its record-timing grid.
   An overdub stopped with End records to the end of its pass.
-- **The primary in Sync** takes every running track along, on one frame. So
-  does any stop with `all`.
+- **A stop of the whole rig** (`all`, or the running primary in Sync) names
+  no tracks. When it lands, whatever runs stops on that frame, a track started
+  meanwhile included. Play or Record on one track calls that track off; on the
+  track the stop was asked on, it calls the whole stop off.
+- **A stop is never dropped by something else.** It is judged each frame by
+  what the tracks do then, so it lands however a capture ends: another
+  track's Record, a mute, an Undo or a new record timing.
+- **What runs the loop** is one question with one answer on each side of the
+  ring: a sounding or recording track, a waiting start, or a Band section due
+  at the next top.
 - **Stopped alone.** Starting anything on a stopped rig resumes the loops
   that were playing. A track the player had stopped alone before that stays
   stopped until it is played.
