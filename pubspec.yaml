@@ -9,6 +9,8 @@ environment:
   flutter: ^3.50.0
 
 dependencies:
+  audio_values:
+    path: packages/audio_values
   backing_repository:
     path: packages/backing_repository
   bloc: ^9.2.2
@@ -18,6 +20,10 @@ dependencies:
   # double-tap detector reads time through the fake-clock seam widget tests
   # drive (test pointer events carry no usable timestamps).
   clock: ^1.1.2
+  companion_protocol:
+    path: packages/companion_protocol
+  companion_repository:
+    path: packages/companion_repository
   console_facts_repository:
     path: packages/console_facts_repository
   console_services_repository:

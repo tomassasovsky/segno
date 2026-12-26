@@ -1,0 +1,31 @@
+name: take_player_client
+description: >-
+  Data client that plays audio files together on one clock, with
+  flutter_soloud.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  equatable: ^3.0.0
+  flutter:
+    sdk: flutter
+  flutter_soloud: 5.6.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0
+
+# Read from the package that is tested or built only, so each one that reaches
+# the player says it too.
+hooks:
+  user_defines:
+    flutter_soloud:
+      # Takes are WAV: without the other codecs, nothing is downloaded to
+      # build it.
+      no_xiph_libs: true

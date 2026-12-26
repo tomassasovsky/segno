@@ -1,0 +1,36 @@
+name: companion_ui
+description: >-
+  The look of the companion app: its theme, its font and its widgets. It takes
+  every text through a constructor and knows no console.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^11.0.0
+
+flutter:
+  assets:
+    # The font's licence has to travel with it.
+    - assets/fonts/OFL-Inter.txt
+
+  fonts:
+    # The faces the design uses. Text of any lighter weight takes Medium.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

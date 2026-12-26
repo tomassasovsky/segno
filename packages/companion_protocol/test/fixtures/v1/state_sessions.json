@@ -1,0 +1,20 @@
+{
+  "key": "sessions",
+  "value": {
+    "current": "paper-lanterns",
+    "currentName": "Paper Lanterns",
+    "status": "failed",
+    "error": "audioDamaged",
+    "failed": "harbour",
+    "items": [
+      {
+        "id": "paper-lanterns",
+        "name": "Paper Lanterns",
+        "tracks": 4,
+        "bpm": 92.0,
+        "num": 4,
+        "den": 4
+      }
+    ]
+  }
+}

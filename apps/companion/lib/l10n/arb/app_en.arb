@@ -1,0 +1,1207 @@
+{
+    "@@locale": "en",
+    "@@app": "App",
+    "appTitle": "Segno",
+    "@appTitle": {
+        "description": "The app's name, in the system's list of open apps"
+    },
+    "tabsLabel": "Pages",
+    "@tabsLabel": {
+        "description": "Read by a screen reader for the row of tabs as a whole"
+    },
+    "tabMix": "Mix",
+    "@tabMix": {
+        "description": "Tab: the levels of the tracks"
+    },
+    "tabSounds": "Sounds",
+    "@tabSounds": {
+        "description": "Tab: the pedals of each track and input"
+    },
+    "tabBeat": "Beat",
+    "@tabBeat": {
+        "description": "Tab: the drum pads"
+    },
+    "tabWords": "Words",
+    "@tabWords": {
+        "description": "Tab: the words of the song"
+    },
+    "tabSongs": "Songs",
+    "@tabSongs": {
+        "description": "Tab: the songs and their order in the set"
+    },
+    "tabTakes": "Takes",
+    "@tabTakes": {
+        "description": "Tab: the recorded takes"
+    },
+    "segnoOn": "Segno is on",
+    "@segnoOn": {
+        "description": "The console is on and answers"
+    },
+    "segnoOff": "Segno is off",
+    "@segnoOff": {
+        "description": "The console is off or does not answer"
+    },
+    "segnoOffText": "Switch it on to change sounds, levels and the beat from here. You can still plan songs and listen to recordings.",
+    "@segnoOffText": {
+        "description": "Under “Segno is off” on the pages that need the console"
+    },
+    "close": "Close",
+    "@close": {
+        "description": "Button: closes a dialog"
+    },
+    "cancel": "Cancel",
+    "@cancel": {
+        "description": "Button: closes a dialog and changes nothing"
+    },
+    "save": "Save",
+    "@save": {
+        "description": "Button: keeps the name that was typed"
+    },
+    "undo": "Undo",
+    "@undo": {
+        "description": "Button: takes the last change back"
+    },
+    "redo": "Redo",
+    "@redo": {
+        "description": "Button: makes the change again that was taken back"
+    },
+    "play": "Play",
+    "@play": {
+        "description": "Button: starts the music"
+    },
+    "stop": "Stop",
+    "@stop": {
+        "description": "Button: stops the music"
+    },
+    "nameLabel": "Name",
+    "@nameLabel": {
+        "description": "Read by a screen reader for the field of a dialog that asks for a name"
+    },
+    "nameEmpty": "Type a name first.",
+    "@nameEmpty": {
+        "description": "Under the field for a name that is empty"
+    },
+    "barCount": "{count, plural, =1{1 bar} other{{count} bars}}",
+    "@barCount": {
+        "description": "The length of a part",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "tempo": "{bpm} BPM",
+    "@tempo": {
+        "description": "A tempo",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "levelOff": "Off",
+    "@levelOff": {
+        "description": "The level of a fader at its lowest end, in place of decibels"
+    },
+    "panCentre": "Centre",
+    "@panCentre": {
+        "description": "The place of a track in the middle"
+    },
+    "panLeft": "L{amount}",
+    "@panLeft": {
+        "description": "The place of a track to the left, in percent",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "panRight": "R{amount}",
+    "@panRight": {
+        "description": "The place of a track to the right, in percent",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "levelOf": "{name} level",
+    "@levelOf": {
+        "description": "Read by a screen reader for the fader of a track or an input",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "panOf": "{name} pan",
+    "@panOf": {
+        "description": "Read by a screen reader for the pan of a track or an input",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundOf": "Sound of {name}",
+    "@soundOf": {
+        "description": "Read by a screen reader for the button to the pedals of a track",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "muteTrack": "{name}: mute",
+    "@muteTrack": {
+        "description": "Read by a screen reader for the button that mutes a track that sounds",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "unmuteTrack": "{name}: bring it in",
+    "@unmuteTrack": {
+        "description": "Read by a screen reader for the button of a track that is muted",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "trackOn": "On",
+    "@trackOn": {
+        "description": "Under the name of a track that sounds"
+    },
+    "trackMuted": "Muted",
+    "@trackMuted": {
+        "description": "Under the name of a track that is muted"
+    },
+    "@@connect": "Connect",
+    "connectTitle": "Connect to Segno",
+    "@connectTitle": {
+        "description": "Title of the page that finds and pairs a console"
+    },
+    "@@playing": "Playing",
+    "playingPrevious": "Song before",
+    "@playingPrevious": {
+        "description": "Button: goes to the song before in the set"
+    },
+    "playingNext": "Next song",
+    "@playingNext": {
+        "description": "Button: goes to the next song in the set"
+    },
+    "playingPlace": "Song {number} of {count}",
+    "@playingPlace": {
+        "description": "Under the name of the song",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "playingNotInSet": "Not in the set",
+    "@playingNotInSet": {
+        "description": "Under the name of a song that is not in the set"
+    },
+    "playingSlower": "Slower",
+    "@playingSlower": {
+        "description": "Button: makes the tempo slower"
+    },
+    "playingFaster": "Faster",
+    "@playingFaster": {
+        "description": "Button: makes the tempo faster"
+    },
+    "playingTap": "Tap",
+    "@playingTap": {
+        "description": "Button to tap the tempo on, short"
+    },
+    "playingTapLabel": "Tap the tempo",
+    "@playingTapLabel": {
+        "description": "Read by a screen reader for the button to tap the tempo on"
+    },
+    "@@mix": "Mix",
+    "mixRecordsHere": "{inputs} records here",
+    "@mixRecordsHere": {
+        "description": "On an empty track: the input it would record",
+        "placeholders": {
+            "inputs": {
+                "type": "String"
+            }
+        }
+    },
+    "mixEmpty": "Empty",
+    "@mixEmpty": {
+        "description": "On a track with nothing recorded"
+    },
+    "@@sounds": "Sounds",
+    "soundsOwn": "Your own sound",
+    "@soundsOwn": {
+        "description": "The name of pedals that the player put together"
+    },
+    "soundsChoose": "Choose a sound",
+    "@soundsChoose": {
+        "description": "On the button of a track or an input without pedals"
+    },
+    "soundsMute": "Mute",
+    "@soundsMute": {
+        "description": "Button: mutes the track or the input whose pedals are shown"
+    },
+    "soundsEffectsOff": "Effects off",
+    "@soundsEffectsOff": {
+        "description": "Button: plays the track or the input without its pedals"
+    },
+    "soundsEffectsAreOff": "Effects are off",
+    "@soundsEffectsAreOff": {
+        "description": "On the pedals while they are switched off together"
+    },
+    "soundsLoop": "Its loop",
+    "@soundsLoop": {
+        "description": "Where the cable of a track begins"
+    },
+    "soundsAllKnobs": "All knobs",
+    "@soundsAllKnobs": {
+        "description": "Button under a pedal: shows every knob of it"
+    },
+    "soundsEveryKnob": "Every knob on {pedal}",
+    "@soundsEveryKnob": {
+        "description": "Read by a screen reader for “All knobs”",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsAddPedal": "Add a pedal",
+    "@soundsAddPedal": {
+        "description": "Button, and title of the dialog with the pedals"
+    },
+    "soundsLevel": "Level",
+    "@soundsLevel": {
+        "description": "Over the slider of the shown track or input"
+    },
+    "soundsPan": "Pan",
+    "@soundsPan": {
+        "description": "Over the slider of the shown track or input"
+    },
+    "soundsRecordsTo": "Records to track",
+    "@soundsRecordsTo": {
+        "description": "Over the numbers of the tracks an input records to"
+    },
+    "soundsRigs": "Inputs and tracks",
+    "@soundsRigs": {
+        "description": "Read by a screen reader for the row that chooses whose pedals show"
+    },
+    "soundsPick": "Pick a sound for {name}",
+    "@soundsPick": {
+        "description": "Title of the dialog with the ready sounds",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsNone": "No effects",
+    "@soundsNone": {
+        "description": "The ready sound without any pedal"
+    },
+    "soundsRemove": "Remove",
+    "@soundsRemove": {
+        "description": "Button: takes the pedal away"
+    },
+    "@@beat": "Beat",
+    "beatKit": "Kit",
+    "@beatKit": {
+        "description": "Over the name of the drum kit"
+    },
+    "beatLevel": "Level",
+    "@beatLevel": {
+        "description": "Over the slider of the drum kit"
+    },
+    "beatKick": "Kick",
+    "@beatKick": {
+        "description": "A drum pad"
+    },
+    "beatSnare": "Snare",
+    "@beatSnare": {
+        "description": "A drum pad"
+    },
+    "beatClap": "Clap",
+    "@beatClap": {
+        "description": "A drum pad"
+    },
+    "beatHats": "Hats",
+    "@beatHats": {
+        "description": "A drum pad"
+    },
+    "@@words": "Words",
+    "wordsStart": "Start",
+    "@wordsStart": {
+        "description": "Button: starts the loops and the words"
+    },
+    "wordsFollow": "Follow from the next bar",
+    "@wordsFollow": {
+        "description": "Button: starts the words while the loops play"
+    },
+    "wordsStay": "Stay here",
+    "@wordsStay": {
+        "description": "Button: repeats this part until it is tapped again"
+    },
+    "wordsNextPart": "Next part",
+    "@wordsNextPart": {
+        "description": "Button: goes to the next part"
+    },
+    "wordsStop": "Stop words",
+    "@wordsStop": {
+        "description": "Button: the words stop, the loops go on"
+    },
+    "wordsSmaller": "Smaller words",
+    "@wordsSmaller": {
+        "description": "Button: makes the words smaller"
+    },
+    "wordsBigger": "Bigger words",
+    "@wordsBigger": {
+        "description": "Button: makes the words bigger"
+    },
+    "wordsGoTo": "Go to {part}",
+    "@wordsGoTo": {
+        "description": "Read by a screen reader for a part in the bar over the words",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "wordsBeginsWith": "Begins with",
+    "@wordsBeginsWith": {
+        "description": "Over the first part before the words start"
+    },
+    "wordsStayingOn": "Staying on",
+    "@wordsStayingOn": {
+        "description": "Over the part that repeats"
+    },
+    "wordsStayHint": "Tap Stay here again to go on.",
+    "@wordsStayHint": {
+        "description": "Under the part that repeats"
+    },
+    "wordsNext": "Next",
+    "@wordsNext": {
+        "description": "Over the part that comes next"
+    },
+    "wordsLast": "Last part",
+    "@wordsLast": {
+        "description": "Over what comes after the song"
+    },
+    "wordsThen": "Then {song}",
+    "@wordsThen": {
+        "description": "The next song in the set",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "wordsEndOfSet": "End of the set",
+    "@wordsEndOfSet": {
+        "description": "In place of the next song after the last one"
+    },
+    "wordsBars": "{count, plural, =1{bar} other{bars}}",
+    "@wordsBars": {
+        "description": "After a big number: how many bars are left",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "wordsComesIn": "+ {track}",
+    "@wordsComesIn": {
+        "description": "A track that the next part adds",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "wordsGoesOut": "− {track}",
+    "@wordsGoesOut": {
+        "description": "A track that the next part takes out",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "wordsSameTracks": "Same tracks",
+    "@wordsSameTracks": {
+        "description": "The next part adds and takes out nothing"
+    },
+    "wordsNone": "No words here",
+    "@wordsNone": {
+        "description": "On a part without words"
+    },
+    "wordsIsLast": "This is the last part",
+    "@wordsIsLast": {
+        "description": "Toast: there is no next part"
+    },
+    "@@songs": "Songs",
+    "songsSummary": "{count, plural, =1{1 song} other{{count} songs}} · {minutes} min",
+    "@songsSummary": {
+        "description": "Under the name of the set",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "songsRename": "Rename",
+    "@songsRename": {
+        "description": "Button: changes the name of the set"
+    },
+    "songsNameSet": "Name the set",
+    "@songsNameSet": {
+        "description": "Title of the dialog for the name of the set"
+    },
+    "songsSetEmpty": "Add songs from below to make a set.",
+    "@songsSetEmpty": {
+        "description": "In a set without songs"
+    },
+    "songsNotInSet": "Not in the set",
+    "@songsNotInSet": {
+        "description": "Title over the songs that are not in the set"
+    },
+    "songsAllInSet": "Every song is in the set.",
+    "@songsAllInSet": {
+        "description": "Under “Not in the set” when there is none"
+    },
+    "songsNew": "New song",
+    "@songsNew": {
+        "description": "Button, title of its dialog, and the name it suggests"
+    },
+    "songsMake": "Make it",
+    "@songsMake": {
+        "description": "Button: makes the new song"
+    },
+    "songsRowDetail": "{bpm} BPM · {length}",
+    "@songsRowDetail": {
+        "description": "Under the name of a song: its tempo, and its length as 3:20",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "songsMove": "Move {song}. Use the up and down arrow keys",
+    "@songsMove": {
+        "description": "Read by a screen reader for the grip that moves a song in the set",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsAdd": "Add {song} to the set",
+    "@songsAdd": {
+        "description": "Read by a screen reader for the button beside a song",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsAdded": "{song} is in the set",
+    "@songsAdded": {
+        "description": "Toast after a song was added",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsBack": "Back to the set",
+    "@songsBack": {
+        "description": "Button on a phone: from a song to the list"
+    },
+    "songsName": "Song name",
+    "@songsName": {
+        "description": "Read by a screen reader for the field with the name of the song"
+    },
+    "songsAddPart": "Add a part",
+    "@songsAddPart": {
+        "description": "Button after the last part"
+    },
+    "songsPartNumber": "Part {number}",
+    "@songsPartNumber": {
+        "description": "The name of an added part until it gets another one",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "songsVerse": "Verse",
+    "@songsVerse": {
+        "description": "The name of the first part of a new song"
+    },
+    "songsChorus": "Chorus",
+    "@songsChorus": {
+        "description": "The name of the second part of a new song"
+    },
+    "songsPartName": "Part name",
+    "@songsPartName": {
+        "description": "Read by a screen reader for the field with the name of the part"
+    },
+    "songsShorter": "Shorter",
+    "@songsShorter": {
+        "description": "Button: takes a bar from the part"
+    },
+    "songsLonger": "Longer",
+    "@songsLonger": {
+        "description": "Button: adds a bar to the part"
+    },
+    "songsPartEarlier": "Move the part earlier",
+    "@songsPartEarlier": {
+        "description": "Button: swaps the part with the one before"
+    },
+    "songsPartLater": "Move the part later",
+    "@songsPartLater": {
+        "description": "Button: swaps the part with the one after"
+    },
+    "songsPartCopy": "Copy",
+    "@songsPartCopy": {
+        "description": "Button: puts a copy after the part"
+    },
+    "songsPartRemove": "Remove the part",
+    "@songsPartRemove": {
+        "description": "Button: takes the part out of the song"
+    },
+    "songsPartRemoved": "{part} removed",
+    "@songsPartRemoved": {
+        "description": "Toast after a part was removed",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "songsWordsFor": "Words for {part}",
+    "@songsWordsFor": {
+        "description": "Read by a screen reader for the field with the words",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "songsWordsHint": "Words for this part, one line each",
+    "@songsWordsHint": {
+        "description": "In the empty field for the words"
+    },
+    "songsCell": "{track} in {part} {number}",
+    "@songsCell": {
+        "description": "Read by a screen reader for a square: whether a track plays in a part, with the place of the part",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            },
+            "part": {
+                "type": "String"
+            },
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "@@takes": "Takes",
+    "takesKept": "Kept",
+    "@takesKept": {
+        "description": "Button: shows only the takes with a star"
+    },
+    "takesKeep": "Keep {name}",
+    "@takesKeep": {
+        "description": "Read by a screen reader for the star of a take",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "takesNoneKept": "Nothing kept yet. Tap the star on a good one.",
+    "@takesNoneKept": {
+        "description": "In the list when it shows only the takes with a star"
+    },
+    "takesNone": "No recordings yet.",
+    "@takesNone": {
+        "description": "When there is no take"
+    },
+    "takesEdited": "Edited",
+    "@takesEdited": {
+        "description": "A take, or what of it to hear: with the changes of the player"
+    },
+    "takesDownloading": "Downloading",
+    "@takesDownloading": {
+        "description": "Under the name of a take that is coming"
+    },
+    "takesDownloaded": "Downloaded",
+    "@takesDownloaded": {
+        "description": "Under the name of a take that is on this device"
+    },
+    "takesBalanced": "Balance fixed",
+    "@takesBalanced": {
+        "description": "Under the name of a take whose tracks were made louder or softer"
+    },
+    "takesBack": "Back to takes",
+    "@takesBack": {
+        "description": "Button: from a take or its edit to the list"
+    },
+    "takesSend": "Send",
+    "@takesSend": {
+        "description": "Button: hands a file of the take to another app"
+    },
+    "takesEdit": "Edit",
+    "@takesEdit": {
+        "description": "Button: opens the take to change it"
+    },
+    "takesListen": "Listen",
+    "@takesListen": {
+        "description": "Button: plays the take"
+    },
+    "takesAsPlayed": "As played",
+    "@takesAsPlayed": {
+        "description": "What of an edited take to hear: the recording"
+    },
+    "takesNeverChanged": "The recording itself is never changed",
+    "@takesNeverChanged": {
+        "description": "Under the waveform of an edited take"
+    },
+    "takesTrim": "Drag the ends to trim · {from} to {to}",
+    "@takesTrim": {
+        "description": "Under the waveform, with the times as 0:12",
+        "placeholders": {
+            "from": {
+                "type": "String"
+            },
+            "to": {
+                "type": "String"
+            }
+        }
+    },
+    "takesStartsAt": "Starts at",
+    "@takesStartsAt": {
+        "description": "Read by a screen reader for the handle at the start of the waveform"
+    },
+    "takesEndsAt": "Ends at",
+    "@takesEndsAt": {
+        "description": "Read by a screen reader for the handle at the end of the waveform"
+    },
+    "takesPosition": "{at} of {length}",
+    "@takesPosition": {
+        "description": "What is heard now and how long the take is, as 0:12 of 3:20",
+        "placeholders": {
+            "at": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "takesBalance": "Fix the balance",
+    "@takesBalance": {
+        "description": "Title over a fader for each track"
+    },
+    "takesAsItWas": "As it was",
+    "@takesAsItWas": {
+        "description": "Button: puts the balance back"
+    },
+    "takesBackToHowItWas": "Back to how it was",
+    "@takesBackToHowItWas": {
+        "description": "Toast after the balance was put back"
+    },
+    "takesSendTitle": "Send {name}",
+    "@takesSendTitle": {
+        "description": "Title of the dialog to send a take",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendSong": "The song",
+    "@takesSendSong": {
+        "description": "What to send: one file"
+    },
+    "takesSendEdited": "{length}, with your edits",
+    "@takesSendEdited": {
+        "description": "Under “The song” of an edited take",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendTrimmed": "{length}, trimmed, with your balance",
+    "@takesSendTrimmed": {
+        "description": "Under “The song” of a take without an edit",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendTracks": "Every track on its own",
+    "@takesSendTracks": {
+        "description": "What to send: a file for each track"
+    },
+    "takesSendTracksText": "For mixing on a computer",
+    "@takesSendTracksText": {
+        "description": "Under “Every track on its own”"
+    },
+    "takesDownloadTitle": "Download the full recording",
+    "@takesDownloadTitle": {
+        "description": "Title of the dialog before a take can be edited"
+    },
+    "takesDownloadText": "Every track on its own, so you can change one without touching the others. After this you can edit it anywhere, with Segno switched off.",
+    "@takesDownloadText": {
+        "description": "In the dialog before a take can be edited"
+    },
+    "takesDownload": "Download",
+    "@takesDownload": {
+        "description": "Button: gets the files of a take"
+    },
+    "takesDownloadProgress": "{done} of {total}",
+    "@takesDownloadProgress": {
+        "description": "How much of a download is here, as 120 MB of 415 MB",
+        "placeholders": {
+            "done": {
+                "type": "String"
+            },
+            "total": {
+                "type": "String"
+            }
+        }
+    },
+    "takesDownloadWaits": "Waiting for Segno to be switched on",
+    "@takesDownloadWaits": {
+        "description": "In place of the progress while the console is off"
+    },
+    "takesDownloadOff": "Segno is off. Switch it on to download.",
+    "@takesDownloadOff": {
+        "description": "In the dialog when the console is off"
+    },
+    "takesDownloadDone": "Downloaded. You can edit it without Segno",
+    "@takesDownloadDone": {
+        "description": "Toast after a download"
+    },
+    "@@edit": "Edit",
+    "editTitle": "Edit",
+    "@editTitle": {
+        "description": "Title of the page that edits a take"
+    },
+    "editLoops": "Loops",
+    "@editLoops": {
+        "description": "Button: shows the loops of the take"
+    },
+    "editMix": "Mix",
+    "@editMix": {
+        "description": "Button: shows the levels of the take"
+    },
+    "editZoom": "Zoom",
+    "@editZoom": {
+        "description": "Between the two buttons that make the loops narrower and wider"
+    },
+    "editZoomOut": "Zoom out",
+    "@editZoomOut": {
+        "description": "Button: makes the loops narrower"
+    },
+    "editZoomIn": "Zoom in",
+    "@editZoomIn": {
+        "description": "Button: makes the loops wider"
+    },
+    "editLoop": "Loop",
+    "@editLoop": {
+        "description": "Button: plays what is picked over and over"
+    },
+    "editLoopLabel": "Loop what is picked",
+    "@editLoopLabel": {
+        "description": "Read by a screen reader for “Loop”"
+    },
+    "editLoopAll": "Loops the whole song. Pick a square or a part to loop just that",
+    "@editLoopAll": {
+        "description": "Toast: “Loop” with nothing picked"
+    },
+    "editToCheck": "{count} to check",
+    "@editToCheck": {
+        "description": "Button and title: how many things the app found",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "editTidy": "Tidy",
+    "@editTidy": {
+        "description": "Button in place of the number of things to check"
+    },
+    "editNothingToCheck": "Nothing to check",
+    "@editNothingToCheck": {
+        "description": "Read by a screen reader for “Tidy”"
+    },
+    "editSoundingTidy": "Sounding tidy",
+    "@editSoundingTidy": {
+        "description": "Title in place of the number of things to check"
+    },
+    "editHintSquares": "Tap a square to change it, an empty one to bring that loop in, or a part’s name to cut or move it.",
+    "@editHintSquares": {
+        "description": "Under the loops when the parts have names"
+    },
+    "editHintParts": "A new part starts each time a loop comes in or goes out. The same loops get the same letter. Tap one to name it.",
+    "@editHintParts": {
+        "description": "Under the loops when the parts have letters"
+    },
+    "editCheckTempo": "Is it {bpm} BPM in {signature}?",
+    "@editCheckTempo": {
+        "description": "Something to check, with a signature as 4/4",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            },
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "editCheckTempoText": "Worked out from the first loop",
+    "@editCheckTempoText": {
+        "description": "Under “Is it 96 BPM in 4/4?”"
+    },
+    "editCheckBeat": "Check the beat",
+    "@editCheckBeat": {
+        "description": "Button: opens “The beat”"
+    },
+    "editStopsAtOnce": "It stops all at once",
+    "@editStopsAtOnce": {
+        "description": "Something to check: the end of the take"
+    },
+    "editStopsAtOnceText": "No fade at the end",
+    "@editStopsAtOnceText": {
+        "description": "Under “It stops all at once”"
+    },
+    "editFadeEnd": "Fade it out",
+    "@editFadeEnd": {
+        "description": "Button: fades the last part out"
+    },
+    "editFadesNow": "It fades out now",
+    "@editFadesNow": {
+        "description": "Toast after “Fade it out”"
+    },
+    "editCell": "{track}, {part}, time {number}",
+    "@editCell": {
+        "description": "Read by a screen reader for a square of the grid",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            },
+            "part": {
+                "type": "String"
+            },
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editDone": "Done with this",
+    "@editDone": {
+        "description": "Button: picks nothing"
+    },
+    "editJustHere": "Just here",
+    "@editJustHere": {
+        "description": "Where a change goes: this square"
+    },
+    "editEveryPart": "Every {part}",
+    "@editEveryPart": {
+        "description": "Where a change goes: every part of that name",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "editEveryTime": "Every time",
+    "@editEveryTime": {
+        "description": "Where a change goes: every square of the track"
+    },
+    "editPlayedLive": "Played live, so it only happens here",
+    "@editPlayedLive": {
+        "description": "In place of where a change goes, for a track that is no loop"
+    },
+    "editVolume": "Volume",
+    "@editVolume": {
+        "description": "On the fader of a square or a track"
+    },
+    "editBringIn": "Bring it in",
+    "@editBringIn": {
+        "description": "Button: the loop sounds in this square"
+    },
+    "editTakeOut": "Take it out",
+    "@editTakeOut": {
+        "description": "Button: the loop does not sound in this square"
+    },
+    "editFadeIn": "Fade in",
+    "@editFadeIn": {
+        "description": "Button: gets louder over a square or a part"
+    },
+    "editFadeOut": "Fade out",
+    "@editFadeOut": {
+        "description": "Button: gets softer over a square or a part"
+    },
+    "editUsePart": "Use {part}",
+    "@editUsePart": {
+        "description": "Button: plays here what was played in another part",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "editUsedPart": "Now it’s the one from {part}",
+    "@editUsedPart": {
+        "description": "Toast after “Use Chorus 2”",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "editNothingHere": "Nothing was played on {track} here",
+    "@editNothingHere": {
+        "description": "Toast: an empty square of a track that was played live",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editNothingPlayed": "{track} wasn’t played in this take",
+    "@editNothingPlayed": {
+        "description": "Toast: an empty square of a track that was never played",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editBar": "Bar {number}",
+    "@editBar": {
+        "description": "A bar of the square, and its title when it is picked",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editBarSilent": "Silent",
+    "@editBarSilent": {
+        "description": "On a bar that does not sound"
+    },
+    "editBarAgain": "Bar {number} again",
+    "@editBarAgain": {
+        "description": "On a bar that plays another one",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editBarSilence": "Silence it",
+    "@editBarSilence": {
+        "description": "Button: the bar does not sound"
+    },
+    "editBarUse": "Use bar {number}",
+    "@editBarUse": {
+        "description": "Button: another bar sounds in place of this one",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editBarPutBack": "Put it back",
+    "@editBarPutBack": {
+        "description": "Button: the bar sounds itself again"
+    },
+    "editPartShorter": "Shorter",
+    "@editPartShorter": {
+        "description": "Button: takes the last time round from the part"
+    },
+    "editPartLonger": "Longer",
+    "@editPartLonger": {
+        "description": "Button: repeats the last time round of the part"
+    },
+    "editPartName": "Name it",
+    "@editPartName": {
+        "description": "Button: gives the part a name"
+    },
+    "editPartNameTitle": "Name this part",
+    "@editPartNameTitle": {
+        "description": "Title of the dialog for the name of one part"
+    },
+    "editPartNameAll": "Name all {count} of these",
+    "@editPartNameAll": {
+        "description": "Title of the dialog for the name of parts that are the same",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "editPartCut": "Cut it out",
+    "@editPartCut": {
+        "description": "Button: takes the part out"
+    },
+    "editPartIsCut": "{part} is cut out",
+    "@editPartIsCut": {
+        "description": "Toast after “Cut it out”",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            }
+        }
+    },
+    "editPartTwice": "Play it twice",
+    "@editPartTwice": {
+        "description": "Button: puts a copy after the part"
+    },
+    "editPartEarlier": "Earlier",
+    "@editPartEarlier": {
+        "description": "Button: swaps the part with the one before"
+    },
+    "editPartLater": "Later",
+    "@editPartLater": {
+        "description": "Button: swaps the part with the one after"
+    },
+    "editPlayFromHere": "Play from here",
+    "@editPlayFromHere": {
+        "description": "Button: plays from the start of the part"
+    },
+    "editWholeSong": "The whole song",
+    "@editWholeSong": {
+        "description": "Under the name of a picked track: what a change is for"
+    },
+    "editMute": "Mute",
+    "@editMute": {
+        "description": "Button: mutes the track"
+    },
+    "editAlone": "Alone",
+    "@editAlone": {
+        "description": "Button: only this track is heard"
+    },
+    "editWaiting": "Waiting",
+    "@editWaiting": {
+        "description": "Under the name of a track while another one is alone"
+    },
+    "editPan": "Pan",
+    "@editPan": {
+        "description": "On the slider of a track"
+    },
+    "editTiming": "Timing",
+    "@editTiming": {
+        "description": "On the slider that moves a track in time"
+    },
+    "editOnTheBeat": "On the beat",
+    "@editOnTheBeat": {
+        "description": "A track that is not moved"
+    },
+    "editLate": "{ms} ms late",
+    "@editLate": {
+        "description": "A track that sounds later than it was played",
+        "placeholders": {
+            "ms": {
+                "type": "int"
+            }
+        }
+    },
+    "editEarly": "{ms} ms early",
+    "@editEarly": {
+        "description": "A track that sounds earlier than it was played",
+        "placeholders": {
+            "ms": {
+                "type": "int"
+            }
+        }
+    },
+    "editBeatTitle": "The beat",
+    "@editBeatTitle": {
+        "description": "Title of the dialog with the bar lines"
+    },
+    "editBeatLabel": "The beat: {bpm} BPM in {signature}",
+    "@editBeatLabel": {
+        "description": "Read by a screen reader for the button that opens “The beat”",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            },
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "editBeatText": "The loops are in time whatever it says here. This only moves the bar lines, so you can cut and swap whole bars.",
+    "@editBeatText": {
+        "description": "In the dialog with the bar lines"
+    },
+    "editRoundIs": "One time round is",
+    "@editRoundIs": {
+        "description": "Before the number of bars of a loop"
+    },
+    "editBeatsInBar": "Beats in a bar",
+    "@editBeatsInBar": {
+        "description": "Before the number of beats"
+    },
+    "editFewerBars": "Fewer bars",
+    "@editFewerBars": {
+        "description": "Button: reads the loop as one bar less"
+    },
+    "editMoreBars": "More bars",
+    "@editMoreBars": {
+        "description": "Button: reads the loop as one bar more"
+    },
+    "editFewerBeats": "Fewer beats",
+    "@editFewerBeats": {
+        "description": "Button: reads a bar as one beat less"
+    },
+    "editMoreBeats": "More beats",
+    "@editMoreBeats": {
+        "description": "Button: reads a bar as one beat more"
+    },
+    "editBpmUnit": "BPM",
+    "@editBpmUnit": {
+        "description": "Under the number of the tempo"
+    },
+    "editHalfAsFast": "Half as fast",
+    "@editHalfAsFast": {
+        "description": "Button: reads the loop as half as many bars"
+    },
+    "editTwiceAsFast": "Twice as fast",
+    "@editTwiceAsFast": {
+        "description": "Button: reads the loop as twice as many bars"
+    },
+    "editTapAlong": "Tap along",
+    "@editTapAlong": {
+        "description": "Button to tap the beat on"
+    },
+    "editListenClick": "Listen with a click",
+    "@editListenClick": {
+        "description": "Button: plays the loop with a click on each beat"
+    }
+}

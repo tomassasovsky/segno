@@ -1,0 +1,19 @@
+/// Keeps the link to the console and a mirror of its state.
+library;
+
+export 'package:console_link_client/console_link_client.dart'
+    show
+        BadReply,
+        ConsoleAccess,
+        ConsoleAddress,
+        LinkException,
+        NoConsole,
+        PairingClosed,
+        SlowDown,
+        WrongCode;
+export 'package:discovery_client/discovery_client.dart' show FoundConsole;
+
+export 'src/console_clock.dart';
+export 'src/console_repository.dart';
+export 'src/console_state.dart';
+export 'src/control_hold.dart';

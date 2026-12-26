@@ -5,12 +5,13 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  # Any base branch: a stacked pull request's is the one below it.
   pull_request:
-    branches:
-      - master
     paths:
       - "pubspec.yaml"
       - "pubspec.lock"
+      - "apps/companion/pubspec.yaml"
+      - "apps/companion/pubspec.lock"
       - ".github/workflows/license_check.yaml"
   push:
     branches:
@@ -18,10 +19,12 @@ on:
     paths:
       - "pubspec.yaml"
       - "pubspec.lock"
+      - "apps/companion/pubspec.yaml"
+      - "apps/companion/pubspec.lock"
       - ".github/workflows/license_check.yaml"
 
-# Restore caches, never save them (#1787): this runs only for master, whose
-# PRs would each save a Flutter SDK copy (1.7 GB) under their own ref.
+# Restore caches, never save them (#1787): each pull request would save a
+# Flutter SDK copy (1.7 GB) under its own ref.
 cache-mode: read
 
 jobs:
@@ -35,3 +38,14 @@ jobs:
       # a transitive dep of the very_good_cli tooling, not shipped app code), so
       # skip it rather than fail the run on an "unknown" classification.
       skip_packages: "pubspec_lock_parse"
+
+  license_check_companion:
+    uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/license_check.yml@v2
+    with:
+      working_directory: "apps/companion"
+      flutter_version: "3.50.x"
+      # Zlib and pubspec_lock_parse: as above.
+      allowed: "MIT,BSD-3-Clause,BSD-2-Clause,Apache-2.0,Zlib"
+      # dbus is MPL-2.0. bonsoir and wakelock_plus bring it for Linux only, and
+      # the app ships for Android and iOS, so no build contains it.
+      skip_packages: "pubspec_lock_parse,dbus"

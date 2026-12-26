@@ -135,11 +135,13 @@ Run these before calling a change done:
   `flutter test --tags screenshots --update-goldens test/screenshots` (same
   absolute `flutter` path), and look at the new PNGs, against the
   approved artifact when there is one. CI renders them too and uploads the `screenshots` artifact.
-- `bloc lint lib test packages` must be clean. CI runs it as the analyze
+- `bloc lint lib test packages apps/companion` must be clean. CI runs it as the analyze
   job's `Bloc lint` step, and it enforces rules `dart analyze` does not (a
   cubit method returning anything but void fails here and passes there).
 - `dart run tool/check_no_widget_methods.dart` must pass: no method,
   function or getter returns a widget (Engineering principles).
+- `apps/companion` is an app of its own: run `flutter pub get`, its tests and
+  its screenshot suites from there. The checks above cover it from the root.
 - Formatting is automatic: a PostToolUse hook runs `dart format` on every
   edited `.dart` file that has a `.dart_tool/package_config.json` in its
   directory or an ancestor (it skips unresolved checkouts). Do not

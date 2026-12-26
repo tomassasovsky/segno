@@ -1,0 +1,46 @@
+{
+  "key": "board/track:0",
+  "value": {
+    "sound": {
+      "id": "vocal-close-reverb",
+      "name": "Close Reverb",
+      "changed": true
+    },
+    "runs": [
+      {
+        "input": 0,
+        "chains": [
+          "loop:0:0",
+          "track:0"
+        ],
+        "pedals": [
+          {
+            "slot": "1f2e3d4c-1",
+            "chain": "loop:0:0",
+            "look": "Reverb",
+            "name": "Reverb",
+            "plugin": false,
+            "controls": [
+              {
+                "i": 0,
+                "label": "Length",
+                "rest": 0.5,
+                "face": true
+              },
+              {
+                "i": 2,
+                "label": "Room",
+                "rest": 0.0,
+                "face": false,
+                "choices": [
+                  "Hall",
+                  "Plate"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

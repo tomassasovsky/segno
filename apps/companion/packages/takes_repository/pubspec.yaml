@@ -1,0 +1,38 @@
+name: takes_repository
+description: >-
+  Repository for the recorded takes on this device: downloading, listening,
+  trimming, balancing and sending them.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  companion_protocol:
+    path: ../../../../packages/companion_protocol
+  console_link_client:
+    path: ../console_link_client
+  document_store_client:
+    path: ../document_store_client
+  equatable: ^3.0.0
+  share_client:
+    path: ../share_client
+  take_player_client:
+    path: ../take_player_client
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0
+
+# Read from the package that is tested or built only, so each one that reaches
+# the player says it too.
+hooks:
+  user_defines:
+    flutter_soloud:
+      # Takes are WAV: without the other codecs, nothing is downloaded to
+      # build it.
+      no_xiph_libs: true

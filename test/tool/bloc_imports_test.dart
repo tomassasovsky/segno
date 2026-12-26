@@ -9,11 +9,15 @@ void main() {
   test('no bloc or cubit imports material_ui or cupertino_ui', () {
     final offenders = [
       for (final root in [
-        Directory('lib'),
-        ...Directory('packages')
-            .listSync()
-            .whereType<Directory>()
-            .map((package) => Directory('${package.path}/lib')),
+        for (final app in ['.', 'apps/companion']) ...[
+          Directory('$app/lib'),
+          // The companion app may have no packages.
+          if (Directory('$app/packages') case final packages
+              when packages.existsSync())
+            ...packages.listSync().whereType<Directory>().map(
+              (package) => Directory('${package.path}/lib'),
+            ),
+        ],
       ])
         if (root.existsSync())
           for (final file in root.listSync(recursive: true))

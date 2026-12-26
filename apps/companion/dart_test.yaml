@@ -1,0 +1,4 @@
+# The screenshot suites render PNGs for review against the design. No goldens
+# are committed, so they skip themselves unless run with `--update-goldens`.
+tags:
+  screenshots:

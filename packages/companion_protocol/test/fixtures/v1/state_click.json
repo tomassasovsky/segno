@@ -1,0 +1,8 @@
+{
+  "key": "click",
+  "value": {
+    "mode": "rec",
+    "gain": 0.8,
+    "timing": "bar"
+  }
+}

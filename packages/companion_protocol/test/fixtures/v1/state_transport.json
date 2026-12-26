@@ -1,0 +1,17 @@
+{
+  "key": "transport",
+  "value": {
+    "playing": true,
+    "canPlay": false,
+    "canStop": true,
+    "bpm": 92.0,
+    "loopBpm": 92.03,
+    "num": 4,
+    "den": 4,
+    "loopBars": 4,
+    "countingIn": false,
+    "tempoLocked": true,
+    "externalClock": false,
+    "signatureLocked": true
+  }
+}
