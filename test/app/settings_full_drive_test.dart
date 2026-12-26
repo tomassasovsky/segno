@@ -43,6 +43,9 @@ void main() {
   /// Holds the end of every write while set, as a drive that hangs does.
   Completer<void>? hung;
 
+  /// Completes when a write is held.
+  late Completer<void> held;
+
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -56,10 +59,16 @@ void main() {
     );
     addTearDown(repository.dispose);
     hung = null;
+    held = Completer();
     settings = SettingsRepository(
       store: JsonFileKeyValueStore(
         directory: () async => root,
-        syncDirectory: (_) async => await hung?.future,
+        syncDirectory: (_) async {
+          if (hung case final hung?) {
+            if (!held.isCompleted) held.complete();
+            await hung.future;
+          }
+        },
         log: (_) {},
       ),
     );
@@ -232,12 +241,16 @@ void main() {
   test('a fader does not wait for a drive that hangs', () async {
     await start();
     hung = Completer();
-    addTearDown(() => hung!.complete());
-    unawaited(settings.saveTunerReferenceHz(442));
-    await pumpEventQueue();
+    final saved = settings.saveTunerReferenceHz(442);
+    await held.future;
 
     final moved = mix.setTrackVolume(0.3);
     expect((await moved.timeout(const Duration(seconds: 1))).isOk, isTrue);
+
+    // The folder goes with the test, so its writes end first.
+    hung!.complete();
+    await saved;
+    await settings.flush();
   });
 
   test('a session opens and plays', () async {
@@ -302,6 +315,7 @@ void main() {
         lessThan(AppRuntime.settingsWriteLimit + const Duration(seconds: 1)),
       );
       hung!.complete();
+      await settings.flush();
     });
 
     test('with the last change saved', () async {

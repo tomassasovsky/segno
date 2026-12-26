@@ -114,14 +114,44 @@ void main() {
 
   tearDown(() => root.deleteSync(recursive: true));
 
-  JsonFileKeyValueStore open() => JsonFileKeyValueStore(
-    directory: () async => root,
-    syncDirectory: (path) async => synced.add(path),
-    log: log.add,
-  );
+  JsonFileKeyValueStore open() {
+    // A store that outlives its test must not write in the next one's folder.
+    final directory = root;
+    return JsonFileKeyValueStore(
+      directory: () async => directory,
+      syncDirectory: (path) async => synced.add(path),
+      log: log.add,
+    );
+  }
 
   Future<T> onDrive<T>(Future<T> Function() body) =>
       IOOverrides.runWithIOOverrides(body, drive);
+
+  /// Runs [body] with a function that ends the stores opened so far, as a
+  /// restart does: the writes they planned never happen.
+  Future<void> withRestarts(
+    Future<void> Function(void Function() restart) body,
+  ) async {
+    final planned = <Timer>[];
+    void restart() {
+      for (final timer in planned) {
+        timer.cancel();
+      }
+      planned.clear();
+    }
+
+    await runZoned(
+      () => body(restart),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, delay, run) {
+          final timer = parent.createTimer(zone, delay, run);
+          planned.add(timer);
+          return timer;
+        },
+      ),
+    );
+    restart();
+  }
 
   List<String> names() =>
       [for (final entry in root.listSync()) entry.uri.pathSegments.last]
@@ -595,85 +625,88 @@ void main() {
   });
 
   test('the file is always a state the store was in', () async {
-    await onDrive(() async {
-      final random = Random(303);
-      var store = open();
-      // What a reader of the running store sees, and what the file holds.
-      var now = <String, Object?>{};
-      var saved = <String, Object?>{};
-      var failures = 0;
+    await onDrive(
+      () => withRestarts((restart) async {
+        final random = Random(303);
+        var store = open();
+        // What a reader of the running store sees, and what the file holds.
+        var now = <String, Object?>{};
+        var saved = <String, Object?>{};
+        var failures = 0;
 
-      Object value(int round) => switch (random.nextInt(4)) {
-        0 => round,
-        1 => round / 4,
-        2 => true,
-        _ => 'v$round',
-      };
+        Object value(int round) => switch (random.nextInt(4)) {
+          0 => round,
+          1 => round / 4,
+          2 => true,
+          _ => 'v$round',
+        };
 
-      for (var round = 0; round < 400; round++) {
-        drive.failAt = random.nextInt(3) == 0
-            ? _Step.values[random.nextInt(_Step.values.length)]
-            : null;
-        // A restart, or a power cut: what was not on the drive is lost.
-        if (random.nextInt(20) == 0) {
-          store = open();
-          now = {...saved};
-        }
-
-        final asSaved = random.nextInt(3) == 0;
-        for (var i = 0; i <= random.nextInt(4); i++) {
-          if (random.nextInt(12) == 0) {
-            await store.clear();
-            now = {};
-            continue;
+        for (var round = 0; round < 400; round++) {
+          drive.failAt = random.nextInt(3) == 0
+              ? _Step.values[random.nextInt(_Step.values.length)]
+              : null;
+          // A restart, or a power cut: what was not on the drive is lost.
+          if (random.nextInt(20) == 0) {
+            restart();
+            store = open();
+            now = {...saved};
           }
-          final changes = <String, Object?>{
-            for (var k = 0; k <= random.nextInt(3); k++)
-              'key${random.nextInt(6)}': random.nextInt(4) == 0
-                  ? null
-                  : value(round),
-          };
-          final after = {...now, ...changes}
-            ..removeWhere((_, value) => value == null);
-          if (!asSaved) {
-            await store.setAll(changes);
-            now = after;
-            continue;
+
+          final asSaved = random.nextInt(3) == 0;
+          for (var i = 0; i <= random.nextInt(4); i++) {
+            if (random.nextInt(12) == 0) {
+              await store.clear();
+              now = {};
+              continue;
+            }
+            final changes = <String, Object?>{
+              for (var k = 0; k <= random.nextInt(3); k++)
+                'key${random.nextInt(6)}': random.nextInt(4) == 0
+                    ? null
+                    : value(round),
+            };
+            final after = {...now, ...changes}
+              ..removeWhere((_, value) => value == null);
+            if (!asSaved) {
+              await store.setAll(changes);
+              now = after;
+              continue;
+            }
+            try {
+              await store.save(changes);
+              now = after;
+              if (drive.failAt == null) saved = {...now};
+            } on KeyValueStoreException {
+              failures++;
+              expect(drive.failAt, isNotNull);
+            }
           }
           try {
-            await store.save(changes);
-            now = after;
-            if (drive.failAt == null) saved = {...now};
+            await store.flush();
+            saved = {...now};
           } on KeyValueStoreException {
             failures++;
             expect(drive.failAt, isNotNull);
           }
-        }
-        try {
-          await store.flush();
-          saved = {...now};
-        } on KeyValueStoreException {
-          failures++;
-          expect(drive.failAt, isNotNull);
-        }
 
-        final onDisk = file.existsSync()
-            ? jsonDecode(file.readAsStringSync())
-            : <String, Object?>{};
-        expect(onDisk, saved, reason: 'round $round');
-        for (var i = 0; i < 6; i++) {
-          final key = 'key$i';
-          final read = switch (now[key]) {
-            int() => await store.getInt(key),
-            double() => await store.getDouble(key),
-            bool() => await store.getBool(key),
-            _ => await store.getString(key),
-          };
-          expect(read, now[key], reason: 'round $round, $key');
+          final onDisk = file.existsSync()
+              ? jsonDecode(file.readAsStringSync())
+              : <String, Object?>{};
+          expect(onDisk, saved, reason: 'round $round');
+          for (var i = 0; i < 6; i++) {
+            final key = 'key$i';
+            final read = switch (now[key]) {
+              int() => await store.getInt(key),
+              double() => await store.getDouble(key),
+              bool() => await store.getBool(key),
+              _ => await store.getString(key),
+            };
+            expect(read, now[key], reason: 'round $round, $key');
+          }
         }
-      }
-      expect(failures, greaterThan(50));
-      expect(log.where((line) => line.contains('unreadable')), isEmpty);
-    });
+        expect(failures, greaterThan(50));
+        expect(log.where((line) => line.contains('unreadable')), isEmpty);
+      }),
+    );
   });
 }
