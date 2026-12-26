@@ -208,6 +208,7 @@ class SessionSettings {
     this.laneCounts = const {},
     this.inputSetup = const SessionInputSetup(),
     this.outputSetup = const SessionOutputSetup(),
+    this.interfaceKnown = true,
     this.backing = const SessionBacking(),
     this.clickPan = 0,
     this.defaultFollowTempo = true,
@@ -219,7 +220,9 @@ class SessionSettings {
     this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
-  new _detached(SessionSettings source)
+  /// A copy of [source] later edits do not reach, with the input and output
+  /// settings of [stored] when there is one.
+  new _detached(SessionSettings source, {Session? stored})
     : tempoBpm = source.tempoBpm,
       tempoSource = source.tempoSource,
       tsNum = source.tsNum,
@@ -263,17 +266,22 @@ class SessionSettings {
       laneInputs = Map.unmodifiable(source.laneInputs),
       laneOutputs = Map.unmodifiable(source.laneOutputs),
       laneCounts = Map.unmodifiable(source.laneCounts),
-      inputSetup = SessionInputSetup(
-        trimDb: Map.unmodifiable(source.inputSetup.trimDb),
-        pan: Map.unmodifiable(source.inputSetup.pan),
-        pairs: Map.unmodifiable(source.inputSetup.pairs),
-      ),
-      outputSetup = SessionOutputSetup(
-        level: Map.unmodifiable(source.outputSetup.level),
-        muted: Map.unmodifiable(source.outputSetup.muted),
-        mono: Map.unmodifiable(source.outputSetup.mono),
-        balance: Map.unmodifiable(source.outputSetup.balance),
-      ),
+      interfaceKnown = source.interfaceKnown,
+      inputSetup =
+          stored?.inputSetup ??
+          SessionInputSetup(
+            trimDb: Map.unmodifiable(source.inputSetup.trimDb),
+            pan: Map.unmodifiable(source.inputSetup.pan),
+            pairs: Map.unmodifiable(source.inputSetup.pairs),
+          ),
+      outputSetup =
+          stored?.outputSetup ??
+          SessionOutputSetup(
+            level: Map.unmodifiable(source.outputSetup.level),
+            muted: Map.unmodifiable(source.outputSetup.muted),
+            mono: Map.unmodifiable(source.outputSetup.mono),
+            balance: Map.unmodifiable(source.outputSetup.balance),
+          ),
       backing = SessionBacking(
         prepared: List.unmodifiable(source.backing.prepared),
         loaded: source.backing.loaded,
@@ -422,6 +430,10 @@ class SessionSettings {
 
   /// The output setup (slice 3b), persisted session-level.
   final SessionOutputSetup outputSetup;
+
+  /// Whether [inputSetup] and [outputSetup] are the open interface's. When
+  /// they are not they are empty, and a save keeps the ones its file has.
+  final bool interfaceKnown;
 
   /// The backing player's prepared setup and mix (#1200).
   final SessionBacking backing;
@@ -2140,7 +2152,10 @@ class SessionRepository {
     bool keepAudio = false,
   }) async {
     // Capture intent before any asynchronous audio or file work begins.
-    final savedSettings = SessionSettings._detached(settings);
+    final savedSettings = SessionSettings._detached(
+      settings,
+      stored: settings.interfaceKnown ? null : _storedSession(directory),
+    );
     await _awaitLayersSettled();
     if (captureStillValid?.call() == false) {
       throw StateError('session changed before save capture');
@@ -2197,15 +2212,9 @@ class SessionRepository {
   /// recorded audio away from it, as [saveKeepingAudio] counts it.
   bool _wouldLoseAudio(String directory, _Capture captured) {
     if (!_isBundle(directory)) return false;
-    final Session stored;
-    try {
-      stored = decodeSessionManifest(
-        File('$directory/${Session.manifestName}').readAsStringSync(),
-      ).session;
-    } on Object {
-      // What cannot be read cannot be shown to be safe to replace.
-      return true;
-    }
+    final stored = _storedSession(directory);
+    // What cannot be read cannot be shown to be safe to replace.
+    if (stored == null) return true;
     final layers = {
       for (final track in captured.tracks)
         for (final lane in track.lanes)
@@ -2938,8 +2947,22 @@ class SessionRepository {
     }
   }
 
+  /// The session saved in [directory], or null when there is none that can be
+  /// read.
+  Session? _storedSession(String directory) {
+    try {
+      return decodeSessionManifest(
+        File('$directory/${Session.manifestName}').readAsStringSync(),
+      ).session;
+    } on Object {
+      return null;
+    }
+  }
+
   /// A fingerprint of everything [save] would write for the live rig, with
-  /// no audio exported and no file touched (plan D7).
+  /// no audio exported and no file touched (plan D7), apart from the input
+  /// and output settings. Those follow the audio interface, so the caller
+  /// compares them on their own.
   ///
   /// It is the manifest [save] would build from [settings] and [chains],
   /// except that each lane's layer list is replaced by its
@@ -2952,26 +2975,18 @@ class SessionRepository {
   String fingerprint({
     required SessionSettings settings,
     SessionChains chains = const SessionChains(),
-  }) => jsonEncode(_fingerprinted(settings, chains).toJson());
+  }) => jsonEncode(_fingerprinted(settings, chains));
 
   /// As [fingerprint], of what the player edits in a session only: the lanes
-  /// in [stopMuted], muted by Stop, read as not muted, and the input trims
-  /// and pairs, which belong to the console (SEG-204), are left out. Only
-  /// ever compared with another one from this method.
+  /// in [stopMuted], muted by Stop, read as not muted. Only ever compared with
+  /// another one from this method.
   String editsFingerprint({
     required SessionSettings settings,
     required Set<(int, int)> stopMuted,
     SessionChains chains = const SessionChains(),
-  }) {
-    final json = _fingerprinted(settings, chains, stopMuted: stopMuted).toJson()
-      // Removed first: an empty setup has no key, and the order counts.
-      ..remove('inputSetup');
-    json['inputSetup'] = SessionInputSetup(pan: settings.inputSetup.pan)
-        .toJson();
-    return jsonEncode(json);
-  }
+  }) => jsonEncode(_fingerprinted(settings, chains, stopMuted: stopMuted));
 
-  Session _fingerprinted(
+  Map<String, dynamic> _fingerprinted(
     SessionSettings settings,
     SessionChains chains, {
     Set<(int, int)> stopMuted = const {},
@@ -3022,17 +3037,19 @@ class SessionRepository {
       );
     }
     return _sessionFrom(
-      _Capture(
-        snapshot: snapshot,
-        laneStems: const {},
-        tracks: tracks,
-        trackLevels: const {},
-      ),
-      tracks,
-      chains,
-      SessionSettings._detached(settings),
-      null,
-    );
+        _Capture(
+          snapshot: snapshot,
+          laneStems: const {},
+          tracks: tracks,
+          trackLevels: const {},
+        ),
+        tracks,
+        chains,
+        SessionSettings._detached(settings),
+        null,
+      ).toJson()
+      ..remove('inputSetup')
+      ..remove('outputSetup');
   }
 
   /// The manifest [save] would build from [settings] and [chains], without

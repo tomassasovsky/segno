@@ -243,12 +243,17 @@ Future<AutoStartResult> _tryAutoStartEngine({
     // console heal) so recovery can reopen it when the interface returns.
     final attemptedPin =
         config.playbackDeviceId.isNotEmpty || config.captureDeviceId.isNotEmpty;
-    // Staged for the interface that opens later.
-    await _restoreChains(
-      repository: repository,
-      settings: settings,
-      laneCounts: savedMix.laneCounts,
-    );
+    // Staged for the interface that opens later. A chain that cannot be read
+    // must not keep that one from opening.
+    try {
+      await _restoreChains(
+        repository: repository,
+        settings: settings,
+        laneCounts: savedMix.laneCounts,
+      );
+    } on Object catch (error) {
+      AppLog.error('audio auto-start: saved chains not staged: $error');
+    }
     return (started: false, recoveryConfig: attemptedPin ? config : null);
   }
   // A successful enqueue is not a callback confirmation. Finish the engine's

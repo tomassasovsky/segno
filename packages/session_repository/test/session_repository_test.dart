@@ -41,6 +41,35 @@ void main() {
     syncDirectory: (_) {},
   );
 
+  test('a save without the input and output settings writes the takes and '
+      'keeps the settings its file has', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    final repository = repoFor(engine);
+    const inputs = SessionInputSetup(trimDb: {0: -6}, pairs: {2: 0.25});
+    const outputs = SessionOutputSetup(level: {0: 0.5});
+    const unknown = SessionSettings(interfaceKnown: false);
+    final dir = '${tempDir.path}/kept';
+    await repository.save(
+      dir,
+      settings: const SessionSettings(inputSetup: inputs, outputSetup: outputs),
+    );
+
+    engine.seedTrack(1, Float32List.fromList([2, 2, 2, 2]));
+    await repository.save(dir, settings: unknown);
+    final kept = (await repository.read(dir)).session;
+    expect(kept.tracks.map((t) => t.channel), [0, 1]);
+    expect(kept.inputSetup, inputs);
+    expect(kept.outputSetup, outputs);
+
+    // A new file has none to keep.
+    final fresh = '${tempDir.path}/fresh';
+    await repository.save(fresh, settings: unknown);
+    final written = (await repository.read(fresh)).session;
+    expect(written.tracks, hasLength(2));
+    expect(written.inputSetup, const SessionInputSetup());
+  });
+
   test(
     'read rejects newer, too old and missing schema before inspecting stems',
     () async {
