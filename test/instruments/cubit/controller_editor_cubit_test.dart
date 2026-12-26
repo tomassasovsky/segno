@@ -94,7 +94,13 @@ void main() {
     test('names the instruments it layers with', () async {
       await rig.settings.setMidiInput(
         kit,
-        const MidiNoteInput(enabled: true, deviceId: 'usb', low: 36, high: 51),
+        const MidiNoteInput(
+          enabled: true,
+          layer: true,
+          deviceId: 'usb',
+          low: 36,
+          high: 51,
+        ),
       );
       final cubit = editor(ControllerKind.midi)..selectDevice('usb');
       expect(cubit.state.layered, ['Acoustic kit']);

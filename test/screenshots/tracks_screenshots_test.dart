@@ -141,6 +141,10 @@ const _longSession =
 ///   flutter test --tags screenshots \
 ///     --update-goldens test/screenshots/tracks_screenshots_test.dart
 void main() {
+  /// The instruments the scene's rig has.
+  var played = const <Instrument>[];
+  setUp(() => played = const []);
+
   late MixSettingsCoordinator mixSettings;
   late FxChainPersistence fxPersistence;
 
@@ -411,7 +415,7 @@ void main() {
         home: MultiRepositoryProvider(
           providers: [
             RepositoryProvider<InstrumentRepository>.value(
-              value: stageMenuInstruments(),
+              value: stageMenuInstruments(played),
             ),
             RepositoryProvider<MidiDeviceRepository>.value(
               value: stageMenuMidi(),
@@ -3015,6 +3019,80 @@ void main() {
         matchesGoldenFile('goldens/tracks_band_$scene.png'),
       );
       // Ends its countdown with the test.
+      notices.clear(AppNoticeId.fxCatalogue);
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-308: the instrument the keyboard plays, and the panel that changes it.
+  for (final scene in const [
+    'one',
+    'two',
+    'panel',
+    'panel_es',
+    'panel_full',
+    'backing',
+    'message',
+    'edited',
+    'edited_long_es',
+  ]) {
+    testWidgets('the keyboard: $scene', (tester) async {
+      seed(stageWithFour);
+      Instrument instrument(String name, int slot, {bool layer = false}) =>
+          Instrument(
+            id: '$slot',
+            slot: slot,
+            name: name,
+            sound: const PatchSound(id: 'piano', params: [50, 50, 50]),
+            midi: MidiNoteInput(enabled: true, layer: layer, deviceId: 'kb'),
+          );
+      played = [
+        instrument('Azizam Bass', 0),
+        if (scene != 'one') instrument('Azizam Lead', 1),
+        if (scene.startsWith('panel')) instrument('Drum pads', 2, layer: true),
+        if (scene == 'panel_full')
+          for (var slot = 3; slot < 8; slot++)
+            instrument('A long instrument name that is cut short $slot', slot),
+      ];
+      if (scene.startsWith('edited')) {
+        final name = scene == 'edited' ? 'Evening loop' : _longSession;
+        when(() => session.state).thenReturn(
+          SessionState(
+            currentSessionId: 's-1',
+            currentSessionName: name,
+            sessions: [SessionSummary(id: 's-1', name: name)],
+            edited: true,
+          ),
+        );
+      }
+      if (scene == 'backing') {
+        backing = stageBacking(const BackingCubitState(backing: backingFiles));
+        backingMix = stageBackingMix(
+          const BackingMixState(
+            mix: BackingMix(outputMask: 0x3),
+            mixReady: true,
+          ),
+        );
+      }
+      await pump(
+        tester,
+        locale: scene.endsWith('_es') ? const Locale('es') : null,
+      );
+      if (scene.startsWith('panel')) {
+        await tester.tap(find.byKey(const Key('stage_keyboard_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      if (scene == 'message') {
+        notices.show(fxCatalogueFailedNotice(() {}));
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_keyboard_$scene.png'),
+      );
       notices.clear(AppNoticeId.fxCatalogue);
     }, skip: !rendersScreenshots);
   }

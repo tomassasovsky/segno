@@ -542,6 +542,28 @@ void main() {
     },
   );
 
+  test('a session opens on its first instrument, and one that fails to open '
+      'leaves the keyboard on the instrument it plays', () async {
+    await add('pad', 'Pad');
+    await add('synth-bass', 'Bass');
+    for (final id in ['id0', 'id1']) {
+      await instruments.setMidiInput(id, const MidiNoteInput(enabled: true));
+    }
+    await session.saveAs('One');
+    await session.saveAs('Two');
+    repository.choose('id1');
+
+    looper.failApply = true;
+    await session.open(await idOf('One'));
+    expect(session.state.status, SessionStatus.failure);
+    expect(repository.state.chosen!.name, 'Bass');
+
+    looper.failApply = false;
+    await session.open(await idOf('One'));
+    expect(session.state.status, SessionStatus.success);
+    expect(repository.state.chosen!.name, 'Pad');
+  });
+
   test('a failed import whose instruments cannot be put back asks for '
       'recovery', () async {
     await threeAfterOne();

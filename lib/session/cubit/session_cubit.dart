@@ -1245,6 +1245,7 @@ class SessionCubit({
           rethrow;
         }
         applied = true;
+        if (instruments != null) _captureSettings.playFirstInstrument();
         // At once, before anything can be recorded over the opened audio.
         _repository.noteOpened(id);
         final notice = conversion == null || path == null

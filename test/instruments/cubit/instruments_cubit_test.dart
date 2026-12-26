@@ -320,6 +320,21 @@ void main() {
     expect(rig.stored.byId(id)!.keys.enabled, isTrue);
   });
 
+  test('the instrument shown is the one the keyboard plays', () async {
+    final first = await addKeys();
+    await cubit.setMidiEnabled(enabled: true);
+    final second = await addKeys();
+    expect(rig.settings.repository.state.chosen!.id, first);
+    await cubit.setMidiEnabled(enabled: true);
+    expect(rig.settings.repository.state.chosen!.id, second);
+    cubit.select(first);
+    expect(rig.settings.repository.state.chosen!.id, first);
+    await cubit.setLayer(layer: true);
+    await settle();
+    expect(rig.stored.byId(first)!.midi.layer, isTrue);
+    expect(rig.settings.repository.state.chosen!.id, second);
+  });
+
   test('remove is refused while a track records from the instrument', () async {
     final id = await addKeys();
     await rig.routeFirstLane(0, 32);

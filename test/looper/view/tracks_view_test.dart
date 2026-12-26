@@ -7862,9 +7862,88 @@ void main() {
       verify(session.save).called(1);
     });
   });
+
+  group('the instrument the keyboard plays (SEG-308)', () {
+    Instrument played(String name, int slot, {bool layer = false}) =>
+        Instrument(
+          id: name,
+          slot: slot,
+          name: name,
+          sound: const PatchSound(id: 'piano', params: [50, 50, 50]),
+          midi: MidiNoteInput(enabled: true, layer: layer, deviceId: 'kb'),
+        );
+    setUp(() => seed(const LooperState(tracks: [Track()])));
+    Finder key(String name) => find.byKey(Key(name));
+    String text(WidgetTester tester, String name) =>
+        tester.widget<AppText>(key(name)).data!;
+
+    testWidgets('is not on the band with none', (tester) async {
+      await pump(tester);
+      expect(key('stage_keyboard_button'), findsNothing);
+    });
+
+    testWidgets('is named alone when it is the only one', (tester) async {
+      instruments = stageMenuInstruments([played('Bass', 0)]);
+      await pump(tester);
+      expect(text(tester, 'stage_keyboard_name'), 'Bass');
+      expect(text(tester, 'stage_keyboard_place'), 'Keyboard');
+      final button = tester.getRect(key('stage_keyboard_button'));
+      expect(button.center.dx, 960);
+      expect(button.height, 80);
+    });
+
+    testWidgets('is chosen in the panel, which stays open until Done', (
+      tester,
+    ) async {
+      instruments = stageMenuInstruments([
+        played('Bass', 0),
+        played('Lead', 1),
+        played('Pads', 2, layer: true),
+      ]);
+      await pump(tester);
+      expect(text(tester, 'stage_keyboard_place'), '1 of 2 · Next: Lead');
+      await tester.tap(key('stage_keyboard_button'));
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(key('stage_keyboard_panel'));
+      expect(panel.center.dx, 960);
+      expect(panel.size, const Size(700, 640));
+      expect(key('stage_keyboard_choice_Pads'), findsNothing);
+      expect(find.text('Always on'), findsOneWidget);
+      await tester.tap(key('stage_keyboard_choice_Lead'));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'stage_keyboard_name'), 'Lead');
+      expect(text(tester, 'stage_keyboard_place'), '2 of 2 · Next: Bass');
+      await tester.tap(key('stage_keyboard_done'));
+      await tester.pumpAndSettle();
+      expect(key('stage_keyboard_panel'), findsNothing);
+    });
+
+    testWidgets('a message leaves the open panel its keys', (tester) async {
+      instruments = stageMenuInstruments([
+        played('Bass', 0),
+        played('Lead', 1),
+      ]);
+      await pump(tester);
+      await tester.tap(key('stage_keyboard_button'));
+      await tester.pumpAndSettle();
+      notices.show(
+        const Notice(id: 'said', tone: NoticeTone.warning, title: _said),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_keyboard_panel'), findsNothing);
+      notices.clear('said');
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+  });
 }
 
 /// Records every route pushed onto the navigator it observes.
+String _said(AppLocalizations l10n) => l10n.librarySaveFailed;
+
 class _PushObserver extends NavigatorObserver {
   new(this.onPush);
 

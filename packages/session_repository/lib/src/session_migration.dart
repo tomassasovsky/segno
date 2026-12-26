@@ -99,6 +99,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   26: _addRhythmTracks,
   27: _addFadePasses,
   28: _addSoundParts,
+  29: _addLayers,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -646,6 +647,22 @@ void _addFadePasses(Map<String, dynamic> m, SessionMigrationContext c) {
 /// 28 → 29: a Live device's sound may carry its wavetables, samples and
 /// effects (SEG-109). An older session never held them, so nothing changes.
 void _addSoundParts(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 29 → 30: an instrument says whether the keyboard always plays it
+/// (SEG-308). None of an older session's does.
+void _addLayers(Map<String, dynamic> m, SessionMigrationContext c) {
+  final instruments = m['instruments'];
+  if (instruments is! Map<String, dynamic>) return;
+  for (final definition in _list(
+    instruments,
+    'definitions',
+  ).cast<Map<String, dynamic>>()) {
+    final midi = definition['midi'];
+    if (midi is! Map<String, dynamic>) continue;
+    midi['layer'] = false;
+    c.note('instruments[${definition['slot']}].midi.layer', 'defaulted');
+  }
+}
 
 // ---- shared pieces ----
 

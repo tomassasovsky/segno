@@ -311,6 +311,32 @@ class InstrumentRepository {
   /// The applied definitions.
   InstrumentsWorkingCopy get workingCopy => _state.workingCopy;
 
+  /// Has the keyboard play instrument [id]; the notes held on the one before
+  /// go on until they are let go. False when [id] is none of
+  /// [InstrumentsState.choices].
+  bool choose(String id) {
+    if (!_state.choices.any((i) => i.id == id)) return false;
+    _state = _state.copyWith(chosenId: () => id);
+    _reconcile();
+    return true;
+  }
+
+  /// Has the keyboard play the first instrument: a session was opened.
+  void chooseFirst() {
+    _state = _state.copyWith(chosenId: () => null);
+    _reconcile();
+  }
+
+  /// Has the keyboard play the instrument [step] places after the one it
+  /// plays, round from the last to the first. False with nothing to change
+  /// to.
+  bool chooseBy(int step) {
+    final choices = _state.choices;
+    if (choices.length < 2) return false;
+    final at = choices.indexOf(_state.chosen!);
+    return choose(choices[(at + step) % choices.length].id);
+  }
+
   /// Drives the engine from [next]. Returns [EngineResult.invalid] for a copy
   /// whose parameters are out of range (nothing changes); otherwise the copy
   /// is adopted and every slot and the table are reconciled, those the engine
@@ -702,7 +728,11 @@ class InstrumentRepository {
       }
     }
     final attached = _attachPorts();
-    final compiled = compileRoutes(workingCopy, attached);
+    final compiled = compileRoutes(
+      workingCopy,
+      attached,
+      chosenId: _state.chosen?.id,
+    );
     if (_epoch != 0 && !_listEquals(compiled.routes, _publishedRoutes)) {
       if (_engine.setInstrumentRoutes(compiled.routes).isOk) {
         _publishedRoutes = compiled.routes;

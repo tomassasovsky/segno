@@ -68,6 +68,8 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
         ControlCommand.nextBank => l10n.actionHelpNextBank,
         ControlCommand.newLoop => l10n.actionHelpNewSession,
         ControlCommand.backingEnd => l10n.actionHelpBackingEnd,
+        ControlCommand.instrumentNext => l10n.actionHelpInstrumentNext,
+        ControlCommand.instrumentPrevious => l10n.actionHelpInstrumentPrevious,
         _ => null,
       },
       TrackPedalAction() => l10n.actionHelpTrackPedal,
@@ -213,6 +215,8 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
       ControlCommand.backingRewind => l10n.actionBackingRewind,
       ControlCommand.backingForward => l10n.actionBackingForward,
       ControlCommand.backingEnd => l10n.actionBackingEnd,
+      ControlCommand.instrumentNext => l10n.actionInstrumentNext,
+      ControlCommand.instrumentPrevious => l10n.actionInstrumentPrevious,
     };
 
 String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>

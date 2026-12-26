@@ -3,7 +3,8 @@ import 'package:segno_engine/segno_engine.dart'
     show kMaxInstruments, kSynthFamilyParams;
 
 /// The instruments a session owns (#1197 D7, schema 20; device sounds from
-/// schema 21, SEG-109; button notes from schema 22): every definition
+/// schema 21, SEG-109; button notes from schema 22; layers from schema
+/// 30, SEG-308): every definition
 /// and every removed instrument's label (tombstone), as the instruments'
 /// working copy holds them.
 ///
@@ -401,6 +402,7 @@ class SessionMidiInput {
   /// Creates a [SessionMidiInput].
   const new({
     required this.enabled,
+    required this.layer,
     required this.low,
     required this.high,
     this.deviceId,
@@ -408,16 +410,17 @@ class SessionMidiInput {
     this.remaps = const [],
   });
 
-  /// Reads `enabled`, `low`, `high`, `remaps` and, when set, `deviceId` and
-  /// `channel`.
+  /// Reads `enabled`, `layer`, `low`, `high`, `remaps` and, when set,
+  /// `deviceId` and `channel`.
   factory fromJson(Object? json) {
     final m = _object(
       json,
-      const {'enabled', 'low', 'high', 'remaps'},
+      const {'enabled', 'layer', 'low', 'high', 'remaps'},
       optional: const {'deviceId', 'channel'},
     );
     return SessionMidiInput(
       enabled: _bool(m['enabled']),
+      layer: _bool(m['layer']),
       deviceId: m.containsKey('deviceId') ? _string(m['deviceId']) : null,
       channel: m.containsKey('channel') ? _int(m['channel']) : null,
       low: _int(m['low']),
@@ -430,6 +433,10 @@ class SessionMidiInput {
 
   /// Whether the device plays the instrument.
   final bool enabled;
+
+  /// Whether the device always plays it, whichever instrument the keyboard
+  /// plays (schema 30).
+  final bool layer;
 
   /// The device's inventory id, or null for none chosen.
   final String? deviceId;
@@ -449,6 +456,7 @@ class SessionMidiInput {
   /// Serializes the input; [deviceId] and [channel] only when set.
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
+    'layer': layer,
     if (deviceId != null) 'deviceId': deviceId,
     if (channel != null) 'channel': channel,
     'low': low,
@@ -460,6 +468,7 @@ class SessionMidiInput {
   bool operator ==(Object other) =>
       other is SessionMidiInput &&
       other.enabled == enabled &&
+      other.layer == layer &&
       other.deviceId == deviceId &&
       other.channel == channel &&
       other.low == low &&
@@ -469,6 +478,7 @@ class SessionMidiInput {
   @override
   int get hashCode => Object.hash(
     enabled,
+    layer,
     deviceId,
     channel,
     low,

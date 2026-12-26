@@ -4073,6 +4073,7 @@ void writeInstrumentRoutes(le_inst_routes table, List<InstrumentRoute> routes) {
     final route = k < routes.length ? routes[k] : InstrumentRoute.disabled;
     final out = table.inst[k]
       ..midi_enabled = route.midiEnabled ? 1 : 0
+      ..resting = route.resting ? 1 : 0
       ..port = route.port
       ..channel = route.channel
       ..low = route.low

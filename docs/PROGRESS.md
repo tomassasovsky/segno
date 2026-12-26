@@ -637,6 +637,16 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 one keyboard, one instrument at a time (SEG-308)
+
+- With several instruments on MIDI, the keyboard plays the chosen one. The
+  stage's band names it and the next, and opens a panel to change it; Next
+  instrument and Previous instrument can be put on any pedal or control. Held
+  notes finish on the instrument they started on (`InstrumentRoute.resting`).
+- An instrument set as a Layer, in Played by, sounds together with the chosen
+  one. Session schema 30 saves it; older sessions open with none.
+- The choice is not saved: a session opens on its first instrument.
+
 ## December 2026 both Auto Filters after an instrument (SEG-109)
 
 - Racks play Live's Auto Filter and the older one: ten kinds of filter, the

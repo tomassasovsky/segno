@@ -97,6 +97,12 @@ class SessionSettingsCoordinator {
       _instruments?.installSession(instrumentsFromSession(instruments)) ??
       Future.syncValue(const []);
 
+  /// Has the keyboard play the first instrument of the Session just opened
+  /// (SEG-308). Not part of [installInstruments], which also puts the
+  /// previous ones back after a failed open: the keyboard then keeps the one
+  /// it played.
+  void playFirstInstrument() => _instruments?.repository.chooseFirst();
+
   /// Installs a Session's track [names] within the held scope (SEG-252). A
   /// failed write keeps them for this run and rethrows.
   Future<void> installTrackNames(Map<int, String> names) async {

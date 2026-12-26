@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v29** schema. Decode accepts the current schema only (see
+current **v30** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -272,7 +272,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v29)
+## Manifest schema (v30)
 
 ```jsonc
 {
@@ -473,7 +473,7 @@ Transpose out, as it does Reverse.
 
 ## Versioning
 
-Writing is always the current version (v29). `Session.fromJson` accepts the
+Writing is always the current version (v30). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -632,3 +632,6 @@ envelope):
   `zones`), and the effects of the rack it was read from (`effects`, SEG-109).
   Each is left out when the sound has none. An older bundle never held them,
   so its sound opens without.
+- **v30** — An instrument's `midi` block says whether it is a `layer`: played
+  whichever instrument the keyboard plays (SEG-308). In an older bundle none
+  is, so the keyboard plays its instruments one at a time.
