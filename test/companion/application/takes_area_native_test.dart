@@ -28,7 +28,13 @@ void main() {
   group('$TakesArea over the native engine', () {
     late CompanionRig rig;
 
-    setUp(() async => rig = await CompanionRig.boot());
+    setUp(() async {
+      // Widget tests in the same run answer every request with 400.
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      rig = await CompanionRig.boot();
+    });
 
     TakesInfo? shown() =>
         rig.bridge.view(
