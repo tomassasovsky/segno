@@ -1,5 +1,4 @@
 import 'package:flutter/painting.dart';
-import 'package:segno/theme/theme.dart';
 
 /// The kinds of enclosure a pedal is drawn as, each with its own
 /// proportions and room for knobs (the approved pedal design, #1501).
@@ -218,7 +217,8 @@ class FxStompSpec {
   /// The inset panel colour of a [FxStompFaceKind.window] face.
   final Color? panel;
 
-  /// The name's typeface.
+  /// The name's typeface: a family the app has to declare, from this
+  /// package's `lib/fonts/`.
   final String font;
 
   /// The name's size.
@@ -274,6 +274,10 @@ Color fxStompInk(Color colour) {
   final luma = .299 * colour.r + .587 * colour.g + .114 * colour.b;
   return luma > .62 ? kFxStompDarkInk : kFxStompLightInk;
 }
+
+/// The typeface the knob labels, and a plainly printed name, are set in:
+/// Segno's interface face, under the family name an app declares it by.
+const String kFxStompTextFont = 'Inter';
 
 /// The dark print colour.
 const Color kFxStompDarkInk = Color(0xFF16181C);
@@ -435,7 +439,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
     name: 'VOLUME',
     base: Color(0xFFF3EAD6),
     base2: Color(0xFFCDBF9F),
-    font: SurfaceTheme.displayFont,
+    font: kFxStompTextFont,
     size: 64,
     knob: FxStompKnobStyle.smooth,
     led: Color(0xFFFF5A4D),

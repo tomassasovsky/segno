@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:pedal_art/pedal_art.dart';
 
 /// One pedal to place: its identity on the board and the face it has.
 typedef BoardPedalSize = ({String id, FxStompFaceKind kind});

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/still_picture.dart';
+import 'package:pedal_art/pedal_art.dart';
 
 void main() {
   group(StillPicture, () {
@@ -20,6 +20,7 @@ void main() {
       double turn = 0,
       Color color = const Color(0xFF00FF00),
       Object? look,
+      bool soft = false,
     }) => tester.pumpWidget(
       Align(
         alignment: Alignment.topLeft,
@@ -30,6 +31,7 @@ void main() {
             ..scaleByDouble(scale, scale, 1, 1),
           child: StillPicture(
             look: look,
+            soft: soft,
             child: CustomPaint(
               size: const Size(100, 50),
               painter: _Painter(color, () => drawn++),
@@ -247,7 +249,47 @@ void main() {
       });
     });
 
+    testWidgets('soft is taken again, at the panel size', (tester) async {
+      await pump(tester);
+      await pump(tester, soft: true);
+      expect(picture(tester).taken, 2);
+    });
+
+    testWidgets('draws the child itself where it is wider than a texture can '
+        'be', (tester) async {
+      await pump(tester);
+      await pump(tester, scale: 21);
+      expect(picture(tester).taken, 1);
+      expect(picture(tester), isNot(paints..drawImageRect()));
+    });
+
     group('with a look', () {
+      testWidgets('is taken again when the look changes in place', (
+        tester,
+      ) async {
+        await pump(tester, look: 'a');
+        await pump(tester, look: 'b');
+        expect(picture(tester).taken, 2);
+      });
+
+      testWidgets('is kept while the kept ones fit, the oldest dropped '
+          'first', (tester) async {
+        /// Shows [look] wide enough that a third does not fit.
+        Future<int> show(String look) async {
+          await tester.pumpWidget(const SizedBox());
+          await pump(tester, look: look, scale: 12);
+          await tester.pumpAndSettle();
+          return picture(tester).taken;
+        }
+
+        for (final look in ['a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+          expect(await show(look), isPositive);
+        }
+
+        expect(await show('g'), 0);
+        expect(await show('a'), isPositive);
+      });
+
       testWidgets('is shown again without drawing the child', (tester) async {
         await pump(tester, look: 'a');
         await tester.pumpWidget(const SizedBox());

@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/still_picture.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 
 const _stops = <double>[0, 0.55, 1];

@@ -21,5 +21,7 @@ Future<void> bootstrap(FutureOr<Widget> Function() builder) async {
 
   Bloc.observer = const AppBlocObserver();
 
+  // The builder already reads from the app's bundle.
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(await builder());
 }

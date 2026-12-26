@@ -10,7 +10,7 @@ The noise is filtered in the frequency domain, so every tile wraps without
 a seam. A tile pixel is one unit of the pedal's 450-wide drawing space,
 except marble's, which the app paints at twice that (its large veins at
 half the resolution): keep FxStompTextures.scales in
-lib/looper/view/fx/stomp/fx_stomp_textures.dart in step with SCALES.
+packages/pedal_art/lib/src/fx_stomp_textures.dart in step with SCALES.
 
 Usage: python3 tool/stomp_textures.py   (needs numpy and Pillow)
 """
@@ -19,7 +19,8 @@ import os
 import numpy as np
 from PIL import Image
 
-OUT = os.path.join(os.path.dirname(__file__), '..', 'assets', 'images', 'stomp')
+OUT = os.path.join(
+    os.path.dirname(__file__), '..', 'packages', 'pedal_art', 'assets', 'tiles')
 
 # Tile size in pixels.
 SIZE = 256

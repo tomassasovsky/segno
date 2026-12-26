@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:pedal_art/src/fx_stomp_spec.dart';
 
 // The pedal design's face pictures and module screens, ported from the
 // generator of record (segno-design docs/design/own-art/pedal_faces_v3.py):

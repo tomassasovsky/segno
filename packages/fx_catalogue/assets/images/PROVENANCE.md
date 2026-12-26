@@ -81,8 +81,9 @@ The edsguitar pair was regenerated the same day with the guitar lying sideways, 
   cards round them, as the old images had the corners baked in.
 - The 38 stomp pedals are no longer images. The app draws each pedal in code
   from the approved pedal design (`pedal_faces_v3.py` in segno-design): five
-  enclosure faces, and a look per module (`kFxStompSpecs` in the app). The
-  hammertone, flake, brushed metal and marble finishes are small tiles in the
-  app's `assets/images/stomp/`, written by `tool/stomp_textures.py`.
+  enclosure faces, and a look per module (`kFxStompSpecs` in
+  `packages/pedal_art`). The hammertone, flake, brushed metal and marble
+  finishes are small tiles in that package's `assets/tiles/`, written by
+  `tool/stomp_textures.py`.
 - `assets/manifest.json` records only the presets now: the image entries
   named Looper X files and checksums these images no longer match.

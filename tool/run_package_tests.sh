@@ -70,6 +70,8 @@
 #   midi_device_repository: MidiConnection.hasSelection and the testing
 #     FakeMidiCapture's defaults and its send-while-closed error; 98.3% on
 #     macOS.
+#   pedal_art: a finish no look uses, a label split its own guard rules out,
+#     and a picture waiting while another is taken; 99.4% on Linux.
 #   routing_graph: one focus wrapper branch, a straight edge's line, and a
 #     geometry constructor; 99.0% on macOS.
 #   segno_engine: NativeAudioEngine's device, plugin and render calls that
@@ -133,6 +135,7 @@ companion_server_client dart  100
 companion_repository  dart    100
 local_storage_client  flutter 99
 midi_device_repository flutter 98
+pedal_art             flutter 99
 routing_graph         flutter 98
 segno_engine          flutter 78
 settings_repository   flutter 88

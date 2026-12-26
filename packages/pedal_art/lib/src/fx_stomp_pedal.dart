@@ -2,12 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/still_picture.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_graphics.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
-import 'package:segno/theme/theme.dart';
+import 'package:pedal_art/src/fx_stomp_face.dart';
+import 'package:pedal_art/src/fx_stomp_graphics.dart';
+import 'package:pedal_art/src/fx_stomp_spec.dart';
+import 'package:pedal_art/src/fx_stomp_textures.dart';
+import 'package:pedal_art/src/still_picture.dart';
 
 /// A catalogue pedal, drawn in code from its [face] (the approved pedal
 /// design, #1501).
@@ -1305,7 +1304,7 @@ List<_LabelLayout> _layOutLabels(
     text: TextSpan(
       text: text,
       style: TextStyle(
-        fontFamily: SurfaceTheme.displayFont,
+        fontFamily: kFxStompTextFont,
         fontWeight: FontWeight.w700,
         fontSize: spot.labelSize,
         letterSpacing: 1.5,

@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/still_picture.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/theme/sound_board_palette.dart';

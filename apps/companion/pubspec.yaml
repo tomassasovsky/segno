@@ -35,6 +35,8 @@ dependencies:
   go_router: ^18.2.1
   intl: ^0.20.2
   material_ui: ^1.12.0
+  pedal_art:
+    path: ../../packages/pedal_art
   screen_client:
     path: packages/screen_client
   screen_repository:
@@ -74,3 +76,51 @@ hooks:
 flutter:
   generate: true
   uses-material-design: true
+  fonts:
+    # The typefaces the pedals are drawn in, under the names their looks give
+    # them. The app's own Inter is `packages/companion_ui/Inter`; this one is
+    # for the pedals' labels.
+    - family: Inter
+      fonts:
+        - asset: packages/pedal_art/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Audiowide
+      fonts:
+        - asset: packages/pedal_art/fonts/Audiowide-Regular.ttf
+    - family: Bebas Neue
+      fonts:
+        - asset: packages/pedal_art/fonts/BebasNeue-Regular.ttf
+    - family: Bungee
+      fonts:
+        - asset: packages/pedal_art/fonts/Bungee-Regular.ttf
+    - family: Fascinate
+      fonts:
+        - asset: packages/pedal_art/fonts/Fascinate-Regular.ttf
+    - family: Lobster
+      fonts:
+        - asset: packages/pedal_art/fonts/Lobster-Regular.ttf
+    - family: Monoton
+      fonts:
+        - asset: packages/pedal_art/fonts/Monoton-Regular.ttf
+    - family: Pacifico
+      fonts:
+        - asset: packages/pedal_art/fonts/Pacifico-Regular.ttf
+    - family: Press Start 2P
+      fonts:
+        - asset: packages/pedal_art/fonts/PressStart2P-Regular.ttf
+    - family: Righteous
+      fonts:
+        - asset: packages/pedal_art/fonts/Righteous-Regular.ttf
+    - family: Rubik Mono One
+      fonts:
+        - asset: packages/pedal_art/fonts/RubikMonoOne-Regular.ttf
+    - family: Rye
+      fonts:
+        - asset: packages/pedal_art/fonts/Rye-Regular.ttf
+    - family: Shrikhand
+      fonts:
+        - asset: packages/pedal_art/fonts/Shrikhand-Regular.ttf
+    - family: Space Mono
+      fonts:
+        - asset: packages/pedal_art/fonts/SpaceMono-Bold.ttf
+          weight: 700

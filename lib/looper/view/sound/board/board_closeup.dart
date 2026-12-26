@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/common/double_tap.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -11,8 +12,6 @@ import 'package:segno/looper/model/board_control.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
