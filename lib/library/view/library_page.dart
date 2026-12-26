@@ -26,6 +26,8 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/setlists/cubit/setlist_selection_cubit.dart';
+import 'package:segno/setlists/view/setlists_tab.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -86,6 +88,7 @@ class LibraryPage extends StatelessWidget {
           guards: context.read<GuardRegistry>(),
         ),
       ),
+      BlocProvider(create: (_) => SetlistSelectionCubit()),
     ],
     child: const LibraryView(),
   );
@@ -197,13 +200,16 @@ class _LibraryViewState extends State<LibraryView> {
 
   @override
   Widget build(BuildContext context) {
-    final audio = context.select<LibraryCubit, bool>(
-      (c) => c.state.section == LibrarySection.audio,
+    final section = context.select<LibraryCubit, LibrarySection>(
+      (c) => c.state.section,
     );
     final session = context.watch<SessionCubit>().state;
     final failure = session.failureCount == _dismissed
         ? null
         : libraryFailureOf(session);
+    final failureLine = failure == null
+        ? null
+        : LibraryFailureLine(failure: failure, refusedBy: session.refusedBy);
     return MultiBlocListener(
       listeners: [
         BlocListener<LibraryCubit, LibraryState>(
@@ -292,7 +298,7 @@ class _LibraryViewState extends State<LibraryView> {
               unawaited(context.read<StorageCubit>().refresh()),
         ),
       ],
-      // The listeners hold in both sections: a footswitch, a recording
+      // The listeners hold in every section: a footswitch, a recording
       // track and a New session act the same from Audio.
       child: Material(
         type: MaterialType.transparency,
@@ -333,36 +339,37 @@ class _LibraryViewState extends State<LibraryView> {
                             ),
                           ],
                         ),
-                        trailing: audio
-                            ? const [
-                                LibraryAudioSearch(),
-                                LibrarySaveAudioButton(),
-                              ]
-                            : const [
-                                LibrarySessionSearch(),
-                                LibraryNewSessionButton(),
-                              ],
+                        trailing: switch (section) {
+                          LibrarySection.sessions => const [
+                            LibrarySessionSearch(),
+                            LibraryNewSessionButton(),
+                          ],
+                          LibrarySection.setlists => const [
+                            SetlistHeaderActions(),
+                          ],
+                          LibrarySection.audio => const [
+                            LibraryAudioSearch(),
+                            LibrarySaveAudioButton(),
+                          ],
+                        },
                       ),
                     ),
                     Expanded(
-                      child: audio
-                          ? const LibraryAudioTab()
-                          : Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const LibrarySessionList(),
-                                Expanded(
-                                  child: LibraryPreviewCard(
-                                    failure: failure == null
-                                        ? null
-                                        : LibraryFailureLine(
-                                            failure: failure,
-                                            refusedBy: session.refusedBy,
-                                          ),
-                                  ),
-                                ),
-                              ],
+                      child: switch (section) {
+                        LibrarySection.sessions => Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const LibrarySessionList(),
+                            Expanded(
+                              child: LibraryPreviewCard(failure: failureLine),
                             ),
+                          ],
+                        ),
+                        LibrarySection.setlists => SetlistsTab(
+                          failure: failureLine,
+                        ),
+                        LibrarySection.audio => const LibraryAudioTab(),
+                      },
                     ),
                   ],
                 ),
@@ -389,8 +396,8 @@ bool trackStartedCapturing(LooperState previous, LooperState current) {
   return false;
 }
 
-/// The header's two titles, `Sessions` and `Audio`, 36/800 and 28 apart:
-/// the section on screen in ink, the other muted, a tap away.
+/// The header's titles, `Sessions`, `Setlists` and `Audio`, 36/800 and 28 apart:
+/// the section on screen in ink, the others muted, a tap away.
 class LibrarySectionTabs extends StatelessWidget {
   /// Creates the titles; [onShow] switches the section.
   const new({required this.onShow, super.key});
@@ -412,6 +419,13 @@ class LibrarySectionTabs extends StatelessWidget {
           label: l10n.librarySessions,
           shown: section == LibrarySection.sessions,
           onTap: () => onShow(LibrarySection.sessions),
+        ),
+        const SizedBox(width: 28),
+        LibrarySectionTitle(
+          key: const Key('library_tab_setlists'),
+          label: l10n.setlists,
+          shown: section == LibrarySection.setlists,
+          onTap: () => onShow(LibrarySection.setlists),
         ),
         const SizedBox(width: 28),
         LibrarySectionTitle(

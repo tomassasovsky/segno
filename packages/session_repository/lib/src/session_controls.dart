@@ -27,10 +27,53 @@ final class OpenSessionCommand extends SessionCommand {
   final String id;
 }
 
+/// Opens the session [id] as a song of the setlist named [setlist]
+/// (SEG-309): what is looped over it is saved apart, in a folder of that
+/// name, and the session itself changes only by a Save.
+final class OpenSongCommand extends SessionCommand {
+  /// Creates an [OpenSongCommand].
+  const new(this.id, {required this.setlist, required this.savedLoops});
+
+  /// The session to open.
+  final String id;
+
+  /// The setlist's name.
+  final String setlist;
+
+  /// Whether it opens with the loops the session holds, or with empty tracks.
+  final bool savedLoops;
+}
+
 /// Lists the sessions again, for the Sessions face.
 final class RefreshSessionsCommand extends SessionCommand {
   /// Creates a [RefreshSessionsCommand].
   const new();
+}
+
+/// What a control asks of the set being played (SEG-309).
+sealed class SetlistCommand {
+  const new();
+}
+
+/// Opens the next song once the loops stop, or takes that back.
+final class NextSongCommand extends SetlistCommand {
+  /// Creates a [NextSongCommand].
+  const new();
+}
+
+/// Opens the previous song once the loops stop, or takes that back.
+final class PreviousSongCommand extends SetlistCommand {
+  /// Creates a [PreviousSongCommand].
+  const new();
+}
+
+/// Opens the song [id] of the set now.
+final class GoToSongCommand extends SetlistCommand {
+  /// Creates a [GoToSongCommand].
+  const new(this.id);
+
+  /// The song's session.
+  final String id;
 }
 
 /// What the console's controls and its sessions share, so neither the
@@ -42,6 +85,10 @@ final class RefreshSessionsCommand extends SessionCommand {
 ///   session layer sends and the control layer follows ([follow]).
 /// - The session commands a control sends ([commands]), which the session
 ///   layer follows.
+/// - The setlist commands a control sends ([setlistCommands]), which the
+///   setlists follow. A stream of their own, since a setlist answers one with
+///   a session command, and a synchronous stream takes no event while it
+///   sends one.
 ///
 /// A load signal and a release are direct calls into the followers: they
 /// run inside the send, so the control layer has settled a load before the
@@ -53,6 +100,9 @@ final class RefreshSessionsCommand extends SessionCommand {
 class SessionControls {
   final _followers = <_Follower>[];
   final _commands = StreamController<SessionCommand>.broadcast(sync: true);
+  final _setlistCommands = StreamController<SetlistCommand>.broadcast(
+    sync: true,
+  );
 
   /// Follows each session load with [loaded], each new session with
   /// [newSession] after its load, and each release of held momentaries with
@@ -99,6 +149,14 @@ class SessionControls {
   /// Sends [command] to the session layer.
   void command(SessionCommand command) {
     _commands.add(command);
+  }
+
+  /// The setlist commands the controls send.
+  Stream<SetlistCommand> get setlistCommands => _setlistCommands.stream;
+
+  /// Sends [command] to the setlists.
+  void setlistCommand(SetlistCommand command) {
+    _setlistCommands.add(command);
   }
 }
 

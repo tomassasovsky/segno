@@ -1450,6 +1450,10 @@ void main() {
     'preview_setup',
     'preview_unreadable',
     'hold',
+    'set',
+    'set_song',
+    'set_waiting',
+    'set_es',
   ]) {
     testWidgets('Sessions face: $scene', (tester) async {
       seed(
@@ -1614,6 +1618,16 @@ void main() {
           _ => sessions,
         },
         openId: scene == 'none' ? null : 'a',
+        // A set being played (SEG-309): its songs, in its order.
+        setlist: scene.startsWith('set')
+            ? FootSetlist(
+                name: 'Friday gig',
+                songs: const ['f', 'a', 'd', 'b', 'c'],
+                now: 'a',
+                waiting: scene == 'set_waiting' ? 'd' : null,
+                savedLoops: const {'d'},
+              )
+            : null,
       );
       control
         ..setSessionCatalogue(catalogue)
@@ -1642,12 +1656,15 @@ void main() {
         'preview' => PedalButton.track2,
         'preview_setup' => PedalButton.track4,
         'preview_unreadable' => PedalButton.track1,
+        'set_song' => PedalButton.track4,
         _ => null,
       };
       if (tapped != null) control.activateFootSessionsPedal(tapped);
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene == 'spanish' || scene == 'set_es'
+            ? const Locale('es')
+            : null,
       );
       // The shown session's manifest.
       await tester.pump();
@@ -3094,6 +3111,41 @@ void main() {
         matchesGoldenFile('goldens/tracks_keyboard_$scene.png'),
       );
       notices.clear(AppNoticeId.fxCatalogue);
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-309: the set being played, under the session name.
+  for (final scene in const ['song', 'last', 'waiting', 'waiting_es', 'mute']) {
+    testWidgets('a set: $scene', (tester) async {
+      seed(stageWithFour);
+      control.setSessionCatalogue(
+        FootSessionCatalogue(
+          sessions: const [
+            FootSessionEntry(id: 'a', name: 'Shape of You'),
+            FootSessionEntry(id: 'b', name: 'Azizam'),
+            FootSessionEntry(id: 'c', name: 'Sapphire'),
+          ],
+          openId: 'b',
+          setlist: FootSetlist(
+            name: 'Friday gig',
+            songs: scene == 'last'
+                ? const ['a', 'c', 'b']
+                : const ['a', 'b', 'c'],
+            now: 'b',
+            waiting: scene.startsWith('waiting') ? 'c' : null,
+          ),
+        ),
+      );
+      if (scene == 'mute') control.setMode(InteractionMode.mute);
+      await pump(
+        tester,
+        locale: scene.endsWith('_es') ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_set_$scene.png'),
+      );
     }, skip: !rendersScreenshots);
   }
 

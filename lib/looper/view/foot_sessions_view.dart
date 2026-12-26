@@ -36,6 +36,9 @@ class FootSessionsView extends StatelessWidget {
         cubit.state.footSessions,
       ),
     );
+    final setlist = context.select<ControlCubit, FootSetlist?>(
+      (cubit) => cubit.state.sessionCatalogue.setlist,
+    );
     final bank = context.select<ControlCubit, int>(
       (cubit) => cubit.state.activeBank.clamp(0, 1),
     );
@@ -93,7 +96,7 @@ class FootSessionsView extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              _SessionsHeading(projection: projection),
+              _SessionsHeading(projection: projection, setlist: setlist?.name),
               const SizedBox(height: 16),
               Expanded(
                 child: Row(
@@ -104,6 +107,7 @@ class FootSessionsView extends StatelessWidget {
                       Expanded(
                         child: _SessionCard(
                           pedal: projection[button],
+                          setlist: setlist,
                           contacts: contacts,
                         ),
                       ),
@@ -178,15 +182,20 @@ class _SessionPreviewLoaderState extends State<_SessionPreviewLoader> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// The line that says what an Open would end, or null when it ends nothing.
+/// The line that says what an Open would end, of a [song] or of a session, or
+/// null when it ends nothing.
 String? _interruptionLine(
   AppLocalizations l10n,
-  FootSessionsInterruption interruption,
-) => switch (interruption) {
+  FootSessionsInterruption interruption, {
+  required bool song,
+}) => switch (interruption) {
   FootSessionsInterruption.none => null,
-  FootSessionsInterruption.playback => l10n.footSessionsStopsPlayback,
-  FootSessionsInterruption.take => l10n.footSessionsEndsTake,
-  FootSessionsInterruption.recording => l10n.footSessionsEndsRecording,
+  FootSessionsInterruption.playback =>
+    song ? l10n.footSetlistStopsPlayback : l10n.footSessionsStopsPlayback,
+  FootSessionsInterruption.take =>
+    song ? l10n.footSetlistEndsTake : l10n.footSessionsEndsTake,
+  FootSessionsInterruption.recording =>
+    song ? l10n.footSetlistEndsRecording : l10n.footSessionsEndsRecording,
 };
 
 /// A session's setup in a few words, for the caption under its switch: the
@@ -208,20 +217,26 @@ String _bpm(double bpm) => bpm == bpm.roundToDouble()
     : bpm.toStringAsFixed(1);
 
 /// The line under the loops: `Sessions · page 1 of 3` and how the pedals
-/// work, or why there is nothing to open.
+/// work, or why there is nothing to open. While a set is played, its name is
+/// in the place of `Sessions`.
 class _SessionsHeading extends StatelessWidget {
-  const new({required this.projection});
+  const new({required this.projection, required this.setlist});
 
   final FootSessionsProjection projection;
+  final String? setlist;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final none = projection.sessions.isEmpty;
     final open = projection.open;
-    final notListed = open != null && !open.onFace ? open : null;
+    final notListed = setlist == null && open != null && !open.onFace
+        ? open
+        : null;
     final words = [
-      if (!none)
+      if (!none && setlist != null)
+        l10n.footSetlistHint
+      else if (!none)
         l10n.footSessionsStageHint
       else if (projection.hiddenCount > 0)
         l10n.footSessionsAllHidden
@@ -236,7 +251,7 @@ class _SessionsHeading extends StatelessWidget {
       children: [
         AppText(
           [
-            l10n.actionModeSessions,
+            setlist ?? l10n.actionModeSessions,
             if (!none)
               l10n.footSessionsPageLower(
                 projection.page + 1,
@@ -263,9 +278,16 @@ class _SessionsHeading extends StatelessWidget {
 /// pedal's colour, the name and its setup. The session shown opens up into
 /// its details, what opening it ends, and the Hold's progress.
 class _SessionCard extends StatelessWidget {
-  const new({required this.pedal, required this.contacts});
+  const new({
+    required this.pedal,
+    required this.setlist,
+    required this.contacts,
+  });
 
   final FootSessionsPedal pedal;
+
+  /// The set the session is a song of, or null while none is played.
+  final FootSetlist? setlist;
   final FootContacts contacts;
 
   @override
@@ -291,17 +313,31 @@ class _SessionCard extends StatelessWidget {
         : pedal.failed
         ? (l10n.footSessionsCouldNotOpen, context.stagePalette.dub)
         : pedal.previewed
-        ? (l10n.footSessionsShown, context.stagePalette.dim)
+        ? setlist?.songBy(1) == session.id
+              ? (l10n.footSetlistNextShown, context.stagePalette.ink)
+              : (l10n.footSessionsShown, context.stagePalette.dim)
+        : setlist != null
+        ? (
+            session.tempoBpm > 0
+                ? l10n.footSessionsTempo(_bpm(session.tempoBpm))
+                : l10n.footSessionsNoTempo,
+            context.stagePalette.dim,
+          )
         : (_setupWords(l10n, session), context.stagePalette.dim);
+    final name = setlist == null
+        ? session.name
+        : '${setlist!.numberOf(session.id)} · ${session.name}';
     final shown = pedal.previewed;
     // Only the session shown says what opening it ends and fills as it is
     // held; the others are their name and setup.
     final opens = shown && pedal.opens;
-    final ends = opens ? _interruptionLine(l10n, interruption) : null;
+    final ends = opens
+        ? _interruptionLine(l10n, interruption, song: setlist != null)
+        : null;
     return FootPedalTarget(
       pedal: FootPedal(
         button: pedal.button,
-        press: session.name,
+        press: name,
         hold: pedal.opens ? l10n.footSessionsOpen : null,
         enabled: pedal.available,
       ),
@@ -339,7 +375,7 @@ class _SessionCard extends StatelessWidget {
                   spacing: 8,
                   children: [
                     AppText(
-                      session.name,
+                      name,
                       key: shown
                           ? const Key('foot_sessions_preview_name')
                           : null,
@@ -353,7 +389,8 @@ class _SessionCard extends StatelessWidget {
                       ),
                     ),
                     FootSoft(sub, size: 20, colour: subColour, maxLines: 1),
-                    if (shown) _SessionDetails(session: session),
+                    if (shown)
+                      _SessionDetails(session: session, setlist: setlist),
                     if (ends != null)
                       FootSoft(
                         ends,
@@ -375,11 +412,13 @@ class _SessionCard extends StatelessWidget {
 }
 
 /// The shown session's setup, read from its file: loop mode, tempo, loop
-/// length, tracks and effects.
+/// length, tracks and effects; or a song's: its instruments, tempo, loop mode
+/// and what it starts with.
 class _SessionDetails extends StatelessWidget {
-  const new({required this.session});
+  const new({required this.session, required this.setlist});
 
   final FootSessionEntry session;
+  final FootSetlist? setlist;
 
   static const int _effectNames = 4;
 
@@ -402,33 +441,55 @@ class _SessionDetails extends StatelessWidget {
     final effects = {
       for (final effect in state.effects) fxBlockName(l10n, effect),
     }.toList();
+    final mode = (
+      l10n.loopTabMode,
+      looperModeLabels(l10n)[preview.looperMode]!.label,
+    );
+    final tempo = (
+      l10n.loopTempoSliderLabel,
+      preview.summary.tempoBpm > 0
+          ? '${l10n.footSessionsTempo(_bpm(preview.summary.tempoBpm))}'
+                ' · ${preview.summary.tsNum}/${preview.summary.tsDen}'
+          : l10n.footSessionsNoTempo,
+    );
     final rows = <(String, String)>[
-      (l10n.loopTabMode, looperModeLabels(l10n)[preview.looperMode]!.label),
-      (
-        l10n.loopTempoSliderLabel,
-        preview.summary.tempoBpm > 0
-            ? '${l10n.footSessionsTempo(_bpm(preview.summary.tempoBpm))}'
-                  ' · ${preview.summary.tsNum}/${preview.summary.tsDen}'
-            : l10n.footSessionsNoTempo,
-      ),
-      if (preview.loopBars > 0)
-        (l10n.loopLengthLabel, l10n.stageBarsFigure(preview.loopBars)),
-      (
-        l10n.signalSectionTracks,
-        l10n.footSessionsRecorded(
-          {for (final track in preview.tracks) track.channel}.length,
+      if (setlist case final setlist?) ...[
+        (
+          l10n.setlistInstruments,
+          session.instruments.isEmpty
+              ? l10n.setlistNoInstruments
+              : session.instruments.join(', '),
         ),
-      ),
-      (
-        l10n.fxTitle,
-        effects.isEmpty
-            ? l10n.footSessionsNoEffects
-            : [
-                ...effects.take(_effectNames),
-                if (effects.length > _effectNames)
-                  l10n.footSessionsMore(effects.length - _effectNames),
-              ].join(', '),
-      ),
+        tempo,
+        mode,
+        (
+          l10n.setlistStartWith,
+          setlist.savedLoops.contains(session.id)
+              ? l10n.setlistSavedLoops
+              : l10n.setlistEmptyTracks,
+        ),
+      ] else ...[
+        mode,
+        tempo,
+        if (preview.loopBars > 0)
+          (l10n.loopLengthLabel, l10n.stageBarsFigure(preview.loopBars)),
+        (
+          l10n.signalSectionTracks,
+          l10n.footSessionsRecorded(
+            {for (final track in preview.tracks) track.channel}.length,
+          ),
+        ),
+        (
+          l10n.fxTitle,
+          effects.isEmpty
+              ? l10n.footSessionsNoEffects
+              : [
+                  ...effects.take(_effectNames),
+                  if (effects.length > _effectNames)
+                    l10n.footSessionsMore(effects.length - _effectNames),
+                ].join(', '),
+        ),
+      ],
     ];
     return Padding(
       key: const Key('foot_sessions_preview'),

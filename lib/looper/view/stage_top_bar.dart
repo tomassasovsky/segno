@@ -4,12 +4,14 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_manage.dart';
@@ -285,6 +287,84 @@ class _NarrowScale extends StatelessWidget {
             ),
           ),
   );
+}
+
+/// The line under the session name: the foot mode's chip, then the set being
+/// played.
+class _UnderName extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = context.select<ControlCubit, bool>(
+      (cubit) => cubit.state.mode != InteractionMode.record,
+    );
+    final setlist = context.select<ControlCubit, bool>(
+      (cubit) => cubit.state.sessionCatalogue.setlist != null,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 14,
+      children: [
+        if (chip) const _FootModeChip(),
+        if (setlist) const Flexible(child: _SetlistLine()),
+      ],
+    );
+  }
+}
+
+/// The set being played (SEG-309): the song's place and the one after it, or
+/// the song that waits for the loops to stop.
+class _SetlistLine extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final catalogue = context.select<ControlCubit, FootSessionCatalogue>(
+      (cubit) => cubit.state.sessionCatalogue,
+    );
+    final setlist = catalogue.setlist;
+    if (setlist == null) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    String nameOf(String id) =>
+        catalogue.sessions.where((s) => s.id == id).firstOrNull?.name ?? '';
+    final waiting = setlist.waiting;
+    final next = setlist.songBy(1);
+    final color = waiting == null
+        ? context.stagePalette.muted
+        : context.stagePalette.sky;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 10,
+      children: [
+        Icon(LucideIcons.listOrdered, size: 24, color: color),
+        Flexible(
+          child: AppText(
+            waiting != null
+                ? l10n.stageSongWaits(nameOf(waiting))
+                : next != null
+                ? l10n.stageSongPlace(
+                    setlist.numberOf(setlist.now),
+                    setlist.songs.length,
+                    nameOf(next),
+                  )
+                : l10n.stageSongLast(
+                    setlist.numberOf(setlist.now),
+                    setlist.songs.length,
+                  ),
+            key: const Key('stage_setlist'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: waiting == null ? FontWeight.w500 : FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Under the session name in a foot mode: the mode, outlined in its colour,
@@ -635,7 +715,7 @@ class _BandRowState extends State<_BandRow>
         id: _Band.footMode,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const _FootModeChip(),
+          child: const _UnderName(),
         ),
       ),
       LayoutId(id: _Band.edited, child: const _EditedWord()),

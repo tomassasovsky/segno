@@ -122,6 +122,7 @@ class _Installer extends UnsupportedPlatformBackend {
 void main() {
   late AppRuntime runtime;
   late FakeAudioEngine engine;
+  late StreamController<void> ticks;
   late FakePedalLink link;
   late _Sessions sessions;
   late _ReadGateStore store;
@@ -139,9 +140,11 @@ void main() {
     halts = 0;
     closeFailureExpected = false;
     engine = FakeAudioEngine();
+    ticks = StreamController.broadcast(sync: true);
+    addTearDown(ticks.close);
     repository = LooperRepository(
       engine: engine,
-      ticker: const Stream<void>.empty(),
+      ticker: ticks.stream,
     )..startEngine(const EngineConfig());
     store = _ReadGateStore();
     settings = SettingsRepository(store: store);
@@ -1091,6 +1094,56 @@ void main() {
       await pumpEventQueue();
       expect(atSave, (repository.state.tracks.length, 1));
       verify(sessions.stopAudition).called(1);
+    });
+
+    test('a song that waits for the loops to stop does not open as they stop '
+        'to shut down (SEG-309)', () async {
+      when(sessions.readSetlists).thenAnswer(
+        (_) async => const SavedSetlists(
+          setlists: [
+            Setlist(
+              id: 'setlist-1',
+              name: 'Gig',
+              songs: [SetlistSong(session: 'a'), SetlistSong(session: 'b')],
+            ),
+          ],
+          playing: SetlistPosition(setlist: 'setlist-1', song: 'a'),
+        ),
+      );
+      clearInteractions(sessions);
+      await runtime.start();
+      // The stage names the next song from the start.
+      verify(sessions.listSessions).called(1);
+
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        tracks: [
+          const TrackSnapshot(
+            state: le.TrackState.playing,
+            volume: 1,
+            muted: false,
+            lengthFrames: 48000,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+          ),
+        ],
+      );
+      ticks.add(null);
+      await pumpEventQueue();
+      sessions.controls.setlistCommand(const NextSongCommand());
+      expect(runtime.setlists.state.waiting, 'b');
+
+      late SessionId? atSave;
+      runtime.power
+        ..open(_named)
+        ..shutDown(
+          _named,
+          save: () async => atSave = runtime.setlists.state.waiting,
+        );
+      await pumpEventQueue();
+      expect(atSave, isNull);
+      expect(runtime.setlists.state.opening, isNull);
+      expect(runtime.setlists.state.now, 'a');
     });
 
     test('an install the installer reports refuses the shutdown once the '

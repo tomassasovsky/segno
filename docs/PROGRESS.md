@@ -637,6 +637,20 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 setlists (SEG-309)
+
+- The Library has a Setlists section: sessions in the order they are played,
+  each started with empty tracks or with its saved loops. The setlists are in
+  `setlists.json` beside the sessions (`docs/formats/session-bundle-format.md`).
+- During a set, Next song and Previous song can be put on any pedal or
+  control. While loops play the song waits for them to stop, and the same
+  press again takes it back. The stage names the song's place and the next
+  one, and the pedals' Sessions list shows the set's songs in order.
+- What is looped over a song is saved apart, as `<Song> <day>` in a folder
+  named after the setlist, and the song changes only by a Save. Settings
+  changed during a song with nothing looped are not kept unless saved.
+- The set stays on after a restart, with no session open until a song is.
+
 ## December 2026 one keyboard, one instrument at a time (SEG-308)
 
 - With several instruments on MIDI, the keyboard plays the chosen one. The

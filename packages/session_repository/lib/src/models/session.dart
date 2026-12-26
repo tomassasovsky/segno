@@ -1564,6 +1564,9 @@ class Session {
   /// in place of this session's, and its own [laneInputs], [laneOutputs] and
   /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
+  /// It has no name unless [name] gives one, as a song that opens with empty
+  /// tracks has its session's (SEG-309).
+  ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
   /// every chain stage is empty unless the template's [trackChains] and
@@ -1577,7 +1580,9 @@ class Session {
     Map<(int, int), int>? laneOutputs,
     Map<int, int>? laneCounts,
     bool keepSetup = true,
+    String? name,
   }) => Session(
+    name: name,
     sampleRate: sampleRate,
     channels: channels,
     baseLengthFrames: 0,

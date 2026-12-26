@@ -37,6 +37,7 @@ import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart';
@@ -132,6 +133,8 @@ class AppRuntime {
     power = PowerCubit(
       log: AppLog.sink,
       stopTransport: () {
+        // A song that waits for the loops to stop does not open now.
+        setlists.stopWaiting();
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
@@ -243,6 +246,11 @@ class AppRuntime {
       controls: sessions.controls,
       guards: guards,
     );
+    setlists = SetlistsCubit(
+      sessions: sessions,
+      looper: repository,
+      log: AppLog.sink,
+    );
     backingView = BackingCubit(player: backingPlayer);
     backingMixView = BackingMixCubit(settings: backingSettings);
   }
@@ -293,6 +301,9 @@ class AppRuntime {
 
   late final ControlCubit control;
   late final SessionCubit session;
+
+  /// The setlists and the set being played.
+  late final SetlistsCubit setlists;
 
   /// The player's settings as a session keeps them.
   late final SessionSettingsCoordinator sessionSettings;
@@ -346,7 +357,12 @@ class AppRuntime {
       backingPlayer.start(),
       ?instruments?.load(),
       control.load(),
-    ]).then((_) => session.recordBaseline());
+      setlists.load(),
+    ]).then((_) async {
+      await session.recordBaseline();
+      // The stage names the next song of a set that was being played.
+      if (setlists.state.playing != null) await session.refreshSessions();
+    });
   }
 
   /// Retires controls, recovers on explicit retry, and confirms durable writes.
@@ -404,6 +420,7 @@ class AppRuntime {
     for (final dispose in [
       () => powerClosed,
       () => sessionClosed,
+      setlists.close,
       control.close,
       looper.close,
       looperNotices.close,
