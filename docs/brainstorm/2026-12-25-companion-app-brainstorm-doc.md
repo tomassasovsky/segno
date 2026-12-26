@@ -15,14 +15,20 @@ A [working demo](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows the ap
 on a tablet and a phone against a pretend console. It is for choosing a
 direction and is not an approved design.
 
-The owner found some functions of the first mock-up to be gimmicks. The second
-version proposes this cut:
+The owner found some functions of the first mock-up to be gimmicks, and found
+that the second did not match the console's design. The third version is drawn
+from the console's own boards:
 
-- **Kept:** Live, Mixer with a headphone mix, Sound, Set (sessions in order,
-  with words) and Takes.
+- **Same as the console:** the stage (Meters, Waves, Rings), the pedal modes,
+  the menu, tempo, backing and track panels, the pedalboard with its real pedal
+  pictures, the Library, Instruments and Setup.
+- **Different on a tablet:** the floor pedals are buttons along the bottom, all
+  eight tracks can show at once, faders and knobs are dragged, and there is no
+  encoder strip.
+- **Only in the app:** a headphone mix, words that follow the loop, an
+  on-screen keyboard that records into a track, copies of recordings, pairing,
+  a lost connection and access for other devices.
 - **Dropped:** the effects pad and filming.
-- **Added:** pairing with a code, a lost connection, track options, undo and
-  redo, screen lock, tempo and click, access for other devices, and export.
 
 An app for phones and tablets that talks to the console over the local
 network. It shows what the console is doing and changes it: mix, sounds,
