@@ -54,7 +54,7 @@ enum EngineResult {
 
   /// A requested allocation would exceed engine capacity (A6, D17): e.g. a
   /// track length preset that would not fit `max_loop_frames` even at the
-  /// slowest possible tempo.
+  /// slowest possible tempo, or a tempo at which the loops would not.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.
@@ -1295,6 +1295,12 @@ abstract interface class EffectsControl {
   /// configured).
   Map<(int, int), LaneCacheState> laneCacheStates();
 
+  /// The state of track [channel]'s Transpose render (#1179):
+  /// [LaneCacheState.gaveUp] when it does not fit the render memory or kept
+  /// failing, so the track stays at its recorded pitch. The native call
+  /// drains events, so ask only about a track that waits for its render.
+  LaneCacheState transposeCacheState({required int channel});
+
   // ---- Track-stage (per-track stereo bus) chain (FX v3 part 1b) ----
   //
   // One chain per track, downstream of its per-lane chains. While EMPTY
@@ -2045,6 +2051,33 @@ abstract interface class InstrumentHost {
     required int slot,
     required InstrumentDevice device,
     required List<double> values,
+  });
+
+  /// The value each parameter of [effect] starts at, in its native parameter
+  /// order and units ([InstrumentEffect.params] of them). A pure read.
+  List<double> instrumentEffectDefaults(InstrumentEffect effect);
+
+  /// Plays instrument [slot] through [effects], in that order, from the next
+  /// block; none takes its effects away. Whatever the slot plays goes through
+  /// them, and they fade in over 5 ms from the effects before. The first
+  /// value of every effect is On.
+  /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
+  /// wrong count of values or a NaN (nothing changed);
+  /// [EngineResult.capacity] when memory runs out;
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  });
+
+  /// Sets every parameter of effect [index] of those [slot] was last given,
+  /// which is [values]' effect, from the next block.
+  /// [EngineResult.invalid] for an effect the slot does not have there, a
+  /// wrong count of values or a NaN.
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
   });
 
   /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its

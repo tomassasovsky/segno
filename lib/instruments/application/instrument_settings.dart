@@ -178,6 +178,7 @@ class InstrumentSettings {
           values: sound.values,
           wavetables: sound.wavetables,
           zones: sound.zones,
+          effects: sound.effects,
         ),
       ),
     ]);

@@ -677,9 +677,12 @@ class LooperRepository {
   final _recordRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
   final _speedRecordRefusals = StreamController<int>.broadcast();
+  final _transposeRecordRefusals = StreamController<int>.broadcast();
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _tapTempoRefusals = StreamController<EngineResult>.broadcast();
+  int? _tapTempoRefusalCount;
   final _outputFaults = StreamController<List<int>>.broadcast();
   final _outputFaultCounts = <int, int>{};
   final _takeSnaps = StreamController<int>.broadcast();
@@ -1643,6 +1646,18 @@ class LooperRepository {
     }
   }
 
+  /// Reports a tapped tempo the callback refused after the tap was posted: its
+  /// count rose since the last snapshot. The first read is the baseline, and a
+  /// lower count (a new engine) only resets it.
+  void _noticeTapTempoRefusals(EngineSnapshot snapshot) {
+    final count = snapshot.tapTempoRefusals;
+    final seen = _tapTempoRefusalCount;
+    _tapTempoRefusalCount = count;
+    if (seen != null && count > seen && !_tapTempoRefusals.isClosed) {
+      _tapTempoRefusals.add(EngineResult.capacity);
+    }
+  }
+
   /// Reports the outputs whose engine count of damaged signals rose since the
   /// last snapshot, together (SEG-73). The first read of an engine lifetime is
   /// the baseline, and a lower count only resets it.
@@ -1682,6 +1697,7 @@ class LooperRepository {
     _fxEngineDraining = _fxDrainingIds(snapshot.fxDraining);
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
+    _noticeTapTempoRefusals(snapshot);
     _noticeTakeSnaps(snapshot);
     _noticeOutputFaults(snapshot);
     final heardBefore = _laneHeard;
@@ -2536,11 +2552,21 @@ class LooperRepository {
   /// updates, so a late listener — e.g. a bloc created after the audio-setup
   /// flow already drove the engine to a steady state — shows the current tracks
   /// instead of waiting for the next change.
-  Stream<LooperState> get looperState async* {
+  ///
+  /// The live updates are subscribed to in the same step as that state is
+  /// read. A state published between the two would reach no one, and an
+  /// unchanged state is not published again, so the subscriber would keep an
+  /// old rig until the next change (SEG-294).
+  Stream<LooperState> get looperState => Stream.multi((subscriber) {
     final last = _last;
-    if (last != null) yield last;
-    yield* _controller.stream;
-  }
+    if (last != null) subscriber.add(last);
+    final updates = _controller.stream.listen(
+      subscriber.addSync,
+      onError: subscriber.addErrorSync,
+      onDone: subscriber.closeSync,
+    );
+    subscriber.onCancel = updates.cancel;
+  });
 
   /// The current state, read synchronously from the engine.
   ///
@@ -2706,6 +2732,9 @@ class LooperRepository {
     _tickerSub = null;
     _pollTimer?.cancel();
     _pollTimer = null;
+    // Only a poll ends the wait, and none comes.
+    _clearAllWait?.ready.complete(false);
+    _clearAllWait = null;
   }
 
   /// The current snapshot-poll cadence.
@@ -2761,6 +2790,27 @@ class LooperRepository {
       for (final entry in _engine.laneCacheStates().entries)
         entry.key: entry.value.toRepo,
     });
+  }
+
+  /// The tracks whose Transpose render the engine gave up on, so the pitch is
+  /// stored and never heard. Refreshed by [_poll] alone, like
+  /// [_laneCacheStates].
+  final Set<int> _refusedTransposes = {};
+
+  /// Asks the engine only about tracks whose stored pitch is not the one
+  /// sounding: a rig with nothing transposed, or with every render landed,
+  /// costs no call.
+  void _refreshTransposeRefusals(EngineSnapshot snapshot) {
+    _refusedTransposes.clear();
+    if (snapshot.transposeBypass) return;
+    for (final (channel, track) in snapshot.tracks.indexed) {
+      final (:stored, :effective) = track.transpose;
+      if (stored != effective &&
+          _engine.transposeCacheState(channel: channel).toRepo ==
+              LaneCacheState.gaveUp) {
+        _refusedTransposes.add(channel);
+      }
+    }
   }
 
   /// Turns per-lane wet-cache telemetry on or off (see [cacheTelemetryEnabled])
@@ -2834,6 +2884,18 @@ class LooperRepository {
       pollInterval: const Duration(milliseconds: 10),
       attempts: timeout.inMilliseconds ~/ 10,
     );
+  }
+
+  /// How long one pass of track [channel]'s own loop takes as it plays now:
+  /// its Speed and the tempo it follows are counted (SEG-192). Null for an
+  /// empty track or a stopped engine.
+  double? passSeconds(int channel) {
+    final snapshot = _engine.snapshot();
+    if (channel < 0 || channel >= snapshot.tracks.length) return null;
+    final track = snapshot.tracks[channel];
+    final framesPerSecond = track.headRate * snapshot.sampleRate;
+    if (track.lengthFrames <= 0 || framesPerSecond <= 0) return null;
+    return track.lengthFrames / framesPerSecond;
   }
 
   /// Completes with the exact callback outcome, never queue acceptance alone.
@@ -2961,6 +3023,7 @@ class LooperRepository {
     _publishMeters(snapshot);
     _retryRefusedRecord(snapshot);
     _refreshCacheTelemetry();
+    _refreshTransposeRefusals(snapshot);
     final tempo = (snapshot.tempoBpm, snapshot.tempoSource.toRepo);
     // An engine that is not open yet reads no tempo until the replay lands.
     if (snapshot.isRunning && snapshot.devicePresent && tempo != _polledTempo) {
@@ -2971,6 +3034,7 @@ class LooperRepository {
     _superviseDevice(devicePresent: snapshot.devicePresent);
     _settleLatencyWait(snapshot);
     _settlePendingClearUndos();
+    _settleClearAllWait(snapshot);
     _restoreClock();
     // Remember retired restore points even when no Undo is waiting. A later
     // clear must not re-form an obsolete group.
@@ -3234,6 +3298,7 @@ class LooperRepository {
               fade: s.tracks[i].fade.toRepo,
               reversed: s.tracks[i].reversed,
               transpose: s.tracks[i].transpose,
+              transposeRefused: _refusedTransposes.contains(i),
               followTempoOverride: _followTempo.live.overrides[i],
               pitchModeOverride: _pitchMode.live.overrides[i],
               pitchEffectiveCents: s.tracks[i].pitchEffectiveCents,
@@ -4351,18 +4416,38 @@ class LooperRepository {
   /// A punch-in the engine refuses because the track plays reversed
   /// ([EngineResult.reversed]) is also reported on [overdubRefusals], and a
   /// record or punch-in refused while Speed is not 1x
-  /// ([EngineResult.transformed]) on [speedRecordRefusals].
-  EngineResult record({int channel = 0}) {
+  /// ([EngineResult.transformed]) on [speedRecordRefusals]; at 1x the same
+  /// refusal of a transposed track is reported on [transposeRecordRefusals],
+  /// unless the track is stopped: then it plays, as a track that takes no
+  /// overdub can only be resumed. A press that asks for an overdub and
+  /// nothing else passes [resume] false, and gets the refusal.
+  EngineResult record({int channel = 0, bool resume = true}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
     }
-    if (result == EngineResult.transformed &&
-        state.speed != SpeedFactor.normal &&
-        !_speedRecordRefusals.isClosed) {
-      _refusalNotices++;
-      _speedRecordRefusals.add(channel);
+    if (result == EngineResult.transformed) {
+      // A take a tempo change moved off its span is refused with the same
+      // code; that one is neither, and only the caller hears of it.
+      final track = state.tracks.elementAtOrNull(channel);
+      final normalSpeed = state.speed == SpeedFactor.normal;
+      final transposed =
+          normalSpeed &&
+          !state.transposeBypass &&
+          (track?.transpose.stored ?? 0) != 0;
+      if (resume && transposed && track?.state == TrackState.stopped) {
+        return play(channel: channel);
+      }
+      final refusals = !normalSpeed
+          ? _speedRecordRefusals
+          : transposed
+          ? _transposeRecordRefusals
+          : null;
+      if (refusals != null && !refusals.isClosed) {
+        _refusalNotices++;
+        refusals.add(channel);
+      }
     }
     return result;
   }
@@ -4959,6 +5044,42 @@ class LooperRepository {
   EngineResult clearAll(Iterable<int> channels) =>
       _clearTracks(channels, all: true);
 
+  /// When a [clearAll] can take every loop, or null when it can now.
+  ///
+  /// Two things hold it back. The device warms up, or its record offset is
+  /// owed: the transport is closed until the player's config is heard. Or the
+  /// callback has not run what was posted before it: the engine refuses a
+  /// track whose length edit is on its way, and a take just asked for is not
+  /// on the rig yet. Waiting clears them all as the one group an Undo brings
+  /// back.
+  ///
+  /// Completes with true at the poll that finds the way clear, or after
+  /// [_clearAllPollLimit] polls of a callback that does not answer. Completes
+  /// with false when the rig pressed on is on its way out: a session took the
+  /// audio, the engine stopped, or the interface went.
+  Future<bool>? get clearAllReady {
+    if (!_isPolling || !_intendRunning || _sessionAudioReserved) return null;
+    if (!_transportReserved && _engine.commandsSettled) return null;
+    return (_clearAllWait ??= _ClearAllWait()).ready.future;
+  }
+
+  _ClearAllWait? _clearAllWait;
+
+  static const _clearAllPollLimit = 4;
+
+  void _settleClearAllWait(EngineSnapshot snapshot) {
+    final wait = _clearAllWait;
+    if (wait == null) return;
+    final lost =
+        _sessionAudioReserved || !_intendRunning || !snapshot.devicePresent;
+    if (!lost) {
+      if (_transportReserved) return;
+      if (!_engine.commandsSettled && ++wait.polls < _clearAllPollLimit) return;
+    }
+    _clearAllWait = null;
+    wait.ready.complete(!lost);
+  }
+
   /// Clears [channels] as one undoable clear: a Clear all's ([all]), or the
   /// tracks a looper mode cannot take ([clearLooperModeBlock]).
   EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
@@ -4968,6 +5089,8 @@ class LooperRepository {
       return EngineResult.ok;
     }
     _pendingClearGroupUndo = const {};
+    // A Record press waiting for its retry came before this Clear all.
+    if (all) _recordRetry = null;
     if (channels.isEmpty) return EngineResult.ok;
     final cleared = <int>[];
     final refused = <int>{};
@@ -11717,6 +11840,8 @@ class LooperRepository {
 
   /// Sets the tempo in denominator-note beats per minute. Accepted edits are
   /// remembered for restart; the live engine owns any timing-lock decision.
+  /// It answers [EngineResult.capacity], and nothing changes, when the loops
+  /// that follow the tempo would grow past the longest loop.
   EngineResult setTempo(double bpm) {
     if (_intendRunning) {
       final result = _engine.setTempo(bpm);
@@ -11773,8 +11898,15 @@ class LooperRepository {
   }
 
   /// Registers a tempo tap. The engine owns its resulting BPM and source;
-  /// settled session capture and device stop retain those values.
-  EngineResult tapTempo() => _engine.tapTempo().toRepo;
+  /// settled session capture and device stop retain those values. A refused
+  /// tap is also on [tapTempoRefusals].
+  EngineResult tapTempo() {
+    final result = _engine.tapTempo().toRepo;
+    if (!result.isOk && !_tapTempoRefusals.isClosed) {
+      _tapTempoRefusals.add(result);
+    }
+    return result;
+  }
 
   /// Enables/disables loop↔grid sync (default on). Remembered and re-applied
   /// on every (re)start.
@@ -11829,6 +11961,11 @@ class LooperRepository {
   /// Speed (#1179): capture is unavailable until it is back at 1x.
   Stream<int> get speedRecordRefusals => _speedRecordRefusals.stream;
 
+  /// Record presses (the channel) refused because the track has a Transpose
+  /// pitch (#1179): overdub is unavailable until it is back at 0 or
+  /// Transpose is bypassed.
+  Stream<int> get transposeRecordRefusals => _transposeRecordRefusals.stream;
+
   /// Fresh takes (the channel) that record their input chain's Post entries
   /// into the take, since there was no room to run them live beside the rest
   /// of the rig (#1713): the take sounds as heard, but those effects stop
@@ -11846,6 +11983,11 @@ class LooperRepository {
   /// fits the rig, or taps queued behind an overdub stopped at the edit. A
   /// tap refused on the spot goes to [recoveryRefusals] only.
   Stream<int> get lengthHistoryRefusals => _lengthHistoryRefusals.stream;
+
+  /// Refused tempo taps from any surface: what the tap itself answered, or
+  /// [EngineResult.capacity] for a tapped tempo so slow that the loops
+  /// following it would pass the longest loop, which only the callback knows.
+  Stream<EngineResult> get tapTempoRefusals => _tapTempoRefusals.stream;
 
   /// A free first take that closed on its own beat rather than where it was
   /// pressed (the channel, SEG-226), once per take.
@@ -12630,8 +12772,10 @@ class LooperRepository {
     await _recordRefusals.close();
     await _overdubRefusals.close();
     await _speedRecordRefusals.close();
+    await _transposeRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _tapTempoRefusals.close();
     await _outputFaults.close();
     await _takeSnaps.close();
     await _mixSettingsFailures.close();
@@ -12804,6 +12948,14 @@ class _RecordRetry {
   final int channel;
 
   /// Polls waited without the ring settling.
+  int polls = 0;
+}
+
+/// A Clear all waiting for the audio ([LooperRepository.clearAllReady]).
+class _ClearAllWait {
+  final ready = Completer<bool>();
+
+  /// Polls waited, the transport open, without the ring settling.
   int polls = 0;
 }
 

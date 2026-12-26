@@ -287,12 +287,12 @@ class OwnedValuePort implements OwnedValueControl {
       ),
       FadeValueTarget() => _fade.setControllerDuration(
         target.channel,
-        target.toDomain(value),
+        target.toDomain(value, _fade.live.unit),
         lifetime: (origin as _Origin).lifetime,
         revision: origin.revision,
-        releasedMilliseconds: released == null
+        released: released == null
             ? null
-            : target.toDomain(released),
+            : target.toDomain(released, _fade.live.unit),
       ),
     };
     return await accepted && originCurrent(target, origin);
@@ -466,11 +466,17 @@ class OwnedValuePort implements OwnedValueControl {
           final target = change.channel == null
               ? const DefaultFadeTarget()
               : TrackFadeTarget(change.channel!);
+          final durations = change.durations;
+          final channel = change.channel;
+          // A track put back on Default has no time of its own to report,
+          // unless a change of unit put every time in another one.
+          final time = change.superseded || channel == null
+              ? durations.valueOf(channel)
+              : durations.customOf(channel);
           add(
             target,
-            change.milliseconds == null
-                ? null
-                : target.fromDomain(change.milliseconds!),
+            time == null ? null : target.fromDomain(time, durations.unit),
+            superseded: change.superseded,
           );
         }),
       ]),

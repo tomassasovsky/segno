@@ -61,6 +61,7 @@ constexpr FxKind kFxKinds[] = {
     {33, "Segno Studio pitch shift", "Fx|Pitch Shift", {0xF1FC3766, 0x18454970, 0x8A6F8782, 0x1361A340}, {0x5E17EE17, 0x96B34255, 0xA8DEA900, 0xA7DE7DC4}},
     {34, "Segno Vocal pitch shift", "Fx|Pitch Shift", {0xEB06C546, 0x87B34924, 0xAB2F32A7, 0x2B093EC8}, {0x9DA958F3, 0x99924B76, 0xB335A672, 0x15EC72B1}},
     {35, "Segno Harmonizer", "Fx|Pitch Shift", {0x4F3B2C31, 0x124344D4, 0xAA733913, 0xE4577D50}, {0xC3DE8BCF, 0xAB5A4876, 0x990BF791, 0x337C2EF6}},
+    {36, "Segno Volume", "Fx|Dynamics", {0xBBB5BCC1, 0xAF514F3A, 0xB26E5C49, 0xD7B96BE4}, {0x9CFEEE1D, 0xBC624550, 0xA1672E67, 0x432297D4}},
 };
 // clang-format on
 

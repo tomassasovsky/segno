@@ -20,16 +20,6 @@ extension _FootSessionsControl on ControlCubit {
     return _sessionsProjected = projectFootSessions(from.$1, from.$2);
   }
 
-  /// The mode the face goes back to. Only the modes whose entry does
-  /// nothing to the rig: coming back must not cancel an arm or end a take,
-  /// as entering FX does.
-  InteractionMode _sessionsReturnFor(InteractionMode from) => switch (from) {
-    InteractionMode.record ||
-    InteractionMode.mute ||
-    InteractionMode.custom => from,
-    _ => _tracksMode,
-  };
-
   /// Entering the mode: on the page that holds the open session, with the
   /// catalogue asked for again, since the copy here is only as new as the
   /// last session action.

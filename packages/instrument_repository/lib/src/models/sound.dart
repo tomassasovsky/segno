@@ -32,6 +32,7 @@ final class AbletonSound extends Sound {
     required this.values,
     this.wavetables = const [],
     this.zones = const [],
+    this.effects = const [],
   });
 
   /// Decodes [json]; throws [FormatException] when it is malformed.
@@ -42,13 +43,6 @@ final class AbletonSound extends Sound {
     if (device is! String || preset is! String || stored is! Map) {
       throw FormatException('Malformed Ableton sound', json);
     }
-    final values = <String, double>{};
-    for (final MapEntry(:key, :value) in stored.entries) {
-      if (key is! String || value is! num || !value.isFinite) {
-        throw FormatException('Malformed Ableton sound value', json);
-      }
-      values[key] = value.toDouble();
-    }
     final tables = json['wavetables'] ?? const <Object?>[];
     if (tables is! List || tables.any((name) => name is! String)) {
       throw FormatException('Malformed Ableton sound wavetables', json);
@@ -57,14 +51,22 @@ final class AbletonSound extends Sound {
     if (zones is! List || zones.any((zone) => zone is! Map<String, dynamic>)) {
       throw FormatException('Malformed Ableton sound zones', json);
     }
+    final effects = json['effects'] ?? const <Object?>[];
+    if (effects is! List || effects.any((e) => e is! Map<String, dynamic>)) {
+      throw FormatException('Malformed Ableton sound effects', json);
+    }
     return AbletonSound(
       device: device,
       presetName: preset,
-      values: Map.unmodifiable(values),
+      values: _valuesOf(stored, json),
       wavetables: List.unmodifiable(tables.cast<String>()),
       zones: List.unmodifiable([
         for (final zone in zones.cast<Map<String, dynamic>>())
           SampleZone.fromJson(zone),
+      ]),
+      effects: List.unmodifiable([
+        for (final effect in effects.cast<Map<String, dynamic>>())
+          AbletonEffect.fromJson(effect),
       ]),
     );
   }
@@ -93,6 +95,10 @@ final class AbletonSound extends Sound {
   /// preset's order; empty for another device.
   final List<SampleZone> zones;
 
+  /// The effects a rack plays after its instrument, in series: Live's, and
+  /// its chains' mixers. Empty for a device's own preset.
+  final List<AbletonEffect> effects;
+
   /// This sound with parameter [name] at [value].
   AbletonSound withValue(String name, double value) =>
       withValues({name: value});
@@ -104,6 +110,7 @@ final class AbletonSound extends Sound {
     values: Map.unmodifiable({...values, ...changed}),
     wavetables: wavetables,
     zones: zones,
+    effects: effects,
   );
 
   /// The JSON form.
@@ -113,10 +120,64 @@ final class AbletonSound extends Sound {
     'values': values,
     if (wavetables.isNotEmpty) 'wavetables': wavetables,
     if (zones.isNotEmpty) 'zones': [for (final zone in zones) zone.toJson()],
+    if (effects.isNotEmpty)
+      'effects': [for (final effect in effects) effect.toJson()],
   };
 
   @override
-  List<Object?> get props => [device, presetName, values, wavetables, zones];
+  List<Object?> get props => [
+    device,
+    presetName,
+    values,
+    wavetables,
+    zones,
+    effects,
+  ];
+}
+
+/// An effect a rack plays after its instrument.
+final class AbletonEffect extends Equatable {
+  /// The effect [device] with [values].
+  const new({required this.device, required this.values});
+
+  /// Decodes [json]; throws [FormatException] when it is malformed.
+  factory fromJson(Map<String, dynamic> json) {
+    final device = json['device'];
+    final stored = json['values'];
+    if (device is! String || stored is! Map) {
+      throw FormatException('Malformed effect', json);
+    }
+    return AbletonEffect(device: device, values: _valuesOf(stored, json));
+  }
+
+  /// Its element name in a preset (`Saturator`); a chain's mixer has one
+  /// too.
+  final String device;
+
+  /// Each parameter's value by its name in the preset, in the units the
+  /// preset stores them in.
+  final Map<String, double> values;
+
+  /// The JSON form.
+  Map<String, dynamic> toJson() => {'device': device, 'values': values};
+
+  @override
+  List<Object?> get props => [device, values];
+}
+
+/// The parameter values [stored] in [json], a sound or a part of one.
+Map<String, double> _valuesOf(
+  Map<dynamic, dynamic> stored,
+  Map<String, dynamic> json,
+) {
+  final values = <String, double>{};
+  for (final MapEntry(:key, :value) in stored.entries) {
+    if (key is! String || value is! num || !value.isFinite) {
+      throw FormatException('Malformed Ableton sound value', json);
+    }
+    values[key] = value.toDouble();
+  }
+  return Map.unmodifiable(values);
 }
 
 /// One sample zone of a sample player's sound: the sample it plays, by its
@@ -132,14 +193,7 @@ final class SampleZone extends Equatable {
     if (place is! String || stored is! Map) {
       throw FormatException('Malformed sample zone', json);
     }
-    final values = <String, double>{};
-    for (final MapEntry(:key, :value) in stored.entries) {
-      if (key is! String || value is! num || !value.isFinite) {
-        throw FormatException('Malformed sample zone value', json);
-      }
-      values[key] = value.toDouble();
-    }
-    return SampleZone(place: place, values: Map.unmodifiable(values));
+    return SampleZone(place: place, values: _valuesOf(stored, json));
   }
 
   /// The sample's place in Live's Core Library

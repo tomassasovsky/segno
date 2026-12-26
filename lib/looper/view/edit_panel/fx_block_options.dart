@@ -152,6 +152,9 @@ class FxBlockOptions extends StatelessWidget {
                 EditOptionRow(
                   key: const Key('fx_option_placement'),
                   label: l10n.fxOptionPlacement,
+                  note: group.placement == FxPlacement.pre
+                      ? l10n.fxPlacementPreHint
+                      : l10n.fxPlacementPostHint,
                   trailing: StageSegmented<FxPlacement>(
                     options: [
                       (FxPlacement.pre, l10n.fxPlacementPre),

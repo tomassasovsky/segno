@@ -1197,30 +1197,6 @@ class FxCubit({
     return const FxEditResult(FxEditStatus.applied);
   }
 
-  /// Applies one group's channel handling to its current members.
-  // ignore: prefer_void_public_cubit_methods
-  Future<FxEditResult> setGroupChannels(
-    FxAddress address,
-    String groupId,
-    FxChannels channels,
-  ) => _editChain(address, (current) {
-    final group = fxChainGroups(current)
-        .where((entry) => fxGroupId(entry) == groupId)
-        .firstOrNull;
-    if (group == null) return null;
-    final writes = fxGroupChannelWrites(group, channels);
-    if (writes.isEmpty) return (entries: current, groupId: groupId);
-    final next = List<TrackEffect>.of(current);
-    for (final write in writes.entries) {
-      final effect = current[write.key];
-      next[write.key] = switch (effect) {
-        BuiltInEffect() => effect.copyWith(channels: write.value),
-        PluginEffect() => effect.copyWith(channels: write.value),
-      };
-    }
-    return (entries: next, groupId: groupId);
-  });
-
   /// The entries [choice] adds, each in the on/off state its source gives
   /// it: a factory rack's pedals as the preset sets them (as the Looper X
   /// loads them), a saved sound as it was saved, and a single effect on.

@@ -431,6 +431,10 @@ void main() {
         'a failure',
         PerformanceRecorderIdle(takeFailed: PerformanceTakeFailure.notFinished),
       ),
+      (
+        'a pulled drive',
+        PerformanceRecorderIdle(takeFailed: PerformanceTakeFailure.driveLost),
+      ),
       ('a discarded take', PerformanceRecorderCompleted.discardedShort()),
       (
         'a session change',

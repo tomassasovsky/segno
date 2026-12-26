@@ -68,6 +68,7 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/sound/sound_warm_up.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -294,6 +295,7 @@ class _AppState extends State<App> {
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
+      fadeUnit: () => _runtime.fade.live.unit,
     );
     // A backup to USB, in the band for as long as it copies (SEG-230).
     _backupNotices = BackupNotices(
@@ -504,6 +506,14 @@ class _AppState extends State<App> {
         return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
+      case TapTempoRefusedNotice(:final result):
+        _notices.show(
+          Notice(
+            id: AppNoticeId.tempoRefused,
+            tone: NoticeTone.warning,
+            title: tempoRefusalReason(result),
+          ),
+        );
       case TrackLooperNotice(:final kind, :final channel):
         switch (kind) {
           case TrackNoticeKind.inputRequired:
@@ -514,6 +524,8 @@ class _AppState extends State<App> {
             _showTrackRefused(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
             _showTrackRefused(channel, _speedRecordRefused);
+          case TrackNoticeKind.transposeRecordRefused:
+            _showTrackRefused(channel, _transposeRecordRefused);
           case TrackNoticeKind.fxTakePrinted:
             _showTrackRefused(channel, _fxTakePrinted);
           case TrackNoticeKind.lengthHistoryRefused:
@@ -609,6 +621,13 @@ class _AppState extends State<App> {
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeRecRefused,
     title: (l10n) => l10n.speedRecordRefused,
+  );
+
+  static final Notice _transposeRecordRefused = Notice(
+    id: AppNoticeId.transposeRecordRefused,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeOverdubRefused,
+    title: (l10n) => l10n.transposeRecordRefused,
   );
 
   static final Notice _fxTakePrinted = Notice(

@@ -5,6 +5,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _state(List<Track> overrides) => LooperState(
   transport: const TransportState(
     deviceRunning: true,
@@ -55,7 +57,7 @@ void main() {
     ]);
     final frame = projectFrame(looper, overlay);
     expect(frame.mode, PedalMode.custom);
-    final mask = frame.activeButtonMask;
+    final mask = frame.onMask;
     expect(mask & (1 << PedalButton.track1.index), isNonZero);
     expect(mask & (1 << PedalButton.track2.index), 0);
     expect(mask & (1 << PedalButton.undo.index), 0);
@@ -64,13 +66,13 @@ void main() {
     // while a loop plays, and Clear stays dark during a clear fade.
     expect(mask & (1 << PedalButton.recPlay.index), 0);
     expect(
-      projectFrame(looper, overlay, clearFadeActive: true).activeButtonMask &
+      projectFrame(looper, overlay, clearFadeActive: true).onMask &
           (1 << PedalButton.clear.index),
       0,
     );
     // A slot-less pedal lights only while held.
     final pressed = projectFrame(looper, overlay, pressed: {PedalButton.stop});
-    expect(pressed.activeButtonMask & (1 << PedalButton.stop.index), isNonZero);
+    expect(pressed.onMask & (1 << PedalButton.stop.index), isNonZero);
   });
 
   test('the projection reads recorded, busy and direction per track', () {

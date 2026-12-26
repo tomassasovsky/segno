@@ -2,6 +2,7 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// How one thing a mapping drives reads in the editor.
 class MidiDestination {
@@ -46,8 +47,13 @@ class MidiDestination {
   /// The highest position its range can reach.
   double get top => target?.mappingTop ?? 1;
 
-  /// [position] of its range in the units of what it changes.
-  String readout(AppLocalizations l10n, double position) {
+  /// [position] of its range in the units of what it changes, a Fade time's
+  /// being [fadeUnit].
+  String readout(
+    AppLocalizations l10n,
+    double position, {
+    required FadeUnit fadeUnit,
+  }) {
     if (activation) {
       return position >= 0.5
           ? l10n.externalConditionOn
@@ -56,7 +62,7 @@ class MidiDestination {
     final target = this.target;
     return target == null
         ? '${(position * 100).round()}%'
-        : controlValueReadout(l10n, target, position);
+        : controlValueReadout(l10n, target, position, fadeUnit: fadeUnit);
   }
 }
 

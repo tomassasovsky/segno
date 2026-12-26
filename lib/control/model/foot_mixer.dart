@@ -203,6 +203,18 @@ class FootMixerProjection extends Equatable {
       .where((slot) => slot.available && slot.channel == selection.channel)
       .firstOrNull;
 
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!) {
+    FootMixerPedal(:final slot?) => channels[slot].available,
+    FootMixerPedal(
+      press: FootMixerAction.decrease || FootMixerAction.increase,
+    ) =>
+      selected != null,
+    _ => true,
+  };
+
   /// Domain gain ceiling in physical units.
   double get maximumGain => selection.domain == FootMixerDomain.tracks ? 2 : 1;
 

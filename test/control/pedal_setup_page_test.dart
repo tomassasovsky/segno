@@ -959,6 +959,11 @@ void main() {
       );
       expect(find.text('New session'), findsOneWidget);
       expect(find.text('Save session'), findsOneWidget);
+      // A name that does not say what it does has a line under it (SEG-290).
+      expect(
+        find.text('Saves this session and starts an empty one'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('pedal_choice_session:save')));
       await tester.pumpAndSettle();

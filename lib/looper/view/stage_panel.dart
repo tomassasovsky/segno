@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
@@ -664,6 +665,7 @@ class StagePanelSection extends StatelessWidget {
   const new({
     required this.heading,
     required this.child,
+    this.explain,
     this.note,
     this.noteKey,
     super.key,
@@ -671,6 +673,10 @@ class StagePanelSection extends StatelessWidget {
 
   /// The heading.
   final String heading;
+
+  /// What the setting does, behind a `?` after the heading, or null for
+  /// none.
+  final String? explain;
 
   /// The row.
   final Widget child;
@@ -684,39 +690,43 @@ class StagePanelSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final note = this.note;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 10,
-      children: [
-        Row(
-          spacing: 16,
-          children: [
-            StagePanelLabel(heading),
-            Expanded(
-              child: note == null
-                  ? const SizedBox.shrink()
-                  : Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
+    return Explained(
+      title: heading,
+      text: explain,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
+            spacing: 16,
+            children: [
+              ExplainMark(title: StagePanelLabel(heading)),
+              Expanded(
+                child: note == null
+                    ? const SizedBox.shrink()
+                    : Align(
                         alignment: Alignment.centerRight,
-                        child: AppText(
-                          note,
-                          key: noteKey,
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: context.stagePalette.muted,
-                            fontSize: 18,
-                            height: 1.2,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: AppText(
+                            note,
+                            key: noteKey,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: context.stagePalette.muted,
+                              fontSize: 18,
+                              height: 1.2,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-            ),
-          ],
-        ),
-        child,
-      ],
+              ),
+            ],
+          ),
+          child,
+        ],
+      ),
     );
   }
 }

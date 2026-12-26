@@ -8,16 +8,35 @@ class PowerSnapshot extends Equatable {
   /// Creates a [PowerSnapshot].
   const new({
     this.takeInFlight = false,
+    this.recording = false,
+    this.recordingEnding = false,
+    this.take,
     this.transferInFlight = false,
     this.updateInFlight = false,
     this.currentSessionName,
     this.automaticName = 'New session 1',
     this.sessionHasContent = true,
+    this.unsaved = false,
+    this.savedBefore = true,
   });
 
   /// A take that must not be discarded: capture, punch-tail, count-in, or
-  /// an in-flight / recovering performance write.
+  /// a performance being recovered. Not a performance being recorded or
+  /// saved: [recording], [recordingEnding].
   final bool takeInFlight;
+
+  /// A performance is being recorded. It does not refuse: power off asks,
+  /// then finishes and saves it first (SEG-275).
+  final bool recording;
+
+  /// A performance that just stopped is being saved, or its stems written.
+  /// It refuses as [takeInFlight] does; a commit that has chosen to finish
+  /// the recording waits for it instead.
+  final bool recordingEnding;
+
+  /// The folder of the performance [recording] and [recordingEnding] are
+  /// about; null before the first of this run.
+  final String? take;
 
   /// A write to a storage destination (export, backup, copy) or a USB eject
   /// is in progress: halting mid-write or mid-unmount is what the guard is
@@ -44,14 +63,28 @@ class PowerSnapshot extends Equatable {
   /// Defaults to true, so a snapshot that does not say keeps the save.
   final bool sessionHasContent;
 
+  /// Whether a shutdown without saving would lose something: an unnamed
+  /// session with content, a named one that was never written, or a saved one
+  /// changed since.
+  final bool unsaved;
+
+  /// Whether a saved version of the session stays after a shutdown without
+  /// saving.
+  final bool savedBefore;
+
   @override
   List<Object?> get props => [
     takeInFlight,
+    recording,
+    recordingEnding,
+    take,
     transferInFlight,
     updateInFlight,
     currentSessionName,
     automaticName,
     sessionHasContent,
+    unsaved,
+    savedBefore,
   ];
 }
 
@@ -72,7 +105,9 @@ enum PowerRefusal {
 /// save). A take comes first, then an update, then a transfer: a USB update
 /// package's copy is both an update and a transfer, and reads as the update.
 PowerRefusal? powerRefusal(PowerSnapshot snapshot) {
-  if (snapshot.takeInFlight) return PowerRefusal.take;
+  if (snapshot.takeInFlight || snapshot.recordingEnding) {
+    return PowerRefusal.take;
+  }
   if (snapshot.updateInFlight) return PowerRefusal.update;
   if (snapshot.transferInFlight) return PowerRefusal.transfer;
   return null;

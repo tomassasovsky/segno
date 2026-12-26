@@ -25,6 +25,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
@@ -127,6 +128,7 @@ void main() {
     LooperState looperState = const LooperState(),
     String? sessionName = 'set',
     BackingState backingState = const BackingState(),
+    PerformanceRecorderState recorderState = const PerformanceRecorderIdle(),
   }) async {
     whenListen(
       usb,
@@ -150,13 +152,20 @@ void main() {
     whenListen(
       recorder,
       const Stream<PerformanceRecorderState>.empty(),
-      initialState: const PerformanceRecorderIdle(),
+      initialState: recorderState,
     );
     final session = _MockSessionCubit();
     whenListen(
       session,
       const Stream<SessionState>.empty(),
-      initialState: SessionState(currentSessionName: sessionName),
+      initialState: SessionState(
+        currentSessionName: sessionName,
+        currentSessionId: sessionName,
+        sessions: [
+          if (sessionName != null)
+            SessionSummary(id: sessionName, name: sessionName),
+        ],
+      ),
     );
     await tester.pumpWidget(
       MultiBlocProvider(
@@ -852,6 +861,22 @@ void main() {
       await finish(tester);
       expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
       expect(find.byKey(const Key('updates_restart_bar')), findsNothing);
+    });
+
+    testWidgets('not over a performance being recorded, which it would have '
+        'to ask about', (tester) async {
+      await pump(
+        tester,
+        downloading,
+        recorderState: const PerformanceRecorderArmed(
+          elapsed: Duration.zero,
+          overrun: false,
+        ),
+      );
+      await finish(tester);
+      expect(title(l10nOf(tester).updatesPanelReady), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      verifyNoRestart();
     });
 
     testWidgets('and stops when a loop starts', (tester) async {

@@ -40,6 +40,7 @@ import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 
 class _Sessions extends Mock implements SessionRepository;
 
@@ -675,6 +676,7 @@ void main() {
       'retains incoming setup through boot write failure and explicit Retry',
       () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         await runtime.fade.setOverride(0, 6000);
         engine.nextSnapshot = engine.nextSnapshot.copyWith(
@@ -766,7 +768,10 @@ void main() {
         await runtime.session.retryLoadedSession();
         expect(runtime.session.state.outcome, SessionOutcome.loaded);
         expect(repository.sessionBootRecoveryRequired, isFalse);
-        expect(runtime.fade.confirmed, FadeDurations(defaultMs: 12000));
+        expect(
+          runtime.fade.confirmed,
+          FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+        );
         expect(await runtime.fade.recover(), isTrue);
         expect(runtime.fade.confirmed.overrides, isEmpty);
         expect(repository.state.tracks.take(2).map((t) => t.fade.amount), [
@@ -803,6 +808,7 @@ void main() {
           tracks: [],
         );
       });
+      await runtime.fade.setUnit(FadeUnit.seconds);
       store.fadeWrite = Completer<void>();
       final edit = runtime.fade.setOverride(7, 4000);
       await store.fadeWriteEntered.future;
@@ -826,6 +832,7 @@ void main() {
       test('invalid incoming vector ($amount) fails before disarm '
           'or stored setup changes', () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         final oldRevision = repository.sessionRevision;
         final oldBytes = store.values['looper.fade_durations'];
@@ -1050,9 +1057,26 @@ void main() {
         WritePurpose.copy,
       );
       addTearDown(lease.release);
-      runtime.power.press(_named);
+      runtime.power.open(_named);
       expect(runtime.power.state.phase, PowerPhase.refuse);
       expect(runtime.power.state.refusal, PowerRefusal.transfer);
+    });
+
+    test('stops the tracks, the backing track and a Library preview before '
+        'the session is saved', () async {
+      await runtime.start();
+      final before = engine.stopTrackCalls;
+      late (int, int) atSave;
+      runtime.power
+        ..open(_named)
+        ..shutDown(
+          _named,
+          save: () async =>
+              atSave = (engine.stopTrackCalls - before, backing.stops),
+        );
+      await pumpEventQueue();
+      expect(atSave, (repository.state.tracks.length, 1));
+      verify(sessions.stopAudition).called(1);
     });
 
     test('an install the installer reports refuses the shutdown once the '
@@ -1060,7 +1084,7 @@ void main() {
       await runtime.start();
       installer.installing = true;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.refuse);
@@ -1073,7 +1097,7 @@ void main() {
       await runtime.start();
       HeldLease? lease;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         // The copy starts while the session is being written.
         ..shutDown(
           _named,
@@ -1096,7 +1120,7 @@ void main() {
     () async {
       await runtime.start();
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.goodbye);
@@ -1355,7 +1379,7 @@ void main() {
       expect(repository.mixRecoveryRequired, isTrue);
       expect(runtime.tempo.clickVolumeOwner.ready, isFalse);
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       for (var i = 0; i < 200 && halts == 0; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -1473,6 +1497,13 @@ class _CountingBacking extends BackingRepository {
       );
 
   int refreshes = 0;
+  int stops = 0;
+
+  @override
+  void stop() {
+    stops++;
+    super.stop();
+  }
 
   @override
   void refresh() {

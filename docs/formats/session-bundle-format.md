@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v27** schema. Decode accepts the current schema only (see
+current **v29** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -272,7 +272,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v27)
+## Manifest schema (v29)
 
 ```jsonc
 {
@@ -355,6 +355,8 @@ string per chain.
   "defaultLengthPresetBars": 0,
   "defaultFadeDurationMs": 4000,    // v10
   "trackFadeDurationOverrides": {}, // v10
+  "defaultFadePasses": 1.0,         // v28: in loop passes
+  "trackFadePassOverrides": {},     // v28
   "trackRecordTimingOverrides": {},
   "trackOverdubDecayOverrides": {},
   "trackOneShotOverrides": {},
@@ -471,7 +473,7 @@ Transpose out, as it does Reverse.
 
 ## Versioning
 
-Writing is always the current version (v27). `Session.fromJson` accepts the
+Writing is always the current version (v29). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -620,3 +622,13 @@ envelope):
   the lowest recorded one when none was saved. A Band bundle whose crowned
   track held no take of exactly one loop takes every recorded track, because
   they all played together.
+- **v28** — Fade times in loop passes (`defaultFadePasses`,
+  `trackFadePassOverrides`, SEG-192: 0.25, 0.5, 1, 2, 4 or 8), beside the ones
+  in milliseconds, which stay. Which of the two is in use is the console's
+  setting and is not saved here. An older bundle takes one pass on every
+  track.
+- **v29** — An instrument's Live device sound (`ableton`) keeps the wavetables
+  and samples it plays, by their places in Live's Core Library (`wavetables`,
+  `zones`), and the effects of the rack it was read from (`effects`, SEG-109).
+  Each is left out when the sound has none. An older bundle never held them,
+  so its sound opens without.

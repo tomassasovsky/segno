@@ -1633,6 +1633,48 @@ void main() {
       );
     });
 
+    for (final (name, transport, said) in [
+      (
+        'by itself',
+        const TransportState(tempoBpm: 90, tempoSource: TempoSource.manual),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpSet(4),
+      ),
+      (
+        'by a press with no tempo',
+        const TransportState(),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpNoTempo,
+      ),
+      (
+        'by a press in a session whose loops do not follow the tempo',
+        const TransportState(
+          tempoBpm: 90,
+          tempoSource: TempoSource.manual,
+          syncTempo: false,
+        ),
+        (AppLocalizations l10n) => l10n.setupLoopLengthHelpPress,
+      ),
+    ]) {
+      testWidgets('a set length says the loop ends $name (SEG-290)', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          initial: LoopSettingsTab.recording,
+          state: LooperState(tracks: const [Track()], transport: transport),
+        );
+        await tapIn(tester, find.byKey(const Key('loop_length_bars')));
+        await tester.pumpAndSettle();
+        expect(find.text(said(l10nOf(tester))), findsOneWidget);
+        if (name != 'by itself') return;
+        await tapIn(tester, find.byKey(const Key('loop_click_off')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(l10nOf(tester).setupLoopLengthHelpNoClick),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('the timings and length write the defaults; a track writes '
         'its own on its page', (tester) async {
       await pump(tester, initial: LoopSettingsTab.recording);
@@ -2064,6 +2106,30 @@ void main() {
       expect(sheet(), findsNothing);
       verify(() => repository.setTempo(128.47)).called(1);
       expect(await settings.loadTempoBpm(), 128.47);
+    });
+
+    testWidgets('a tempo too slow for the loops is refused with why, and is '
+        'not saved', (tester) async {
+      when(() => repository.setTempo(any())).thenReturn(EngineResult.capacity);
+      final saved = await settings.loadTempoBpm();
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_entry')));
+      await tester.pumpAndSettle();
+      await type(tester, '40');
+      await set(tester);
+      final notice = notices.state.message!.notice;
+      expect(notice.id, AppNoticeId.tempoRefused);
+      expect(
+        notice.title(lookupAppLocalizations(const Locale('en'))),
+        'Too slow: the loops would be too long.',
+      );
+      expect(await settings.loadTempoBpm(), saved);
+      // Setup shows no notices, so the block says it while the notice stands.
+      const why = 'Too slow: the loops would be too long.';
+      await tester.pump();
+      expect(find.textContaining(why), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.textContaining(why), findsNothing);
     });
 
     testWidgets('the time signature sheet sets a signature', (tester) async {

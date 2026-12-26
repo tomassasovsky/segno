@@ -3308,7 +3308,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
 /* One contiguous run of the dub trajectory walk, copied between the live slot
  * and the armed shadow on every active lane. The walk enumerates the write
  * positions of a pass in the order the write head visited them: a trajectory
- * point (vpos in [0, base), vseg in [0, k)) maps to the buffer index
+ * point (vpos in [0, base), vseg in [0, k); base is dub_base) maps to the index
  * vseg * base + comp_pos(vpos, off, base), exactly as mix_tracks_frame's wdub
  * does, so a run stays contiguous until the segment ends (vpos wraps) or the
  * compensated position wraps (vpos == off). Copies at most `max_run` frames,
@@ -3347,21 +3347,11 @@ static int32_t le_dub_run_copy(le_engine* e, le_track* t, int32_t base,
   return run;
 }
 
-/* The base loop the dub trajectory of [t] walks: the shared loop, the track's
- * own clock in Free and Song, and the track's own length for a Sync half, whose
- * positions run over its shorter cycle (sync_division_positions_frame). */
-static int32_t le_dub_walk_base(le_engine* e, le_track* t, int free_mode) {
-  if (free_mode) return t->free_clock.length;
-  return load_i32(&t->a_sync_divisor) > 1 ? t->dub_len : e->clock.length;
-}
-
 /* Puts the first [left] frames the running pass wrote back to the image its
  * shadow holds (a reopen; device closed). Returns 0 when there is no loop to
  * walk and live stays as it was. */
 static int le_dub_revert(le_engine* e, le_track* t, int32_t left) {
-  const int32_t mode = load_i32(&e->a_looper_mode);
-  const int32_t base = le_dub_walk_base(
-      e, t, mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG);
+  const int32_t base = t->dub_base;
   if (base <= 0) return 0;
   int32_t k = load_i32(&t->a_multiple);
   if (k < 1) k = 1;
@@ -3384,23 +3374,7 @@ static int le_dub_revert(le_engine* e, le_track* t, int32_t left) {
  * the control thread's acquire), so a control thread that sees flag == 0
  * after draining the evt_ring is guaranteed to hold every layer. */
 static void le_dub_block_update(le_engine* e, uint64_t frame,
-                                uint32_t block_frames, int free_mode) {
-  /* Free/Song mode (B2b, adversarial-review BUG 1 fix; broadened to SONG by
-   * B4): `base` moved INSIDE the loop and computed per-track (mirroring
-   * mix_tracks_frame's trk_len[t]) instead of being read once from
-   * e->clock.length. e->clock stays permanently dormant (length 0) in
-   * Free/Song mode, so a single outer `base` meant every guard below that
-   * gates on `base > 0` could never pass for a Free/Song-mode track —
-   * regardless of that track's own established free_clock.length — leaving
-   * a partially-covered overdub shadow's drain permanently un-armed:
-   * dub_draining never sets, the shadow never retires, a_layer_in_flight
-   * never clears, and the shadow's pool slot never returns to the shared
-   * bounded pool. A real-time-thread resource leak, proven empirically (a
-   * throwaway repro: Free-mode track, punch in, overdub < 1 lap, punch out,
-   * settle — layer_in_flight stuck at 1 forever). Pinned by
-   * test_free_mode_dub_layer_retires_not_stuck (and its Song-mode twin,
-   * test_song_mode_dub_layer_retires_not_stuck). [free_mode] is the block's
-   * looper-mode test, read once by le_engine_process. */
+                                uint32_t block_frames) {
   for (int32_t ti = 0; ti < e->track_count; ++ti) {
     le_track* t = &e->tracks[ti];
     le_dub_try_retire(e, t, frame);
@@ -3431,7 +3405,7 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
     }
     const int32_t st = load_i32(&t->a_state);
     if (st == LE_TRACK_OVERDUBBING || t->od_gain > 0.0f) continue; /* writing */
-    const int32_t base = le_dub_walk_base(e, t, free_mode);
+    const int32_t base = t->dub_base;
 
     /* The fold filled the first pass's whole shadow (SEG-276). */
     if (t->dub_fold > 0) {
@@ -5877,39 +5851,9 @@ static void le_grid_beat_settle(le_engine* e) {
 static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
                            uint64_t frame) {
   const int32_t from = e->clock.length;
-  float ref_bpm = e->rec_bpm;
-  int32_t ref_len = e->rec_master_len;
-  if (ref_len <= 0 || !(ref_bpm > 0.0f)) {
-    ref_bpm = load_f32(&e->a_tempo_bpm_bits);
-    ref_len = from;
-  }
-  /* Plan 4.2 (4a M2): the new length is the bar count at the new tempo,
-   * round(bars x frames_per_bar), so an external clock (#1228) finds the
-   * loop on its bars. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
-   * rounded display value, a tap pair, a MIDI tempo; 4a M1) the song
-   * returns to the recorded tempo and length exactly, every take on its
-   * span again. */
-  const float off = bpm > ref_bpm ? bpm - ref_bpm : ref_bpm - bpm;
-  int64_t to;
-  if (off < LE_TEMPO_SNAP_BPM) {
-    bpm = ref_bpm;
-    to = ref_len;
-  } else {
-    int32_t num = load_i32(&e->a_ts_num);
-    if (num <= 0) num = 4;
-    const le_tempo_grid g = {bpm, num, load_i32(&e->a_ts_den),
-                             e->sample_rate > 0 ? e->sample_rate : 48000};
-    to = llround((double)load_i32(&e->a_loop_bars) * le_grid_frames_per_bar(&g));
-  }
-  int32_t whole = 1;
-  for (int c = 0; c < e->track_count; ++c) {
-    const int32_t n = load_i32(&e->tracks[c].a_sync_divisor);
-    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY && n > whole) {
-      whole = n;
-    }
-  }
-  to = (to + whole - 1) / whole * whole;
-  if (to < 1 || to > e->max_loop_frames) return 0;
+  const int32_t to =
+      le_retime_length(e, &bpm, e->rec_bpm, e->rec_master_len, from);
+  if (to == 0) return 0;
   store_f32(&e->a_tempo_bpm_bits, bpm);
   store_i32(&e->a_tempo_source, source);
   const int placed = at >= 0.0;
@@ -5938,11 +5882,11 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
                                : ((double)e->clock.position + frac) *
                                      (double)to / (double)from;
   e->clock.position = (int32_t)scaled;
-  if (e->clock.position >= (int32_t)to) e->clock.position = (int32_t)to - 1;
+  if (e->clock.position >= to) e->clock.position = to - 1;
   e->retime_frac = scaled - (double)e->clock.position;
-  e->retime_len = (int32_t)to;
-  e->clock.length = (int32_t)to;
-  store_i32(&e->a_master_len, (int32_t)to);
+  e->retime_len = to;
+  e->clock.length = to;
+  store_i32(&e->a_master_len, to);
   store_i32(&e->a_master_pos, e->clock.position);
   if (placed) le_grid_beat_settle(e);
   for (int c = 0; c < e->track_count; ++c) {
@@ -5993,7 +5937,7 @@ static int le_tempo_retime(le_engine* e, float bpm, int32_t source, double at,
     }
   }
   le_plog_push(e, frame, (le_command){.code = LE_PLOG_RETIME,
-      .retime_log = {bpm, (int32_t)to, e->clock.position,
+      .retime_log = {bpm, to, e->clock.position,
                      load_i32(&e->a_loop_bars)}});
   return 1;
 }
@@ -7248,7 +7192,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       }
       /* With content and a follower the change retimes the recorded tracks
        * (#1179 Part 4a); a length that cannot fit leaves everything as it
-       * was, as a locked change does. */
+       * was, as a locked change does. le_engine_set_tempo refuses it before
+       * it gets here. */
       if (le_tempo_locked(e)) {
         (void)le_tempo_retime(e, bpm, LE_TEMPO_SOURCE_MANUAL, -1.0, frame);
         break;
@@ -7286,7 +7231,12 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const float tapped = handle_tap(e);
       if (tapped <= 0.0f) break;
       if (locked) {
-        (void)le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame);
+        /* A tapped tempo is known only here, so the host reads a refused one
+         * from the count. */
+        if (!le_tempo_retime(e, tapped, LE_TEMPO_SOURCE_TAPPED, -1.0, frame)) {
+          atomic_fetch_add_explicit(&e->a_tap_tempo_refusals, 1u,
+                                    memory_order_relaxed);
+        }
       } else {
         const int32_t was = le_nominal_fpb(e);
         store_f32(&e->a_tempo_bpm_bits, tapped);
@@ -11793,6 +11743,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
                 tr->dub_count < tr->dub_len;
       if (backing && tr->dub_count < 0) {
         tr->dub_count = tr->dub_fold; /* what the fold laid down (SEG-276) */
+        tr->dub_base = trk_len[t];
         tr->dub_start_vpos = trk_pos[t];
         tr->dub_start_vseg = seg_base[t] / trk_len[t];
       }
@@ -13856,7 +13807,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   const int free_or_song = looper_mode == LE_LOOPER_MODE_FREE ||
                            looper_mode == LE_LOOPER_MODE_SONG;
   LE_PROF_MARK(LE_PROF_CMD);
-  le_dub_block_update(e, perf_frame_base, frames, free_or_song);
+  le_dub_block_update(e, perf_frame_base, frames);
   LE_PROF_MARK(LE_PROF_DUB);
 
   /* Global master output gain, read once per block after draining the ring so a

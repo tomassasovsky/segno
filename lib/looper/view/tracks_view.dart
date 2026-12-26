@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
@@ -15,12 +16,16 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
-import 'package:segno/looper/view/foot_speed_view.dart';
+import 'package:segno/looper/view/foot_tempo_view.dart'
+    show footTempoRefusalText;
+import 'package:segno/looper/view/foot_transpose_view.dart'
+    show footTransposeRefusalText;
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -93,9 +98,9 @@ class _TracksViewState extends State<TracksView> {
 
   /// A press in a performance view that changed nothing: a warning that
   /// says why and goes by itself.
-  void _refused(String id, NoticeText title) => context
+  void _refused(String id, NoticeText title, {NoticeText? body}) => context
       .read<NoticesCubit>()
-      .show(Notice(id: id, tone: NoticeTone.warning, title: title));
+      .show(Notice(id: id, tone: NoticeTone.warning, title: title, body: body));
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +117,8 @@ class _TracksViewState extends State<TracksView> {
 class _TracksBody extends StatelessWidget {
   const new({required this.onRefused, required this.onUndoClearAll});
 
-  final void Function(String id, NoticeText title) onRefused;
+  final void Function(String id, NoticeText title, {NoticeText? body})
+  onRefused;
   final void Function() onUndoClearAll;
 
   @override
@@ -219,6 +225,36 @@ class _TracksBody extends StatelessWidget {
           },
         ),
         BlocListener<ControlCubit, ControlState>(
+          // The Transpose surface and an assigned Transpose in any mode.
+          listenWhen: (before, after) =>
+              before.footTransposeFailure != after.footTransposeFailure,
+          listener: (_, state) {
+            final refusal = state.footTransposeRefusal;
+            onRefused(
+              AppNoticeId.footTransposeRefused,
+              (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused pedal of the Tempo surface says why.
+          listenWhen: (before, after) =>
+              before.footTempoFailure != after.footTempoFailure,
+          listener: (_, state) {
+            final text = footTempoRefusalText(
+              state.footTempoRefusal,
+              clearing: state.footTempoRefusedClear,
+            );
+            onRefused(
+              state.footTempoRefusedClear
+                  ? AppNoticeId.tempoClearRefused
+                  : AppNoticeId.tempoRefused,
+              text.title,
+              body: text.body,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
           listenWhen: (before, after) =>
               before.footBounceNotices != after.footBounceNotices,
           listener: (context, state) {
@@ -243,6 +279,19 @@ class _TracksBody extends StatelessWidget {
           },
         ),
         BlocListener<ControlCubit, ControlState>(
+          // A backing file that did not play, from the Backing face or an
+          // assigned control.
+          listenWhen: (before, after) =>
+              before.footBackingFailures != after.footBackingFailures,
+          listener: (_, state) {
+            final failure = state.footBackingFailure!;
+            onRefused(
+              AppNoticeId.footBackingFailed,
+              (l10n) => footBackingFailureText(l10n, failure),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
           // Every refused Peel says why, whether the press came from the
           // Peel surface or from an assigned Peel in another mode.
           listenWhen: (before, after) =>
@@ -254,6 +303,14 @@ class _TracksBody extends StatelessWidget {
               (l10n) => footPeelRefusalText(l10n, refusal),
             );
           },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.clearAllSessionRefusals != after.clearAllSessionRefusals,
+          listener: (_, _) => onRefused(
+            AppNoticeId.assignedActionRefused,
+            (l10n) => l10n.operationBusy(GuardKind.sessionApply.name),
+          ),
         ),
         BlocListener<ControlCubit, ControlState>(
           // Every other refused assignment (a Custom switch, a CTRL switch
@@ -329,6 +386,16 @@ class _TracksBody extends StatelessWidget {
           listener: onPerformanceRecorderState,
         ),
         BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // A take that could not be saved is being saved again: what was
+          // said of it may no longer be true. A failure says it again.
+          listenWhen: (previous, current) =>
+              previous is PerformanceRecorderIdle &&
+              previous.takeFailed != null &&
+              current is PerformanceRecorderFinalizing,
+          listener: (context, _) =>
+              context.read<NoticesCubit>().clear(AppNoticeId.performance),
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
           // Finalizing back to Armed is a stop that failed before the
           // engine stopped: the take goes on, and the player is told
           // (#1639).
@@ -385,65 +452,59 @@ class _TracksBody extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
-                      // Speed has no stage board yet: its own face.
-                      child: mode == InteractionMode.speed
-                          ? const FootSpeedView()
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // The band holds the stage's messages and
-                                // must-act conditions (#1562), so the run
-                                // below never moves for them.
-                                const StageTopBar(),
-                                FootModeSwitch(
-                                  Padding(
-                                    // The boards' grid (`STAGE / Multi`):
-                                    // 24 off each edge, 16 above and below,
-                                    // four 456 px columns 16 apart on the
-                                    // 1920 px stage.
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: TracksView.margin,
-                                      vertical: TracksView.gap,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The band holds the stage's messages and
+                          // must-act conditions (#1562), so the run
+                          // below never moves for them.
+                          const StageTopBar(),
+                          FootModeSwitch(
+                            Padding(
+                              // The boards' grid (`STAGE / Multi`):
+                              // 24 off each edge, 16 above and below,
+                              // four 456 px columns 16 apart on the
+                              // 1920 px stage.
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TracksView.margin,
+                                vertical: TracksView.gap,
+                              ),
+                              child: Row(
+                                key: const Key('stage_track_run'),
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: TracksView.gap,
+                                children: [
+                                  // _TrackSlot supplies its own
+                                  // Expanded, so a slot with no track
+                                  // takes no flex and its siblings
+                                  // widen.
+                                  for (final channel in bankTracks)
+                                    _TrackSlot(
+                                      channel: channel,
+                                      name: l10n.displayTrackName(
+                                        tracksState.nameOf(channel),
+                                        channel,
+                                      ),
+                                      selected: channel == overlay.cursor,
+                                      mode: mode,
+                                      view: view,
+                                      bars: barsOf(channel),
+                                      quantizeDiv: chrome.quantizeDiv,
+                                      recDub: chrome.recDub,
+                                      beats: beatsOf(channel),
+                                      looperMode: chrome.looperMode,
+                                      clearFill:
+                                          overlay.trackClearHold.channel ==
+                                              channel
+                                          ? overlay.trackClearHold
+                                          : null,
                                     ),
-                                    child: Row(
-                                      key: const Key('stage_track_run'),
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      spacing: TracksView.gap,
-                                      children: [
-                                        // _TrackSlot supplies its own
-                                        // Expanded, so a slot with no track
-                                        // takes no flex and its siblings
-                                        // widen.
-                                        for (final channel in bankTracks)
-                                          _TrackSlot(
-                                            channel: channel,
-                                            name: l10n.displayTrackName(
-                                              tracksState.nameOf(channel),
-                                              channel,
-                                            ),
-                                            selected: channel == overlay.cursor,
-                                            mode: mode,
-                                            view: view,
-                                            bars: barsOf(channel),
-                                            quantizeDiv: chrome.quantizeDiv,
-                                            recDub: chrome.recDub,
-                                            beats: beatsOf(channel),
-                                            looperMode: chrome.looperMode,
-                                            clearFill:
-                                                overlay
-                                                        .trackClearHold
-                                                        .channel ==
-                                                    channel
-                                                ? overlay.trackClearHold
-                                                : null,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
                     ),
                     // The edit panel over the stage (SEG-233).
                     const StageEditLayer(),

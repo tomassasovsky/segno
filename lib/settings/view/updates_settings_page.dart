@@ -99,6 +99,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
   bool get _restartIsQuiet {
     final rig = currentPowerSnapshot(context);
     return !rig.takeInFlight &&
+        !rig.recording &&
+        !rig.recordingEnding &&
         (rig.currentSessionName != null || !rig.sessionHasContent) &&
         !context.read<LooperBloc>().state.isPlaying &&
         !context.read<BackingCubit>().state.backing.player.playing;

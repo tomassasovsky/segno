@@ -44,6 +44,10 @@ enum PerformanceTakeFailure {
   /// Internal, the next start tries to recover it).
   notSaved,
 
+  /// Its USB drive went away before it was finalized. It is finished when the
+  /// drive comes back.
+  driveLost,
+
   /// It was finalized, but delivering it (its render result, its DAW
   /// project) failed. Its files are kept.
   notFinished,

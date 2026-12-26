@@ -15,6 +15,12 @@ const _fixtures = 'test/fixtures/sessions';
 /// Schema 27's note, last in every conversion (SEG-203).
 const _rhythmNote = 'rhythmTracks: the tracks that played under the others';
 
+/// What every schema before 28 (SEG-192) leaves: one pass on every track.
+const _fadePassNotes = [
+  'defaultFadePasses: defaulted',
+  'trackFadePassOverrides: defaulted',
+];
+
 /// The player's settings at open time: what a conversion keeps for the
 /// settings master held as global preferences.
 const _live = SessionSettings(
@@ -70,11 +76,15 @@ void main() {
           as Map<String, dynamic>;
 
   /// [manifest] with track 1 as the rhythm track (SEG-203), where the current
-  /// schema writes it.
+  /// schema writes it, and Fades of one pass (SEG-192).
   Map<String, dynamic> withRhythmTrack(Map<String, dynamic> manifest) => {
     for (final MapEntry(:key, :value) in manifest.entries) ...{
       key: value,
       if (key == 'primaryTrack') 'rhythmTracks': [0],
+      if (key == 'trackFadeDurationOverrides') ...{
+        'defaultFadePasses': 1.0,
+        'trackFadePassOverrides': <String, dynamic>{},
+      },
     },
   };
 
@@ -547,6 +557,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
@@ -572,6 +583,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.session.instruments, const SessionInstruments());
       expect(conversion.manifest['instruments'], {
@@ -651,6 +663,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
@@ -723,6 +736,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -753,6 +767,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
     });
@@ -779,6 +794,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.session.trackNames, names);
       final current = await repo().read(copyFixture('v24_track_names'));
@@ -795,9 +811,11 @@ void main() {
         ...original,
         'version': Session.formatVersion,
         'rhythmTracks': [0],
+        'defaultFadePasses': 1.0,
+        'trackFadePassOverrides': <String, dynamic>{},
       });
       expect(conversion.changes, isEmpty);
-      expect(conversion.notes, [_rhythmNote]);
+      expect(conversion.notes, [_rhythmNote, ..._fadePassNotes]);
       expect(bundle.session.rhythmTracks, {0});
     });
 
@@ -864,6 +882,7 @@ void main() {
         'trackMonitorThrough: defaulted',
         ...recordedPitchNotes(5),
         _rhythmNote,
+        ..._fadePassNotes,
       ]);
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
@@ -889,7 +908,11 @@ void main() {
         ),
       );
       expect(conversion.changes, isEmpty);
-      expect(conversion.notes, [...recordedPitchNotes(5), _rhythmNote]);
+      expect(conversion.notes, [
+        ...recordedPitchNotes(5),
+        _rhythmNote,
+        ..._fadePassNotes,
+      ]);
       expect(bundle.session.speed, SpeedFactor.normal);
       expect(bundle.session.transposeBypass, isFalse);
       expect(
@@ -898,13 +921,49 @@ void main() {
       );
     });
 
+    test('schema 27 opens with its Fade seconds and one pass on every track '
+        '(SEG-192)', () async {
+      final (:bundle, :conversion) = await repo().open(
+        copyFixture('v27_rhythm_tracks'),
+      );
+      expect(conversion!.fromVersion, 27);
+      expect(conversion.notes, _fadePassNotes);
+      expect(bundle.session.defaultFadeDurationMs, 6000);
+      expect(bundle.session.trackFadeDurationOverrides, {1: 2500});
+      expect(bundle.session.defaultFadePasses, 1);
+      expect(bundle.session.trackFadePassOverrides, isEmpty);
+    });
+
+    test(
+      "schema 28 opens with its device's sound as saved (SEG-109)",
+      () async {
+        final dir = copyFixture('v28_fade_passes');
+        final original = manifestOf(dir);
+        final (:bundle, :conversion) = await repo().open(dir);
+        expect(conversion!.fromVersion, 28);
+        expect(conversion.manifest, {
+          ...original,
+          'version': Session.formatVersion,
+        });
+        expect(conversion.notes, isEmpty);
+        final sound =
+            bundle.session.instruments.definitions[2].sound
+                as SessionAbletonSound;
+        expect(sound.wavetables, isEmpty);
+        expect(sound.zones, isEmpty);
+        expect(sound.effects, isEmpty);
+      },
+    );
+
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v27_rhythm_tracks');
+      final dir = copyFixture('v29_rack_sound');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
       expect(bundle.session, Session.fromJson(manifestOf(dir)));
       expect(bundle.session.rhythmTracks, {0, 2});
+      expect(bundle.session.defaultFadePasses, 0.5);
+      expect(bundle.session.trackFadePassOverrides, {2: 4.0});
       expect(bundle.session.tracks.map((t) => t.reversed), [
         false,
         true,
@@ -976,6 +1035,19 @@ void main() {
             'Filter_Frequency': 640,
             'Envelope1_Release': 0.25,
           },
+          wavetables: ['Wavetables/Test/Ramp.wav'],
+          zones: [
+            SessionSampleZone(
+              place: 'Samples/Test/Click.wav',
+              values: {'RootKey': 60},
+            ),
+          ],
+          effects: [
+            SessionSoundEffect(
+              device: 'Saturator',
+              values: {'On': 1, 'PreDrive': 6},
+            ),
+          ],
         ),
       );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
@@ -1030,9 +1102,11 @@ void main() {
         (m) => m.remove('speed'),
         (m) => m.remove('transposeBypass'),
         (m) => m.remove('rhythmTracks'),
+        (m) => m.remove('defaultFadePasses'),
+        (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v27_rhythm_tracks'));
+        final manifest = manifestOf(copyFixture('v29_rack_sound'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

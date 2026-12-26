@@ -73,20 +73,18 @@ class FootLengthView extends StatelessWidget {
           button: PedalButton.undo,
           press: l10n.footLengthKeep(halves.first),
           hold: l10n.footPedalUndo,
-          // A busy recorded track still takes the press, which the cubit
-          // refuses with its reason; the Undo hold needs only a layer.
-          enabled: selected.hasContent || selected.canUndo,
+          enabled: projection.usable(PedalButton.undo, mode),
         ),
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthKeep(halves.last),
-          enabled: selected.hasContent,
+          enabled: projection.usable(PedalButton.clear, mode),
         ),
       } else
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthDoubleOf(name),
-          enabled: selected.hasContent,
+          enabled: projection.usable(PedalButton.clear, mode),
         ),
     };
     return FootStage(

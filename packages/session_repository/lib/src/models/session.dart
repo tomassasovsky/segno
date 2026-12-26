@@ -1118,6 +1118,8 @@ class Session {
     this.defaultLengthPresetBars = 0,
     this.defaultFadeDurationMs = 4000,
     this.trackFadeDurationOverrides = const {},
+    this.defaultFadePasses = 1,
+    this.trackFadePassOverrides = const {},
     this.trackRecordTimingOverrides = const {},
     this.trackOverdubDecayOverrides = const {},
     this.trackOneShotOverrides = const {},
@@ -1211,6 +1213,12 @@ class Session {
       defaultFadeDurationMs: _fadeDuration(json['defaultFadeDurationMs']),
       trackFadeDurationOverrides: _fadeOverrides(
         json['trackFadeDurationOverrides'],
+        _fadeDuration,
+      ),
+      defaultFadePasses: _fadePasses(json['defaultFadePasses']),
+      trackFadePassOverrides: _fadeOverrides(
+        json['trackFadePassOverrides'],
+        _fadePasses,
       ),
       defaultOneShot: json['defaultOneShot'] as bool,
       defaultLengthPresetBars: (json['defaultLengthPresetBars'] as num).toInt(),
@@ -1301,7 +1309,11 @@ class Session {
   /// it carries when each track's effects are heard on the inputs it records.
   /// Since 26 (#1179) it carries its Speed, each track's Transpose and the
   /// Transpose bypass. Since 27 (SEG-203) it names Band's rhythm tracks.
-  static const int formatVersion = 27;
+  /// Since 28 (SEG-192) it carries the Fade times in loop passes beside those
+  /// in seconds; which of the two is in use is the console's. Since 29
+  /// (SEG-109) a Live device's sound keeps its wavetables, samples and
+  /// effects.
+  static const int formatVersion = 29;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1426,6 +1438,12 @@ class Session {
 
   /// Explicit Custom durations in milliseconds, including equality to Default.
   final Map<int, int> trackFadeDurationOverrides;
+
+  /// The Fade time in loop passes for tracks inheriting Default (SEG-192).
+  final double defaultFadePasses;
+
+  /// Explicit Custom Fade times in loop passes.
+  final Map<int, double> trackFadePassOverrides;
 
   /// Explicit record timing choices, including choices equal to the default.
   final Map<int, RecordTiming> trackRecordTimingOverrides;
@@ -1598,6 +1616,8 @@ class Session {
     defaultLengthPresetBars: defaultLengthPresetBars,
     defaultFadeDurationMs: defaultFadeDurationMs,
     trackFadeDurationOverrides: trackFadeDurationOverrides,
+    defaultFadePasses: defaultFadePasses,
+    trackFadePassOverrides: trackFadePassOverrides,
     trackRecordTimingOverrides: trackRecordTimingOverrides,
     trackOverdubDecayOverrides: trackOverdubDecayOverrides,
     trackOneShotOverrides: trackOneShotOverrides,
@@ -1700,6 +1720,10 @@ class Session {
     'trackFadeDurationOverrides': {
       for (final e in trackFadeDurationOverrides.entries) '${e.key}': e.value,
     },
+    'defaultFadePasses': defaultFadePasses,
+    'trackFadePassOverrides': {
+      for (final e in trackFadePassOverrides.entries) '${e.key}': e.value,
+    },
     'trackRecordTimingOverrides': {
       for (final entry in trackRecordTimingOverrides.entries)
         '${entry.key}': entry.value.name,
@@ -1795,6 +1819,8 @@ class Session {
             trackFadeDurationOverrides,
             other.trackFadeDurationOverrides,
           ) &&
+          defaultFadePasses == other.defaultFadePasses &&
+          _mapEquals(trackFadePassOverrides, other.trackFadePassOverrides) &&
           syncTempo == other.syncTempo &&
           recDub == other.recDub &&
           autoRecord == other.autoRecord &&
@@ -1875,6 +1901,8 @@ class Session {
     _mapHash(trackLengthPresetOverrides),
     defaultFadeDurationMs,
     _mapHash(trackFadeDurationOverrides),
+    defaultFadePasses,
+    _mapHash(trackFadePassOverrides),
     _mapHash(trackPans),
     _mapHash(trackLevels),
     _laneMapHash(laneInputs),
@@ -2136,13 +2164,20 @@ int _fadeDuration(Object? value) {
   return value;
 }
 
-Map<int, int> _fadeOverrides(Object? value) {
+double _fadePasses(Object? value) {
+  if (value is! num || !const [0.25, 0.5, 1, 2, 4, 8].contains(value)) {
+    throw const FormatException('Invalid Fade time in loop passes');
+  }
+  return value.toDouble();
+}
+
+Map<int, T> _fadeOverrides<T>(Object? value, T Function(Object?) read) {
   if (value is! Map<String, dynamic>) {
     throw const FormatException('Missing or invalid Fade overrides');
   }
   return Map.unmodifiable({
     for (final entry in value.entries)
-      _fadeChannel(entry.key): _fadeDuration(entry.value),
+      _fadeChannel(entry.key): read(entry.value),
   });
 }
 

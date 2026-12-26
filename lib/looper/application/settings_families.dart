@@ -138,7 +138,7 @@ final class HearClickFamily implements SettingsFamily<ClickMode, int?> {
     Object? address,
   ) => written;
 
-  /// An absent preference is First recording.
+  /// An absent preference is First loop.
   @override
   ClickMode restoreValue(Map<Object?, int?> checkpoints) =>
       ClickMode.fromCode(checkpoints[null] ?? ClickMode.recFirst.code);
@@ -1314,6 +1314,9 @@ final class FadeFamily implements SettingsFamily<FadeDurations, String?> {
   @override
   OwnedSetting get key => OwnedSetting.fade;
 
+  /// The address of the unit in use, beside Default's (null) and the tracks'.
+  static const unitAddress = 'unit';
+
   /// The one record holds every address.
   @override
   List<Object?> get addresses => const [null];
@@ -1341,25 +1344,29 @@ final class FadeFamily implements SettingsFamily<FadeDurations, String?> {
     return current == durable ? stored : jsonEncode(durable.toJson());
   }
 
+  /// Another unit has times of its own, so a switch settles every one: a
+  /// controller holding a time of the old unit lets go of it.
   @override
   List<Object?> supersededBy(
     Object? address,
     FadeDurations before,
     FadeDurations after,
-  ) => const [];
+  ) => address == unitAddress
+      ? [null, for (var channel = 0; channel < 8; channel++) channel]
+      : const [];
 
-  /// [durable] with Default ([address] null) or one track taken from
-  /// [written].
+  /// [durable] with the unit, Default ([address] null) or one track taken
+  /// from [written].
   @override
   FadeDurations durableAfter(
     FadeDurations durable,
     FadeDurations written,
     Object? address,
-  ) => fadeWith(
-    durable,
-    address as int?,
-    address == null ? written.defaultMs : written.overrides[address],
-  );
+  ) => switch (address) {
+    unitAddress => durable.withUnit(written.unit),
+    final int channel => durable.withValue(channel, written.customOf(channel)),
+    _ => durable.withValue(null, written.valueOf(null)),
+  };
 
   /// An absent record is the declared defaults.
   @override
@@ -1413,27 +1420,6 @@ final class FadeFamily implements SettingsFamily<FadeDurations, String?> {
 
   static FadeDurations _decode(String record) =>
       FadeDurations.fromJson(jsonDecode(record) as Map<String, dynamic>);
-}
-
-/// [base] with Default ([channel] null) or one track's explicit value set; a
-/// null track value removes its override. Throws [FormatException] for an
-/// invalid value or track.
-FadeDurations fadeWith(FadeDurations base, int? channel, int? milliseconds) {
-  if (channel == null) {
-    if (milliseconds == null) {
-      throw const FormatException('Fade Default needs a duration');
-    }
-    return FadeDurations(defaultMs: milliseconds, overrides: base.overrides);
-  }
-  base.effectiveMs(channel); // Validates even a removal of an absent slot.
-  return FadeDurations(
-    defaultMs: base.defaultMs,
-    overrides: {
-      for (final entry in base.overrides.entries)
-        if (entry.key != channel) entry.key: entry.value,
-      channel: ?milliseconds,
-    },
-  );
 }
 
 /// The backing's level, pan, outputs and End (#1200 Part 5): one stored

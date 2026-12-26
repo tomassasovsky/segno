@@ -3887,7 +3887,7 @@ static int le_fade_image_valid(const le_fade_image* v) {
       isfinite(v->target) && v->target >= 0 && v->target <= 1 &&
       isfinite(v->full_travel_seconds) &&
       ((v->full_travel_seconds == 0 && v->amount == v->target) ||
-       (v->full_travel_seconds >= 0.5f && v->full_travel_seconds <= 30));
+       v->full_travel_seconds >= LE_FADE_MIN_SECONDS);
 }
 
 /* Reserves a receipt slot, writes it into the command through `slot_in_cmd`,
@@ -4577,7 +4577,7 @@ int32_t le_engine_toggle_fade(le_engine* e, int32_t channel, float seconds,
                               uint64_t* request) {
   if (request) *request = 0;
   if (!e || channel < 0 || channel >= e->track_count ||
-      !isfinite(seconds) || seconds < 0.5f || seconds > 30) return LE_ERR_INVALID;
+      !isfinite(seconds) || seconds < LE_FADE_MIN_SECONDS) return LE_ERR_INVALID;
   const le_fade_image image = {1, 1, seconds, e->fade_lifetime,
       atomic_load_explicit(&e->tracks[channel].a_fade_generation, memory_order_seq_cst)};
   return le_fade_admit(e, channel, image, 0, request);
@@ -4811,6 +4811,20 @@ int32_t le_engine_set_tempo(le_engine* engine, float bpm) {
   /* Clamped to 30..300 by the audio thread on apply (matching the old stack's
    * observable clamp-on-read behaviour). */
   if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+  /* A tempo that would stretch the loops past the longest loop is refused
+   * here, where the caller hears of it before it stores the tempo. */
+  if (engine != NULL &&
+      le_tempo_follow_now(engine) == LE_TEMPO_FOLLOW_RETIMES) {
+    float to = !(bpm >= LE_GRID_TEMPO_MIN) ? LE_GRID_TEMPO_MIN
+               : bpm > LE_GRID_TEMPO_MAX   ? LE_GRID_TEMPO_MAX
+                                           : bpm;
+    if (le_retime_length(engine, &to,
+                         load_f32(&engine->a_recorded_tempo_bits),
+                         load_i32(&engine->a_rec_master_len),
+                         load_i32(&engine->a_master_len)) == 0) {
+      return LE_ERR_CAPACITY;
+    }
+  }
   return le_push(engine, LE_CMD_SET_TEMPO, 0, bpm);
 }
 
