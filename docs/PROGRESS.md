@@ -652,8 +652,8 @@ rules follow the Looper X.
   within what those numbers change. In three, a feedback loop or a modulated
   sample rate turns differences in rounding into an audible one. One, the bit
   crusher, is at -61 dB: single samples round to the next step.
-- The feedback does not follow the pitch of a side-chain note, which no preset
-  that Live installs asks for.
+- Not played: a Roar whose envelope follows another track, or whose feedback
+  follows the notes of one. No preset that Live installs does either.
 - It has not been timed on the pedal.
 
 ## December 2026 Racks play Live's Arpeggiator and Note Length (SEG-109)

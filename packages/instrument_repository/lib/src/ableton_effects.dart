@@ -1236,6 +1236,7 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'ModulationMatrix_NoiseRate_Env',
       'ModulationMatrix_NoiseRate_Noise',
     ],
+    off: ['AudioSideChain/OnOff', 'Feedback_FeedbackNoteSource'],
   ),
 };
 

@@ -3178,6 +3178,24 @@ static void test_instrument_fx_roar(void) {
     }
     CHECK(most > 1.2f * least && least > 0.03f && most < 33.0f);
   }
+  /* two waves at their top send its rate past the sample rate: the noise
+   * still only goes from -1 to 1, which is half to twice the output */
+  CHECK(le_inst_fx_defaults(ROA, v, LE_IFX_ROA_PARAMS) == LE_OK);
+  v[LE_IFX_ROA_LFO1_WAVE] = v[LE_IFX_ROA_LFO2_WAVE] = 2.0f;
+  v[LE_IFX_ROA_LFO1_SYNC] = v[LE_IFX_ROA_LFO2_SYNC] = 3.0f;
+  v[LE_IFX_ROA_NOISE_SYNC] = -6.0f;
+  v[ROA_MOVE(35, 0)] = v[ROA_MOVE(35, 1)] = -1.0f;
+  v[ROA_MOVE(29, 3)] = 0.1f;
+  for (int type = 0; type < 4; ++type) {
+    v[LE_IFX_ROA_NOISE_TYPE] = (float)type;
+    ifx_run(ROA, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+    int within = 1;
+    for (int32_t i = 0; i < N; ++i) {
+      const float dry = fabsf(g_ifx_ref[1][i]), wet = fabsf(g_ifx_out[1][i]);
+      within &= wet < 2.01f * dry + 1e-5f && wet > 0.49f * dry - 1e-5f;
+    }
+    CHECK(within);
+  }
 }
 
 /* What is fed back goes on for as long as there is sound, and then dies. */

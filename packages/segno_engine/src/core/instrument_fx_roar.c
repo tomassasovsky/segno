@@ -736,7 +736,7 @@ static float roa_noise(roar* d) {
   }
   w->phase += w->turn * (kind == 0 ? d->noise_pace : 2.0f);
   if (w->phase >= 1.0f) {
-    w->phase -= 1.0f;
+    w->phase -= floorf(w->phase); /* it can go round more than once a frame */
     if (kind == 0) d->noise_pace = fx_exp2(0.25f * roar_random(&d->seed));
     d->noise_from = d->noise_to;
     d->noise_to = roar_random(&d->seed);
