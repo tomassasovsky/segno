@@ -124,6 +124,7 @@ add_library(segno_engine SHARED
   core/instrument_fx_tube.c
   core/instrument_fx_utility.c
   core/instrument_fx_vinyl.c
+  core/instrument_fx_vocoder.c
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -280,7 +281,7 @@ if(NOT MSVC)
     core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_roar.c
     core/instrument_fx_roar_shapers.c core/instrument_fx_saturator.c
     core/instrument_fx_shifter.c core/instrument_fx_spectral_time.c core/instrument_fx_tube.c
-    core/instrument_fx_utility.c core/instrument_fx_vinyl.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    core/instrument_fx_utility.c core/instrument_fx_vinyl.c core/instrument_fx_vocoder.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

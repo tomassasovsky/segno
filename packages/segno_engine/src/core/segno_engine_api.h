@@ -7095,6 +7095,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
 #define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
 #define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
+#define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8130,6 +8131,34 @@ typedef enum le_ifx_spectral_time_param {
   LE_IFX_SPT_DELAY_FIRST, /* 0 */
   LE_IFX_SPT_PARAMS
 } le_ifx_spectral_time_param;
+
+/* LE_INST_FX_VOCODER's parameters: each one's range, then its default. */
+typedef enum le_ifx_vocoder_param {
+  LE_IFX_VOC_ON = 0,
+  LE_IFX_VOC_BANDS, /* 4 to 40 in fours, 0..9, 4 */
+  LE_IFX_VOC_LOW, /* of the lowest band, 20..2000 Hz, 80 */
+  LE_IFX_VOC_HIGH, /* of the highest, 200..18000 Hz, 12000 */
+  LE_IFX_VOC_FORMANT, /* moves the carrier's bands, -36..36 semitones, 0 */
+  LE_IFX_VOC_WIDTH, /* of each band, 0.1..2, 1 */
+  LE_IFX_VOC_RETRO, /* the lower a band the wider, 0 */
+  LE_IFX_VOC_GATE, /* a band below it is silent, -60..12 dB, -60 */
+  LE_IFX_VOC_OUTPUT, /* -24..24 dB, 0 */
+  LE_IFX_VOC_ATTACK, /* 1..1000 ms, 1 */
+  LE_IFX_VOC_RELEASE, /* 10..30000 ms, 150 */
+  LE_IFX_VOC_UNVOICED_SENSITIVITY, /* 0..1, 0.5 */
+  LE_IFX_VOC_UNVOICED_SLOW, /* 0 */
+  LE_IFX_VOC_UNVOICED, /* noise for hisses, 0.000316..1; the least is none, which is the default */
+  LE_IFX_VOC_CARRIER, /* 0 noise, 2 the sound itself; 0 */
+  LE_IFX_VOC_NOISE_RATE, /* 100..20000 Hz, 20000 */
+  LE_IFX_VOC_NOISE_DENSITY, /* 0..1, 1 */
+  LE_IFX_VOC_ENHANCE, /* every band of the carrier as loud, 0 */
+  LE_IFX_VOC_DEPTH, /* of the envelopes, 0..2, 1 */
+  LE_IFX_VOC_STEREO, /* mono, a stereo carrier, or each side by itself, 0..2; 1 */
+  LE_IFX_VOC_DRY_WET, /* 0..1, 1 */
+  LE_IFX_VOC_LEVEL, /* of each of the 40 bands, 0..1, 1 */
+  LE_IFX_VOC_LEVEL_LAST = LE_IFX_VOC_LEVEL + 39,
+  LE_IFX_VOC_PARAMS
+} le_ifx_vocoder_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

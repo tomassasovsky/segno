@@ -5156,6 +5156,8 @@ const int LE_INST_FX_UTILITY = 10;
 
 const int LE_INST_FX_VINYL = 29;
 
+const int LE_INST_FX_VOCODER = 37;
+
 const int LE_INST_MAX_REMAPS = 32;
 
 const int LE_INST_MAX_VOICES = 64;
@@ -11499,6 +11501,107 @@ enum le_ifx_vinyl_param {
     13 => LE_IFX_VNL_CRACKLE,
     14 => LE_IFX_VNL_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_vinyl_param: $value'),
+  };
+}
+
+/// LE_INST_FX_VOCODER's parameters: each one's range, then its default.
+enum le_ifx_vocoder_param {
+  LE_IFX_VOC_ON(0),
+
+  /// 4 to 40 in fours, 0..9, 4
+  LE_IFX_VOC_BANDS(1),
+
+  /// of the lowest band, 20..2000 Hz, 80
+  LE_IFX_VOC_LOW(2),
+
+  /// of the highest, 200..18000 Hz, 12000
+  LE_IFX_VOC_HIGH(3),
+
+  /// moves the carrier's bands, -36..36 semitones, 0
+  LE_IFX_VOC_FORMANT(4),
+
+  /// of each band, 0.1..2, 1
+  LE_IFX_VOC_WIDTH(5),
+
+  /// the lower a band the wider, 0
+  LE_IFX_VOC_RETRO(6),
+
+  /// a band below it is silent, -60..12 dB, -60
+  LE_IFX_VOC_GATE(7),
+
+  /// -24..24 dB, 0
+  LE_IFX_VOC_OUTPUT(8),
+
+  /// 1..1000 ms, 1
+  LE_IFX_VOC_ATTACK(9),
+
+  /// 10..30000 ms, 150
+  LE_IFX_VOC_RELEASE(10),
+
+  /// 0..1, 0.5
+  LE_IFX_VOC_UNVOICED_SENSITIVITY(11),
+
+  /// 0
+  LE_IFX_VOC_UNVOICED_SLOW(12),
+
+  /// noise for hisses, 0.000316..1; the least is none, which is the default
+  LE_IFX_VOC_UNVOICED(13),
+
+  /// 0 noise, 2 the sound itself; 0
+  LE_IFX_VOC_CARRIER(14),
+
+  /// 100..20000 Hz, 20000
+  LE_IFX_VOC_NOISE_RATE(15),
+
+  /// 0..1, 1
+  LE_IFX_VOC_NOISE_DENSITY(16),
+
+  /// every band of the carrier as loud, 0
+  LE_IFX_VOC_ENHANCE(17),
+
+  /// of the envelopes, 0..2, 1
+  LE_IFX_VOC_DEPTH(18),
+
+  /// mono, a stereo carrier, or each side by itself, 0..2; 1
+  LE_IFX_VOC_STEREO(19),
+
+  /// 0..1, 1
+  LE_IFX_VOC_DRY_WET(20),
+
+  /// of each of the 40 bands, 0..1, 1
+  LE_IFX_VOC_LEVEL(21),
+  LE_IFX_VOC_LEVEL_LAST(60),
+  LE_IFX_VOC_PARAMS(61);
+
+  final int value;
+  const le_ifx_vocoder_param(this.value);
+
+  static le_ifx_vocoder_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_VOC_ON,
+    1 => LE_IFX_VOC_BANDS,
+    2 => LE_IFX_VOC_LOW,
+    3 => LE_IFX_VOC_HIGH,
+    4 => LE_IFX_VOC_FORMANT,
+    5 => LE_IFX_VOC_WIDTH,
+    6 => LE_IFX_VOC_RETRO,
+    7 => LE_IFX_VOC_GATE,
+    8 => LE_IFX_VOC_OUTPUT,
+    9 => LE_IFX_VOC_ATTACK,
+    10 => LE_IFX_VOC_RELEASE,
+    11 => LE_IFX_VOC_UNVOICED_SENSITIVITY,
+    12 => LE_IFX_VOC_UNVOICED_SLOW,
+    13 => LE_IFX_VOC_UNVOICED,
+    14 => LE_IFX_VOC_CARRIER,
+    15 => LE_IFX_VOC_NOISE_RATE,
+    16 => LE_IFX_VOC_NOISE_DENSITY,
+    17 => LE_IFX_VOC_ENHANCE,
+    18 => LE_IFX_VOC_DEPTH,
+    19 => LE_IFX_VOC_STEREO,
+    20 => LE_IFX_VOC_DRY_WET,
+    21 => LE_IFX_VOC_LEVEL,
+    60 => LE_IFX_VOC_LEVEL_LAST,
+    61 => LE_IFX_VOC_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_vocoder_param: $value'),
   };
 }
 

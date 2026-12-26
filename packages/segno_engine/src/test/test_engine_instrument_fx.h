@@ -220,7 +220,7 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_VINYL, LE_INST_FX_GATE, LE_INST_FX_OLD_FLANGER,
                                   LE_INST_FX_OLD_PHASER, LE_INST_FX_OLD_REDUX,
                                   LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR,
-                                  LE_INST_FX_SPECTRAL_TIME};
+                                  LE_INST_FX_SPECTRAL_TIME, LE_INST_FX_VOCODER};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -533,6 +533,16 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_SPT_FEEDBACK] = 0.3f;
         then[LE_IFX_SPT_SPRAY] = 0.05f;
         then[LE_IFX_SPT_FREEZE] = 0.0f;
+        break;
+      case LE_INST_FX_VOCODER:
+        v[LE_IFX_VOC_UNVOICED] = 0.3f;
+        v[LE_IFX_VOC_NOISE_DENSITY] = 0.7f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_VOC_BANDS] = 7.0f;
+        then[LE_IFX_VOC_FORMANT] = 5.0f;
+        then[LE_IFX_VOC_ENHANCE] = 1.0f;
+        then[LE_IFX_VOC_STEREO] = 2.0f;
+        then[LE_IFX_VOC_DEPTH] = 0.5f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -3651,6 +3661,86 @@ static void test_instrument_fx_latency(void) {
   }
 }
 
+static void test_instrument_fx_vocoder(void) {
+  printf("test_instrument_fx_vocoder\n");
+  enum { N = 4800 };
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_VOCODER);
+  static const struct {
+    int32_t rate, quiet; /* `quiet`: the lowest eight bands turned down */
+    ifx_setting set[6];
+    float want[6]; /* frames 100, 1000 and 4000 of each side */
+  } kinds[] = {
+      {48000, 0, {{LE_IFX_VOC_CARRIER, 2}}, {0.0710754f, 0.0017784f, -0.6691540f, 0.5432047f, 0.6072209f, -0.4915441f}},
+      {44100, 0, {{LE_IFX_VOC_CARRIER, 2}}, {-0.0442139f, 0.0020076f, 0.3769906f, -0.5135725f, 0.2716859f, 0.5433242f}},
+      {96000, 0, {{LE_IFX_VOC_CARRIER, 2}}, {0.0232683f, 0.0001666f, 0.2322160f, -0.2876774f, 1.0114129f, 0.2203330f}},
+      {48000, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_BANDS, 9}, {LE_IFX_VOC_FORMANT, 5}, {LE_IFX_VOC_RETRO, 1}, {LE_IFX_VOC_WIDTH, 0.5f}}, {0.0023181f, -0.0000409f, -0.0224205f, -0.0304749f, -0.0151656f, 0.1824597f}},
+      {48000, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_ENHANCE, 1}, {LE_IFX_VOC_STEREO, 0}}, {0.0578880f, 0.0578880f, -0.0398698f, -0.0398698f, 0.0076981f, 0.0076981f}},
+      {44100, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_ENHANCE, 1}, {LE_IFX_VOC_STEREO, 0}}, {-0.0318397f, -0.0318397f, -0.0340973f, -0.0340973f, 0.3096859f, 0.3096859f}},
+      {96000, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_ENHANCE, 1}, {LE_IFX_VOC_STEREO, 0}}, {0.0326330f, 0.0326330f, -0.0198711f, -0.0198711f, 0.3818615f, 0.3818615f}},
+      {48000, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_ENHANCE, 1}, {LE_IFX_VOC_STEREO, 2}, {LE_IFX_VOC_DEPTH, 0}}, {0.0378830f, 0.0081429f, -0.0572885f, 0.0433255f, 0.0444649f, -0.0362645f}},
+      {48000, 0, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_DEPTH, 1.5f}, {LE_IFX_VOC_GATE, -25}, {LE_IFX_VOC_OUTPUT, 6}}, {0.0931006f, 0.0001756f, -1.6058248f, 1.5140952f, 1.8307432f, -1.3294851f}},
+      {48000, 0, {{LE_IFX_VOC_NOISE_RATE, 2000}, {LE_IFX_VOC_NOISE_DENSITY, 0.5f}, {LE_IFX_VOC_STEREO, 2}}, {0.0755360f, -0.0012025f, 0.0345796f, -0.2816869f, -0.2240124f, -0.1311085f}},
+      {44100, 0, {{LE_IFX_VOC_NOISE_RATE, 2000}, {LE_IFX_VOC_NOISE_DENSITY, 0.5f}, {LE_IFX_VOC_STEREO, 2}}, {0.0209476f, -0.0045949f, -0.1034163f, -0.0140032f, 0.0182337f, 0.0655437f}},
+      {96000, 0, {{LE_IFX_VOC_NOISE_RATE, 2000}, {LE_IFX_VOC_NOISE_DENSITY, 0.5f}, {LE_IFX_VOC_STEREO, 2}}, {0.0150405f, 0.0032254f, 0.0406790f, -0.0372601f, 0.0496558f, -0.0660160f}},
+      {48000, 1, {{LE_IFX_VOC_CARRIER, 2}, {LE_IFX_VOC_UNVOICED, 1}, {LE_IFX_VOC_UNVOICED_SENSITIVITY, 0.7f}, {LE_IFX_VOC_DRY_WET, 0.6f}}, {0.2266217f, -0.1496314f, -0.0439774f, -0.0714133f, 0.0664292f, -0.0369327f}},
+      {48000, 0, {{LE_IFX_VOC_STEREO, 0}, {LE_IFX_VOC_UNVOICED_SLOW, 1}, {LE_IFX_VOC_UNVOICED, 0.1f}}, {-0.1076818f, -0.1076818f, -0.1716469f, -0.1716469f, 0.1332731f, 0.1332731f}},
+  };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    float v[LE_IFX_VOC_PARAMS];
+    CHECK(le_inst_fx_defaults(LE_INST_FX_VOCODER, v, LE_IFX_VOC_PARAMS) == LE_OK);
+    for (int i = 0; i < 6 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    for (int i = 0; i < 8 && kinds[k].quiet; ++i) v[LE_IFX_VOC_LEVEL + i] = 0.5f;
+    const double turn = 6.283185307179586 / kinds[k].rate;
+    for (int32_t i = 0; i < N; ++i) {
+      g_ifx_out[0][i] = (float)(0.5 * sin(turn * 220.0 * i) + 0.2 * sin(turn * 3000.0 * i));
+      g_ifx_out[1][i] = (float)(0.4 * sin(turn * 330.0 * i));
+    }
+    void* d = calloc(1, e->size(kinds[k].rate));
+    CHECK(d != NULL);
+    e->init(d, kinds[k].rate, v);
+    e->process(d, g_ifx_out[0], g_ifx_out[1], N);
+    free(d);
+    static const int32_t at[] = {100, 1000, 4000};
+    for (int i = 0; i < 6; ++i) {
+      const float got = g_ifx_out[i % 2][at[i / 2]];
+      if (!(fabsf(got - kinds[k].want[i]) < 5e-5f)) {
+        printf("  kind %zu value %d: %.7f, not %.7f\n", k, i, got, kinds[k].want[i]);
+      }
+      CHECK(fabsf(got - kinds[k].want[i]) < 5e-5f);
+    }
+  }
+}
+
+/* It closes on silence, and what it is turned to while it plays holds. */
+static void test_instrument_fx_vocoder_changes(void) {
+  printf("test_instrument_fx_vocoder_changes\n");
+  enum { N = 48000 };
+  float v[LE_IFX_VOC_PARAMS], then[LE_IFX_VOC_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_VOCODER, v, LE_IFX_VOC_PARAMS) == LE_OK);
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = i < N / 2 ? 0.5f * sinf((float)i * 0.03f) : 0.0f;
+    g_ifx_in[1][i] = g_ifx_in[0][i];
+  }
+  ifx_run(LE_INST_FX_VOCODER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 4800, N / 2) > 10.0);
+  CHECK(ifx_energy(g_ifx_out, N - 4800, N) < 1e-3 * ifx_energy(g_ifx_out, 4800, 9600));
+  /* turned to a wider spread on the way, it ends as if it had always been so */
+  ifx_tones();
+  v[LE_IFX_VOC_CARRIER] = 2.0f;
+  v[LE_IFX_VOC_RELEASE] = 10.0f;
+  memcpy(then, v, sizeof(then));
+  then[LE_IFX_VOC_BANDS] = 6.0f;
+  then[LE_IFX_VOC_LOW] = 200.0f;
+  then[LE_IFX_VOC_WIDTH] = 0.6f;
+  then[LE_IFX_VOC_OUTPUT] = -6.0f;
+  ifx_run(LE_INST_FX_VOCODER, v, then, 48000, N, 64, 0.0f, g_ifx_out);
+  ifx_run(LE_INST_FX_VOCODER, then, NULL, 48000, N, 64, 0.0f, g_ifx_ref);
+  for (int32_t i = N - 480; i < N; ++i) {
+    CHECK(fabsf(g_ifx_out[0][i] - g_ifx_ref[0][i]) < 1e-3f);
+    CHECK(fabsf(g_ifx_out[1][i] - g_ifx_ref[1][i]) < 1e-3f);
+  }
+}
+
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
   test_engine_instrument_fx_cut();
@@ -3704,6 +3794,8 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_spectral_time_lets_go();
   test_instrument_fx_spectral_time_anew();
   test_instrument_fx_spectral_time_any();
+  test_instrument_fx_vocoder();
+  test_instrument_fx_vocoder_changes();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();
