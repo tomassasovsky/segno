@@ -645,8 +645,8 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
     }
     /* An undo-side PEEL skipped at most the PEEL run directly beneath it —
      * those entries sat above the layer it consumed — unless the run reaches
-     * the bottom: pool eviction removes the oldest entries, and Undo clamps
-     * its re-insertion there (le_undo_swap). */
+     * the bottom: a Session written before SEG-300 can still count the ones
+     * pool eviction removed (le_undo_settle_peels puts that right). */
     if (kind == LE_HIST_PEEL && !redo) {
       int32_t run = 0;
       while (run < i && kinds[i - 1 - run] == LE_HIST_PEEL) ++run;
@@ -728,6 +728,7 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
     ++image;
   }
   t->undo_count = undo_count;
+  le_undo_settle_peels(t);
   const int32_t live = image++;
   for (int32_t j = 0; j < redo_count; ++j) {
     const int32_t i = undo_count + j;
@@ -758,6 +759,7 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
   store_i32(&t->a_undo_depth, undo_count);
   store_i32(&t->a_peel_depth, le_peel_depth(t));
   le_stamp_history(t);
+  if (undo_count > 0) engine->opened_seq = t->undo_stack[undo_count - 1].seq;
   store_i32(&t->a_redo_depth, redo_count);
   (void)le_push(engine, LE_CMD_RESET_TRANSFORMS, channel, 0);
   return LE_OK;

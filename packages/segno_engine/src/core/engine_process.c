@@ -14025,6 +14025,9 @@ static LE_BRIDGE_NOINLINE void le_heard_block_end(
 LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const float* input,
                        uint32_t frames) {
   le_flush_denormals(); /* per-thread; cheap to reassert every callback */
+  /* Before anything reads a pool slot (SEG-300, le_block_over). */
+  const uint64_t block_ticket =
+      atomic_load_explicit(&e->a_block_ticket, memory_order_acquire);
 
   const int ch_in = e->in_channels > 0 ? e->in_channels : 1;
   const int ch_out = e->out_channels > 0 ? e->out_channels : 1;
@@ -15001,6 +15004,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   for (int t = 0; t < tc; ++t) le_fade_publish(e, &e->tracks[t]);
   atomic_store_explicit(&e->a_commands_published, e->commands_applied,
                          memory_order_release);
+  /* No pool slot is read past here (SEG-300). */
+  atomic_store_explicit(&e->a_block_ticket_done, block_ticket,
+                        memory_order_release);
 #ifdef LE_NATIVE_TESTS
   if (le_test_heard_check) le_test_heard_check(e);
 #endif

@@ -613,6 +613,9 @@ static int le_engine_reset_material(le_engine* engine,
     store_i32(&tr->a_settled_take_id, 0);
     tr->empty_len = 0;
     tr->clear_restore_slot = -1;
+    memset(engine->slot_ticket[t], 0, sizeof(engine->slot_ticket[t]));
+    engine->empty_ticket[t] = 0;
+    engine->empty_clean[t] = 0;
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &tr->lanes[l];
       /* Free any buffers from a previous configuration. */

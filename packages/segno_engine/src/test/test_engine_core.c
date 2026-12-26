@@ -143,6 +143,12 @@ static int timing_track_gate(le_engine* e, int channel, int gate) {
 
 static int g_failures = 0;
 
+/* What the suite is told about the machine's free memory: that it is not known.
+ * So how much a machine has never decides whether a step is given up
+ * (engine_memory.h). A test of that sets le_test_mem_available_hook, and sets
+ * it back to this. */
+static int64_t test_mem_unknown(void) { return -1; }
+
 #ifdef LE_NATIVE_TESTS
 static int g_process_after_clear_posted;
 static int g_process_record_image_staged;
@@ -42076,6 +42082,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_memory.h"
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
@@ -42184,6 +42191,7 @@ static int shard_init(void) {
 
 int main(void) {
   if (shard_init() != 0) return 2;
+  le_test_mem_available_hook = test_mem_unknown;
   /* #1729: the whole suite with every track chain run as a job (a local
    * tool: run with SEGNO_TRK_JOBS_FORCE=1). */
   if (getenv("SEGNO_TRK_JOBS_FORCE")) {
@@ -42382,6 +42390,8 @@ int main(void) {
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
+  SHARD(run_memory_tests);
+  SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;
