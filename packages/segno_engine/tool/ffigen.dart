@@ -62,6 +62,10 @@ const _enums = {
   'le_wavetable_param',
   'le_sampler_param',
   'le_sampler_zone_setting',
+  'le_ifx_delay_param',
+  'le_ifx_mixer_param',
+  'le_ifx_reverb_param',
+  'le_ifx_saturator_param',
   'le_impulse_param',
   'le_impulse_zone_setting',
 };

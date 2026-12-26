@@ -3280,6 +3280,75 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<double> instrumentEffectDefaults(InstrumentEffect effect) {
+    final count = effect.params;
+    final out = calloc<Float>(count);
+    try {
+      final rc = le_inst_fx_defaults(effect.id, out, count);
+      if (rc != 0) throw StateError('no defaults for ${effect.name}: $rc');
+      return List.unmodifiable(out.asTypedList(count));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  }) {
+    _checkAlive();
+    if (effects.any((e) => !e.isComplete)) return EngineResult.invalid;
+    final values = [for (final e in effects) ...e.values];
+    final idsPtr = calloc<Int32>(effects.length + 1);
+    final valuesPtr = calloc<Float>(values.length + 1);
+    try {
+      for (final (i, e) in effects.indexed) {
+        idsPtr[i] = e.effect.id;
+      }
+      valuesPtr.asTypedList(values.length).setAll(0, values);
+      return EngineResult.fromCode(
+        le_engine_set_instrument_effects(
+          _engine,
+          slot,
+          idsPtr,
+          effects.length,
+          valuesPtr,
+        ),
+      );
+    } finally {
+      calloc
+        ..free(idsPtr)
+        ..free(valuesPtr);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
+  }) {
+    _checkAlive();
+    if (!values.isComplete) return EngineResult.invalid;
+    final valuesPtr = calloc<Float>(values.values.length);
+    try {
+      valuesPtr.asTypedList(values.values.length).setAll(0, values.values);
+      return EngineResult.fromCode(
+        le_engine_set_instrument_effect_params(
+          _engine,
+          slot,
+          index,
+          values.effect.id,
+          valuesPtr,
+        ),
+      );
+    } finally {
+      calloc.free(valuesPtr);
+    }
+  }
+
+  @override
   EngineResult setInstrumentWavetable({
     required int slot,
     required int oscillator,

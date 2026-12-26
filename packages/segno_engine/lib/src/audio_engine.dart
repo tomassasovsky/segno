@@ -2068,6 +2068,33 @@ abstract interface class InstrumentHost {
     required List<double> values,
   });
 
+  /// The value each parameter of [effect] starts at, in its native parameter
+  /// order and units ([InstrumentEffect.params] of them). A pure read.
+  List<double> instrumentEffectDefaults(InstrumentEffect effect);
+
+  /// Plays instrument [slot] through [effects], in that order, from the next
+  /// block; none takes its effects away. Whatever the slot plays goes through
+  /// them, and they fade in over 5 ms from the effects before. The first
+  /// value of every effect is On.
+  /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
+  /// wrong count of values or a NaN (nothing changed);
+  /// [EngineResult.capacity] when memory runs out;
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  });
+
+  /// Sets every parameter of effect [index] of those [slot] was last given,
+  /// which is [values]' effect, from the next block.
+  /// [EngineResult.invalid] for an effect the slot does not have there, a
+  /// wrong count of values or a NaN.
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
+  });
+
   /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its
   /// wavetable: [samples] holds whole frames of [kWavetableFrame] samples,
   /// at most [kWavetableFramesMax] of them; none goes back to the built-in
