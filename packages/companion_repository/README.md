@@ -2,13 +2,18 @@
 
 Repository for the phones and tablets that control the console.
 
-- `CompanionRepository` pairs them and runs the session of each connected one.
-  It is an interface so far.
+- `CompanionRepository` pairs them and runs the session of each connected one:
+  the whole state once, then what changed, the answers to its commands, the
+  levels, the playheads and the pictures of the loops. Nothing is sent while
+  nothing changes. The server starts when the player turned it on and the app
+  gave it a console with `attach`.
 - `CompanionState` is what the console's page shows.
 - `CompanionConsole` is the console as they see it. The app implements it over
   the looper and its settings.
 - `CompanionDeviceStore` keeps the paired devices. The app implements it over its
   settings, because a repository imports no other one.
+
+Pairing keeps strangers' apps out. It is not security: the link is plain text.
 
 `package:companion_repository/system.dart` has the server for the composition
 root.

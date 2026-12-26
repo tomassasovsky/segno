@@ -23,6 +23,7 @@ class CompanionState extends Equatable {
     this.status = CompanionStatus.off,
     this.addresses = const [],
     this.code,
+    this.codeEndsAt,
     this.devices = const [],
     this.connected = const {},
   });
@@ -36,6 +37,10 @@ class CompanionState extends Equatable {
   /// The code to pair with, while the page is open, else null.
   final String? code;
 
+  /// When another code takes the place of [code], on the time of
+  /// `Timeline.now` (µs), which no clock setting moves. Null without a code.
+  final int? codeEndsAt;
+
   /// The paired devices.
   final List<CompanionDevice> devices;
 
@@ -43,7 +48,14 @@ class CompanionState extends Equatable {
   final Set<String> connected;
 
   @override
-  List<Object?> get props => [status, addresses, code, devices, connected];
+  List<Object?> get props => [
+    status,
+    addresses,
+    code,
+    codeEndsAt,
+    devices,
+    connected,
+  ];
 
   // States are logged, and the code must not be.
   @override
