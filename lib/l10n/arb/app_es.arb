@@ -2848,7 +2848,7 @@
     "setupLoopFollowOn": "Los loops lo siguen",
     "setupLoopFollowOff": "Velocidad original",
     "setupLoopDetectionTitle": "Detección automática de loop",
-    "setupLoopDetectionHelp": "Recorta al pulso el primer loop si cierras antes o después.",
+    "setupLoopDetectionHelp": "Recorta al pulso el primer loop a destiempo.",
     "setupLoopDetectionHelpSet": "Solo con Largo del primer loop en Auto.",
     "loopRhythmTracksTitle": "Pistas de ritmo",
     "loopRhythmTracksHelp": "Las pistas de ritmo siempre suenan juntas. Las demás son secciones y suenan de a una.",
