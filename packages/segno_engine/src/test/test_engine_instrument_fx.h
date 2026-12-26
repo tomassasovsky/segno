@@ -203,7 +203,11 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
 }
 
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
-                                  LE_INST_FX_REVERB};
+                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS,
+                                  LE_INST_FX_PHASER, LE_INST_FX_LIMITER, LE_INST_FX_EQ_EIGHT,
+                                  LE_INST_FX_UTILITY, LE_INST_FX_COMPRESSOR, LE_INST_FX_DRUM_BUSS,
+                                  LE_INST_FX_ECHO, LE_INST_FX_REDUX, LE_INST_FX_GLUE,
+                                  LE_INST_FX_EQ_THREE};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -266,6 +270,102 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_DELAY_TIME_L] = 0.03f;
         v[LE_IFX_DELAY_MOD_TIME] = then[LE_IFX_DELAY_MOD_TIME] = 0.5f;
         then[LE_IFX_DELAY_FEEDBACK] = 0.9f;
+        break;
+      case LE_INST_FX_CHANNEL_EQ:
+        v[LE_IFX_CEQ_LOW_CUT] = then[LE_IFX_CEQ_LOW_CUT] = 1.0f;
+        then[LE_IFX_CEQ_HIGH] = 0.2f;
+        then[LE_IFX_CEQ_MID_FREQ] = 400.0f;
+        break;
+      case LE_INST_FX_CHORUS:
+        v[LE_IFX_CHO_FEEDBACK] = then[LE_IFX_CHO_FEEDBACK] = 0.8f;
+        then[LE_IFX_CHO_AMOUNT] = 1.0f;
+        then[LE_IFX_CHO_MODE] = 1.0f;
+        break;
+      case LE_INST_FX_PHASER:
+        v[LE_IFX_PHA_SYNC] = then[LE_IFX_PHA_SYNC] = 0.0f;
+        v[LE_IFX_PHA_RATE] = 5.0f;
+        v[LE_IFX_PHA_FEEDBACK] = then[LE_IFX_PHA_FEEDBACK] = 0.8f;
+        then[LE_IFX_PHA_RATE] = 9.0f;
+        then[LE_IFX_PHA_WAVE] = 8.0f;
+        then[LE_IFX_PHA_MODE] = 1.0f;
+        break;
+      case LE_INST_FX_LIMITER:
+        v[LE_IFX_LIM_GAIN] = 18.0f;
+        v[LE_IFX_LIM_ROUTING] = 1.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_LIM_GAIN] = 24.0f;
+        then[LE_IFX_LIM_MODE] = 2.0f;
+        then[LE_IFX_LIM_LOOKAHEAD] = 1.0f;
+        break;
+      case LE_INST_FX_EQ_EIGHT:
+        v[LE_IFX_EQ8_OVERSAMPLE] = then[LE_IFX_EQ8_OVERSAMPLE] = 1.0f;
+        v[LE_IFX_EQ8_CHANNELS] = then[LE_IFX_EQ8_CHANNELS] = 2.0f;
+        for (int b = 0; b < 16; ++b) {
+          const int at = LE_IFX_EQ8_BANDS + b * LE_IFX_EQ8_BAND_PARAMS;
+          v[at + LE_IFX_EQ8_BAND_ON] = then[at + LE_IFX_EQ8_BAND_ON] = 1.0f;
+          then[at + LE_IFX_EQ8_BAND_GAIN] = 6.0f;
+          then[at + LE_IFX_EQ8_BAND_FREQ] = 900.0f;
+        }
+        break;
+      case LE_INST_FX_UTILITY:
+        v[LE_IFX_UTL_BASS_MONO] = then[LE_IFX_UTL_BASS_MONO] = 1.0f;
+        v[LE_IFX_UTL_DC] = then[LE_IFX_UTL_DC] = 1.0f;
+        then[LE_IFX_UTL_WIDTH] = 3.0f;
+        then[LE_IFX_UTL_BASS_FREQ] = 400.0f;
+        then[LE_IFX_UTL_BALANCE] = -0.5f;
+        break;
+      case LE_INST_FX_COMPRESSOR:
+        v[LE_IFX_CMP_EQ_ON] = v[LE_IFX_CMP_LOOKAHEAD] = 1.0f;
+        v[LE_IFX_CMP_THRESHOLD] = 0.1f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_CMP_THRESHOLD] = 0.02f;
+        then[LE_IFX_CMP_MODEL] = 1.0f;
+        then[LE_IFX_CMP_LOOKAHEAD] = 2.0f;
+        break;
+      case LE_INST_FX_DRUM_BUSS:
+        v[LE_IFX_DB_COMPRESS] = then[LE_IFX_DB_COMPRESS] = 1.0f;
+        v[LE_IFX_DB_BOOM] = then[LE_IFX_DB_BOOM] = 0.7f;
+        then[LE_IFX_DB_TYPE] = 2.0f;
+        then[LE_IFX_DB_BOOM_FREQ] = 80.0f;
+        then[LE_IFX_DB_TRANSIENTS] = -0.6f;
+        break;
+      case LE_INST_FX_ECHO:
+        v[LE_IFX_ECHO_SYNC_L] = v[LE_IFX_ECHO_REPITCH] = 0.0f;
+        v[LE_IFX_ECHO_TIME_L] = 0.02f;
+        v[LE_IFX_ECHO_MOD_TIME] = v[LE_IFX_ECHO_MOD_FILTER] = 0.5f;
+        v[LE_IFX_ECHO_MOD_WAVE] = 5.0f;
+        v[LE_IFX_ECHO_NOISE_ON] = v[LE_IFX_ECHO_WOBBLE_ON] = 1.0f;
+        v[LE_IFX_ECHO_NOISE] = v[LE_IFX_ECHO_WOBBLE] = 0.5f;
+        v[LE_IFX_ECHO_REVERB] = 0.4f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_ECHO_TIME_L] = 0.03f;
+        then[LE_IFX_ECHO_LOW_PASS] = 900.0f;
+        then[LE_IFX_ECHO_REVERB_PLACE] = 2.0f;
+        then[LE_IFX_ECHO_REPITCH] = 1.0f;
+        break;
+      case LE_INST_FX_REDUX:
+        v[LE_IFX_RDX_RATE] = 9000.0f;
+        v[LE_IFX_RDX_JITTER] = 0.3f;
+        v[LE_IFX_RDX_BITS] = 5.0f;
+        v[LE_IFX_RDX_PRE] = v[LE_IFX_RDX_POST] = 1.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_RDX_RATE] = 3000.0f;
+        then[LE_IFX_RDX_SHAPE] = 0.6f;
+        then[LE_IFX_RDX_DRY_WET] = 0.5f;
+        break;
+      case LE_INST_FX_GLUE:
+        v[LE_IFX_GLU_OVERSAMPLE] = v[LE_IFX_GLU_EQ_ON] = 1.0f;
+        v[LE_IFX_GLU_THRESHOLD] = -20.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_GLU_THRESHOLD] = -35.0f;
+        then[LE_IFX_GLU_MAKEUP] = 12.0f;
+        then[LE_IFX_GLU_CLIP] = 1.0f;
+        then[LE_IFX_GLU_RELEASE] = 6.0f;
+        break;
+      case LE_INST_FX_EQ_THREE:
+        then[LE_IFX_EQ3_LOW] = 0.3f;
+        then[LE_IFX_EQ3_MID_ON] = 0.0f;
+        then[LE_IFX_EQ3_FREQ_HIGH] = 6000.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -365,6 +465,880 @@ static void test_instrument_fx_delay(void) {
   CHECK(g_ifx_out[0][30010] > 0.05f);
 }
 
+/* The level of a sine of `hz` through an effect, in dB. */
+static double ifx_level(int32_t fx, const float* v, float hz) {
+  enum { N = 24000 };
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.1f * sinf((float)i * 6.2831855f * hz / 48000.0f);
+  }
+  ifx_run(fx, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  return 10.0 * log10(ifx_energy(g_ifx_out, N / 2, N) / ifx_energy(g_ifx_in, N / 2, N));
+}
+
+static void test_instrument_fx_channel_eq(void) {
+  printf("test_instrument_fx_channel_eq\n");
+  float v[LE_IFX_CEQ_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_CHANNEL_EQ, v, LE_IFX_CEQ_PARAMS) == LE_OK);
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 1000.0f)) < 0.05); /* flat, as it starts */
+  /* the bell reaches its gain at its centre */
+  v[LE_IFX_CEQ_MID] = 4.0f;
+  v[LE_IFX_CEQ_MID_FREQ] = 1000.0f;
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 1000.0f) - 12.04) < 0.1);
+  v[LE_IFX_CEQ_MID] = 1.0f;
+  /* the low shelf below its corner, and the output's gain */
+  v[LE_IFX_CEQ_LOW] = 2.0f;
+  v[LE_IFX_CEQ_GAIN] = 0.5f;
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 20.0f)) < 0.2);
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 3000.0f) + 6.02) < 0.1);
+  v[LE_IFX_CEQ_LOW] = v[LE_IFX_CEQ_GAIN] = 1.0f;
+  /* the low cut is 3 dB down at 80 Hz, and gentle */
+  v[LE_IFX_CEQ_LOW_CUT] = 1.0f;
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 80.0f) + 3.01) < 0.1);
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 40.0f) + 6.99) < 0.1);
+  v[LE_IFX_CEQ_LOW_CUT] = 0.0f;
+  /* the high shelf turned down closes a low-pass too */
+  v[LE_IFX_CEQ_HIGH] = 0.25f;
+  CHECK(fabs(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 6000.0f) + 12.0) < 2.0);
+  CHECK(ifx_level(LE_INST_FX_CHANNEL_EQ, v, 18000.0f) < -20.0);
+}
+
+/* Where band `b`'s setting `p` is, `second` the one for right or sides. */
+static int ifx_eq8(int b, int second, int p) {
+  return LE_IFX_EQ8_BANDS + (2 * b + second) * LE_IFX_EQ8_BAND_PARAMS + p;
+}
+
+static void ifx_eq8_band(float* v, int b, int second, float type, float hz, float db, float q) {
+  v[ifx_eq8(b, second, LE_IFX_EQ8_BAND_ON)] = 1.0f;
+  v[ifx_eq8(b, second, LE_IFX_EQ8_BAND_TYPE)] = type;
+  v[ifx_eq8(b, second, LE_IFX_EQ8_BAND_FREQ)] = hz;
+  v[ifx_eq8(b, second, LE_IFX_EQ8_BAND_GAIN)] = db;
+  v[ifx_eq8(b, second, LE_IFX_EQ8_BAND_Q)] = q;
+}
+
+static void test_instrument_fx_eq_eight(void) {
+  printf("test_instrument_fx_eq_eight\n");
+  enum { N = 4096, EQ = LE_INST_FX_EQ_EIGHT };
+  float flat[LE_IFX_EQ8_PARAMS], v[LE_IFX_EQ8_PARAMS];
+  CHECK(le_inst_fx_defaults(EQ, flat, LE_IFX_EQ8_PARAMS) == LE_OK);
+  /* as it starts, its bands are on and flat: the sound to the bit */
+  ifx_burst(N);
+  ifx_run(EQ, flat, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_in[0], sizeof(float) * N) == 0);
+  CHECK(memcmp(g_ifx_out[1], g_ifx_in[1], sizeof(float) * N) == 0);
+  /* each type; a bell reaches its gain at its centre, a shelf half of it */
+  const float q = 0.70710677f;
+#define EQ8_ONE(type, db, width)                      \
+  memcpy(v, flat, sizeof(v));                         \
+  ifx_eq8_band(v, 0, 0, (type), 1000.0f, (db), (width))
+  EQ8_ONE(3.0f, 9.0f, 1.0f);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) - 9.0) < 0.05);
+  v[LE_IFX_EQ8_SCALE] = -1.0f;
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) + 9.0) < 0.05);
+  v[LE_IFX_EQ8_SCALE] = 1.0f;
+  /* Adaptive Q narrows a bell over 6 dB */
+  const double narrow = ifx_level(EQ, v, 1500.0f);
+  v[LE_IFX_EQ8_ADAPTIVE] = 0.0f;
+  CHECK(ifx_level(EQ, v, 1500.0f) > narrow + 0.3);
+  EQ8_ONE(2.0f, 8.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) - 4.0) < 0.05);
+  CHECK(fabs(ifx_level(EQ, v, 40.0f) - 8.0) < 0.05);
+  CHECK(fabs(ifx_level(EQ, v, 20000.0f)) < 0.05);
+  EQ8_ONE(5.0f, 8.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) - 4.0) < 0.05);
+  CHECK(fabs(ifx_level(EQ, v, 20000.0f) - 8.0) < 0.05);
+  EQ8_ONE(4.0f, 0.0f, 2.0f);
+  CHECK(ifx_level(EQ, v, 1000.0f) < -60.0);
+  /* the cuts are 3 dB down at the corner, 12 or 48 dB an octave below */
+  EQ8_ONE(1.0f, 0.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) + 3.01) < 0.05);
+  CHECK(fabs(ifx_level(EQ, v, 500.0f) + 12.3) < 0.1);
+  EQ8_ONE(0.0f, 0.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) + 3.01) < 0.05);
+  CHECK(fabs(ifx_level(EQ, v, 500.0f) + 48.2) < 0.3);
+  EQ8_ONE(7.0f, 0.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) + 3.01) < 0.05);
+  CHECK(ifx_level(EQ, v, 2000.0f) < -47.0);
+  EQ8_ONE(6.0f, 0.0f, q);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f) + 3.01) < 0.05);
+  /* the output's gain */
+  v[LE_IFX_EQ8_GAIN] = 6.0f;
+  CHECK(fabs(ifx_level(EQ, v, 100.0f) - 6.0) < 0.05);
+#undef EQ8_ONE
+  /* the second setting plays on the right, or on the sides */
+  memcpy(v, flat, sizeof(v));
+  ifx_eq8_band(v, 0, 1, 3.0f, 1000.0f, 12.0f, 1.0f);
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f)) < 0.01);
+  v[LE_IFX_EQ8_CHANNELS] = 1.0f;
+  ifx_level(EQ, v, 1000.0f);
+  CHECK(fabsf(g_ifx_out[0][20012] - g_ifx_in[0][20012]) < 1e-5f);
+  CHECK(fabsf(g_ifx_out[1][20012]) > 3.5f * fabsf(g_ifx_in[1][20012]));
+  v[LE_IFX_EQ8_CHANNELS] = 2.0f;
+  CHECK(fabs(ifx_level(EQ, v, 1000.0f)) < 0.01); /* no sides in it */
+  /* at twice the rate: 16 frames late, flat below the top octave; the way
+   * of older versions is flat too */
+  memcpy(v, flat, sizeof(v));
+  v[LE_IFX_EQ8_OVERSAMPLE] = 1.0f;
+  CHECK(fabs(ifx_level(EQ, v, 5000.0f)) < 0.01);
+  CHECK(fabsf(g_ifx_out[0][20016] - g_ifx_in[0][20000]) < 1e-4f);
+  v[LE_IFX_EQ8_OLD_SHELVES] = 1.0f;
+  CHECK(fabs(ifx_level(EQ, v, 5000.0f)) < 0.01);
+  /* from 88.2 kHz up there is nothing to double */
+  ifx_burst(N);
+  ifx_run(EQ, v, NULL, 96000, N, 64, 0.0f, g_ifx_out);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_in[0], sizeof(float) * N) == 0);
+}
+
+static void test_instrument_fx_utility(void) {
+  printf("test_instrument_fx_utility\n");
+  enum { N = 4096, UT = LE_INST_FX_UTILITY };
+  float v[LE_IFX_UTL_PARAMS];
+  CHECK(le_inst_fx_defaults(UT, v, LE_IFX_UTL_PARAMS) == LE_OK);
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 0.5f;
+  g_ifx_in[1][0] = 0.25f;
+#define UTL_IS(l, r)                                        \
+  do {                                                      \
+    ifx_run(UT, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);    \
+    CHECK(fabsf(g_ifx_out[0][0] - (float)(l)) < 1e-5f);     \
+    CHECK(fabsf(g_ifx_out[1][0] - (float)(r)) < 1e-5f);     \
+  } while (0)
+  UTL_IS(0.5, 0.25);
+  v[LE_IFX_UTL_CHANNELS] = 0.0f;
+  UTL_IS(0.5, 0.5);
+  v[LE_IFX_UTL_CHANNELS] = 2.0f;
+  UTL_IS(0.25, 0.25);
+  v[LE_IFX_UTL_CHANNELS] = 3.0f;
+  UTL_IS(0.25, 0.5);
+  v[LE_IFX_UTL_CHANNELS] = 1.0f;
+  v[LE_IFX_UTL_INVERT_RIGHT] = 1.0f;
+  UTL_IS(0.5, -0.25);
+  /* inverted first, so mono then plays the difference */
+  v[LE_IFX_UTL_MONO] = 1.0f;
+  UTL_IS(0.125, 0.125);
+  v[LE_IFX_UTL_INVERT_RIGHT] = v[LE_IFX_UTL_MONO] = 0.0f;
+  v[LE_IFX_UTL_WIDTH] = 2.0f;
+  UTL_IS(0.625, 0.125);
+  v[LE_IFX_UTL_MID_SIDE_ON] = 1.0f; /* the width gives way to it */
+  UTL_IS(0.5, 0.25);
+  v[LE_IFX_UTL_MID_SIDE] = 2.0f;
+  UTL_IS(0.125, -0.125);
+  v[LE_IFX_UTL_MID_SIDE] = 0.0f;
+  UTL_IS(0.375, 0.375);
+  v[LE_IFX_UTL_MID_SIDE_ON] = 0.0f;
+  v[LE_IFX_UTL_WIDTH] = 1.0f;
+  /* balance keeps the power, and gain is a factor */
+  v[LE_IFX_UTL_BALANCE] = 1.0f;
+  v[LE_IFX_UTL_GAIN] = 2.0f;
+  UTL_IS(0.0, 0.5 * 1.4142136);
+  /* the laws of older versions: a gain in dB, the balance from sines, the
+   * middle and the sides whatever MID_SIDE_ON says, inverted last */
+  v[LE_IFX_UTL_OLD] = v[LE_IFX_UTL_MID_SIDE] = 1.0f;
+  v[LE_IFX_UTL_OLD_GAIN] = 20.0f;
+  v[LE_IFX_UTL_INVERT_RIGHT] = 1.0f;
+  UTL_IS(0.00005, -2.5 * 1.4142136);
+  v[LE_IFX_UTL_BALANCE] = v[LE_IFX_UTL_INVERT_RIGHT] = v[LE_IFX_UTL_OLD_GAIN] = 0.0f;
+  v[LE_IFX_UTL_MID_SIDE] = 0.0f;
+  UTL_IS(0.375, 0.375);
+  v[LE_IFX_UTL_OLD] = 0.0f;
+  v[LE_IFX_UTL_GAIN] = v[LE_IFX_UTL_MID_SIDE] = 1.0f;
+  v[LE_IFX_UTL_MUTE] = 1.0f;
+  UTL_IS(0.0, 0.0);
+  v[LE_IFX_UTL_MUTE] = 0.0f;
+#undef UTL_IS
+  /* Bass Mono leaves what is the same in both, and what is low in the sides
+   * goes: a sound on the left alone is in both below the corner */
+  v[LE_IFX_UTL_BASS_MONO] = 1.0f;
+  CHECK(fabs(ifx_level(UT, v, 30.0f)) < 0.001);
+  enum { LONG = 24000 };
+  for (int k = 0; k < 2; ++k) {
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < LONG; ++i) {
+      g_ifx_in[0][i] = 0.1f * sinf((float)i * 6.2831855f * (k == 0 ? 20.0f : 5000.0f) / 48000.0f);
+    }
+    ifx_run(UT, v, NULL, 48000, LONG, 64, 0.0f, g_ifx_out);
+    const float right = ifx_peak(g_ifx_out + 0, LONG);
+    float other = 0.0f;
+    for (int32_t i = LONG / 2; i < LONG; ++i) other = fmaxf(other, fabsf(g_ifx_out[1][i]));
+    CHECK(right > 0.04f);
+    CHECK(k == 0 ? other > 0.045f : other < 0.005f);
+  }
+  /* and it can be heard alone */
+  v[LE_IFX_UTL_BASS_MONO] = 0.0f;
+  v[LE_IFX_UTL_BASS_HEAR] = 1.0f;
+  CHECK(fabs(ifx_level(UT, v, 120.0f) + 3.01) < 0.05);
+  CHECK(fabs(ifx_level(UT, v, 240.0f) + 18.1) < 0.1);
+  /* what does not move goes, in the way of older versions too */
+  v[LE_IFX_UTL_BASS_HEAR] = 0.0f;
+  v[LE_IFX_UTL_DC] = 1.0f;
+  for (int old = 0; old < 2; ++old) {
+    v[LE_IFX_UTL_OLD] = (float)old;
+    CHECK(fabs(ifx_level(UT, v, 1000.0f)) < 0.01);
+    for (int32_t i = 0; i < LONG; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f;
+    ifx_run(UT, v, NULL, 48000, LONG, 64, 0.0f, g_ifx_out);
+    CHECK(fabsf(g_ifx_out[0][LONG - 1]) < 1e-4f && g_ifx_out[0][0] > 0.49f);
+  }
+}
+
+/* 200 Hz at a half for half a second, then at a tenth. */
+static void ifx_step(int32_t n) {
+  for (int32_t i = 0; i < n; ++i) {
+    const double t = (double)i / 48000.0;
+    g_ifx_in[0][i] = g_ifx_in[1][i] =
+        (float)((t < 0.5 ? 0.5 : 0.1) * sin(6.283185307179586 * 200.0 * t));
+  }
+}
+
+static void test_instrument_fx_compressor(void) {
+  printf("test_instrument_fx_compressor\n");
+  enum { N = 36100, CMP = LE_INST_FX_COMPRESSOR };
+  static const int32_t at[5] = {60, 300, 23820, 24060, 36060};
+  /* the model, the envelope's kind, Auto, and what plays at each place */
+  static const struct {
+    float model, log, automatic;
+    float is[5];
+  } kinds[] = {
+      {0, 1, 0, {0.318165f, 0.148188f, 0.096148f, 0.019664f, 0.062533f}},
+      {0, 0, 0, {0.266180f, 0.125366f, 0.093932f, 0.018987f, 0.062707f}},
+      {1, 1, 0, {0.480365f, 0.264505f, 0.114760f, 0.022954f, 0.067340f}},
+      {1, 0, 0, {0.244006f, 0.146502f, 0.099779f, 0.020170f, 0.066240f}},
+      {2, 1, 0, {0.540894f, 0.617765f, 0.666034f, 0.132690f, 0.108507f}},
+      {0, 1, 1, {0.318165f, 0.148666f, 0.097989f, 0.020219f, 0.062817f}},
+  };
+  float def[LE_IFX_CMP_PARAMS], v[LE_IFX_CMP_PARAMS];
+  CHECK(le_inst_fx_defaults(CMP, def, LE_IFX_CMP_PARAMS) == LE_OK);
+  def[LE_IFX_CMP_THRESHOLD] = 0.05f;
+  def[LE_IFX_CMP_ATTACK] = 3.0f;
+  def[LE_IFX_CMP_RELEASE] = 80.0f;
+  ifx_step(N);
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    memcpy(v, def, sizeof(v));
+    v[LE_IFX_CMP_MODEL] = kinds[k].model;
+    v[LE_IFX_CMP_LOG] = kinds[k].log;
+    v[LE_IFX_CMP_AUTO] = kinds[k].automatic;
+    ifx_run(CMP, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    for (int i = 0; i < 5; ++i) {
+      CHECK(fabsf(g_ifx_out[0][at[i]] - kinds[k].is[i]) < 5e-6f);
+      CHECK(g_ifx_out[1][at[i]] == g_ifx_out[0][at[i]]);
+    }
+  }
+  /* a level held 20 dB over the threshold, past the knee: at 4 to 1 it is
+   * 15 dB down, at no bound 20, and the makeup is 0.7 of the threshold's */
+  for (int32_t i = 0; i < N; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = i % 2 ? 0.5f : -0.5f;
+  ifx_run(CMP, def, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][N - 1] / 0.5f - 0.17782794f) < 1e-4f);
+  memcpy(v, def, sizeof(v));
+  v[LE_IFX_CMP_RATIO] = 3.4028e38f;
+  ifx_run(CMP, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][N - 1] / 0.5f - 0.1f) < 1e-4f);
+  v[LE_IFX_CMP_RATIO] = 4.0f;
+  v[LE_IFX_CMP_MAKEUP] = 1.0f;
+  ifx_run(CMP, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][N - 1] / 0.5f - 0.17782794f * powf(0.05f, -0.525f)) < 1e-3f);
+  /* the dry sound beside it, and the gain on the wet alone */
+  v[LE_IFX_CMP_MAKEUP] = 0.0f;
+  v[LE_IFX_CMP_DRY_WET] = 0.5f;
+  v[LE_IFX_CMP_GAIN] = 6.0f;
+  ifx_run(CMP, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][N - 1] / 0.5f - 0.5f * (1.0f + 0.17782794f * 1.9952623f)) < 1e-3f);
+  /* one gain for both channels: a loud left turns the right down */
+  for (int32_t i = 0; i < N; ++i) g_ifx_in[1][i] *= 0.01f;
+  ifx_run(CMP, def, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[1][N - 1] / g_ifx_in[1][N - 1] - g_ifx_out[0][N - 1] / g_ifx_in[0][N - 1]) <
+        1e-4f);
+  /* looking ahead plays the sound late, but not with the feedback model */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 0.01f;
+  static const int32_t late[3] = {0, 48, 480};
+  for (int k = 0; k < 3; ++k) {
+    v[LE_IFX_CMP_LOOKAHEAD] = (float)k;
+    v[LE_IFX_CMP_FEEDBACK] = 1.0f;
+    ifx_run(CMP, v, NULL, 48000, 1000, 64, 0.0f, g_ifx_out);
+    CHECK(g_ifx_out[0][late[k]] > 0.005f);
+    v[LE_IFX_CMP_FEEDBACK] = 2.0f;
+    ifx_run(CMP, v, NULL, 48000, 1000, 64, 0.0f, g_ifx_out);
+    CHECK(g_ifx_out[0][0] > 0.005f);
+  }
+  /* what the detector hears, through each kind of filter: at its corner, and
+   * far to either side */
+  static const struct {
+    float mode, below, corner, above;
+  } eq[] = {{0, 12, 6, 0},       {1, 0, 12, 0},      {2, 0, 6, 12},
+            {3, 0, -3.01f, -60}, {4, -30, -3.01f, -30}, {5, -60, -3.01f, 0}};
+  memcpy(v, def, sizeof(v));
+  v[LE_IFX_CMP_LISTEN] = v[LE_IFX_CMP_EQ_ON] = 1.0f;
+  v[LE_IFX_CMP_EQ_FREQ] = 630.0f;
+  v[LE_IFX_CMP_EQ_GAIN] = 12.0f;
+  for (size_t k = 0; k < sizeof(eq) / sizeof(eq[0]); ++k) {
+    v[LE_IFX_CMP_EQ_MODE] = eq[k].mode;
+    const double below = ifx_level(CMP, v, 20.0f), above = ifx_level(CMP, v, 18000.0f);
+    CHECK(fabs(ifx_level(CMP, v, 630.0f) - (double)eq[k].corner) < 0.05);
+    CHECK(eq[k].below <= -30.0f ? below < -29.0 : fabs(below - (double)eq[k].below) < 0.2);
+    CHECK(eq[k].above <= -30.0f ? above < -29.0 : fabs(above - (double)eq[k].above) < 0.2);
+  }
+}
+
+static void test_instrument_fx_drum_buss(void) {
+  printf("test_instrument_fx_drum_buss\n");
+  enum { N = 48000, DB = LE_INST_FX_DRUM_BUSS };
+  float v[LE_IFX_DB_PARAMS];
+  /* settings, and what an impulse and two tones come out as */
+  static const struct {
+    float compress, type, drive, crunch, damp, transients, freq, boom, decay, trim;
+    float impulse[5], tone[3];
+    double level;
+  } kinds[] = {
+      {0, 0, 0, 0, 20000, 0, 50, 0, 1, 1,
+       {0.1514676f, -0.2539756f, 0.4286173f, 0.4007405f, 0.1072825f},
+       {0.0121350f, 0.1339730f, -0.1051761f}, 0.2779510},
+      {0, 0, 0.2f, 0, 9200, 0, 50, 0, 1, 1,
+       {0.1241731f, -0.1783354f, 0.3138882f, 0.4028863f, 0.1934655f},
+       {0.0103844f, 0.1288921f, -0.1061261f}, 0.3133225},
+      {1, 2, 0.6f, 0.5f, 9200, 0.5f, 50, 0.5f, 0.5f, 0.5f,
+       {0.5592264f, -0.4454455f, 0.9613137f, 0.9988521f, 0.2242780f},
+       {0.0932385f, 1.0f, 1.0f}, 0.7562732},
+      {1, 1, 0.4f, 0, 9200, -0.5f, 50, 0, 1, 0.5f,
+       {0.2240928f, -0.2967297f, 0.4675649f, 0.5447588f, 0.2433355f},
+       {0.0376862f, 0.5487074f, -0.0161084f}, 0.4324903},
+  };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    CHECK(le_inst_fx_defaults(DB, v, LE_IFX_DB_PARAMS) == LE_OK);
+    v[LE_IFX_DB_COMPRESS] = kinds[k].compress;
+    v[LE_IFX_DB_TYPE] = kinds[k].type;
+    v[LE_IFX_DB_DRIVE] = kinds[k].drive;
+    v[LE_IFX_DB_CRUNCH] = kinds[k].crunch;
+    v[LE_IFX_DB_DAMP] = kinds[k].damp;
+    v[LE_IFX_DB_TRANSIENTS] = kinds[k].transients;
+    v[LE_IFX_DB_BOOM_FREQ] = kinds[k].freq;
+    v[LE_IFX_DB_BOOM] = kinds[k].boom;
+    v[LE_IFX_DB_BOOM_DECAY] = kinds[k].decay;
+    v[LE_IFX_DB_TRIM] = kinds[k].trim;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    g_ifx_in[0][0] = g_ifx_in[1][0] = 0.5f;
+    ifx_run(DB, v, NULL, 48000, 256, 64, 0.0f, g_ifx_out);
+    for (int i = 0; i < 5; ++i) CHECK(fabsf(g_ifx_out[0][i] - kinds[k].impulse[i]) < 5e-5f);
+    for (int32_t i = 0; i < N; ++i) {
+      const double t = 6.283185307179586 * (double)i / 48000.0;
+      g_ifx_in[0][i] = g_ifx_in[1][i] = (float)(0.25 * sin(50.0 * t) + 0.1 * sin(3000.0 * t));
+    }
+    ifx_run(DB, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    static const int32_t at[3] = {1, 100, 1000};
+    for (int i = 0; i < 3; ++i) CHECK(fabsf(g_ifx_out[0][at[i]] - kinds[k].tone[i]) < 5e-5f);
+    const double level = sqrt(ifx_energy(g_ifx_out, N / 2, N) / (double)N);
+    CHECK(fabs(level - kinds[k].level) < 1e-4);
+    CHECK(memcmp(g_ifx_out[0], g_ifx_out[1], sizeof(float) * N) == 0);
+  }
+  /* fully dry, only its phase turns; heard alone, the low end has no top */
+  CHECK(le_inst_fx_defaults(DB, v, LE_IFX_DB_PARAMS) == LE_OK);
+  v[LE_IFX_DB_DRY_WET] = 0.0f;
+  CHECK(fabs(ifx_level(DB, v, 116.0f)) < 0.01 && fabs(ifx_level(DB, v, 5000.0f)) < 0.01);
+  v[LE_IFX_DB_BOOM_HEAR] = 1.0f;
+  CHECK(ifx_level(DB, v, 60.0f) > -6.0 && ifx_level(DB, v, 2000.0f) < -60.0);
+  /* it falls silent after a sound */
+  ifx_burst(N);
+  v[LE_IFX_DB_BOOM_HEAR] = 0.0f;
+  v[LE_IFX_DB_DRY_WET] = 1.0f;
+  ifx_run(DB, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 0, 4000) > 1.0 && g_ifx_out[0][N - 1] == 0.0f);
+}
+
+/* Two tones on the left and one on the right, played from silence. */
+static void ifx_tones(void) {
+  for (int32_t i = 0; i < 24000; ++i) {
+    const double t = 6.283185307179586 * (double)i / 48000.0;
+    g_ifx_in[0][i] = (float)(0.5 * sin(220.0 * t) + 0.2 * sin(3000.0 * t));
+    g_ifx_in[1][i] = (float)(0.4 * sin(330.0 * t));
+  }
+}
+
+/* What the tones come out of a new effect as at frames 100, 1000 and 5000: left, right. */
+static void ifx_tones_are(int32_t fx, const float* v, const float* want, float within) {
+  static const int32_t at[3] = {100, 1000, 5000};
+  const le_inst_fx* e = le_inst_fx_find(fx);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  e->init(d, 48000, v);
+  memcpy(g_ifx_out, g_ifx_in, sizeof(g_ifx_out));
+  e->process(d, g_ifx_out[0], g_ifx_out[1], 24000);
+  free(d);
+  for (int k = 0; k < 6; ++k) {
+    const float got = g_ifx_out[k % 2][at[k / 2]];
+    if (!(fabsf(got - want[k]) < within)) printf("  %d: %g for %g\n", k, got, want[k]);
+    CHECK(fabsf(got - want[k]) < within);
+  }
+}
+
+static void test_instrument_fx_redux(void) {
+  printf("test_instrument_fx_redux\n");
+  enum { N = 24000, RDX = LE_INST_FX_REDUX };
+  float v[LE_IFX_RDX_PARAMS];
+  static const struct {
+    float rate, bits, shape, dc, pre, post, octaves, eco, wet;
+    float want[6];
+  } kinds[] = {
+      {40000, 16, 0, 0, 0, 0, 0, 0, 1,
+       {0.622936f, 0.393954f, 0.441954f, 0.143543f, -0.393528f, -0.147083f}},
+      {9000, 16, 0, 0, 0, 0, 0, 0, 1,
+       {0.560889f, 0.392808f, 0.530253f, 0.161206f, -0.298920f, -0.164743f}},
+      {9000, 16, 0, 0, 0, 0, 0, 1, 1,
+       {0.225229f, -0.355160f, -0.127886f, -0.301688f, -0.146690f, 0.298311f}},
+      {9000, 5, 0.6f, 0, 0, 0, 0, 0, 1,
+       {0.506277f, 0.392593f, 0.491818f, 0.150353f, -0.325314f, -0.153860f}},
+      {9000, 4, 0, 1, 0, 0, 0, 0, 1,
+       {0.568080f, 0.431236f, 0.554287f, 0.176689f, -0.323474f, -0.180279f}},
+      {9000, 2, 1, 1, 0, 0, 0, 0, 1,
+       {0.177047f, 0.176791f, 0.176631f, 0.176449f, -0.183553f, -0.178481f}},
+      {9000, 16, 0, 0, 1, 1, 0.5f, 0, 1,
+       {0.173619f, 0.080501f, 0.511823f, 0.391122f, 0.153353f, -0.394719f}},
+      {9000, 16, 0, 0, 0, 0, 0, 0, 0.4f,
+       {0.602578f, 0.397094f, 0.502676f, 0.159798f, -0.329467f, -0.161213f}},
+      {4000, 6, 0, 0, 0, 0, 0, 1, 0.5f,
+       {0.279191f, -0.361437f, -0.148566f, -0.297375f, -0.246394f, 0.311605f}},
+  };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    CHECK(le_inst_fx_defaults(RDX, v, LE_IFX_RDX_PARAMS) == LE_OK);
+    v[LE_IFX_RDX_RATE] = kinds[k].rate;
+    v[LE_IFX_RDX_BITS] = kinds[k].bits;
+    v[LE_IFX_RDX_SHAPE] = kinds[k].shape;
+    v[LE_IFX_RDX_DC_SHIFT] = kinds[k].dc;
+    v[LE_IFX_RDX_PRE] = kinds[k].pre;
+    v[LE_IFX_RDX_POST] = kinds[k].post;
+    v[LE_IFX_RDX_POST_OCTAVES] = kinds[k].octaves;
+    v[LE_IFX_RDX_ECO] = kinds[k].eco;
+    v[LE_IFX_RDX_DRY_WET] = kinds[k].wet;
+    ifx_tones();
+    ifx_tones_are(RDX, v, kinds[k].want, 1e-4f);
+  }
+  /* jitter moves the clock's ticks, each channel's by itself */
+  CHECK(le_inst_fx_defaults(RDX, v, LE_IFX_RDX_PARAMS) == LE_OK);
+  v[LE_IFX_RDX_RATE] = 6000.0f;
+  v[LE_IFX_RDX_JITTER] = 0.5f;
+  memcpy(g_ifx_in[1], g_ifx_in[0], sizeof(float) * N);
+  ifx_run(RDX, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  double apart = 0.0;
+  for (int32_t i = 0; i < N; ++i) {
+    apart += (double)(g_ifx_out[0][i] - g_ifx_out[1][i]) * (g_ifx_out[0][i] - g_ifx_out[1][i]);
+  }
+  CHECK(apart > 1.0 && ifx_peak(g_ifx_out, N) < 1.5f);
+  /* after a pause the clock starts with the sound: it plays as before */
+  v[LE_IFX_RDX_JITTER] = 0.0f;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < 1000; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[0][40005 + i] = 0.5f * sinf((float)(i + 1) * 0.05f);
+  }
+  ifx_run(RDX, v, NULL, 48000, 48000, 64, 0.0f, g_ifx_out);
+  for (int32_t i = 0; i < 1200; ++i) {
+    CHECK(fabsf(g_ifx_out[0][i] - g_ifx_out[0][40005 + i]) < 1e-5f);
+  }
+}
+
+static void test_instrument_fx_glue(void) {
+  printf("test_instrument_fx_glue\n");
+  enum { N = 24000, GLU = LE_INST_FX_GLUE };
+  float v[LE_IFX_GLU_PARAMS];
+  static const struct {
+    int32_t p[3];
+    float to[3];
+    float want[6];
+  } kinds[] = {
+      {{0}, {1}, {0.147996f, -0.166031f, -0.072363f, -0.081869f, -0.069473f, 0.078599f}},
+      {{LE_IFX_GLU_RATIO}, {0},
+       {0.162940f, -0.182797f, -0.064478f, -0.072948f, -0.060761f, 0.068744f}},
+      {{LE_IFX_GLU_RATIO, LE_IFX_GLU_ATTACK, LE_IFX_GLU_RELEASE}, {2, 0, 0},
+       {0.094380f, -0.105881f, -0.068410f, -0.077397f, -0.066865f, 0.075649f}},
+      {{LE_IFX_GLU_RELEASE}, {6},
+       {0.149694f, -0.167936f, -0.081314f, -0.091996f, -0.078003f, 0.088250f}},
+      {{LE_IFX_GLU_THRESHOLD, LE_IFX_GLU_RANGE}, {-30, 10},
+       {0.228720f, -0.256592f, -0.087005f, -0.098435f, -0.082389f, 0.093213f}},
+      {{LE_IFX_GLU_MAKEUP, LE_IFX_GLU_CLIP}, {12, 1},
+       {0.589182f, -0.660981f, -0.288082f, -0.325928f, -0.276576f, 0.312910f}},
+      {{LE_IFX_GLU_DRY_WET}, {0.4f},
+       {0.281773f, -0.316110f, -0.203355f, -0.230070f, -0.202596f, 0.229211f}},
+      {{LE_IFX_GLU_EQ_ON}, {1},
+       {0.193561f, -0.217149f, -0.082668f, -0.093528f, -0.079945f, 0.090448f}},
+      {{LE_IFX_GLU_OVERSAMPLE}, {1},
+       {0.325967f, 0.039884f, 0.055903f, -0.095452f, -0.138250f, 0.092202f}},
+      {{LE_IFX_GLU_OVERSAMPLE, LE_IFX_GLU_MAKEUP, LE_IFX_GLU_CLIP}, {1, 12, 1},
+       {0.943903f, 0.158783f, 0.222553f, -0.380000f, -0.550383f, 0.367064f}},
+  };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    CHECK(le_inst_fx_defaults(GLU, v, LE_IFX_GLU_PARAMS) == LE_OK);
+    v[LE_IFX_GLU_THRESHOLD] = -20.0f;
+    for (int i = 0; i < 3 && (i == 0 || kinds[k].p[i] != 0); ++i) v[kinds[k].p[i]] = kinds[k].to[i];
+    ifx_tones();
+    ifx_tones_are(GLU, v, kinds[k].want, 5e-5f);
+  }
+  /* what a tone of 1 kHz at full scale comes out as, threshold at -20 dB:
+   * more the higher the ratio starts */
+  static const float gains[3] = {-15.09f, -14.20f, -14.57f};
+  for (int32_t i = 0; i < 48000; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = sinf((float)(i % 48) * 6.2831855f / 48.0f);
+  }
+  for (int ratio = 0; ratio < 3; ++ratio) {
+    CHECK(le_inst_fx_defaults(GLU, v, LE_IFX_GLU_PARAMS) == LE_OK);
+    v[LE_IFX_GLU_THRESHOLD] = -20.0f;
+    v[LE_IFX_GLU_RATIO] = (float)ratio;
+    ifx_run(GLU, v, NULL, 48000, 48000, 64, 0.0f, g_ifx_out);
+    float peak = 0.0f;
+    for (int32_t i = 40000; i < 48000; ++i) peak = fmaxf(peak, fabsf(g_ifx_out[0][i]));
+    CHECK(fabsf(20.0f * log10f(peak) - gains[ratio]) < 0.05f);
+  }
+  /* listening, the detector's filter is heard as it is */
+  v[LE_IFX_GLU_LISTEN] = v[LE_IFX_GLU_EQ_ON] = 1.0f;
+  CHECK(fabs(ifx_level(GLU, v, 200.0f) + 3.01) < 0.05 && fabs(ifx_level(GLU, v, 5000.0f)) < 0.05);
+  v[LE_IFX_GLU_EQ_MODE] = 3.0f;
+  CHECK(fabs(ifx_level(GLU, v, 200.0f) + 3.01) < 0.05 && ifx_level(GLU, v, 5000.0f) < -50.0);
+}
+
+static void test_instrument_fx_eq_three(void) {
+  printf("test_instrument_fx_eq_three\n");
+  enum { EQ3 = LE_INST_FX_EQ_THREE };
+  float v[LE_IFX_EQ3_PARAMS];
+  static const float plain[2][6] = {
+      {-0.087476f, 0.163514f, 0.296329f, 0.382332f, 0.070191f, -0.382334f},
+      {0.211610f, 0.161321f, -0.321187f, 0.048784f, 0.289379f, -0.048772f},
+  };
+  static const float mixed[6] = {-0.096851f, 0.077192f, 0.063516f,
+                                 0.049649f,  -0.031516f, -0.049649f};
+  for (int slope = 0; slope < 2; ++slope) {
+    CHECK(le_inst_fx_defaults(EQ3, v, LE_IFX_EQ3_PARAMS) == LE_OK);
+    v[LE_IFX_EQ3_SLOPE] = (float)slope;
+    ifx_tones();
+    ifx_tones_are(EQ3, v, plain[slope], 1e-4f);
+    /* the bands add up to the whole; each alone is 6 dB down where it ends */
+    CHECK(fabs(ifx_level(EQ3, v, 1000.0f)) < 0.05 && fabs(ifx_level(EQ3, v, 2500.0f)) < 0.05);
+    v[LE_IFX_EQ3_MID_ON] = v[LE_IFX_EQ3_HIGH_ON] = 0.0f;
+    CHECK(fabs(ifx_level(EQ3, v, 250.0f) + 6.02) < 0.05);
+    const double octave = ifx_level(EQ3, v, 1000.0f) - ifx_level(EQ3, v, 500.0f);
+    CHECK(fabs(octave + (slope ? 48.0 : 24.0)) < 1.0);
+  }
+  /* a band all the way down is as silent as one switched off */
+  for (int off = 0; off < 2; ++off) {
+    CHECK(le_inst_fx_defaults(EQ3, v, LE_IFX_EQ3_PARAMS) == LE_OK);
+    v[LE_IFX_EQ3_SLOPE] = 0.0f;
+    v[LE_IFX_EQ3_LOW] = 0.5f;
+    v[LE_IFX_EQ3_HIGH] = 1.5f;
+    v[off ? LE_IFX_EQ3_MID_ON : LE_IFX_EQ3_MID] = off ? 0.0f : 0.000316227f;
+    ifx_tones();
+    ifx_tones_are(EQ3, v, mixed, 1e-4f);
+  }
+}
+
+/* Echo with neither filter nor dry sound, at `seconds`. */
+static void ifx_echo_plain(float* v, float seconds) {
+  CHECK(le_inst_fx_defaults(LE_INST_FX_ECHO, v, LE_IFX_ECHO_PARAMS) == LE_OK);
+  v[LE_IFX_ECHO_DRY_WET] = 1.0f;
+  v[LE_IFX_ECHO_FILTER_ON] = v[LE_IFX_ECHO_SYNC_L] = 0.0f;
+  v[LE_IFX_ECHO_TIME_L] = seconds;
+}
+
+static void test_instrument_fx_echo(void) {
+  printf("test_instrument_fx_echo\n");
+  enum { N = 48000, EC = LE_INST_FX_ECHO };
+  float v[LE_IFX_ECHO_PARAMS], then[LE_IFX_ECHO_PARAMS];
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][10] = 1.0f;
+  /* 0.1 s; each repeat halves and passes the saturator */
+  for (int glides = 0; glides < 2; ++glides) {
+    ifx_echo_plain(v, 0.1f);
+    v[LE_IFX_ECHO_REPITCH] = (float)glides;
+    ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(fabsf(g_ifx_out[0][4810] - 0.84883f) < 0.01f);
+    CHECK(fabsf(g_ifx_out[0][9610] - 0.41f) < 0.03f);
+    CHECK(ifx_energy(g_ifx_out, 0, 4800) < 1e-6 && g_ifx_out[1][4810] == 0.0f);
+  }
+  /* turned over, and across: the sum on the left, then whole on the right */
+  v[LE_IFX_ECHO_INVERT] = 1.0f;
+  ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][4810] > 0.8f && g_ifx_out[0][9610] < -0.35f);
+  v[LE_IFX_ECHO_INVERT] = 0.0f;
+  v[LE_IFX_ECHO_CHANNELS] = 1.0f;
+  ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][4810] > 0.6f && fabsf(g_ifx_out[1][4810]) < 1e-6f);
+  CHECK(g_ifx_out[1][9610] > 0.5f && fabsf(g_ifx_out[0][9610]) < 1e-6f);
+  /* an eighth follows the tempo: 12000 frames at 120, 16000 at 90 */
+  CHECK(le_inst_fx_defaults(EC, v, LE_IFX_ECHO_PARAMS) == LE_OK);
+  v[LE_IFX_ECHO_FILTER_ON] = 0.0f;
+  v[LE_IFX_ECHO_DRY_WET] = 1.0f;
+  ifx_run(EC, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][12010] > 0.8f);
+  ifx_run(EC, v, NULL, 48000, N, 64, 90.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][16010] > 0.8f && fabsf(g_ifx_out[0][12010]) < 1e-6f);
+
+  /* the filters: high-pass, low-pass and resonances, then dB at 100 Hz to 10 kHz */
+  static const struct { float set[4]; double level[5]; } kinds[] = {
+      {{50, 0, 5000, 0}, {-2.06, -0.24, -0.40, -1.25, -15.51}},
+      {{1000, 0, 20000, 0}, {-40.38, -14.22, -6.20, -2.05, -0.49}},
+      {{1000, 0.3f, 20000, 0}, {-35.34, -9.10, 0.81, 3.02, -0.36}},
+      {{20, 0, 1000, 0.3f}, {-0.27, 3.21, 1.08, -8.69, -37.45}},
+  };
+  static const float hz[5] = {100, 500, 1000, 2000, 10000};
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    ifx_echo_plain(v, 0.01f);
+    v[LE_IFX_ECHO_FILTER_ON] = 1.0f;
+    v[LE_IFX_ECHO_FEEDBACK] = 0.0f;
+    v[LE_IFX_ECHO_INPUT] = -20.0f; /* what ifx_level plays, at 0.01 */
+    v[LE_IFX_ECHO_HIGH_PASS] = kinds[k].set[0];
+    v[LE_IFX_ECHO_HIGH_PASS_RES] = kinds[k].set[1];
+    v[LE_IFX_ECHO_LOW_PASS] = kinds[k].set[2];
+    v[LE_IFX_ECHO_LOW_PASS_RES] = kinds[k].set[3];
+    for (int i = 0; i < 5; ++i) {
+      CHECK(fabs(ifx_level(EC, v, hz[i]) + 20.0 - kinds[k].level[i]) < 0.1);
+    }
+  }
+
+  /* the gate keeps what is quiet out; the ducking holds the wet sound down */
+  ifx_echo_plain(v, 0.01f);
+  v[LE_IFX_ECHO_FEEDBACK] = 0.0f;
+  const double open = ifx_level(EC, v, 1000.0f);
+  v[LE_IFX_ECHO_GATE_ON] = 1.0f;
+  v[LE_IFX_ECHO_GATE_THRESHOLD] = -10.0f;
+  CHECK(ifx_level(EC, v, 1000.0f) < -100.0);
+  v[LE_IFX_ECHO_GATE_THRESHOLD] = -40.0f;
+  CHECK(fabs(ifx_level(EC, v, 1000.0f) - open) < 0.01);
+  v[LE_IFX_ECHO_DUCK_ON] = 1.0f;
+  v[LE_IFX_ECHO_DUCK_THRESHOLD] = -40.0f; /* 20 dB over at its peaks: up to 16 dB down */
+  const double ducked = ifx_level(EC, v, 1000.0f) - open;
+  if (!(ducked > -16.0 && ducked < -12.0)) printf("  ducked %g\n", ducked);
+  CHECK(ducked > -16.0 && ducked < -12.0);
+
+  /* the reverb rings past the last repeat, wherever it sits */
+  ifx_burst(N);
+  ifx_echo_plain(v, 0.01f);
+  v[LE_IFX_ECHO_FEEDBACK] = 0.0f;
+  ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, N / 5, N) == 0.0);
+  for (int place = 0; place < 3; ++place) {
+    v[LE_IFX_ECHO_REVERB] = 1.0f;
+    v[LE_IFX_ECHO_REVERB_PLACE] = (float)place;
+    ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_energy(g_ifx_out, N / 5, N) > 0.1);
+  }
+
+  /* the hiss needs no sound to start and sits at its levels, 18 dB under
+   * full; shut in by the gate it is silent */
+  static const double kinds_of_noise[5] = {-23.5, -25.3, -8.5, -15.7, -12.5};
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int k = 0; k < 5; ++k) {
+    ifx_echo_plain(v, 0.01f);
+    v[LE_IFX_ECHO_FEEDBACK] = 0.0f;
+    v[LE_IFX_ECHO_NOISE_ON] = 1.0f;
+    v[LE_IFX_ECHO_NOISE] = 0.7f;
+    v[LE_IFX_ECHO_NOISE_TYPE] = (float)k * 0.25f;
+    ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    const double level = 10.0 * log10(ifx_energy(g_ifx_out, N / 4, N) / (1.5 * (double)N));
+    if (!(fabs(level + 18.0 - kinds_of_noise[k]) < 1.5)) printf("  noise %d: %g\n", k, level + 18.0);
+    CHECK(fabs(level + 18.0 - kinds_of_noise[k]) < 1.5);
+  }
+  v[LE_IFX_ECHO_GATE_ON] = 1.0f;
+  ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+
+  /* wobble and a random modulation bend what plays, the same every time */
+  ifx_level(EC, v, 440.0f);
+  for (int k = 0; k < 2; ++k) {
+    ifx_echo_plain(v, 0.1f);
+    ifx_run(EC, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref);
+    memcpy(then, v, sizeof(then));
+    if (k == 0) {
+      then[LE_IFX_ECHO_WOBBLE_ON] = 1.0f;
+      then[LE_IFX_ECHO_WOBBLE] = 0.5f;
+    } else {
+      then[LE_IFX_ECHO_MOD_WAVE] = 5.0f;
+      then[LE_IFX_ECHO_MOD_TIME] = 0.4f;
+    }
+    ifx_run(EC, then, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    double apart = 0.0;
+    for (int32_t i = 0; i < N; ++i) apart += fabs((double)(g_ifx_out[0][i] - g_ifx_ref[0][i]));
+    CHECK(apart > 1.0 && ifx_peak(g_ifx_out, N) < 1.0f);
+  }
+
+  /* eight silent seconds after its last repeat it sleeps, and what comes
+   * next plays as the first sound did */
+  static le_fx_slot s;
+  static float l[IFX_LONG], r[IFX_LONG];
+  const int32_t fx = EC;
+  ifx_echo_plain(v, 0.1f);
+  v[LE_IFX_ECHO_MOD_TIME] = 0.3f;
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v) == LE_OK);
+  for (int turn = 0; turn < 14; ++turn) {
+    memset(l, 0, sizeof(l));
+    memset(r, 0, sizeof(r));
+    if (turn == 1 || turn == 13) l[0] = r[0] = 0.8f;
+    le_fx_slot_process(&s, l, r, IFX_LONG, 120.0f);
+    if (turn == 1) memcpy(g_ifx_ref[0], l, sizeof(l));
+    if (turn == 12) CHECK(l[0] == 0.0f && l[IFX_LONG - 1] == 0.0f);
+  }
+  CHECK(memcmp(g_ifx_ref[0], l, sizeof(l)) == 0 && l[0] == 0.0f);
+  le_fx_slot_clear(&s);
+}
+
+static void test_instrument_fx_chorus(void) {
+  printf("test_instrument_fx_chorus\n");
+  enum { N = 24000 };
+  float v[LE_IFX_CHO_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_CHORUS, v, LE_IFX_CHO_PARAMS) == LE_OK);
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  /* Vibrato is all wet, and at no depth one frame late */
+  v[LE_IFX_CHO_MODE] = 2.0f;
+  v[LE_IFX_CHO_AMOUNT] = v[LE_IFX_CHO_DRY_WET] = 0.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][0] == 0.0f && fabsf(g_ifx_out[0][1] - 1.0f) < 1e-6f);
+  /* Ensemble's voices are 13.6 ms late, the mono sound at a quarter */
+  v[LE_IFX_CHO_MODE] = 1.0f;
+  v[LE_IFX_CHO_DRY_WET] = 1.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][653] + g_ifx_out[0][652] - 0.5f) < 0.05f);
+  CHECK(fabsf(g_ifx_out[0][653] - g_ifx_out[1][653]) < 1e-6f);
+  CHECK(ifx_energy(g_ifx_out, 0, 640) < 1e-9);
+  /* feedback repeats it, its sign turned round with Invert */
+  v[LE_IFX_CHO_FEEDBACK] = 0.9f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  v[LE_IFX_CHO_INVERT] = 1.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref);
+  CHECK(g_ifx_out[0][1306] > 0.05f && g_ifx_ref[0][1306] < -0.05f);
+  /* fully dry it passes the sound */
+  ifx_burst(N);
+  v[LE_IFX_CHO_DRY_WET] = 0.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  int same = 1;
+  for (int32_t i = 0; i < N; ++i) same &= fabsf(g_ifx_out[0][i] - g_ifx_in[0][i]) < 1e-5f;
+  CHECK(same);
+  /* silence in, silence out, warm or not; and a sound after a rest plays as
+   * the first did, the oscillator from its start */
+  v[LE_IFX_CHO_FEEDBACK] = 0.0f;
+  v[LE_IFX_CHO_AMOUNT] = v[LE_IFX_CHO_DRY_WET] = v[LE_IFX_CHO_WARMTH] = 1.0f;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < 500; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.3f * sinf((float)i * 0.1f + 0.5f);
+    g_ifx_in[0][i + 18000] = g_ifx_in[1][i + 18000] = g_ifx_in[0][i];
+  }
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 0, 3000) > 1.0);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_out[0] + 18000, sizeof(float) * 3000) == 0);
+  CHECK(g_ifx_out[0][17999] == 0.0f);
+}
+
+static void test_instrument_fx_phaser(void) {
+  printf("test_instrument_fx_phaser\n");
+  enum { N = 48000 };
+  float v[LE_IFX_PHA_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_PHASER, v, LE_IFX_PHA_PARAMS) == LE_OK);
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  /* Doubler standing still: half at once, half its time and a frame later */
+  v[LE_IFX_PHA_AMOUNT] = 0.0f;
+  v[LE_IFX_PHA_SAFE_BASS] = 5.0f;
+  v[LE_IFX_PHA_MODE] = 2.0f;
+  v[LE_IFX_PHA_DOUBLER_TIME] = 0.1f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][0] - 0.5f) < 1e-3f && fabsf(g_ifx_out[0][4801] - 0.5f) < 0.05f);
+  CHECK(ifx_peak(g_ifx_out, N) < 0.51f && g_ifx_out[1][4801] == 0.0f);
+  /* turned round, the late half is */
+  v[LE_IFX_PHA_INVERT] = 1.0f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][0] - 0.5f) < 1e-3f && fabsf(g_ifx_out[0][4801] + 0.5f) < 0.05f);
+  v[LE_IFX_PHA_INVERT] = 0.0f;
+  /* Phaser standing still cuts the frequency its notch is at, not the rest:
+   * one stage has it at the centre, and the lows go round it */
+  v[LE_IFX_PHA_MODE] = 0.0f;
+  v[LE_IFX_PHA_STAGES] = 1.0f;
+  static const float hz[3] = {1000.0f, 100.0f, 10000.0f};
+  for (int k = 0; k < 3; ++k) {
+    for (int32_t i = 0; i < N; ++i) {
+      g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * sinf((float)i * 6.2831855f * hz[k] / 48000.0f);
+    }
+    ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    const double level =
+        10.0 * log10(ifx_energy(g_ifx_out, N / 2, N) / ifx_energy(g_ifx_in, N / 2, N));
+    CHECK(k == 0 ? level < -30.0 : level > -1.5);
+  }
+  /* every wave moves it, each its own way and within bounds, and a synced
+   * one follows the tempo */
+  v[LE_IFX_PHA_AMOUNT] = 1.0f;
+  v[LE_IFX_PHA_SYNC] = 0.0f;
+  v[LE_IFX_PHA_RATE] = 4.0f;
+  v[LE_IFX_PHA_FEEDBACK] = 0.5f;
+  float before = 0.0f;
+  for (int w = 0; w < 10; ++w) {
+    v[LE_IFX_PHA_WAVE] = (float)w;
+    ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, N) < 2.0f && ifx_energy(g_ifx_out, 0, N) > 10.0);
+    CHECK(g_ifx_out[0][9000] != before);
+    before = g_ifx_out[0][9000];
+  }
+  v[LE_IFX_PHA_WAVE] = 1.0f;
+  v[LE_IFX_PHA_SYNC] = 1.0f;
+  v[LE_IFX_PHA_SYNCED] = 8.0f; /* half a bar: 1 Hz at 120, 0.5 at 60 */
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 60.0f, g_ifx_ref);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_ref[0], sizeof(float) * N) != 0);
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref); /* none is 120 */
+  CHECK(memcmp(g_ifx_out[0], g_ifx_ref[0], sizeof(float) * N) == 0);
+  /* silence in, silence out */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  v[LE_IFX_PHA_WARMTH] = 1.0f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+}
+
+static void test_instrument_fx_limiter(void) {
+  printf("test_instrument_fx_limiter\n");
+  enum { N = 24000 };
+  float v[LE_IFX_LIM_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  /* under the ceiling the sound passes, its look-ahead late */
+  ifx_burst(N);
+  static const int32_t late[3][2] = {{64, 128}, {64, 64}, {70, 134}};
+  for (int la = 0; la < 3; ++la) {
+    for (int k = 0; k < 6; ++k) {
+      v[LE_IFX_LIM_LOOKAHEAD] = (float)la;
+      v[LE_IFX_LIM_MODE] = (float)(k / 2);
+      v[LE_IFX_LIM_ROUTING] = (float)(k % 2);
+      v[LE_IFX_LIM_GAIN] = -20.0f;
+      ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+      const int32_t by = late[k / 2][k % 2] + (64 << la) - 64;
+      int same = 1;
+      for (int32_t i = by; i < N; ++i) {
+        same &= fabsf(g_ifx_out[0][i] - 0.1f * g_ifx_in[0][i - by]) < 1e-4f &&
+                fabsf(g_ifx_out[1][i] - 0.1f * g_ifx_in[1][i - by]) < 1e-4f;
+      }
+      CHECK(same);
+      /* pushed far over, it never passes the ceiling, and comes close, less
+       * so when it counts what is between the samples */
+      v[LE_IFX_LIM_GAIN] = 24.0f;
+      v[LE_IFX_LIM_CEILING] = -6.0f;
+      ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+      const float peak = ifx_peak(g_ifx_out, N);
+      CHECK(peak < 0.50119f * 1.001f && peak > (k / 2 == 2 ? 0.3f : 0.4f));
+      v[LE_IFX_LIM_CEILING] = -0.3f;
+    }
+  }
+  /* Maximize brings what it holds under the threshold up to the output */
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  v[LE_IFX_LIM_MAXIMIZE] = 1.0f;
+  v[LE_IFX_LIM_THRESHOLD] = -20.0f;
+  ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) <= 1.0f && ifx_peak(g_ifx_out, N) > 0.9f);
+  /* after a peak the gain comes back with the release, in each way it can */
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = (i < 2400 ? 4.0f : 0.1f) * (i % 2 == 0 ? 1.0f : -1.0f);
+  }
+  v[LE_IFX_LIM_RELEASE] = 50.0f;
+  for (int k = 0; k < 4; ++k) {
+    v[LE_IFX_LIM_AUTO_RELEASE] = (float)(k / 2);
+    v[LE_IFX_LIM_LEGACY] = (float)(k % 2);
+    ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(fabsf(g_ifx_out[0][2700]) < 0.09f);
+    CHECK(fabsf(g_ifx_out[0][N - 1]) > (k < 2 ? 0.099f : 0.07f));
+  }
+  /* silence in, silence out */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+}
+
 static void test_instrument_fx_reverb(void) {
   printf("test_instrument_fx_reverb\n");
   enum { N = 48000 };
@@ -415,6 +1389,10 @@ static void test_instrument_fx_off_and_on(void) {
     CHECK(le_inst_fx_defaults(kIfxAll[k], on, fx->params) == LE_OK);
     if (kIfxAll[k] == LE_INST_FX_DELAY) on[LE_IFX_DELAY_FEEDBACK] = 0.9f;
     if (kIfxAll[k] == LE_INST_FX_REVERB) on[LE_IFX_REVERB_DECAY] = 60000.0f;
+    if (kIfxAll[k] == LE_INST_FX_EQ_EIGHT) on[LE_IFX_EQ8_GAIN] = 6.0f;
+    if (kIfxAll[k] == LE_INST_FX_UTILITY) on[LE_IFX_UTL_GAIN] = 0.5f;
+    if (kIfxAll[k] == LE_INST_FX_COMPRESSOR) on[LE_IFX_CMP_THRESHOLD] = 0.01f;
+    if (kIfxAll[k] == LE_INST_FX_GLUE) on[LE_IFX_GLU_MAKEUP] = 6.0f;
     memcpy(off, on, sizeof(off));
     off[0] = 0.0f;
     CHECK(le_fx_slot_set(&s, 48000, &kIfxAll[k], 1, on) == LE_OK);
@@ -496,4 +1474,16 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_saturator();
   test_instrument_fx_delay();
   test_instrument_fx_reverb();
+  test_instrument_fx_channel_eq();
+  test_instrument_fx_chorus();
+  test_instrument_fx_phaser();
+  test_instrument_fx_limiter();
+  test_instrument_fx_eq_eight();
+  test_instrument_fx_utility();
+  test_instrument_fx_compressor();
+  test_instrument_fx_drum_buss();
+  test_instrument_fx_echo();
+  test_instrument_fx_redux();
+  test_instrument_fx_glue();
+  test_instrument_fx_eq_three();
 }

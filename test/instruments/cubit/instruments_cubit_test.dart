@@ -518,7 +518,11 @@ void main() {
     setUp(() async {
       drift = rig.instruments.parametersOfDevice('Drift');
       drives = StreamController<List<DrivePresets>>();
-      library = fixtureLibrary(drift, penLibrary(), drives: drives.stream);
+      library = fixtureLibrary(drift, [
+        ...penLibrary(),
+        ...rackPresets,
+        const FixturePreset('Amber Pad', shift: 0.4),
+      ], drives: drives.stream);
       drives.add([stageKit]);
       while (library.library.scanning || library.library.devices.isEmpty) {
         await settle();
@@ -704,6 +708,33 @@ void main() {
       await settle();
       return id;
     }
+
+    test("a rack's sound opens on the rack, edited or not, though its "
+        'device has a preset of that name', () async {
+      final id = await addKeys();
+      ableton.select(id);
+      final rack = ableton.state.ableton!
+          .byDevice('InstrumentGroupDevice')!
+          .folders
+          .expand((folder) => folder.presets)
+          .firstWhere((entry) => entry.name == 'Amber Pad');
+      final at = AbletonBrowse(
+        device: 'InstrumentGroupDevice',
+        folder: 'Pads',
+        pick: rack.path,
+      );
+      await rig.settings.chooseAbletonPreset(id, rack.sound!);
+      await settle();
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.ableton, at);
+      ableton.cancelDialog();
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.9);
+      await rig.settings.commitParams(id);
+      await settle();
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.ableton, at);
+      ableton.cancelDialog();
+    });
 
     test('an edited preset with a name of its own opens on that entry, '
         'which changes nothing; another entry loads in full', () async {

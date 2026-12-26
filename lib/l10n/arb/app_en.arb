@@ -3589,14 +3589,6 @@
     "@fxEffectsOn": {
         "description": "The label before the parts picker over a track with more than one part (FxParts)."
     },
-    "fxPlacementPre": "Pre",
-    "@fxPlacementPre": {
-        "description": "Placement tag: recorded into the loop."
-    },
-    "fxPlacementPost": "Post",
-    "@fxPlacementPost": {
-        "description": "Placement tag: can ring after Stop."
-    },
     "fxChainFull": "This chain is full",
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
@@ -3764,14 +3756,6 @@
                 "type": "String"
             }
         }
-    },
-    "fxPlacementPreHint": "Recorded into loop",
-    "@fxPlacementPreHint": {
-        "description": "The one-line consequence of Pre."
-    },
-    "fxPlacementPostHint": "Can ring after Stop",
-    "@fxPlacementPostHint": {
-        "description": "The one-line consequence of Post."
     },
     "fxEffectInput": "Effect input",
     "@fxEffectInput": {
@@ -8320,7 +8304,11 @@
     },
     "instrumentsAbletonDeviceNotSupported": "This device is not supported yet",
     "@instrumentsAbletonDeviceNotSupported": {
-        "description": "Why a device, a rack or a preset cannot play: this version has no such device yet."
+        "description": "Why a device or a preset cannot play: this version has no such device yet."
+    },
+    "instrumentsAbletonRackNotSupported": "Something in this rack is not supported yet",
+    "@instrumentsAbletonRackNotSupported": {
+        "description": "Why a rack cannot play: it holds a device this version does not have, or plays several side by side."
     },
     "instrumentsAbletonPartNotSupported": "This preset uses a filter Segno does not have",
     "@instrumentsAbletonPartNotSupported": {
@@ -8334,11 +8322,11 @@
     "@instrumentsAbletonEmptyTitle": {
         "description": "Title of the Ableton section when no preset was found."
     },
-    "instrumentsAbletonEmptyWhere": "Put device presets (.adv files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
+    "instrumentsAbletonEmptyWhere": "Put Live presets (.adv and .adg files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Analog, Collision, Drift, Electric, Meld, Operator, Tension and Wavetable play. Wavetable plays the wavetables copied from a USB drive with its presets. Presets of other devices are listed and marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and racks of one instrument when Segno has their effects. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },
@@ -12534,10 +12522,6 @@
     "@fxOptionPedalNone": {
         "description": "Options popover: the effect has no pedal in FX mode."
     },
-    "fxOptionPlacement": "Placement",
-    "@fxOptionPlacement": {
-        "description": "Options popover row."
-    },
     "fxSaveChainAsSound": "Save the chain as a sound",
     "@fxSaveChainAsSound": {
         "description": "Options popover row."
@@ -14217,5 +14201,71 @@
     "actionHelpArmOverdub": "Starts overdubbing on that track",
     "@actionHelpArmOverdub": {
         "description": "The line under Arm overdub in the picker for what a held track pedal does."
+    },
+    "boardTrails": "Trails",
+    "@boardTrails": {
+        "description": "The setting that lets the echoes of a track's pedals ring out after Stop, as delay pedals call it."
+    },
+    "boardTrailsMixed": "Mixed",
+    "@boardTrailsMixed": {
+        "description": "The value of Trails when only some of the pedals ring out."
+    },
+    "boardTrailsOn": "Echoes ring out after Stop",
+    "@boardTrailsOn": {
+        "description": "What Trails on does."
+    },
+    "boardTrailsOff": "Echoes stop with the track",
+    "@boardTrailsOff": {
+        "description": "What Trails off does."
+    },
+    "boardTrailsSome": "Only some pedals ring out after Stop",
+    "@boardTrailsSome": {
+        "description": "What Trails does when the pedals differ."
+    },
+    "boardFootswitch": "Footswitch",
+    "@boardFootswitch": {
+        "description": "Opens the footswitches that can turn a pedal on and off."
+    },
+    "boardFootswitchTitle": "Footswitch in FX mode",
+    "@boardFootswitchTitle": {
+        "description": "Heads the footswitches that can turn a pedal on and off."
+    },
+    "boardFootswitchNone": "No footswitch",
+    "@boardFootswitchNone": {
+        "description": "No footswitch turns the pedal on and off."
+    },
+    "boardFootswitchClear": "Use none",
+    "@boardFootswitchClear": {
+        "description": "Leaves the pedal with no footswitch."
+    },
+    "boardFootswitchTurns": "{count, plural, one{{switches} turns {pedal} on and off} other{{switches} turn {pedal} on and off}}",
+    "@boardFootswitchTurns": {
+        "description": "What the chosen footswitches do.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "switches": {
+                "type": "String"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} turns {board}'s effects on and off} other{{switches} turn {board}'s effects on and off}}",
+    "@boardFootswitchTurnsAll": {
+        "description": "What the chosen footswitches do for a whole track or input.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "switches": {
+                "type": "String"
+            },
+            "board": {
+                "type": "String"
+            }
+        }
     }
 }

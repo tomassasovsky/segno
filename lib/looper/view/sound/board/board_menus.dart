@@ -4,19 +4,24 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/sound/board/board_around.dart';
 import 'package:segno/looper/view/sound/board/board_controls.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
+import 'package:segno/looper/view/sound/board/board_footswitch.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
+import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_through.dart';
+import 'package:segno/looper/view/sound/board/board_trails.dart';
 
 /// The small menus of the page.
 enum BoardMenu {
@@ -31,6 +36,15 @@ enum BoardMenu {
 
   /// Monitor through track.
   through,
+
+  /// Whether echoes ring out after Stop.
+  trails,
+
+  /// The footswitch of the pedal seen close up.
+  footswitch,
+
+  /// The footswitch of the whole board.
+  wholeFootswitch,
 }
 
 /// The menu [menu] beside what opened it, for the board of [spot].
@@ -41,6 +55,9 @@ class BoardMenuPlace extends StatelessWidget {
     required this.open,
     required this.spot,
     required this.edits,
+    required this.trails,
+    required this.pedal,
+    required this.footswitchAt,
     required this.control,
     required this.onDown,
     required this.onRename,
@@ -60,6 +77,15 @@ class BoardMenuPlace extends StatelessWidget {
 
   /// What it changes.
   final BoardEdits edits;
+
+  /// What Trails is set to, or null with no pedals.
+  final BoardTrails? trails;
+
+  /// The pedal seen close up, or null.
+  final BoardPedal? pedal;
+
+  /// The middle of the button that opens the footswitches, across.
+  final double footswitchAt;
 
   /// The control whose positions show, or null.
   final BoardControl? control;
@@ -142,6 +168,62 @@ class BoardMenuPlace extends StatelessWidget {
                   channel: spot.destination.index,
                   edits: edits,
                 ),
+              ),
+            ),
+          ),
+        );
+      case BoardMenu.trails:
+        return Positioned.fromRect(
+          rect: boardTrailsMenuPlace,
+          child: Listener(
+            onPointerDown: (_) => onDown(),
+            child: BoardPopover(
+              open: open,
+              origin: const Alignment(1, -0.37),
+              tip: (edge: AxisDirection.right, at: 68),
+              child: BoardTrailsMenu(
+                trails: trails,
+                onPick: (on) => edits.setTrails(spot.destination.index, on: on),
+              ),
+            ),
+          ),
+        );
+      case BoardMenu.footswitch:
+        final pedal = this.pedal;
+        if (pedal == null) return const SizedBox.shrink();
+        const place = boardFootswitchMenuPlace;
+        final at = (footswitchAt - place.left).clamp(42.0, place.width - 42);
+        return Positioned.fromRect(
+          rect: place,
+          child: Listener(
+            onPointerDown: (_) => onDown(),
+            child: BoardPopover(
+              open: open,
+              origin: Alignment(at / place.width * 2 - 1, 1),
+              tip: (edge: AxisDirection.down, at: at),
+              child: BoardFootswitchMenu(
+                target: boardFootswitchTarget(pedal),
+                name: fxBlockName(context.l10n, pedal.fx),
+                edits: edits,
+              ),
+            ),
+          ),
+        );
+      case BoardMenu.wholeFootswitch:
+        final place = boardWholeFootswitchMenuPlace(footswitchAt);
+        final at = (footswitchAt - place.left).clamp(42.0, place.width - 42);
+        return Positioned.fromRect(
+          rect: place,
+          child: Listener(
+            onPointerDown: (_) => onDown(),
+            child: BoardPopover(
+              open: open,
+              origin: Alignment(at / place.width * 2 - 1, -1),
+              tip: (edge: AxisDirection.up, at: at),
+              child: BoardFootswitchMenu(
+                target: FxChainTarget(spot.destination.address!),
+                name: watchSpotName(context, spot),
+                edits: edits,
               ),
             ),
           ),

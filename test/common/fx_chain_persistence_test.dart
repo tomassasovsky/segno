@@ -10,13 +10,9 @@ import '../helpers/helpers.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
-/// The ONE Track-stage chain-envelope writer, shared by `LooperBloc` (the
-/// on-screen FX dock and keyboard) and `ControlCubit` (the pedal's FX-mode
-/// stomps) because a cubit may never call a bloc. Both call sites are covered
-/// by their own suites; these pin the contract itself, so a signature or
-/// null-guard change cannot pass while both callers still look fine.
+/// A track's own chain, as every surface that can switch it saves it.
 void main() {
-  group('persistTrackFxChain', () {
+  group('saveFxOwner, of a track', () {
     late _MockLooperRepository looper;
     late SettingsRepository settings;
     late FxChainPersistence projection;
@@ -38,10 +34,10 @@ void main() {
       when(() => looper.trackEffects(2))
           .thenReturn([BuiltInEffect(type: TrackEffectType.drive)]);
 
-      await saveTrackFxChain(
+      await saveFxOwner(
         projection: projection,
         settings: settings,
-        channel: 2,
+        address: const FxAddress(stage: FxStage.track, index: 2),
       );
 
       final encoded = await settings.loadTrackFxChain(2);
@@ -53,10 +49,10 @@ void main() {
 
     test('round-trips an ENGAGED chain too (the flag is written either way, '
         'so a re-enable is not stored as "never touched")', () async {
-      await saveTrackFxChain(
+      await saveFxOwner(
         projection: projection,
         settings: settings,
-        channel: 0,
+        address: const FxAddress(stage: FxStage.track),
       );
 
       final envelope = decodeFxChain(await settings.loadTrackFxChain(0));
@@ -65,30 +61,14 @@ void main() {
     });
 
     test(
-      'is a no-op when settings is null (the bloc dependency is optional)',
-      () async {
-        await saveTrackFxChain(
-          projection: projection,
-          settings: null,
-          channel: 0,
-        );
-
-        // No throw, and nothing read off the repository either — the guard
-        // returns before composing the envelope.
-        verifyNever(() => looper.trackChainEnabled(any()));
-        verifyNever(() => looper.trackEffects(any()));
-      },
-    );
-
-    test(
       'writes per channel, never bleeding one track chain into another',
       () async {
         when(() => looper.trackChainEnabled(1)).thenReturn(false);
 
-        await saveTrackFxChain(
+        await saveFxOwner(
           projection: projection,
           settings: settings,
-          channel: 1,
+          address: const FxAddress(stage: FxStage.track, index: 1),
         );
 
         expect(

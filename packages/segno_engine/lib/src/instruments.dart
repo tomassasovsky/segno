@@ -217,7 +217,43 @@ enum InstrumentEffect {
   delay(LE_INST_FX_DELAY),
 
   /// Reverb (`le_ifx_reverb_param`).
-  reverb(LE_INST_FX_REVERB);
+  reverb(LE_INST_FX_REVERB),
+
+  /// Channel EQ (`le_ifx_channel_eq_param`).
+  channelEq(LE_INST_FX_CHANNEL_EQ),
+
+  /// Chorus-Ensemble (`le_ifx_chorus_param`).
+  chorus(LE_INST_FX_CHORUS),
+
+  /// Phaser-Flanger (`le_ifx_phaser_param`).
+  phaser(LE_INST_FX_PHASER),
+
+  /// Limiter (`le_ifx_limiter_param`).
+  limiter(LE_INST_FX_LIMITER),
+
+  /// EQ Eight (`le_ifx_eq_eight_param`).
+  eqEight(LE_INST_FX_EQ_EIGHT),
+
+  /// Utility (`le_ifx_utility_param`).
+  utility(LE_INST_FX_UTILITY),
+
+  /// Compressor (`le_ifx_compressor_param`).
+  compressor(LE_INST_FX_COMPRESSOR),
+
+  /// Drum Buss (`le_ifx_drum_buss_param`).
+  drumBuss(LE_INST_FX_DRUM_BUSS),
+
+  /// Echo (`le_ifx_echo_param`).
+  echo(LE_INST_FX_ECHO),
+
+  /// Redux (`le_ifx_redux_param`).
+  redux(LE_INST_FX_REDUX),
+
+  /// Glue Compressor (`le_ifx_glue_param`).
+  glueCompressor(LE_INST_FX_GLUE),
+
+  /// EQ Three (`le_ifx_eq_three_param`).
+  eqThree(LE_INST_FX_EQ_THREE);
 
   new(this.id);
 
@@ -230,6 +266,18 @@ enum InstrumentEffect {
     saturator => le_ifx_saturator_param.LE_IFX_SAT_PARAMS.value,
     delay => le_ifx_delay_param.LE_IFX_DELAY_PARAMS.value,
     reverb => le_ifx_reverb_param.LE_IFX_REVERB_PARAMS.value,
+    channelEq => le_ifx_channel_eq_param.LE_IFX_CEQ_PARAMS.value,
+    chorus => le_ifx_chorus_param.LE_IFX_CHO_PARAMS.value,
+    phaser => le_ifx_phaser_param.LE_IFX_PHA_PARAMS.value,
+    limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
+    eqEight => le_ifx_eq_eight_param.LE_IFX_EQ8_PARAMS.value,
+    utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
+    compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
+    drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
+    echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
+    redux => le_ifx_redux_param.LE_IFX_RDX_PARAMS.value,
+    glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
+    eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
   };
 }
 
