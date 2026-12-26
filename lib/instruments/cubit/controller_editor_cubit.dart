@@ -267,6 +267,10 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     ),
   );
 
+  /// Stops Learn, whichever it was, keeping what it heard.
+  void stopLearn() =>
+      _edit((d) => d.copyWith(learning: () => null, keyRefused: false));
+
   /// The key labelled [label] went down while Learn waits for a computer
   /// key: a letter, number or punctuation key becomes the control; any
   /// other key is refused and Learn waits on.

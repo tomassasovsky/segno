@@ -322,6 +322,34 @@ void main() {
       expect(rig.stored.byId(keysId())!.midi.channel, 2);
     });
 
+    testPage('Learn stops while the question is open', (tester) async {
+      await openMidi(tester);
+      await tap(tester, 'instruments_midi_remapping');
+      await tap(tester, 'instruments_mapping_add');
+      await tap(tester, 'instruments_key_62');
+      await tap(tester, 'instruments_mapping_learn_notes');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('leave_sheet')), findsOne);
+      await act(
+        tester,
+        () => rig.sendMidi(
+          'USB controller',
+          const RawControllerInput(
+            kind: ControllerSourceKind.midiNote,
+            id: 40,
+            value: 90,
+          ),
+        ),
+      );
+      await tap(tester, 'leave_cancel');
+      expect(find.byKey(const Key('instruments_mapping_chip_62')), findsOne);
+      expect(
+        find.byKey(const Key('instruments_mapping_chip_40')),
+        findsNothing,
+      );
+    });
+
     testPage("a tap outside with edits asks, and Don't save drops them", (
       tester,
     ) async {
@@ -402,6 +430,22 @@ void main() {
       final mappings = rig.stored.byId(keysId())!.keys.mappings;
       expect(mappings, hasLength(12));
       expect(mappings.first.key, 'W');
+    });
+
+    testPage('a key Learn waited for goes to the question instead', (
+      tester,
+    ) async {
+      await openKeys(tester);
+      await tap(tester, 'instruments_mapping_0');
+      await tap(tester, 'instruments_key_64');
+      await tap(tester, 'instruments_mapping_learn');
+      await tester.tapAt(const Offset(20, 1060));
+      await tester.pumpAndSettle();
+      expect(focusIn('leave_sheet'), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tap(tester, 'leave_save');
+      expect(shows('instruments_mapping_0', 'A'), findsOne);
+      expect(shows('instruments_mapping_0', 'C3 E3'), findsOne);
     });
 
     testPage('a full chord says how many notes fit; a chip takes one out', (
@@ -517,6 +561,32 @@ void main() {
       'This instrument changed elsewhere, so its editor closed without '
       'saving.',
     );
+  });
+
+  testPage('a change made elsewhere while the sheet closes leaves the page '
+      'open', (tester) async {
+    await act(tester, () => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    final said = NoticeLog(
+      tester.element(find.byType(InstrumentsPage)).read<NoticesCubit>(),
+    );
+    addTearDown(said.close);
+    await openRow(tester, 'midi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('instruments_editor_cancel')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.byKey(const Key('instruments_popup')), findsOne);
+    await act(
+      tester,
+      () => rig.settings.setMidiInput(
+        keysId(),
+        const MidiNoteInput(enabled: true, deviceId: 'USB controller'),
+      ),
+    );
+    expect(find.byKey(const Key('instruments_popup')), findsNothing);
+    expect(find.byKey(const Key('instruments_midi_device')), findsOne);
+    expect(said.titles, isEmpty);
   });
 
   testPage('the feedback line shows a sustain pedal the engine holds', (

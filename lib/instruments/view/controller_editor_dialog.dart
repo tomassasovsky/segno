@@ -80,6 +80,8 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
   Future<void> _leavePage(ControllerEditorCubit cubit) async {
     final state = cubit.state;
     if (!state.changed) return cubit.back();
+    // What is asked about stays as the player last saw it.
+    cubit.stopLearn();
     final nested = state.page != state.sheet;
     final choice = await showLeaveSheet(
       context,
@@ -87,6 +89,7 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
       applies: nested,
     );
     if (!mounted) return;
+    if (choice == LeaveChoice.save && !cubit.state.canKeepPage) return;
     switch (choice) {
       case LeaveChoice.save:
         switch (state.page) {
@@ -122,6 +125,9 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
           listenWhen: (a, b) => !a.dropped && b.dropped,
           listener: (context, _) {
+            // Already closing: there is nothing left to close or to say.
+            final popup = ModalRoute.of(context);
+            if (popup == null || !popup.isActive) return;
             context.read<NoticesCubit>().show(
               Notice(
                 id: AppNoticeId.instruments,
@@ -129,7 +135,6 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
               ),
             );
             // The question about its edits closes with it.
-            final popup = ModalRoute.of(context);
             Navigator.of(context)
               ..popUntil((route) => route == popup)
               ..pop();
