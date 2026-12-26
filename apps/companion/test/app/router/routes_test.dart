@@ -1,9 +1,9 @@
 import 'package:companion/app/router/routes.dart';
-import 'package:companion/app/view/app_tabs.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/edit/edit.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/takes/takes.dart';
+import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/helpers.dart';
@@ -20,7 +20,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.widget<EditPage>(find.byType(EditPage)).takeId, 'Take 3/4');
-      expect(find.byType(BottomTabs), findsNothing);
+      expect(find.byType(CompanionBottomTabs), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -37,7 +37,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ConnectPage), findsOneWidget);
-      expect(find.byType(BottomTabs), findsNothing);
+      expect(find.byType(CompanionBottomTabs), findsNothing);
     });
   });
 }

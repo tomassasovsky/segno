@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:companion/app/router/routes.dart';
-import 'package:companion/app/view/page_ground.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/playing/playing.dart';
 import 'package:companion/takes/takes.dart';
@@ -70,7 +69,11 @@ class _AppState extends State<App> {
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: _router,
-        builder: (context, child) => PageGround(child: child!),
+        // Above the navigator: a dialog has the scale too, and a message
+        // outlives its page.
+        builder: (context, child) => CompanionScaled(
+          child: CompanionGround(child: CompanionToasts(child: child!)),
+        ),
       ),
     ),
   );

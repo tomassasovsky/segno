@@ -30,6 +30,9 @@ extension PumpApp on WidgetTester {
           locale: locale,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => CompanionScaled(
+            child: CompanionGround(child: CompanionToasts(child: child!)),
+          ),
           home: Material(child: widget),
         ),
       ),
