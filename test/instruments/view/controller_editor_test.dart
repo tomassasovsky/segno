@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/notices/notices.dart';
 
@@ -256,9 +257,8 @@ void main() {
       expect(shows('instruments_mapping_0', 'D3'), findsOne);
       await tap(tester, 'instruments_editor_done');
       expect(find.byKey(midiPage), findsOne);
-      // Back closes the popup; the remap never reaches the store.
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      // Cancel closes the popup; the remap never reaches the store.
+      await tap(tester, 'instruments_editor_cancel');
       expect(find.byKey(popup), findsNothing);
       expect(rig.stored.byId(keysId())!.midi.remaps, isEmpty);
     });
@@ -280,6 +280,59 @@ void main() {
       await tester.tapAt(const Offset(20, 1060));
       await tester.pumpAndSettle();
       expect(find.byKey(popup), findsNothing);
+    });
+
+    testPage('Back with edits asks: Cancel stays, Save saves, a nested page '
+        'applies to the popup', (tester) async {
+      Future<void> back() async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+
+      await openMidi(tester);
+      await tapStep(tester, channel, up: true);
+      await tester.pumpAndSettle();
+      await back();
+      expect(find.text('Save your changes?'), findsOneWidget);
+      await tap(tester, 'leave_cancel');
+      expect(find.byKey(midiPage), findsOne);
+
+      // Nothing changed on the nested page: Back goes straight back.
+      await tap(tester, 'instruments_midi_remapping');
+      await tap(tester, 'instruments_mapping_add');
+      await tap(tester, 'instruments_key_62');
+      await back();
+      expect(find.text('Apply your changes?'), findsOneWidget);
+      // A mapping without its pad cannot be kept.
+      expect(
+        tester
+            .widget<SystemButton>(find.byKey(const Key('leave_save')))
+            .onPressed,
+        isNull,
+      );
+      await tap(tester, 'leave_discard');
+      expect(find.byKey(const Key('instruments_mapping_list')), findsOne);
+      await back();
+      expect(find.byKey(midiPage), findsOne);
+
+      // The write runs where the question was asked: with the rig's futures.
+      await act(tester, () => tester.sendKeyEvent(LogicalKeyboardKey.escape));
+      await act(tester, () => tester.tap(find.byKey(const Key('leave_save'))));
+      expect(find.byKey(popup), findsNothing);
+      expect(rig.stored.byId(keysId())!.midi.channel, 2);
+    });
+
+    testPage("a tap outside with edits asks, and Don't save drops them", (
+      tester,
+    ) async {
+      await openMidi(tester);
+      await tapStep(tester, channel, up: true);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(20, 1060));
+      await tester.pumpAndSettle();
+      await tap(tester, 'leave_discard');
+      expect(find.byKey(popup), findsNothing);
+      expect(rig.stored.byId(keysId())!.midi.channel, 1);
     });
   });
 
@@ -429,9 +482,8 @@ void main() {
     expect(rig.stored.byId(keysId())!.midi.channel, 2);
   });
 
-  testPage('a change made elsewhere closes the sheet and says so', (
-    tester,
-  ) async {
+  testPage('a change made elsewhere closes the sheet, and its question, and '
+      'says so', (tester) async {
     await act(tester, () => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
     final said = NoticeLog(
@@ -440,6 +492,11 @@ void main() {
     addTearDown(said.close);
     await openRow(tester, 'keys');
     await tester.pumpAndSettle();
+    await tap(tester, 'instruments_mapping_0');
+    await tap(tester, 'instruments_key_64');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('leave_sheet')), findsOne);
     await act(
       tester,
       () => rig.settings.setComputerKeys(
@@ -452,7 +509,9 @@ void main() {
         ),
       ),
     );
-    expect(find.byKey(const Key('instruments_mapping_list')), findsNothing);
+    expect(find.byKey(const Key('leave_sheet')), findsNothing);
+    expect(find.byKey(const Key('instruments_popup')), findsNothing);
+    expect(find.byKey(const Key('instruments_midi_device')), findsOne);
     expect(
       said.titles.single,
       'This instrument changed elsewhere, so its editor closed without '

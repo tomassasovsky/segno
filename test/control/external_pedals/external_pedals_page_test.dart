@@ -15,6 +15,7 @@ import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
@@ -1032,6 +1033,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         h.control.state.pedalSetup.customFor(PedalButton.clear, bank: 0).hold,
+        const CommandAction(ControlCommand.tapTempo),
+      );
+      h.end();
+    });
+
+    testWidgets("Back asks about changes: Cancel stays, Don't save drops them "
+        'and Save saves them', (tester) async {
+      Future<void> tap(String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> change() async {
+        await tap('custom_pedal_track1');
+        await tap('custom_detail_hold');
+        await tap('pedal_choice_group_transport');
+        await tap('pedal_choice_command:tap-tempo');
+        await tap('board_header_leading');
+      }
+
+      await openCustom(tester);
+      final before = h.control.state.pedalSetup;
+      await change();
+      expect(find.byKey(const Key('leave_sheet')), findsOneWidget);
+      await tap('leave_cancel');
+      expect(find.byType(CustomSetupPage), findsOneWidget);
+      await tap('board_header_leading');
+      await tap('leave_discard');
+      expect(find.byType(CustomSetupPage), findsNothing);
+      expect(h.control.state.pedalSetup, before);
+
+      await tap('open');
+      await change();
+      await tap('leave_save');
+      expect(find.byType(CustomSetupPage), findsNothing);
+      expect(
+        h.control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).hold,
         const CommandAction(ControlCommand.tapTempo),
       );
       h.end();

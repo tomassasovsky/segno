@@ -187,6 +187,23 @@ void main() {
     await shoot(tester, 'key_editor');
   }, skip: !rendersScreenshots);
 
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es_large', Locale('es'), true),
+  ]) {
+    testWidgets('Back with unsaved edits, $name', (tester) async {
+      await tester.runAsync(seedBoardInput);
+      await pumpInstruments(tester, rig, locale: locale, largeText: large);
+      await openEditor(tester, 'keys');
+      await tapKey(tester, 'instruments_mapping_0');
+      await tapKey(tester, 'instruments_key_64');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await shoot(tester, 'editor_leave_$name');
+    }, skip: !rendersScreenshots);
+  }
+
   group('popups with more than fits', () {
     const remaps = [
       NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [60]),
