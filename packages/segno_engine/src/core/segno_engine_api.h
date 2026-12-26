@@ -7095,6 +7095,10 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
 #define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
 #define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
+#define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
+#define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
+#define LE_INST_FX_CORPUS 39 /* le_ifx_corpus_param */
+#define LE_INST_FX_BEAT_REPEAT 40 /* le_ifx_beat_repeat_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8130,6 +8134,124 @@ typedef enum le_ifx_spectral_time_param {
   LE_IFX_SPT_DELAY_FIRST, /* 0 */
   LE_IFX_SPT_PARAMS
 } le_ifx_spectral_time_param;
+
+/* LE_INST_FX_VOCODER's parameters: each one's range, then its default. */
+typedef enum le_ifx_vocoder_param {
+  LE_IFX_VOC_ON = 0,
+  LE_IFX_VOC_BANDS, /* 4 to 40 in fours, 0..9, 4 */
+  LE_IFX_VOC_LOW, /* of the lowest band, 20..2000 Hz, 80 */
+  LE_IFX_VOC_HIGH, /* of the highest, 200..18000 Hz, 12000 */
+  LE_IFX_VOC_FORMANT, /* moves the carrier's bands, -36..36 semitones, 0 */
+  LE_IFX_VOC_WIDTH, /* of each band, 0.1..2, 1 */
+  LE_IFX_VOC_RETRO, /* the lower a band the wider, 0 */
+  LE_IFX_VOC_GATE, /* a band below it is silent, -60..12 dB, -60 */
+  LE_IFX_VOC_OUTPUT, /* -24..24 dB, 0 */
+  LE_IFX_VOC_ATTACK, /* 1..1000 ms, 1 */
+  LE_IFX_VOC_RELEASE, /* 10..30000 ms, 150 */
+  LE_IFX_VOC_UNVOICED_SENSITIVITY, /* 0..1, 0.5 */
+  LE_IFX_VOC_UNVOICED_SLOW, /* 0 */
+  LE_IFX_VOC_UNVOICED, /* noise for hisses, 0.000316..1; the least is none, which is the default */
+  LE_IFX_VOC_CARRIER, /* 0 noise, 2 the sound itself; 0 */
+  LE_IFX_VOC_NOISE_RATE, /* 100..20000 Hz, 20000 */
+  LE_IFX_VOC_NOISE_DENSITY, /* 0..1, 1 */
+  LE_IFX_VOC_ENHANCE, /* every band of the carrier as loud, 0 */
+  LE_IFX_VOC_DEPTH, /* of the envelopes, 0..2, 1 */
+  LE_IFX_VOC_STEREO, /* mono, a stereo carrier, or each side by itself, 0..2; 1 */
+  LE_IFX_VOC_DRY_WET, /* 0..1, 1 */
+  LE_IFX_VOC_LEVEL, /* of each of the 40 bands, 0..1, 1 */
+  LE_IFX_VOC_LEVEL_LAST = LE_IFX_VOC_LEVEL + 39,
+  LE_IFX_VOC_PARAMS
+} le_ifx_vocoder_param;
+
+/* LE_INST_FX_RESONATORS's parameters: each one's range, then its default. */
+typedef enum le_ifx_resonators_param {
+  LE_IFX_RSN_ON = 0,
+  LE_IFX_RSN_FILTER_ON, /* 1 */
+  LE_IFX_RSN_FILTER_FREQUENCY, /* 50..8000 Hz, 500 */
+  LE_IFX_RSN_FILTER_MODE, /* low, high or band-pass, or a notch, 0..3; 2 */
+  LE_IFX_RSN_POSITIVE, /* all harmonics, or an octave lower and only the odd ones; 1 */
+  LE_IFX_RSN_DECAY, /* 0..100, 50 */
+  LE_IFX_RSN_EVEN, /* high notes ring as long as low ones, 1 */
+  LE_IFX_RSN_COLOR, /* 0..100, 90 */
+  LE_IFX_RSN_WIDTH, /* of the second to the fifth, 0..1, 1 */
+  LE_IFX_RSN_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_RSN_GAIN, /* of the wet sound, -15..15 dB, 0 */
+  LE_IFX_RSN_ON_1, /* the first resonator, 1 */
+  LE_IFX_RSN_NOTE, /* its MIDI note, 12..84, 48 */
+  LE_IFX_RSN_TUNE_1, /* of all of them, -50..50 cents, 0 */
+  LE_IFX_RSN_GAIN_1, /* a gain, 0.0003..2, 1 */
+  LE_IFX_RSN_ON_2, /* the next four, 0 */
+  LE_IFX_RSN_PITCH_2, /* from the first, -24..24 semitones, 0 */
+  LE_IFX_RSN_TUNE_2,
+  LE_IFX_RSN_GAIN_2,
+  LE_IFX_RSN_GAIN_5 = LE_IFX_RSN_GAIN_2 + 12, /* the others in the same order */
+  LE_IFX_RSN_PARAMS
+} le_ifx_resonators_param;
+
+/* LE_INST_FX_CORPUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_corpus_param {
+  LE_IFX_CRP_ON = 0,
+  LE_IFX_CRP_TYPE, /* beam, marimba, string, membrane, plate, pipe, tube, 0..6; 0 */
+  LE_IFX_CRP_QUALITY, /* 4, 16, 30 or 70 modes, 0..3; 2 */
+  LE_IFX_CRP_DECAY, /* 0..1, 0.5 */
+  LE_IFX_CRP_OFF_DECAY, /* while GATE waits for a note, 0..1, 0 */
+  LE_IFX_CRP_MATERIAL, /* -1..1, 0 */
+  LE_IFX_CRP_BRIGHTNESS, /* -1..1, 0 */
+  LE_IFX_CRP_INHARMONICS, /* -1..1, 0 */
+  LE_IFX_CRP_RATIO, /* of a membrane's or plate's sides, 0..1, 0.5 */
+  LE_IFX_CRP_RADIUS, /* a pipe's or tube's, 0..1, 0.5 */
+  LE_IFX_CRP_OPENING, /* a pipe's, 0..1, 1 */
+  LE_IFX_CRP_TUNE, /* 0..1, 0.5 */
+  LE_IFX_CRP_NOTES, /* tuned by notes, of which none come: the lowest; 0 */
+  LE_IFX_CRP_TRANSPOSE, /* with NOTES, -48..48, 0 */
+  LE_IFX_CRP_FINE, /* with NOTES, -50..50 cents, 0 */
+  LE_IFX_CRP_SPREAD, /* one side up and the other down, -1..1, 0 */
+  LE_IFX_CRP_GATE, /* rings only while a note is held, 0 */
+  LE_IFX_CRP_HIT, /* -1..1, 0.5 */
+  LE_IFX_CRP_LISTEN_L, /* -1..1, 0.1 */
+  LE_IFX_CRP_LISTEN_R, /* -1..1, 0.9 */
+  LE_IFX_CRP_BLEED, /* of the sound itself, 0..1, 0 */
+  LE_IFX_CRP_LFO_ON, /* it moves the pitch, 0 */
+  LE_IFX_CRP_LFO_WAVE, /* sine, square, triangle, saw up or down, random held or gliding, 0..6; 0 */
+  LE_IFX_CRP_LFO_SYNC, /* 0 */
+  LE_IFX_CRP_LFO_RATE, /* 0..1, 0.5 */
+  LE_IFX_CRP_LFO_NOTE, /* 8 bars to 1/64, 0..21, 4 */
+  LE_IFX_CRP_LFO_SPIN_ON, /* the sides at two rates, 0 */
+  LE_IFX_CRP_LFO_PHASE, /* between the sides, 0..360, 180 */
+  LE_IFX_CRP_LFO_SPIN, /* 0..0.5, 0 */
+  LE_IFX_CRP_LFO_OFFSET, /* 0..360, 0 */
+  LE_IFX_CRP_LFO_AMOUNT, /* 0..1, 0 */
+  LE_IFX_CRP_FILTER_ON, /* what it hears, 0 */
+  LE_IFX_CRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_CRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_CRP_DRIVE, /* 0..1, 0.5 */
+  LE_IFX_CRP_WIDTH, /* 0..1, 1 */
+  LE_IFX_CRP_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_CRP_PARAMS
+} le_ifx_corpus_param;
+
+/* LE_INST_FX_BEAT_REPEAT's parameters: each one's range, then its default. */
+typedef enum le_ifx_beat_repeat_param {
+  LE_IFX_BRP_ON = 0,
+  LE_IFX_BRP_CHANCE, /* that it repeats, 0..1, 1 */
+  LE_IFX_BRP_INTERVAL, /* how often it may: 1/32 to 4 bars, doubling, 0..7; 5 */
+  LE_IFX_BRP_OFFSET, /* and how much later, in sixteenths, 0..15; 0 */
+  LE_IFX_BRP_GATE, /* for how long: 1 to 16 sixteenths, then 2, 3 or 4 bars, 0..18; 6 */
+  LE_IFX_BRP_GRID, /* of each repeat: 1/256 to a bar, 0..15; 7 */
+  LE_IFX_BRP_NO_TRIPLETS, /* 0 */
+  LE_IFX_BRP_VARIATION, /* how far the grid strays, 0..10; 0 */
+  LE_IFX_BRP_VARIES, /* each time it starts, every 1/4, 1/8 or 1/16, or with each repeat, 0..4; 0 */
+  LE_IFX_BRP_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH, /* semitones down, 0..12, 0 */
+  LE_IFX_BRP_MIX, /* with the sound itself, in its place, or alone, 0..2; 0 */
+  LE_IFX_BRP_VOLUME, /* of the repeats, a gain, 0.0003..2, 1 */
+  LE_IFX_BRP_FILTER_ON, /* of the repeats, 0 */
+  LE_IFX_BRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_BRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_BRP_REPEAT, /* at once, and until it is off again, 0 */
+  LE_IFX_BRP_PARAMS
+} le_ifx_beat_repeat_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

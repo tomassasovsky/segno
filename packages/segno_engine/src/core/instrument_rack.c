@@ -725,13 +725,15 @@ static void add(float* to, const float* from, int32_t n, float gain) {
 }
 
 /* Runs chain `c`'s effects over what it plays, and lets it sleep once that
- * has been quiet for long enough. */
-static void finish(rack_chain* c, float* l, float* r, int32_t n, float bpm, int busy) {
-  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, bpm);
+ * has been quiet for long enough, unless an effect of its counts on. */
+static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
+                   int busy) {
+  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, beat);
   float peak = 0.0f;
   for (int32_t i = 0; i < n; ++i) peak = fmaxf(peak, fmaxf(fabsf(l[i]), fabsf(r[i])));
   if (busy || peak > RACK_QUIET) c->quiet = 0;
-  else if ((c->quiet += n) >= c->quiet_max) c->awake = 0;
+  else if (c->quiet < c->quiet_max) c->quiet += n;
+  if (c->quiet >= c->quiet_max && !le_fx_strip_counts(c->strip)) c->awake = 0;
 }
 
 /* Adds what `c` played `wait` frames ago to `l` and `r`; the newest of it is
@@ -795,8 +797,8 @@ static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const fl
     add(l, cl, n, 1.0f);
     add(r, cr, n, 1.0f);
   }
-  /* one that goes to sleep has been quiet for long: it wakes no return */
-  for (int32_t k = 0; k < row->returns && c->awake; ++k) {
+  /* one that has been quiet for long wakes no return */
+  for (int32_t k = 0; k < row->returns && c->quiet < c->quiet_max; ++k) {
     const float g = c->is.send[k] + (c->is.out == k ? 1.0f : 0.0f);
     if (g == 0.0f) continue;
     rack_chain* to = &s->c[row->ret[k]];
@@ -848,6 +850,12 @@ static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float*
  * Returns whether any of them is awake. */
 static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
                       int32_t n) {
+  const le_note_time* t = &r->time;
+  const le_inst_beat beat = {.bpm = r->tempo,
+                             .frame = t->frame,
+                             .bar = t->bar,
+                             .at = t->now - t->top,
+                             .running = t->grid};
   int awake = 0;
   float cl[RACK_CHUNK], cr[RACK_CHUNK];
   memset(l, 0, sizeof(float) * (size_t)n);
@@ -856,7 +864,7 @@ static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l,
     rack_chain* c = &s->c[i];
     if (!c->awake) continue;
     const int busy = render_held(r, s, i, cl, cr, n);
-    finish(c, cl, cr, n, r->tempo, busy);
+    finish(c, cl, cr, n, &beat, busy);
     awake |= c->awake;
     hand_on(s, row, c, cl, cr, l, rr, n);
   }
@@ -865,7 +873,7 @@ static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l,
     c->ran = 1;
     if (!c->awake) continue;
     take_fed(c, cl, cr, n);
-    finish(c, cl, cr, n, r->tempo, 0);
+    finish(c, cl, cr, n, &beat, 0);
     awake |= c->awake;
     hand_on(s, row, c, cl, cr, l, rr, n);
   }

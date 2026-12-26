@@ -97,6 +97,16 @@ typedef struct le_collision_table {
   float grid[LE_COLLISION_GRID];
 } le_collision_table;
 
+/* A type's modes: their ratios, and of a membrane or plate, how many times
+ * each one's shape crosses both ways. */
+typedef struct le_collision_modes {
+  int32_t n;      /* 0: a waveguide */
+  int32_t points; /* of a shape, an axis */
+  int32_t two_d;
+  float ratio[LE_COLLISION_MODES];
+  int32_t across[LE_COLLISION_MODES], up[LE_COLLISION_MODES];
+} le_collision_modes;
+
 typedef struct le_collision_res {
   /* the modal bank */
   int32_t used;    /* modes in use */
@@ -205,6 +215,13 @@ typedef struct le_collision_limiter {
   float line[2][LE_COLLISION_LIMIT_MAX + 1]; /* the delayed output */
   int32_t line_at;
 } le_collision_limiter;
+
+void le_collision_limiter_reset(le_collision_limiter* m, int32_t sample_rate);
+/* A frame through it, in place, `n` frames late. */
+void le_collision_limiter_tick(le_collision_limiter* m, float* l, float* r);
+
+/* The modes of a type (le_collision_table's numbers) at a quality 0..3. */
+void le_collision_choose(le_collision_modes* t, int32_t type, int32_t quality, float aspect);
 
 typedef struct le_collision {
   int32_t sample_rate, block;

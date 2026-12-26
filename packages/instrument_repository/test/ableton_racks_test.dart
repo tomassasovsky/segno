@@ -333,6 +333,9 @@ void main() {
       ('MultibandDynamics', 'SideChain/OnOff', 'false', 'true'),
       ('Roar', 'AudioSideChain/OnOff', 'false', 'true'),
       ('Roar', 'Feedback_FeedbackNoteSource', '0', '1'),
+      ('Resonator', 'UseCurrentScale', 'false', 'true'),
+      ('Vocoder', 'CarrierSource/Type', '0', '1'),
+      ('Vocoder', 'CarrierSource/Type', '2', '3'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([
@@ -340,7 +343,7 @@ void main() {
           effect(device, {name: value}),
         ]),
       ]);
-      expect(having(off)!.effects, [effectOf(device)], reason: name);
+      expect(having(off)!.effects.single.device, device, reason: name);
       expect(having(on), isNull, reason: name);
     }
   });

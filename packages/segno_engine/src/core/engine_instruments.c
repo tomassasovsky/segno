@@ -1325,13 +1325,13 @@ void le_instruments_apply(le_engine* e) {
  * nothing says where a beat is. */
 static le_inst_beat song_beat(le_engine* e) {
   const double sr = e->sample_rate > 0 ? e->sample_rate : 48000;
-  float bpm = load_f32(&e->a_tempo_bpm_bits);
-  if (!(bpm > 0.0f)) bpm = 120.0f;
+  const float set = load_f32(&e->a_tempo_bpm_bits);
+  const float bpm = set > 0.0f ? set : 120.0f;
   int32_t num = load_i32(&e->a_ts_num), den = load_i32(&e->a_ts_den);
   if (num <= 0) num = 4;
   if (den <= 0) den = 4;
   const double unit = 4.0 / den;
-  le_inst_beat b = {.frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
+  le_inst_beat b = {.bpm = set, .frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (e->count_in_total > 0) {
     b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;
@@ -1420,7 +1420,6 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
     bus[k] = e->inst_bus + (int64_t)k * LE_INST_BUS_CHANNELS * LE_INST_BUS_FRAMES;
   }
   le_synth_render(s, bus, LE_MAX_INSTRUMENTS, (int32_t)frames);
-  const float bpm = load_f32(&e->a_tempo_bpm_bits);
   const le_inst_beat beat = song_beat(e);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     float* right = bus[k] + LE_INST_BUS_FRAMES;
@@ -1433,7 +1432,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
       const le_inst_device* dv = &le_inst_devices[i];
       void* d = dev_at(e, i, k);
       if (e->inst_device[k] != dv->id && dv->active(d) == 0 && dv->fading(d) == 0) continue;
-      if (bpm > 0.0f) dv->set_tempo(d, bpm);
+      if (beat.bpm > 0.0f) dv->set_tempo(d, beat.bpm);
       if (dv->id == LE_INST_DEVICE_RACK) le_rack_set_beat((le_rack*)d, &beat);
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {
@@ -1446,7 +1445,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
       }
     }
     if (le_fx_slot_live(&e->inst_fx[k])) {
-      le_fx_slot_process(&e->inst_fx[k], bus[k], right, (int32_t)frames, bpm);
+      le_fx_slot_process(&e->inst_fx[k], bus[k], right, (int32_t)frames, &beat);
     }
     float peak = 0.0f;
     for (uint32_t f = 0; f < frames; ++f) {
