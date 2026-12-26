@@ -3079,14 +3079,6 @@
     "@loopTempoBpmUnit": {
         "description": "Unit under the tempo readout."
     },
-    "loopTempoStepWhole": "1 BPM",
-    "@loopTempoStepWhole": {
-        "description": "Tempo step: whole beats."
-    },
-    "loopTempoStepFine": "0.01 BPM",
-    "@loopTempoStepFine": {
-        "description": "Tempo step: hundredths."
-    },
     "loopTempoTap": "Tap tempo",
     "@loopTempoTap": {
         "description": "Tap tempo button."
@@ -11532,10 +11524,6 @@
     "setupLoopModeFree": "Each track loops on its own",
     "@setupLoopModeFree": {
         "description": "Setup > Loop: the Free mode card's line"
-    },
-    "setupLoopTempoHelp": "Set by the first loop until you change it.",
-    "@setupLoopTempoHelp": {
-        "description": "Setup > Loop: the help under the Tempo block's title"
     },
     "setupLoopSignatureLocked": "Clear all tracks to change the time signature.",
     "@setupLoopSignatureLocked": {

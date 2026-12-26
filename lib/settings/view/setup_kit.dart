@@ -1595,6 +1595,7 @@ class SetupSlider extends StatefulWidget {
     this.semanticLabel,
     this.labelOf,
     this.onDoubleTap,
+    this.jumpsOnTap = true,
     super.key,
   });
 
@@ -1634,6 +1635,10 @@ class SetupSlider extends StatefulWidget {
   /// Puts it back where it starts, on a double tap (a pan to the centre, a
   /// trim to zero); null for a slider with no such place.
   final VoidCallback? onDoubleTap;
+
+  /// Whether a tap on the track moves it there. False for a value a stray
+  /// touch must not change: then only a drag, or a step, moves it.
+  final bool jumpsOnTap;
 
   @override
   State<SetupSlider> createState() => _SetupSliderState();
@@ -1714,12 +1719,14 @@ class _SetupSliderState extends State<SetupSlider> {
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onDoubleTap: onChanged == null ? null : onDoubleTap,
-                        onTapUp: (details) {
-                          set(at(details.localPosition));
-                          onChangeEnd?.call(
-                            at(details.localPosition).clamp(0, 1),
-                          );
-                        },
+                        onTapUp: widget.jumpsOnTap
+                            ? (details) {
+                                set(at(details.localPosition));
+                                onChangeEnd?.call(
+                                  at(details.localPosition).clamp(0, 1),
+                                );
+                              }
+                            : null,
                         onHorizontalDragStart: (details) {
                           _dragging = true;
                           set(at(details.localPosition));

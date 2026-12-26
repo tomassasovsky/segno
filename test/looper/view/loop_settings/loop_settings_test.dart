@@ -20,6 +20,7 @@ import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
+import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -2009,11 +2010,24 @@ void main() {
       );
       expect(
         find.textContaining('Another device sets the tempo'),
-        findsOneWidget,
+        findsNWidgets(2),
       );
       await tester.tap(find.byKey(const Key('loop_tempo_readout')));
       await tester.pumpAndSettle();
       expect(sheet(), findsNothing);
+      for (final key in ['loop_tempo_minus', 'loop_tempo_plus']) {
+        expect(
+          tester
+              .widget<StagePanelButton>(
+                find.descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.byType(StagePanelButton),
+                ),
+              )
+              .onTap,
+          isNull,
+        );
+      }
       for (final key in ['loop_tempo_tap', 'loop_tempo_clear']) {
         final button = find.byKey(Key(key));
         await tester.ensureVisible(button);
@@ -2124,10 +2138,11 @@ void main() {
         'Too slow: the loops would be too long.',
       );
       expect(await settings.loadTempoBpm(), saved);
-      // Setup shows no notices, so the block says it while the notice stands.
+      // Setup shows no notices, so both tempo blocks say it while the
+      // notice stands.
       const why = 'Too slow: the loops would be too long.';
       await tester.pump();
-      expect(find.textContaining(why), findsOneWidget);
+      expect(find.textContaining(why), findsNWidgets(2));
       await tester.pump(const Duration(seconds: 10));
       expect(find.textContaining(why), findsNothing);
     });
@@ -2292,7 +2307,7 @@ void main() {
         (
           'free',
           rig(TempoFollowState.free),
-          l10n.setupLoopTempoHelp,
+          l10n.stageTempoTypeHint(30, 300),
           true,
           true,
         ),
@@ -2356,9 +2371,13 @@ void main() {
           await settings.saveTimeSignature(4, 4);
           // The rig holds loops, so a locked signature says how to free it.
           final help = tester.widget<Text>(
-            find.text(
-              signatureLive ? line : '$line ${l10n.setupLoopSignatureLocked}',
-            ),
+            find
+                .text(
+                  signatureLive
+                      ? line
+                      : '$line ${l10n.setupLoopSignatureLocked}',
+                )
+                .first,
           );
           expect(
             help.style?.color,
@@ -2422,7 +2441,7 @@ void main() {
             final help = tester.getRect(
               find.textContaining(
                 follow == TempoFollowState.free
-                    ? l10nOf(tester).setupLoopTempoHelp
+                    ? l10nOf(tester).stageTempoTypeHint(30, 300)
                     : l10nOf(tester).setupLoopSignatureLocked,
               ),
             );
@@ -2458,7 +2477,7 @@ void main() {
           ),
         );
         expect(tester.widget<SetupButton>(signature()).onTap, isNull);
-        expect(find.text(l10n.readoutPanelBusy), findsOneWidget);
+        expect(find.text(l10n.readoutPanelBusy), findsNWidgets(2));
       });
 
       testWidgets('a lock that lands under the keypad or the signature sheet '
@@ -2532,7 +2551,7 @@ void main() {
           'the signature', (tester) async {
         final state = rig(TempoFollowState.free, source: TempoSource.none);
         await pump(tester, initial: LoopSettingsTab.tempo, state: state);
-        expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
+        expect(find.text(l10n.stageTempoTypeHint(30, 300)), findsOneWidget);
         await touchAll(tester);
         verify(repository.tapTempo).called(1);
         verify(() => repository.setTempo(98)).called(1);
@@ -2554,7 +2573,7 @@ void main() {
               .onTap,
           isNull,
         );
-        expect(find.textContaining(l10n.readoutPanelBusy), findsOneWidget);
+        expect(find.textContaining(l10n.readoutPanelBusy), findsNWidgets(2));
       });
 
       testWidgets('asked for the tempo while it is locked, the encoder starts '
@@ -2576,15 +2595,57 @@ void main() {
       });
     });
 
-    testWidgets('the tempo slider sets the tempo on release', (tester) async {
+    testWidgets('the tempo slider sets the tempo when a drag ends, and a tap '
+        'on its track changes nothing (SEG-146)', (tester) async {
       await pump(tester, initial: LoopSettingsTab.tempo);
       final slider = find.byKey(const Key('loop_tempo_slider'));
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
       final box = tester.getRect(slider);
-      await tester.tapAt(Offset(box.left + 4, box.top + 20));
+      await tester.tapAt(Offset(box.left + 400, box.top + 20));
       await tester.pump(const Duration(milliseconds: 400));
-      verify(() => repository.setTempo(any())).called(greaterThan(0));
+      verifyNever(() => repository.setTempo(any()));
+
+      final drag = await tester.startGesture(
+        Offset(box.left + 100, box.top + 20),
+      );
+      await drag.moveBy(const Offset(200, 0));
+      await tester.pump();
+      verifyNever(() => repository.setTempo(any()));
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      verify(() => repository.setTempo(any())).called(1);
+    });
+
+    testWidgets('minus and plus step the tempo by 1 BPM and repeat while '
+        'held, keeping its hundredths (SEG-146)', (tester) async {
+      await pump(
+        tester,
+        initial: LoopSettingsTab.tempo,
+        state: const LooperState(
+          tracks: [Track()],
+          transport: TransportState(
+            tempoBpm: 124.5,
+            tempoSource: TempoSource.manual,
+          ),
+        ),
+      );
+      await tapIn(tester, find.byKey(const Key('loop_tempo_minus')));
+      await tester.pump();
+      verify(() => repository.setTempo(123.5)).called(1);
+      await tester.pump(const Duration(seconds: 2));
+      clearInteractions(repository);
+
+      final plus = find.byKey(const Key('loop_tempo_plus'));
+      final hold = await tester.startGesture(tester.getCenter(plus));
+      await tester.pump(const Duration(milliseconds: 650));
+      await hold.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      verifyInOrder([
+        () => repository.setTempo(any()),
+        () => repository.setTempo(any()),
+        () => repository.setTempo(any()),
+      ]);
     });
   });
 

@@ -11,10 +11,12 @@ import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/model/tempo_step.dart' hide tempoFigure;
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
+import 'package:segno/looper/view/tempo_step_button.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -38,38 +40,65 @@ String tempoFigure(double bpm) {
 }
 
 /// What the Tempo block reads of the engine's tempo lock.
-typedef _TempoLock = ({
-  bool tempo,
-  bool signature,
-  bool hasLoops,
-  bool clockOwns,
-  TempoFollowState follow,
-});
+typedef _TempoLock = ({bool tempo, bool signature, bool hasLoops});
 
 /// Sets [bpm], or raises the notice saying why the tempo stays.
-Future<void> _setTempo(
+Future<EngineResult> _setTempo(
   TempoCubit tempo,
   NoticesCubit notices,
   double bpm,
 ) async {
   final result = await tempo.setTempo(bpm);
-  if (result.isOk) return;
-  notices.show(
-    Notice(
-      id: AppNoticeId.tempoRefused,
-      tone: NoticeTone.warning,
-      title: tempoRefusalReason(result),
-    ),
-  );
+  if (!result.isOk) {
+    notices.show(
+      Notice(
+        id: AppNoticeId.tempoRefused,
+        tone: NoticeTone.warning,
+        title: tempoRefusalReason(result),
+      ),
+    );
+  }
+  return result;
+}
+
+/// Why the tempo stays, or what changing it does to the loops, and whether
+/// that is a warning (amber); null with nothing to say. A lock is a plain
+/// statement.
+({String text, bool warns})? _tempoNote(BuildContext context) {
+  final l10n = context.l10n;
+  // Setup has no band for notices, so a refused tempo is said here, for as
+  // long as its notice stands.
+  final refused = context.selectNotices<NoticeText?>((state) {
+    final notice = state.message?.notice;
+    return notice?.id == AppNoticeId.tempoRefused ? notice?.title : null;
+  });
+  final (:locked, :clockOwns, :follow) = context
+      .select<
+        LooperBloc,
+        ({bool locked, bool clockOwns, TempoFollowState follow})
+      >(
+        (bloc) => (
+          locked: tempoLocked(bloc.state),
+          clockOwns: clockOwnsTempo(bloc.state),
+          follow: bloc.state.tempoFollow,
+        ),
+      );
+  if (refused != null) return (text: refused(l10n), warns: true);
+  if (clockOwns) return (text: l10n.setupLoopTempoClockHelp, warns: false);
+  final line = tempoLockLine(l10n, clockOwns: false, follow: follow);
+  return line == null
+      ? null
+      : (text: line, warns: !locked && follow == TempoFollowState.retimes);
 }
 
 /// The Tempo block: the tempo in large figures (a tap types an exact tempo
 /// on the keypad), Tap tempo, and the time signature, which asks in a
 /// sheet.
 ///
-/// What the engine would refuse now can't be used, and the help says why the
-/// tempo is locked, or that a new tempo retimes the loops, and how to free the
-/// signature the loops hold. The lock is read again when a sheet answers: a
+/// The help says that a tap on the number types one, as the tempo panel does.
+/// What the engine would refuse now can't be used, and the help then says why
+/// the tempo is locked, or that a new tempo retimes the loops, and how to free
+/// the signature the loops hold. The lock is read again when a sheet answers: a
 /// take can start while it is open.
 class LoopTempoBlock extends StatelessWidget {
   /// Creates a [LoopTempoBlock].
@@ -114,37 +143,19 @@ class LoopTempoBlock extends StatelessWidget {
         tempo: tempoLocked(state),
         signature: signatureLocked(state),
         hasLoops: state.hasContent,
-        clockOwns: clockOwnsTempo(state),
-        follow: state.tempoFollow,
       );
     });
-    // Setup has no band for notices, so a refused tempo is said here, for as
-    // long as its notice stands.
-    final refused = context.selectNotices<NoticeText?>((state) {
-      final notice = state.message?.notice;
-      return notice?.id == AppNoticeId.tempoRefused ? notice?.title : null;
-    });
+    final note = _tempoNote(context);
+    final (min, max) = kTempoRange;
     return SetupBlock(
       title: l10n.loopTempoEntryTitle,
       help: [
-        if (refused != null)
-          refused(l10n)
-        else if (lock.clockOwns)
-          l10n.setupLoopTempoClockHelp
-        else
-          tempoLockLine(l10n, clockOwns: false, follow: lock.follow) ??
-              l10n.setupLoopTempoHelp,
+        note?.text ?? l10n.stageTempoTypeHint(min.round(), max.round()),
         // A count-in over empty tracks holds the signature too, with nothing
         // to clear.
         if (lock.signature && lock.hasLoops) l10n.setupLoopSignatureLocked,
       ].join(' '),
-      // Amber for what a change is about to do and for a refused one; a lock
-      // is a plain statement.
-      helpColor:
-          refused != null ||
-              (!lock.tempo && lock.follow == TempoFollowState.retimes)
-          ? context.setupPalette.amber
-          : null,
+      helpColor: (note?.warns ?? false) ? context.setupPalette.amber : null,
       children: [
         LoopBlockFoot(
           ownHeight: true,
@@ -408,10 +419,11 @@ class LoopCountInBlock extends StatelessWidget {
 }
 
 /// Move the tempo (no place on the board): the tempo slider across the
-/// tempo range, in whole or hundredth steps. A drag shows the tempo it
-/// would set and sets it on release; a double tap goes back to the tempo
-/// the page opened with. While the tempo is locked it is dimmed, and a drag
-/// the lock lands under sets nothing.
+/// tempo range in whole beats, between the tempo panel's minus and plus. A
+/// drag shows the tempo it would set and sets it on release; a tap on the
+/// track does nothing, since it would retime the loops by accident; a double
+/// tap goes back to the tempo the page opened with. While the tempo is locked
+/// it is dimmed, and a drag the lock lands under sets nothing.
 class LoopTempoMoveBlock extends StatefulWidget {
   /// Creates a [LoopTempoMoveBlock].
   const new({super.key});
@@ -421,18 +433,15 @@ class LoopTempoMoveBlock extends StatefulWidget {
 }
 
 class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
-  /// Whether the slider moves in hundredths rather than whole beats.
-  bool _fine = false;
+  final _steps = TempoSteps();
   double? _draft;
   double? _opening;
 
   static final double _min = kTempoRange.$1;
   static final double _max = kTempoRange.$2;
 
-  double _bpmOf(double fraction) {
-    final bpm = _min + fraction * (_max - _min);
-    return _fine ? (bpm * 100).round() / 100 : bpm.roundToDouble();
-  }
+  double _bpmOf(double fraction) =>
+      (_min + fraction * (_max - _min)).roundToDouble();
 
   void _dropDraft() {
     if (mounted) setState(() => _draft = null);
@@ -445,9 +454,24 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     setState(() => _draft = null);
     final looper = context.read<LooperBloc>().state;
     if (bpm == null || tempoLocked(looper)) return;
-    unawaited(
-      _setTempo(context.read<TempoCubit>(), context.read<NoticesCubit>(), bpm),
+    _steps.reset();
+    unawaited(_set(bpm));
+  }
+
+  Future<void> _set(double bpm) async {
+    final result = await _setTempo(
+      context.read<TempoCubit>(),
+      context.read<NoticesCubit>(),
+      bpm,
     );
+    if (!result.isOk) _steps.reset();
+  }
+
+  /// [delta] BPM away from [live], the tempo the page shows.
+  void _step(double live, double delta) {
+    if (tempoLocked(context.read<LooperBloc>().state)) return;
+    final bpm = _steps.step(live, delta);
+    if (bpm != null) unawaited(_set(bpm));
   }
 
   @override
@@ -466,42 +490,57 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     String words(double bpm) => bpm > 0
         ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
         : l10n.loopTempoUnset;
+    final note = _tempoNote(context);
     return SetupBlock(
       title: l10n.setupLoopTempoMoveTitle,
-      headRight: SizedBox(
-        width: 340,
-        child: SetupChoice<bool>(
-          values: const [false, true],
-          selected: _fine,
-          size: 21,
-          label: (fine) =>
-              fine ? l10n.loopTempoStepFine : l10n.loopTempoStepWhole,
-          keyOf: (fine) =>
-              Key(fine ? 'loop_tempo_step_fine' : 'loop_tempo_step_whole'),
-          onChanged: (fine) => setState(() => _fine = fine),
-        ),
-      ),
+      help: note?.text,
+      helpColor: (note?.warns ?? false) ? context.setupPalette.amber : null,
       children: [
         LoopBlockFoot(
           ownHeight: true,
-          child: Opacity(
-            opacity: locked ? 0.4 : 1,
-            child: SetupSlider(
-              key: const Key('loop_tempo_slider'),
-              value: fraction,
-              label: words(bpm),
-              semanticLabel: l10n.loopTempoSliderLabel,
-              labelOf: (fraction) => words(_bpmOf(fraction)),
-              step: (_fine ? 0.01 : 1) / (_max - _min),
-              low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-              high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-              onChanged: locked
-                  ? null
-                  : (fraction) => setState(() => _draft = _bpmOf(fraction)),
-              onChangeEnd: (_) => _commit(_draft),
-              onChangeCancel: _dropDraft,
-              onDoubleTap: () => _commit(_opening),
-            ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              // As high as the slider's track.
+              TempoStepButton(
+                key: const Key('loop_tempo_minus'),
+                faster: false,
+                width: 84,
+                height: 56,
+                onStep: (delta) => _step(live, delta),
+              ),
+              Expanded(
+                child: Opacity(
+                  opacity: locked ? 0.4 : 1,
+                  child: SetupSlider(
+                    key: const Key('loop_tempo_slider'),
+                    value: fraction,
+                    label: words(bpm),
+                    semanticLabel: l10n.loopTempoSliderLabel,
+                    labelOf: (fraction) => words(_bpmOf(fraction)),
+                    step: 1 / (_max - _min),
+                    low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
+                    high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
+                    jumpsOnTap: false,
+                    onChanged: locked
+                        ? null
+                        : (fraction) =>
+                              setState(() => _draft = _bpmOf(fraction)),
+                    onChangeEnd: (_) => _commit(_draft),
+                    onChangeCancel: _dropDraft,
+                    onDoubleTap: () => _commit(_opening),
+                  ),
+                ),
+              ),
+              TempoStepButton(
+                key: const Key('loop_tempo_plus'),
+                faster: true,
+                width: 84,
+                height: 56,
+                onStep: (delta) => _step(live, delta),
+              ),
+            ],
           ),
         ),
       ],
