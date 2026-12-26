@@ -1,10 +1,10 @@
 import 'package:looper_repository/looper_repository.dart';
 
 /// Starts every track of [state] that holds audio, on the loop's next top
-/// and from its own beginning when [aligned]. Song and Band play one section at a time
-/// (#1077, #1323): a Play for each would start the first and leave the last
-/// waiting to replace it, so every other track (Band's rhythm) starts and
-/// one section, the last that sounded.
+/// and from its own beginning when [aligned]. Song and Band play one section
+/// at a time (#1077, #1323): a Play for each would start the first and leave
+/// the last waiting to replace it, so every other track (Band's rhythm)
+/// starts and one section, the last that sounded.
 ///
 /// [unmute] runs first on each track it starts; one it refuses is left as it
 /// was. Returns whether every track was accepted, and false with none.

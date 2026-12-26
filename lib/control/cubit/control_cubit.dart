@@ -2514,23 +2514,32 @@ class ControlCubit({
     return _startTrack(channel).isOk;
   }
 
-  /// Stops [channel] as Track stop says. With no other track heard the whole
-  /// rig stops with it, as the last mute parks it, so playing it again brings
-  /// back what ran with it. The engine lets the primary do the same in Sync.
+  /// Stops [channel] as Track stop says. A stop that lands at once with no
+  /// other track heard stops the whole rig, as the last mute parks it, so
+  /// playing it again brings back what ran with it. One that waits stops only
+  /// its own track: the rig's would also stop what is played meanwhile, such
+  /// as the verse that follows a chorus. The engine lets the primary stop
+  /// everything in Sync.
   bool _stopTrack(int channel) {
     final fadeSeconds = _transportNow.stop == TrackStop.fade
         ? _footFadeActions.secondsOf(channel)
         : null;
+    // A Fade with no time to use (a take being recorded, or times that could
+    // not be read) stops now.
+    final when = _transportNow.stop == TrackStop.fade && fadeSeconds == null
+        ? TrackStop.now
+        : _transportNow.stop;
+    final track = _trackAt(channel);
+    final atOnce =
+        track != null &&
+        !track.isCapturing &&
+        (when == TrackStop.now || track.wait != null);
     return _looper
         .stopTrackWhen(
-          // A Fade with no time to use (a take being recorded, or times that
-          // could not be read) stops now.
-          _transportNow.stop == TrackStop.fade && fadeSeconds == null
-              ? TrackStop.now
-              : _transportNow.stop,
+          when,
           channel: channel,
           fadeSeconds: fadeSeconds ?? 0,
-          all: _isOnlyTrackHeard(channel),
+          all: atOnce && _isOnlyTrackHeard(channel),
         )
         .isOk;
   }

@@ -397,6 +397,36 @@ void main() {
       expect(playing(), {0, 2});
     });
 
+    test('a track played while the last one heard waits for its End plays '
+        'on', () async {
+      await stop(); // track 1 is the one to follow
+      rig.looper.setMute(muted: true, channel: 2);
+      rig.control.selectTrack(0);
+      await rig.transport.setStop(TrackStop.end);
+      await rig.transport.setStart(TrackStart.aligned);
+      await rig.poll();
+      await stop();
+      // Not the whole rig, which would take track 1 along.
+      expect(rig.engine.trackStops.last.all, isFalse);
+      rig.control.selectTrack(1);
+      await recPlay();
+      expect(wait(0), TrackWait.end);
+      expect(wait(1), TrackWait.start);
+      await top();
+      expect(playing(), {1, 2});
+    });
+
+    test('a second STOP on the last track heard stops the rig', () async {
+      rig.looper.setMute(muted: true);
+      rig.looper.setMute(muted: true, channel: 2);
+      await rig.transport.setStop(TrackStop.end);
+      await rig.poll();
+      await stop();
+      await stop();
+      expect(rig.engine.trackStops.map((stop) => stop.all), [false, true]);
+      expect(playing(), isEmpty);
+    });
+
     test('REC/PLAY calls a waiting stop off, without overdubbing', () async {
       await rig.transport.setStop(TrackStop.end);
       await stop();
