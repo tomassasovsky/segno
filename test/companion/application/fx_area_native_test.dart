@@ -1,0 +1,752 @@
+@Tags(['fuzz'])
+library;
+
+import 'dart:convert';
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/companion/application/fx_area.dart';
+import 'package:segno/l10n/gen/app_localizations_en.dart';
+import 'package:segno/l10n/gen/app_localizations_es.dart';
+import 'package:segno/looper/model/board_control.dart';
+import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno/looper/model/sound_board.dart' show PedalKind;
+
+import '../../helpers/test_asset_bundle.dart';
+import '../../helpers/test_fx_catalogue.dart';
+import '../helpers/companion_rig.dart';
+
+const _ok = CommandAnswer.ok();
+const _voice = 'input:0';
+const _voiceChain = FxAddress(stage: FxStage.input);
+final Matcher _isDone = isA<CommandAnswer>()
+    .having((answer) => answer.status, 'status', ResultStatus.ok)
+    .having((answer) => answer.reason, 'reason', isNull)
+    .having((answer) => answer.undo, 'undo', isNotNull);
+
+Matcher _refused(CommandReason reason) => equals(CommandAnswer.refused(reason));
+
+extension on CompanionRig {
+  BoardInfo board(String spot, {String language = 'en'}) =>
+      shown(StateKeys.board(spot), boards: {spot}, language: language);
+
+  Map<String, PedalSettings> knobs(String spot) =>
+      shown<KnobsInfo>(StateKeys.knobs(spot), boards: {spot}).pedals;
+
+  List<PedalInfo> pedals(String spot) => [
+    for (final run in board(spot).runs) ...run.pedals,
+  ];
+
+  /// The drawings of the pedals of [spot], in order, and which are on.
+  List<(String, bool)> lit(String spot) {
+    final settings = knobs(spot);
+    return [
+      for (final pedal in pedals(spot)) (pedal.look, settings[pedal.slot]!.on),
+    ];
+  }
+
+  /// Puts a new [look] at the end of [chain] and answers how it is shown.
+  Future<PedalInfo> add(String look, {String chain = _voice}) async {
+    final spot = chain.startsWith('loop:')
+        ? 'track:${chain.split(':')[1]}'
+        : chain;
+    List<PedalInfo> there() => [
+      for (final pedal in pedals(spot))
+        if (pedal.chain == chain) pedal,
+    ];
+    final before = there().length;
+    final answer = await run(AddPedal(chain: chain, index: before, look: look));
+    expect(answer, _isDone, reason: look);
+    return there().last;
+  }
+
+  Future<void> undo(CommandAnswer answer) async =>
+      expect(await run(UndoEdit(answer.undo!)), _ok);
+
+  /// The shelf, once the ready-made sounds are read.
+  Future<ShelfInfo> shelf({String language = 'en'}) async {
+    Map<String, StateValue> view() =>
+        bridge.view(boards: const {}, language: language, shelf: true);
+    await until(() => view().containsKey(StateKeys.shelf), what: 'shelf');
+    return view()[StateKeys.shelf]! as ShelfInfo;
+  }
+
+  Future<void> saveSounds(List<FxUserPreset> sounds) =>
+      settings.saveFxUserPresets(FxUserPreset.encodeAll(sounds));
+}
+
+FxUserPreset _mine(String id, String name) => FxUserPreset(
+  id: id,
+  name: name,
+  isRack: true,
+  entries: [
+    BuiltInEffect(type: TrackEffectType.overdrive, module: 'Overdrive'),
+    BuiltInEffect(type: TrackEffectType.echo, enabled: false),
+  ],
+);
+
+void main() {
+  late FxCatalogue readyMade;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    readyMade = await FxCatalogueRepository(
+      source: AssetBundleFxCatalogueSource(TestAssetBundle()),
+    ).catalogue();
+  });
+
+  Future<CompanionRig> boot() =>
+      CompanionRig.boot(catalogue: TestFxCatalogue(loaded: readyMade));
+
+  group('$FxArea, over the native engine', () {
+    test('shows a pedal, its names in the language of the link', () async {
+      final rig = await boot();
+      expect(rig.board(_voice).runs.single.pedals, isEmpty);
+      expect(rig.board(_voice).sound, const BoardSound(changed: false));
+
+      final pedal = await rig.add('Reverb');
+      final board = rig.board(_voice);
+      expect(board.runs.single.input, 0);
+      expect(board.runs.single.chains, [_voice]);
+      expect(pedal.chain, _voice);
+      expect(pedal.plugin, isFalse);
+      expect(rig.lit(_voice), [('Reverb', true)]);
+      expect(rig.input(0).looks, const [LookInfo(look: 'Reverb', on: true)]);
+      expect(rig.input(1).looks, isEmpty);
+
+      final es = AppLocalizationsEs();
+      final spanish = rig.board(_voice, language: 'es').runs.single.pedals;
+      expect(
+        [for (final control in spanish.single.controls) control.label],
+        [
+          for (final control in boardControls(
+            es,
+            rig.looper.monitorEffects(0).single,
+          ))
+            control.label,
+        ],
+      );
+      expect(
+        spanish.single.controls.first.label,
+        isNot(pedal.controls.first.label),
+      );
+    });
+
+    test('shows a board only to a link that watches it', () async {
+      final rig = await boot();
+      await rig.add('Reverb');
+      Iterable<String> keys(Set<String> boards) => rig.bridge
+          .view(boards: boards, language: 'en', shelf: false)
+          .keys
+          .where((key) => key.contains('board/') || key.contains('knobs/'));
+      expect(keys({}), isEmpty);
+      expect(keys({_voice}), ['board/input:0', 'knobs/input:0']);
+      // What the rig does not have, and what is no board.
+      expect(keys({'track:9', 'input:7', 'loop:0:0'}), isEmpty);
+    });
+
+    test('says of every control what the console says', () async {
+      final rig = await boot();
+      final l10n = AppLocalizationsEn();
+      for (final look in PedalKind.values.expand((kind) => kind.pedals)) {
+        final pedal = await rig.add(look);
+        expect(pedal.look, look);
+        expect(pedal.controls, isNotEmpty, reason: look);
+        expect(
+          pedal.controls.any((control) => control.face),
+          // The two that are all treadle.
+          look != 'Wah' && look != 'Whammy',
+          reason: '$look has knobs',
+        );
+        List<BoardControl> controls() =>
+            boardControls(l10n, rig.looper.monitorEffects(0).single);
+        for (final (i, PedalControl(:index, :label, :rest, :choices))
+            in pedal.controls.indexed) {
+          final control = controls()[i];
+          final what = '$look, $label';
+          expect(label, control.label);
+          if (choices != null) {
+            expect(choices, [
+              for (var at = 0; at < control.param.steps; at++)
+                control.text(l10n, at: at / (control.param.steps - 1)),
+            ], reason: what);
+          }
+          expect(control.param.isStepped, choices != null, reason: what);
+          for (var at = 0; at < 10; at++) {
+            final setting = at / 9;
+            final turned = SetKnob(
+              chain: _voice,
+              slot: pedal.slot,
+              index: index,
+              setting: setting,
+            );
+            expect(await rig.run(turned), _ok, reason: what);
+            final shown = rig.knobs(_voice)[pedal.slot]!.values[index];
+            // A choice can bring other controls: it is not here then.
+            if (shown == null) break;
+            expect(shown.text, controls()[i].text(l10n), reason: what);
+            if (choices == null) {
+              expect(shown.setting, closeTo(setting, .0001), reason: what);
+              expect(shown.text, control.text(l10n, at: setting));
+            } else {
+              final position = (shown.setting * (choices.length - 1)).round();
+              expect(shown.text, choices[position], reason: what);
+              expect(position, (setting * (choices.length - 1)).round());
+            }
+          }
+          await rig.run(
+            SetKnob(
+              chain: _voice,
+              slot: pedal.slot,
+              index: index,
+              setting: rest,
+            ),
+          );
+        }
+        await rig.run(RemovePedal(chain: _voice, slot: pedal.slot));
+      }
+    });
+
+    test('loads each ready-made sound by its id', () async {
+      final rig = await boot();
+      final shelf = await rig.shelf();
+      final sounds = [for (final family in shelf.families) ...family.sounds];
+      expect(sounds, hasLength(159));
+      expect(sounds.map((sound) => sound.id).toSet(), hasLength(159));
+      expect(sounds.where((sound) => sound.name == 'Double'), hasLength(2));
+      for (final SoundInfo(:id, :name, :looks) in sounds) {
+        expect(
+          await rig.run(LoadSound(spot: _voice, sound: id)),
+          _isDone,
+          reason: name,
+        );
+        expect(
+          rig.board(_voice).sound,
+          BoardSound(id: id, name: name, changed: false),
+        );
+        expect(rig.input(0).looks, looks, reason: name);
+      }
+
+      // And none at all.
+      final none = await rig.run(const LoadSound(spot: _voice, sound: null));
+      expect(none, _isDone);
+      expect(rig.input(0).looks, isEmpty);
+      await rig.undo(none);
+      expect(rig.board(_voice).sound.name, sounds.last.name);
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('has the pedals of the shelf, and the families without their last '
+        'word', () async {
+      final rig = await boot();
+      final shelf = await rig.shelf();
+      expect(
+        [
+          for (final group in shelf.groups)
+            [for (final pedal in group.pedals) pedal.look],
+        ],
+        [for (final kind in PedalKind.values) kind.pedals],
+      );
+      expect(
+        [for (final family in shelf.families) family.name],
+        [
+          'Drum',
+          'Dub',
+          "Ed's",
+          'Guitar',
+          'Lo-Fi',
+          'Rhythmic',
+          'Studio',
+          'Vocal',
+          'Vocal Tuner',
+        ],
+      );
+      final es = AppLocalizationsEs();
+      final spanish = await rig.shelf(language: 'es');
+      expect(spanish.groups.first.name, es.boardDrive);
+      expect(spanish.groups[1].name, es.boardReverb);
+    });
+
+    test('a pedal switched on in a dark rack lights only itself', () async {
+      final rig = await boot();
+      final shelf = await rig.shelf();
+      final sound = shelf.families
+          .expand((family) => family.sounds)
+          .firstWhere((sound) => sound.looks.length > 3);
+      await rig.run(LoadSound(spot: _voice, sound: sound.id));
+      final rack = rig.looper.monitorEffects(0).first.rack!;
+      rig.runtime.fxEdits.setGroupEnabled(_voiceChain, rack.id, enabled: false);
+      expect(rig.lit(_voice).map((pedal) => pedal.$2), everyElement(isFalse));
+
+      final pedal = rig.pedals(_voice)[1];
+      final on = await rig.run(
+        SetPedalOn(chain: _voice, slot: pedal.slot, on: true),
+      );
+      expect(on, _isDone);
+      expect(rig.lit(_voice), [
+        for (final (i, look) in sound.looks.indexed) (look.look, i == 1),
+      ]);
+
+      await rig.undo(on);
+      expect(rig.lit(_voice).map((pedal) => pedal.$2), everyElement(isFalse));
+      expect(rig.looper.monitorEffects(0).first.rack!.bypassed, isTrue);
+      expect(
+        rig.looper.monitorEffects(0).map((entry) => entry.enabled),
+        everyElement(isTrue),
+      );
+    });
+
+    test('puts the switch back when there is no room', () async {
+      final rig = await boot();
+      final big = BuiltInEffect(type: TrackEffectType.roomVerb);
+      // Off, so that it costs nothing yet.
+      rig.looper.setTrackEffects(
+        channel: 0,
+        effects: [big.copyWith(enabled: false, module: 'Reverb')],
+      );
+      var answer = _ok;
+      for (var i = 0; i < 200 && answer.status == ResultStatus.ok; i++) {
+        answer = await rig.run(
+          AddPedal(chain: 'track:${1 + i % 7}', index: 0, look: 'Reverb'),
+        );
+      }
+      expect(answer, _refused(CommandReason.noRoom));
+
+      final slot = rig.pedals('track:0').single.slot;
+      expect(
+        await rig.run(SetPedalOn(chain: 'track:0', slot: slot, on: true)),
+        _refused(CommandReason.noRoom),
+      );
+      expect(rig.lit('track:0'), [('Reverb', false)]);
+    });
+
+    test('keeps every pedal when a sound has no room', () async {
+      final rig = await boot();
+      await rig.record(0);
+      await rig.add('Echo', chain: 'loop:0:0');
+      await rig.add('Overdrive', chain: 'track:0');
+      var answer = _ok;
+      for (var i = 0; i < 200 && answer.status == ResultStatus.ok; i++) {
+        answer = await rig.run(
+          AddPedal(chain: 'track:${1 + i % 7}', index: 0, look: 'Reverb'),
+        );
+      }
+      int cost(FxPreset preset) => [
+        for (final entry in fxRackEntries(preset, onlyEnabled: true))
+          fxEntryCostNs(entry),
+      ].fold(0, (all, each) => all + each);
+      final heaviest = readyMade.presets.reduce(
+        (a, b) => cost(a) > cost(b) ? a : b,
+      );
+      expect(
+        await rig.run(LoadSound(spot: 'track:0', sound: heaviest.id)),
+        _refused(CommandReason.noRoom),
+      );
+      expect(rig.lit('track:0'), const [('Echo', true), ('Overdrive', true)]);
+    });
+
+    test('effects off and on again are one step each', () async {
+      final rig = await boot();
+      await rig.record(0);
+      await rig.add('Reverb', chain: 'track:0');
+      final echo = await rig.add('Echo', chain: 'loop:0:0');
+      await rig.run(SetPedalOn(chain: 'loop:0:0', slot: echo.slot, on: false));
+      const before = [('Echo', false), ('Reverb', true)];
+      expect(rig.lit('track:0'), before);
+
+      final off = await rig.run(const SetEffectsOn(spot: 'track:0', on: false));
+      expect(off, _isDone);
+      expect(rig.lit('track:0'), const [('Echo', false), ('Reverb', false)]);
+      expect(rig.track(0).looks, const [
+        LookInfo(look: 'Echo', on: false),
+        LookInfo(look: 'Reverb', on: false),
+      ]);
+      final on = await rig.run(const SetEffectsOn(spot: 'track:0', on: true));
+      expect(rig.lit('track:0'), before);
+      await rig.undo(on);
+      await rig.undo(off);
+      expect(rig.lit('track:0'), before);
+      final reverb = rig.pedals('track:0').last;
+      await rig.run(SetPedalOn(chain: 'track:0', slot: reverb.slot, on: false));
+      // Every one is off by its own switch, so on is for them all.
+      final each = await rig.run(const SetEffectsOn(spot: 'track:0', on: true));
+      expect(rig.lit('track:0'), const [('Echo', true), ('Reverb', true)]);
+      await rig.undo(each);
+      expect(rig.lit('track:0'), const [('Echo', false), ('Reverb', false)]);
+      await rig.run(const SetEffectsOn(spot: 'track:0', on: true));
+      // Nothing to do, so nothing to take back.
+      expect(await rig.run(const SetEffectsOn(spot: 'track:0', on: true)), _ok);
+    });
+
+    test('a turned knob sends under 200 bytes', () async {
+      final rig = await boot();
+      final pedal = await rig.add('Reverb');
+      Map<String, StateValue> view() =>
+          rig.bridge.view(boards: {_voice}, language: 'en', shelf: false);
+      final before = view();
+      expect(
+        await rig.run(
+          SetKnob(
+            chain: _voice,
+            slot: pedal.slot,
+            index: pedal.controls.first.index,
+            setting: 1 / 3,
+          ),
+        ),
+        _ok,
+      );
+      final after = view();
+      final changed = {
+        for (final MapEntry(:key, :value) in after.entries)
+          if (before[key] != value) key: value,
+      };
+      expect(changed.keys, ['knobs/input:0']);
+      final frame = CompanionCodec.encode(Patch(revision: 1, state: changed));
+      expect(utf8.encode(frame).length, lessThan(200));
+    });
+
+    test('takes back what a pedal edit did', () async {
+      final rig = await boot();
+      final first = await rig.add('Overdrive');
+      final added = await rig.run(
+        const AddPedal(chain: _voice, index: 0, look: 'Wah'),
+      );
+      expect(rig.lit(_voice), [('Wah', true), ('Overdrive', true)]);
+      final removed = await rig.run(
+        RemovePedal(chain: _voice, slot: first.slot),
+      );
+      expect(rig.lit(_voice), [('Wah', true)]);
+      final loaded = await rig.run(
+        LoadSound(spot: _voice, sound: readyMade.presets.first.id),
+      );
+
+      await rig.undo(loaded);
+      expect(rig.lit(_voice), [('Wah', true)]);
+      await rig.undo(removed);
+      expect(rig.lit(_voice), [('Wah', true), ('Overdrive', true)]);
+      expect(rig.pedals(_voice).last.slot, first.slot);
+      await rig.undo(added);
+      expect(rig.lit(_voice), [('Overdrive', true)]);
+      // Once.
+      expect(
+        await rig.run(UndoEdit(added.undo!)),
+        _refused(CommandReason.notFound),
+      );
+
+      final saved = decodeFxChain(await rig.settings.loadMonitorEffects(0));
+      expect(saved.entries.single.slotId, first.slot);
+    });
+
+    test('refuses to take back what other hands changed since', () async {
+      final rig = await boot();
+      final pedal = await rig.add('Overdrive');
+      final removed = await rig.run(
+        RemovePedal(chain: _voice, slot: pedal.slot),
+      );
+      expect(
+        await rig.bridge.run(UndoEdit(removed.undo!), deviceId: 'tablet'),
+        _refused(CommandReason.notFound),
+      );
+      await rig.undo(removed);
+
+      final off = SetPedalOn(chain: _voice, slot: pedal.slot, on: false);
+      final edits = rig.runtime.fxEdits;
+      final switched = await rig.run(off);
+      edits.setParameter(_voiceChain, pedal.slot, 0, .9);
+      expect(
+        await rig.run(UndoEdit(switched.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.lit(_voice), [('Overdrive', false)]);
+
+      final added = await rig.run(
+        const AddPedal(chain: _voice, index: 1, look: 'Wah'),
+      );
+      edits.setChainEnabled(_voiceChain, enabled: false);
+      expect(
+        await rig.run(UndoEdit(added.undo!)),
+        _refused(CommandReason.notFound),
+      );
+      expect(rig.pedals(_voice), hasLength(2));
+    });
+
+    test('a knob turned and put back does not stand in the way', () async {
+      final rig = await boot();
+      final added = await rig.run(
+        const AddPedal(chain: _voice, index: 0, look: 'Reverb'),
+      );
+      final pedal = rig.pedals(_voice).single;
+      final index = pedal.controls.first.index;
+      final before = rig.knobs(_voice)[pedal.slot]!.values[index]!.setting;
+      for (final setting in [.9, before]) {
+        await rig.run(
+          SetKnob(
+            chain: _voice,
+            slot: pedal.slot,
+            index: index,
+            setting: setting,
+          ),
+        );
+      }
+      await rig.undo(added);
+      expect(rig.pedals(_voice), isEmpty);
+    });
+
+    test('a track runs through what it recorded, then its own', () async {
+      final rig = await boot();
+      await rig.add('Overdrive');
+      await rig.run(const SetInputRecords(input: 0, channel: 0, on: true));
+      await rig.record(0);
+      final run = rig.board('track:0').runs.single;
+      expect(run.input, 0);
+      expect(run.chains, ['loop:0:0', 'track:0']);
+      expect(run.pedals.single.chain, 'loop:0:0');
+
+      await rig.add('Reverb', chain: 'track:0');
+      expect(rig.lit('track:0'), [('Overdrive', true), ('Reverb', true)]);
+      // The recorded one is in what Stop ends, and so is one beside it.
+      final own = rig.looper.trackEffects(0).single;
+      expect(own.placement, rig.looper.laneEffects(0, 0).single.placement);
+
+      // A sound takes the place of all of them, in one step.
+      final loaded = await rig.run(
+        LoadSound(spot: 'track:0', sound: readyMade.presets.first.id),
+      );
+      expect(loaded, _isDone);
+      expect(rig.looper.laneEffects(0, 0), isEmpty);
+      expect(
+        rig.board('track:0').sound,
+        BoardSound(
+          id: readyMade.presets.first.id,
+          name: readyMade.presets.first.name.trim(),
+          changed: false,
+        ),
+      );
+      await rig.undo(loaded);
+      expect(rig.lit('track:0'), [('Overdrive', true), ('Reverb', true)]);
+    });
+
+    test('a track of two inputs has a cable for each, and theirs', () async {
+      final rig = await boot();
+      for (final input in [0, 1]) {
+        final on = SetInputRecords(input: input, channel: 0, on: true);
+        expect(await rig.run(on), _ok);
+      }
+      await rig.record(0);
+      await rig.add('Echo', chain: 'loop:0:1');
+      final runs = rig.board('track:0').runs;
+      expect(
+        [for (final run in runs) (run.input, run.chains.single)],
+        [(0, 'loop:0:0'), (1, 'loop:0:1'), (null, 'track:0')],
+      );
+      expect(runs[1].pedals.single.look, 'Echo');
+    });
+
+    test('a plugin is a box with a name and a switch', () async {
+      final rig = await boot();
+      const spot = 'track:0';
+      rig.looper.setTrackEffects(
+        channel: 0,
+        effects: const [
+          PluginEffect(
+            ref: PluginRef(format: PluginFormat.clap, id: 'some.plugin'),
+            name: 'Big Room',
+            paramValues: {1: .5},
+          ),
+        ],
+      );
+      // It looks for the plugin, which outlasts a short test.
+      await rig.looper.pluginCatalog.scan();
+      final pedal = rig.pedals(spot).single;
+      expect(pedal.name, 'Big Room');
+      expect(pedal.plugin, isTrue);
+      expect(pedal.controls, isEmpty);
+      expect(
+        await rig.run(SetPedalOn(chain: spot, slot: pedal.slot, on: false)),
+        _isDone,
+      );
+      expect(rig.lit(spot), [('Plugin', false)]);
+      expect(
+        await rig.run(
+          SetKnob(chain: spot, slot: pedal.slot, index: 0, setting: .5),
+        ),
+        _refused(CommandReason.notFound),
+      );
+    });
+
+    test('loads what the player saved, as it is now', () async {
+      final rig = await boot();
+      await rig.saveSounds([_mine('mine-1', 'My voice')]);
+      expect((await rig.shelf()).saved, const [
+        SoundInfo(
+          id: 'mine-1',
+          name: 'My voice',
+          looks: [
+            LookInfo(look: 'Overdrive', on: true),
+            LookInfo(look: 'Echo', on: false),
+          ],
+        ),
+      ]);
+      expect(
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-1')),
+        _isDone,
+      );
+      expect(
+        rig.board(_voice).sound,
+        const BoardSound(id: 'mine-1', name: 'My voice', changed: false),
+      );
+      await rig.run(
+        SetPedalOn(
+          chain: _voice,
+          slot: rig.pedals(_voice).first.slot,
+          on: false,
+        ),
+      );
+      expect(rig.board(_voice).sound.changed, isTrue);
+
+      // Saved a moment ago: it loads, and the shelf has it soon.
+      await rig.saveSounds([_mine('mine-2', 'My guitar')]);
+      expect(
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-2')),
+        _isDone,
+      );
+      expect(
+        await rig.run(const LoadSound(spot: _voice, sound: 'mine-1')),
+        _refused(CommandReason.notFound),
+      );
+      await rig.saveSounds([_mine('mine-3', 'My keys')]);
+      var shelf = await rig.shelf();
+      expect(shelf.saved.single.name, 'My guitar');
+      final watch = rig.bridge.changes.listen((_) async {
+        shelf = await rig.shelf();
+      });
+      addTearDown(watch.cancel);
+      await rig.until(
+        () => shelf.saved.single.name == 'My keys',
+        what: 'keys on the shelf',
+      );
+    });
+
+    test('has a shelf without the ready-made sounds', () async {
+      final rig = await CompanionRig.boot(
+        catalogue: TestFxCatalogue(failure: StateError('no assets')),
+      );
+      final shelf = await rig.shelf();
+      expect(shelf.families, isEmpty);
+      expect(shelf.groups, isNotEmpty);
+      expect(rig.log.lines, ['E companion ready-made sounds']);
+    });
+
+    test('shows no pedal that the console only tries out', () async {
+      final rig = await boot();
+      final edits = rig.runtime.fxEdits;
+      await rig.add('Overdrive');
+      final trial = edits.addition(
+        _voiceChain,
+        const FxModuleChoice('Reverb'),
+        placement: FxPlacement.pre,
+      )!;
+      await edits.playTrial(_voiceChain, trial);
+      expect(rig.looper.monitorEffects(0), hasLength(2));
+      expect(rig.lit(_voice), [('Overdrive', true)]);
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final change = rig.bridge.changes.first;
+      await edits.keepTrial(_voiceChain, trial.trial, groupId: trial.groupId);
+      await change.timeout(const Duration(seconds: 5));
+      expect(rig.lit(_voice), [('Overdrive', true), ('Reverb', true)]);
+    });
+
+    test('refuses what is not there or not possible', () async {
+      final rig = await boot();
+      final slot = (await rig.add('Reverb')).slot;
+      for (final (command, reason) in [
+        (
+          const AddPedal(chain: 'input:7', index: 0, look: 'Wah'),
+          CommandReason.notFound,
+        ),
+        (
+          const AddPedal(chain: 'loop:0:0', index: 0, look: 'Wah'),
+          CommandReason.notFound,
+        ),
+        (
+          const AddPedal(chain: 'somewhere', index: 0, look: 'Wah'),
+          CommandReason.notFound,
+        ),
+        (
+          const AddPedal(chain: _voice, index: 0, look: 'Toaster'),
+          CommandReason.notFound,
+        ),
+        (
+          const AddPedal(chain: _voice, index: 2, look: 'Wah'),
+          CommandReason.invalid,
+        ),
+        (
+          const AddPedal(chain: _voice, index: -1, look: 'Wah'),
+          CommandReason.invalid,
+        ),
+        (
+          const RemovePedal(chain: _voice, slot: 'gone'),
+          CommandReason.notFound,
+        ),
+        (
+          const SetPedalOn(chain: 'track:0', slot: 'gone', on: true),
+          CommandReason.notFound,
+        ),
+        (
+          SetPedalOn(chain: 'input:1', slot: slot, on: false),
+          CommandReason.notFound,
+        ),
+        (
+          SetKnob(chain: _voice, slot: slot, index: 31, setting: .5),
+          CommandReason.notFound,
+        ),
+        (
+          SetKnob(chain: _voice, slot: slot, index: 0, setting: 1.1),
+          CommandReason.invalid,
+        ),
+        (
+          SetKnob(chain: _voice, slot: slot, index: 0, setting: double.nan),
+          CommandReason.invalid,
+        ),
+        (const LoadSound(spot: _voice, sound: 'gone'), CommandReason.notFound),
+        (
+          const LoadSound(spot: 'loop:0:0', sound: null),
+          CommandReason.notFound,
+        ),
+        (
+          const SetEffectsOn(spot: 'track:8', on: false),
+          CommandReason.notFound,
+        ),
+        (const UndoEdit('fx-99'), CommandReason.notFound),
+      ]) {
+        expect(await rig.run(command), _refused(reason), reason: '$command');
+      }
+      expect(rig.lit(_voice), [('Reverb', true)]);
+    });
+
+    test('refuses every change while a session loads', () async {
+      final rig = await boot();
+      final slot = (await rig.add('Reverb')).slot;
+      final off = await rig.run(
+        SetPedalOn(chain: _voice, slot: slot, on: false),
+      );
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+      for (final command in [
+        SetPedalOn(chain: _voice, slot: slot, on: true),
+        SetKnob(chain: _voice, slot: slot, index: 0, setting: .5),
+        const AddPedal(chain: _voice, index: 0, look: 'Wah'),
+        RemovePedal(chain: _voice, slot: slot),
+        const LoadSound(spot: _voice, sound: null),
+        const SetEffectsOn(spot: _voice, on: false),
+        UndoEdit(off.undo!),
+      ]) {
+        expect(await rig.run(command), _refused(CommandReason.sessionBusy));
+      }
+      expect(rig.lit(_voice), [('Reverb', false)]);
+    });
+  });
+}
