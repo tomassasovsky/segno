@@ -36,6 +36,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
+import 'fake_sound_control.dart';
 import 'helpers.dart';
 import 'test_log.dart';
 import 'text_fit.dart';
@@ -44,39 +45,6 @@ class MockSoundBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
 class MockSoundRepository extends Mock implements LooperRepository;
-
-/// The control's own state, taking the two changes the page makes to it.
-class FakeSoundControl extends Cubit<ControlState> implements ControlCubit {
-  new() : super(const ControlState());
-
-  /// Whether the next change is refused for room.
-  bool full = false;
-
-  void _admit() {
-    if (full) throw const FxReachOverBudget();
-  }
-
-  /// Puts [next] in force, as another page would.
-  void put(ControlState next) => emit(next);
-
-  @override
-  Future<void> setGlobalBindings(PedalBindingSet next) async {
-    if (next == state.globalBindings) return;
-    _admit();
-    emit(state.copyWith(globalBindings: next));
-  }
-
-  @override
-  Future<void> changePedalSetup(
-    PedalSetup Function(PedalSetup current) change,
-  ) async {
-    _admit();
-    emit(state.copyWith(pedalSetup: change(state.pedalSetup)));
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 class _MockSoundPedal extends MockCubit<PedalState> implements PedalCubit;
 

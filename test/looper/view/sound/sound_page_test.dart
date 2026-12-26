@@ -981,7 +981,7 @@ void main() {
       await undo(tester, sound);
       expect(now().of(target), isEmpty);
 
-      sound.control.full = true;
+      sound.control.fill();
       await tap(tester, key('board_footswitch'));
       await tap(tester, on(third));
       expect(now().of(target), isEmpty);
