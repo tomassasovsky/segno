@@ -50,6 +50,8 @@ import 'package:segno/notices/notices.dart';
 ///   Dismiss.
 /// - The rig uses inputs or outputs the interface lacks: warning, with Open
 ///   Sound and Dismiss.
+/// - The interface is on the USB port the touch screens share (SEG-302):
+///   warning, with Dismiss.
 ///
 /// It also ends the Clear all message (the stage raises it, with Undo) the
 /// moment the clear can no longer be undone (#1642): an Undo from any
@@ -87,6 +89,7 @@ class _StandingNoticesState extends State<StandingNotices> {
     };
     _syncDeviceLost(audio);
     _syncMaterialCleared(audio);
+    _syncSharedPort(audio);
     _set(
       AppNoticeId.engineStopped,
       !looper.status.isConnected && !lost ? true : null,
@@ -290,6 +293,28 @@ class _StandingNoticesState extends State<StandingNotices> {
     );
   }
 
+  /// Says it while playing and recording too, as the other standing messages
+  /// do: it stops nothing, and the player moves the interface when they can.
+  void _syncSharedPort(AudioSetupState audio) {
+    final name = audio.sharedPortDevice;
+    _set(
+      AppNoticeId.sharedPort,
+      name.isEmpty || audio.sharedPortDismissed ? null : name,
+      () => Notice(
+        id: AppNoticeId.sharedPort,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.sharedPortTitle(name),
+        body: (l10n) => l10n.sharedPortBody,
+        secondary: NoticeAction(
+          id: AppNoticeId.sharedPortDismiss,
+          label: (l10n) => l10n.dismiss,
+          closes: true,
+          onPressed: () => context.read<AudioSetupCubit>().dismissSharedPort(),
+        ),
+      ),
+    );
+  }
+
   void _syncMaterialCleared(AudioSetupState audio) {
     final reopen = audio.engineStatus.reopen;
     _set(
@@ -417,6 +442,8 @@ class _StandingNoticesState extends State<StandingNotices> {
         listenWhen: (previous, current) =>
             previous.deviceConnectivity != current.deviceConnectivity ||
             previous.connectivityDeviceName != current.connectivityDeviceName ||
+            previous.sharedPortDevice != current.sharedPortDevice ||
+            previous.sharedPortDismissed != current.sharedPortDismissed ||
             previous.engineStatus.reopen != current.engineStatus.reopen,
         listener: (_, _) => _sync(),
       ),

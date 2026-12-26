@@ -38,6 +38,12 @@ class AudioSetupCubit({
   /// left live for the length of the test body fails it however promptly the
   /// cubit is closed afterwards.
   final Duration _deviceRefreshInterval = const Duration(seconds: 1),
+
+  /// Whether a sound card is on the USB controller the touch screens use
+  /// (SEG-302). Null off the console, where no port is the wrong one.
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  final bool Function(int card)? _cardSharesTouchController,
 }) extends Cubit<AudioSetupState> {
   /// Creates an [AudioSetupCubit] backed by [_repository], persisting the
   /// config through [_settings]. [_guards] is the app's operation table, and
@@ -59,6 +65,7 @@ class AudioSetupCubit({
       ),
     );
     _followWarmUp(_repository.state.status);
+    _checkUsbPort(_repository.state.status);
     unawaited(_syncRecordOffset());
   }
 
@@ -99,6 +106,10 @@ class AudioSetupCubit({
 
   /// The pin the interface last answered to while present, and its name.
   (String, String) _lastPresent = ('', '');
+
+  /// The open interface whose USB port was last looked at, and whether audio
+  /// was still starting then; null while no interface is open.
+  ({String id, bool starting})? _portChecked;
 
   String get _lastPresentDeviceName => _lastPresent.$2;
 
@@ -840,6 +851,7 @@ class AudioSetupCubit({
       );
     }
     emit(settled);
+    _checkUsbPort(live);
     unawaited(_settings.saveAudioConfig(_storedConfig(settled)));
   }
 
@@ -965,6 +977,7 @@ class AudioSetupCubit({
     );
     _reconcileDraft();
     _detectConnectivity(looper.status);
+    _checkUsbPort(looper.status);
     _followWarmUp(looper.status);
     unawaited(_syncRecordOffset());
   }
@@ -1094,6 +1107,51 @@ class AudioSetupCubit({
       ),
     );
   }
+
+  /// Looks at the USB port of the interface that is open (SEG-302): once when
+  /// it opens, and once more when audio has started, as the touch screens may
+  /// come up after the interface at boot. Moving the interface unplugs it,
+  /// which ends the message and any dismissal.
+  void _checkUsbPort(EngineStatus status) {
+    final shares = _cardSharesTouchController;
+    if (shares == null) return;
+    if (!status.isConnected || !status.devicePresent) {
+      _portChecked = null;
+      emit(state.copyWith(sharedPortDevice: '', sharedPortDismissed: false));
+      return;
+    }
+    final id = state.playbackDeviceId.isNotEmpty
+        ? state.playbackDeviceId
+        : state.captureDeviceId;
+    final now = (id: id, starting: status.starting);
+    final before = _portChecked;
+    if (now == before) return;
+    _portChecked = now;
+    final card = _alsaCard(id);
+    final shared = card != null && shares(card);
+    final name = shared ? _interfaceName(status.deviceName) : '';
+    if (shared && state.sharedPortDevice != name) {
+      _log.warn(
+        'audio interface: $name shares its USB controller with a touch screen',
+      );
+    }
+    emit(
+      state.copyWith(
+        sharedPortDevice: name,
+        sharedPortDismissed: state.sharedPortDismissed && before?.id == id,
+      ),
+    );
+  }
+
+  /// The sound card in an ALSA device id (`:2,0`), or null for any other.
+  static int? _alsaCard(String id) {
+    final match = RegExp(r'^:(\d+),').firstMatch(id);
+    return match == null ? null : int.parse(match[1]!);
+  }
+
+  /// Takes the message about the USB port away until the interface is
+  /// plugged in again.
+  void dismissSharedPort() => emit(state.copyWith(sharedPortDismissed: true));
 
   static DeviceConnectivity _restoredConnectivity(EngineReopened? reopen) {
     if (reopen == null || reopen.retainedAll) {

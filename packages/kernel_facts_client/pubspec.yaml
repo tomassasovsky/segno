@@ -1,8 +1,8 @@
 name: kernel_facts_client
 description: >-
-  Data client for what the Linux kernel publishes under /proc: this boot's id
-  and the stat and uptime files the CPU load is counted from. Pure Dart; no
-  Flutter dependency.
+  Data client for what the Linux kernel publishes under /proc and /sys: this
+  boot's id, and whether a sound card shares its USB controller with a touch
+  screen. Pure Dart; no Flutter dependency.
 version: 0.1.0
 publish_to: none
 

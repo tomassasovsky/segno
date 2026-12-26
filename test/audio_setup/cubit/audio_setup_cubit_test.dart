@@ -85,6 +85,7 @@ void main() {
   AudioSetupCubit buildCubit({
     Duration deviceRefreshInterval = const Duration(seconds: 1),
     LogSink log = silentLog,
+    bool Function(int card)? cardSharesTouchController,
   }) => AudioSetupCubit(
     log: log,
     repository: repository,
@@ -92,7 +93,138 @@ void main() {
     guards: guards,
     backing: backing,
     deviceRefreshInterval: deviceRefreshInterval,
+    cardSharesTouchController: cardSharesTouchController,
   );
+
+  group('the USB port (SEG-302)', () {
+    const name = 'Scarlett 4i4 USB';
+    const open = EngineStatus(
+      deviceName: 'Playback Device',
+      sampleRate: 48000,
+      bufferFrames: 32,
+      isConnected: true,
+      devicePresent: true,
+    );
+    const unplugged = EngineStatus(
+      deviceName: 'Playback Device',
+      sampleRate: 48000,
+      bufferFrames: 32,
+      isConnected: true,
+    );
+
+    /// The cards looked at, and what the next look finds.
+    late List<int> looked;
+    late bool shared;
+
+    setUp(() {
+      looked = [];
+      shared = true;
+      when(() => repository.state).thenReturn(const LooperState(status: open));
+      when(() => repository.lastEngineConfig).thenReturn(
+        const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':2,0'),
+      );
+      when(repository.devices).thenReturn(const [
+        AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+        AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: true),
+      ]);
+    });
+
+    AudioSetupCubit console() {
+      final cubit = buildCubit(
+        cardSharesTouchController: (card) {
+          looked.add(card);
+          return shared;
+        },
+      );
+      addTearDown(cubit.close);
+      return cubit;
+    }
+
+    Future<void> tick(EngineStatus status) async {
+      when(() => repository.state).thenReturn(LooperState(status: status));
+      stateController.add(LooperState(status: status));
+      await pumpEventQueue();
+    }
+
+    test('names the interface on the shared port, looking once', () async {
+      final cubit = console();
+      expect(cubit.state.sharedPortDevice, name);
+      await tick(open);
+      await tick(open);
+      expect(looked, [2]);
+    });
+
+    test('says nothing on the right port', () {
+      shared = false;
+      expect(console().state.sharedPortDevice, isEmpty);
+    });
+
+    test('says nothing off the console', () async {
+      final cubit = buildCubit();
+      addTearDown(cubit.close);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+    });
+
+    test('does not look when no sound card is pinned', () {
+      for (final id in ['', 'Scarlett', 'hw:2,0']) {
+        when(() => repository.lastEngineConfig)
+            .thenReturn(EngineConfig(playbackDeviceId: id));
+        expect(console().state.sharedPortDevice, isEmpty);
+      }
+      expect(looked, isEmpty);
+    });
+
+    test('clears when unplugged and stays clear once moved', () async {
+      final cubit = console();
+      await tick(unplugged);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      shared = false;
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      expect(looked, [2, 2]);
+    });
+
+    test('a dismissal lasts until it is plugged in again', () async {
+      final cubit = console()..dismissSharedPort();
+      expect(cubit.state.sharedPortDismissed, isTrue);
+      // A reopen, as when the buffer changes: audio starts again.
+      await tick(
+        const EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          recordOffsetOwed: true,
+        ),
+      );
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(cubit.state.sharedPortDismissed, isTrue);
+
+      await tick(unplugged);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(cubit.state.sharedPortDismissed, isFalse);
+    });
+
+    test('looks again once audio has started, as the touch screens may come '
+        'up last', () async {
+      shared = false;
+      when(() => repository.state).thenReturn(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            warmingUp: true,
+          ),
+        ),
+      );
+      final cubit = console();
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      shared = true;
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+    });
+  });
 
   test('initial state has sensible defaults', () {
     final cubit = buildCubit();

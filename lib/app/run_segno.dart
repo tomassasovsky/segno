@@ -382,6 +382,9 @@ Future<void> runSegno(
         guards: registry,
         storage: storage,
         appliance: appliance,
+        cardSharesTouchController: appliance
+            ? soundCardSharesTouchController
+            : null,
         console: console,
         // The factory effects catalogue, through the app's asset bundle.
         fxCatalogue: FxCatalogueRepository(

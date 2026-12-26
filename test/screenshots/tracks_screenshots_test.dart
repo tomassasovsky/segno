@@ -3947,6 +3947,64 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
+    // SEG-302: the interface on the USB port the touch screens share, while
+    // the tracks play.
+    group('shared USB port', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final (device, large) in [
+          ('Scarlett 4i4 USB', false),
+          ('Scarlett 4i4 USB', true),
+          // The longest of the family.
+          ('Scarlett 18i20 USB', false),
+          ('Scarlett 18i20 USB', true),
+        ]) {
+          final name =
+              'shared_port_${locale.languageCode}'
+              '${large ? '_large' : ''}';
+          testWidgets('$name, $device', (tester) async {
+            await stage(tester, locale: locale, largeText: large);
+            notices.raise(
+              Notice(
+                id: AppNoticeId.sharedPort,
+                tone: NoticeTone.warning,
+                title: (l10n) => l10n.sharedPortTitle(device),
+                body: (l10n) => l10n.sharedPortBody,
+                secondary: NoticeAction(
+                  id: AppNoticeId.sharedPortDismiss,
+                  label: (l10n) => l10n.dismiss,
+                  closes: true,
+                  onPressed: () {},
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final words = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const Key('notice_sentence_wrapped')),
+                matching: find.byType(RichText),
+              ),
+            );
+            final l10n = lookupAppLocalizations(locale);
+            expect(words.didExceedMaxLines, isFalse);
+            expect(
+              words.text.toPlainText(),
+              allOf(
+                contains(l10n.sharedPortTitle(device)),
+                contains(l10n.sharedPortBody),
+              ),
+            );
+            expect(find.byKey(const Key('sharedPort_dismiss')), findsOneWidget);
+            if (rendersScreenshots && device == 'Scarlett 4i4 USB') {
+              await shoot(tester, name);
+            }
+          });
+        }
+      }
+    });
+
     // Titles still cut at 1920: none since the Lock button became an icon
     // (SEG-230). One that is cut goes here and fails once it fits.
     const stillCut = <String, Set<String>>{'en': {}, 'es': {}};

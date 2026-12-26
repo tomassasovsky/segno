@@ -1121,6 +1121,18 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Device page, on the shared USB port (SEG-302)', (tester) async {
+    final rig = await pumpAudio(tester);
+    rig.audio.emit(
+      rig.audio.state.copyWith(sharedPortDevice: 'Scarlett 18i20'),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_device_shared_port.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Device page, the loopback measurement failed (#1541)', (
     tester,
   ) async {

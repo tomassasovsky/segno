@@ -32,6 +32,8 @@ abstract final class AppNoticeId {
   static const missingPorts = 'missingPorts';
   static const missingPortsOpen = 'missingPorts_open';
   static const missingPortsDismiss = 'missingPorts_dismiss';
+  static const sharedPort = 'sharedPort';
+  static const sharedPortDismiss = 'sharedPort_dismiss';
   static const deviceRestored = 'deviceRestored';
   static const deviceRestoredPartial = 'deviceRestoredPartial';
   static const midiLost = 'midiLost';
