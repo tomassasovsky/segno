@@ -699,6 +699,7 @@ int le_own_open(le_engine* e, int32_t ch, int32_t slot) {
     return 0;
   }
   le_own_count_heard(e, ch, own, -1); /* the planes count now */
+  own->dry_heard = 0;
   own->chunks = le_dub_chunks(frames);
   own->map = map;
   return 1;

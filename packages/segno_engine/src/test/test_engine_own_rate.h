@@ -1199,7 +1199,8 @@ static void test_own_rate_overdub_page_faults(void) {
 
 /* A lane no input goes to, heard as its silence in a loop that is then
  * overdubbed. The layer, which is the image alone, was heard so on that lane
- * too, until the lane leaves and comes back. */
+ * too, until the lane leaves and comes back, also where the layer has its
+ * buffers again after an Undo and a Redo. */
 static void own_lane_back_in_a_layer(void) {
   own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
   const own_take t = own_take_of(0, 2, 0);
@@ -1211,16 +1212,27 @@ static void own_lane_back_in_a_layer(void) {
   own_run_loud(&p, t.len);
   OWN_OK(&p, le_engine_heard_attach(e, 0, 2));
   own_run_loud(&p, t.len);
-  for (int back = 0; back < 2; ++back) {
+  for (int back = 0; back < 3; ++back) {
+    if (back == 2) {
+      OWN_OK(&p, le_engine_heard_attach(e, 0, 2));
+      own_run_loud(&p, t.len);
+    }
     own_dub(&p, 0, t.len / 8, t.len, __LINE__);
     CHECK(own_made(&p, 0) == OWN_NOTHING);
     CHECK(le_slot_heard(p.own, 0, 2, p.own->tracks[0].undo_stack[0].slot));
+    if (back == 2) {
+      OWN_OK(&p, le_engine_undo(e, 0));
+      own_run_loud(&p, t.len);
+      OWN_OK(&p, le_engine_redo(e, 0));
+      own_run_loud(&p, t.len);
+    }
     if (back) {
       OWN_OK(&p, le_engine_set_lane_count(e, 0, 2));
       own_run(&p, 256);
       own_run(&p, 256);
       OWN_OK(&p, le_engine_set_lane_count(e, 0, 3));
       own_run(&p, 256);
+      own_same_state(&p);
     }
     OWN_OK(&p, le_engine_undo(e, 0));
     own_run_loud(&p, t.len);
