@@ -652,6 +652,7 @@ class SessionCubit({
         currentSessionId: saved.id,
         currentSessionName: saved.slug,
         sessions: saved.sessions,
+        edited: false,
       ),
     );
     return saved.slug;
@@ -1266,6 +1267,8 @@ class SessionCubit({
               status: SessionStatus.working,
               currentSessionId: id,
               currentSessionName: name,
+              // The mark was the outgoing session's.
+              edited: false,
               bootRecoveryRequired: true,
             ),
           );

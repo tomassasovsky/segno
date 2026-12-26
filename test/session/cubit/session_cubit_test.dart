@@ -1956,6 +1956,27 @@ void main() {
           expect(looked(cubit), isFalse);
         });
 
+        test("the outgoing session's mark never shows on the opened one, even "
+            'when its boot fails', () async {
+          final boot = _BootStore();
+          boot.release.complete();
+          settings = SettingsRepository(store: boot);
+          final cubit = await saved();
+          liveFingerprint = liveEdits = 'edited';
+          expect(looked(cubit), isTrue);
+          boot.fail = true;
+          final marks = <bool>[];
+          final states = cubit.stream
+              .where((state) => state.currentSessionId == 'B')
+              .listen((state) => marks.add(state.edited));
+          await cubit.open('B');
+          await pumpEventQueue();
+          await states.cancel();
+          expect(cubit.state.error, SessionError.bootPersistence);
+          expect(marks, isNotEmpty);
+          expect(marks, everyElement(isFalse));
+        });
+
         test(
           'keeps its answer while the mix settles or audio is stopped',
           () async {
