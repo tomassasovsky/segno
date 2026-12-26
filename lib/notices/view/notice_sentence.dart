@@ -13,8 +13,9 @@ import 'package:segno/theme/theme.dart';
 /// second part, in a wide bar or a narrow one.
 ///
 /// Where the surface can grow ([wraps]), a sentence too long for one line
-/// is said whole instead, wrapped over as many lines as it needs, or over
-/// [maxLines] at most, so nothing a message says is lost.
+/// is said whole instead: the body on its own line under the title, both
+/// centred, where each fits a line, and otherwise wrapped over as many lines
+/// as it needs, or over [maxLines] at most, so nothing a message says is lost.
 class NoticeSentence extends StatelessWidget {
   /// Creates a [NoticeSentence].
   const new({
@@ -107,24 +108,26 @@ class NoticeSentence extends StatelessWidget {
           height: _wrappedLineHeight,
           fontSize: wrappedFontSize,
         );
-        TextSpan sentence(String? body) => TextSpan(
+        TextSpan sentence(String? body, {bool stacked = false}) => TextSpan(
           children: [
             if (source != null)
               TextSpan(text: '$source  ', style: spaced(sourceStyle)),
             TextSpan(text: title, style: spaced(titleStyle)),
             if (body != null)
-              TextSpan(text: '  $body', style: spaced(bodyStyle)),
+              TextSpan(
+                text: '${stacked ? '\n' : '  '}$body',
+                style: spaced(bodyStyle),
+              ),
           ],
         );
-        // Whether the sentence with [body] holds in [maxLines]. With no cap
-        // every sentence does.
-        bool holds(String? body) {
-          final lines = maxLines;
+        // Whether the sentence with [body] holds in [lines]. With no cap every
+        // sentence does.
+        bool holds(String? body, {int? lines, bool stacked = false}) {
           if (lines == null) return true;
           final painter = TextPainter(
             text: TextSpan(
               style: DefaultTextStyle.of(context).style,
-              children: [sentence(body)],
+              children: [sentence(body, stacked: stacked)],
             ),
             textDirection: Directionality.of(context),
             textScaler: MediaQuery.textScalerOf(context),
@@ -140,15 +143,20 @@ class NoticeSentence extends StatelessWidget {
         final oneLine = fitsOneLine(body);
         // Past the line cap the body gives way first, whole, as it does on
         // one line; only a title longer than the cap is cut.
-        final wrapsWithBody = wraps && !oneLine && holds(body);
+        final wrapsWithBody = wraps && !oneLine && holds(body, lines: maxLines);
+        final stacked =
+            wrapsWithBody &&
+            body != null &&
+            holds(body, lines: 2, stacked: true);
         final titleOneLine =
             lead + width(title, titleStyle) <= constraints.maxWidth;
         if (wrapsWithBody || (wraps && !oneLine && !titleOneLine)) {
           return AppText.rich(
-            sentence(wrapsWithBody ? body : null),
+            sentence(wrapsWithBody ? body : null, stacked: stacked),
             key: const Key('notice_sentence_wrapped'),
             maxLines: maxLines,
             overflow: maxLines == null ? null : TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             // As wide as its longest line, so a message centred on its
             // surface stays centred when it wraps.
             textWidthBasis: TextWidthBasis.longestLine,
