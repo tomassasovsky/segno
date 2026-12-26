@@ -450,13 +450,22 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
   double? _draft;
   double? _opening;
 
+  /// The tempo the drag in progress started from.
+  double? _dragFrom;
+
   static final double _min = kTempoRange.$1;
   static final double _max = kTempoRange.$2;
 
-  double _bpmOf(double fraction) =>
-      (_min + fraction * (_max - _min)).roundToDouble();
+  /// Moves [live] by the whole BPM in [share] of the track, or by nothing.
+  void _dragBy(double live, double share) {
+    final from = _dragFrom ??= live > 0 ? live : kStartingTempo;
+    final by = (share * (_max - _min)).round();
+    final to = ((from + by).clamp(_min, _max) * 100).round() / 100;
+    setState(() => _draft = by == 0 || to == from ? null : to);
+  }
 
   void _dropDraft() {
+    _dragFrom = null;
     if (mounted) setState(() => _draft = null);
   }
 
@@ -464,6 +473,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
   /// end while dimmed too, with no draft; the lock is read again for one
   /// that landed since the last frame.
   void _commit(double? bpm) {
+    _dragFrom = null;
     setState(() => _draft = null);
     final looper = context.read<LooperBloc>().state;
     if (bpm == null || tempoLocked(looper)) return;
@@ -545,11 +555,12 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                     step: 1 / (_max - _min),
                     low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
                     high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-                    jumpsToTouch: false,
-                    onChanged: locked
-                        ? null
-                        : (fraction) =>
-                              setState(() => _draft = _bpmOf(fraction)),
+                    widestLabels: [
+                      '${_max.toStringAsFixed(2)} ${l10n.loopTempoBpmUnit}',
+                      l10n.loopTempoUnset,
+                    ],
+                    onChanged: null,
+                    onDragBy: locked ? null : (share) => _dragBy(live, share),
                     onChangeEnd: (_) => _commit(_draft),
                     onChangeCancel: _dropDraft,
                     onDoubleTap: () => _commit(_opening),
