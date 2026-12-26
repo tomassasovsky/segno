@@ -691,7 +691,7 @@ class SessionMonitor {
 
   /// Serializes this monitor to a JSON map.
   ///
-  /// No pan: a monitor's pan is derived from [Session.inputSetup] on load
+  /// No pan: a monitor's pan is derived from [Session.inputPans] on load
   /// (a pair member sits hard on its side, a mono input follows its pan),
   /// so a written copy would never be read back.
   Map<String, dynamic> toJson() => {
@@ -720,82 +720,15 @@ class SessionMonitor {
       Object.hash(input, outputMask, volume, muted, encoded, mode);
 }
 
-/// The per-input capture setup a session was saved with (slice 3): capture
-/// trim per input in dB, pan per mono input, and the balance of every stereo
-/// pair keyed by the pair's lower (even) member. Every map is keyed by the
-/// hardware input and holds only the inputs that are off their default
-/// (unity, centre, unpaired), so an untouched rig serializes to nothing.
-///
-/// Plain maps rather than the looper domain's `InputSetup`: this package does
-/// not know that domain (the same rule the chain strings follow). The app
-/// maps between the two. Serialized as `{"trimDb": {"0": -6}, "pan":
-/// {"2": -0.5}, "pairs": {"0": 0.2}}` with each empty map left out and the
-/// whole object omitted from the manifest when all three are empty; absent
-/// at the current-schema default reads as an empty setup.
-@immutable
-class SessionInputSetup {
-  /// Creates a [SessionInputSetup].
-  const new({
-    this.trimDb = const {},
-    this.pan = const {},
-    this.pairs = const {},
-  });
-
-  /// Projects a [SessionInputSetup] from a decoded JSON map; `null` is the
-  /// current schema's omitted empty setup.
-  factory fromJson(Map<String, dynamic>? json) {
-    if (json == null) return const SessionInputSetup();
-    double value(Object? raw) => (raw! as num).toDouble();
-    return SessionInputSetup(
-      trimDb: _channelMapFromJson(json['trimDb'], value),
-      pan: _channelMapFromJson(json['pan'], value),
-      pairs: _channelMapFromJson(json['pairs'], value),
-    );
-  }
-
-  /// Capture trim per input, in dB.
-  final Map<int, double> trimDb;
-
-  /// Pan per mono input, `-1` (left) .. `1` (right).
-  final Map<int, double> pan;
-
-  /// The balance of every stereo pair, keyed by its lower member: `-1`
-  /// favours Left, `1` favours Right.
-  final Map<int, double> pairs;
-
-  /// Whether every map is empty (the whole object is then left out of the
-  /// manifest).
-  bool get isEmpty => trimDb.isEmpty && pan.isEmpty && pairs.isEmpty;
-
-  /// Serializes this setup to a JSON map, each empty map left out.
-  Map<String, dynamic> toJson() => {
-    if (trimDb.isNotEmpty) 'trimDb': _channelMapToJson(trimDb),
-    if (pan.isNotEmpty) 'pan': _channelMapToJson(pan),
-    if (pairs.isNotEmpty) 'pairs': _channelMapToJson(pairs),
-  };
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SessionInputSetup &&
-          runtimeType == other.runtimeType &&
-          _mapEquals(trimDb, other.trimDb) &&
-          _mapEquals(pan, other.pan) &&
-          _mapEquals(pairs, other.pairs);
-
-  @override
-  int get hashCode =>
-      Object.hash(_mapHash(trimDb), _mapHash(pan), _mapHash(pairs));
-}
-
 /// The output setup a session persists (slice 3b): every output
 /// destination's level, mute, Stereo/Mono and balance, each map keyed by
 /// the destination (bus, one per stereo pair of outputs) and holding only
 /// the destinations off that fact's default (unity, unmuted, Stereo,
 /// centre), so an untouched rig serializes to nothing.
 ///
-/// Plain maps rather than the looper domain's `OutputSetup`, like
-/// [SessionInputSetup]. Serialized as `{"level": {"1": 0.5}, "muted":
+/// Plain maps rather than the looper domain's `OutputSetup`: this package
+/// does not know that domain (the same rule the chain strings follow). The
+/// app maps between the two. Serialized as `{"level": {"1": 0.5}, "muted":
 /// {"0": true}, "mono": {"1": true}, "balance": {"0": -0.2}}` with each
 /// empty map left out and the whole object omitted from the manifest when
 /// all four are empty; absence in the current schema reads as the default.
@@ -1080,7 +1013,8 @@ class SessionBacking {
 /// Missing entries inherit the session default; explicit values, including
 /// Loop (`false`) and values equal to the default, remain explicit.
 /// Mixer gain and pan live in [trackLevels] and [trackPans], so an empty track
-/// keeps both choices. [inputSetup] owns recording trim, mono pan and pairs.
+/// keeps both choices. Input pans live in [inputPans]; recording trims and
+/// stereo pairs are the console's and are not here.
 /// [trackChains] and [outputChains] are the bus stages; [monitors] and
 /// [laneChains] are the input and loop stages. Their chain strings use the
 /// current chain envelope.
@@ -1130,7 +1064,7 @@ class Session {
     this.syncTempo = true,
     this.recDub = false,
     this.autoRecord = false,
-    this.inputSetup = const SessionInputSetup(),
+    this.inputPans = const {},
     this.outputSetup = const SessionOutputSetup(),
     this.backing = const SessionBacking(),
     this.clickPan = 0,
@@ -1250,8 +1184,9 @@ class Session {
       syncTempo: json['syncTempo'] as bool,
       recDub: json['recDub'] as bool,
       autoRecord: json['autoRecord'] as bool,
-      inputSetup: SessionInputSetup.fromJson(
-        json['inputSetup'] as Map<String, dynamic>?,
+      inputPans: _channelMapFromJson(
+        (json['inputSetup'] as Map<String, dynamic>?)?['pan'],
+        (raw) => (raw! as num).toDouble(),
       ),
       outputSetup: SessionOutputSetup.fromJson(
         json['outputSetup'] as Map<String, dynamic>?,
@@ -1454,15 +1389,15 @@ class Session {
   /// Whether sound starts the recording.
   final bool autoRecord;
 
-  /// The per-input capture setup the session was saved with (slice 3):
-  /// trims, pans and pairs. Session-level like the override maps, because an
-  /// input's setup exists whether or not anything was recorded from it.
-  /// Omitted from the manifest when it is the default setup.
-  final SessionInputSetup inputSetup;
+  /// The pan of each mono input, `-1` (left) .. `1` (right): where its live
+  /// monitor sits. Written as `inputSetup.pan`, and omitted when every input
+  /// is centred. The recording trims and stereo pairs that sessions saved
+  /// beside it until SEG-204 are ignored: they are the console's settings.
+  final Map<int, double> inputPans;
 
   /// The output setup the session was saved with (slice 3b): every
   /// destination's level, mute, Stereo/Mono and balance. Session-level like
-  /// [inputSetup]: a destination's setup exists whether or not anything was
+  /// [inputPans]: a destination's setup exists whether or not anything was
   /// recorded. Omitted from the manifest when it is the default setup.
   final SessionOutputSetup outputSetup;
 
@@ -1534,7 +1469,7 @@ class Session {
   /// field is copied as it is (the recorded tempo and length go with the
   /// takes): tempo, signature, mode, defaults and their
   /// per-track overrides, click, count-in, Fade durations, levels, pans,
-  /// lane routing, input and output setup, all four chain stages, the
+  /// lane routing, input pans, output setup, all four chain stages, the
   /// backing setup and click pan (#1200; New session only
   /// stops the backing, plan D9), and the instruments (#1197 D7).
   ///
@@ -1610,7 +1545,7 @@ class Session {
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
-    inputSetup: inputSetup,
+    inputPans: inputPans,
     outputSetup: outputSetup,
     backing: backing,
     clickPan: clickPan,
@@ -1730,7 +1665,8 @@ class Session {
     'syncTempo': syncTempo,
     'recDub': recDub,
     'autoRecord': autoRecord,
-    if (!inputSetup.isEmpty) 'inputSetup': inputSetup.toJson(),
+    if (inputPans.isNotEmpty)
+      'inputSetup': {'pan': _channelMapToJson(inputPans)},
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
@@ -1816,7 +1752,7 @@ class Session {
           _laneMapEquals(laneInputs, other.laneInputs) &&
           _laneMapEquals(laneOutputs, other.laneOutputs) &&
           _mapEquals(laneCounts, other.laneCounts) &&
-          inputSetup == other.inputSetup &&
+          _mapEquals(inputPans, other.inputPans) &&
           outputSetup == other.outputSetup &&
           backing == other.backing &&
           clickPan == other.clickPan &&
@@ -1880,7 +1816,7 @@ class Session {
     _laneMapHash(laneInputs),
     _laneMapHash(laneOutputs),
     _mapHash(laneCounts),
-    inputSetup,
+    _mapHash(inputPans),
     outputSetup,
     backing,
     clickPan,

@@ -61,7 +61,7 @@ SessionChains chainsFromLooper(
         volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
         muted: monitor.muted,
         // No pan: on load the monitors' pans are rebuilt from the session's
-        // input setup (`loopSettingsFromLooper`), which is what produced
+        // input pans (`loopSettingsFromLooper`), which is what produced
         // them, so a written copy would never be read back.
         encoded: encodeFxChain(
           projection.project(
@@ -167,11 +167,7 @@ SessionSettings settingsFromLooper(
             recordedInput: track.lanes[lane].recordedInput,
           ),
     },
-    inputSetup: SessionInputSetup(
-      trimDb: snapshot.inputSetup.trimDb,
-      pan: snapshot.inputSetup.pan,
-      pairs: snapshot.inputSetup.pairs,
-    ),
+    inputPans: snapshot.inputSetup.pan,
     outputSetup: _sessionOutputSetup(snapshot.outputSetup),
     clickMode: clickMode,
     clickMask: transport.clickMask,
@@ -468,16 +464,12 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   autoRecord: bundle.session.autoRecord,
   recordTiming: bundle.session.recordTiming,
   overdubDecay: bundle.session.overdubDecay,
-  // The input setup (slice 3): trims, pans and pairs. The monitors' pans are
-  // not mapped from the manifest's monitors — the repository derives them
-  // from this on apply, the same way it did when the session was saved.
-  // Instruments load centred.
-  inputSetup: InputSetup(
-    trimDb: bundle.session.inputSetup.trimDb,
-    pan: bundle.session.inputSetup.pan,
-    pairs: bundle.session.inputSetup.pairs,
-  ).withInstrumentsCentred(),
-  // The output setup (slice 3b), session-owned like the input setup.
+  // The monitors' pans: the repository derives them from these on apply,
+  // with the console's pairs (SEG-204). Instruments load centred.
+  inputPans: InputSetup(pan: bundle.session.inputPans)
+      .withInstrumentsCentred()
+      .pan,
+  // The output setup (slice 3b), session-owned like the input pans.
   outputSetup: outputSetupFromSession(bundle.session.outputSetup),
 );
 

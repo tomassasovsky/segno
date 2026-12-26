@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
@@ -32,6 +33,12 @@ import 'package:storage_repository/testing.dart';
 import '../helpers/fake_storage_io.dart';
 import '../helpers/test_log.dart';
 
+class _NamedEngine extends PumpedNativeEngine {
+  // The console keeps the input setup by interface name.
+  @override
+  String get deviceName => 'open test rig';
+}
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 /// Open's preservation (plan D7, D8) through a real [SessionCubit] on the
@@ -51,6 +58,7 @@ void main() {
     late SessionRepository sessions;
     late PerformanceRepository performance;
     late MixSettingsCoordinator mix;
+    late SettingsRepository settings;
     late Directory directory;
     late Timer pump;
 
@@ -67,14 +75,14 @@ void main() {
     }
 
     setUp(() async {
-      engine = PumpedNativeEngine();
+      engine = _NamedEngine();
       guards = GuardRegistry();
       looper = LooperRepository(engine: engine);
       expect(
         looper.startEngine(
           const EngineConfig(
             sampleRate: 48000,
-            inputChannels: 2,
+            inputChannels: 4,
             outputChannels: 2,
             maxLoopFrames: 8192,
           ),
@@ -86,7 +94,7 @@ void main() {
         (_) => engine.pump(frames: 64),
       );
       directory = Directory.systemTemp.createTempSync('segno-open-engine-');
-      final settings = SettingsRepository(store: FakeKeyValueStore());
+      settings = SettingsRepository(store: FakeKeyValueStore());
       tempo = TempoSettings(
         log: silentLog,
         repository: looper,
@@ -189,6 +197,175 @@ void main() {
     });
 
     Float32List track(int channel) => engine.exportTrack(channel);
+
+    group('the console keeps its trims and pairs (SEG-204)', () {
+      /// Lets the looper read what the engine did: a pair is locked while the
+      /// last state it read is recording.
+      setUp(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+
+      /// One pass of the loop as the outputs play it, from its start.
+      Future<Float32List> played() async {
+        pump.cancel();
+        expect(looper.stopTrack(), EngineResult.ok);
+        engine.pump();
+        expect(looper.play(), EngineResult.ok);
+        final output = Float32List(2048);
+        engine.pump(frames: 1024, output: output);
+        return output;
+      }
+
+      Future<void> recordPair() async {
+        expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
+        expect((await mix.setPairBalance(input: 0, balance: .5)).isOk, isTrue);
+        take(1, .25);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(looper.state.tracks[1].lanes, hasLength(2));
+      }
+
+      test('opening a session brings back the monitors, not the trims or '
+          'pairs', () async {
+        expect((await mix.setInputTrimDb(input: 0, db: -6)).isOk, isTrue);
+        expect((await mix.setInputPan(input: 2, pan: -.5)).isOk, isTrue);
+        expect((await mix.setMonitorVolume(input: 2, volume: .3)).isOk, isTrue);
+        await session.saveAs('A');
+        expect((await mix.setInputTrimDb(input: 0, db: 3)).isOk, isTrue);
+        expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
+        expect((await mix.setInputPan(input: 2, pan: .75)).isOk, isTrue);
+        expect((await mix.setMonitorVolume(input: 2, volume: .9)).isOk, isTrue);
+
+        await session.saveAs('B');
+        await session.open(await idOf('A'));
+
+        expect(session.state.status, SessionStatus.success);
+        final console = InputSetup(
+          trimDb: const {0: 3},
+          pan: const {2: -.5},
+          pairs: const {0: 0},
+        );
+        expect(looper.inputSetup, console);
+        expect(looper.mixSettingsSnapshot.monitorLevels[2], closeTo(.3, 1e-6));
+
+        // And they are what the next start brings back.
+        await settings.saveAudioConfig(
+          const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            inputChannels: 4,
+            outputChannels: 2,
+          ),
+        );
+        final nextEngine = _NamedEngine();
+        final next = LooperRepository(engine: nextEngine);
+        final nextPump = Timer.periodic(
+          const Duration(milliseconds: 1),
+          (_) => nextEngine.pump(frames: 64),
+        );
+        final nextMix = MixSettingsCoordinator(
+          log: silentLog,
+          repository: next,
+          persistence: SettingsMixPersistence(settings),
+          device: () => next.state.status.deviceName,
+        );
+        addTearDown(() async {
+          await nextMix.close();
+          nextPump.cancel();
+          await next.dispose();
+        });
+        final started = await tryAutoStartEngine(
+          repository: next,
+          settings: settings,
+          mixSettings: nextMix,
+        );
+        expect(started.started, isTrue);
+        expect(next.inputSetup, console);
+      });
+
+      test('New session keeps them', () async {
+        expect((await mix.setInputTrimDb(input: 0, db: 3)).isOk, isTrue);
+        expect((await mix.setInputPair(input: 2, paired: true)).isOk, isTrue);
+        await session.newLoop();
+        expect(session.state.status, SessionStatus.success);
+        expect(looper.inputSetup.trimDb, {0: 3});
+        expect(looper.inputSetup.pairs.keys, [2]);
+      });
+
+      test('a trim is not a change to the session', () async {
+        await session.saveAs('A');
+        expect((await mix.setInputTrimDb(input: 0, db: 3)).isOk, isTrue);
+        session.checkUnsavedChanges();
+        expect(session.state.unsavedChanges, isFalse);
+      });
+
+      test('an interface that came after the start keeps its saved trims '
+          'when a session is opened', () async {
+        await session.saveAs('A');
+        expect((await mix.setInputTrimDb(input: 0, db: 3)).isOk, isTrue);
+        // What such a start leaves: saved, and never loaded.
+        expect(looper.setInputSetup(const InputSetup.empty()), EngineResult.ok);
+        await looper.settleMixSettings();
+
+        await session.saveAs('B');
+        await session.open(await idOf('A'));
+
+        expect(session.state.status, SessionStatus.success);
+        expect(looper.inputSetup.trimDb, {0: 3});
+        expect(
+          (await settings.loadMixSettings('open test rig')).inputSetup.trimDb,
+          {0: 3},
+        );
+      });
+
+      test('takes recorded from a pair play the same without it, and its '
+          'inputs record as two', () async {
+        await recordPair();
+        await session.saveAs('Paired');
+        expect((await mix.setInputPair(input: 0, paired: false)).isOk, isTrue);
+        await session.saveAs('Other');
+
+        await session.open(await idOf('Paired'));
+        expect(session.state.status, SessionStatus.success);
+        expect(looper.inputSetup.pairs, isEmpty);
+        final lanes = looper.state.tracks[1].lanes;
+        expect(lanes.map((l) => l.imagePan), [-1, 1]);
+        expect(lanes.first.balance, closeTo(.7071, 1e-3));
+        final mix12 = looper.mixSettingsSnapshot;
+        expect(mix12.laneInputs[(1, 0)] ?? 0, 0);
+        expect(mix12.laneInputs[(1, 1)] ?? 1, 1);
+        expect(looper.allMonitors()[0]?.pan ?? 0, 0);
+        final unpaired = await played();
+        expect(unpaired.any((sample) => sample != 0), isTrue);
+
+        // With the pair, for comparison.
+        pump = Timer.periodic(
+          const Duration(milliseconds: 1),
+          (_) => engine.pump(frames: 64),
+        );
+        expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
+        await session.open(await idOf('Other'));
+        await session.open(await idOf('Paired'));
+        expect(looper.inputSetup.pairs.keys, [0]);
+        expect(await played(), unpaired);
+      });
+
+      test('a track that recorded one side of what is now a pair plays the '
+          'same and records both next', () async {
+        await session.saveAs('Mono');
+        final recorded = track(0);
+        expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
+
+        await session.saveAs('Stereo');
+        await session.open(await idOf('Mono'));
+
+        expect(session.state.status, SessionStatus.success);
+        expect(track(0), recorded);
+        expect(looper.state.tracks[0].lanes.first.imagePan, 0);
+        final live = looper.mixSettingsSnapshot;
+        expect(live.laneCounts[0], 2);
+        expect(live.laneInputs[(0, 1)] ?? 1, 1);
+        // A start refuses a saved mix that splits a pair.
+        expect((await mix.setInputTrimDb(input: 0, db: 1)).isOk, isTrue);
+      });
+    });
 
     test('the first session plays back exactly after another one was '
         'recorded, preserved and left', () async {

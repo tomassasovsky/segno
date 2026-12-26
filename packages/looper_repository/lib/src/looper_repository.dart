@@ -5902,12 +5902,16 @@ class LooperRepository {
   /// own (the re-apply cache is still correctly reset — see the inline doc
   /// above `_primaryTrack = null`).
   ///
+  /// [consoleInputs] are the trims and pairs the console keeps, the live ones
+  /// when omitted: a session has none of its own (SEG-204).
+  ///
   /// Clears are applied asynchronously on the audio thread;
   /// [clearPollInterval] / [clearPollAttempts] bound how long the settle wait
   /// polls (tests can shrink them). Throws [StateError] when the engine fails
   /// to clear or an import/commit is rejected.
   Future<void> applySession(
     SessionRig rig, {
+    InputSetup? consoleInputs,
     Duration clearPollInterval = const Duration(milliseconds: 8),
     int clearPollAttempts = 64,
   }) async {
@@ -5920,7 +5924,10 @@ class LooperRepository {
     if (rig.outputChains.keys.any((bus) => bus < 0 || bus >= kMaxOutputBuses)) {
       throw StateError('session output chains cannot be restored');
     }
-    final mix = MixSettingsSnapshot.fromRig(rig);
+    final mix = MixSettingsSnapshot.fromRig(
+      rig,
+      consoleInputs: consoleInputs ?? _inputSetup,
+    );
     if (!mix.isValid) throw StateError('session mix cannot be restored');
     if (rig.loopBars < 0 ||
         rig.loopBars > 0x7fffffff ~/ 15 ||
@@ -5936,8 +5943,7 @@ class LooperRepository {
                   rig.tempoBpm > 300)) {
       throw StateError('session tempo cannot be restored');
     }
-    if (!rig.inputSetup.isValid ||
-        rig.trackPans.entries.any(
+    if (rig.trackPans.entries.any(
           (e) =>
               e.key < 0 ||
               e.key >= 8 ||
@@ -6007,7 +6013,7 @@ class LooperRepository {
       images: const {},
       balances: const {},
       monitorLevels: const {},
-      input: rig.inputSetup,
+      input: mix.inputSetup,
       output: rig.outputSetup.detached(),
       inputs: mix.laneInputs,
       routes: mix.laneOutputs,
@@ -6570,7 +6576,7 @@ class LooperRepository {
       _fxRestoring = false;
       _admitRig(before: const {}, release: true);
     }
-    // The input setup (slice 3): trims to the engine, pans and balances onto
+    // The input setup: trims to the engine, pans and balances onto
     // the monitors. After the monitors above, so their gains compose with
     // the pairs' balance; before the tracks' lanes are seeded by a later
     // record, which reads it.
@@ -7315,39 +7321,20 @@ class LooperRepository {
     if (selected && members.any((input) => !isSource(input))) {
       return null;
     }
-    var count = snapshot.laneCounts[channel] ?? 1;
-    final inputs = Map<(int, int), int>.of(snapshot.laneInputs);
-    final levels = Map<(int, int), double>.of(snapshot.laneLevels);
-    for (final input in members) {
-      final assigned = [
-        for (var lane = 0; lane < count; lane++)
-          if ((inputs[(channel, lane)] ?? lane) == input) lane,
-      ];
-      if (!selected) {
-        for (final lane in assigned) {
-          inputs[(channel, lane)] = -1;
-        }
-        continue;
+    if (selected) {
+      MixSettingsSnapshot? next = snapshot;
+      for (final input in members) {
+        next = next?.withRecordingInput(channel, input);
       }
-      if (assigned.isNotEmpty) continue;
-      var free = -1;
-      for (var lane = 0; lane < count; lane++) {
-        if ((inputs[(channel, lane)] ?? lane) < 0) {
-          free = lane;
-          break;
-        }
-      }
-      if (free < 0) {
-        if (count >= kMaxLanes) return null;
-        free = count++;
-        levels.putIfAbsent((channel, free), () => 1);
-      }
-      inputs[(channel, free)] = input;
+      return next;
     }
     return snapshot.copyWith(
-      laneInputs: inputs,
-      laneLevels: levels,
-      laneCounts: {...snapshot.laneCounts, channel: count},
+      laneInputs: {
+        ...snapshot.laneInputs,
+        for (var lane = 0; lane < (snapshot.laneCounts[channel] ?? 1); lane++)
+          if (members.contains(snapshot.laneInputs[(channel, lane)] ?? lane))
+            (channel, lane): -1,
+      },
     );
   }
 

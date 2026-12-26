@@ -1800,6 +1800,12 @@ class SettingsRepository {
     );
   }
 
+  /// The input setup saved for [device], or null when it has none yet.
+  Future<StoredInputSetup?> loadSavedInputSetup(String device) async {
+    await _serializedWrite;
+    return (await _readMixSettings()).inputSetups[device];
+  }
+
   /// Replaces all mix controls in one durable write, retaining other devices.
   Future<void> replaceMixSettings({
     required String device,

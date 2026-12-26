@@ -209,7 +209,7 @@ class SessionSettings {
     this.laneInputs = const {},
     this.laneOutputs = const {},
     this.laneCounts = const {},
-    this.inputSetup = const SessionInputSetup(),
+    this.inputPans = const {},
     this.outputSetup = const SessionOutputSetup(),
     this.backing = const SessionBacking(),
     this.clickPan = 0,
@@ -264,11 +264,7 @@ class SessionSettings {
       laneInputs = Map.unmodifiable(source.laneInputs),
       laneOutputs = Map.unmodifiable(source.laneOutputs),
       laneCounts = Map.unmodifiable(source.laneCounts),
-      inputSetup = SessionInputSetup(
-        trimDb: Map.unmodifiable(source.inputSetup.trimDb),
-        pan: Map.unmodifiable(source.inputSetup.pan),
-        pairs: Map.unmodifiable(source.inputSetup.pairs),
-      ),
+      inputPans = Map.unmodifiable(source.inputPans),
       outputSetup = SessionOutputSetup(
         level: Map.unmodifiable(source.outputSetup.level),
         muted: Map.unmodifiable(source.outputSetup.muted),
@@ -396,8 +392,8 @@ class SessionSettings {
   /// Active lane counts for tracks whether or not they hold audio.
   final Map<int, int> laneCounts;
 
-  /// Session-owned recording trim, mono pan, and stereo pair balance.
-  final SessionInputSetup inputSetup;
+  /// Session-owned pan of each mono input ([Session.inputPans]).
+  final Map<int, double> inputPans;
 
   /// The Follow tempo default every track inherits (#1179).
   final bool defaultFollowTempo;
@@ -3612,7 +3608,7 @@ class SessionRepository {
       laneInputs: settings.laneInputs,
       laneOutputs: settings.laneOutputs,
       laneCounts: settings.laneCounts,
-      inputSetup: settings.inputSetup,
+      inputPans: settings.inputPans,
       outputSetup: settings.outputSetup,
       // The tempo the takes were laid down at (#1179): only with takes, and
       // only when a retime moved the master off it, so an unretimed rig

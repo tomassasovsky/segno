@@ -65,7 +65,13 @@ void main() {
       ).open(copyFixture('v7_master_full'));
       final rig = rigFromBundle(opened.bundle);
 
-      expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
+      expect(
+        MixSettingsSnapshot.fromRig(
+          rig,
+          consoleInputs: const InputSetup.empty(),
+        ).isValid,
+        isTrue,
+      );
       expect(
         typesOf(decodeFxChain(opened.bundle.session.allTracksChain).entries),
         [TrackEffectType.filter],
@@ -122,7 +128,13 @@ void main() {
         syncDirectory: (_) {},
       ).open(copyFixture(name));
       final rig = rigFromBundle(opened.bundle);
-      expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
+      expect(
+        MixSettingsSnapshot.fromRig(
+          rig,
+          consoleInputs: const InputSetup.empty(),
+        ).isValid,
+        isTrue,
+      );
       expect(
         opened.conversion?.fromVersion,
         name.startsWith('v27') ? isNull : isNotNull,

@@ -32,7 +32,11 @@ class MixSettingsSnapshot extends Equatable {
   /// The live controls a session will restore, excluding recorded images and
   /// temporary Solo. Used before session replacement touches the active rig.
   /// Throws if an explicit active count excludes a saved lane.
-  factory fromRig(SessionRig rig) {
+  ///
+  /// The trims and pairs are [consoleInputs]'s (SEG-204); only the pans are
+  /// the session's. The session may have been saved with other pairs, so its
+  /// tracks are fitted to these ([_withWholePairs]).
+  factory fromRig(SessionRig rig, {required InputSetup consoleInputs}) {
     for (final track in rig.tracks) {
       final count = rig.laneCounts[track.channel];
       if (count != null && track.lanes.any((lane) => lane.lane >= count)) {
@@ -42,7 +46,7 @@ class MixSettingsSnapshot extends Equatable {
     return MixSettingsSnapshot(
       trackLevels: rig.trackLevels,
       trackPans: rig.trackPans,
-      inputSetup: rig.inputSetup,
+      inputSetup: consoleInputs.copyWith(pan: rig.inputPans),
       outputSetup: rig.outputSetup,
       laneInputs: {
         for (final track in rig.tracks)
@@ -72,7 +76,54 @@ class MixSettingsSnapshot extends Equatable {
       monitorLevels: {
         for (final monitor in rig.monitors) monitor.input: monitor.volume,
       },
+    )._withWholePairs();
+  }
+
+  /// This mix with [channel] recording [input] too, in its first free lane or
+  /// a new one. Null when every lane is taken.
+  MixSettingsSnapshot? withRecordingInput(int channel, int input) {
+    final count = laneCounts[channel] ?? 1;
+    int inputOf(int lane) => laneInputs[(channel, lane)] ?? lane;
+    var free = count;
+    for (var lane = count - 1; lane >= 0; lane--) {
+      if (inputOf(lane) == input) return this;
+      if (inputOf(lane) < 0) free = lane;
+    }
+    if (free >= kMaxLanes) return null;
+    return copyWith(
+      laneInputs: {...laneInputs, (channel, free): input},
+      laneLevels: free < count ? null : {(channel, free): 1, ...laneLevels},
+      laneCounts: free < count ? null : {...laneCounts, channel: free + 1},
     );
+  }
+
+  /// This mix with every track that records one side of a pair recording
+  /// both, as linking the pair does. A track with no lane left for the other
+  /// side stops recording the one it has. Only what a track records next
+  /// changes; the takes in its lanes stay.
+  MixSettingsSnapshot _withWholePairs() {
+    var next = this;
+    for (final left in inputSetup.pairs.keys) {
+      for (var channel = 0; channel < 8; channel++) {
+        final sides = {
+          for (var lane = 0; lane < (next.laneCounts[channel] ?? 1); lane++)
+            if (next.laneInputs[(channel, lane)] ?? lane case final input
+                when input == left || input == left + 1)
+              lane: input,
+        };
+        if (sides.isEmpty || sides.values.toSet().length == 2) continue;
+        final missing = sides.values.first == left ? left + 1 : left;
+        next =
+            next.withRecordingInput(channel, missing) ??
+            next.copyWith(
+              laneInputs: {
+                ...next.laneInputs,
+                for (final lane in sides.keys) (channel, lane): -1,
+              },
+            );
+      }
+    }
+    return next;
   }
 
   /// Independent whole-track gains, including tracks without audio.

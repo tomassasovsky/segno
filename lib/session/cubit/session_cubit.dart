@@ -1044,7 +1044,12 @@ class SessionCubit({
           throw StateError('audio device must be running before session load');
         }
       }
-      final candidate = MixSettingsSnapshot.fromRig(rig);
+      final device = _looper.state.status.deviceName;
+      final consoleInputs = await _consoleInputs(device);
+      final candidate = MixSettingsSnapshot.fromRig(
+        rig,
+        consoleInputs: consoleInputs,
+      );
       if (!candidate.isValid) throw StateError('session mix is invalid');
       // The commit point: nothing has changed yet, and from here the rig
       // is being replaced. A running take is finished first, as before,
@@ -1062,9 +1067,11 @@ class SessionCubit({
       }
       final sessions = await _repository.listSessions();
       final generation = _looper.mixGeneration;
-      final device = _looper.state.status.deviceName;
+      if (device != _looper.state.status.deviceName) {
+        throw StateError('audio device changed before session load');
+      }
       if (device.isEmpty &&
-          (candidate.inputSetup != const InputSetup.empty() ||
+          (rig.inputPans.isNotEmpty ||
               candidate.outputSetup != const OutputSetup())) {
         throw StateError('audio device is required for this mix setup');
       }
@@ -1147,7 +1154,7 @@ class SessionCubit({
         // The callback continues processing the imported, stopped tracks.
         _looper.blockStartForSessionBoot();
         try {
-          await _looper.applySession(rig);
+          await _looper.applySession(rig, consoleInputs: consoleInputs);
         } on Object catch (error, stack) {
           // Logged before the rollback, which can replace it (SEG-108).
           applyFailure = error;
@@ -1259,6 +1266,20 @@ class SessionCubit({
     } finally {
       applying?.release();
     }
+  }
+
+  /// The trims and pairs the console keeps for [device], which no session
+  /// changes (SEG-204). The saved ones are read, not the live ones: with an
+  /// interface plugged in after the start the live setup is still empty, and
+  /// opening a session would save it over them. The live ones when [device]
+  /// has none saved, or no device is open.
+  Future<InputSetup> _consoleInputs(String device) async {
+    final saved = device.isEmpty
+        ? null
+        : await _settings.loadSavedInputSetup(device);
+    return saved == null
+        ? _looper.inputSetup
+        : InputSetup(trimDb: saved.trimDb, pairs: saved.pairs);
   }
 
   /// Opens the audio device again after an apply that failed and rolled

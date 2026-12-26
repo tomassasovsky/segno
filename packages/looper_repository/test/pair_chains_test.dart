@@ -601,36 +601,39 @@ void main() {
       expect(engine.monitorFxChainEnabled[3], isTrue);
     });
 
-    test('a session with a linked pair that does not fit loads everything '
-        'and holds both sides together', () async {
-      start();
-      SessionRigMonitor monitor(int input, List<TrackEffect> effects) =>
-          SessionRigMonitor(
-            input: input,
-            mode: MonitorMode.off,
-            outputMask: 3,
-            volume: 1,
-            muted: false,
-            effects: effects,
-          );
-      await repo.applySession(
-        SessionRig(
-          inputSetup: InputSetup().withPair(2, paired: true),
-          monitors: [
-            monitor(0, _big()),
-            monitor(2, _big()),
-            monitor(3, [_fx(_reverb)]),
-          ],
-        ),
-      );
-      expect(repo.inputSetup.pairs.keys, [2]);
-      expectBothHeld(2);
-      expect(chainOn(0), isTrue);
-      expect(repo.monitorEffects(3).single, _isType(_reverb));
-      for (final input in [0, 2, 3]) {
-        expect(repo.monitorMode(input), MonitorMode.off);
-      }
-    });
+    test(
+      'a session whose effects do not fit with a linked pair loads everything '
+      'and holds both sides together',
+      () async {
+        start();
+        SessionRigMonitor monitor(int input, List<TrackEffect> effects) =>
+            SessionRigMonitor(
+              input: input,
+              mode: MonitorMode.off,
+              outputMask: 3,
+              volume: 1,
+              muted: false,
+              effects: effects,
+            );
+        await repo.applySession(
+          SessionRig(
+            monitors: [
+              monitor(0, _big()),
+              monitor(2, _big()),
+              monitor(3, [_fx(_reverb)]),
+            ],
+          ),
+          consoleInputs: InputSetup().withPair(2, paired: true),
+        );
+        expect(repo.inputSetup.pairs.keys, [2]);
+        expectBothHeld(2);
+        expect(chainOn(0), isTrue);
+        expect(repo.monitorEffects(3).single, _isType(_reverb));
+        for (final input in [0, 2, 3]) {
+          expect(repo.monitorMode(input), MonitorMode.off);
+        }
+      },
+    );
   });
 
   test('what sounds on each input is told apart from what is saved', () {
@@ -651,29 +654,33 @@ void main() {
     expect(repo.inputChainRests(3), isFalse);
   });
 
-  test('a session without the pair gives each input its own chain', () async {
-    start();
-    repo.setMonitorEffects(input: 0, effects: [_fx(_drive)]);
-    link(0);
-    await repo.applySession(
-      SessionRig(
-        monitors: [
-          SessionRigMonitor(
-            input: 1,
-            mode: MonitorMode.off,
-            outputMask: 3,
-            volume: 1,
-            muted: false,
-            effects: [_fx(_echo)],
-          ),
-        ],
-      ),
-    );
-    expect(repo.inputSetup.pairs, isEmpty);
-    expect(running(0), isEmpty);
-    expect(running(1), [le.TrackEffectType.delay]);
-    expect(repo.fxRecipesSettled, isTrue);
-  });
+  test(
+    'a session loaded without the pair gives each input its own chain',
+    () async {
+      start();
+      repo.setMonitorEffects(input: 0, effects: [_fx(_drive)]);
+      link(0);
+      await repo.applySession(
+        SessionRig(
+          monitors: [
+            SessionRigMonitor(
+              input: 1,
+              mode: MonitorMode.off,
+              outputMask: 3,
+              volume: 1,
+              muted: false,
+              effects: [_fx(_echo)],
+            ),
+          ],
+        ),
+        consoleInputs: const InputSetup.empty(),
+      );
+      expect(repo.inputSetup.pairs, isEmpty);
+      expect(running(0), isEmpty);
+      expect(running(1), [le.TrackEffectType.delay]);
+      expect(repo.fxRecipesSettled, isTrue);
+    },
+  );
 }
 
 Matcher _isType(TrackEffectType type) =>

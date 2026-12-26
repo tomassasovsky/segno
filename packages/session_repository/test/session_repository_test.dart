@@ -119,18 +119,14 @@ void main() {
   });
 
   test(
-    'empty-track gain, pan and input setup survive a session save and read',
+    'empty-track gain, pan and input pans survive a session save and read',
     () async {
       final engine = FakeSessionEngine();
       final directory = '${tempDir.path}/empty-mix';
       const settings = SessionSettings(
         trackLevels: {7: .65},
         trackPans: {7: 0.75},
-        inputSetup: SessionInputSetup(
-          trimDb: {0: -6},
-          pan: {1: -0.5},
-          pairs: {2: 0.25},
-        ),
+        inputPans: {1: -0.5},
       );
 
       final saved = await repoFor(engine).save(directory, settings: settings);
@@ -139,9 +135,7 @@ void main() {
       expect(loaded.tracks, isEmpty);
       expect(loaded.trackLevels, {7: .65});
       expect(loaded.trackPans, {7: 0.75});
-      expect(loaded.inputSetup.trimDb, {0: -6});
-      expect(loaded.inputSetup.pan, {1: -0.5});
-      expect(loaded.inputSetup.pairs, {2: 0.25});
+      expect(loaded.inputPans, {1: -0.5});
     },
   );
 
@@ -170,7 +164,7 @@ void main() {
       final presets = {0: 4};
       final pans = {6: -0.6};
       final gains = {6: .7};
-      final trims = {2: 3.0};
+      final inputPans = {2: 0.3};
       final dir = '${tempDir.path}/detached';
       final pending = repoFor(engine).save(
         dir,
@@ -181,7 +175,7 @@ void main() {
           trackLengthPresetOverrides: presets,
           trackPans: pans,
           trackLevels: gains,
-          inputSetup: SessionInputSetup(trimDb: trims),
+          inputPans: inputPans,
         ),
       );
       // The save is waiting for the in-flight layer; these edits belong to the
@@ -193,7 +187,7 @@ void main() {
       presets[0] = 8;
       pans[6] = 0.4;
       gains[6] = 1.2;
-      trims.clear();
+      inputPans.clear();
       final saved = await pending;
       final read = (await repoFor(engine).read(dir)).session;
       for (final session in [saved, read]) {
@@ -203,7 +197,7 @@ void main() {
         expect(session.trackLengthPresetOverrides, {0: 4});
         expect(session.trackLevels, {6: .7});
         expect(session.trackPans, {6: -0.6});
-        expect(session.inputSetup.trimDb, {2: 3});
+        expect(session.inputPans, {2: 0.3});
       }
       expect(
         () => saved.trackOneShotOverrides[0] = true,

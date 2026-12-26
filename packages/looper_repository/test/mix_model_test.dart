@@ -822,7 +822,13 @@ void main() {
             ),
           ],
         );
-        expect(() => MixSettingsSnapshot.fromRig(rig), throwsStateError);
+        expect(
+          () => MixSettingsSnapshot.fromRig(
+            rig,
+            consoleInputs: const InputSetup.empty(),
+          ),
+          throwsStateError,
+        );
         engine.calls.clear();
         await expectLater(repo.applySession(rig), throwsStateError);
         expect(engine.calls, isEmpty);
@@ -835,12 +841,15 @@ void main() {
         expect(
           MixSettingsSnapshot.fromRig(
             SessionRig(tracks: rig.tracks, laneCounts: const {0: 2}),
+            consoleInputs: const InputSetup.empty(),
           ).laneCounts[0],
           2,
         );
         expect(
-          MixSettingsSnapshot.fromRig(SessionRig(tracks: rig.tracks))
-              .laneCounts[0],
+          MixSettingsSnapshot.fromRig(
+            SessionRig(tracks: rig.tracks),
+            consoleInputs: const InputSetup.empty(),
+          ).laneCounts[0],
           2,
         );
       },
@@ -849,6 +858,7 @@ void main() {
     test('empty-track gain stays separate from future lane levels', () {
       final fromRig = MixSettingsSnapshot.fromRig(
         const SessionRig(trackLevels: {7: .65}),
+        consoleInputs: const InputSetup.empty(),
       );
       final withLane = fromRig.copyWith(laneLevels: const {(7, 0): .4});
       expect(fromRig.trackLevels, {7: .65});
@@ -857,6 +867,27 @@ void main() {
       expect(withLane.laneLevels, {(7, 0): .4});
       expect(withLane.isValid, isTrue);
       expect(MixSettingsSnapshot(trackLevels: const {7: 2.1}).isValid, isFalse);
+    });
+
+    test('a track with no lane left for the other side of a console pair '
+        'stops recording the one it has', () {
+      final mix = MixSettingsSnapshot.fromRig(
+        SessionRig(
+          laneInputs: {
+            for (var lane = 0; lane < 7; lane++) (0, lane): lane + 2,
+            (0, 7): 0,
+          },
+          laneCounts: const {0: 8},
+        ),
+        consoleInputs: InputSetup(pairs: const {0: 0}),
+      );
+      expect(mix.laneInputs[(0, 7)], -1);
+      expect(mix.laneInputs[(0, 0)], 2);
+      expect(mix.laneCounts[0], 8);
+      expect(mix.isValid, isTrue);
+      // The other tracks record input 1 by default, so they take input 2 too.
+      expect(mix.laneCounts[1], 2);
+      expect(mix.laneInputs[(1, 1)], 1);
     });
 
     test('restores track pans, lane images and the input setup', () async {
@@ -890,9 +921,10 @@ void main() {
               ],
             ),
           ],
-          inputSetup: InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
+          inputPans: const {3: -0.5},
           outputSetup: const OutputSetup(buses: {1: OutputBus(level: 0.5)}),
         ),
+        consoleInputs: InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
         clearPollInterval: Duration.zero,
       );
       // The output setup is the rig's: bus 1's level in, the old mute gone.
@@ -915,21 +947,26 @@ void main() {
       expect(repo.trackPan(1), 0);
       expect(repo.trackSoloed(1), isFalse);
       expect(engine.trackSolo[1], isFalse);
-      // The input setup is the rig's: the trim to the engine, the pair onto
-      // the monitors, the old mono pan gone.
+      // The trims and pairs are the console's: the trim to the engine, the
+      // pair onto the monitors. The pans are the rig's, the old one gone.
       expect(
         repo.inputSetup,
-        InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
+        InputSetup(
+          trimDb: const {0: -3},
+          pan: const {3: -0.5},
+          pairs: const {0: 0.5},
+        ),
       );
       expect(engine.inputTrim[0], closeTo(0.7079, 1e-3));
       expect(engine.inputTrim[1], 1); // full recall clears old trim intent
       expect(engine.monitorPan[0], -1.0);
       expect(engine.monitorPan[1], 1.0);
       expect(engine.monitorVolume[0], closeTo(0.70710678, 1e-6));
-      // Imported source facts need not match today's link settings. An
-      // unrelated fader edit preserves them; a new source edit must be valid.
+      // The rig recorded one side of what is a pair here: the track records
+      // both from now on, as when the pair is linked.
       expect(repo.setVolume(.7), EngineResult.ok);
-      expect(repo.laneCount(0), 1);
+      expect(repo.laneCount(0), 2);
+      expect(repo.mixSettingsSnapshot.laneInputs[(0, 1)], 1);
       expect(repo.inputSetup.isPairLeft(0), isTrue);
     });
 
