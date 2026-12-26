@@ -3721,9 +3721,12 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// pass. A take stops there whatever `when` says. A running count-in is
 /// cancelled instead.
 ///
-/// `all` stops every running track with this one, on the same frame. In Sync
-/// the primary track always does. A track stopped alone stays stopped when a
-/// later start brings a stopped rig back.
+/// `all` stops the whole rig on one frame: every track that runs when the stop
+/// lands, one started since the call included, but for those a le_engine_play
+/// or le_engine_record called off meanwhile. A call on `channel` calls all of
+/// it off. `channel` itself may be stopped, empty or about to start. In Sync a
+/// stop of the running primary track is always one of the whole rig. A track
+/// stopped alone stays stopped when a later start brings a stopped rig back.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
