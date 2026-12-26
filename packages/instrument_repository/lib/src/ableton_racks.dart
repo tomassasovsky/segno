@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/ableton_effect_path.dart';
 import 'package:instrument_repository/src/ableton_effects.dart';
 import 'package:instrument_repository/src/ableton_note_effects.dart';
 import 'package:instrument_repository/src/models/sound.dart';
@@ -25,6 +26,12 @@ const abletonInstrumentRack = 'InstrumentGroupDevice';
 /// The element name of a rack whose chains are pads.
 const abletonDrumRack = 'DrumGroupDevice';
 
+/// The element name of a rack of effects.
+const abletonEffectRack = 'AudioEffectGroupDevice';
+
+/// The element name of a rack of note effects.
+const abletonNoteEffectRack = 'MidiEffectGroupDevice';
+
 /// Whether [device] is a rack an instrument may play.
 bool isPlayableRack(String device) =>
     device == abletonInstrumentRack || device == abletonDrumRack;
@@ -38,6 +45,8 @@ bool playsRack(AbletonPreset rack) => soundOfRack(rack) != null;
 ///
 /// A rack with one chain that plays every key is that chain's sound, with its
 /// effects and mixer in series; another is a sound of [AbletonSound.chains].
+/// So is a chain whose sound goes through effects side by side: a rack of that
+/// one chain, with returns for them.
 ///
 /// Null when nothing in the rack sounds, or it needs a device or a part of
 /// one this build does not have.
@@ -68,15 +77,16 @@ AbletonSound? _rackSound(AbletonPreset rack, String name) {
   // A soloed return is heard alone, with what is sent to it.
   if (contents.returns.any((each) => each.soloed)) throw const _NotPlayed();
   final drums = rack.device == abletonDrumRack;
-  final selector = drums
-      ? null
-      : double.tryParse(contents.values['ChainSelector']?.raw ?? '');
+  final selector = drums ? null : _selectorOf(contents);
   final chains = [
     for (final chain in _heard(contents, selector))
       ?_chainOf(chain, name, selector, drums: drums),
   ];
   if (chains.isEmpty) return null;
-  final returns = [for (final each in contents.returns) _returnOf(each)];
+  final router = EffectRouter([
+    for (final each in contents.returns)
+      (_returnPathOf(each), (output: _outputOf(each), sends: _sendsOf(each))),
+  ]);
   if (chains case [final only]
       when only.pad == null &&
           only.noteEffects.isEmpty &&
@@ -92,7 +102,7 @@ AbletonSound? _rackSound(AbletonPreset rack, String name) {
     presetName: name,
     values: const {},
     chains: List.unmodifiable(chains),
-    returns: List.unmodifiable(returns),
+    returns: router.returns,
   );
 }
 
@@ -155,11 +165,10 @@ AbletonChain? _chainOf(
 }) {
   AbletonSound? sound;
   var instruments = 0;
-  final noteEffects = <AbletonEffect>[];
+  var noteEffects = <AbletonEffect>[];
   var rests = const ChainRests();
-  final effects = <AbletonEffect>[];
-  for (final device in chain.devices) {
-    if (!_isOn(device)) continue;
+  final path = <EffectStage>[];
+  for (final device in _devicesOf(chain)) {
     if (isPlayableRack(device.device)) {
       instruments++;
       sound = _rackSound(device, name);
@@ -173,59 +182,110 @@ AbletonChain? _chainOf(
       if (rests != const ChainRests()) throw const _NotPlayed();
       rests = restsOf(device) ?? (throw const _NotPlayed());
     } else {
-      effects.addAll(_effectsOf(device));
+      path.addAll(_stagesOf(device));
     }
   }
   if (instruments > 1) throw const _NotPlayed();
   if (sound == null) return null;
-  final velocities = _rangeOf(chain, 'VelocityRange');
+  path.addAll(_mixerOf(chain, _selectorGain(chain, selector)!));
+  var (:effects, :split, :after) = firstSplitOf(path);
+  while (split != null) {
+    final router = EffectRouter();
+    final (:output, :sends) = router.into(split.paths, _rackSoundItself);
+    sound = AbletonSound(
+      device: abletonInstrumentRack,
+      presetName: name,
+      values: const {},
+      chains: List.unmodifiable([
+        AbletonChain(
+          sound: _withEffects(sound!, name, effects),
+          noteEffects: List.unmodifiable(noteEffects),
+          rests: rests,
+          output: output,
+          sends: sends,
+        ),
+      ]),
+      returns: router.returns,
+    );
+    noteEffects = [];
+    rests = const ChainRests();
+    (:effects, :split, :after) = firstSplitOf(after);
+  }
   final note = drums ? chain.padNote : null;
   return AbletonChain(
-    sound: AbletonSound(
-      device: sound.device,
-      presetName: name,
-      values: sound.values,
-      wavetables: sound.wavetables,
-      zones: sound.zones,
-      effects: List.unmodifiable([
-        ...sound.effects,
-        ...effects,
-        ..._mixerOf(chain, _selectorGain(chain, selector)!),
-      ]),
-      chains: sound.chains,
-      returns: sound.returns,
-    ),
+    sound: _withEffects(sound!, name, effects),
     noteEffects: List.unmodifiable(noteEffects),
     rests: rests,
     pad: note == null ? null : _padOf(chain, note),
     keys: _rangeOf(chain, 'KeyRange'),
-    // Velocity 1 is the softest there is.
-    velocities: velocities.low == 1 && velocities.fadeLow == 1
-        ? ChainRange(high: velocities.high, fadeHigh: velocities.fadeHigh)
-        : velocities,
+    velocities: _velocitiesOf(chain),
     output: _outputOf(chain),
     sends: _sendsOf(chain),
   );
 }
 
-AbletonReturn _returnOf(RackChain chain) => AbletonReturn(
-  effects: List.unmodifiable([
-    if (chain.mixer['Speaker']?.raw == 'false')
-      _silence
-    else ...[
-      for (final device in chain.devices)
-        if (_isOn(device)) ..._effectsOf(device),
-      ..._mixerOf(chain, 1),
-    ],
-  ]),
-  output: _outputOf(chain),
-  sends: _sendsOf(chain),
+const EffectRoute _rackSoundItself = (output: null, sends: []);
+
+/// The velocities [chain] plays, of which 1 is the softest there is.
+ChainRange _velocitiesOf(RackChain chain) {
+  final range = _rangeOf(chain, 'VelocityRange');
+  return range.low == 1 && range.fadeLow == 1
+      ? ChainRange(high: range.high, fadeHigh: range.fadeHigh)
+      : range;
+}
+
+/// The devices of [chain] that are on, with those of a rack of note effects
+/// in its place: of its one chain, when that plays every note.
+Iterable<AbletonPreset> _devicesOf(RackChain chain) sync* {
+  for (final device in chain.devices.where(_isOn)) {
+    if (device.device != abletonNoteEffectRack) {
+      yield device;
+      continue;
+    }
+    final rack = device.rack;
+    final selector = _selectorOf(rack);
+    if (_heard(rack!, selector) case [final only]
+        when _selectorGain(only, selector) == 1 &&
+            _rangeOf(only, 'KeyRange') == const ChainRange() &&
+            _velocitiesOf(only) == const ChainRange()) {
+      yield* _devicesOf(only);
+    } else {
+      throw const _NotPlayed();
+    }
+  }
+}
+
+/// [sound] with [more] after its effects.
+AbletonSound _withEffects(
+  AbletonSound sound,
+  String name,
+  List<AbletonEffect> more,
+) => AbletonSound(
+  device: sound.device,
+  presetName: name,
+  values: sound.values,
+  wavetables: sound.wavetables,
+  zones: sound.zones,
+  effects: List.unmodifiable([...sound.effects, ...more]),
+  chains: sound.chains,
+  returns: sound.returns,
 );
 
+List<EffectStage> _returnPathOf(RackChain chain) => [
+  if (chain.mixer['Speaker']?.raw == 'false')
+    _silence
+  else ...[
+    for (final device in chain.devices.where(_isOn)) ..._stagesOf(device),
+    ..._mixerOf(chain, 1),
+  ],
+];
+
 /// A return whose speaker is off: it takes what it is sent and gives nothing.
-const _silence = AbletonEffect(
-  device: abletonChainMixer,
-  values: {'On': 1, 'Volume': 0, 'Panorama': 0},
+const _silence = SingleEffect(
+  AbletonEffect(
+    device: abletonChainMixer,
+    values: {'On': 1, 'Volume': 0, 'Panorama': 0},
+  ),
 );
 
 ChainPad _padOf(RackChain chain, int note) {
@@ -238,39 +298,42 @@ ChainPad _padOf(RackChain chain, int note) {
   );
 }
 
-/// The effects [device] plays: itself, or a rack's one chain of them.
-List<AbletonEffect> _effectsOf(AbletonPreset device) {
-  if (device.device == 'AudioEffectGroupDevice') {
-    final contents = device.rack;
-    final chains = contents == null
-        ? const <RackChain>[]
-        : _heard(
-            contents,
-            double.tryParse(contents.values['ChainSelector']?.raw ?? ''),
-          );
-    if (chains.length != 1) throw const _NotPlayed();
-    final chain = chains.single;
-    final gain = _selectorGain(
-      chain,
-      double.tryParse(contents!.values['ChainSelector']?.raw ?? ''),
-    );
-    return [
-      for (final each in chain.devices)
-        if (_isOn(each)) ..._effectsOf(each),
-      ..._mixerOf(chain, gain!),
+/// The effects [device] plays: itself, or a rack's chains of them.
+List<EffectStage> _stagesOf(AbletonPreset device) {
+  if (device.device == abletonEffectRack) {
+    final rack = device.rack;
+    final selector = _selectorOf(rack);
+    final paths = [
+      for (final chain in _heard(rack!, selector))
+        [
+          for (final each in chain.devices.where(_isOn)) ..._stagesOf(each),
+          ..._mixerOf(chain, _selectorGain(chain, selector)!),
+        ],
     ];
+    return switch (paths) {
+      [] => throw const _NotPlayed(),
+      [final only] => only,
+      _ => [SideBySide(paths)],
+    };
   }
   final effect = abletonEffects[device.device]?.effectOf(
     device.device,
     device.values,
   );
   if (effect == null) throw const _NotPlayed();
-  return [effect];
+  return [SingleEffect(effect)];
+}
+
+/// Where the chain selector of [rack] stands; throws when nothing was read
+/// of what it holds.
+double? _selectorOf(RackContents? rack) {
+  if (rack == null) throw const _NotPlayed();
+  return double.tryParse(rack.values['ChainSelector']?.raw ?? '');
 }
 
 /// [chain]'s mixer, with the [gain] the chain selector gives it. One at its
 /// start, or a chain of notes, which has none, adds nothing.
-List<AbletonEffect> _mixerOf(RackChain chain, double gain) {
+List<EffectStage> _mixerOf(RackChain chain, double gain) {
   if (!chain.mixer.containsKey('Volume')) return const [];
   final mixer = abletonEffects[abletonChainMixer]!.effectOf(
     abletonChainMixer,
@@ -280,9 +343,11 @@ List<AbletonEffect> _mixerOf(RackChain chain, double gain) {
   final volume = mixer.values['Volume']! * gain;
   if (volume == 1 && mixer.values['Panorama'] == 0) return const [];
   return [
-    AbletonEffect(
-      device: mixer.device,
-      values: Map.unmodifiable({...mixer.values, 'Volume': volume}),
+    SingleEffect(
+      AbletonEffect(
+        device: mixer.device,
+        values: Map.unmodifiable({...mixer.values, 'Volume': volume}),
+      ),
     ),
   ];
 }

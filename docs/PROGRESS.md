@@ -637,6 +637,18 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Effects side by side after an instrument (SEG-109)
+
+- A rack plays when its sound goes through effect chains side by side, after its
+  instrument, in a return or within one another. They become returns of a rack,
+  which the engine already had, so its latency lines up and the session schema
+  is unchanged.
+- A rack of note effects with one chain plays in its place. Several side by
+  side do not play yet.
+- Of the racks Live 12 Suite installs, 723 of the 810 instrument racks play, up
+  from 714, and 60 of the 90 drum racks, up from 59.
+- Not yet checked against Live's renders.
+
 ## December 2026 Spectral Time after an instrument (SEG-109)
 
 - An instrument's effects include Live's Spectral Time: its freezer, frozen by
