@@ -5476,6 +5476,34 @@ void main() {
         expect(title.bottom, lessThanOrEqualTo(bar.center.dy + 16));
       });
 
+      testWidgets('the title and the foot mode chip 6 under it are centred as '
+          'a pair, and without the chip the title keeps the 6 ($at)', (
+        tester,
+      ) async {
+        seed(const LooperState(tracks: [Track()]));
+        name('Set');
+        // The band's row is scaled down in a window narrower than it.
+        final scale = StageTopBar.rowScale(size.width);
+        await pump(tester, size: size);
+        final bar = rectOf(tester, 'stage_top_bar');
+        final middle = bar.top + (bar.height - StageTopBar.rule) / 2;
+        var title = rectOf(tester, 'stage_session_name');
+        expect(title.center.dy, moreOrLessEquals(middle - 3 * scale));
+
+        control.setMode(InteractionMode.mute);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        title = rectOf(tester, 'stage_session_name');
+        final chip = rectOf(tester, 'stage_foot_mode');
+        expect(chip.top, moreOrLessEquals(title.bottom + 6 * scale));
+        expect((title.top + chip.bottom) / 2, moreOrLessEquals(middle));
+        // The chip takes its own touches, over the foot of the name's button.
+        await tester.tapAt(chip.topCenter + const Offset(0, 1));
+        await tester.pump();
+        expect(control.state.mode, InteractionMode.record);
+        expect(find.byKey(const Key('stage_session_menu')), findsNothing);
+      });
+
       testWidgets('a long title is ellipsized, clear of the trailing groups '
           '($at)', (tester) async {
         seed(const LooperState(tracks: [Track()]));
@@ -7564,6 +7592,39 @@ void main() {
       expect(notices.state.message, isNull);
     });
 
+    for (final action in ['save_as', 'rename']) {
+      testWidgets('one that fails after its sheet was closed is said in the '
+          'band ($action)', (tester) async {
+        await start(tester);
+        final written = Completer<void>();
+        Future<void> fail(Invocation _) async {
+          states.add(saved.copyWith(status: SessionStatus.working));
+          await written.future;
+          states.add(
+            saved.copyWith(
+              status: SessionStatus.failure,
+              error: SessionError.saveFailed,
+            ),
+          );
+        }
+
+        when(() => session.saveAs(any())).thenAnswer(fail);
+        when(() => session.renameSession(any(), any())).thenAnswer(fail);
+        await choose(tester, action);
+        await type(tester, 'Bridge');
+        expect(key('console_rename_sheet'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(key('console_rename_sheet'), findsNothing);
+
+        written.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(notices.state.message?.notice.id, AppNoticeId.session);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+    }
+
     testWidgets('an edit marks the name and moves nothing; a save takes the '
         'mark away', (tester) async {
       await start(tester);
@@ -7639,6 +7700,88 @@ void main() {
       expect(tester.getRect(key('stage_session_name')), name);
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
+
+    for (final (locale, warned) in const [
+      (Locale('en'), false),
+      (Locale('en'), true),
+      (Locale('es'), false),
+      (Locale('es'), true),
+    ]) {
+      testWidgets('beside every readout in the narrowest band the name gives '
+          'up its dot and chevron first (${locale.languageCode}, warnings '
+          '$warned)', (tester) async {
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 72 * 48000,
+                frames: 220 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        when(() => performanceRecorder.state).thenReturn(
+          PerformanceRecorderArmed(
+            elapsed: const Duration(minutes: 3, seconds: 42),
+            overrun: warned,
+            lowDiskWarning: warned,
+          ),
+        );
+        states = StreamController<SessionState>.broadcast(sync: true);
+        addTearDown(states.close);
+        whenListen(
+          session,
+          states.stream,
+          initialState: saved.copyWith(edited: true),
+        );
+        seed(
+          const LooperState(
+            transport: TransportState(
+              tempoBpm: 124,
+              tempoSource: TempoSource.external,
+              clock: ClockStatus(state: ClockState.synced, bpm: 124),
+              countingIn: true,
+              countInBeatsLeft: 4,
+            ),
+            tracks: [Track()],
+          ),
+        );
+        await pump(tester, locale: locale, size: const Size(1200, 800));
+        for (final readout in [
+          'stage_band_clock',
+          'stage_count_in',
+          'stage_rec_timer',
+          'stage_backing_pill',
+        ]) {
+          expect(key(readout), findsOneWidget, reason: readout);
+        }
+
+        // Of the chevron and the dot, what each wider band shows.
+        final shown = <int>[];
+        for (var width = 1200.0; width <= 2800; width += 10) {
+          tester.view.physicalSize = Size(width, 800);
+          await tester.pump();
+          // A row wider than its room throws here.
+          expect(tester.takeException(), isNull, reason: 'at $width');
+          final chevron = tester.any(key('stage_session_chevron'));
+          final dot = tester.any(key('stage_session_edited'));
+          expect(dot && !chevron, isFalse, reason: 'at $width');
+          if (chevron) {
+            expect(
+              tester.getSize(key('stage_session_name')).width,
+              greaterThan(40),
+              reason: 'at $width',
+            );
+          }
+          shown.add((chevron ? 1 : 0) + (dot ? 1 : 0));
+        }
+        expect(shown.toSet(), {0, 1, 2});
+        expect(shown, [...shown]..sort());
+      });
+    }
 
     testWidgets('it looks for edits while the stage is up', (tester) async {
       await start(tester);

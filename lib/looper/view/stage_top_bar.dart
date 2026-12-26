@@ -592,23 +592,26 @@ class _BandRowState extends State<_BandRow>
 
   @override
   Widget build(BuildContext context) => CustomMultiChildLayout(
-    delegate: _BandLayout(backing: widget.backing, pillShort: _pillShort),
+    delegate: _BandLayout(
+      backing: widget.backing,
+      pillShort: _pillShort,
+      nameLine: _SessionName.lineOf(context),
+    ),
     children: [
       LayoutId(
         id: _Band.name,
         child: AbsorbPointer(
           absorbing: widget.locked,
-          child: const Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _SessionName(),
-              Padding(
-                padding: EdgeInsets.only(left: _BandReadout.inset),
-                child: _FootModeChip(),
-              ),
-            ],
-          ),
+          child: const _SessionName(),
+        ),
+      ),
+      // After the name, so it takes the touches where it reaches over the
+      // foot of the name's button.
+      LayoutId(
+        id: _Band.footMode,
+        child: AbsorbPointer(
+          absorbing: widget.locked,
+          child: const _FootModeChip(),
         ),
       ),
       LayoutId(id: _Band.edited, child: const _EditedWord()),
@@ -724,15 +727,23 @@ class _MessageClip extends CustomClipper<Rect> {
 }
 
 /// Which of [_BandLayout]'s children.
-enum _Band { name, edited, message, lead, warnings, backing, tail }
+enum _Band { name, footMode, edited, message, lead, warnings, backing, tail }
 
-/// The trailing group at the end and the name at the start, each centred
-/// on the line; the message on the row's centre, which is the band's,
-/// as wide as it can be while it stays 24 clear of both. `Edited` takes what
-/// is free after the name.
+/// The trailing group at the end, centred on the line, and at the start the
+/// name with the foot mode's chip under it, centred as a pair; the message on
+/// the row's centre, which is the band's, as wide as it can be while it stays
+/// 24 clear of both. `Edited` takes what is free after the name.
 class _BandLayout extends MultiChildLayoutDelegate {
-  new({required this.backing, required this.pillShort})
+  new({required this.backing, required this.pillShort, required this.nameLine})
     : super(relayout: pillShort);
+
+  /// The height of the name's words. Its button is higher and is centred on
+  /// them.
+  final double nameLine;
+
+  /// The gap under the name's words, before the foot mode's chip. It is kept
+  /// with no chip too.
+  static const double _nameGap = 6;
 
   /// The room the backing pill takes in each of its forms; null with none.
   final StageBackingRoom? backing;
@@ -802,30 +813,31 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final centre = size.width / 2;
     // A long session name gives way, so a message always keeps [room] on
     // the name's side of the centre.
-    final name = layoutChild(
-      _Band.name,
-      BoxConstraints.loose(
-        Size(
-          math.max(
-                0,
-                math.min(
-                  tailLeft -
-                      leadWidth -
-                      (backing?.timed ?? 0) -
-                      StageTopBar._gap,
-                  centre - _clear - room / 2,
-                ),
-              )
-              // Its pressed fill reaches past the row's edge, so the words stay
-              // on it.
-              +
-              _BandReadout.inset,
-          size.height,
-        ),
+    final nameWidth = math.max<double>(
+      0,
+      math.min(
+        tailLeft - leadWidth - (backing?.timed ?? 0) - StageTopBar._gap,
+        centre - _clear - room / 2,
       ),
     );
-    positionChild(_Band.name, Offset(-_BandReadout.inset, middle(name)));
-    final nameRight = name.width - _BandReadout.inset;
+    final name = layoutChild(
+      _Band.name,
+      // Its pressed fill reaches past the row's edge, so the words stay on it.
+      BoxConstraints.loose(Size(nameWidth + _BandReadout.inset, size.height)),
+    );
+    final chip = layoutChild(
+      _Band.footMode,
+      BoxConstraints.loose(Size(nameWidth, size.height)),
+    );
+    final nameTop = (size.height - nameLine - _nameGap - chip.height) / 2;
+    final nameMiddle = nameTop + nameLine / 2;
+    positionChild(
+      _Band.name,
+      Offset(-_BandReadout.inset, nameMiddle - name.height / 2),
+    );
+    positionChild(_Band.footMode, Offset(0, nameTop + nameLine + _nameGap));
+    final wordsRight = name.width - _BandReadout.inset;
+    final nameRight = math.max(wordsRight, chip.width);
     // The backing pill takes what is left beside the session name. A
     // message coming takes room back from it, down to what the message needs
     // on this side of the centre.
@@ -876,19 +888,18 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final edited = layoutChild(
       _Band.edited,
       BoxConstraints.loose(
-        Size(math.max(0, free - _clear - nameRight), size.height),
+        Size(math.max(0, free - _clear - wordsRight), size.height),
       ),
     );
-    // On the name's line, which the foot mode's chip lifts off the middle.
     positionChild(
       _Band.edited,
-      Offset(nameRight, middle(name) + (_BandButton.size - edited.height) / 2),
+      Offset(wordsRight, nameMiddle - edited.height / 2),
     );
   }
 
   @override
   bool shouldRelayout(_BandLayout oldDelegate) =>
-      backing != oldDelegate.backing;
+      backing != oldDelegate.backing || nameLine != oldDelegate.nameLine;
 }
 
 /// Whether the stage marks the open session as edited. One that is not on
@@ -906,6 +917,30 @@ bool _marksEdited(SessionState state) =>
 class _SessionName extends StatefulWidget {
   const new();
 
+  static TextStyle _styleOf(BuildContext context) =>
+      context.noticeTheme.barTitle.copyWith(
+        color: context.stagePalette.ink,
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
+      );
+
+  /// The height of the name's words, as [AppText] lays them out.
+  static double lineOf(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: ' ',
+        style: DefaultTextStyle.of(context).style.merge(_styleOf(context)),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      textHeightBehavior: kAppTextHeightBehavior,
+      maxLines: 1,
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
   @override
   State<_SessionName> createState() => _SessionNameState();
 }
@@ -918,6 +953,13 @@ class _SessionNameState extends State<_SessionName> {
   late final Timer _look;
 
   static const Duration _lookEvery = Duration(seconds: 1);
+
+  /// The room the name keeps before its dot and its chevron give way.
+  static const double _nameLeast = 80;
+
+  static const double _gap = 8;
+  static const double _chevronSize = 24;
+  static const double _dotSize = 12;
 
   @override
   void initState() {
@@ -973,52 +1015,65 @@ class _SessionNameState extends State<_SessionName> {
             ? l10n.a11yStageSessionEdited(name)
             : l10n.a11yStageSession(name),
         onTap: _toggle,
-        child: Row(
+        child: LayoutBuilder(
           key: const Key('stage_session_button'),
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              // The top bar's centre line, which a message takes over in its
-              // place.
-              child: AppText(
-                name,
-                key: const Key('stage_session_name'),
-                textAlign: TextAlign.start,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                // So the chevron follows a name that is cut short.
-                textWidthBasis: TextWidthBasis.longestLine,
-                style: context.noticeTheme.barTitle.copyWith(
-                  color: context.stagePalette.ink,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            RotatedBox(
-              quarterTurns: 1,
-              child: StageGlyphView(
-                glyph: StageGlyph.chevron,
-                color: context.stagePalette.muted,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 8),
-            _EditedFade(
-              edited: edited,
-              child: SizedBox.square(
-                key: const Key('stage_session_edited'),
-                dimension: 12,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: context.stagePalette.ink,
-                    shape: BoxShape.circle,
+          builder: (context, box) {
+            final style = _SessionName._styleOf(context);
+            // In a crowded band the name keeps its first letters: the dot
+            // gives way, then the chevron.
+            final chevron =
+                math.min(noticeTextWidth(context, name, style), _nameLeast) +
+                _gap +
+                _chevronSize;
+            final dot = chevron + _gap + _dotSize;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  // The top bar's centre line, which a message takes over in
+                  // its place.
+                  child: AppText(
+                    name,
+                    key: const Key('stage_session_name'),
+                    textAlign: TextAlign.start,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    // So the chevron follows a name that is cut short.
+                    textWidthBasis: TextWidthBasis.longestLine,
+                    style: style,
                   ),
                 ),
-              ),
-            ),
-          ],
+                if (box.maxWidth >= chevron) ...[
+                  const SizedBox(width: _gap),
+                  RotatedBox(
+                    key: const Key('stage_session_chevron'),
+                    quarterTurns: 1,
+                    child: StageGlyphView(
+                      glyph: StageGlyph.chevron,
+                      color: context.stagePalette.muted,
+                      size: _chevronSize,
+                    ),
+                  ),
+                ],
+                if (box.maxWidth >= dot) ...[
+                  const SizedBox(width: _gap),
+                  _EditedFade(
+                    edited: edited,
+                    child: SizedBox.square(
+                      key: const Key('stage_session_edited'),
+                      dimension: _dotSize,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.stagePalette.ink,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );

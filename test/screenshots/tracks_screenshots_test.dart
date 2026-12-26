@@ -2583,6 +2583,72 @@ void main() {
     }
   }
 
+  // SEG-193: the name beside every readout at once, in the narrowest band.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    for (final warned in [false, true]) {
+      final tag = '${warned ? '_warned' : ''}_${locale.languageCode}';
+      testWidgets('the session name in a crowded band$tag', (tester) async {
+        seed(
+          const LooperState(
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              deviceName: 'Segno',
+              sampleRate: 48000,
+              inputChannels: 2,
+              outputChannels: 2,
+            ),
+            transport: TransportState(
+              tempoBpm: 124,
+              tempoSource: TempoSource.external,
+              clock: ClockStatus(state: ClockState.synced, bpm: 124),
+              countingIn: true,
+              countInBeatsLeft: 4,
+            ),
+            tracks: [Track(), Track(channel: 1)],
+          ),
+        );
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 72 * 48000,
+                frames: 220 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        when(() => performanceRecorder.state).thenReturn(
+          PerformanceRecorderArmed(
+            elapsed: const Duration(minutes: 3, seconds: 42),
+            overrun: warned,
+            lowDiskWarning: warned,
+          ),
+        );
+        when(() => session.state).thenReturn(
+          const SessionState(
+            currentSessionId: 's-1',
+            currentSessionName: 'Evening loop',
+            sessions: [SessionSummary(id: 's-1', name: 'Evening loop')],
+            edited: true,
+          ),
+        );
+        await pump(tester, locale: locale);
+        tester.view.physicalSize = const Size(1200, 800);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/tracks_session_name_crowded$tag.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
   // the footer naming the count-in and the click beside the tempo.
   for (final scene in const [

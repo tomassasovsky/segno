@@ -186,6 +186,8 @@ Future<void> deleteLibrarySession(
 /// carries exactly, is answered in the sheet before anything runs; a
 /// refusal from the cubit is answered there too, and the sheet stays open.
 /// [own] is the name the session already has, which a rename may keep.
+/// [onRefused] is told only while the sheet is open to say it: closed before
+/// the answer, it leaves the refusal to whoever else says it.
 Future<void> _nameSession(
   BuildContext context, {
   required String subtitle,
@@ -197,6 +199,7 @@ Future<void> _nameSession(
   final l10n = context.l10n;
   final session = context.read<SessionCubit>();
   final storage = context.read<StorageCubit>();
+  var open = true;
   await showConsoleRenameSheet(
     context,
     title: l10n.sessionNameHint,
@@ -220,10 +223,11 @@ Future<void> _nameSession(
         taken: l10n.sessionNameDuplicate(slug),
         lowInternalSpace: storage.state.lowInternalSpace,
       );
-      if (refusal != null) onRefused?.call();
+      if (refusal != null && open) onRefused?.call();
       return refusal;
     },
   );
+  open = false;
 }
 
 /// Asks for a folder name and creates it, then runs [then] with the
