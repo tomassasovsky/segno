@@ -145,9 +145,12 @@ class PortAliases {
       if (!_owns(lifetime, generation)) return AliasRenameResult.refused;
       try {
         await _write(device, port, trimmed.isEmpty ? null : trimmed);
-      } on Object {
+      } on Object catch (error) {
         try {
-          await _write(device, port, checkpoint);
+          // The store has the old name back when the drive refused the new.
+          if (error is! KeyValueStoreException) {
+            await _write(device, port, checkpoint);
+          }
         } on Object {
           _recoveryKeys.add(key);
           return AliasRenameResult.recoveryRequired;

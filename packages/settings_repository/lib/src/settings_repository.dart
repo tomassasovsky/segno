@@ -183,6 +183,15 @@ class SettingsRepository {
   new({required this._store, this._alsaPeriods});
 
   final KeyValueStore _store;
+
+  /// Completes when every setting changed so far is on the drive, or throws.
+  /// The changes hold for this run either way, and are written once they can
+  /// be. A drive that hangs counts as one that refuses, after a moment.
+  ///
+  /// Only for a caller that tells the player of a failed save: the audio
+  /// never waits for the drive.
+  Future<void> flush() => _store.flush();
+
   Future<void> _serializedWrite = Future<void>.value();
 
   Future<void> _writeIntScalar(String key, int? value, String failure) async {
@@ -269,12 +278,12 @@ class SettingsRepository {
       _serialize(() => _store.getString(_savedSoundsKey));
 
   /// Stores the saved sounds' [record] and verifies the write.
-  Future<void> saveSavedSounds(String record) => _serialize(() async {
-    await _store.setString(_savedSoundsKey, record);
+  Future<void> saveSavedSounds(String record) async {
+    await _store.save({_savedSoundsKey: record});
     if (await _store.getString(_savedSoundsKey) != record) {
       throw StateError('Saved sounds persistence was not confirmed');
     }
-  });
+  }
 
   Future<T> _serialize<T>(Future<T> Function() write) {
     final operation = _serializedWrite.then((_) => write());
@@ -472,15 +481,15 @@ class SettingsRepository {
       _store.setBool(_monitorMigratedV3Key, value: true);
 
   /// Saves the audio [config] so the engine can auto-start with it next launch.
-  Future<void> saveAudioConfig(StoredAudioConfig config) async {
-    await _store.setInt(_audioSampleRateKey, config.sampleRate);
-    await _store.setInt(_audioBufferFramesKey, config.bufferFrames);
-    await _store.setInt(_audioInputChannelsKey, config.inputChannels);
-    await _store.setInt(_audioOutputChannelsKey, config.outputChannels);
-    await _store.setInt(_audioMaxLoopMinutesKey, config.maxLoopMinutes);
-    await _store.setString(_audioPlaybackDeviceIdKey, config.playbackDeviceId);
-    await _store.setString(_audioCaptureDeviceIdKey, config.captureDeviceId);
-  }
+  Future<void> saveAudioConfig(StoredAudioConfig config) => _store.setAll({
+    _audioSampleRateKey: config.sampleRate,
+    _audioBufferFramesKey: config.bufferFrames,
+    _audioInputChannelsKey: config.inputChannels,
+    _audioOutputChannelsKey: config.outputChannels,
+    _audioMaxLoopMinutesKey: config.maxLoopMinutes,
+    _audioPlaybackDeviceIdKey: config.playbackDeviceId,
+    _audioCaptureDeviceIdKey: config.captureDeviceId,
+  });
 
   static const String _midiInputDeviceKey = 'midi.input_device';
 
@@ -857,11 +866,13 @@ class SettingsRepository {
   }
 
   /// Saves [role]'s panel brightness, clamped into the range.
-  Future<void> saveDisplayBrightness(DisplayRole role, double value) =>
-      _store.setDouble(
-        _displayBrightnessKey(role),
-        value.clamp(minDisplayBrightness, 1.0),
-      );
+  Future<void> saveDisplayBrightness(DisplayRole role, double value) async {
+    await _store.setDouble(
+      _displayBrightnessKey(role),
+      value.clamp(minDisplayBrightness, 1.0),
+    );
+    await _store.flush();
+  }
 
   static String _visibleAreaKey(DisplayRole role) =>
       'ui.visible_area.${role.name}';
@@ -872,8 +883,13 @@ class SettingsRepository {
       decodeVisibleArea(await _store.getString(_visibleAreaKey(role)));
 
   /// Saves how much of [role]'s panel the metal covers, each side clamped
-  /// into range.
-  Future<void> saveVisibleArea(DisplayRole role, VisibleArea area) =>
+  /// into range. A drive that does not take it leaves the old area.
+  Future<void> saveVisibleArea(DisplayRole role, VisibleArea area) => _store
+      .save({_visibleAreaKey(role): encodeVisibleArea(clampVisibleArea(area))});
+
+  /// Puts [area] back as what the metal covers of [role]'s panel. It holds
+  /// whether or not the drive takes it now.
+  Future<void> restoreVisibleArea(DisplayRole role, VisibleArea area) =>
       _store.setString(
         _visibleAreaKey(role),
         encodeVisibleArea(clampVisibleArea(area)),
@@ -892,11 +908,12 @@ class SettingsRepository {
   }
 
   /// Saves the idle period; a value outside [idleDimChoices] is refused.
-  Future<void> saveIdleDimSeconds(int seconds) {
+  Future<void> saveIdleDimSeconds(int seconds) async {
     if (!idleDimChoices.contains(seconds)) {
       throw ArgumentError.value(seconds, 'seconds', 'not an idle-dim choice');
     }
-    return _store.setInt(_idleDimKey, seconds);
+    await _store.setInt(_idleDimKey, seconds);
+    await _store.flush();
   }
 
   static const String _ledBrightnessKey = 'console_leds.brightness';
@@ -925,9 +942,12 @@ class SettingsRepository {
 
   /// Saves [settings].
   Future<void> saveConsoleLeds(ConsoleLedSettings settings) async {
-    await _store.setDouble(_ledBrightnessKey, settings.brightness);
-    await _store.setBool(_ledAutomaticKey, value: settings.automatic);
-    await _store.setDouble(_ledOffsetKey, settings.offset);
+    await _store.setAll({
+      _ledBrightnessKey: settings.brightness,
+      _ledAutomaticKey: settings.automatic,
+      _ledOffsetKey: settings.offset,
+    });
+    await _store.flush();
   }
 
   static const String _ledReadingKey = 'console_leds.last_reading';
@@ -1068,8 +1088,7 @@ class SettingsRepository {
 
   /// Saves the time signature.
   Future<void> saveTimeSignature(int num, int den) async {
-    await _store.setInt(_timeSignatureNumKey, num);
-    await _store.setInt(_timeSignatureDenKey, den);
+    await _store.setAll({_timeSignatureNumKey: num, _timeSignatureDenKey: den});
   }
 
   static const String _quantizeDivKey = 'tempo.quantize_div';
@@ -1404,12 +1423,12 @@ class SettingsRepository {
 
   /// Clears hardware [input]'s legacy single-route monitor keys once the v2
   /// lane migration has converted them to lane keys.
-  Future<void> clearLegacyMonitorInput(int input) async {
-    await _store.remove(_monitorInputKey(input));
-    await _store.remove(_monitorInputDryKey(input));
-    await _store.remove(_monitorInputVolKey(input));
-    await _store.remove(_monitorInputFxKey(input));
-  }
+  Future<void> clearLegacyMonitorInput(int input) => _store.setAll({
+    _monitorInputKey(input): null,
+    _monitorInputDryKey(input): null,
+    _monitorInputVolKey(input): null,
+    _monitorInputFxKey(input): null,
+  });
 
   /// Loads hardware [input]'s monitor mode name, or `null` if never saved.
   ///
@@ -1475,12 +1494,12 @@ class SettingsRepository {
   /// Forgets [input]'s saved live monitor: its mode, outputs, mute and
   /// effect chain, so a restore finds nothing saved for it. The level is the
   /// mix settings' and is not touched here.
-  Future<void> clearMonitor(int input) async {
-    await _store.remove(_monitorInputModeKey(input));
-    await _store.remove(_monitorOutKey(input));
-    await _store.remove(_monitorMuteKey(input));
-    await _store.remove(_monitorFxKey(input));
-  }
+  Future<void> clearMonitor(int input) => _store.setAll({
+    _monitorInputModeKey(input): null,
+    _monitorOutKey(input): null,
+    _monitorMuteKey(input): null,
+    _monitorFxKey(input): null,
+  });
 
   // ---- structural output gate ----
 
@@ -1502,8 +1521,10 @@ class SettingsRepository {
     if (stored != null) return stored;
     final legacy = await _store.getBool(_legacyOutputEnabledKey(output));
     if (legacy == null) return null;
-    await _store.setBool(_outputEnabledKey(device, output), value: legacy);
-    await _store.remove(_legacyOutputEnabledKey(output));
+    await _store.setAll({
+      _outputEnabledKey(device, output): legacy,
+      _legacyOutputEnabledKey(output): null,
+    });
     return legacy;
   }
 
@@ -1568,15 +1589,15 @@ class SettingsRepository {
   /// Clears hardware [input]'s prior multi-lane monitor keys for lanes
   /// `[0, laneCount)` (count + per-lane out/vol/mute/fx) once the v3 fold has
   /// converted them, so a later restore cannot resurrect multi-lane state.
-  Future<void> clearMonitorLaneKeys(int input, int laneCount) async {
-    await _store.remove(_monitorLaneCountKey(input));
-    for (var lane = 0; lane < laneCount; lane++) {
-      await _store.remove(_monitorLaneOutKey(input, lane));
-      await _store.remove(_monitorLaneVolKey(input, lane));
-      await _store.remove(_monitorLaneMuteKey(input, lane));
-      await _store.remove(_monitorLaneFxKey(input, lane));
-    }
-  }
+  Future<void> clearMonitorLaneKeys(int input, int laneCount) => _store.setAll({
+    _monitorLaneCountKey(input): null,
+    for (var lane = 0; lane < laneCount; lane++) ...{
+      _monitorLaneOutKey(input, lane): null,
+      _monitorLaneVolKey(input, lane): null,
+      _monitorLaneMuteKey(input, lane): null,
+      _monitorLaneFxKey(input, lane): null,
+    },
+  });
 
   /// Keyed per SERIAL, the same shape [saveInputName] and
   /// [saveLatencyOffsetFrames] use. The name is a name for *this box*, and a
@@ -1591,11 +1612,11 @@ class SettingsRepository {
 
   /// Saves the given [name] for the console with [serial].
   Future<void> saveConsoleName(String serial, String name) =>
-      _store.setString(_consoleNameKey(serial), name);
+      _store.save({_consoleNameKey(serial): name});
 
   /// Forgets the given name, handing the box back the one it shipped with.
   Future<void> clearConsoleName(String serial) =>
-      _store.remove(_consoleNameKey(serial));
+      _store.save({_consoleNameKey(serial): null});
 
   static const String _mixSettingsKey = 'mix_settings';
 
@@ -2041,7 +2062,7 @@ class SettingsRepository {
     required String device,
     required int input,
     required String name,
-  }) => _store.setString(_inputNameKey(device, input), name);
+  }) => _store.save({_inputNameKey(device, input): name});
 
   /// Forgets [input]'s given name on [device], handing the socket back its
   /// ordinal.
@@ -2050,7 +2071,7 @@ class SettingsRepository {
   /// a name it was given, and a stored `''` would be a name the next reader has
   /// to know to ignore. A track has no equivalent — its fallback IS a name.
   Future<void> clearInputName({required String device, required int input}) =>
-      _store.remove(_inputNameKey(device, input));
+      _store.save({_inputNameKey(device, input): null});
 
   // Every control shares the single durable mix value. _serialize keeps rapid
   // read/modify/write gestures from overwriting one another.
@@ -2077,12 +2098,12 @@ class SettingsRepository {
     required String device,
     required int bus,
     required String name,
-  }) => _store.setString(_outputNameKey(device, bus), name);
+  }) => _store.save({_outputNameKey(device, bus): name});
 
   /// Forgets [bus]'s given name on [device], handing the destination back its
   /// jack numbers.
   Future<void> clearOutputName({required String device, required int bus}) =>
-      _store.remove(_outputNameKey(device, bus));
+      _store.save({_outputNameKey(device, bus): null});
 
   StoredOutputSetup _emptyOutputSetup() => (
     level: <int, double>{},
@@ -2484,7 +2505,7 @@ class SettingsRepository {
 
   /// Saves the player's [encoded] effect presets.
   Future<void> saveFxUserPresets(String encoded) =>
-      _store.setString(_fxUserPresetsKey, encoded);
+      _store.save({_fxUserPresetsKey: encoded});
 
   static const String _updateAutoCheckKey = 'updates.auto_check';
   static const String _updateChannelKey = 'updates.channel';
