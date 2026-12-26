@@ -3483,36 +3483,47 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setImpulseSamples({
+  EngineResult setPadSamples({
     required int slot,
-    required List<ImpulseSample> samples,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
   }) {
     _checkAlive();
-    if (samples.length > kImpulsePads || samples.any((s) => !s.isValid)) {
+    if (samples.length > kPadsMax || samples.any((s) => !s.isValid)) {
       return EngineResult.invalid;
     }
-    return _setPads(slot, _ownInstrument, samples);
+    return _setPads(device, slot, _ownInstrument, samples);
   }
 
-  EngineResult _setPads(int slot, int chain, List<ImpulseSample> samples) {
+  EngineResult _setPads(
+    InstrumentDevice device,
+    int slot,
+    int chain,
+    List<PadSample> samples,
+  ) {
     final begun = EngineResult.fromCode(
-      le_engine_begin_impulse_samples(_engine, slot, chain),
+      le_engine_begin_pad_samples(_engine, device.id, slot, chain),
     );
     if (begun != EngineResult.ok) return begun;
     for (final sample in samples) {
-      final added = _addImpulseSample(slot, chain, sample);
+      final added = _addPadSample(device, slot, chain, sample);
       if (added != EngineResult.ok) return added;
     }
     return EngineResult.fromCode(
-      le_engine_commit_impulse_samples(_engine, slot, chain),
+      le_engine_commit_pad_samples(_engine, device.id, slot, chain),
     );
   }
 
-  EngineResult _addImpulseSample(int slot, int chain, ImpulseSample sample) {
+  EngineResult _addPadSample(
+    InstrumentDevice device,
+    int slot,
+    int chain,
+    PadSample sample,
+  ) {
     final int16 = sample.int16;
     final float32 = sample.float32;
     final markerCount = sample.markers.length;
-    final settings = le_impulse_zone_setting.LE_IMPULSE_ZONE_SETTINGS.value;
+    final settings = le_pad_sample_setting.LE_PAD_SAMPLE_SETTINGS.value;
     final zone = calloc<Double>(settings);
     final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
     Pointer<Int16> intData = nullptr;
@@ -3534,8 +3545,9 @@ class NativeAudioEngine implements AudioEngine {
         floatData.asTypedList(float32.length).setAll(0, float32);
       }
       return EngineResult.fromCode(
-        le_engine_add_impulse_sample(
+        le_engine_add_pad_sample(
           _engine,
+          device.id,
           slot,
           chain,
           zone,
@@ -3616,7 +3628,7 @@ class NativeAudioEngine implements AudioEngine {
       result = _setSamples(slot, at, chain.zones);
     }
     if (chain.samples.isNotEmpty && result.isOk) {
-      result = _setPads(slot, at, chain.samples);
+      result = _setPads(chain.device!, slot, at, chain.samples);
     }
     for (final (osc, table) in chain.wavetables.indexed) {
       if (table.isEmpty || !result.isOk) continue;

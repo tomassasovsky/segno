@@ -23,6 +23,7 @@ void main() {
     WavetableSchema(),
     SamplerSchema('OriginalSimpler'),
     ImpulseSchema(),
+    const DrumSamplerSchema(),
   ];
 
   test('each device lists its own parameters once', () {
@@ -37,6 +38,7 @@ void main() {
         'Collision': 139,
         'InstrumentVector': 776,
         'InstrumentImpulse': 204,
+        'DrumCell': 40,
         'OriginalSimpler': 230,
       },
     );
@@ -96,6 +98,59 @@ void main() {
     for (final raw in ['3', '-1', '1.5', 'NaN', 'true', '']) {
       expect(read(raw), isNull, reason: raw);
     }
+  });
+
+  group('Drum Sampler', () {
+    test('reads its settings in their units', () {
+      final read = const DrumSamplerSchema().read(
+        _preset('DrumCell', [
+          manual('Voice_Transpose', -5),
+          manual('Voice_Filter_On', false),
+          manual('Effect_Type', 8),
+          manual('Effect_StretchFactor', 0.6),
+          leaf('NotePitchBend', true),
+        ]),
+      );
+      expect(read.values, {
+        'Voice_Transpose': const IntegerValue(-5),
+        'Voice_Filter_On': const SwitchValue(false),
+        'Effect_Type': const IntegerValue(8),
+        'Effect_StretchFactor': const NumberValue(1),
+      });
+      expect(read.clamped, ['Effect_StretchFactor']);
+      expect(read.unmapped, ['NotePitchBend']);
+      expect(read.missing, contains('Voice_Gain'));
+    });
+
+    test('its sample is a zone in its only slot', () {
+      expect(drumSamplerZoneParameters.map((p) => p.name), ['Slot']);
+      expect(
+        drumSamplerSamples(
+          _preset('DrumCell', [drumSamplerSample('Samples/Kick.wav')]),
+        ),
+        [
+          {
+            samplerZonePlace: const StoredValue('Samples/Kick.wav'),
+            'Slot': const StoredValue('0'),
+          },
+        ],
+      );
+    });
+
+    test("one with no sample, another device's preset, or a rack holds "
+        'none', () {
+      final sample = drumSamplerSample('Samples/Kick.wav');
+      for (final none in [
+        _preset('DrumCell', ['<UserSample><Value /></UserSample>']),
+        _preset('Drift', [sample]),
+        AbletonPresetReader.decode(
+          gzipped(rackPreset('DrumCell')),
+          name: 'Rack',
+        ),
+      ]) {
+        expect(drumSamplerSamples(none), isEmpty);
+      }
+    });
   });
 
   group('Impulse', () {

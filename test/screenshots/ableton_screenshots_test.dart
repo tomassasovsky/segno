@@ -367,6 +367,7 @@ void main() {
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
     ('InstrumentImpulse', 'impulse', ['slots', 'global']),
+    ('DrumCell', 'drum_sampler', ['sample', 'filter']),
     (
       'MultiSampler',
       'sampler',

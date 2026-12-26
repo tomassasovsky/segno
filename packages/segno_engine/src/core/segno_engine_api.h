@@ -5675,6 +5675,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_SAMPLER 9
 #define LE_INST_DEVICE_IMPULSE 10
 #define LE_INST_DEVICE_RACK 11
+#define LE_INST_DEVICE_DRUM_SAMPLER 12
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6781,7 +6782,7 @@ typedef enum le_sampler_zone_setting {
 /* The drum sampler (SEG-109): Impulse's eight sample pads. The device's
  * four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
  * after pad (LE_IMP_PAD_INDEX). Its samples are set apart
- * (le_engine_begin_impulse_samples). Values are in the units Live's presets
+ * (le_engine_begin_pad_samples). Values are in the units Live's presets
  * store: dB, semitones, ms, Hz, -1..1 and 0..1 amounts, switches 0/1. */
 typedef enum le_impulse_param {
   LE_IMP_GLOBAL_VOLUME = 0, /* dB, -36..36 */
@@ -6825,14 +6826,73 @@ enum {
 /* Setting `field` of pad `pad` (0..7). */
 #define LE_IMP_PAD_INDEX(pad, field) (LE_IMP_PADS_BASE + (pad) * LE_IMP_PAD_FIELDS + (field))
 
-/* A pad sample's settings (le_engine_add_impulse_sample), in this order:
- * the pad (0..7), and the frames it plays from and to. */
-typedef enum le_impulse_zone_setting {
-  LE_IMP_ZONE_PAD = 0,
-  LE_IMP_ZONE_START,
-  LE_IMP_ZONE_END,
-  LE_IMPULSE_ZONE_SETTINGS
-} le_impulse_zone_setting;
+/* Live's Drum Sampler (SEG-109): one sample, played by one voice through one
+ * of nine effects, a filter and an envelope. Its sample is pad 0's
+ * (le_engine_begin_pad_samples). Values are in the units Live's presets
+ * store. */
+typedef enum le_drum_sampler_param {
+  LE_DRS_GAIN = 0,       /* linear, 0..16 */
+  LE_DRS_TRANSPOSE,      /* semitones, -48..48 */
+  LE_DRS_DETUNE,         /* semitones, -0.5..0.5 */
+  LE_DRS_VOLUME_VEL,     /* 0..1 */
+  LE_DRS_MOD_SOURCE,     /* 0 velocity, 1 slide (at rest: Segno sends none) */
+  LE_DRS_MOD_TARGET,     /* LE_DRS_TARGET_* */
+  LE_DRS_MOD_AMOUNT,     /* -1..1 */
+  LE_DRS_FILTER_ON,      /* 0/1 */
+  LE_DRS_FILTER_FREQ,    /* Hz, 30..22000 */
+  LE_DRS_FILTER_RES,     /* 0..0.9 */
+  LE_DRS_FILTER_TYPE,    /* 0 low-pass 12 dB, 1 low-pass 24 dB, 2 high-pass 24 dB, 3 peak */
+  LE_DRS_FILTER_PEAK,    /* the peak's linear gain, 0.251..3.981 */
+  LE_DRS_ATTACK,         /* s, 0.0001..20 */
+  LE_DRS_HOLD,           /* s, 0.001..60; 60 holds without an end */
+  LE_DRS_DECAY,          /* s, 0.001..60 */
+  LE_DRS_ENV_MODE,       /* 0 trigger, 1 gate */
+  LE_DRS_START,          /* 0..1 of the sample */
+  LE_DRS_LENGTH,         /* 0..1 of the sample */
+  LE_DRS_VOLUME,         /* dB, -36..36 */
+  LE_DRS_PAN,            /* -1..1 */
+  LE_DRS_FX_ON,          /* 0/1 */
+  LE_DRS_FX_TYPE,        /* 0..8: the pairs below, in their order */
+  LE_DRS_STRETCH_FACTOR, /* 1..20 */
+  LE_DRS_STRETCH_GRAIN,  /* s, 0.005..0.3 */
+  LE_DRS_LOOP_OFFSET,    /* 0..1 of the part it plays */
+  LE_DRS_LOOP_LENGTH,    /* s, 0.01..0.5 */
+  LE_DRS_PITCH_AMOUNT,   /* -1..1: 4 octaves either way */
+  LE_DRS_PITCH_DECAY,    /* s, 0.005..2 */
+  LE_DRS_PUNCH_AMOUNT,   /* 0..1 */
+  LE_DRS_PUNCH_TIME,     /* s, 0.06..1 */
+  LE_DRS_8BIT_RATE,      /* Hz, 1000..30000 */
+  LE_DRS_8BIT_DECAY,     /* s, 0.01..5 */
+  LE_DRS_FM_AMOUNT,      /* 0..1 */
+  LE_DRS_FM_FREQ,        /* Hz, 10..4500 */
+  LE_DRS_RING_AMOUNT,    /* 0..1 */
+  LE_DRS_RING_FREQ,      /* Hz, 1..5000 */
+  LE_DRS_SUB_AMOUNT,     /* 0..1 */
+  LE_DRS_SUB_FREQ,       /* Hz, 30..120 */
+  LE_DRS_NOISE_AMOUNT,   /* 0..1 */
+  LE_DRS_NOISE_FREQ,     /* Hz, 180..15000 */
+  LE_DRUM_SAMPLER_PARAMS
+} le_drum_sampler_param;
+
+/* What the Drum Sampler's modulation moves. */
+enum {
+  LE_DRS_TARGET_FILTER = 0, /* the filter's frequency */
+  LE_DRS_TARGET_ATTACK,
+  LE_DRS_TARGET_HOLD,
+  LE_DRS_TARGET_DECAY,
+  LE_DRS_TARGET_FX1, /* the effect's first setting */
+  LE_DRS_TARGET_FX2, /* and its second */
+};
+
+/* A pad sample's settings (le_engine_add_pad_sample), in this order: the
+ * pad (0..7), and the frames it plays from and to (which the Drum Sampler
+ * does not read: its own settings say). */
+typedef enum le_pad_sample_setting {
+  LE_PAD_SAMPLE_PAD = 0,
+  LE_PAD_SAMPLE_START,
+  LE_PAD_SAMPLE_END,
+  LE_PAD_SAMPLE_SETTINGS
+} le_pad_sample_setting;
 
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
@@ -6846,12 +6906,12 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE or
- * _RACK) with `values`
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE,
+ * _RACK or _DRUM_SAMPLER) with `values`
  * (the device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
  * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
- * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS, none for a rack; NULL: the
+ * LE_SAMPLER_PARAMS, LE_IMPULSE_PARAMS or LE_DRUM_SAMPLER_PARAMS, none for a rack; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6925,25 +6985,30 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   int32_t marker_count);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
-/* The drum sampler's samples for slot `slot` or a chain of its rack, handed
- * over as the sample player's are (le_engine_begin_instrument_samples): begin, one add for
- * each pad that has a sample, commit. A pad given no sample is silent.
- * `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
- * le_impulse_zone_setting order; a pad given two samples plays the last.
+/* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
+ * slot `slot` or a chain of its rack, handed over as the sample player's are
+ * (le_engine_begin_instrument_samples): begin, one add for each pad that has
+ * a sample, commit. A pad given no sample is silent.
+ * `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
+ * order; a pad given two samples plays the last. The Drum Sampler plays pad
+ * 0 alone.
  * `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
  * order, none negative) where the sample's slices start, the last one its
- * end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
- * Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
+ * end, as Impulse's Mode A plays them; none (0, and NULL) plays slices of
+ * 22.5 ms.
+ * Each returns LE_OK, LE_ERR_INVALID (a bad device, slot or argument, a NaN
  * setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
  * not added). */
-LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
-LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
-                                               int32_t chain, const double* zone, const int16_t* int16,
-                                               const float* float32, int32_t frames,
-                                               int32_t channels, int32_t sample_rate,
-                                               const int32_t* markers,
-                                               int32_t marker_count);
-LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
+LE_EXPORT int32_t le_engine_begin_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                              int32_t chain);
+LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                           int32_t chain, const double* zone,
+                                           const int16_t* int16, const float* float32,
+                                           int32_t frames, int32_t channels,
+                                           int32_t sample_rate, const int32_t* markers,
+                                           int32_t marker_count);
+LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                               int32_t chain);
 
 /* ---- The effects after an instrument (SEG-109) ----------------------------
  * A slot plays its instrument through a strip of effects in series, as a

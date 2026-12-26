@@ -2,6 +2,7 @@ import 'package:segno/instruments/view/analog_editor_layout.dart';
 import 'package:segno/instruments/view/collision_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/drift_editor_layout.dart';
+import 'package:segno/instruments/view/drum_sampler_editor_layout.dart';
 import 'package:segno/instruments/view/electric_editor_layout.dart';
 import 'package:segno/instruments/view/impulse_editor_layout.dart';
 import 'package:segno/instruments/view/meld_editor_layout.dart';
@@ -24,5 +25,6 @@ DeviceEditorLayout? deviceEditorLayoutOf(String device) => switch (device) {
   'OriginalSimpler' => simplerEditorLayout,
   'MultiSampler' => samplerEditorLayout,
   'InstrumentImpulse' => impulseEditorLayout,
+  'DrumCell' => drumSamplerEditorLayout,
   _ => null,
 };

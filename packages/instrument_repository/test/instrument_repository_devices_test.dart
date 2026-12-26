@@ -819,7 +819,7 @@ void main() {
     });
   });
 
-  group('a drum sampler', () {
+  group('a device with pads', () {
     final impulse = abletonDevices['InstrumentImpulse']!;
     final values = {
       for (final range in impulse.parameters) range.name: range.min,
@@ -874,7 +874,7 @@ void main() {
       await settle();
       expect(engine.simulatedDevice(2), InstrumentDevice.impulse);
       expect(engine.simulatedDeviceValues(2), impulse.engineValues(sound));
-      final sent = engine.simulatedImpulseSamples(2).single;
+      final sent = engine.simulatedPadSamples(2).single;
       expect(sent.pad, 3);
       expect(sent.start, 5);
       expect(sent.end, 900.5);
@@ -887,22 +887,45 @@ void main() {
       engine.instrumentCalls.clear();
       player.apply(copyOf(sound.withValues({...sound.values})));
       await settle();
-      expect(engine.instrumentCalls, isNot(contains('setImpulseSamples')));
+      expect(engine.instrumentCalls, isNot(contains('setPadSamples')));
       // An engine that starts over is handed them again.
       engine.resetSimulatedInstruments();
       await settle();
-      expect(engine.instrumentCalls, contains('setImpulseSamples'));
-      expect(engine.simulatedImpulseSamples(2), hasLength(1));
+      expect(engine.instrumentCalls, contains('setPadSamples'));
+      expect(engine.simulatedPadSamples(2), hasLength(1));
       // A slot sent without a sample it names is sent again once it can
       // be read.
       held.add('Samples/Lost.wav');
       await player.retryMissingSamples();
       await settle();
-      expect(engine.simulatedImpulseSamples(2), hasLength(2));
+      expect(engine.simulatedPadSamples(2), hasLength(2));
+      // A slot that plays another device with pads hands them to it.
+      final cell = abletonDevices['DrumCell']!;
+      player.apply(
+        copyOf(
+          AbletonSound(
+            device: 'DrumCell',
+            presetName: 'Kick',
+            values: {
+              for (final range in cell.parameters) range.name: range.min,
+            },
+            zones: const [
+              SampleZone(place: 'Samples/Kick.wav', values: {'Slot': 0}),
+            ],
+          ),
+        ),
+      );
+      await settle();
+      const drumSampler = InstrumentDevice.drumSampler;
+      expect(engine.simulatedDevice(2), drumSampler);
+      expect(engine.simulatedPadSamples(2), isEmpty);
+      final kick = engine.simulatedPadSamples(2, device: drumSampler).single;
+      expect(kick.pad, 0);
+      expect(kick.int16, hasLength(8));
       // A slot that plays another device lets its samples go.
       player.apply(copyOf(driftSound()));
       await settle();
-      expect(engine.simulatedImpulseSamples(2), isEmpty);
+      expect(engine.simulatedPadSamples(2, device: drumSampler), isEmpty);
     });
   });
 
@@ -993,6 +1016,12 @@ void main() {
         AbletonChain(
           sound: device('InstrumentVector', wavetables: const ['', 'Saw']),
         ),
+        AbletonChain(
+          sound: device(
+            'DrumCell',
+            zones: [zone('DrumCell', 'Samples/Kick.wav')],
+          ),
+        ),
       ],
       returns: [
         AbletonReturn(
@@ -1015,7 +1044,7 @@ void main() {
       await settle();
       expect(engine.simulatedDevice(2), InstrumentDevice.rack);
       expect(engine.simulatedEffects(2), hasLength(1));
-      final [kick, pads, table, hall] = engine.simulatedRack(2);
+      final [kick, pads, table, cell, hall] = engine.simulatedRack(2);
       expect(kick.zones.single.int16, hasLength(8));
       expect(kick.samples, isEmpty);
       expect(kick.out, 0);
@@ -1025,6 +1054,8 @@ void main() {
         [for (final table in table.wavetables) table.length],
         [0, kWavetableFrame],
       );
+      expect(cell.zones, isEmpty);
+      expect(cell.samples.single.pad, 0);
       expect(hall.effects.single.sound!.frames, 4);
       engine.instrumentCalls.clear();
       await settle();
@@ -1056,7 +1087,7 @@ void main() {
       broken.add('Samples/Kick.wav');
       player.apply(copyOf(kit()));
       await settle();
-      final [kick, pads, _, _] = engine.simulatedRack(2);
+      final [kick, pads, _, _, _] = engine.simulatedRack(2);
       expect(kick.zones, isEmpty);
       expect(pads.samples, hasLength(1));
     });
@@ -1086,7 +1117,7 @@ void main() {
       expect(engine.simulatedRack(2), isEmpty);
       engine.refusal = null;
       await settle();
-      expect(engine.simulatedRack(2), hasLength(4));
+      expect(engine.simulatedRack(2), hasLength(5));
     });
 
     test('asked for while another is read, the last stands', () async {

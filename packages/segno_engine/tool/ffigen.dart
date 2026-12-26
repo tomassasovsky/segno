@@ -87,7 +87,8 @@ const _enums = {
   'le_ifx_multiband_param',
   'le_ifx_grain_delay_param',
   'le_impulse_param',
-  'le_impulse_zone_setting',
+  'le_drum_sampler_param',
+  'le_pad_sample_setting',
 };
 
 Future<void> main() async {

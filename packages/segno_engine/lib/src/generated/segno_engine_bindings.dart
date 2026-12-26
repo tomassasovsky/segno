@@ -192,35 +192,6 @@ external int le_digest_update(
     ffi.Pointer<le_engine>,
     ffi.Int32,
     ffi.Int32,
-    ffi.Pointer<ffi.Double>,
-    ffi.Pointer<ffi.Int16>,
-    ffi.Pointer<ffi.Float>,
-    ffi.Int32,
-    ffi.Int32,
-    ffi.Int32,
-    ffi.Pointer<ffi.Int32>,
-    ffi.Int32,
-  )
->()
-external int le_engine_add_impulse_sample(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-  ffi.Pointer<ffi.Double> zone,
-  ffi.Pointer<ffi.Int16> int16,
-  ffi.Pointer<ffi.Float> float32,
-  int frames,
-  int channels,
-  int sample_rate,
-  ffi.Pointer<ffi.Int32> markers,
-  int marker_count,
-);
-
-@ffi.Native<
-  ffi.Int32 Function(
-    ffi.Pointer<le_engine>,
-    ffi.Int32,
-    ffi.Int32,
     ffi.Pointer<ffi.Float>,
     ffi.Pointer<ffi.Int16>,
     ffi.Pointer<ffi.Float>,
@@ -241,6 +212,37 @@ external int le_engine_add_instrument_sample(
   int frames,
   int channels,
   double sample_rate,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Int16>,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_add_pad_sample(
+  ffi.Pointer<le_engine> engine,
+  int device,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Double> zone,
+  ffi.Pointer<ffi.Int16> int16,
+  ffi.Pointer<ffi.Float> float32,
+  int frames,
+  int channels,
+  int sample_rate,
   ffi.Pointer<ffi.Int32> markers,
   int marker_count,
 );
@@ -420,24 +422,6 @@ external int le_engine_backing_state(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_backing_transport(ffi.Pointer<le_engine> engine, int op);
 
-/// The drum sampler's samples for slot `slot` or a chain of its rack, handed
-/// over as the sample player's are (le_engine_begin_instrument_samples): begin, one add for
-/// each pad that has a sample, commit. A pad given no sample is silent.
-/// `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
-/// le_impulse_zone_setting order; a pad given two samples plays the last.
-/// `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
-/// order, none negative) where the sample's slices start, the last one its
-/// end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
-/// Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
-/// setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
-/// not added).
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_begin_impulse_samples(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-);
-
 /// Starts a rack for `slot`, dropping one begun and not committed.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_begin_instrument_rack(
@@ -472,6 +456,30 @@ external int le_engine_begin_instrument_rack(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_begin_instrument_samples(
   ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+);
+
+/// The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
+/// slot `slot` or a chain of its rack, handed over as the sample player's are
+/// (le_engine_begin_instrument_samples): begin, one add for each pad that has
+/// a sample, commit. A pad given no sample is silent.
+/// `zone` holds the LE_PAD_SAMPLE_SETTINGS settings in le_pad_sample_setting
+/// order; a pad given two samples plays the last. The Drum Sampler plays pad
+/// 0 alone.
+/// `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
+/// order, none negative) where the sample's slices start, the last one its
+/// end, as Impulse's Mode A plays them; none (0, and NULL) plays slices of
+/// 22.5 ms.
+/// Each returns LE_OK, LE_ERR_INVALID (a bad device, slot or argument, a NaN
+/// setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
+/// not added).
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
+>()
+external int le_engine_begin_pad_samples(
+  ffi.Pointer<le_engine> engine,
+  int device,
   int slot,
   int chain,
 );
@@ -644,13 +652,6 @@ external int le_engine_clear_undoable(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
 
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_commit_impulse_samples(
-  ffi.Pointer<le_engine> engine,
-  int slot,
-  int chain,
-);
-
 /// Hands the rack over: the audio thread takes it at the slot's next block, in
 /// place of the one before, which fades out. A rack without chains plays
 /// nothing, and lets the one before go.
@@ -667,6 +668,16 @@ external int le_engine_commit_instrument_rack(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_commit_instrument_samples(
   ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32, ffi.Int32)
+>()
+external int le_engine_commit_pad_samples(
+  ffi.Pointer<le_engine> engine,
+  int device,
   int slot,
   int chain,
 );
@@ -2328,12 +2339,12 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE or
-/// _RACK) with `values`
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE,
+/// _RACK or _DRUM_SAMPLER) with `values`
 /// (the device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
 /// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
-/// LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS, none for a rack; NULL: the
+/// LE_SAMPLER_PARAMS, LE_IMPULSE_PARAMS or LE_DRUM_SAMPLER_PARAMS, none for a rack; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -4927,6 +4938,18 @@ const int LE_COUNT_IN_MAX_BARS = 4;
 
 const int LE_DIGEST_STATE_BYTES = 128;
 
+const int LE_DRS_TARGET_ATTACK = 1;
+
+const int LE_DRS_TARGET_DECAY = 3;
+
+const int LE_DRS_TARGET_FILTER = 0;
+
+const int LE_DRS_TARGET_FX1 = 4;
+
+const int LE_DRS_TARGET_FX2 = 5;
+
+const int LE_DRS_TARGET_HOLD = 2;
+
 const double LE_FX_LEVEL_MAX = 4.0;
 
 const int LE_FX_MAX = 64;
@@ -5006,6 +5029,8 @@ const int LE_INST_DEVICE_ANALOG = 4;
 const int LE_INST_DEVICE_COLLISION = 7;
 
 const int LE_INST_DEVICE_DRIFT = 1;
+
+const int LE_INST_DEVICE_DRUM_SAMPLER = 12;
 
 const int LE_INST_DEVICE_ELECTRIC = 5;
 
@@ -7288,6 +7313,181 @@ enum le_drift_param {
     79 => LE_DRIFT_SERIAL_NUMBER,
     80 => LE_DRIFT_PARAMS,
     _ => throw ArgumentError('Unknown value for le_drift_param: $value'),
+  };
+}
+
+/// Live's Drum Sampler (SEG-109): one sample, played by one voice through one
+/// of nine effects, a filter and an envelope. Its sample is pad 0's
+/// (le_engine_begin_pad_samples). Values are in the units Live's presets
+/// store.
+enum le_drum_sampler_param {
+  /// linear, 0..16
+  LE_DRS_GAIN(0),
+
+  /// semitones, -48..48
+  LE_DRS_TRANSPOSE(1),
+
+  /// semitones, -0.5..0.5
+  LE_DRS_DETUNE(2),
+
+  /// 0..1
+  LE_DRS_VOLUME_VEL(3),
+
+  /// 0 velocity, 1 slide (at rest: Segno sends none)
+  LE_DRS_MOD_SOURCE(4),
+
+  /// LE_DRS_TARGET_*
+  LE_DRS_MOD_TARGET(5),
+
+  /// -1..1
+  LE_DRS_MOD_AMOUNT(6),
+
+  /// 0/1
+  LE_DRS_FILTER_ON(7),
+
+  /// Hz, 30..22000
+  LE_DRS_FILTER_FREQ(8),
+
+  /// 0..0.9
+  LE_DRS_FILTER_RES(9),
+
+  /// 0 low-pass 12 dB, 1 low-pass 24 dB, 2 high-pass 24 dB, 3 peak
+  LE_DRS_FILTER_TYPE(10),
+
+  /// the peak's linear gain, 0.251..3.981
+  LE_DRS_FILTER_PEAK(11),
+
+  /// s, 0.0001..20
+  LE_DRS_ATTACK(12),
+
+  /// s, 0.001..60; 60 holds without an end
+  LE_DRS_HOLD(13),
+
+  /// s, 0.001..60
+  LE_DRS_DECAY(14),
+
+  /// 0 trigger, 1 gate
+  LE_DRS_ENV_MODE(15),
+
+  /// 0..1 of the sample
+  LE_DRS_START(16),
+
+  /// 0..1 of the sample
+  LE_DRS_LENGTH(17),
+
+  /// dB, -36..36
+  LE_DRS_VOLUME(18),
+
+  /// -1..1
+  LE_DRS_PAN(19),
+
+  /// 0/1
+  LE_DRS_FX_ON(20),
+
+  /// 0..8: the pairs below, in their order
+  LE_DRS_FX_TYPE(21),
+
+  /// 1..20
+  LE_DRS_STRETCH_FACTOR(22),
+
+  /// s, 0.005..0.3
+  LE_DRS_STRETCH_GRAIN(23),
+
+  /// 0..1 of the part it plays
+  LE_DRS_LOOP_OFFSET(24),
+
+  /// s, 0.01..0.5
+  LE_DRS_LOOP_LENGTH(25),
+
+  /// -1..1: 4 octaves either way
+  LE_DRS_PITCH_AMOUNT(26),
+
+  /// s, 0.005..2
+  LE_DRS_PITCH_DECAY(27),
+
+  /// 0..1
+  LE_DRS_PUNCH_AMOUNT(28),
+
+  /// s, 0.06..1
+  LE_DRS_PUNCH_TIME(29),
+
+  /// Hz, 1000..30000
+  LE_DRS_8BIT_RATE(30),
+
+  /// s, 0.01..5
+  LE_DRS_8BIT_DECAY(31),
+
+  /// 0..1
+  LE_DRS_FM_AMOUNT(32),
+
+  /// Hz, 10..4500
+  LE_DRS_FM_FREQ(33),
+
+  /// 0..1
+  LE_DRS_RING_AMOUNT(34),
+
+  /// Hz, 1..5000
+  LE_DRS_RING_FREQ(35),
+
+  /// 0..1
+  LE_DRS_SUB_AMOUNT(36),
+
+  /// Hz, 30..120
+  LE_DRS_SUB_FREQ(37),
+
+  /// 0..1
+  LE_DRS_NOISE_AMOUNT(38),
+
+  /// Hz, 180..15000
+  LE_DRS_NOISE_FREQ(39),
+  LE_DRUM_SAMPLER_PARAMS(40);
+
+  final int value;
+  const le_drum_sampler_param(this.value);
+
+  static le_drum_sampler_param fromValue(int value) => switch (value) {
+    0 => LE_DRS_GAIN,
+    1 => LE_DRS_TRANSPOSE,
+    2 => LE_DRS_DETUNE,
+    3 => LE_DRS_VOLUME_VEL,
+    4 => LE_DRS_MOD_SOURCE,
+    5 => LE_DRS_MOD_TARGET,
+    6 => LE_DRS_MOD_AMOUNT,
+    7 => LE_DRS_FILTER_ON,
+    8 => LE_DRS_FILTER_FREQ,
+    9 => LE_DRS_FILTER_RES,
+    10 => LE_DRS_FILTER_TYPE,
+    11 => LE_DRS_FILTER_PEAK,
+    12 => LE_DRS_ATTACK,
+    13 => LE_DRS_HOLD,
+    14 => LE_DRS_DECAY,
+    15 => LE_DRS_ENV_MODE,
+    16 => LE_DRS_START,
+    17 => LE_DRS_LENGTH,
+    18 => LE_DRS_VOLUME,
+    19 => LE_DRS_PAN,
+    20 => LE_DRS_FX_ON,
+    21 => LE_DRS_FX_TYPE,
+    22 => LE_DRS_STRETCH_FACTOR,
+    23 => LE_DRS_STRETCH_GRAIN,
+    24 => LE_DRS_LOOP_OFFSET,
+    25 => LE_DRS_LOOP_LENGTH,
+    26 => LE_DRS_PITCH_AMOUNT,
+    27 => LE_DRS_PITCH_DECAY,
+    28 => LE_DRS_PUNCH_AMOUNT,
+    29 => LE_DRS_PUNCH_TIME,
+    30 => LE_DRS_8BIT_RATE,
+    31 => LE_DRS_8BIT_DECAY,
+    32 => LE_DRS_FM_AMOUNT,
+    33 => LE_DRS_FM_FREQ,
+    34 => LE_DRS_RING_AMOUNT,
+    35 => LE_DRS_RING_FREQ,
+    36 => LE_DRS_SUB_AMOUNT,
+    37 => LE_DRS_SUB_FREQ,
+    38 => LE_DRS_NOISE_AMOUNT,
+    39 => LE_DRS_NOISE_FREQ,
+    40 => LE_DRUM_SAMPLER_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_drum_sampler_param: $value'),
   };
 }
 
@@ -10105,7 +10305,7 @@ enum le_ifx_utility_param {
 /// The drum sampler (SEG-109): Impulse's eight sample pads. The device's
 /// four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
 /// after pad (LE_IMP_PAD_INDEX). Its samples are set apart
-/// (le_engine_begin_impulse_samples). Values are in the units Live's presets
+/// (le_engine_begin_pad_samples). Values are in the units Live's presets
 /// store: dB, semitones, ms, Hz, -1..1 and 0..1 amounts, switches 0/1.
 enum le_impulse_param {
   /// dB, -36..36
@@ -10133,28 +10333,6 @@ enum le_impulse_param {
     4 => LE_IMP_PADS_BASE,
     204 => LE_IMPULSE_PARAMS,
     _ => throw ArgumentError('Unknown value for le_impulse_param: $value'),
-  };
-}
-
-/// A pad sample's settings (le_engine_add_impulse_sample), in this order:
-/// the pad (0..7), and the frames it plays from and to.
-enum le_impulse_zone_setting {
-  LE_IMP_ZONE_PAD(0),
-  LE_IMP_ZONE_START(1),
-  LE_IMP_ZONE_END(2),
-  LE_IMPULSE_ZONE_SETTINGS(3);
-
-  final int value;
-  const le_impulse_zone_setting(this.value);
-
-  static le_impulse_zone_setting fromValue(int value) => switch (value) {
-    0 => LE_IMP_ZONE_PAD,
-    1 => LE_IMP_ZONE_START,
-    2 => LE_IMP_ZONE_END,
-    3 => LE_IMPULSE_ZONE_SETTINGS,
-    _ => throw ArgumentError(
-      'Unknown value for le_impulse_zone_setting: $value',
-    ),
   };
 }
 
@@ -11124,6 +11302,27 @@ final class le_output_fx_snapshot extends ffi.Struct {
 
   @ffi.Array.multi([64, 32])
   external ffi.Array<ffi.Array<ffi.Float>> params;
+}
+
+/// A pad sample's settings (le_engine_add_pad_sample), in this order: the
+/// pad (0..7), and the frames it plays from and to (which the Drum Sampler
+/// does not read: its own settings say).
+enum le_pad_sample_setting {
+  LE_PAD_SAMPLE_PAD(0),
+  LE_PAD_SAMPLE_START(1),
+  LE_PAD_SAMPLE_END(2),
+  LE_PAD_SAMPLE_SETTINGS(3);
+
+  final int value;
+  const le_pad_sample_setting(this.value);
+
+  static le_pad_sample_setting fromValue(int value) => switch (value) {
+    0 => LE_PAD_SAMPLE_PAD,
+    1 => LE_PAD_SAMPLE_START,
+    2 => LE_PAD_SAMPLE_END,
+    3 => LE_PAD_SAMPLE_SETTINGS,
+    _ => throw ArgumentError('Unknown value for le_pad_sample_setting: $value'),
+  };
 }
 
 /// Why the most recent take stopped (le_snapshot.perf_stop_reason). NONE while

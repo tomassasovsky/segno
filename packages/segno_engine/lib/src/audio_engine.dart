@@ -2108,16 +2108,19 @@ abstract interface class InstrumentHost {
     required List<InstrumentSampleZone> zones,
   });
 
-  /// Hands the drum sampler of [slot] its pads' samples, at most one a pad
-  /// (a pad given two plays the last; a pad given none is silent). The
-  /// samples are copied on the calling thread and taken at the next note
-  /// or block. The slot keeps them until others are handed over, whatever
-  /// device it plays meanwhile. [EngineResult.invalid] for another slot, a
-  /// sample that is not valid ([ImpulseSample.isValid]) or more than
-  /// [kImpulsePads] samples; [EngineResult.capacity] when memory runs out.
-  EngineResult setImpulseSamples({
+  /// Hands [device] of [slot], [InstrumentDevice.impulse] or
+  /// [InstrumentDevice.drumSampler], its pads' samples, at most one a pad (a
+  /// pad given two plays the last; a pad given none is silent; the Drum Sampler
+  /// plays pad 0 alone). The samples are copied on the calling thread and taken
+  /// at the next note or block. The slot keeps them until others are handed
+  /// over, whatever device it plays meanwhile. [EngineResult.invalid] for
+  /// another slot or device, a sample that is not valid ([PadSample.isValid])
+  /// or more than [kPadsMax] samples; [EngineResult.capacity] when memory runs
+  /// out.
+  EngineResult setPadSamples({
     required int slot,
-    required List<ImpulseSample> samples,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
   });
 
   /// Hands [slot] the [chains] its rack plays, at most [kRackChainsMax]: a

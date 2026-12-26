@@ -75,6 +75,7 @@ final Map<String, Set<String>> _devices = {
       if (device == 'OriginalSimpler') ..._samplerParts,
     },
   'InstrumentImpulse': {},
+  'DrumCell': {},
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
     'MeldVoice_EngineB_Oscillator_UseScale',
