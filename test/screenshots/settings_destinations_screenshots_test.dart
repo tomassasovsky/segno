@@ -90,7 +90,7 @@ void main() {
       factsClient: _BoardFactsClient(),
       looperState: const LooperState(
         transport: TransportState(
-          tempoBpm: 84,
+          tempoBpm: 128.47,
           tempoSource: TempoSource.external,
         ),
         status: EngineStatus(
@@ -126,6 +126,25 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/settings_home.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // The Setup home of a console online by cable alone (SEG-78).
+  testWidgets('home_wired', (tester) async {
+    final harness = DestinationHarness();
+    harness.wifi.reply = const WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: false,
+      wired: WiredStatus(connected: true, ip: '192.168.1.50'),
+    );
+    await harness.pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_wired.png'),
     );
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);

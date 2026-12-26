@@ -2,6 +2,13 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
 
+/// [bpm] as every screen writes it, or a dash with no tempo. Where the tempo is
+/// changed it is [exact], with the hundredths it has; everywhere else it has at
+/// most one decimal. It never ends in a zero after the point.
+String tempoFigure(double bpm, {bool exact = false}) => bpm <= 0
+    ? '—'
+    : bpm.toStringAsFixed(exact ? 2 : 1).replaceFirst(RegExp(r'\.?0+$'), '');
+
 /// What each count-in length is called, keyed by [kCountInBarOptions].
 Map<int, String> countInLabels(AppLocalizations l10n) => {
   0: l10n.countInOffLabel,

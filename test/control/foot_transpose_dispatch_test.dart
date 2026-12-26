@@ -150,9 +150,9 @@ class _Engine extends FakeAudioEngine {
       _results.remove(request) ?? super.readRequestResult(request);
 
   @override
-  le.EngineResult play({int channel = 0}) {
+  le.EngineResult play({int channel = 0, bool aligned = false}) {
     plays.add(channel);
-    return super.play(channel: channel);
+    return super.play(channel: channel, aligned: aligned);
   }
 
   /// A punch-in on a transposed track is refused, as the engine refuses it.

@@ -474,6 +474,19 @@ abstract interface class LooperTransport {
   /// Halts track [channel]'s playback, retaining the loop buffer.
   EngineResult stopTrack({int channel = 0});
 
+  /// Stops track [channel] alone (SEG-201): now, at the end of its pass, or
+  /// after fading out over [fadeSeconds]. The track's own Fade comes back
+  /// once it is silent. A second call while the stop waits stops it now, and
+  /// [play] calls the stop off. A capture ends first, on its record-timing
+  /// grid when it has one. With [all] every track that runs when the stop
+  /// lands stops with it, as with Sync's running primary track.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  });
+
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track
   /// [channel]'s lanes, when it lands on the stopped track and the lane was
   /// unmuted, lets the Post tail the Stop set ringing drain. The track reads
@@ -486,8 +499,10 @@ abstract interface class LooperTransport {
   /// fit, so the caller refuses the whole Stop instead of applying half.
   EngineResult spareTail({int channel = 0, int following = 0});
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0});
+  /// Resumes playback of track [channel]. With [aligned] the track plays from
+  /// its own beginning, and waits for the shared loop's next top while that
+  /// loop runs (SEG-201); a second call while it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false});
 
   /// Erases track [channel] (and resets the master loop if all tracks empty).
   ///

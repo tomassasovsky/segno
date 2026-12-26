@@ -1340,6 +1340,10 @@
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
     },
+    "networkWiredLabel": "Wired",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
+    },
     "networkUnavailableTitle": "Wi-Fi is not available",
     "@networkUnavailableTitle": {
         "description": "Connection card title on a build without the Wi-Fi helper."
@@ -7652,6 +7656,14 @@
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
     },
+    "lowPowerTitle": "Power supply too weak",
+    "@lowPowerTitle": {
+        "description": "Must-act message while the Pi measures too little voltage from its supply (SEG-102)."
+    },
+    "lowPowerBody": "Use the console's charger or unplug USB gear",
+    "@lowPowerBody": {
+        "description": "Under lowPowerTitle: what to do."
+    },
     "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
         "description": "Title of the Console LEDs page, and the button on the Displays page that opens it: the brightness of the pedal pills and the ring."
@@ -11009,7 +11021,7 @@
         "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
@@ -12813,7 +12825,7 @@
         "description": "The tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
