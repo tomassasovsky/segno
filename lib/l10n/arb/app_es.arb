@@ -1959,6 +1959,8 @@
     "actionNewLoop": "Nueva sesión",
     "actionSaveSession": "Guardar sesión",
     "footFxUnavailable": "El efecto de este pedal ya no está disponible. Vuelve a asignarlo.",
+    "fxCatalogueFailed": "No se pudieron cargar los efectos",
+    "fxCatalogueFailedRow": "No se pudieron cargar los efectos. Reintentar.",
     "footFxFailure": "No se pudo cambiar el efecto. Inténtalo de nuevo.",
     "footFxStopChanged": "En el modo FX, Stop ya no apaga los efectos",
     "footFxModeChanged": "MODE ahora sale del modo FX",
