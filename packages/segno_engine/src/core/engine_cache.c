@@ -1012,10 +1012,11 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
         le_cache_drop_entry(e, c, LE_CACHE_KIND_LANE, t, l, i);
       }
     }
-    /* Withdraw the print of the effects that left: the track's print takes an
-     * empty lane from its recording only while none is published for it. The
-     * entry stays retained, for the effects coming back. */
-    if (atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != NULL) {
+    /* Withdraw the print once the chain is empty: the track's print then takes
+     * the lane from its recording, but only while no print is published for
+     * it. The entry stays retained, in case the effects are put back. */
+    if (total <= 0 &&
+        atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != NULL) {
       atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
     }
     lc->state = LE_CACHE_LIVE;

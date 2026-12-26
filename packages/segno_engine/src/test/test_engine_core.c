@@ -39434,84 +39434,59 @@ static void test_whole_track_print_stays_live_on_a_short_loop(void) {
   le_engine_destroy(b);
 }
 
-/* Runs a cached engine and its live twin a block at a time, the scheduler on
- * every block, until [a] plays track 0's print or three laps have gone.
- * [diff] receives the largest difference between the two, past the ramp a
- * chain comes back live with. */
-static int wt_pair_wait_engaged(le_engine* a, le_engine* b, float* diff) {
-  static float oa[2 * 64];
-  static float ob[2 * 64];
-  wt_tick(a); /* registers the key an edit left */
-  wt_pump(a, CACHE_RAMP_SKIP, oa);
-  wt_pump(b, CACHE_RAMP_SKIP, ob);
-  *diff = 0.0f;
-  for (int n = CACHE_RAMP_SKIP; n < 3 * WT_LOOP; n += 64) {
-    const int engaged = wt_tick(a).engaged;
-    wt_pump(a, 64, oa);
-    wt_pump(b, 64, ob);
-    *diff = fmaxf(*diff, cache_max_diff(oa, ob, 2 * 64, 0));
-    if (engaged) return 1; /* the block just compared came from the print */
-  }
-  return 0;
-}
-
 /* Taking a part's last effect off withdraws the part's print (SEG-310). The
- * track's print takes an empty part from its recording, and only while no
- * print is published for it: the old one, left standing, was refused on every
- * tick and the track's chain ran live for good. Putting the effect back uses
- * the print the part kept. */
+ * track's print takes an empty part from its recording, but only while no
+ * print is published for it: with the old one still published, every tick
+ * refused it and the track's chain kept running live. Putting the effect back
+ * uses the print the part kept.
+ *
+ * Every drive is at unity (tanhf), and the parts play at different levels, so
+ * each mix has a value of its own. */
 static void test_whole_track_prints_after_a_part_loses_its_effect(void) {
   printf("test_whole_track_prints_after_a_part_loses_its_effect\n");
-  le_engine* a = wt_engine_two_parts(0.8f, LE_CACHE_DEFAULT_CAP_BYTES);
-  le_engine* b = wt_engine_two_parts(0.8f, 0);
-  le_engine* both[2] = {a, b};
-  for (int k = 0; k < 2; ++k) {
-    for (int l = 0; l < 2; ++l) {
-      CHECK(le_engine_set_lane_fx(both[k], 0, l, 0, LE_FX_DRIVE) == LE_OK);
-      CHECK(le_engine_set_lane_fx_count(both[k], 0, l, 1, 1) == LE_OK);
-      CHECK(le_engine_set_lane_fx_param(both[k], 0, l, 0, 0, 0.0f) == LE_OK);
-      CHECK(le_engine_set_lane_fx_param(both[k], 0, l, 0, 1, 1.0f) == LE_OK);
-    }
-    CHECK(le_engine_set_track_fx(both[k], 0, 0, LE_FX_DRIVE) == LE_OK);
-    CHECK(le_engine_set_track_fx_count(both[k], 0, 1, 1) == LE_OK); /* Pre */
-    CHECK(le_engine_set_track_fx_param(both[k], 0, 0, 0, 0.0f) == LE_OK);
-    CHECK(le_engine_set_track_fx_param(both[k], 0, 0, 1, 1.0f) == LE_OK);
-    drain(both[k]);
+  static float out[2 * 64];
+  const float both = tanhf(tanhf(0.4f) + tanhf(0.8f));
+  const float one = tanhf(tanhf(0.4f) + 0.8f);
+  le_engine* e = wt_engine_two_parts(0.8f, LE_CACHE_DEFAULT_CAP_BYTES);
+  CHECK(le_engine_set_lane_volume(e, 0, 0, 0.5f) == LE_OK);
+  for (int l = 0; l < 2; ++l) {
+    CHECK(le_engine_set_lane_fx(e, 0, l, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, l, 1, 1) == LE_OK); /* Pre */
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 0, 0.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 1, 1.0f) == LE_OK);
   }
-  float diff;
-  CHECK(wt_pair_wait_engaged(a, b, &diff));
-  CHECK(diff <= CACHE_TOL);
-  le_track* tr = &a->tracks[0];
+  CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK); /* Pre */
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.0f) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 1, 1.0f) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - both) < 1e-3f);
+  le_track* tr = &e->tracks[0];
   le_wet_entry* const kept =
       atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire);
   CHECK(kept != NULL);
-  const int32_t renders = cache_renders(a, 0, 1);
+  const int32_t renders = cache_renders(e, 0, 1);
 
   /* The effect comes off part 1. */
-  for (int k = 0; k < 2; ++k) {
-    CHECK(le_engine_set_lane_fx_count(both[k], 0, 1, 0, 0) == LE_OK);
-    drain(both[k]);
-  }
-  const int again = wt_pair_wait_engaged(a, b, &diff);
+  CHECK(le_engine_set_lane_fx_count(e, 0, 1, 0, 0) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - one) < 1e-3f);
   CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
         NULL);
   CHECK(atomic_load_explicit(&tr->lanes[0].a_wet, memory_order_acquire) !=
         NULL);
-  CHECK(again);
-  CHECK(diff <= CACHE_TOL);
 
   /* And goes back on. */
-  for (int k = 0; k < 2; ++k) {
-    CHECK(le_engine_set_lane_fx_count(both[k], 0, 1, 1, 1) == LE_OK);
-    drain(both[k]);
-  }
-  CHECK(wt_pair_wait_engaged(a, b, &diff));
-  CHECK(diff <= CACHE_TOL);
+  CHECK(le_engine_set_lane_fx_count(e, 0, 1, 1, 1) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - both) < 1e-3f);
   CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
         kept);
-  CHECK(cache_renders(a, 0, 1) == renders);
-  le_engine_destroy(a);
-  le_engine_destroy(b);
+  CHECK(cache_renders(e, 0, 1) == renders);
+  le_engine_destroy(e);
 }
 
 /* The loop-top step a print makes when its chain went in part way through
