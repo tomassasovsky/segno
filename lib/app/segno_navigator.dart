@@ -254,7 +254,8 @@ void openBackingPanel() {
 /// (`LeaveGuard`) stays, and asks what to do with its changes.
 bool _toStageBand() {
   final navigator = segnoNavigatorKey.currentState;
-  if (navigator == null) return false;
+  // Without a navigator no page can cover the stage.
+  if (navigator == null) return true;
   var stage = false;
   navigator.popUntil((route) {
     stage = route.isFirst;
