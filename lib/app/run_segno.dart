@@ -320,8 +320,7 @@ Future<void> runSegno(
   // the per-input routing graph. Runs before the engine-start branch (and so on
   // the mock path and a first launch too), independent of whether a saved audio
   // config exists.
-  // One that cannot be read or saved, on a full drive say, runs again at the
-  // next start.
+  // One whose settings cannot be read now runs again at the next start.
   try {
     await runMonitorMigration(settings);
   } on KeyValueStoreException catch (error, stack) {
@@ -471,8 +470,7 @@ ConsoleServicesRepository consoleServicesFor(
 }
 
 /// Where the settings are kept. On Linux a file that a full drive or a power
-/// cut leaves whole, and that reports a failed save (SEG-303); elsewhere the
-/// platform's own preferences.
+/// cut leaves whole (SEG-303); elsewhere the platform's own preferences.
 KeyValueStore _settingsStore() => Platform.isLinux
     ? JsonFileKeyValueStore(
         syncDirectory: _syncSettingsDirectory,
@@ -480,7 +478,7 @@ KeyValueStore _settingsStore() => Platform.isLinux
       )
     : SharedPreferencesKeyValueStore();
 
-/// Off the UI isolate: a fader saves several times a second.
+/// Off the UI isolate: a dragged fader is saved several times a second.
 Future<void> _syncSettingsDirectory(String path) =>
     Isolate.run(() => const NativeStorageIo().syncDirectory(path));
 

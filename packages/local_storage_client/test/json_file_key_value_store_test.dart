@@ -135,6 +135,7 @@ void main() {
       await store.setDouble('whole', 2);
       await store.setBool('bool', value: true);
       await store.setString('string', 'Guitarra ñ "1"\n🎸');
+      await store.flush();
 
       for (final each in [store, open()]) {
         expect(await each.getInt('int'), 480);
@@ -158,6 +159,7 @@ void main() {
       final store = open();
       await store.setDouble('value', 1);
       await store.setInt('value', 1);
+      await store.flush();
 
       expect(await open().getInt('value'), 1);
     });
@@ -168,10 +170,12 @@ void main() {
       await store.setInt('b', 2);
 
       await store.remove('a');
+      await store.flush();
       expect(await open().getInt('a'), isNull);
       expect(await open().getInt('b'), 2);
 
       await store.clear();
+      await store.flush();
       expect(await open().getInt('b'), isNull);
     });
 
@@ -182,6 +186,7 @@ void main() {
 
       await expectLater(bad, throwsArgumentError);
       await good;
+      await store.flush();
       expect(await open().getInt('good'), 1);
     });
   });
@@ -238,7 +243,9 @@ void main() {
       final before = file.readAsBytesSync();
 
       await store.setBool('bool', value: true);
+      await store.flush();
       await store.remove('bool');
+      await store.flush();
 
       expect(file.readAsBytesSync(), before);
     });
@@ -249,6 +256,7 @@ void main() {
       await store.setDouble('double', 2);
       await store.setBool('bool', value: true);
       await store.setString('string', 'ñ 🎸');
+      await store.flush();
 
       expect(await plugin.getInt('int'), 480);
       expect(await plugin.getDouble('double'), 2.0);
@@ -264,129 +272,238 @@ void main() {
     }, skip: Platform.isLinux ? false : 'the default path is only on Linux');
   });
 
-  group('a failed write', () {
+  group('a change', () {
+    test('holds before the drive has it, and is there soon', () async {
+      await onDrive(() async {
+        drive.gate = Completer();
+        final store = open();
+        await store.setInt('a', 1);
+        expect(await store.getInt('a'), 1);
+        await store.remove('a');
+        expect(await store.getInt('a'), isNull);
+        await store.setInt('a', 2);
+
+        drive.gate!.complete();
+        await Future<void>.delayed(JsonFileKeyValueStore.writeDelay * 3);
+        expect(await open().getInt('a'), 2);
+        expect(drive.writes, 1);
+      });
+    });
+
+    test('shares its write with those made meanwhile', () async {
+      await onDrive(() async {
+        final store = open();
+        drive.gate = Completer();
+        await store.setInt('first', 0);
+        final first = store.flush();
+        while (drive.writes == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        for (var i = 0; i < 100; i++) {
+          await store.setInt('fader', i);
+        }
+        await store.setInt('first', 5);
+        final rest = store.flush();
+        expect(await store.getInt('fader'), 99);
+
+        drive.gate!.complete();
+        await first;
+        await rest;
+
+        expect(drive.writes, 2);
+        expect(synced, [root.path, root.path]);
+        expect(await open().getInt('first'), 5);
+        expect(await open().getInt('fader'), 99);
+      });
+    });
+
+    test('back to what the file holds, during a write, is kept', () async {
+      await onDrive(() async {
+        final store = open();
+        await store.save({'a': 0});
+        drive.gate = Completer();
+        await store.setInt('a', 1);
+        final first = store.flush();
+        while (drive.writes == 1) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        await store.setInt('a', 0);
+        drive.gate!.complete();
+        await first;
+        await store.flush();
+        expect(await open().getInt('a'), 0);
+      });
+    });
+  });
+
+  test('changes made together never reach the drive apart', () async {
+    await onDrive(() async {
+      final store = open();
+      await store.save({'old': 1, 'rate': 48000});
+      await store.setAll({'old': null, 'rate': 96000, 'device': 'x'});
+      drive.failAt = _Step.write;
+      await expectLater(store.flush(), _notSaved);
+      expect(jsonDecode(file.readAsStringSync()), {'old': 1, 'rate': 48000});
+
+      drive.failAt = null;
+      await store.flush();
+      expect(jsonDecode(file.readAsStringSync()), {
+        'rate': 96000,
+        'device': 'x',
+      });
+    });
+  });
+
+  group('a drive that takes nothing', () {
     for (final step in _Step.values) {
-      test('at ${step.name} throws and changes nothing', () async {
+      test('at ${step.name} loses neither the file nor a change', () async {
         await onDrive(() async {
           final store = open();
-          await store.setInt('kept', 1);
-          await store.setString('name', 'old');
+          await store.setAll({'kept': 1, 'name': 'old', 'gone': true});
+          await store.flush();
           final before = file.readAsBytesSync();
 
           drive.failAt = step;
-          await expectLater(store.setString('name', 'new'), _notSaved);
-          await expectLater(store.setInt('added', 2), _notSaved);
-          await expectLater(store.remove('kept'), _notSaved);
-          await expectLater(store.clear(), _notSaved);
-
+          await store.setString('name', 'new');
+          await expectLater(store.flush(), _notSaved);
+          await store.remove('gone');
+          await expectLater(store.flush(), _notSaved);
           expect(file.readAsBytesSync(), before);
           expect(names(), ['shared_preferences.json']);
-          expect(await store.getString('name'), 'old');
-          expect(await store.getInt('added'), isNull);
-          expect(await store.getInt('kept'), 1);
+          expect(await store.getString('name'), 'new');
+          expect(await store.getBool('gone'), isNull);
 
           drive.failAt = null;
-          await store.setString('name', 'new');
-          expect(await open().getString('name'), 'new');
-          expect(await open().getInt('added'), isNull);
+          await store.flush();
+          expect(jsonDecode(file.readAsStringSync()), {
+            'kept': 1,
+            'name': 'new',
+          });
         });
       });
     }
 
-    test('on a folder that takes no files', () async {
+    test('gets the last values once it takes writes, unasked', () async {
+      await onDrive(() async {
+        final timers = <(Duration, void Function())>[];
+        await runZoned(
+          () async {
+            final store = open();
+            drive.failAt = _Step.write;
+            await store.setInt('a', 1);
+            expect(timers.single.$1, JsonFileKeyValueStore.writeDelay);
+            timers.removeLast().$2();
+            await store.setInt('a', 2);
+            await expectLater(store.flush(), _notSaved);
+            expect(timers.last.$1, JsonFileKeyValueStore.retryDelay);
+
+            drive.failAt = null;
+            timers.last.$2();
+            timers.clear();
+            await store.flush();
+          },
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, run) {
+              if (duration == Duration.zero) {
+                return parent.createTimer(zone, duration, run);
+              }
+              timers.add((duration, run));
+              return parent.createTimer(zone, duration, () {})..cancel();
+            },
+          ),
+        );
+        expect(drive.writes, 3);
+        expect(await open().getInt('a'), 2);
+        expect(timers, isEmpty);
+      });
+    });
+
+    test('is a folder in the way of the second file', () async {
       final store = open();
-      await store.setInt('a', 1);
-      // A folder in the way of the second file: a real failure to create it.
+      await store.save({'a': 1});
+      // A real failure to create it.
       final inTheWay = Directory('${file.path}.part')..createSync();
       File('${inTheWay.path}/x').createSync();
 
-      await expectLater(store.setInt('a', 2), _notSaved);
+      await expectLater(store.save({'a': 2}), _notSaved);
       expect(await store.getInt('a'), 1);
       expect(await open().getInt('a'), 1);
     });
 
-    test('is logged once until a write succeeds', () async {
+    test('is logged once until it takes a write', () async {
       await onDrive(() async {
         final store = open();
         drive.failAt = _Step.write;
-        await expectLater(store.setInt('a', 1), _notSaved);
-        await expectLater(store.setInt('a', 2), _notSaved);
+        await store.setInt('a', 1);
+        await expectLater(store.flush(), _notSaved);
+        await expectLater(store.flush(), _notSaved);
         expect(log, [contains('No space left on device')]);
 
         drive.failAt = null;
-        await store.setInt('a', 3);
+        await store.flush();
         expect(log, hasLength(2));
       });
     });
 
-    // The mix stops the audio when it cannot put the old value back.
-    test('lets the old value be put back', () async {
-      await onDrive(() async {
-        final store = open();
-        await store.setString('mix', 'old');
-
-        drive.failAt = _Step.write;
-        await expectLater(store.setString('mix', 'new'), _notSaved);
-        await store.setString('mix', 'old');
-        await store.remove('absent');
-
-        // Also when it shares its write with a change that fails.
-        final other = store.setInt('other', 1);
-        final restored = store.setString('mix', 'old');
-        await expectLater(other, _notSaved);
-        await restored;
-      });
-    });
-
-    test('of the folder entry does not undo the change', () async {
+    test('that fails only at the folder entry has the change', () async {
       final store = JsonFileKeyValueStore(
         directory: () async => root,
         syncDirectory: (path) async => throw FileSystemException('no', path),
         log: log.add,
       );
-      await store.setInt('a', 1);
+      await store.save({'a': 1});
 
-      expect(await store.getInt('a'), 1);
       expect(await open().getInt('a'), 1);
     });
   });
 
-  group('changes at once', () {
-    test('share a write, and end when it is on the drive', () async {
+  group('a refused save', () {
+    test('has the old values back, and is never written', () async {
       await onDrive(() async {
         final store = open();
-        drive.gate = Completer();
-        var ended = 0;
-        final first = store.setInt('first', 0).then((_) => ended++);
-        while (drive.writes == 0) {
-          await Future<void>.delayed(Duration.zero);
-        }
-        final rest = [
-          for (var i = 0; i < 100; i++)
-            store.setInt('fader', i).then((_) => ended++),
-          store.setInt('other', 5).then((_) => ended++),
-        ];
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(ended, 0);
-        expect(file.existsSync(), isFalse);
+        await store.save({'name': 'old', 'size': 2});
+        drive.failAt = _Step.flush;
+        await expectLater(
+          store.save({'name': 'new', 'size': 2, 'added': true}),
+          _notSaved,
+        );
+        expect(await store.getString('name'), 'old');
+        expect(await store.getBool('added'), isNull);
 
-        drive.gate!.complete();
-        await first;
-        await Future.wait(rest);
-
-        expect(drive.writes, 2);
-        expect(synced, [root.path, root.path]);
-        expect(await open().getInt('first'), 0);
-        expect(await open().getInt('fader'), 99);
-        expect(await open().getInt('other'), 5);
+        drive.failAt = null;
+        await store.flush();
+        expect(jsonDecode(file.readAsStringSync()), {'name': 'old', 'size': 2});
       });
     });
 
-    test('a read sees the changes asked for before it', () async {
-      final store = open();
-      final write = store.setInt('a', 1);
-      expect(await store.getInt('a'), 1);
-      await write;
+    test('leaves other changes waiting, and a later one of its own', () async {
+      await onDrive(() async {
+        final store = open();
+        await store.save({'name': 'old'});
+        drive.failAt = _Step.flush;
+        await store.setDouble('fader', 0.5);
+        final refused = store.save({'name': 'new'});
+        await pumpEventQueue(times: 1);
+        await store.setString('name', 'later');
+        await expectLater(refused, _notSaved);
+
+        drive.failAt = null;
+        await store.flush();
+        expect(jsonDecode(file.readAsStringSync()), {
+          'name': 'later',
+          'fader': 0.5,
+        });
+      });
+    });
+
+    test('is none when the file held the values already', () async {
+      await onDrive(() async {
+        final store = open();
+        await store.save({'name': 'old'});
+        drive.failAt = _Step.flush;
+        await store.setDouble('fader', 0.5);
+        await store.save({'name': 'old', 'absent': null});
+      });
     });
   });
 
@@ -404,7 +521,7 @@ void main() {
         expect(await store.getInt('a'), isNull);
         expect(log.join(), contains('shared_preferences.unreadable-1.json'));
 
-        await store.setInt('a', 2);
+        await store.save({'a': 2});
         expect(await open().getInt('a'), 2);
         expect(
           File('${root.path}/shared_preferences.unreadable-1.json')
@@ -442,11 +559,12 @@ void main() {
 
         final store = open();
         expect(await store.getInt('a'), isNull);
-        await expectLater(store.setInt('a', 1), _notSaved);
+        await store.setInt('a', 1);
+        await expectLater(store.flush(), _notSaved);
         expect(file.readAsStringSync(), '{cut');
 
         drive.failAt = null;
-        await store.setInt('a', 1);
+        await store.flush();
         expect(names(), [
           'shared_preferences.json',
           'shared_preferences.unreadable-1.json',
@@ -457,99 +575,101 @@ void main() {
 
   test('a read error is not an empty store, and the file stays', () async {
     await onDrive(() async {
-      await open().setInt('a', 1);
+      await open().save({'a': 1});
       final before = file.readAsBytesSync();
 
       drive.failReads = true;
       final store = open();
       await expectLater(store.getInt('a'), _notSaved);
-      await expectLater(store.setInt('b', 2), _notSaved);
+      await store.setInt('b', 2);
+      expect(await store.getInt('b'), 2);
+      await expectLater(store.flush(), _notSaved);
       expect(file.readAsBytesSync(), before);
       expect(names(), ['shared_preferences.json']);
 
       drive.failReads = false;
       expect(await store.getInt('a'), 1);
-      await store.setInt('b', 2);
-      expect(await open().getInt('a'), 1);
+      await store.flush();
+      expect(jsonDecode(file.readAsStringSync()), {'a': 1, 'b': 2});
     });
   });
 
-  test('a fresh store always reads what was saved', () async {
+  test('the file is always a state the store was in', () async {
     await onDrive(() async {
       final random = Random(303);
-      final saved = <String, Object>{};
       var store = open();
+      // What a reader of the running store sees, and what the file holds.
+      var now = <String, Object?>{};
+      var saved = <String, Object?>{};
       var failures = 0;
+
+      Object value(int round) => switch (random.nextInt(4)) {
+        0 => round,
+        1 => round / 4,
+        2 => true,
+        _ => 'v$round',
+      };
 
       for (var round = 0; round < 400; round++) {
         drive.failAt = random.nextInt(3) == 0
             ? _Step.values[random.nextInt(_Step.values.length)]
             : null;
-        if (random.nextInt(20) == 0) store = open();
-
-        // The changes of a round are asked for at once. All that change
-        // something fail together, or none does.
-        final before = Map.of(saved);
-        final asked = <(String?, Object?, Future<bool>)>[];
-        for (var i = 0; i <= random.nextInt(4); i++) {
-          final key = 'key${random.nextInt(6)}';
-          final change = switch (random.nextInt(12)) {
-            0 => (null, null, store.clear()),
-            1 || 2 => (key, null, store.remove(key)),
-            final kind => switch (kind % 4) {
-              0 => (key, round, store.setInt(key, round)),
-              1 => (key, round / 4, store.setDouble(key, round / 4)),
-              2 => (key, true, store.setBool(key, value: true)),
-              _ => (key, 'v$round', store.setString(key, 'v$round')),
-            },
-          };
-          asked.add((
-            change.$1,
-            change.$2,
-            change.$3.then(
-              (_) => true,
-              onError: (Object error) {
-                expect(error, isA<KeyValueStoreException>());
-                return false;
-              },
-            ),
-          ));
+        // A restart, or a power cut: what was not on the drive is lost.
+        if (random.nextInt(20) == 0) {
+          store = open();
+          now = {...saved};
         }
-        for (final (key, value, done) in asked) {
-          if (!await done) {
-            failures++;
+
+        final asSaved = random.nextInt(3) == 0;
+        for (var i = 0; i <= random.nextInt(4); i++) {
+          if (random.nextInt(12) == 0) {
+            await store.clear();
+            now = {};
             continue;
           }
-          if (key == null) {
-            saved.clear();
-          } else if (value == null) {
-            saved.remove(key);
-          } else {
-            saved[key] = value;
+          final changes = <String, Object?>{
+            for (var k = 0; k <= random.nextInt(3); k++)
+              'key${random.nextInt(6)}': random.nextInt(4) == 0
+                  ? null
+                  : value(round),
+          };
+          final after = {...now, ...changes}
+            ..removeWhere((_, value) => value == null);
+          if (!asSaved) {
+            await store.setAll(changes);
+            now = after;
+            continue;
+          }
+          try {
+            await store.save(changes);
+            now = after;
+            if (drive.failAt == null) saved = {...now};
+          } on KeyValueStoreException {
+            failures++;
+            expect(drive.failAt, isNotNull);
           }
         }
-
-        // A round that failed left what was there: what it says it saved was
-        // there already.
-        if (drive.failAt != null) {
-          expect(saved, before, reason: 'round $round');
+        try {
+          await store.flush();
+          saved = {...now};
+        } on KeyValueStoreException {
+          failures++;
+          expect(drive.failAt, isNotNull);
         }
+
         final onDisk = file.existsSync()
             ? jsonDecode(file.readAsStringSync())
             : <String, Object?>{};
         expect(onDisk, saved, reason: 'round $round');
-        final fresh = open();
         for (var i = 0; i < 6; i++) {
           final key = 'key$i';
-          for (final each in [store, fresh]) {
-            final read = switch (saved[key]) {
-              int() => await each.getInt(key),
-              double() => await each.getDouble(key),
-              bool() => await each.getBool(key),
-              _ => await each.getString(key),
-            };
-            expect(read, saved[key], reason: 'round $round, $key');
-          }
+          final read = switch (now[key]) {
+            int() => await store.getInt(key),
+            double() => await store.getDouble(key),
+            bool() => await store.getBool(key),
+            _ => await store.getString(key),
+          };
+          expect(read, now[key], reason: 'round $round, $key');
         }
       }
       expect(failures, greaterThan(50));

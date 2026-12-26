@@ -34,8 +34,18 @@ Future<void> rememberBufferSize(KeyValueStore store) async {
   tests.
 - On Linux `shared_preferences` rewrites its file in place and drops a write
   error, so a full drive or a power cut can empty the file and nobody hears
-  of it. `JsonFileKeyValueStore` keeps the same file and format, replaces it in
-  one step and throws a `KeyValueStoreException` when a change is not saved.
+  of it. `JsonFileKeyValueStore` keeps the same file and format and replaces it
+  in one step.
+- With `JsonFileKeyValueStore` a change holds at once and completes without
+  waiting for the drive, and a drive that takes nothing never makes it throw.
+  It is written within 0.1 s, after the write under way if there is one. After
+  a failed write the store tries again with the next change and every 5 s, so
+  the last values are saved once there is room.
+- `setAll` makes several changes as one: the file has all of them or none.
+- A caller that tells the player of a failed save uses `save`, which waits for
+  the drive and, when it refuses, puts the old values back and throws a
+  `KeyValueStoreException`. `flush` waits for every change so far and leaves
+  them in place when it throws.
 - `JsonFileKeyValueStore` moves a file whose content cannot be read to
   `shared_preferences.unreadable-1.json` (then `-2`, and so on), logs it and
   starts empty.

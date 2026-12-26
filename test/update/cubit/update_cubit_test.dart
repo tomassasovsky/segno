@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -535,31 +536,6 @@ void main() {
     );
 
     blocTest<UpdateCubit, UpdateState>(
-      'is shown when it cannot be saved',
-      setUp: () {
-        when(() => updates.currentVersion()).thenAnswer((_) async => installed);
-        when(() => updates.recover())
-            .thenAnswer((_) async => UpdateRecovery(rolledBack: staged));
-        when(
-          () => settings.saveUpdateRollback(
-            attempted: staged,
-            restored: installed,
-          ),
-        ).thenAnswer(
-          (_) async => throw const KeyValueStoreException('full', 'drive'),
-        );
-        when(() => settings.loadUpdateAutoCheck())
-            .thenAnswer((_) async => false);
-      },
-      build: build,
-      act: (cubit) => cubit.load(),
-      expect: () => [
-        isA<UpdateState>().having((s) => s.rollback, 'rollback', isNotNull),
-      ],
-      errors: () => [isA<KeyValueStoreException>()],
-    );
-
-    blocTest<UpdateCubit, UpdateState>(
       'already-running (no rollback reported): no notice',
       setUp: () =>
           when(() => settings.loadUpdateAutoCheck())
@@ -705,22 +681,6 @@ void main() {
       },
     );
 
-    test('a channel that cannot be saved is not switched', () async {
-      when(() => settings.saveUpdateChannel(any())).thenAnswer(
-        (_) async => throw const KeyValueStoreException('full', 'drive'),
-      );
-      final cubit = build();
-      addTearDown(cubit.close);
-
-      await expectLater(
-        cubit.setExperimentalChannel(
-          value: cubit.state.channel == 'production',
-        ),
-        throwsA(isA<KeyValueStoreException>()),
-      );
-      verifyNever(() => updates.setChannel(any()));
-    });
-
     blocTest<UpdateCubit, UpdateState>(
       'is a no-op while downloading',
       seed: () => const UpdateState(
@@ -736,6 +696,27 @@ void main() {
         verifyNever(() => settings.saveUpdateChannel(any()));
       },
     );
+
+    blocTest<UpdateCubit, UpdateState>(
+      'changes nothing when the drive does not take it',
+      seed: () => UpdateState(
+        supported: true,
+        channel: 'production',
+        phase: UpdatePhase.interrupted,
+        interrupted: _v2.version,
+      ),
+      setUp: () => when(
+        () => updates.setChannel(any()),
+      ).thenAnswer((_) async => throw const FileSystemException('drive full')),
+      build: build,
+      act: (cubit) => cubit.setExperimentalChannel(value: true),
+      expect: () => const <UpdateState>[],
+      errors: () => [isA<FileSystemException>()],
+      verify: (_) {
+        verifyNever(() => settings.saveUpdateChannel(any()));
+        verifyNever(() => updates.clearInterrupted());
+      },
+    );
   });
 
   group('load applies a saved channel', () {
@@ -744,13 +725,27 @@ void main() {
       setUp: () {
         when(() => settings.loadUpdateChannel())
             .thenAnswer((_) async => 'experimental');
-        when(() => updates.channel).thenReturn('experimental');
+        when(() => updates.channel).thenReturn('production');
         when(() => settings.loadUpdateAutoCheck())
             .thenAnswer((_) async => false);
       },
       build: build,
       act: (cubit) => cubit.load(),
       verify: (_) => verify(() => updates.setChannel('experimental')).called(1),
+    );
+
+    // Writing it again would fail on a full drive, and the page with it.
+    blocTest<UpdateCubit, UpdateState>(
+      'and leaves the one the console is on already',
+      setUp: () {
+        when(() => settings.loadUpdateChannel())
+            .thenAnswer((_) async => 'experimental');
+        when(() => settings.loadUpdateAutoCheck())
+            .thenAnswer((_) async => false);
+      },
+      build: build,
+      act: (cubit) => cubit.load(),
+      verify: (_) => verifyNever(() => updates.setChannel(any())),
     );
   });
 

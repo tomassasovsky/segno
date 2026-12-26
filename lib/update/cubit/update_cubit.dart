@@ -72,7 +72,9 @@ class UpdateCubit({
     final autoCheck = await _settings.loadUpdateAutoCheck();
     final dismissed = await _settings.loadDismissedUpdateVersions();
     final savedChannel = await _settings.loadUpdateChannel();
-    if (savedChannel != null) {
+    // Only a change is written: on a full drive that fails, and would take
+    // the whole page with it.
+    if (savedChannel != null && savedChannel != _updates.channel) {
       await _updates.setChannel(savedChannel);
     }
     final current = await _updates.currentVersion();
@@ -86,17 +88,15 @@ class UpdateCubit({
     if (rollback != null && !(rollback.attempted > current)) {
       // The build that did not start is running now: the notice is stale.
       rollback = null;
-      await _saveOrReport(_settings.clearUpdateRollback);
+      await _settings.clearUpdateRollback();
     }
     final rolledBack = recovery.rolledBack;
     if (rolledBack != null) {
       // Reported once by the helper, so kept until the notice is dismissed.
       rollback = (attempted: rolledBack, restored: current);
-      await _saveOrReport(
-        () => _settings.saveUpdateRollback(
-          attempted: rolledBack,
-          restored: current,
-        ),
+      await _settings.saveUpdateRollback(
+        attempted: rolledBack,
+        restored: current,
       );
     }
     var interrupted = recovery.interrupted;
@@ -387,16 +387,6 @@ class UpdateCubit({
     emit(state.copyWith(phase: UpdatePhase.idle, clearInterrupted: true));
   }
 
-  /// Runs a [save] of [load]'s, reporting one that fails: the page still
-  /// shows what was found.
-  Future<void> _saveOrReport(Future<void> Function() save) async {
-    try {
-      await save();
-    } on KeyValueStoreException catch (error, stackTrace) {
-      if (!isClosed) addError(error, stackTrace);
-    }
-  }
-
   /// Dismisses the rolled-back notice for good.
   Future<void> dismissRollback() async {
     if (state.rollback == null) return;
@@ -428,12 +418,18 @@ class UpdateCubit({
     if (state.installInFlight) return;
     final channel = value ? 'experimental' : 'production';
     if (channel == state.channel) return;
-    // Saved first: a save that fails leaves the channel as the page shows it.
+    // First: when the drive does not take it, nothing has changed, and the
+    // next start does not switch a channel the page never showed.
+    try {
+      await _updates.setChannel(channel);
+    } on Object catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
+      return;
+    }
     await _settings.saveUpdateChannel(channel);
     if (state.phase == UpdatePhase.interrupted) {
       await _updates.clearInterrupted();
     }
-    await _updates.setChannel(channel);
     if (isClosed) return;
     emit(
       state.copyWith(
