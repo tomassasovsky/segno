@@ -168,7 +168,8 @@ PresetScan fixtureScan(
       ]);
     };
 
-/// What the instrument rack [preset] holds: one chain with a Drift.
+/// What the instrument rack [preset] holds: one chain with a Drift, at half
+/// its volume.
 RackContents _driftRack(
   List<AbletonParameter> parameters,
   FixturePreset preset,
@@ -179,7 +180,11 @@ RackContents _driftRack(
       name: '',
       soloed: false,
       zone: const {},
-      mixer: const {},
+      mixer: const {
+        'On': StoredValue('true'),
+        'Volume': StoredValue('0.5'),
+        'Panorama': StoredValue('0'),
+      },
       devices: [
         AbletonPreset(
           device: preset.unreadable ? 'A device Segno lacks' : 'Drift',

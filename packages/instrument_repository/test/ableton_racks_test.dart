@@ -129,6 +129,20 @@ void main() {
       ),
     );
     expect(soundOfRack(selected)!.effects, isEmpty);
+    // A soloed chain that does not sound lets no other one sound.
+    final silent = rackChain([drift], soloed: true, selector: (5, 5));
+    expect(
+      soundOfRack(
+        read(
+          rackPreset(
+            [reverb, silent],
+            'InstrumentGroupDevice',
+            const {'On': 'true', 'ChainSelector': '0'},
+          ),
+        ),
+      ),
+      isNull,
+    );
   });
 
   test('does not play a rack this build cannot', () {
@@ -195,7 +209,23 @@ void main() {
     ]) {
       expect(soundOf(chains), isNull, reason: why);
     }
-    // A drum rack, and a rack that was only named.
+    // A rack inside whose one pad plays one key, a rack that is off, a drum
+    // rack, and a rack that was only named.
+    final pad = rackChain([drift]);
+    expect(
+      soundOf([
+        rackChain([
+          chainRack([pad], device: 'DrumGroupDevice'),
+        ]),
+      ]),
+      isNull,
+    );
+    expect(
+      soundOfRack(
+        read(rackPreset([pad], 'InstrumentGroupDevice', const {'On': 'false'})),
+      ),
+      isNull,
+    );
     expect(
       soundOfRack(
         read(

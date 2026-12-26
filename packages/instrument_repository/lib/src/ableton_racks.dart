@@ -17,7 +17,7 @@ bool playsRack(AbletonPreset rack) => soundOfRack(rack) != null;
 /// Null when the rack plays two chains side by side, plays only some keys,
 /// or needs a device or a part of one this build does not have.
 AbletonSound? soundOfRack(AbletonPreset rack) {
-  if (rack.device != abletonInstrumentRack) return null;
+  if (rack.device != abletonInstrumentRack || !_Series._isOn(rack)) return null;
   final series = _Series();
   if (!series.addRack(rack)) return null;
   final instrument = series.instrument;
@@ -55,6 +55,8 @@ final class _Series {
   }
 
   bool _add(AbletonPreset device) {
+    // A drum rack's pads play one key each.
+    if (device.device == 'DrumGroupDevice') return false;
     if (device.kind == PresetKind.rack) return addRack(device);
     if (abletonDevices.containsKey(device.device)) {
       if (instrument != null) return false;
@@ -91,13 +93,12 @@ final class _Series {
   /// there are any, and within the chain selector's reach.
   static List<RackChain> _heard(RackContents rack) {
     final selector = double.tryParse(rack.values['ChainSelector']?.raw ?? '');
-    final open = [
-      for (final chain in rack.chains)
+    final soloed = rack.chains.where((chain) => chain.soloed);
+    return [
+      for (final chain in soloed.isEmpty ? rack.chains : soloed)
         if (chain.mixer['Speaker']?.raw != 'false' && _reached(chain, selector))
           chain,
     ];
-    final soloed = open.where((chain) => chain.soloed).toList();
-    return soloed.isEmpty ? open : soloed;
   }
 
   static bool _reached(RackChain chain, double? selector) {
