@@ -18,8 +18,16 @@ A Quantize foot mode sets the same values from the pedals, laid out like
 Transpose. The working mock-up is
 <https://claude.ai/artifact/4A9JnEMKHe3UZUwqGWFJP6>, with its source in
 `2026-12-26-quantize-pedal-mode/index.html` beside this file. The owner chose
-layout A. The mock-up's note marks are part of that drawing. The setting on
-the console screen is not drawn yet.
+layout A. The mock-up's note marks are part of that drawing. The owner
+approved two more drawings on 2026-12-26, with their source in the same folder:
+
+- the setting on the console screen, `setting.html`:
+  <https://claude.ai/artifact/XzsRpbWCe6z5tLLzj4iim6>
+- the foot mode while a loop is prepared, while a take or an overdub records,
+  and with no beat to snap to, `states.html`:
+  <https://claude.ai/artifact/Ut8kB8cQ8eoR2GkGrst7vg>. Its note marks follow the
+  plan and replace the mock-up's. A setting changed during a take or an overdub
+  is accepted and used when it ends.
 
 ## Why This Approach
 
@@ -120,8 +128,3 @@ For the plan to settle, by measurement or from the code:
 - **The name in the code.** "Quantize" already names the record timing there
   (`quantizeDiv`, `LooperTrackQuantizeChanged`), though the app calls that
   Record timing.
-
-For the owner:
-
-- **The Quantize setting on the console screen** has to be drawn and approved
-  before it is built.
