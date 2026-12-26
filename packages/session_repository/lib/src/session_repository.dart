@@ -3591,11 +3591,13 @@ class SessionRepository {
       final history = _engine.exportHistory(i).toRepo;
       final undoCount = history.undoCount;
       final total = history.imageCount;
-      final held = [
-        for (var ordinal = 0; ordinal < total; ordinal++)
-          _engine.holdImage(i, ordinal),
-      ];
-      holds.addAll(held);
+      final held = <int>[];
+      for (var ordinal = 0; ordinal < total; ordinal++) {
+        final hold = _engine.holdImage(i, ordinal);
+        // At once: the next one can throw.
+        holds.add(hold);
+        held.add(hold);
+      }
       final lanes = <SessionLane>[];
       for (var l = 0; l < track.lanes.length; l++) {
         // The live layer sits at ordinal `undoCount`; skip a lane whose live
