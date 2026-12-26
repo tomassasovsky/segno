@@ -329,6 +329,8 @@ overdubs, Undo and Clear during it.
   for 8 tracks with one input each, recorded with effects, at 96 kHz.
 - **Recording more.** A new take at 96 kHz needs 2.2 times the memory of one at
   44.1 kHz. What happens when the RAM is full does not change.
+- **A session made on a computer with more memory** can be too large for the
+  console at any rate, as today. Its rate no longer adds to that.
 - **Missing or damaged recordings** are still reported, with the repair sheet
   (SEG-58).
 
