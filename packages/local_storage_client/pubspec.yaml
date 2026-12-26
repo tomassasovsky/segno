@@ -12,12 +12,14 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  path_provider_linux: ^2.2.1
+  path_provider: ^2.1.6
   shared_preferences: ^2.3.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  path_provider_linux: ^2.2.1
+  path_provider_platform_interface: ^2.1.2
   shared_preferences_linux: ^2.4.1
   shared_preferences_platform_interface: ^2.4.0
   very_good_analysis: ^11.0.0

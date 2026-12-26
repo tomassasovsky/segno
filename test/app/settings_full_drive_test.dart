@@ -34,7 +34,7 @@ void main() {
     addTearDown(repository.dispose);
     settings = SettingsRepository(
       store: JsonFileKeyValueStore(
-        directory: () async => root.path,
+        directory: () async => root,
         syncDirectory: (_) async {},
         log: (_) {},
       ),

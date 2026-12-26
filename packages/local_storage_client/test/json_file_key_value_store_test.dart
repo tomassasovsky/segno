@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/local_storage_client.dart';
 import 'package:path_provider_linux/path_provider_linux.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_linux/shared_preferences_linux.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -114,7 +115,7 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   JsonFileKeyValueStore open() => JsonFileKeyValueStore(
-    directory: () async => root.path,
+    directory: () async => root,
     syncDirectory: (path) async => synced.add(path),
     log: log.add,
   );
@@ -194,13 +195,11 @@ void main() {
     JsonFileKeyValueStore openDefault({PathProviderLinux? paths}) {
       platform = SharedPreferencesAsyncLinux();
       if (paths != null) platform.pathProvider = paths;
+      // As the app registers it on Linux.
+      PathProviderPlatform.instance = platform.pathProvider;
       SharedPreferencesAsyncPlatform.instance = platform;
       plugin = SharedPreferencesAsync();
-      return JsonFileKeyValueStore(
-        directory: paths?.getApplicationSupportPath,
-        syncDirectory: (_) async {},
-        log: log.add,
-      );
+      return JsonFileKeyValueStore(syncDirectory: (_) async {}, log: log.add);
     }
 
     setUp(() {
@@ -341,7 +340,7 @@ void main() {
 
     test('of the folder entry does not undo the change', () async {
       final store = JsonFileKeyValueStore(
-        directory: () async => root.path,
+        directory: () async => root,
         syncDirectory: (path) async => throw FileSystemException('no', path),
         log: log.add,
       );

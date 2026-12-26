@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:local_storage_client/src/key_value_store.dart';
-import 'package:path_provider_linux/path_provider_linux.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// One change: `key` set to `value`, or removed when that is null. A null
 /// `key` removes every value.
@@ -28,18 +28,18 @@ class JsonFileKeyValueStore implements KeyValueStore {
   new({
     required Future<void> Function(String path) syncDirectory,
     required this._log,
-    Future<String?> Function()? directory,
+    Future<Directory> Function()? directory,
     // The parameter keeps its public name.
     // ignore: prefer_initializing_formals
   }) : _syncDirectory = syncDirectory,
-       _directory = directory ?? PathProviderLinux().getApplicationSupportPath;
+       _directory = directory ?? getApplicationSupportDirectory;
 
   /// The file's name without `.json`, as `shared_preferences_linux` has it.
   static const String _name = 'shared_preferences';
 
   final Future<void> Function(String path) _syncDirectory;
   final void Function(String message) _log;
-  final Future<String?> Function() _directory;
+  final Future<Directory> Function() _directory;
 
   File? _path;
 
@@ -192,11 +192,7 @@ class JsonFileKeyValueStore implements KeyValueStore {
 
   Future<File> _file() async {
     if (_path case final path?) return path;
-    final directory = await _directory();
-    if (directory == null) {
-      throw const FileSystemException('there is no folder for the settings');
-    }
-    return _path = File('$directory/$_name.json');
+    return _path = File('${(await _directory()).path}/$_name.json');
   }
 
   /// What the file holds. A read that fails is tried again by the next call.
@@ -222,7 +218,7 @@ class JsonFileKeyValueStore implements KeyValueStore {
         }
         return _saved = {};
       }
-    } on FileSystemException catch (error, stack) {
+    } on Exception catch (error, stack) {
       // The file may be good, so this is not an empty store.
       Error.throwWithStackTrace(
         KeyValueStoreException('the settings could not be read', error),
