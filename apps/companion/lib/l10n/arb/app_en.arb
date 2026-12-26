@@ -634,10 +634,13 @@
         "description": "Button: opens the session all the same"
     },
     "@@mix": "Mix",
-    "mixRecordsHere": "{inputs} records here",
+    "mixRecordsHere": "{count, plural, =1{{inputs} records here} other{{inputs} record here}}",
     "@mixRecordsHere": {
-        "description": "On an empty track: the input it would record",
+        "description": "On an empty track: the inputs it would record, as “Vocal mic + Guitar”",
         "placeholders": {
+            "count": {
+                "type": "int"
+            },
             "inputs": {
                 "type": "String"
             }
@@ -646,6 +649,14 @@
     "mixEmpty": "Empty",
     "@mixEmpty": {
         "description": "On a track with nothing recorded"
+    },
+    "mixRecording": "Recording",
+    "@mixRecording": {
+        "description": "Under the name of a track that records or overdubs"
+    },
+    "mixNoLoops": "Record a loop on Segno and it shows up here.",
+    "@mixNoLoops": {
+        "description": "Over the tracks while all of them are empty"
     },
     "@@sounds": "Sounds",
     "soundsOwn": "Your own sound",

@@ -51,7 +51,16 @@ extension PumpApp on WidgetTester {
         screen: given.screen,
       ),
     );
-    await pumpAndSettle();
+    await settle();
+  }
+
+  /// Waits [after] and then until what a tap or a link started is over. A loop
+  /// that plays asks for every frame, so `pumpAndSettle` would never end.
+  Future<void> settle({Duration after = Duration.zero}) async {
+    await pump(after);
+    for (var frame = 0; frame < 20; frame++) {
+      await pump(const Duration(milliseconds: 50));
+    }
   }
 
   /// Gives the app a screen of [size] logical pixels until the test ends.

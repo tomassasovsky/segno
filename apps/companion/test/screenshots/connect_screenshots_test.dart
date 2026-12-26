@@ -6,6 +6,7 @@ import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/mix/mix.dart';
+import 'package:companion/playing/playing.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,7 +53,7 @@ void main() {
           final test = console();
           await tester.pumpWholeApp(repositories: test.repositories);
           await act(tester, test);
-          await tester.pumpAndSettle();
+          await tester.settle();
           await expectLater(
             find.byType(App),
             matchesGoldenFile('goldens/connect-$at.png'),
@@ -127,9 +128,19 @@ void main() {
           isSilent: true,
         ),
       );
+      final repositories = TestRepositories();
       await tester.pumpApp(
-        BlocProvider<LinkCubit>.value(
-          value: link,
+        repositories: repositories,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<LinkCubit>.value(value: link),
+            BlocProvider(
+              create: (_) => PlayingCubit(
+                console: repositories.console,
+                songs: repositories.songs,
+              ),
+            ),
+          ],
           child: const LinkCover(
             needsConsole: true,
             isPlaying: true,
@@ -212,7 +223,7 @@ void main() {
     sizes: const [Size(1194, 834)],
     act: (tester, _) async {
       await tester.tap(find.text('Try it without a console'));
-      await tester.pumpAndSettle();
+      await tester.settle();
       await tester.tap(find.text('Not a real Segno'));
     },
   );
@@ -224,11 +235,11 @@ TestConsole _known() => TestConsole(isKnown: true);
 
 Future<void> _open(WidgetTester tester) async {
   await tester.tap(find.text('Find my Segno'));
-  await tester.pumpAndSettle();
+  await tester.settle();
 }
 
 Future<void> _askCode(WidgetTester tester) async {
   await _open(tester);
   await tester.tap(find.text('segno-2'));
-  await tester.pumpAndSettle();
+  await tester.settle();
 }

@@ -34,9 +34,7 @@ class _BarStripState extends State<BarStrip>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _still =
-        MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.reduceMotionOf(context);
+    _still = context.isStill;
     _run();
   }
 
