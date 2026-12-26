@@ -1387,7 +1387,7 @@ static void test_own_rate_long_layer(void) {
       CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, LEN, want, 1));
     }
     /* What it plays is in the arm snapshot, so an Undo stages one layer. */
-    CHECK(le_engine_export_track_lane(e, 0, 0, got, LEN) == LEN);
+    CHECK(le_perf_note_loop(e, 0, le_engine_track_audio_rev(e, 0)) == LE_OK);
     CHECK(perf_arm_reserve_for_test(e, 0, limited ? reserve : UINT64_MAX, 0) ==
           LE_OK);
     drain(e);
