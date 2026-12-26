@@ -241,7 +241,10 @@ enum InstrumentEffect {
   compressor(LE_INST_FX_COMPRESSOR),
 
   /// Drum Buss (`le_ifx_drum_buss_param`).
-  drumBuss(LE_INST_FX_DRUM_BUSS);
+  drumBuss(LE_INST_FX_DRUM_BUSS),
+
+  /// Echo (`le_ifx_echo_param`).
+  echo(LE_INST_FX_ECHO);
 
   new(this.id);
 
@@ -262,6 +265,7 @@ enum InstrumentEffect {
     utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
     compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
     drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
+    echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
   };
 }
 

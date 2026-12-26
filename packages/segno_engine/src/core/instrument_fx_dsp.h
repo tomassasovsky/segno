@@ -27,6 +27,7 @@ extern const le_inst_fx le_ifx_eq_eight;
 extern const le_inst_fx le_ifx_utility;
 extern const le_inst_fx le_ifx_compressor;
 extern const le_inst_fx le_ifx_drum_buss;
+extern const le_inst_fx le_ifx_echo;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 

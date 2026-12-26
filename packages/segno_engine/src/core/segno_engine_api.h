@@ -6960,6 +6960,7 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_UTILITY 10  /* le_ifx_utility_param */
 #define LE_INST_FX_COMPRESSOR 11 /* le_ifx_compressor_param */
 #define LE_INST_FX_DRUM_BUSS 12 /* le_ifx_drum_buss_param */
+#define LE_INST_FX_ECHO 13 /* le_ifx_echo_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7267,6 +7268,65 @@ typedef enum le_ifx_drum_buss_param {
   LE_IFX_DB_DRY_WET,    /* 0..1, 1 */
   LE_IFX_DB_PARAMS
 } le_ifx_drum_buss_param;
+
+/* LE_INST_FX_ECHO's parameters: each one's range, then its default. */
+typedef enum le_ifx_echo_param {
+  LE_IFX_ECHO_ON = 0,
+  LE_IFX_ECHO_SYNC_L, /* the left follows the tempo, 1 */
+  LE_IFX_ECHO_SYNC_R, /* 1 */
+  LE_IFX_ECHO_TIME_L, /* 0.001..2.5 s, 0.375 */
+  LE_IFX_ECHO_TIME_R, /* 0.375 */
+  LE_IFX_ECHO_DIVISION_L, /* -6..0 for 1/64..1 bar, -3 */
+  LE_IFX_ECHO_DIVISION_R, /* -3 */
+  LE_IFX_ECHO_SIXTEENTHS_L, /* 1..16, 3 */
+  LE_IFX_ECHO_SIXTEENTHS_R, /* 3 */
+  LE_IFX_ECHO_NOTE_L, /* 0 straight, 1 triplet, 2 dotted, 3 sixteenths; 0 */
+  LE_IFX_ECHO_NOTE_R, /* 0 */
+  LE_IFX_ECHO_OFFSET_L, /* -0.33..0.33 of the time, 0 */
+  LE_IFX_ECHO_OFFSET_R, /* 0 */
+  LE_IFX_ECHO_LINK, /* the right takes the left's time, 1 */
+  LE_IFX_ECHO_REPITCH, /* a new time glides, 1; 0: fades in */
+  LE_IFX_ECHO_GLIDE, /* 0.01..1 s, 0.4 */
+  LE_IFX_ECHO_FEEDBACK, /* 0..1.5, 0.5 */
+  LE_IFX_ECHO_INVERT, /* 0 */
+  LE_IFX_ECHO_CHANNELS, /* 0 stereo, 1 ping pong, 2 mid/side; 0 */
+  LE_IFX_ECHO_INPUT, /* -40..40 dB, 0 */
+  LE_IFX_ECHO_OUTPUT, /* a gain, 0..4, 1 */
+  LE_IFX_ECHO_CLIP_DRY, /* the gains and the saturator reach the dry sound, 0 */
+  LE_IFX_ECHO_GATE_ON, /* 0 */
+  LE_IFX_ECHO_GATE_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_GATE_RELEASE, /* 0.0001..3 s, 0.05 */
+  LE_IFX_ECHO_DUCK_ON, /* 0 */
+  LE_IFX_ECHO_DUCK_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_DUCK_RELEASE, /* 0.02..1.5 s, 0.1 */
+  LE_IFX_ECHO_FILTER_ON, /* 1 */
+  LE_IFX_ECHO_HIGH_PASS, /* 20..20000 Hz, 50 */
+  LE_IFX_ECHO_HIGH_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_LOW_PASS, /* 20..20000 Hz, 5000 */
+  LE_IFX_ECHO_LOW_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_MOD_WAVE, /* 0 sine, 1 triangle, 2 up, 3 down, 4 square, 5 random; 0 */
+  LE_IFX_ECHO_MOD_FREQ, /* 0.01..40 Hz, 2 */
+  LE_IFX_ECHO_MOD_SYNC, /* 1 */
+  LE_IFX_ECHO_MOD_RATE, /* 0..21 for 8 bars..1/64, 12 */
+  LE_IFX_ECHO_MOD_PHASE, /* the right's, 0..180 degrees, 90 */
+  LE_IFX_ECHO_MOD_ENVELOPE, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIME, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIMES_FOUR, /* 0 */
+  LE_IFX_ECHO_MOD_FILTER, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB_DECAY, /* 0..1, 0.5 */
+  LE_IFX_ECHO_REVERB_PLACE, /* 0 before the delay, 1 after it, 2 in its loop; 0 */
+  LE_IFX_ECHO_NOISE_ON, /* 0 */
+  LE_IFX_ECHO_NOISE, /* 0..1, 0 */
+  LE_IFX_ECHO_NOISE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_ON, /* 0 */
+  LE_IFX_ECHO_WOBBLE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WIDTH, /* 0..2, 1 */
+  LE_IFX_ECHO_DRY_WET, /* 0..1, 0.7 */
+  LE_IFX_ECHO_DRY_WET_MODE, /* 0 a straight fade, 1 as loud all the way; 0 */
+  LE_IFX_ECHO_PARAMS
+} le_ifx_echo_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96
