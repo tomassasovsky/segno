@@ -18,8 +18,8 @@ class ConsoleState extends Equatable {
   /// [ConsoleLinkStatus.refused].
   final ConsoleRefusal? refusal;
 
-  /// The console that [link] is about, or null when none is chosen. The
-  /// pretend one is at [ConsoleAddress.pretend].
+  /// The console that [link] is about, or null when none is chosen or it has
+  /// not said yet who it is. The pretend one is at [ConsoleAddress.pretend].
   final KnownConsole? console;
 
   /// The consoles this device is paired with, the last one used first.
@@ -31,13 +31,13 @@ class ConsoleState extends Equatable {
 
 /// How the link to a console is.
 enum ConsoleLinkStatus {
-  /// No console is chosen, and none is known.
+  /// No console is chosen.
   none,
 
-  /// The known console is looked for: it did not answer where it was.
+  /// The console did not answer where it was. It is looked for.
   searching,
 
-  /// The link opens.
+  /// The link opens, or opens again after it was lost a moment ago.
   connecting,
 
   /// The console answers, and its state is here.

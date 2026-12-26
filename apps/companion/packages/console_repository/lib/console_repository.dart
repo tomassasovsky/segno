@@ -12,6 +12,8 @@ export 'package:console_link_client/console_link_client.dart'
         SlowDown,
         WrongCode;
 export 'package:discovery_client/discovery_client.dart' show FoundConsole;
+export 'package:token_store_client/token_store_client.dart'
+    show TokenStoreException;
 
 export 'src/console_clock.dart';
 export 'src/console_repository.dart';
