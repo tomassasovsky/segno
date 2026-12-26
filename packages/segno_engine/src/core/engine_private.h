@@ -119,8 +119,9 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * and a punch-in elsewhere takes the fresh-buffer path. */
 #define LE_STANDBY_BUDGET_BYTES ((size_t)64 << 20)
 
-/* SAMPLES of live->shadow copy per track per BLOCK FRAME while a partially
- * backed-up overdub layer drains after punch-out (#906).
+/* SAMPLES of live->shadow copy per track per BLOCK FRAME while the undo layer
+ * of an overdub that ended gets the part the overdub did not reach
+ * (le_dub_fill, #906).
  *
  * Per frame, not per callback: a fixed per-callback chunk costs the same
  * memcpy at every period, so it takes a growing share of a shrinking
@@ -130,7 +131,8 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * rate samples/s) the same at every period, so a drain takes the wall-clock
  * time it always did (a 30 s mono loop in ~0.5 s) while its cost per callback
  * scales with the deadline. The per-track budget is divided by the track's
- * active lane count (the copy runs per lane). */
+ * active lane count (the copy runs per lane), and is a whole chunk
+ * (LE_DUB_CHUNK) at least. */
 #define LE_DRAIN_SAMPLES_PER_FRAME 512
 
 /* ...and never more per callback than the fixed chunk it replaced, so a
@@ -1568,6 +1570,28 @@ static inline le_hist_entry le_hist_layer(int32_t slot) {
  * clock (#1228 Part 5). */
 #define LE_ARM_CLOCK 2
 
+/* The chunks an undo layer is filled by (le_track.dub_map), and the fold
+ * where a dub gets ahead of it (le_engine.fold_map): 256 frames, so one save
+ * is a kilobyte per lane, and the maps of a loop of many minutes stay a few
+ * kilobytes. */
+#define LE_DUB_CHUNK_SHIFT 8
+#define LE_DUB_CHUNK (1 << LE_DUB_CHUNK_SHIFT)
+
+/* How many chunks [len] frames take, the last one short, and how many words
+ * their map takes. */
+static inline int32_t le_dub_chunks(int32_t len) {
+  return len > 0 ? (len - 1) / LE_DUB_CHUNK + 1 : 0;
+}
+static inline size_t le_dub_map_words(int32_t len) {
+  return ((size_t)le_dub_chunks(len) + 31u) / 32u;
+}
+static inline int le_dub_map_has(const uint32_t* map, int32_t chunk) {
+  return (int)((map[chunk >> 5] >> (chunk & 31)) & 1u);
+}
+static inline void le_dub_map_add(uint32_t* map, int32_t chunk) {
+  map[chunk >> 5] |= 1u << (chunk & 31);
+}
+
 /* The Sync fold (SEG-200): what is still to do to bring a take the
  * phase-locked head wrote past its length into that length, as a fixed
  * multiple's write head would have wrapped it, and to lay what was played past
@@ -1713,40 +1737,45 @@ typedef struct le_track {
 
   /* ---- per-pass layer capture (audio-thread-local unless noted) ----
    *
-   * While the track overdubs, each in-place write first saves the pre-value
-   * into the armed shadow slot (`dub_slot`, same index on every lane —
-   * lockstep). The write trajectory visits each of the track's len positions
-   * exactly once per len frames, so dub_count == dub_len means the shadow holds
-   * a complete pre-pass image: it is retired to the control thread (which
-   * pushes it onto the undo stack) and the pre-posted spare takes over — one
-   * undo layer per pass. A punch-out mid-pass drains the uncovered remainder
-   * live->shadow in bounded chunks (live is stable then), then retires. */
-  int32_t dub_slot;  /* armed shadow pool slot (-1 = none) */
+   * An overdub writes the live slot in place, and each pass leaves one undo
+   * layer: the loop as it was when the pass began. The layer is a shadow slot
+   * (the same slot index on every lane) filled by chunks of LE_DUB_CHUNK
+   * frames, and a map keeps which chunks it holds. The first write a pass
+   * makes in a chunk copies the whole chunk live -> shadow before it changes
+   * it (le_dub_guard). So a chunk the shadow does not hold is one the pass has
+   * not written, live still has it as the pass found it, and the shadow can
+   * get it from there at any time. None of this depends on where the write
+   * head goes: a Stop, a Play or another Record may move it anywhere.
+   *
+   * Two layers can be in flight. `dub_slot` is the running pass's, and
+   * `dub_retire_slot` the one on its way out: its pass is over, the chunks it
+   * misses are copied a few per block (le_dub_fill), and once it holds them
+   * all it goes to the control thread, which stacks it as an undo step. A
+   * Record that comes meanwhile starts a pass of its own on the spare. */
+  int32_t dub_slot;         /* the running pass's shadow slot (-1 = none) */
+  uint32_t* dub_map;        /* the chunks dub_slot holds, one bit each */
+  uint32_t* dub_retire_map; /* the chunks dub_retire_slot holds */
   int32_t dub_spare; /* next shadow, pre-posted by control (-1 = none) */
-  int32_t dub_count; /* frames backed up into dub_slot this pass; -1 = armed
-                      * but unstarted (the first write latches the start point,
-                      * so no entry path needs position math). Reaching dub_len
-                      * freezes the complete image until it can be retired. */
+  int32_t dub_held;  /* how many chunks dub_slot holds: 0 until the pass's
+                      * first write */
+  int32_t dub_ended; /* 1: the pass dub_slot backed up is over, but its layer
+                      * could not leave yet (le_dub_close). What is written
+                      * meanwhile merges into it */
   int32_t dub_phase; /* frames written since the last pass boundary; wraps at
-                      * dub_len — the rotation point (hand off + arm spare) */
-  int32_t dub_len;   /* pass length (track len), latched at session start */
+                      * dub_len, where the next pass begins */
+  int32_t dub_len;   /* pass length (track len), latched at session start;
+                      * it cannot change while a layer is in flight */
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
-                       * mid-dub offset change cannot tear the trajectory */
-  int32_t dub_base; /* the loop the pass's write head wraps at (trk_len in
-                     * mix_tracks_frame), latched with the start point: a tempo
-                     * change may give the shared clock another length while the
-                     * drain still walks */
-  int32_t dub_start_vpos; /* trajectory point (base-loop position + segment) */
-  int32_t dub_start_vseg; /* of the pass's first backed-up write */
-  int32_t dub_vpos; /* drain cursor: the NEXT position to complete, walking */
-  int32_t dub_vseg; /* the remaining trajectory from start + count */
-  int32_t dub_draining;       /* post-punch-out bulk completion in progress */
-  int32_t dub_retire_slot;    /* retired slot awaiting evt-ring space (-1 none) */
+                       * mid-dub offset change cannot tear the pass */
+  int32_t dub_retire_slot; /* the layer on its way out (-1 = none) */
+  int32_t dub_retire_at;   /* the chunk its fill goes on at; the loop's chunk
+                            * count once it holds them all, and then it only
+                            * waits for space in the event ring */
   uint32_t dub_gen_audio; /* audio-side mirror of dub_generation: both sides
                            * bump exactly once per applied CLEAR, so they agree
                            * without sharing a variable */
   /* 1 from OVERDUBBING entry until every captured layer has been retired
-   * (through tail + drain). Audio stores it; control reads it (acquire after
+   * (through tail + fill). Audio stores it; control reads it (acquire after
    * draining the event ring) to queue undo instead of swapping a_live while
    * the audio thread still writes/reads the live buffers. The retire event is
    * pushed BEFORE this clears, so a control thread that drained the ring and
@@ -1929,8 +1958,7 @@ typedef struct le_track {
    *                                |         | folds and THEN finalizes, and
    *                                |         | finalize_master bumps.)
    *   entry into OVERDUBBING       | audio   | le_dub_session_start
-   *   each retired overdub pass    | audio   | le_dub_boundary,
-   *                                |         | le_dub_block_update (drain)
+   *   each ended overdub pass      | audio   | le_dub_close
    *   undo swap (in-track)         | control | le_undo_swap
    *   undo to empty                | audio   | apply_command
    *                                |         | (LE_CMD_UNDO_TO_EMPTY)
@@ -1961,11 +1989,11 @@ typedef struct le_track {
    * drain that flips the state, BEFORE the first in-place write of that
    * block's frame loop, so a control-thread reader that still observes the
    * old revision cannot be reading mid-overdub content; punch-out fade-tail
-   * and drain writes are bracketed by a_layer_in_flight (the enqueue gate)
-   * and closed out by the retire bumps. Cross-thread: fetch_add release,
-   * read acquire — the enqueue copy re-checks the revision after copying
-   * (seqlock shape) and the publish step re-checks it again, so a torn copy
-   * can never publish. */
+   * writes are bracketed by a_layer_in_flight (the enqueue gate) and closed
+   * out by the bump as the pass closes. Cross-thread: fetch_add release, read
+   * acquire — the enqueue copy re-checks the revision after copying (seqlock
+   * shape) and the publish step re-checks it again, so a torn copy can never
+   * publish. */
   _Atomic uint32_t a_audio_rev;
   /* The content key Transpose's source renders key on (#1179 Part 3a review,
    * M1). It follows a_audio_rev (le_audio_rev_bump stores the new revision)
@@ -2102,7 +2130,9 @@ typedef struct le_track {
                   * punch-in and down on punch-out so the layered input enters and
                   * leaves the loop buffer without a step discontinuity (a click)
                   * at the punch points / loop seam. Drives the fade-out tail that
-                  * keeps writing for a few ms after the track is back in PLAYING. */
+                  * keeps writing for a few ms after the track is back in PLAYING.
+                  * A Stop ends the writing there and then, so it is 0 on a track
+                  * that does not sound. */
 
   /* Deferred crossfade-finalize of the defining master (audio-thread-local). On
    * the finalize press the master keeps RECORDING `xfade_capture` more frames —
@@ -2148,7 +2178,8 @@ typedef struct le_track {
   int32_t fold_owns_flight;
   /* Frames of the running dub session's first pass that the fold laid down:
    * the part of the take past its length (SEG-276). The fold fills that
-   * pass's whole shadow, so the pass never drains. 0 for a session without. */
+   * pass's whole shadow, so its map only marks what the dub wrote after them.
+   * 0 for a session without. */
   int32_t dub_fold;
   /* Frames a quantized finish that rounds back cut from the running capture:
    * the heads are that far past record_pos when it finalizes. */
@@ -2752,10 +2783,10 @@ typedef struct le_heard {
 
 /* One record of a track's heard log, in the order the first frame loop made
  * it: a frame's writes (LE_HEARD_REC_WRITE: the RECORDING write `a`, the
- * overdub write `b` at gain `g` over feedback `fb` with its backup into
- * `slot2` when that is >= 0, the #728 seam overlap write `c`, all in live
- * slot `slot`, -1 for none), or one of the content operations the first loop
- * makes mid-block, replayed on the planes at the same point (le_heard_op). */
+ * overdub write `b` at gain `g` over feedback `fb`, the #728 seam overlap
+ * write `c`, all in live slot `slot`, -1 for none), or one of the content
+ * operations the first loop makes mid-block, replayed on the planes at the
+ * same point (le_heard_op). */
 enum {
   LE_HEARD_REC_WRITE = 0,
   LE_HEARD_REC_SEAM_FOLD,   /* le_seam_fold: slot, len a, F b */
@@ -2765,8 +2796,8 @@ enum {
                              * frames c */
   LE_HEARD_REC_FADE_IN,     /* the #730 taper's start: slot, start a, len b,
                              * frames c */
-  LE_HEARD_REC_COPY,        /* le_dub_stop_tail's copy: live slot -> shadow
-                             * slot2, from a, k frames b, len c */
+  LE_HEARD_REC_COPY,        /* le_dub_copy: slot -> slot2, from a on, b
+                             * frames, len c */
   LE_HEARD_REC_FOLD,        /* the Sync fold's run (le_fold_step): slot,
                              * shadow slot2, from b on, frames c */
 };
@@ -4223,6 +4254,17 @@ struct le_engine {
    * (le_fx_monitor_job), which a live track's job waits for. */
   le_live live;
   _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
+  /* Four chunk maps (LE_DUB_CHUNK) per track in one block, allocated for the
+   * longest loop at configure and cleared by the callback as it takes one into
+   * use. Two belong to the undo layers in flight, and each track points to
+   * them (le_track.dub_map, dub_retire_map). fold_map holds the chunks of the
+   * running Sync fold that were finished ahead of its walk, because a dub was
+   * about to write there (le_fold_chunk), and held_fold_map the same of the
+   * fold control finishes (le_track.held_fold). At the end so no field the
+   * mixer reads moves. */
+  uint32_t* chunk_maps;
+  uint32_t* fold_map[LE_MAX_TRACKS];
+  uint32_t* held_fold_map[LE_MAX_TRACKS];
   /* Images kept at the rate they were recorded at (SEG-288,
    * engine_own_rate.h), at the end so no field the mixer reads moves.
    * own_image[t][slot]: slot [slot] of track t's pool as such an image, in
@@ -4436,6 +4478,18 @@ static inline void le_file_pass_key(le_track* t, int32_t s) {
   t->pass_key = 0;
   /* ...and whether that content used the tempo (SEG-278). */
   store_i32(&t->a_slot_timed[s], t->pass_timed);
+}
+
+/* Whether anything has been written that the armed layer backs up. A take's
+ * part past its length counts, which the fold lays down (dub_fold). */
+static inline int le_dub_written(const le_track* t) {
+  return t->dub_slot >= 0 && (t->dub_held > 0 || t->dub_fold > 0);
+}
+
+/* Whether the layer on its way out holds the whole loop. */
+static inline int le_dub_whole(const le_track* t) {
+  return t->dub_retire_slot >= 0 &&
+         t->dub_retire_at >= le_dub_chunks(t->dub_len);
 }
 
 /* Forgets every slot's content key (session import: the slots are refilled
