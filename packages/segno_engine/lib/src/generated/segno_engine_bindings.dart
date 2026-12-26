@@ -4947,21 +4947,37 @@ const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_CHORUS = 6;
 
+const int LE_INST_FX_COMPRESSOR = 11;
+
 const int LE_INST_FX_DELAY = 3;
+
+const int LE_INST_FX_DRUM_BUSS = 12;
+
+const int LE_INST_FX_ECHO = 13;
+
+const int LE_INST_FX_EQ_EIGHT = 9;
+
+const int LE_INST_FX_EQ_THREE = 16;
+
+const int LE_INST_FX_GLUE = 15;
 
 const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
 
-const int LE_INST_FX_MAX_PARAMS = 48;
+const int LE_INST_FX_MAX_PARAMS = 96;
 
 const int LE_INST_FX_MIXER = 1;
 
 const int LE_INST_FX_PHASER = 7;
 
+const int LE_INST_FX_REDUX = 14;
+
 const int LE_INST_FX_REVERB = 4;
 
 const int LE_INST_FX_SATURATOR = 2;
+
+const int LE_INST_FX_UTILITY = 10;
 
 const int LE_INST_MAX_REMAPS = 32;
 
@@ -7620,6 +7636,125 @@ enum le_ifx_chorus_param {
   };
 }
 
+/// LE_INST_FX_COMPRESSOR's parameters: each one's range, then its default. It
+/// plays as late as it looks ahead.
+enum le_ifx_compressor_param {
+  LE_IFX_CMP_ON(0),
+
+  /// a gain, 0.000316..1.995, 1
+  LE_IFX_CMP_THRESHOLD(1),
+
+  /// from 1, over 100 a limiter, 4
+  LE_IFX_CMP_RATIO(2),
+
+  /// Expand's ratio, 1..2, 1.15
+  LE_IFX_CMP_EXPANSION(3),
+
+  /// 0.01..1000 ms, 1
+  LE_IFX_CMP_ATTACK(4),
+
+  /// 1..3000 ms, 30
+  LE_IFX_CMP_RELEASE(5),
+
+  /// the release by the sound, 0
+  LE_IFX_CMP_AUTO(6),
+
+  /// -36..36 dB, 0
+  LE_IFX_CMP_GAIN(7),
+
+  /// 0
+  LE_IFX_CMP_MAKEUP(8),
+
+  /// 0..1, 1
+  LE_IFX_CMP_DRY_WET(9),
+
+  /// 0 Peak, 1 RMS, 2 Expand; 0
+  LE_IFX_CMP_MODEL(10),
+
+  /// 2: no look-ahead; 0
+  LE_IFX_CMP_FEEDBACK(11),
+
+  /// the envelope is of the gain in dB, 1; 0: of the level
+  LE_IFX_CMP_LOG(12),
+
+  /// half its width, 0..18 dB, 6
+  LE_IFX_CMP_KNEE(13),
+
+  /// 0..2 for 0, 1 and 10 ms, 0
+  LE_IFX_CMP_LOOKAHEAD(14),
+
+  /// what the detector hears plays, 0
+  LE_IFX_CMP_LISTEN(15),
+
+  /// the detector's filter, 0
+  LE_IFX_CMP_EQ_ON(16),
+
+  /// 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+  /// 4 band-pass, 5 high-pass; 5
+  LE_IFX_CMP_EQ_MODE(17),
+
+  /// 30..15000 Hz, 80
+  LE_IFX_CMP_EQ_FREQ(18),
+
+  /// 0.1..12, 0.7071
+  LE_IFX_CMP_EQ_Q(19),
+
+  /// -15..15 dB, 0
+  LE_IFX_CMP_EQ_GAIN(20),
+
+  /// AUTO's times, 0.01..3000 ms: 8
+  LE_IFX_CMP_AUTO_FAST(21),
+
+  /// 250
+  LE_IFX_CMP_AUTO_SLOW(22),
+
+  /// 15
+  LE_IFX_CMP_AUTO_SHORT(23),
+
+  /// 1500
+  LE_IFX_CMP_AUTO_LONG(24),
+
+  /// 10
+  LE_IFX_CMP_AUTO_SMOOTH(25),
+  LE_IFX_CMP_PARAMS(26);
+
+  final int value;
+  const le_ifx_compressor_param(this.value);
+
+  static le_ifx_compressor_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CMP_ON,
+    1 => LE_IFX_CMP_THRESHOLD,
+    2 => LE_IFX_CMP_RATIO,
+    3 => LE_IFX_CMP_EXPANSION,
+    4 => LE_IFX_CMP_ATTACK,
+    5 => LE_IFX_CMP_RELEASE,
+    6 => LE_IFX_CMP_AUTO,
+    7 => LE_IFX_CMP_GAIN,
+    8 => LE_IFX_CMP_MAKEUP,
+    9 => LE_IFX_CMP_DRY_WET,
+    10 => LE_IFX_CMP_MODEL,
+    11 => LE_IFX_CMP_FEEDBACK,
+    12 => LE_IFX_CMP_LOG,
+    13 => LE_IFX_CMP_KNEE,
+    14 => LE_IFX_CMP_LOOKAHEAD,
+    15 => LE_IFX_CMP_LISTEN,
+    16 => LE_IFX_CMP_EQ_ON,
+    17 => LE_IFX_CMP_EQ_MODE,
+    18 => LE_IFX_CMP_EQ_FREQ,
+    19 => LE_IFX_CMP_EQ_Q,
+    20 => LE_IFX_CMP_EQ_GAIN,
+    21 => LE_IFX_CMP_AUTO_FAST,
+    22 => LE_IFX_CMP_AUTO_SLOW,
+    23 => LE_IFX_CMP_AUTO_SHORT,
+    24 => LE_IFX_CMP_AUTO_LONG,
+    25 => LE_IFX_CMP_AUTO_SMOOTH,
+    26 => LE_IFX_CMP_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_compressor_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_DELAY's parameters: each one's range, then its default.
 enum le_ifx_delay_param {
   LE_IFX_DELAY_ON(0),
@@ -7730,6 +7865,483 @@ enum le_ifx_delay_param {
     27 => LE_IFX_DELAY_ECO,
     28 => LE_IFX_DELAY_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_delay_param: $value'),
+  };
+}
+
+/// LE_INST_FX_DRUM_BUSS's parameters: each one's range, then its default.
+enum le_ifx_drum_buss_param {
+  LE_IFX_DB_ON(0),
+
+  /// 0
+  LE_IFX_DB_COMPRESS(1),
+
+  /// 0..1, 0.2
+  LE_IFX_DB_DRIVE(2),
+
+  /// 0 Soft, 1 Medium, 2 Hard; 0
+  LE_IFX_DB_TYPE(3),
+
+  /// 0..1, 0
+  LE_IFX_DB_CRUNCH(4),
+
+  /// 500..20000 Hz, 9200
+  LE_IFX_DB_DAMP(5),
+
+  /// -1..1, 0
+  LE_IFX_DB_TRANSIENTS(6),
+
+  /// 30..90 Hz, 50
+  LE_IFX_DB_BOOM_FREQ(7),
+
+  /// 0..1, 0
+  LE_IFX_DB_BOOM(8),
+
+  /// 0..1, 1
+  LE_IFX_DB_BOOM_DECAY(9),
+
+  /// only the low end plays, 0
+  LE_IFX_DB_BOOM_HEAR(10),
+
+  /// the input's gain, 0.000316..1, 1
+  LE_IFX_DB_TRIM(11),
+
+  /// the output's gain, 0.01..1.41, 1
+  LE_IFX_DB_OUTPUT(12),
+
+  /// 0..1, 1
+  LE_IFX_DB_DRY_WET(13),
+  LE_IFX_DB_PARAMS(14);
+
+  final int value;
+  const le_ifx_drum_buss_param(this.value);
+
+  static le_ifx_drum_buss_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_DB_ON,
+    1 => LE_IFX_DB_COMPRESS,
+    2 => LE_IFX_DB_DRIVE,
+    3 => LE_IFX_DB_TYPE,
+    4 => LE_IFX_DB_CRUNCH,
+    5 => LE_IFX_DB_DAMP,
+    6 => LE_IFX_DB_TRANSIENTS,
+    7 => LE_IFX_DB_BOOM_FREQ,
+    8 => LE_IFX_DB_BOOM,
+    9 => LE_IFX_DB_BOOM_DECAY,
+    10 => LE_IFX_DB_BOOM_HEAR,
+    11 => LE_IFX_DB_TRIM,
+    12 => LE_IFX_DB_OUTPUT,
+    13 => LE_IFX_DB_DRY_WET,
+    14 => LE_IFX_DB_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_drum_buss_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_ECHO's parameters: each one's range, then its default.
+enum le_ifx_echo_param {
+  LE_IFX_ECHO_ON(0),
+
+  /// the left follows the tempo, 1
+  LE_IFX_ECHO_SYNC_L(1),
+
+  /// 1
+  LE_IFX_ECHO_SYNC_R(2),
+
+  /// 0.001..2.5 s, 0.375
+  LE_IFX_ECHO_TIME_L(3),
+
+  /// 0.375
+  LE_IFX_ECHO_TIME_R(4),
+
+  /// -6..0 for 1/64..1 bar, -3
+  LE_IFX_ECHO_DIVISION_L(5),
+
+  /// -3
+  LE_IFX_ECHO_DIVISION_R(6),
+
+  /// 1..16, 3
+  LE_IFX_ECHO_SIXTEENTHS_L(7),
+
+  /// 3
+  LE_IFX_ECHO_SIXTEENTHS_R(8),
+
+  /// 0 straight, 1 triplet, 2 dotted, 3 sixteenths; 0
+  LE_IFX_ECHO_NOTE_L(9),
+
+  /// 0
+  LE_IFX_ECHO_NOTE_R(10),
+
+  /// -0.33..0.33 of the time, 0
+  LE_IFX_ECHO_OFFSET_L(11),
+
+  /// 0
+  LE_IFX_ECHO_OFFSET_R(12),
+
+  /// the right takes the left's time, 1
+  LE_IFX_ECHO_LINK(13),
+
+  /// a new time glides, 1; 0: fades in
+  LE_IFX_ECHO_REPITCH(14),
+
+  /// 0.01..1 s, 0.4
+  LE_IFX_ECHO_GLIDE(15),
+
+  /// 0..1.5, 0.5
+  LE_IFX_ECHO_FEEDBACK(16),
+
+  /// 0
+  LE_IFX_ECHO_INVERT(17),
+
+  /// 0 stereo, 1 ping pong, 2 mid/side; 0
+  LE_IFX_ECHO_CHANNELS(18),
+
+  /// -40..40 dB, 0
+  LE_IFX_ECHO_INPUT(19),
+
+  /// a gain, 0..4, 1
+  LE_IFX_ECHO_OUTPUT(20),
+
+  /// the gains and the saturator reach the dry sound, 0
+  LE_IFX_ECHO_CLIP_DRY(21),
+
+  /// 0
+  LE_IFX_ECHO_GATE_ON(22),
+
+  /// -60..0 dB, 0
+  LE_IFX_ECHO_GATE_THRESHOLD(23),
+
+  /// 0.0001..3 s, 0.05
+  LE_IFX_ECHO_GATE_RELEASE(24),
+
+  /// 0
+  LE_IFX_ECHO_DUCK_ON(25),
+
+  /// -60..0 dB, 0
+  LE_IFX_ECHO_DUCK_THRESHOLD(26),
+
+  /// 0.02..1.5 s, 0.1
+  LE_IFX_ECHO_DUCK_RELEASE(27),
+
+  /// 1
+  LE_IFX_ECHO_FILTER_ON(28),
+
+  /// 20..20000 Hz, 50
+  LE_IFX_ECHO_HIGH_PASS(29),
+
+  /// 0..0.3, 0
+  LE_IFX_ECHO_HIGH_PASS_RES(30),
+
+  /// 20..20000 Hz, 5000
+  LE_IFX_ECHO_LOW_PASS(31),
+
+  /// 0..0.3, 0
+  LE_IFX_ECHO_LOW_PASS_RES(32),
+
+  /// 0 sine, 1 triangle, 2 up, 3 down, 4 square, 5 random; 0
+  LE_IFX_ECHO_MOD_WAVE(33),
+
+  /// 0.01..40 Hz, 2
+  LE_IFX_ECHO_MOD_FREQ(34),
+
+  /// 1
+  LE_IFX_ECHO_MOD_SYNC(35),
+
+  /// 0..21 for 8 bars..1/64, 12
+  LE_IFX_ECHO_MOD_RATE(36),
+
+  /// the right's, 0..180 degrees, 90
+  LE_IFX_ECHO_MOD_PHASE(37),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_MOD_ENVELOPE(38),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_MOD_TIME(39),
+
+  /// 0
+  LE_IFX_ECHO_MOD_TIMES_FOUR(40),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_MOD_FILTER(41),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_REVERB(42),
+
+  /// 0..1, 0.5
+  LE_IFX_ECHO_REVERB_DECAY(43),
+
+  /// 0 before the delay, 1 after it, 2 in its loop; 0
+  LE_IFX_ECHO_REVERB_PLACE(44),
+
+  /// 0
+  LE_IFX_ECHO_NOISE_ON(45),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_NOISE(46),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_NOISE_TYPE(47),
+
+  /// 0
+  LE_IFX_ECHO_WOBBLE_ON(48),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_WOBBLE(49),
+
+  /// 0..1, 0
+  LE_IFX_ECHO_WOBBLE_TYPE(50),
+
+  /// 0..2, 1
+  LE_IFX_ECHO_WIDTH(51),
+
+  /// 0..1, 0.7
+  LE_IFX_ECHO_DRY_WET(52),
+
+  /// 0 a straight fade, 1 as loud all the way; 0
+  LE_IFX_ECHO_DRY_WET_MODE(53),
+  LE_IFX_ECHO_PARAMS(54);
+
+  final int value;
+  const le_ifx_echo_param(this.value);
+
+  static le_ifx_echo_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ECHO_ON,
+    1 => LE_IFX_ECHO_SYNC_L,
+    2 => LE_IFX_ECHO_SYNC_R,
+    3 => LE_IFX_ECHO_TIME_L,
+    4 => LE_IFX_ECHO_TIME_R,
+    5 => LE_IFX_ECHO_DIVISION_L,
+    6 => LE_IFX_ECHO_DIVISION_R,
+    7 => LE_IFX_ECHO_SIXTEENTHS_L,
+    8 => LE_IFX_ECHO_SIXTEENTHS_R,
+    9 => LE_IFX_ECHO_NOTE_L,
+    10 => LE_IFX_ECHO_NOTE_R,
+    11 => LE_IFX_ECHO_OFFSET_L,
+    12 => LE_IFX_ECHO_OFFSET_R,
+    13 => LE_IFX_ECHO_LINK,
+    14 => LE_IFX_ECHO_REPITCH,
+    15 => LE_IFX_ECHO_GLIDE,
+    16 => LE_IFX_ECHO_FEEDBACK,
+    17 => LE_IFX_ECHO_INVERT,
+    18 => LE_IFX_ECHO_CHANNELS,
+    19 => LE_IFX_ECHO_INPUT,
+    20 => LE_IFX_ECHO_OUTPUT,
+    21 => LE_IFX_ECHO_CLIP_DRY,
+    22 => LE_IFX_ECHO_GATE_ON,
+    23 => LE_IFX_ECHO_GATE_THRESHOLD,
+    24 => LE_IFX_ECHO_GATE_RELEASE,
+    25 => LE_IFX_ECHO_DUCK_ON,
+    26 => LE_IFX_ECHO_DUCK_THRESHOLD,
+    27 => LE_IFX_ECHO_DUCK_RELEASE,
+    28 => LE_IFX_ECHO_FILTER_ON,
+    29 => LE_IFX_ECHO_HIGH_PASS,
+    30 => LE_IFX_ECHO_HIGH_PASS_RES,
+    31 => LE_IFX_ECHO_LOW_PASS,
+    32 => LE_IFX_ECHO_LOW_PASS_RES,
+    33 => LE_IFX_ECHO_MOD_WAVE,
+    34 => LE_IFX_ECHO_MOD_FREQ,
+    35 => LE_IFX_ECHO_MOD_SYNC,
+    36 => LE_IFX_ECHO_MOD_RATE,
+    37 => LE_IFX_ECHO_MOD_PHASE,
+    38 => LE_IFX_ECHO_MOD_ENVELOPE,
+    39 => LE_IFX_ECHO_MOD_TIME,
+    40 => LE_IFX_ECHO_MOD_TIMES_FOUR,
+    41 => LE_IFX_ECHO_MOD_FILTER,
+    42 => LE_IFX_ECHO_REVERB,
+    43 => LE_IFX_ECHO_REVERB_DECAY,
+    44 => LE_IFX_ECHO_REVERB_PLACE,
+    45 => LE_IFX_ECHO_NOISE_ON,
+    46 => LE_IFX_ECHO_NOISE,
+    47 => LE_IFX_ECHO_NOISE_TYPE,
+    48 => LE_IFX_ECHO_WOBBLE_ON,
+    49 => LE_IFX_ECHO_WOBBLE,
+    50 => LE_IFX_ECHO_WOBBLE_TYPE,
+    51 => LE_IFX_ECHO_WIDTH,
+    52 => LE_IFX_ECHO_DRY_WET,
+    53 => LE_IFX_ECHO_DRY_WET_MODE,
+    54 => LE_IFX_ECHO_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_echo_param: $value'),
+  };
+}
+
+/// LE_INST_FX_EQ_EIGHT's parameters: each one's range, then its default. Each
+/// of the eight bands has two settings, one after the other: the first for
+/// left and right, for left or for the middle, the second for right or for
+/// the sides. With OVERSAMPLE it plays 16 frames late below 88.2 kHz.
+enum le_ifx_eq_eight_param {
+  LE_IFX_EQ8_ON(0),
+
+  /// 0; nothing from 88.2 kHz up
+  LE_IFX_EQ8_OVERSAMPLE(1),
+
+  /// 0 left and right, 1 each of them, 2 middle
+  /// and sides; 0
+  LE_IFX_EQ8_CHANNELS(2),
+
+  /// -12..12 dB, 0
+  LE_IFX_EQ8_GAIN(3),
+
+  /// of the bands' gains, -2..2, 1
+  LE_IFX_EQ8_SCALE(4),
+
+  /// a bell narrows as its gain grows, 1
+  LE_IFX_EQ8_ADAPTIVE(5),
+
+  /// how much a dB, 0.5..2, 1.12
+  LE_IFX_EQ8_ADAPTIVE_FACTOR(6),
+
+  /// so do the shelves, 0
+  LE_IFX_EQ8_ADAPTIVE_SHELVES(7),
+
+  /// the shelves of older versions, 0
+  LE_IFX_EQ8_OLD_SHELVES(8),
+
+  /// band 1's first setting, and on from it
+  LE_IFX_EQ8_BANDS(9),
+  LE_IFX_EQ8_PARAMS(89);
+
+  final int value;
+  const le_ifx_eq_eight_param(this.value);
+
+  static le_ifx_eq_eight_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_EQ8_ON,
+    1 => LE_IFX_EQ8_OVERSAMPLE,
+    2 => LE_IFX_EQ8_CHANNELS,
+    3 => LE_IFX_EQ8_GAIN,
+    4 => LE_IFX_EQ8_SCALE,
+    5 => LE_IFX_EQ8_ADAPTIVE,
+    6 => LE_IFX_EQ8_ADAPTIVE_FACTOR,
+    7 => LE_IFX_EQ8_ADAPTIVE_SHELVES,
+    8 => LE_IFX_EQ8_OLD_SHELVES,
+    9 => LE_IFX_EQ8_BANDS,
+    89 => LE_IFX_EQ8_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_eq_eight_param: $value'),
+  };
+}
+
+/// LE_INST_FX_EQ_THREE's parameters: each one's range, then its default.
+enum le_ifx_eq_three_param {
+  LE_IFX_EQ3_ON(0),
+
+  /// a gain, 0..2, 1
+  LE_IFX_EQ3_LOW(1),
+
+  /// 1
+  LE_IFX_EQ3_MID(2),
+
+  /// 1
+  LE_IFX_EQ3_HIGH(3),
+
+  /// 50..5000 Hz, 250
+  LE_IFX_EQ3_FREQ_LOW(4),
+
+  /// 200..18000 Hz, 2500
+  LE_IFX_EQ3_FREQ_HIGH(5),
+
+  /// 1
+  LE_IFX_EQ3_LOW_ON(6),
+
+  /// 1
+  LE_IFX_EQ3_MID_ON(7),
+
+  /// 1
+  LE_IFX_EQ3_HIGH_ON(8),
+
+  /// 0 for 24 dB an octave, 1 for 48; 1
+  LE_IFX_EQ3_SLOPE(9),
+  LE_IFX_EQ3_PARAMS(10);
+
+  final int value;
+  const le_ifx_eq_three_param(this.value);
+
+  static le_ifx_eq_three_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_EQ3_ON,
+    1 => LE_IFX_EQ3_LOW,
+    2 => LE_IFX_EQ3_MID,
+    3 => LE_IFX_EQ3_HIGH,
+    4 => LE_IFX_EQ3_FREQ_LOW,
+    5 => LE_IFX_EQ3_FREQ_HIGH,
+    6 => LE_IFX_EQ3_LOW_ON,
+    7 => LE_IFX_EQ3_MID_ON,
+    8 => LE_IFX_EQ3_HIGH_ON,
+    9 => LE_IFX_EQ3_SLOPE,
+    10 => LE_IFX_EQ3_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_eq_three_param: $value'),
+  };
+}
+
+/// LE_INST_FX_GLUE's parameters: each one's range, then its default.
+enum le_ifx_glue_param {
+  LE_IFX_GLU_ON(0),
+
+  /// -40..0 dB, 0
+  LE_IFX_GLU_THRESHOLD(1),
+
+  /// 0..70 dB, the most it turns down; 70
+  LE_IFX_GLU_RANGE(2),
+
+  /// 0..20 dB, 0
+  LE_IFX_GLU_MAKEUP(3),
+
+  /// 0..6 for 0.01, 0.1, 0.3, 1, 3, 10, 30 ms; 3
+  LE_IFX_GLU_ATTACK(4),
+
+  /// 0..2 for 2:1, 4:1, 10:1; 1
+  LE_IFX_GLU_RATIO(5),
+
+  /// 0..6 for 0.1, 0.2, 0.4, 0.6, 0.8, 1.2 s, auto; 3
+  LE_IFX_GLU_RELEASE(6),
+
+  /// 0..1, 1
+  LE_IFX_GLU_DRY_WET(7),
+
+  /// a soft clip after it, 0
+  LE_IFX_GLU_CLIP(8),
+
+  /// 0
+  LE_IFX_GLU_OVERSAMPLE(9),
+
+  /// what the detector hears, 0
+  LE_IFX_GLU_LISTEN(10),
+
+  /// 0
+  LE_IFX_GLU_EQ_ON(11),
+
+  /// 0 low shelf, 1 bell, 2 high shelf, 3 low, 4 band, 5 high pass; 5
+  LE_IFX_GLU_EQ_MODE(12),
+
+  /// 30..15000 Hz, 200
+  LE_IFX_GLU_EQ_FREQ(13),
+
+  /// 0.1..12, 0.71
+  LE_IFX_GLU_EQ_Q(14),
+
+  /// -15..15 dB, 0
+  LE_IFX_GLU_EQ_GAIN(15),
+  LE_IFX_GLU_PARAMS(16);
+
+  final int value;
+  const le_ifx_glue_param(this.value);
+
+  static le_ifx_glue_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_GLU_ON,
+    1 => LE_IFX_GLU_THRESHOLD,
+    2 => LE_IFX_GLU_RANGE,
+    3 => LE_IFX_GLU_MAKEUP,
+    4 => LE_IFX_GLU_ATTACK,
+    5 => LE_IFX_GLU_RATIO,
+    6 => LE_IFX_GLU_RELEASE,
+    7 => LE_IFX_GLU_DRY_WET,
+    8 => LE_IFX_GLU_CLIP,
+    9 => LE_IFX_GLU_OVERSAMPLE,
+    10 => LE_IFX_GLU_LISTEN,
+    11 => LE_IFX_GLU_EQ_ON,
+    12 => LE_IFX_GLU_EQ_MODE,
+    13 => LE_IFX_GLU_EQ_FREQ,
+    14 => LE_IFX_GLU_EQ_Q,
+    15 => LE_IFX_GLU_EQ_GAIN,
+    16 => LE_IFX_GLU_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_glue_param: $value'),
   };
 }
 
@@ -7961,6 +8573,61 @@ enum le_ifx_phaser_param {
     30 => LE_IFX_PHA_DRY_WET,
     31 => LE_IFX_PHA_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_phaser_param: $value'),
+  };
+}
+
+/// LE_INST_FX_REDUX's parameters: each one's range, then its default.
+enum le_ifx_redux_param {
+  LE_IFX_RDX_ON(0),
+
+  /// 20..40000 Hz, 40000
+  LE_IFX_RDX_RATE(1),
+
+  /// 0..1 of the clock's cycle, 0
+  LE_IFX_RDX_JITTER(2),
+
+  /// 1..16, 16
+  LE_IFX_RDX_BITS(3),
+
+  /// 0..1, even levels to crowded round silence; 0
+  LE_IFX_RDX_SHAPE(4),
+
+  /// no level at silence, 0
+  LE_IFX_RDX_DC_SHIFT(5),
+
+  /// 0
+  LE_IFX_RDX_PRE(6),
+
+  /// 0
+  LE_IFX_RDX_POST(7),
+
+  /// -4..4 from half the clock's rate, 0
+  LE_IFX_RDX_POST_OCTAVES(8),
+
+  /// bare steps, 0
+  LE_IFX_RDX_ECO(9),
+
+  /// 0..1, 1
+  LE_IFX_RDX_DRY_WET(10),
+  LE_IFX_RDX_PARAMS(11);
+
+  final int value;
+  const le_ifx_redux_param(this.value);
+
+  static le_ifx_redux_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_RDX_ON,
+    1 => LE_IFX_RDX_RATE,
+    2 => LE_IFX_RDX_JITTER,
+    3 => LE_IFX_RDX_BITS,
+    4 => LE_IFX_RDX_SHAPE,
+    5 => LE_IFX_RDX_DC_SHIFT,
+    6 => LE_IFX_RDX_PRE,
+    7 => LE_IFX_RDX_POST,
+    8 => LE_IFX_RDX_POST_OCTAVES,
+    9 => LE_IFX_RDX_ECO,
+    10 => LE_IFX_RDX_DRY_WET,
+    11 => LE_IFX_RDX_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_redux_param: $value'),
   };
 }
 
@@ -8199,6 +8866,85 @@ enum le_ifx_saturator_param {
     _ => throw ArgumentError(
       'Unknown value for le_ifx_saturator_param: $value',
     ),
+  };
+}
+
+/// LE_INST_FX_UTILITY's parameters: each one's range, then its default.
+enum le_ifx_utility_param {
+  LE_IFX_UTL_ON(0),
+
+  /// 0
+  LE_IFX_UTL_INVERT_LEFT(1),
+
+  /// 0
+  LE_IFX_UTL_INVERT_RIGHT(2),
+
+  /// 0 left, 1 both, 2 right, 3 swapped; 1
+  LE_IFX_UTL_CHANNELS(3),
+
+  /// 0..4, 1
+  LE_IFX_UTL_WIDTH(4),
+
+  /// 0 middle, 1 both, 2 sides; 1
+  LE_IFX_UTL_MID_SIDE(5),
+
+  /// MID_SIDE plays instead of WIDTH, 0
+  LE_IFX_UTL_MID_SIDE_ON(6),
+
+  /// 0
+  LE_IFX_UTL_MONO(7),
+
+  /// 0
+  LE_IFX_UTL_BASS_MONO(8),
+
+  /// 50..500 Hz, 120
+  LE_IFX_UTL_BASS_FREQ(9),
+
+  /// only what is below it plays, 0
+  LE_IFX_UTL_BASS_HEAR(10),
+
+  /// -1..1, 0
+  LE_IFX_UTL_BALANCE(11),
+
+  /// 0..56.23, 1
+  LE_IFX_UTL_GAIN(12),
+
+  /// with OLD, -35..35 dB, 0
+  LE_IFX_UTL_OLD_GAIN(13),
+
+  /// 0
+  LE_IFX_UTL_MUTE(14),
+
+  /// takes out what does not move, 0
+  LE_IFX_UTL_DC(15),
+
+  /// the laws of older versions, 0
+  LE_IFX_UTL_OLD(16),
+  LE_IFX_UTL_PARAMS(17);
+
+  final int value;
+  const le_ifx_utility_param(this.value);
+
+  static le_ifx_utility_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_UTL_ON,
+    1 => LE_IFX_UTL_INVERT_LEFT,
+    2 => LE_IFX_UTL_INVERT_RIGHT,
+    3 => LE_IFX_UTL_CHANNELS,
+    4 => LE_IFX_UTL_WIDTH,
+    5 => LE_IFX_UTL_MID_SIDE,
+    6 => LE_IFX_UTL_MID_SIDE_ON,
+    7 => LE_IFX_UTL_MONO,
+    8 => LE_IFX_UTL_BASS_MONO,
+    9 => LE_IFX_UTL_BASS_FREQ,
+    10 => LE_IFX_UTL_BASS_HEAR,
+    11 => LE_IFX_UTL_BALANCE,
+    12 => LE_IFX_UTL_GAIN,
+    13 => LE_IFX_UTL_OLD_GAIN,
+    14 => LE_IFX_UTL_MUTE,
+    15 => LE_IFX_UTL_DC,
+    16 => LE_IFX_UTL_OLD,
+    17 => LE_IFX_UTL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_utility_param: $value'),
   };
 }
 
