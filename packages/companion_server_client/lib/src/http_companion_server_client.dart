@@ -1,16 +1,30 @@
+import 'dart:io';
+
 import 'package:companion_server_client/src/companion_requests.dart';
 import 'package:companion_server_client/src/companion_server_client.dart';
+import 'package:companion_server_client/src/http_companion_server.dart';
 
 /// The [CompanionServerClient] over `dart:io`.
 class HttpCompanionServerClient implements CompanionServerClient {
-  /// Creates an [HttpCompanionServerClient].
-  const new();
+  /// Creates an [HttpCompanionServerClient]. What goes wrong while it answers
+  /// goes to [_log], without a code or a token.
+  const new({this._log});
 
-  // The server itself comes with SEG-295's next part. Until then the console
-  // reports a server that did not start.
+  final void Function(String message)? _log;
+
   @override
   Future<CompanionServer> bind({
     required int port,
     required CompanionRequests requests,
-  }) => Future.error(const CompanionBindException('no server yet'));
+  }) async {
+    try {
+      return await HttpCompanionServer.open(
+        port: port,
+        requests: requests,
+        log: _log,
+      );
+    } on SocketException catch (error) {
+      throw CompanionBindException('$error');
+    }
+  }
 }

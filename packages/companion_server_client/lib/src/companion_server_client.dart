@@ -16,7 +16,8 @@ abstract interface class CompanionServer {
   /// The port it listens on.
   int get port;
 
-  /// The addresses a device can reach it at.
+  /// The addresses a device can reach it at, as they were some seconds ago at
+  /// most: the console joins a network when it likes.
   List<String> get addresses;
 
   /// Cuts every link and frees the port.

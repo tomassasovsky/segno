@@ -38,12 +38,15 @@ abstract interface class CompanionConnection {
   String get deviceId;
 
   /// What the device says, without the clock messages: the server has
-  /// answered those. It ends with the link. While the listener pauses, the
-  /// server does not read the socket.
+  /// answered those. It ends with the link, and has no errors: a device that
+  /// says something else hears `badMessage`, one that is silent for 6 s hears
+  /// nothing, and both links end. While the listener pauses, the server does
+  /// not read the socket.
   Stream<ClientMessage> get messages;
 
   /// Sends [messages], once for each link. The next message is asked for only
-  /// when the socket takes it.
+  /// when the socket takes it, and a socket that takes none for 6 s is cut. It
+  /// is done, without an error, when they ended or the link did.
   Future<void> sendAll(Stream<ServerMessage> messages);
 
   /// Ends the link, after the stream of [sendAll] ended. A socket that takes

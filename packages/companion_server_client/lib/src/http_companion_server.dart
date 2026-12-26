@@ -1,0 +1,317 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_server_client/src/companion_requests.dart';
+import 'package:companion_server_client/src/companion_server_client.dart';
+import 'package:companion_server_client/src/served_take.dart';
+import 'package:companion_server_client/src/socket_companion_connection.dart';
+import 'package:companion_server_client/src/take_downloads.dart';
+import 'package:crypto/crypto.dart';
+
+/// How long a request may take to arrive, and its answer to leave.
+const Duration _requestLimit = Duration(seconds: 5);
+
+/// The longest body a request may have.
+const int _maxBodyBytes = 4 * 1024;
+
+/// How often the console's addresses are read again.
+const Duration _addressesEvery = Duration(seconds: 5);
+
+const Duration _retryAfter = Duration(seconds: 5);
+
+final RegExp _bearer = RegExp(r'^Bearer (\S+)$', caseSensitive: false);
+
+/// What a route answers.
+typedef _Reply = ({int status, Uint8List body, ContentType type});
+
+/// The [CompanionServer] over `dart:io`.
+class HttpCompanionServer implements CompanionServer {
+  new _(this._http, this._requests, this._log) : port = _http.port {
+    // Now, so that it knows before the first request whether to wait.
+    _downloads = TakeDownloads(
+      paused: _requests.downloadsPaused,
+      onError: _report,
+    );
+    // It closes a connection between one and two of these after its last
+    // request, and one that has sent no whole head just the same.
+    _http
+      ..idleTimeout = _requestLimit ~/ 2
+      ..listen(_answer, onError: _report);
+    _addressTimer = Timer.periodic(_addressesEvery, (_) => _readAddresses());
+  }
+
+  /// Opens the server. Throws what `dart:io` throws when the port cannot be
+  /// opened.
+  static Future<HttpCompanionServer> open({
+    required int port,
+    required CompanionRequests requests,
+    required void Function(String message)? log,
+  }) async {
+    // A console without IPv6 cannot open `anyIPv6`.
+    final http = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    final server = HttpCompanionServer._(http, requests, log);
+    await server._readAddresses();
+    return server;
+  }
+
+  final HttpServer _http;
+  final CompanionRequests _requests;
+  final void Function(String message)? _log;
+  late final TakeDownloads _downloads;
+  final Set<SocketCompanionConnection> _links = {};
+  late final Timer _addressTimer;
+  bool _isClosed = false;
+
+  @override
+  final int port;
+
+  @override
+  List<String> addresses = const [];
+
+  @override
+  Future<void> close() async {
+    _isClosed = true;
+    _addressTimer.cancel();
+    for (final link in [..._links]) {
+      link.cut();
+    }
+    await _downloads.close();
+    await _http.close(force: true);
+  }
+
+  Future<void> _readAddresses() =>
+      NetworkInterface.list(type: InternetAddressType.IPv4).then<void>(
+        (interfaces) => addresses = [
+          for (final NetworkInterface(:addresses) in interfaces)
+            for (final address in addresses) address.address,
+        ],
+        // The next time may do.
+        onError: _report,
+      );
+
+  // Only its type: the text of an error can quote a code or a token.
+  void _report(Object error, StackTrace stackTrace) =>
+      _log?.call('companion server: ${error.runtimeType}\n$stackTrace');
+
+  /// Answers one request, and never throws.
+  Future<void> _answer(HttpRequest request) async {
+    final response = request.response..deadline = _requestLimit;
+    response.done.ignore();
+    try {
+      final reply = await _route(request);
+      if (reply == null) return;
+      response.deadline = _requestLimit;
+      final (:status, :body, :type) = reply;
+      response
+        ..statusCode = status
+        ..headers.contentType = type
+        ..contentLength = body.length;
+      if (status == HttpStatus.serviceUnavailable) {
+        response.headers.set(
+          HttpHeaders.retryAfterHeader,
+          _retryAfter.inSeconds,
+        );
+      }
+      response.add(body);
+      await response.close();
+    } on Object catch (error, stackTrace) {
+      _report(error, stackTrace);
+      response.deadline = Duration.zero;
+    }
+  }
+
+  /// What to say to [request], or null when that has been said.
+  Future<_Reply?> _route(HttpRequest request) async {
+    // A browser says which page asks. No page has any business here.
+    if (request.headers['origin'] != null) {
+      return _refuse(.badMessage, status: HttpStatus.forbidden);
+    }
+    final path = _pathOf(request);
+    final method = switch (path) {
+      ['pair'] => 'POST',
+      ['hello'] ||
+      ['ws'] ||
+      ['takes', _, 'peaks'] ||
+      ['takes', _, 'files', ...] => 'GET',
+      _ => null,
+    };
+    if (method == null) return _refuse(.notFound);
+    if (request.method != method) {
+      return _refuse(.badMessage, status: HttpStatus.methodNotAllowed);
+    }
+    switch (path) {
+      case ['hello']:
+        return _say(_requests.hello());
+      case ['pair']:
+        return await _pair(request);
+    }
+    final token = _tokenOf(request);
+    final deviceId = token == null ? null : await _requests.deviceOf(token);
+    if (deviceId == null) return _refuse(.unknownDevice);
+    switch (path) {
+      case ['takes', final takeId, 'peaks']:
+        // The console may have to read the whole take first.
+        request.response.deadline = null;
+        return switch (await _requests.peaks(takeId)) {
+          PeaksReady(:final bytes) => (
+            status: HttpStatus.ok,
+            body: bytes,
+            type: ContentType.binary,
+          ),
+          PeaksRefused(:final reason) => _refuse(reason),
+        };
+      case ['takes', final takeId, 'files']:
+        final take = await _requests.files(takeId);
+        return take == null ? _refuse(.notFound) : _say(take.toReply());
+      case ['takes', final takeId, 'files', ...final name]:
+        return await _sendFile(request, deviceId, takeId, name.join('/'));
+      default:
+        return await _connect(request, deviceId);
+    }
+  }
+
+  static List<String> _pathOf(HttpRequest request) {
+    try {
+      return request.uri.pathSegments;
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  static String? _tokenOf(HttpRequest request) =>
+      switch (request.headers[HttpHeaders.authorizationHeader]) {
+        [final value] => _bearer.firstMatch(value)?[1],
+        _ => null,
+      };
+
+  Future<_Reply> _pair(HttpRequest request) async {
+    final body = await _bodyOf(request);
+    if (body == null) {
+      return _refuse(.badMessage, status: HttpStatus.requestEntityTooLarge);
+    }
+    final PairAsk ask;
+    try {
+      ask = PairAsk.fromJson(
+        CompanionCodec.decodeBody(utf8.decode(body, allowMalformed: true)),
+      );
+    } on CompanionFormatException {
+      return _refuse(.badMessage);
+    }
+    return switch (await _requests.pair(ask)) {
+      final PairAccepted accepted => _say(accepted),
+      PairRefused(:final reason) => _refuse(reason),
+    };
+  }
+
+  /// The body, or null for one that is too long. Such a one is read to its end
+  /// all the same, or its sender would not hear why; the limit on the request
+  /// ends that.
+  static Future<Uint8List?> _bodyOf(HttpRequest request) async {
+    final body = BytesBuilder(copy: false);
+    var length = 0;
+    await for (final chunk in request) {
+      length += chunk.length;
+      if (length <= _maxBodyBytes) body.add(chunk);
+    }
+    return length > _maxBodyBytes ? null : body.takeBytes();
+  }
+
+  Future<_Reply?> _sendFile(
+    HttpRequest request,
+    String deviceId,
+    String takeId,
+    String name,
+  ) async {
+    final take = await _requests.files(takeId);
+    // Only what the console listed. The name never becomes a path: this runs
+    // as root, and would read whatever that leads to.
+    final file = take?.files.where((file) => file.name == name).firstOrNull;
+    if (file == null || !await _isPlainFile(file)) return _refuse(.notFound);
+    if (_downloads.isPaused) return _refuse(.takeRunning);
+    await _downloads.send(request, file, deviceId: deviceId);
+    return null;
+  }
+
+  /// Whether [file] is itself in the take, and no link leads elsewhere.
+  static Future<bool> _isPlainFile(ServedFile file) async {
+    if (await _typeOf(file.path) != FileSystemEntityType.file) return false;
+    var folder = File(file.path).parent;
+    for (final _ in file.name.split('/').skip(1)) {
+      if (await _typeOf(folder.path) != FileSystemEntityType.directory) {
+        return false;
+      }
+      folder = folder.parent;
+    }
+    return true;
+  }
+
+  // The take can be on a slow disk, and this isolate also draws the screen.
+  static Future<FileSystemEntityType> _typeOf(String path) =>
+      // It is slower than the blocking call, but it does not block.
+      // ignore: avoid_slow_async_io
+      FileSystemEntity.type(path, followLinks: false);
+
+  Future<_Reply?> _connect(HttpRequest request, String deviceId) async {
+    if (!WebSocketTransformer.isUpgradeRequest(request)) {
+      return _refuse(.badMessage);
+    }
+    if (!_requests.mayConnect(deviceId)) return _refuse(.tooManyDevices);
+    // By hand, because the SDK's own upgrade keeps the socket to itself, and
+    // only the socket can be cut.
+    final key = request.headers['sec-websocket-key']!.first;
+    final response = request.response
+      ..statusCode = HttpStatus.switchingProtocols
+      ..contentLength = 0;
+    response.headers
+      ..set(HttpHeaders.connectionHeader, 'Upgrade')
+      ..set(HttpHeaders.upgradeHeader, 'websocket')
+      ..set('Sec-WebSocket-Accept', _acceptOf(key));
+    final socket = await response.detachSocket();
+    final link = SocketCompanionConnection(
+      WebSocket.fromUpgradedSocket(
+        socket,
+        serverSide: true,
+        // The messages are small, and packing them takes time and memory.
+        compression: CompressionOptions.compressionOff,
+        // One that is a little too long still gets a `bye`. This is for one
+        // that would fill the memory.
+        maxPayloadLength: kMaxServerFrameBytes,
+      ),
+      socket,
+      deviceId: deviceId,
+      onError: _report,
+    );
+    if (_isClosed) {
+      link.cut();
+      return null;
+    }
+    _links.add(link);
+    unawaited(link.done.whenComplete(() => _links.remove(link)));
+    try {
+      _requests.connected(link);
+    } on Object catch (error, stackTrace) {
+      _report(error, stackTrace);
+      link.cut();
+    }
+    return null;
+  }
+
+  /// RFC 6455, 4.2.2.
+  static String _acceptOf(String key) => base64Encode(
+    sha1
+        .convert(ascii.encode('${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
+        .bytes,
+  );
+
+  static _Reply _say(WireValue value, {int status = HttpStatus.ok}) => (
+    status: status,
+    body: utf8.encode(CompanionCodec.encode(value)),
+    type: ContentType.json,
+  );
+
+  static _Reply _refuse(RouteReason reason, {int? status}) =>
+      _say(RouteRefusal(reason), status: status ?? reason.status);
+}
