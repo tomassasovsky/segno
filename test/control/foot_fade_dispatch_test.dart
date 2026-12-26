@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -45,6 +46,16 @@ class _Engine extends FakeAudioEngine {
   @override
   le.EngineResult? readRequestResult(int request) =>
       _results.remove(request) ?? super.readRequestResult(request);
+}
+
+/// A repository whose session the test can replace.
+class _Looper extends LooperRepository {
+  new({required super.engine, super.ticker});
+
+  int? revision;
+
+  @override
+  int get sessionRevision => revision ?? super.sessionRevision;
 }
 
 const _holdThreshold = Duration(milliseconds: 820);
@@ -102,7 +113,7 @@ class _Rig {
             const TrackSnapshot.empty(),
       ],
     );
-    looper = LooperRepository(engine: engine, ticker: ticks.stream)
+    looper = _Looper(engine: engine, ticker: ticks.stream)
       ..startEngine(const EngineConfig());
     settings = SettingsRepository(store: store);
     mix = testMixSettings(looper, settings: settings);
@@ -152,7 +163,7 @@ class _Rig {
   final store = FakeKeyValueStore();
   final ticks = StreamController<void>.broadcast();
   final link = FakePedalLink();
-  late final LooperRepository looper;
+  late final _Looper looper;
   late final SettingsRepository settings;
   late final MixSettingsCoordinator mix;
   late final FxChainPersistence persistence;
@@ -422,8 +433,8 @@ void main() {
     }
   });
 
-  test('encoder detents that arrive while a step is written are written '
-      'together, each time on its own (SEG-170)', () async {
+  test('encoder detents that wait together are written together, each time on '
+      'its own (SEG-170)', () async {
     final rig = await enter();
     try {
       final written = <FadeDurations>[];
@@ -440,7 +451,6 @@ void main() {
       }
       await _pump();
       expect(written, [
-        FadeDurations(unit: FadeUnit.seconds, defaultMs: 4500),
         FadeDurations(unit: FadeUnit.seconds, defaultMs: 7000),
         FadeDurations(
           unit: FadeUnit.seconds,
@@ -452,6 +462,145 @@ void main() {
       await edits.cancel();
     } finally {
       await rig.close();
+    }
+  });
+
+  test('a turn, a reset and pedal steps apply in the order they were made '
+      '(SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(1);
+      await Future<void>.value();
+      rig.control.encoderTurned(5);
+      unawaited(rig.control.resetFootFadeTime());
+      await _pump();
+      expect(rig.fade.live.defaultMs, 4000);
+
+      rig.control.encoderTurned(-20); // stops at the shortest
+      unawaited(rig.control.stepFootFadeTime(1));
+      await _pump();
+      expect(rig.fade.live.defaultMs, 1000);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('a turn made before a session loads never changes that session '
+      '(SEG-170)', () async {
+    final rig = await enter();
+    try {
+      final loaded = Completer<void>();
+      final load = rig.fade.owner.runExclusive(() async {
+        await loaded.future;
+        rig.looper.revision = rig.looper.sessionRevision + 1;
+        await rig.fade.installSession(FadeDurations(defaultMs: 9000));
+      });
+      await _pump();
+      rig.control
+        ..encoderTurned(1)
+        ..encoderTurned(5);
+      loaded.complete();
+      await load;
+      await _pump();
+      expect(rig.fade.live.defaultMs, 9000);
+      expect((await rig.stored())!.defaultMs, 9000);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('turns, resets, unit changes, pedal steps and session loads in any '
+      'order end as if each had been done in turn (SEG-170)', () async {
+    for (var seed = 0; seed < 60; seed++) {
+      final random = Random(seed);
+      final rig = await enter();
+      try {
+        // Every edit in the order it was made, with the session it was made
+        // in; a load has none.
+        final made =
+            <({int? session, FadeDurations Function(FadeDurations) run})>[];
+        void edit(FadeDurations Function(FadeDurations) run) =>
+            made.add((session: rig.looper.sessionRevision, run: run));
+        FadeDurations Function(FadeDurations) stepped(
+          int? channel,
+          int steps,
+        ) =>
+            (times) => times.withValue(
+              channel,
+              times.unit.at(
+                (times.stepOf(channel) + steps).clamp(0, times.unit.steps - 1),
+              ),
+            );
+
+        var session = rig.looper.sessionRevision;
+        var times = rig.fade.live;
+        for (var i = 0; i < 40; i++) {
+          final channel = rig.control.state.footFade.timeChannel;
+          switch (random.nextInt(8)) {
+            case 0 || 1 || 2:
+              final detents = random.nextInt(13) - 6;
+              if (detents == 0) continue;
+              edit(stepped(channel, detents));
+              rig.control.encoderTurned(detents);
+            case 3:
+              final step = random.nextBool() ? 1 : -1;
+              edit(stepped(channel, step));
+              unawaited(rig.control.stepFootFadeTime(step));
+            case 4:
+              edit(
+                (times) => times.withValue(
+                  channel,
+                  channel == null ? times.unit.initial : null,
+                ),
+              );
+              unawaited(rig.control.resetFootFadeTime());
+            case 5:
+              final unit = rig.fade.live.unit.other;
+              edit((times) => times.withUnit(unit));
+              unawaited(rig.control.switchFootFadeUnit());
+            case 6:
+              if (random.nextBool()) {
+                rig.control.selectFootFadeDefault();
+              } else {
+                rig.control.selectFootFadeTrackTime(random.nextInt(2));
+              }
+            case 7:
+              final incoming = FadeDurations(
+                defaultMs: 500 * (1 + random.nextInt(60)),
+                overrides: {1: 500 * (1 + random.nextInt(60))},
+              );
+              made.add((
+                session: null,
+                run: (times) => incoming.withUnit(times.unit),
+              ));
+              unawaited(
+                rig.fade.owner.runExclusive(() async {
+                  rig.looper.revision = rig.looper.sessionRevision + 1;
+                  await rig.fade.installSession(incoming);
+                }),
+              );
+          }
+          // Sometimes nothing, a part or all of what waits is written.
+          for (var turns = random.nextInt(12); turns > 6; turns--) {
+            await Future<void>.value();
+          }
+          if (random.nextInt(8) == 0) await _pump();
+        }
+        await _pump();
+        await rig.fade.owner.flush();
+        await _pump();
+
+        for (final change in made) {
+          if (change.session == null) session++;
+          // An edit made in a session that is gone changes nothing.
+          if (change.session case final made? when made != session) continue;
+          times = change.run(times);
+        }
+        expect(rig.fade.live, times, reason: 'seed $seed');
+        expect(await rig.stored(), times, reason: 'seed $seed');
+      } finally {
+        await rig.close();
+      }
     }
   });
 
