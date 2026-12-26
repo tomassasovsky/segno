@@ -6567,6 +6567,23 @@
     "@libraryAudioNoSelection": {
         "description": "The right side of Library > Audio with nothing selected."
     },
+    "libraryRecordingOnDrive": "This recording is on {drive}, in Segno/Performances. This list shows the recordings in Internal.",
+    "@libraryRecordingOnDrive": {
+        "description": "Library > Audio, opened from the notice of a recording made directly to a USB drive that is connected. Segno/Performances is the folder on the drive.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryRecordingDriveGone": "This recording is on a USB drive that isn't connected.",
+    "@libraryRecordingDriveGone": {
+        "description": "Library > Audio, opened from the notice of a recording made directly to a USB drive that is no longer connected."
+    },
+    "libraryRecordingGone": "This recording was renamed or deleted.",
+    "@libraryRecordingGone": {
+        "description": "Library > Audio, opened from the notice of a recording that is no longer in the list under its name."
+    },
     "libraryAudioRecovered": "RECOVERED",
     "@libraryAudioRecovered": {
         "description": "The tag on the row of a recording that was recovered after a crash or power loss (LibAudio)."

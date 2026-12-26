@@ -40,7 +40,11 @@ import 'package:storage_repository/storage_repository.dart';
 /// [LibraryAudioCubit] is created the first time that section shows.
 class LibraryPage extends StatelessWidget {
   /// Creates the Library page.
-  const new({super.key});
+  const new({this.recording, super.key});
+
+  /// The take to show in Audio, by its directory, now and whenever it is set
+  /// again; the page clears it as it takes it.
+  final ValueNotifier<String?>? recording;
 
   @override
   Widget build(BuildContext context) => MultiBlocProvider(
@@ -87,7 +91,7 @@ class LibraryPage extends StatelessWidget {
         ),
       ),
     ],
-    child: const LibraryView(),
+    child: LibraryView(recording: recording),
   );
 }
 
@@ -105,7 +109,10 @@ class LibraryPage extends StatelessWidget {
 /// selected; a failed save stays until a later action, as it stays true.
 class LibraryView extends StatefulWidget {
   /// Creates the Library view.
-  const new({super.key});
+  const new({this.recording, super.key});
+
+  /// See [LibraryPage.recording].
+  final ValueNotifier<String?>? recording;
 
   @override
   State<LibraryView> createState() => _LibraryViewState();
@@ -115,6 +122,27 @@ class _LibraryViewState extends State<LibraryView> {
   /// The failure the line does not show ([SessionState.failureCount]): the
   /// one the page opened onto, or one a later selection moved past.
   late int _dismissed = context.read<SessionCubit>().state.failureCount;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.recording?.addListener(_showRecording);
+    _showRecording();
+  }
+
+  @override
+  void dispose() {
+    widget.recording?.removeListener(_showRecording);
+    super.dispose();
+  }
+
+  void _showRecording() {
+    final path = widget.recording?.value;
+    if (path == null) return;
+    widget.recording!.value = null;
+    context.read<LibraryCubit>().showSection(LibrarySection.audio);
+    unawaited(context.read<LibraryAudioCubit>().showRecording(path));
+  }
 
   void _toTracks() => Navigator.popUntil(context, (route) => route.isFirst);
 

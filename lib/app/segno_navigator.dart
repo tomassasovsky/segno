@@ -112,12 +112,30 @@ const String segnoMidiSyncRouteName = 'segno/midi-sync';
 /// Route name for the Library.
 const String segnoLibraryRouteName = 'segno/library';
 
-/// Pushes the Library route onto the root navigator, once.
-Future<void> openLibrary() => _pushOnce(
-  segnoLibraryRouteName,
-  () =>
-      (_) => const LibraryPage(),
-);
+/// The recording the last Library opened is asked to show, by its directory;
+/// it clears it as it takes it. Each Library has its own, so one that is
+/// closing does not take what the next is asked for.
+ValueNotifier<String?> _libraryRecording = ValueNotifier(null);
+
+/// Pushes the Library route onto the root navigator, once. With [recording],
+/// a take's directory, it shows that one selected in Audio; a Library that is
+/// already open shows it too.
+Future<void> openLibrary({String? recording}) {
+  if (!_openRoutes.contains(segnoLibraryRouteName)) {
+    _libraryRecording = ValueNotifier(recording);
+  } else if (recording != null) {
+    segnoNavigatorKey.currentState?.popUntil(
+      (route) => route.isFirst || route.settings.name == segnoLibraryRouteName,
+    );
+    _libraryRecording.value = recording;
+  }
+  final asked = _libraryRecording;
+  return _pushOnce(
+    segnoLibraryRouteName,
+    () =>
+        (_) => LibraryPage(recording: asked),
+  );
+}
 
 /// Route name for the Device settings page.
 const String segnoDeviceSettingsRouteName = 'segno/settings/device';

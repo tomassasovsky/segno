@@ -898,7 +898,7 @@ void onPerformanceRecorderState(
         : (l10n) => perfSavedFacts(l10n, duration, recorded),
     action: NoticeAction(
       label: (l10n) => l10n.stageLibrary,
-      onPressed: () => unawaited(openLibrary()),
+      onPressed: () => unawaited(openLibrary(recording: result.path)),
     ),
     // Kept until read: an Open or New session's own notice arrives around
     // the same time and would replace it unread, and a take that did not
