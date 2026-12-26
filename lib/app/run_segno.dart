@@ -22,6 +22,7 @@ import 'package:looper_repository/system.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:midi_device_repository/system.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/system.dart';
 import 'package:performance_repository/performance_repository.dart';
@@ -40,7 +41,6 @@ import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_textures.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
@@ -122,7 +122,12 @@ Future<void> runSegno(
   // before they are ready draws plain and repaints when they are. After the
   // logfile, so a tile that fails to load leaves a line in it; the readout
   // screen draws no pedal, so it returned above.
-  unawaited(FxStompTextures.instance.load());
+  unawaited(
+    FxStompTextures.instance.load(
+      onError: (asset, error) =>
+          AppLog.error('stomp pedal tile $asset did not load: $error'),
+    ),
+  );
 
   // One engine instance, shared by the looper (which owns its lifecycle) and
   // the other audio repositories. This composition root builds the native

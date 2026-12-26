@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 
 void main() {

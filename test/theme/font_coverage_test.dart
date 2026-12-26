@@ -22,7 +22,18 @@ Map<String, List<String>> _bundledFamilies() {
       continue;
     }
     final asset = RegExp(r'^        - asset: (.+)$').firstMatch(line);
-    if (asset != null) current?.add(asset.group(1)!.trim());
+    if (asset != null) {
+      // A package's font is an asset under its name, a file in its lib/.
+      current?.add(
+        asset
+            .group(1)!
+            .trim()
+            .replaceFirstMapped(
+              RegExp(r'^packages/(\w+)/'),
+              (m) => 'packages/${m[1]}/lib/',
+            ),
+      );
+    }
   }
   return families;
 }

@@ -28,14 +28,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/board_control.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 

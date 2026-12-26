@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:pedal_art/pedal_art.dart';
 
-/// The typefaces bundled under `assets/fonts/`, each with the file beside it
-/// that carries its copyright line and licence verbatim.
+/// The bundled typefaces, the app's own under `assets/fonts/` and the pedals'
+/// from `pedal_art`, each with the file that carries its copyright line and
+/// licence verbatim.
 ///
 /// Flutter's licence collector only sees Dart packages' `LICENSE` files, so
 /// fonts bundled as app assets are invisible to it. The SIL Open Font
@@ -13,19 +15,7 @@ const List<(String, String)> bundledFontLicenses = [
   ('Inter', 'assets/fonts/OFL-Inter.txt'),
   ('JetBrains Mono', 'assets/fonts/OFL-JetBrainsMono.txt'),
   // The stomp pedals' display typefaces (#1501).
-  ('Audiowide', 'assets/fonts/OFL-Audiowide.txt'),
-  ('Bebas Neue', 'assets/fonts/OFL-BebasNeue.txt'),
-  ('Bungee', 'assets/fonts/OFL-Bungee.txt'),
-  ('Fascinate', 'assets/fonts/OFL-Fascinate.txt'),
-  ('Lobster', 'assets/fonts/OFL-Lobster.txt'),
-  ('Monoton', 'assets/fonts/OFL-Monoton.txt'),
-  ('Pacifico', 'assets/fonts/OFL-Pacifico.txt'),
-  ('Press Start 2P', 'assets/fonts/OFL-PressStart2P.txt'),
-  ('Righteous', 'assets/fonts/OFL-Righteous.txt'),
-  ('Rubik Mono One', 'assets/fonts/OFL-RubikMonoOne.txt'),
-  ('Rye', 'assets/fonts/OFL-Rye.txt'),
-  ('Shrikhand', 'assets/fonts/OFL-Shrikhand.txt'),
-  ('Space Mono', 'assets/fonts/OFL-SpaceMono.txt'),
+  ...kPedalArtFontLicenses,
 ];
 
 /// Adds the bundled fonts' licences to [LicenseRegistry], so System > About's

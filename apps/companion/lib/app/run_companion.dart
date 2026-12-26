@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:developer';
+
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_version.dart';
 import 'package:companion/bootstrap.dart';
@@ -8,6 +11,7 @@ import 'package:discovery_client/discovery_client.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter/widgets.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:screen_client/screen_client.dart';
 import 'package:screen_repository/screen_repository.dart';
 import 'package:share_client/share_client.dart';
@@ -18,6 +22,14 @@ import 'package:token_store_client/token_store_client.dart';
 
 /// Starts the app, whatever its flavor. The one place that makes data clients.
 Future<void> runCompanion() => bootstrap(() {
+  // A pedal that is drawn before they are there is plain, and gets its texture
+  // when they are.
+  unawaited(
+    FxStompTextures.instance.load(
+      onError: (asset, error) => log('$asset did not load: $error'),
+    ),
+  );
+
   // One client for every console, the pretend one too: nobody else chooses.
   final link = RoutingConsoleLinkClient(
     socket: SocketConsoleLinkClient(),

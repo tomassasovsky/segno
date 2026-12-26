@@ -852,6 +852,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.1"
+  pedal_art:
+    dependency: "direct main"
+    description:
+      path: "../../packages/pedal_art"
+      relative: true
+    source: path
+    version: "0.1.0"
   petitparser:
     dependency: transitive
     description:

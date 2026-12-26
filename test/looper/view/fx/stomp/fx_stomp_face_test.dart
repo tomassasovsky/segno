@@ -4,11 +4,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
-import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:segno/theme/theme.dart';
 
 import 'factory_pedals.dart';
 
@@ -117,19 +118,8 @@ void main() {
     }
   });
 
-  test('every look prints a name of its own', () {
-    final names = [for (final spec in kFxStompSpecs.values) spec.name];
-    expect(names.toSet(), hasLength(names.length));
-  });
-
-  test('names and labels print dark on a light body, light on a dark one, '
-      'unless the design sets the ink', () {
-    expect(kFxStompSpecs['High-pass gate']!.bodyInk, kFxStompDarkInk);
-    expect(kFxStompSpecs['Delay']!.bodyInk, kFxStompLightInk);
-    expect(kFxStompSpecs['Amp']!.bodyInk, const Color(0xFF2A1A08));
-    expect(kFxStompSpecs['Spring reverb']!.bodyInk, const Color(0xFFF1D39A));
-    // A window face's labels print on its panel.
-    expect(kFxStompSpecs['Pitch shift']!.panelInk, kFxStompDarkInk);
+  test("the pedals' labels are set in the app's own typeface", () {
+    expect(kFxStompTextFont, SurfaceTheme.displayFont);
   });
 
   group('every factory pedal', () {
@@ -183,32 +173,6 @@ void main() {
         label('hi_mid_gain'),
         label('high_gain'),
         label('high_cut'),
-      ]);
-    });
-
-    test('tops the table up from the front until the face is full', () {
-      // Only the four gains of the table, among eight controls.
-      const controls = (
-        params: [0, 1, 2, 3, 4, 5, 6, 7],
-        keys: [
-          'low_freq',
-          'low_gain',
-          'lo_mid_freq',
-          'lo_mid_gain',
-          'hi_mid_freq',
-          'hi_mid_gain',
-          'high_freq',
-          'high_gain',
-        ],
-      );
-
-      expect(fxStompKnobs('Four-band EQ', controls, room: 6), [
-        0,
-        1,
-        2,
-        3,
-        5,
-        7,
       ]);
     });
 

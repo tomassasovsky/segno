@@ -3,8 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
 import 'package:segno/common/laid_unseen.dart';
-import 'package:segno/common/still_picture.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/board_control.dart';
 import 'package:segno/looper/view/sound/board/board_closeup.dart';
