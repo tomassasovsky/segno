@@ -1,5 +1,4 @@
 import 'package:equatable/equatable.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -78,28 +77,9 @@ class FxFootswitches extends Equatable {
       JackFootswitch(jack, i),
   ];
 
-  /// What the footswitch [key] turns with nothing put on it: the effects of
-  /// its own track, or nothing for Clear.
-  static FxBindingTarget? _own(PedalBindingKey key) =>
-      switch (pedalTrackChannel(key.button, key.bank ?? 0)) {
-        null => null,
-        final channel => FxChainTarget(
-          FxAddress(stage: FxStage.track, index: channel),
-        ),
-      };
-
-  /// Whether nothing is put on [on], so that it turns its own track.
-  bool isAsItCame(FxFootswitch on) =>
-      on is ConsoleFootswitch && _binding(on.key) == null;
-
   /// What a press of [on] turns on and off.
   List<FxBindingTarget> turnedBy(FxFootswitch on) => switch (on) {
-    ConsoleFootswitch(:final key) => [
-      ?switch (_binding(key)) {
-        null => _own(key),
-        final binding => binding.decodeTarget(),
-      },
-    ],
+    ConsoleFootswitch(:final key) => [?_binding(key)?.decodeTarget()],
     JackFootswitch() => [
       for (final row
           in _button(on)?.controls.activations ?? const <ExternalActivation>[])
@@ -121,29 +101,23 @@ class FxFootswitches extends Equatable {
   /// Has [to] alone turn [target] on and off, or nothing. A footswitch of the
   /// console leaves what its press did before and keeps its hold; a button on
   /// a jack can do both. One that turns it already stays as it is.
-  ///
-  /// A track's own footswitch goes on turning the track while nothing else is
-  /// put on it.
   FxFootswitches moved(FxBindingTarget target, FxFootswitch? to) {
     var next = bindings.withoutTargets((each) => each == target);
     if (to case ConsoleFootswitch(:final key)) {
       final encoded = target.canonicalString();
       final was = _binding(key);
-      final own = _own(key) == target;
-      next = switch (was) {
-        null when own => next,
-        null => next.withBinding(PedalBinding(key: key, target: encoded)),
-        final was when was.decodeTarget() == target => next.withBinding(was),
-        final was when own && !was.hasHold => next.without(key),
-        final was => next.withBinding(
-          was.copyWith(
-            target: encoded,
-            behavior: BindingBehavior.toggle,
-            scope: BindingScope.fixed,
-            clearHold: was.decodeHoldTarget() == target,
-          ),
-        ),
-      };
+      next = next.withBinding(
+        was == null
+            ? PedalBinding(key: key, target: encoded)
+            : was.decodeTarget() == target
+            ? was
+            : was.copyWith(
+                target: encoded,
+                behavior: BindingBehavior.toggle,
+                scope: BindingScope.fixed,
+                clearHold: was.decodeHoldTarget() == target,
+              ),
+      );
     }
     var jacks = external;
     for (final jack in PedalCtrlJack.values) {
