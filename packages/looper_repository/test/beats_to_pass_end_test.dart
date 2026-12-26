@@ -17,9 +17,12 @@ void main() {
     double headRate = 1,
     bool reversed = false,
     double bpm = 120,
+    int loopBeats = 0,
   }) => engine.nextSnapshot = engine.nextSnapshot.copyWith(
     sampleRate: 48000,
     tempoBpm: bpm,
+    masterLengthFrames: 96000,
+    loopBeats: loopBeats,
     tracks: [
       le.TrackSnapshot(
         state: le.TrackState.playing,
@@ -57,6 +60,14 @@ void main() {
     expect(repository.beatsToPassEnd(0), 4);
     rig(position: 24000, reversed: true);
     expect(repository.beatsToPassEnd(0), 1);
+  });
+
+  test("counts the loop's own beats, not the tempo's", () {
+    // Recorded freely against 128 BPM, the loop holds 4 beats all the same.
+    rig(position: 24000, bpm: 128, loopBeats: 4);
+    expect(repository.beatsToPassEnd(0), 3);
+    rig(position: 24000, bpm: 0, loopBeats: 4);
+    expect(repository.beatsToPassEnd(0), 3);
   });
 
   test('is 0 with no tempo or no loop to count', () {

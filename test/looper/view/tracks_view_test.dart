@@ -4941,6 +4941,29 @@ void main() {
       verify(() => bloc.add(const LooperPlayAllPressed())).called(1);
     });
 
+    testWidgets('Space and P stop a track that waits to start (SEG-201)', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(
+              state: TrackState.stopped,
+              wait: TrackWait.start,
+              lengthFrames: 100,
+            ),
+          ],
+        ),
+      );
+      await pump(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.pump();
+      verify(() => bloc.add(const LooperStopAllPressed())).called(1);
+      verify(() => bloc.add(const LooperStopPressed(0))).called(1);
+      verifyNever(() => bloc.add(const LooperPlayAllPressed()));
+    });
+
     testWidgets('C clears all', (tester) async {
       seed(
         const LooperState(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -29,6 +30,10 @@ class _Track {
   le.TrackState state = le.TrackState.playing;
   le.TrackWait? wait;
   bool recorded = true;
+
+  bool get runs =>
+      recorded &&
+      (state == le.TrackState.playing || state == le.TrackState.overdubbing);
 }
 
 /// Starts, stops and mutes tracks the way the callback does, with the loop's
@@ -39,6 +44,9 @@ class _Engine extends FakeAudioEngine {
       _Track()..recorded = channel < 3,
   ];
   le.LooperMode mode = le.LooperMode.multi;
+
+  /// The Song or Band section that waits to follow the one that sounds.
+  int queued = -1;
   final played = <int>[];
   final recorded = <int>[];
   final _together = <int>{};
@@ -48,6 +56,7 @@ class _Engine extends FakeAudioEngine {
     masterLengthFrames: 96000,
     looperMode: mode,
     primaryTrack: 0,
+    songQueuedTrack: queued,
     tracks: [
       for (final (channel, track) in tracks.indexed)
         if (track.recorded)
@@ -87,12 +96,49 @@ class _Engine extends FakeAudioEngine {
 
   void _stop(int channel) => tracks[channel].state = le.TrackState.stopped;
 
+  bool _section(int channel) =>
+      mode == le.LooperMode.song || mode == le.LooperMode.band && channel > 0;
+
+  /// Stops the rig: every running track, and what waits to start.
+  void _stopAll() {
+    queued = -1;
+    for (final track in tracks) {
+      if (track.recorded) track.state = le.TrackState.stopped;
+      track.wait = null;
+    }
+  }
+
+  @override
+  le.EngineResult stopRecordPark({required int channel, int following = 0}) {
+    _stopAll();
+    return super.stopRecordPark(channel: channel, following: following);
+  }
+
+  @override
+  le.EngineResult stopRecordControl({required int channel}) {
+    if (tracks[channel].state == le.TrackState.overdubbing) {
+      tracks[channel].state = le.TrackState.playing;
+    }
+    return super.stopRecordControl(channel: channel);
+  }
+
+  @override
+  le.EngineResult cancelArm({required int channel}) {
+    if (queued == channel) queued = -1;
+    return super.cancelArm(channel: channel);
+  }
+
   @override
   le.EngineResult play({int channel = 0, bool aligned = false}) {
     played.add(channel);
     final track = tracks[channel];
     if (track.wait != null) {
       track.wait = null;
+    } else if (_section(channel) && track.runs) {
+      queued = -1; // calls off the request behind it
+    } else if (_section(channel) &&
+        tracks.indexed.any((other) => _section(other.$1) && other.$2.runs)) {
+      queued = queued == channel ? -1 : channel;
     } else if (aligned && track.state == le.TrackState.stopped) {
       track.wait = le.TrackWait.start;
     } else {
@@ -116,21 +162,24 @@ class _Engine extends FakeAudioEngine {
     bool all = false,
   }) {
     final track = tracks[channel];
+    if (channel == queued || _section(channel) && track.runs) queued = -1;
     if (track.wait != null || when == le.TrackStop.now) {
       if (track.wait != le.TrackWait.start) {
+        final primary = mode == le.LooperMode.sync && channel == 0;
+        final everything = all || primary && track.runs;
         _stop(channel);
-        if (all || (mode == le.LooperMode.sync && channel == 0)) {
+        if (everything) {
           for (final (other, track) in tracks.indexed) {
             if (!track.recorded) continue;
             if (other == channel || track.state == le.TrackState.playing) {
               _together.add(other);
             }
-            track.state = le.TrackState.stopped;
           }
+          _stopAll();
         }
       }
       track.wait = null;
-    } else {
+    } else if (track.runs) {
       track.wait = when == le.TrackStop.end
           ? le.TrackWait.end
           : le.TrackWait.fade;
@@ -534,6 +583,281 @@ void main() {
       }
     });
   });
+
+  group('a press on one track, and another that waits', () {
+    /// Track 0 plays, 1 waits to start, 2 is empty.
+    Future<void> oneWaitsToStart({bool muted = false}) async {
+      rig.engine.tracks[1]
+        ..state = le.TrackState.stopped
+        ..wait = le.TrackWait.start;
+      rig.engine.tracks[2].recorded = false;
+      if (muted) rig.looper.setMute(muted: true, channel: 1);
+      await rig.poll();
+    }
+
+    test('STOP that mutes the last playing track keeps the waiting start, and '
+        'the loop it waits for', () async {
+      await oneWaitsToStart();
+      await stop();
+      expect(muted(0), isTrue);
+      expect(playing(), {0});
+      expect(wait(1), TrackWait.start);
+    });
+
+    test('muting the last playing track in Mute mode keeps it too', () async {
+      await oneWaitsToStart();
+      rig.control
+        ..setMode(InteractionMode.mute)
+        ..trackPressed(0);
+      await rig.poll();
+      expect(muted(0), isTrue);
+      expect(playing(), {0});
+      expect(wait(1), TrackWait.start);
+    });
+
+    test('a Mute mode press on a muted track that waits to start only unmutes '
+        'it', () async {
+      await oneWaitsToStart(muted: true);
+      rig.control
+        ..setMode(InteractionMode.mute)
+        ..trackPressed(1);
+      await rig.poll();
+      expect(muted(1), isFalse);
+      expect(wait(1), TrackWait.start);
+    });
+
+    test('a stop at once lets a track sound out its End or Fade', () async {
+      await rig.transport.setStopInTracks(StopInTracks.stop);
+      rig.engine.tracks[1].wait = le.TrackWait.fade;
+      rig.engine.tracks[2].recorded = false;
+      await rig.poll();
+      await stop();
+      expect(rig.engine.trackStops.single.all, isFalse);
+      expect(playing(), {1});
+    });
+
+    test('STOP on a track that does not run never stops the rig', () async {
+      await rig.fade.load();
+      await rig.transport.setStopInTracks(StopInTracks.stop);
+      for (final when in TrackStop.values) {
+        await rig.transport.setStop(when);
+        rig.looper
+          ..setMute(muted: true)
+          ..setMute(muted: true, channel: 1);
+        rig.engine.tracks[2].state = le.TrackState.stopped;
+        await rig.poll();
+        for (final channel in [2, 5]) {
+          rig.control.selectTrack(channel);
+          await stop();
+          expect(rig.engine.trackStops.last.all, isFalse, reason: when.name);
+          expect(playing(), {0, 1}, reason: when.name);
+        }
+      }
+    });
+
+    test('REC/PLAY in Mute mode brings back a track that is ending', () async {
+      rig.engine.tracks[1].wait = le.TrackWait.end;
+      await rig.poll();
+      rig.control.setMode(InteractionMode.mute);
+      await recPlay();
+      expect(wait(1), isNull);
+      await top();
+      expect(playing(), {0, 1, 2});
+    });
+  });
+
+  test(
+    'holding REC/PLAY after a press that only plays undoes nothing',
+    () async {
+      await rig.transport.setStopInTracks(StopInTracks.stop);
+      rig.control.selectTrack(1);
+      await stop();
+      expect(playing(), {0, 2});
+      rig.link.press(PedalButton.recPlay, down: true);
+      await pumpEventQueue();
+      await rig.poll();
+      expect(playing(), {0, 1, 2});
+      await _pump(const Duration(milliseconds: 1500));
+      rig.link.press(PedalButton.recPlay, down: false);
+      await rig.poll();
+      expect(rig.engine.undoCalls, 0);
+      // The same Hold with STOP on Mute undoes: the press started a layer.
+      await rig.transport.setStopInTracks(StopInTracks.mute);
+      rig.link.press(PedalButton.recPlay, down: true);
+      await _pump(const Duration(milliseconds: 1500));
+      rig.link.press(PedalButton.recPlay, down: false);
+      await rig.poll();
+      expect(rig.engine.undoCalls, 1);
+    },
+  );
+
+  test('the STOP light follows what STOP does', () async {
+    bool lit() => rig.link.lastFrame!.isLit(PedalButton.stop);
+    // Muted and running: Mute has nothing left to do, Stop does.
+    rig.control.selectTrack(1);
+    rig.looper.setMute(muted: true, channel: 1);
+    await rig.poll();
+    expect(lit(), isFalse);
+    await rig.transport.setStopInTracks(StopInTracks.stop);
+    await _pump();
+    expect(lit(), isTrue);
+    // Stopped and unmuted: the other way round.
+    rig.looper.setMute(muted: false, channel: 1);
+    rig.engine.tracks[1].state = le.TrackState.stopped;
+    await rig.poll();
+    expect(lit(), isFalse);
+    await rig.transport.setStopInTracks(StopInTracks.mute);
+    await _pump();
+    expect(lit(), isTrue);
+  });
+
+  // A press on one track never stops, cancels or starts another. Two rules
+  // stop the whole rig: stopping or muting a running track while nothing else
+  // is in the mix, and stopping the primary at once in Sync.
+  test('random presses leave the other tracks as they are', () async {
+    await rig.fade.load();
+    final random = Random(201);
+    T any<T>(List<T> values) => values[random.nextInt(values.length)];
+    final engine = rig.engine;
+    final wholeRig = <String>{};
+    for (var run = 0; run < 3000; run++) {
+      final mode = any([
+        le.LooperMode.multi,
+        le.LooperMode.sync,
+        le.LooperMode.song,
+        le.LooperMode.band,
+      ]);
+      engine
+        ..mode = mode
+        ..queued = -1
+        .._together.clear();
+      await rig.transport.setStart(any(TrackStart.values));
+      await rig.transport.setStop(any(TrackStop.values));
+      await rig.transport.setStopInTracks(any(StopInTracks.values));
+      var sounding = false; // one section sounds at a time
+      for (var channel = 0; channel < 3; channel++) {
+        final track = engine.tracks[channel]
+          ..recorded = random.nextInt(5) > 0
+          ..state = le.TrackState.stopped
+          ..wait = null;
+        final section = engine._section(channel);
+        if (track.recorded && !(section && sounding)) {
+          switch (random.nextInt(6)) {
+            case 0 || 1:
+              track.state = le.TrackState.playing;
+            case 2:
+              track
+                ..state = le.TrackState.playing
+                ..wait = le.TrackWait.end;
+            case 3:
+              track
+                ..state = le.TrackState.playing
+                ..wait = le.TrackWait.fade;
+            case 4 when !section:
+              track.wait = le.TrackWait.start;
+          }
+          sounding = sounding || section && track.runs;
+        }
+        rig.looper.setMute(muted: random.nextInt(3) == 0, channel: channel);
+      }
+      if (sounding && random.nextBool()) {
+        engine.queued =
+            [
+              for (var channel = 0; channel < 3; channel++)
+                if (engine._section(channel) &&
+                    engine.tracks[channel].recorded &&
+                    !engine.tracks[channel].runs)
+                  channel,
+            ].firstOrNull ??
+            -1;
+      }
+      await rig.poll();
+
+      List<Object?> read(int channel) => [
+        engine.tracks[channel].state,
+        engine.tracks[channel].wait,
+        muted(channel),
+      ];
+      final target = random.nextInt(3);
+      final others = [
+        for (var channel = 0; channel < 3; channel++)
+          if (channel != target) channel,
+      ];
+      final before = [for (final channel in others) read(channel)];
+      final ran = engine.tracks[target].runs;
+      final waited = engine.tracks[target].wait != null;
+      final queued = engine.queued;
+      final inMix = others.any(
+        (channel) =>
+            !muted(channel) &&
+            (engine.tracks[channel].runs ||
+                engine.tracks[channel].wait == le.TrackWait.start),
+      );
+      final moving = [0, 1, 2].any(
+        (channel) =>
+            engine.tracks[channel].runs ||
+            engine.tracks[channel].wait == le.TrackWait.start,
+      );
+
+      final action = any(['stop', 'recPlay', 'select', 'mute', 'play', 'end']);
+      switch (action) {
+        case 'mute':
+          // A press on a stopped rig only picks what REC/PLAY brings back.
+          if (!moving) continue;
+          rig.control
+            ..setMode(InteractionMode.mute)
+            ..trackPressed(target);
+          await rig.poll();
+        case 'play' || 'end':
+          await press(
+            TrackOperationAction(
+              operation: action == 'play'
+                  ? TrackOperation.play
+                  : TrackOperation.stop,
+              scope: FixedTrackScope(target),
+            ),
+          );
+        case _:
+          rig.control
+            ..setMode(InteractionMode.record)
+            ..selectTrack(target);
+          if (action == 'stop') await stop();
+          if (action == 'recPlay') await recPlay();
+          if (action == 'select') {
+            rig.control.trackPressed(target);
+            await rig.poll();
+          }
+      }
+      final reason =
+          'run $run: $action on $target in ${mode.name}, '
+          '${rig.transport.live}, others $before, queued $queued';
+
+      final after = [for (final channel in others) read(channel)];
+      final stops = {'stop', 'mute', 'end'}.contains(action) && ran;
+      final primary =
+          mode == le.LooperMode.sync &&
+          target == 0 &&
+          (action == 'end' ||
+              action == 'stop' &&
+                  (waited ||
+                      rig.transport.live.stopInTracks == StopInTracks.stop));
+      if (stops && (!inMix || primary) && !engine.tracks[target].runs) {
+        // The whole rig, or this track alone with the others as they were.
+        wholeRig.add('${mode.name} $action');
+        if (engine.tracks.any((track) => track.runs)) {
+          expect(after, before, reason: reason);
+        }
+        continue;
+      }
+      expect(after, before, reason: reason);
+      // A section that waits behind the target goes only with its stop, or
+      // when a press takes back the target's own.
+      if (queued >= 0 && queued != target && !waited && ran && !stops) {
+        expect(engine.queued, queued, reason: reason);
+      }
+    }
+    expect(wholeRig, hasLength(greaterThan(6)));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('STOP in Mute mode calls a waiting start off, and REC/PLAY asks for '
       'it again', () async {
