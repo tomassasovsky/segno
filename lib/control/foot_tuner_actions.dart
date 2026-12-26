@@ -67,6 +67,13 @@ class FootTunerActions {
         : FootTunerRefusal.saveFailed;
   }
 
+  /// Moves the A4 reference by [delta] Hz for an encoder turn, which stops at
+  /// 420 and 460 Hz without a refusal, as its other turns do at their ends.
+  Future<FootTunerRefusal?> turnReference(int delta) async =>
+      await settings.setReference(settings.live.referenceHz + delta)
+      ? null
+      : FootTunerRefusal.saveFailed;
+
   /// Puts the A4 reference back to 440 Hz.
   Future<FootTunerRefusal?> resetReference() async =>
       await settings.setReference(SettingsRepository.tunerReferenceDefaultHz)
