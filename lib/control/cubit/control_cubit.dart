@@ -121,7 +121,7 @@ final class _RigInputs extends Equatable {
             _shape(track.effects),
             track.chainEnabled,
             for (final lane in track.lanes)
-              [_shape(lane.effects), lane.chainEnabled, lane.hasContent],
+              [_shape(lane.effects), lane.chainEnabled],
           ],
         {
           for (final MapEntry(:key, :value) in state.outputChains.entries)
@@ -957,11 +957,14 @@ class ControlCubit({
     if (controls
         case ExternalControls(
           activations: [
-            ExternalActivation(:final FxChainTarget target, :final condition),
+            ExternalActivation(
+              target: FxChainTarget(:final address),
+              :final condition,
+            ),
           ],
           parameters: [],
         )
-        when !condition.readsContact && _looper.bindingHeld(target)) {
+        when !condition.readsContact && _looper.fxChainHeld(address)) {
       return condition == ExternalCondition.off;
     }
     return _externalOn[input] ??
@@ -1227,7 +1230,7 @@ class ControlCubit({
             parameters: fx,
           );
           recordAdmission(accepted);
-          if (!accepted.containsAll(owners) && !cancelled()) {
+          if (accepted.length < owners.length && !cancelled()) {
             if (held == false && !_looper.mixSettingsSettled) {
               await _looper.settleMixSettings();
             }
@@ -1253,7 +1256,7 @@ class ControlCubit({
             recordAdmission(retry);
             accepted = {...accepted, ...retry};
           }
-          if (toggleLogical) _reportNoRoom(activations);
+          if (toggleLogical) _reportNoRoom(activations, accepted);
           if (accepted.isNotEmpty) {
             final settled = await _looper.settleFxRecipes(
               waitForCallback: true,
@@ -2962,20 +2965,13 @@ class ControlCubit({
   void toggleTrackChain(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
     final address = FxAddress(stage: FxStage.track, index: channel);
-    final chains = _looper.chainsWith(address);
-    bool waits(FxAddress at) => _chainSwitch(at) && _looper.fxChainHeld(at);
+    final held = _looper.fxChainHeld(address);
     // One held off for room reads off, so a press asks for on.
-    final enabled = !chains.any((at) => _chainSwitch(at) && !waits(at));
-    _setTrackChain(channel, enabled: enabled);
-    if (enabled && chains.any(waits)) {
+    final enabled = held || !_looper.trackChainEnabled(channel);
+    if (!_setTrackChain(channel, enabled: enabled) && held) {
       _reportFxRefusal(_switchRefusal(FxChainTarget(address)));
     }
   }
-
-  /// The chain's own remembered switch.
-  bool _chainSwitch(FxAddress address) => address.stage == FxStage.track
-      ? _looper.trackChainEnabled(address.index)
-      : _looper.chainEnabledAt(address) ?? true;
 
   /// Flips Track-stage chains across every channel, ASYMMETRICALLY on empties:
   /// the [ControlCommand.trackFxOff] and [ControlCommand.trackFxOn] commands
@@ -3000,51 +2996,45 @@ class ControlCubit({
   bool _sweepTrackChains({required bool enabled}) {
     var accepted = false;
     for (var channel = 0; channel < _channelCount; channel++) {
-      final own = FxAddress(stage: FxStage.track, index: channel);
-      if (!enabled &&
-          _looper.trackEffects(channel).isEmpty &&
-          _looper.chainsWith(own).every((at) => at == own)) {
-        continue;
-      }
+      if (!enabled && _looper.trackEffects(channel).isEmpty) continue;
       accepted = _setTrackChain(channel, enabled: enabled) || accepted;
     }
     return accepted;
   }
 
-  /// Applies explicit intent to every chain of a track's effects
-  /// ([FxBindingResolver.chainsSwitchedWith]) and persists each confirmed
-  /// envelope.
+  /// Applies explicit Track-chain intent and persists its confirmed envelope.
   ///
   /// Reads the repository's remembered intent rather than the polled
   /// [LooperState]: chain-enabled is set synchronously here (no engine
   /// round-trip), so two fast stomps must not both see the same pre-poll
   /// value. The LEDs still follow the polled snapshot, exactly like mute.
   bool _setTrackChain(int channel, {required bool enabled}) {
-    final own = FxAddress(stage: FxStage.track, index: channel);
-    var accepted = false;
-    for (final at in _looper.chainsSwitchedWith(own, enabled: enabled)) {
-      accepted = _setChain(at, enabled: enabled) || accepted;
-    }
-    return accepted;
-  }
-
-  bool _setChain(FxAddress address, {required bool enabled}) {
-    final held = enabled && _looper.fxChainHeld(address);
-    if (!held && _chainSwitch(address) == enabled) {
+    final target = FxChainTarget(
+      FxAddress(stage: FxStage.track, index: channel),
+    );
+    final held = enabled && _looper.fxChainHeld(target.address);
+    if (!held && _looper.trackChainEnabled(channel) == enabled) {
       final hasHeldIntent =
-          (_activationHolders[FxChainTarget(address)]?.keys ?? const <Object>[])
-              .any((key) => key is! (Symbol, Object));
+          (_activationHolders[target]?.keys ?? const <Object>[]).any(
+            (key) => key is! (Symbol, Object),
+          );
       if (!hasHeldIntent) return false;
-    } else if (!_looper.setChainEnabledAt(address, enabled: enabled).isOk) {
+    } else if (!_looper
+        .setTrackChainEnabled(channel: channel, enabled: enabled)
+        .isOk) {
       return false;
     }
-    _fxPersistence.ordinaryChain(address, enabled: enabled);
-    unawaited(
-      saveFxOwner(
-        settings: _settings,
-        projection: _fxPersistence,
-        address: address,
-      ),
+    _fxPersistence.ordinaryChain(
+      FxAddress(stage: FxStage.track, index: channel),
+      enabled: enabled,
+    );
+    // The same envelope `LooperBloc` writes for the on-screen path — a cubit
+    // never calls a bloc, so both call the shared helper instead of one
+    // routing through the other.
+    persistTrackFxChain(
+      settings: _settings,
+      projection: _fxPersistence,
+      channel: channel,
     );
     return true;
   }
@@ -5228,29 +5218,20 @@ class ControlCubit({
           _reportFxRefusal(_switchRefusal(target));
           return false;
         }
-        // One of a track's may still not fit beside those that came on.
-        if (!on && target is FxChainTarget) {
-          _reportNoRoom({target: true});
-        }
-        final chains = target is FxChainTarget
-            ? _looper.chainsSwitchedWith(target.address, enabled: !on)
-            : {target.address};
-        if (target is FxChainTarget) {
-          for (final at in chains) {
-            _fxPersistence.ordinaryChain(at, enabled: !on);
-          }
-        } else {
-          _fxPersistence.ordinaryTarget(target, enabled: !on);
-        }
+        _fxPersistence.ordinaryTarget(target, enabled: !on);
         // A toggle is the player's new setting, so the chain it changed is
         // saved and a reload keeps it — a rack's switch (#1711) as much as a
         // chain's or an effect's. A momentary returns to what is saved. An
         // empty chain switched off is not saved, as the Effects page's own
         // switch does not save it: every boot would restore a bypass on the
         // effects added there later.
-        for (final at in chains) {
-          if (on && (_looper.chainEntriesAt(at)?.isEmpty ?? true)) continue;
-          _fxPersistence.scheduleSave(at, _settings, debounce: Duration.zero);
+        if (!on ||
+            (_looper.chainEntriesAt(target.address)?.isNotEmpty ?? false)) {
+          _fxPersistence.scheduleSave(
+            target.address,
+            _settings,
+            debounce: Duration.zero,
+          );
         }
       case BindingBehavior.momentary:
         if (_heldRestore.containsKey(binding.key)) return false;
@@ -5290,20 +5271,22 @@ class ControlCubit({
   /// Why the rig refused to switch [target].
   FootFxRefusal _switchRefusal(FxBindingTarget target) =>
       target is FxChainTarget &&
-          _looper
-              .chainsWith(target.address)
-              .any(
-                (at) => _looper.fxChainHeld(at) && !_looper.fxHeldChainFits(at),
-              )
+          _looper.fxChainHeld(target.address) &&
+          !_looper.fxHeldChainFits(target.address)
       ? FootFxRefusal.noRoom
       : FootFxRefusal.failed;
 
   /// Notifies once when a toggle asked for a chain of [powers] on and it is
-  /// still held off with no room for it.
-  void _reportNoRoom(Map<FxBindingTarget, bool> powers) {
+  /// held off with no room for it: its owner is not in [accepted].
+  void _reportNoRoom(
+    Map<FxBindingTarget, bool> powers,
+    Set<FxAddress> accepted,
+  ) {
     final refused = powers.entries.any(
       (power) =>
-          power.value && _switchRefusal(power.key) == FootFxRefusal.noRoom,
+          power.value &&
+          !accepted.contains(power.key.address) &&
+          _switchRefusal(power.key) == FootFxRefusal.noRoom,
     );
     if (refused) _reportFxRefusal(FootFxRefusal.noRoom);
   }
@@ -5411,9 +5394,8 @@ class ControlCubit({
       on: on,
       sounds:
           _looper.bindingLit(target!)! &&
-          (target is FxChainTarget ||
-              _looper.chainEnabledAt(target.address)! &&
-                  !_looper.fxChainHeld(target.address)),
+          _looper.chainEnabledAt(target.address)! &&
+          !_looper.fxChainHeld(target.address),
     );
   }
 

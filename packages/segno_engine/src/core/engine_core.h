@@ -301,17 +301,16 @@ static inline void le_plane_fold(float* b, int32_t cap, float* shadow,
   }
 }
 
-/* Copies `k` frames from `from` on, modulo `len`, from `src` to `dst`
- * (le_dub_stop_tail's shadow copy). */
+/* Copies `k` <= `len` frames from `from` on, modulo `len`, from `src` to the
+ * same places in `dst` (le_dub_copy). */
 static inline void le_plane_copy_wrapped(float* dst, const float* src,
                                          int32_t from, int32_t k,
                                          int32_t len) {
-  if (len <= 0 || from < 0 || from >= len) return;
-  for (int32_t i = 0; i < k; ++i) {
-    int32_t p = from + i;
-    if (p >= len) p -= len;
-    dst[p] = src[p];
-  }
+  if (len <= 0 || from < 0 || from >= len || k <= 0) return;
+  if (k > len) k = len;
+  const int32_t n = k < len - from ? k : len - from;
+  memcpy(dst + from, src + from, (size_t)n * sizeof(float));
+  memcpy(dst, src, (size_t)(k - n) * sizeof(float));
 }
 
 /* Whether a recalled track of `len` frames fits a Session's `base`: a whole
@@ -685,9 +684,9 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel);
 
 /* Retained reopen (#1140), control-side half — defined in engine_commands.c.
  * With the device closed and the workers joined, files every completed
- * overdub pass the audio thread handed off (events still in the ring, a
- * parked retire, a frozen complete shadow — oldest first) as committed undo
- * layers, completes an applied Clear's restore point, and drops the posted
+ * overdub pass the audio thread handed off (events still in the ring, then the
+ * layers in flight le_engine_reopen_layer names — oldest first) as committed
+ * undo layers, completes an applied Clear's restore point, and drops the posted
  * shadows and queued undo taps. Tracks in `drop_mask` (bit t = track t) are
  * about to be dropped whole and are skipped. Runs BEFORE
  * le_engine_reopen_settle. */
@@ -700,10 +699,13 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
  * played past its length (SEG-276), or -1 when there is none. */
 int32_t le_fold_finish_held(le_engine* e, int32_t ch, int32_t slot);
 
-/* The part of le_engine_reopen_file_retired that needs the dub walk (defined
- * in engine_process.c): makes the layer a fold began on channel [ch] complete
- * (SEG-276). Device closed. */
-void le_engine_reopen_fold(le_engine* e, int32_t ch);
+/* The part of le_engine_reopen_file_retired that needs the undo layers' maps
+ * (defined in engine_process.c). Whether channel [ch] has a layer to file, the
+ * oldest in flight: it is whole then, in dub_retire_slot. A pass that was still
+ * going on is not a layer, nor is one that had ended with its layer still to
+ * be filled, unless a newer pass had begun: le_engine_reopen_settle takes the
+ * latest such pass back. Device closed. */
+int le_engine_reopen_layer(le_engine* e, int32_t ch);
 
 /* Handles every event the audio thread has queued (SEG-50), for a capture
  * about to stop its drain: a pass that retired since the last poll is copied

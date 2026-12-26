@@ -67,6 +67,24 @@ void main() {
     await shoot(tester, 'page');
   }, skip: !rendersScreenshots);
 
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es_large', Locale('es'), true),
+  ]) {
+    testWidgets('effects that could not be loaded, $name', (tester) async {
+      await tester.runAsync(() => seedPenInstruments(rig));
+      await pumpInstruments(
+        tester,
+        rig,
+        locale: locale,
+        largeText: large,
+        effectsFailed: true,
+      );
+      expect(tester.takeException(), isNull);
+      await shoot(tester, 'effects_failed_$name');
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('add instrument (hSy26)', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
