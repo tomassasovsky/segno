@@ -200,7 +200,147 @@ static void test_hold_survives_clear_and_a_new_take(void) {
   mem_rig_close(e);
 }
 
+/* Every slot of the track is in use and a save reads them all: an overdub starts
+ * as it does without a save. The oldest step goes, for the save too, and no
+ * other; the loop is read to its end. */
+static void test_hold_full_track_overdubs(int with_image) {
+  printf("test_hold_full_track_overdubs %d\n", with_image);
+  le_engine* e = mem_rig(INT64_C(1) << 40, 2 * MEM_LOOP, 0);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .25f, MEM_LOOP, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, MEM_LOOP, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .001f, (LE_POOL_SLOTS + 4) * MEM_LOOP, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+  const int32_t steps = t->undo_count;
+  CHECK(steps > LE_POOL_SLOTS - 6);
+  uint32_t keys[LE_POOL_SLOTS];
+  CHECK(le_engine_export_image_keys(e, 0, keys, LE_POOL_SLOTS) == steps + 1);
+  int32_t ids[LE_POOL_SLOTS];
+  for (int32_t i = 0; i <= steps; ++i) {
+    ids[i] = le_engine_hold_image(e, 0, i);
+    CHECK(ids[i] > 0);
+  }
+  for (int lap = 0; lap < 6; ++lap) {
+    if (with_image) {
+      const le_record_image image = {
+          .revision = 1, .lane_mask = 1, .gain = {1.0f}};
+      CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    } else {
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    mem_rig_run(e, .001f, MEM_LOOP / 2, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+  }
+  uint32_t now[LE_POOL_SLOTS];
+  const int32_t left = le_engine_export_image_keys(e, 0, now, LE_POOL_SLOTS);
+  /* Six new steps on top of the ones there were, without the oldest. */
+  int32_t gone = steps + 1 + 6 - left;
+  CHECK(gone > 0);
+  for (int32_t i = 0; i + 6 < left; ++i) CHECK(now[i] == keys[i + gone]);
+  float buf[HOLD_BLOCK];
+  uint32_t stamp = 0;
+  int32_t lost = 0;
+  for (int32_t i = 0; i <= steps; ++i) {
+    const int32_t n =
+        le_engine_hold_read(e, ids[i], 0, 0, 0, HOLD_BLOCK, buf, &stamp);
+    if (n == LE_ERR_NOT_FOUND) {
+      CHECK(i == lost); /* from the oldest on */
+      ++lost;
+    } else {
+      CHECK(n == HOLD_BLOCK);
+    }
+    CHECK(le_engine_hold_release(e, ids[i]) == LE_OK);
+  }
+  CHECK(lost > 0 && lost <= gone + 1);
+  mem_rig_close(e);
+}
+
+/* A session kept at the rate it was recorded at (SEG-288): its images read as
+ * the exports give them, whatever happens to their slots meanwhile. A step
+ * gives way for memory, with its reference; the loop does not. */
+static void test_hold_images_at_their_own_rate(void) {
+  printf("test_hold_images_at_their_own_rate\n");
+  enum { FRAMES = 4410, LEN = 4800, IMAGES = 4 };
+  static float in[FRAMES], pairs[2 * FRAMES];
+  static float was[IMAGES][LEN], heard[IMAGES][2 * LEN], now[2 * LEN];
+  g_mem_avail = -1;
+  le_test_mem_available_hook = mem_avail_fixed;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 2, MEM_CAP) == LE_OK);
+  for (int i = 0; i < IMAGES; ++i) {
+    for (int f = 0; f < FRAMES; ++f) {
+      in[f] = .1f * (float)(i + 1) + 1e-5f * (float)f;
+      pairs[2 * f] = -in[f];
+      pairs[2 * f + 1] = .5f * in[f];
+    }
+    le_own_source src = {.lanes = 1, .frames = FRAMES, .rate = 44100, .len = LEN};
+    src.pcm[0] = in;
+    src.heard[0] = pairs;
+    CHECK(le_engine_import_own(e, 0, i, &src) == LE_OK);
+  }
+  CHECK(finalize_layer_history(e, 0, IMAGES - 1, 0, LEN) == LE_OK);
+  CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+  float out[128], none[64] = {0};
+  for (int i = 0; i < 8; ++i) {
+    le_engine_process(e, out, none, 64);
+    le_engine_drain_events(e);
+  }
+  int32_t ids[IMAGES];
+  uint32_t stamp = 0;
+  for (int i = 0; i < IMAGES; ++i) {
+    CHECK(le_engine_export_layer(e, 0, 0, i, was[i], LEN) == LEN);
+    CHECK(le_engine_export_layer_heard(e, 0, 0, i, heard[i], LEN) == LEN);
+    ids[i] = le_engine_hold_image(e, 0, i);
+    CHECK(ids[i] > 0);
+  }
+  /* The oldest step goes for memory, and its memory is there at once. */
+  const int64_t before = mem_held(e);
+  CHECK(mem_give_up(e, -1, 1, LE_MEM_LOOK, NULL) == 1);
+  CHECK(mem_held(e) < before && e->own_retired == NULL);
+  CHECK(le_engine_hold_read(e, ids[0], 0, 0, 0, LEN, now, &stamp) ==
+        LE_ERR_NOT_FOUND);
+  /* The track is cleared and takes a new loop. */
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  for (int i = 0; i < 400; ++i) {
+    le_engine_process(e, out, none, 64);
+    le_engine_drain_events(e);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int i = 0; i < 64; ++i) none[i] = .9f;
+  for (int i = 0; i < 40; ++i) {
+    le_engine_process(e, out, none, 64);
+    le_engine_drain_events(e);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int i = 0; i < 8; ++i) {
+    le_engine_process(e, out, none, 64);
+    le_engine_drain_events(e);
+  }
+  for (int i = 1; i < IMAGES; ++i) {
+    int32_t n = le_engine_hold_read(e, ids[i], 0, 0, 0, LEN, now, &stamp);
+    if (i < IMAGES - 1 && n == LE_ERR_NOT_FOUND) continue;
+    CHECK(n == LEN && memcmp(now, was[i], sizeof(was[i])) == 0);
+    n = le_engine_hold_read(e, ids[i], 0, 1, 7, LEN, now, &stamp);
+    CHECK(n == LEN - 7);
+    CHECK(memcmp(now, heard[i] + 14, (size_t)n * 2 * sizeof(float)) == 0);
+  }
+  for (int i = 0; i < IMAGES; ++i) {
+    CHECK(le_engine_hold_release(e, ids[i]) == LE_OK);
+  }
+  CHECK(e->hold_live == 0);
+  le_engine_destroy(e);
+  le_test_mem_available_hook = NULL;
+}
+
 static void run_hold_tests(void) {
+  test_hold_images_at_their_own_rate();
+  test_hold_full_track_overdubs(0);
+  test_hold_full_track_overdubs(1);
   test_hold_survives_clear_and_a_new_take();
   test_hold_random_presses();
   le_test_mem_available_hook = test_mem_unknown;

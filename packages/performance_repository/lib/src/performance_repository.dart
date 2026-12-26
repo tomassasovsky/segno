@@ -457,7 +457,8 @@ class PerformanceRepository {
   /// supplies the lane/monitor effect chains and master-limiter state the
   /// engine snapshot alone cannot read back (see [PerformanceChains]), and
   /// [names] what the player calls each track and input
-  /// ([PerformanceNames]).
+  /// ([PerformanceNames]). Both are read as the capture starts, after the
+  /// loops were written: the player can change them until then.
   ///
   /// Refused with [EngineResult.notReady] while a take finalizes or
   /// recovers, or a render is in flight (#671), and when the guard table
@@ -477,8 +478,8 @@ class PerformanceRepository {
   /// or that a power cut ends, is finished when the same drive comes back
   /// ([recoverDriveTakes]).
   Future<EngineResult> arm({
-    PerformanceChains chains = const PerformanceChains(),
-    PerformanceNames names = const PerformanceNames(),
+    PerformanceChains Function() chains = PerformanceChains.new,
+    PerformanceNames Function() names = PerformanceNames.new,
     String? root,
     GuardScope scope = const GuardScope.internal(),
     RecordingDrive? drive,
@@ -520,8 +521,8 @@ class PerformanceRepository {
 
   /// The body of [arm] past its entry gate; runs with [_armInFlight] held.
   Future<EngineResult> _armGated(
-    PerformanceChains chains,
-    PerformanceNames names, {
+    PerformanceChains Function() currentChains,
+    PerformanceNames Function() currentNames, {
     required String? root,
     required GuardScope scope,
     required RecordingDrive? drive,
@@ -540,13 +541,15 @@ class PerformanceRepository {
     }
     await _createDurably(dir);
 
-    final tracks = await _captureSettledLanes(
-      dir,
+    final (snapshot, written) = await _writeSettledLoops(dir, atDisarm: false);
+    final chains = currentChains();
+    final names = currentNames();
+    final tracks = _describeLanes(
+      snapshot,
+      written,
       chains: chains,
-      writeChains: true,
       names: names.tracks,
     );
-    final snapshot = _engine.snapshot();
     final armSnapshot = PerformanceArmSnapshot(
       // The master loop phase at arm is no longer recorded here: it was
       // sampled on the control thread BEFORE lane export and manifest I/O, an
@@ -846,12 +849,7 @@ class PerformanceRepository {
   /// The disarm-time snapshot of the take in [dir], taken while the engine
   /// is still the live session's.
   Future<PerformanceDisarmSnapshot> _disarmSnapshot(String dir) async {
-    final tracks = await _captureSettledLanes(
-      dir,
-      chains: const PerformanceChains(),
-      writeChains: false,
-      atDisarm: true,
-    );
+    final (snapshot, written) = await _writeSettledLoops(dir, atDisarm: true);
     return PerformanceDisarmSnapshot(
       // Re-read here, not copied from the arm snapshot: D6's tempo lock
       // only engages once grid content exists, so a tempo dialed in — or
@@ -860,8 +858,8 @@ class PerformanceRepository {
       // the arm-time copy serves crash salvage, which never gets this pass
       // (#281). Read before perfDisarm, while the engine is still the live
       // session's.
-      tempoBpm: _engine.snapshot().tempoBpm,
-      tracks: tracks,
+      tempoBpm: snapshot.tempoBpm,
+      tracks: _describeLanes(snapshot, written),
     );
   }
 
@@ -2423,11 +2421,11 @@ class PerformanceRepository {
       _log?.call('performance: ${_basename(dir)} $why');
 
   /// Writes every currently-settled lane's loop as a WAV directly into
-  /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
-  /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
-  /// `deferred: true` lane entries instead (D-SNAP) — its buffer is being
-  /// written by the audio thread and reading it would tear. So does a track
-  /// whose last overdub is still being finished.
+  /// `<dir>/loops/`, and returns what it wrote by track, with the snapshot it
+  /// holds for ([_describeLanes]). A track currently capturing
+  /// (recording/overdubbing) is left out (D-SNAP): its buffer is being written
+  /// by the audio thread and reading it would tear. So is a track whose last
+  /// overdub is still being finished.
   ///
   /// The loops are read and written in blocks while the player plays on
   /// (SEG-300). A track that changed meanwhile is written again, so what is
@@ -2435,15 +2433,10 @@ class PerformanceRepository {
   /// no other wait between.
   ///
   /// [atDisarm] is the disarm pass: its files are named `-end`, beside the arm
-  /// pass's, because a stem plays both images. It also writes each track's
-  /// settled take id onto its lane-0 entry as `takeId` (#819), which the
-  /// offline renderer reads only from `disarmSnapshot.tracks`.
-  Future<List<PerformanceTrackSnapshot>> _captureSettledLanes(
+  /// pass's, because a stem plays both images.
+  Future<(EngineSnapshot, Map<int, _WrittenLoops>)> _writeSettledLoops(
     String dir, {
-    required PerformanceChains chains,
-    required bool writeChains,
-    bool atDisarm = false,
-    Map<int, String> names = const {},
+    required bool atDisarm,
   }) async {
     final written = <int, _WrittenLoops>{};
     var driveFull = false;
@@ -2463,14 +2456,7 @@ class PerformanceRepository {
             _engine.perfNoteLoop(channel, loops.rev);
           }
         }
-        return _describeLanes(
-          snapshot,
-          written,
-          chains: chains,
-          writeChains: writeChains,
-          atDisarm: atDisarm,
-          names: names,
-        );
+        return (snapshot, written);
       }
       for (final channel in stale) {
         try {
@@ -2580,16 +2566,21 @@ class PerformanceRepository {
     return loops;
   }
 
-  /// The tracks of [snapshot] as [_captureSettledLanes] returns them, their
-  /// loops [written].
+  /// Metadata for the tracks of [snapshot], their loops [written]
+  /// ([_writeSettledLoops]). One that is capturing has `deferred: true` lanes.
+  ///
+  /// The arm gives the [chains], and has every active lane, including those of
+  /// empty tracks that can be restored during capture. Without them it is the
+  /// disarm pass, which has each track's settled take id on its lane-0 entry
+  /// as `takeId` (#819): the offline renderer reads it only from
+  /// `disarmSnapshot.tracks`.
   List<PerformanceTrackSnapshot> _describeLanes(
     EngineSnapshot snapshot,
     Map<int, _WrittenLoops> written, {
-    required PerformanceChains chains,
-    required bool writeChains,
-    required bool atDisarm,
-    required Map<int, String> names,
+    PerformanceChains? chains,
+    Map<int, String> names = const {},
   }) {
+    final atDisarm = chains == null;
     final tracks = <PerformanceTrackSnapshot>[];
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
@@ -2597,10 +2588,10 @@ class PerformanceRepository {
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
-        final laneChain = writeChains
-            ? _laneChain(chains, channel, laneIndex)
-            : null;
-        if (capturing || (writeChains && lane.lengthFrames <= 0)) {
+        final laneChain = chains == null
+            ? null
+            : _laneChain(chains, channel, laneIndex);
+        if (capturing || (!atDisarm && lane.lengthFrames <= 0)) {
           lanes.add(
             PerformanceLaneSnapshot(
               lane: laneIndex,
@@ -2637,7 +2628,7 @@ class PerformanceRepository {
             // track's settled take id so the offline renderer can anchor this
             // disarm image by identity. Presence-keyed (written only when > 0);
             // never stamped on the arm pass, which the renderer never reads it
-            // from — see [atDisarm].
+            // from.
             takeId: atDisarm && laneIndex == 0 ? track.settledTakeId : 0,
           ),
         );

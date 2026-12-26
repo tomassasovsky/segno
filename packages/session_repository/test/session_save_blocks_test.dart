@@ -15,6 +15,16 @@ import 'helpers/fake_session_engine.dart';
 class _PressedEngine extends FakeSessionEngine {
   void Function(int hold)? onRead;
 
+  /// Throws as when an overdub starts at the moment of the first hold.
+  bool changesOnHold = false;
+
+  @override
+  int holdImage(int channel, int ordinal) {
+    if (!changesOnHold) return super.holdImage(channel, ordinal);
+    changesOnHold = false;
+    throw const HeldImageGone();
+  }
+
   @override
   HeldRead readHeldImage(
     int hold,
@@ -215,6 +225,19 @@ void main() {
     final opened = await sessions.read(bundle());
     expect(opened.laneStems[(0, 0)]!.single, filled(3));
     expect(opened.laneStems[(1, 0)]!.single, filled(2));
+    expect(engine.holdsLeft, 0);
+  });
+
+  test('an overdub that starts as the loops are captured: the save starts '
+      'again', () async {
+    engine
+      ..seedTrack(0, filled(1))
+      ..changesOnHold = true;
+
+    await save();
+
+    final opened = await sessions.read(bundle());
+    expect(opened.laneStems[(0, 0)]!.single, filled(1));
     expect(engine.holdsLeft, 0);
   });
 
