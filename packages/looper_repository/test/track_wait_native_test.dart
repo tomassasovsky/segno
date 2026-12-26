@@ -15,7 +15,7 @@ void main() {
   late LooperRepository repository;
   late StreamController<void> ticks;
 
-  setUp(() {
+  setUp(() async {
     engine = PumpedNativeEngine();
     ticks = StreamController<void>.broadcast(sync: true);
     repository = LooperRepository(engine: engine, ticker: ticks.stream);
@@ -30,6 +30,7 @@ void main() {
       EngineResult.ok,
     );
     engine.pump(frames: 0);
+    expect(await repository.settleMixSettings(), EngineResult.ok);
     for (final channel in [0, 1]) {
       expect(
         engine.importTrack(channel, Float32List.fromList(List.filled(100, .5))),

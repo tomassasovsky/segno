@@ -642,6 +642,51 @@ static void test_track_wait_render_matches_live(void) {
   le_engine_destroy(e);
 }
 
+/* Undo of a layer, solo, Transpose and a tempo change during a wait leave it
+ * waiting, and it lands where it would have. */
+static void test_track_wait_edits(void) {
+  printf("test_track_wait_edits\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE};
+  const int32_t kinds[] = {LE_TRACK_WAIT_START, LE_TRACK_WAIT_END,
+                           LE_TRACK_WAIT_FADE};
+  for (int k = 0; k < 3; ++k) {
+    const int unit = k == 2 ? 80 : 1; /* the fade takes 60 of them */
+    for (int edit = 0; edit < 4; ++edit) {
+      le_engine* e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 2);
+      uint64_t id;
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      feed_const(e, 0.25f, 2 * TW_BASE, NULL, NULL);
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      tw_run(e, 2 * TW_BASE - 60); /* 60 frames before both tops */
+      CHECK(tw_state(e, 1) == LE_TRACK_PLAYING);
+      const int32_t layers = tw_snap(e, 1).undo_depth;
+      CHECK(layers > 0);
+      if (k == 0) {
+        CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+        CHECK(le_engine_play_aligned(e, 1) == LE_OK);
+      } else {
+        CHECK(le_engine_stop_track_when(
+                  e, 1, k == 1 ? LE_STOP_END : LE_STOP_FADE,
+                  0.1f, 0) == LE_OK);
+      }
+      tw_run(e, 20 * unit);
+      CHECK(tw_snap(e, 1).transport_wait == kinds[k]);
+      if (edit == 0) CHECK(le_engine_undo(e, 1) == LE_OK);
+      if (edit == 1) CHECK(le_engine_set_track_solo(e, 0, 1) == LE_OK);
+      if (edit == 2) CHECK(le_engine_transpose_step(e, 1, 1, &id) == LE_OK);
+      if (edit == 3) (void)le_engine_set_tempo(e, 90.0f);
+      tw_run(e, 20 * unit);
+      CHECK(tw_snap(e, 1).transport_wait == kinds[k]);
+      if (edit == 0) CHECK(tw_snap(e, 1).undo_depth == layers - 1);
+      tw_run(e, 25 * unit);
+      CHECK(tw_snap(e, 1).transport_wait == LE_TRACK_WAIT_NONE);
+      CHECK(tw_state(e, 1) == (k == 0 ? LE_TRACK_PLAYING : LE_TRACK_STOPPED));
+      CHECK(tw_state(e, 0) == LE_TRACK_PLAYING);
+      le_engine_destroy(e);
+    }
+  }
+}
+
 static void run_track_wait_tests(void) {
   test_track_start_aligned();
   test_track_start_aligned_transforms();
@@ -654,5 +699,6 @@ static void run_track_wait_tests(void) {
   test_track_stop_captures();
   test_track_wait_sections();
   test_track_wait_forgotten();
+  test_track_wait_edits();
   test_track_wait_render_matches_live();
 }
