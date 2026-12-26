@@ -295,7 +295,19 @@ enum InstrumentEffect {
   vinylDistortion(LE_INST_FX_VINYL),
 
   /// Gate (`le_ifx_gate_param`).
-  gate(LE_INST_FX_GATE);
+  gate(LE_INST_FX_GATE),
+
+  /// The older Flanger (`le_ifx_old_flanger_param`).
+  oldFlanger(LE_INST_FX_OLD_FLANGER),
+
+  /// The older Phaser (`le_ifx_old_phaser_param`).
+  oldPhaser(LE_INST_FX_OLD_PHASER),
+
+  /// The older Redux (`le_ifx_old_redux_param`).
+  oldRedux(LE_INST_FX_OLD_REDUX),
+
+  /// Filter Delay (`le_ifx_filter_delay_param`).
+  filterDelay(LE_INST_FX_FILTER_DELAY);
 
   new(this.id);
 
@@ -334,6 +346,10 @@ enum InstrumentEffect {
     dynamicTube => le_ifx_tube_param.LE_IFX_TUB_PARAMS.value,
     vinylDistortion => le_ifx_vinyl_param.LE_IFX_VNL_PARAMS.value,
     gate => le_ifx_gate_param.LE_IFX_GAT_PARAMS.value,
+    oldFlanger => le_ifx_old_flanger_param.LE_IFX_OFL_PARAMS.value,
+    oldPhaser => le_ifx_old_phaser_param.LE_IFX_OPH_PARAMS.value,
+    oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
+    filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
   };
 }
 
