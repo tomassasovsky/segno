@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
@@ -27,6 +28,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
@@ -166,8 +168,9 @@ const String segnoControllerFirmwareRouteName =
 final Set<String> _openRoutes = {};
 
 /// Reads the factory catalogue the add sheet offers, once per process:
-/// true when it is read. A catalogue that fails to load opens nothing.
-Future<bool> _catalogueRead() async {
+/// true when it is read. When it cannot be read a warning says so, with Try
+/// again, which runs [open], the call that asked.
+Future<bool> _catalogueRead(Future<void> Function() open) async {
   final context = segnoNavigatorKey.currentContext;
   if (context == null) return true;
   final catalogue = context.read<FxCatalogueCubit>()..load();
@@ -176,7 +179,17 @@ Future<bool> _catalogueRead() async {
           (state) => state.status != FxCatalogueStatus.loading,
         )
       : catalogue.state;
-  return read.status == FxCatalogueStatus.loaded;
+  if (!context.mounted) return false;
+  final notices = context.read<NoticesCubit>();
+  if (read.status == FxCatalogueStatus.loaded) {
+    notices.clear(AppNoticeId.fxCatalogue);
+    return true;
+  }
+  // The message is on the stage's band, so a page over it closes first, as
+  // it does when the effects open.
+  if (segnoRouteStack.coversMessageBar) _toStageBand();
+  notices.show(fxCatalogueFailedNotice(() => unawaited(open())));
+  return false;
 }
 
 /// Pushes Sound (SEG-248), open on the board of [item], or of the selected
@@ -184,7 +197,9 @@ Future<bool> _catalogueRead() async {
 /// like the routes below.
 Future<void> openSound({FxDestination? item}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead() ? (_) => SoundPage(initial: item) : null,
+  () async => await _catalogueRead(() => openSound(item: item))
+      ? (_) => SoundPage(initial: item)
+      : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
@@ -194,7 +209,9 @@ Future<void> openFx({
   required FxDestination destination,
   bool add = false,
 }) async {
-  if (!await _catalogueRead()) return;
+  if (!await _catalogueRead(() => openFx(destination: destination, add: add))) {
+    return;
+  }
   final navigator = segnoNavigatorKey.currentState;
   final context = segnoNavigatorKey.currentContext;
   if (navigator == null || context == null || !context.mounted) return;
