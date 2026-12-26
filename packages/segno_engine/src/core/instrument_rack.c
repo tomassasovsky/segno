@@ -726,8 +726,9 @@ static void add(float* to, const float* from, int32_t n, float gain) {
 
 /* Runs chain `c`'s effects over what it plays, and lets it sleep once that
  * has been quiet for long enough. */
-static void finish(rack_chain* c, float* l, float* r, int32_t n, float bpm, int busy) {
-  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, bpm);
+static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
+                   int busy) {
+  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, beat);
   float peak = 0.0f;
   for (int32_t i = 0; i < n; ++i) peak = fmaxf(peak, fmaxf(fabsf(l[i]), fabsf(r[i])));
   if (busy || peak > RACK_QUIET) c->quiet = 0;
@@ -848,6 +849,12 @@ static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float*
  * Returns whether any of them is awake. */
 static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
                       int32_t n) {
+  const le_note_time* t = &r->time;
+  const le_inst_beat beat = {.bpm = r->tempo,
+                             .frame = t->frame,
+                             .bar = t->bar,
+                             .at = t->now - t->top,
+                             .running = t->grid};
   int awake = 0;
   float cl[RACK_CHUNK], cr[RACK_CHUNK];
   memset(l, 0, sizeof(float) * (size_t)n);
@@ -856,7 +863,7 @@ static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l,
     rack_chain* c = &s->c[i];
     if (!c->awake) continue;
     const int busy = render_held(r, s, i, cl, cr, n);
-    finish(c, cl, cr, n, r->tempo, busy);
+    finish(c, cl, cr, n, &beat, busy);
     awake |= c->awake;
     hand_on(s, row, c, cl, cr, l, rr, n);
   }
@@ -865,7 +872,7 @@ static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l,
     c->ran = 1;
     if (!c->awake) continue;
     take_fed(c, cl, cr, n);
-    finish(c, cl, cr, n, r->tempo, 0);
+    finish(c, cl, cr, n, &beat, 0);
     awake |= c->awake;
     hand_on(s, row, c, cl, cr, l, rr, n);
   }

@@ -1431,6 +1431,29 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'DryWet',
     ],
   ),
+  'BeatRepeat': AbletonEffectTable(
+    engine: InstrumentEffect.beatRepeat,
+    parameters: [
+      'On',
+      'Chance',
+      'Interval',
+      'Offset',
+      'Gate',
+      'Grid',
+      'BlockTripplets',
+      'GridChance',
+      'GridChanceType',
+      'DampVolume',
+      'DampPitch',
+      'BasePitch',
+      'MixType',
+      'WetLevel',
+      'FilterOn',
+      'MidFreq',
+      'BandWidth',
+      'InstantRepeat',
+    ],
+  ),
 };
 
 /// [effects] as the engine takes them, or null when they are more than a

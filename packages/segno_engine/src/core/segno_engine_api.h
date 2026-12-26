@@ -7098,6 +7098,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
 #define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
 #define LE_INST_FX_CORPUS 39 /* le_ifx_corpus_param */
+#define LE_INST_FX_BEAT_REPEAT 40 /* le_ifx_beat_repeat_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8228,6 +8229,29 @@ typedef enum le_ifx_corpus_param {
   LE_IFX_CRP_DRY_WET, /* 0..1, 0.5 */
   LE_IFX_CRP_PARAMS
 } le_ifx_corpus_param;
+
+/* LE_INST_FX_BEAT_REPEAT's parameters: each one's range, then its default. */
+typedef enum le_ifx_beat_repeat_param {
+  LE_IFX_BRP_ON = 0,
+  LE_IFX_BRP_CHANCE, /* that it repeats, 0..1, 1 */
+  LE_IFX_BRP_INTERVAL, /* how often it may: 1/32 to 4 bars, doubling, 0..7; 5 */
+  LE_IFX_BRP_OFFSET, /* and how much later, in sixteenths, 0..15; 0 */
+  LE_IFX_BRP_GATE, /* for how long: 1 to 16 sixteenths, then 2, 3 or 4 bars, 0..18; 6 */
+  LE_IFX_BRP_GRID, /* of each repeat: 1/256 to a bar, 0..15; 7 */
+  LE_IFX_BRP_NO_TRIPLETS, /* 0 */
+  LE_IFX_BRP_VARIATION, /* how far the grid strays, 0..10; 0 */
+  LE_IFX_BRP_VARIES, /* each time it starts, every 1/4, 1/8 or 1/16, or with each repeat, 0..4; 0 */
+  LE_IFX_BRP_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH, /* semitones down, 0..12, 0 */
+  LE_IFX_BRP_MIX, /* with the sound itself, in its place, or alone, 0..2; 0 */
+  LE_IFX_BRP_VOLUME, /* of the repeats, a gain, 0.0003..2, 1 */
+  LE_IFX_BRP_FILTER_ON, /* of the repeats, 0 */
+  LE_IFX_BRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_BRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_BRP_REPEAT, /* at once, and until it is off again, 0 */
+  LE_IFX_BRP_PARAMS
+} le_ifx_beat_repeat_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

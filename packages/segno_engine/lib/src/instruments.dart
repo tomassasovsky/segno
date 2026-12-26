@@ -415,7 +415,10 @@ enum InstrumentEffect {
   resonators(LE_INST_FX_RESONATORS),
 
   /// Corpus (`le_ifx_corpus_param`).
-  corpus(LE_INST_FX_CORPUS);
+  corpus(LE_INST_FX_CORPUS),
+
+  /// Beat Repeat (`le_ifx_beat_repeat_param`).
+  beatRepeat(LE_INST_FX_BEAT_REPEAT);
 
   new(this.id);
 
@@ -463,6 +466,7 @@ enum InstrumentEffect {
     vocoder => le_ifx_vocoder_param.LE_IFX_VOC_PARAMS.value,
     resonators => le_ifx_resonators_param.LE_IFX_RSN_PARAMS.value,
     corpus => le_ifx_corpus_param.LE_IFX_CRP_PARAMS.value,
+    beatRepeat => le_ifx_beat_repeat_param.LE_IFX_BRP_PARAMS.value,
   };
 }
 

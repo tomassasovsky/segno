@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "instrument_devices.h"
+#include "instrument_fx.h"
 #include "instrument_note_timed.h"
 #include "segno_engine_api.h"
 
@@ -28,15 +29,6 @@ extern "C" {
 typedef struct le_rack_set le_rack_set;
 
 #define LE_RACK_SUSTAIN_MAX 16
-
-/* The song's beats, in quarter notes. */
-typedef struct le_inst_beat {
-  double frame; /* what one frame is */
-  double bar;
-  double at;    /* where the song is, while it has beats to follow */
-  double lap;   /* and after how many it is back at 0; 0: never */
-  int running;  /* whether it has any */
-} le_inst_beat;
 
 typedef struct le_rack {
   int32_t sample_rate;

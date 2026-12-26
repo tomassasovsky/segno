@@ -87,6 +87,7 @@ add_library(segno_engine SHARED
   core/instrument_note_timed.c  # those that keep time (SEG-109)
   core/instrument_fx_auto_filter.c
   core/instrument_fx_auto_pan.c
+  core/instrument_fx_beat_repeat.c
   core/instrument_fx_channel_eq.c
   core/instrument_fx_chorus.c
   core/instrument_fx_circuits.c
@@ -269,11 +270,11 @@ if(NOT MSVC)
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/drum_sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_filter.c
-    core/instrument_fx_auto_pan.c core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c
-    core/instrument_fx_circuits.c core/instrument_fx_compressor.c
-    core/instrument_fx_corpus.c core/instrument_fx_delay.c
-    core/instrument_fx_drum_buss.c core/instrument_fx_echo.c core/instrument_fx_eq_eight.c
-    core/instrument_fx_eq_three.c core/instrument_fx_erosion.c
+    core/instrument_fx_auto_pan.c core/instrument_fx_beat_repeat.c
+    core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c core/instrument_fx_circuits.c
+    core/instrument_fx_compressor.c core/instrument_fx_corpus.c
+    core/instrument_fx_delay.c core/instrument_fx_drum_buss.c core/instrument_fx_echo.c
+    core/instrument_fx_eq_eight.c core/instrument_fx_eq_three.c core/instrument_fx_erosion.c
     core/instrument_fx_filter_delay.c core/instrument_fx_gate.c core/instrument_fx_glue.c
     core/instrument_fx_grain_delay.c core/instrument_fx_hybrid.c
     core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c

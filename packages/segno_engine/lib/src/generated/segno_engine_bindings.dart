@@ -5084,6 +5084,8 @@ const int LE_INST_FX_AUTO_FILTER = 23;
 
 const int LE_INST_FX_AUTO_PAN = 21;
 
+const int LE_INST_FX_BEAT_REPEAT = 40;
+
 const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_CHORUS = 6;
@@ -8166,6 +8168,91 @@ enum le_ifx_auto_pan_param {
     13 => LE_IFX_APN_SHAPE,
     14 => LE_IFX_APN_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_auto_pan_param: $value'),
+  };
+}
+
+/// LE_INST_FX_BEAT_REPEAT's parameters: each one's range, then its default.
+enum le_ifx_beat_repeat_param {
+  LE_IFX_BRP_ON(0),
+
+  /// that it repeats, 0..1, 1
+  LE_IFX_BRP_CHANCE(1),
+
+  /// how often it may: 1/32 to 4 bars, doubling, 0..7; 5
+  LE_IFX_BRP_INTERVAL(2),
+
+  /// and how much later, in sixteenths, 0..15; 0
+  LE_IFX_BRP_OFFSET(3),
+
+  /// for how long: 1 to 16 sixteenths, then 2, 3 or 4 bars, 0..18; 6
+  LE_IFX_BRP_GATE(4),
+
+  /// of each repeat: 1/256 to a bar, 0..15; 7
+  LE_IFX_BRP_GRID(5),
+
+  /// 0
+  LE_IFX_BRP_NO_TRIPLETS(6),
+
+  /// how far the grid strays, 0..10; 0
+  LE_IFX_BRP_VARIATION(7),
+
+  /// each time it starts, every 1/4, 1/8 or 1/16, or with each repeat, 0..4; 0
+  LE_IFX_BRP_VARIES(8),
+
+  /// 0..1, 0
+  LE_IFX_BRP_DECAY(9),
+
+  /// 0..1, 0
+  LE_IFX_BRP_PITCH_DECAY(10),
+
+  /// semitones down, 0..12, 0
+  LE_IFX_BRP_PITCH(11),
+
+  /// with the sound itself, in its place, or alone, 0..2; 0
+  LE_IFX_BRP_MIX(12),
+
+  /// of the repeats, a gain, 0.0003..2, 1
+  LE_IFX_BRP_VOLUME(13),
+
+  /// of the repeats, 0
+  LE_IFX_BRP_FILTER_ON(14),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_BRP_FILTER_FREQUENCY(15),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_BRP_FILTER_WIDTH(16),
+
+  /// at once, and until it is off again, 0
+  LE_IFX_BRP_REPEAT(17),
+  LE_IFX_BRP_PARAMS(18);
+
+  final int value;
+  const le_ifx_beat_repeat_param(this.value);
+
+  static le_ifx_beat_repeat_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_BRP_ON,
+    1 => LE_IFX_BRP_CHANCE,
+    2 => LE_IFX_BRP_INTERVAL,
+    3 => LE_IFX_BRP_OFFSET,
+    4 => LE_IFX_BRP_GATE,
+    5 => LE_IFX_BRP_GRID,
+    6 => LE_IFX_BRP_NO_TRIPLETS,
+    7 => LE_IFX_BRP_VARIATION,
+    8 => LE_IFX_BRP_VARIES,
+    9 => LE_IFX_BRP_DECAY,
+    10 => LE_IFX_BRP_PITCH_DECAY,
+    11 => LE_IFX_BRP_PITCH,
+    12 => LE_IFX_BRP_MIX,
+    13 => LE_IFX_BRP_VOLUME,
+    14 => LE_IFX_BRP_FILTER_ON,
+    15 => LE_IFX_BRP_FILTER_FREQUENCY,
+    16 => LE_IFX_BRP_FILTER_WIDTH,
+    17 => LE_IFX_BRP_REPEAT,
+    18 => LE_IFX_BRP_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_beat_repeat_param: $value',
+    ),
   };
 }
 
