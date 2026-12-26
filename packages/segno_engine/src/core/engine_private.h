@@ -54,6 +54,7 @@ typedef enum le_midi_dispatch_kind {
                                 * / LE_MAX_MONITORED_INPUTS / LE_FX_MAX /
                                 * LE_FX_PARAMS / LE_VIZ_POINTS */
 #include "instrument_devices.h" /* LE_INST_DEVICE_COUNT */
+#include "instrument_fx.h"      /* le_fx_slot */
 #include "miniaudio.h"         /* ma_device, ma_context, ma_device_id */
 #include "perf_log_ring.h"     /* le_perf_log_ring (performance event log) */
 #include "tempo_grid.h"        /* le_grid_frames_per_bar (le_retime_length) */
@@ -3098,6 +3099,8 @@ struct le_engine {
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */
   uint64_t inst_clock;
+  /* SEG-109: the effects each slot's bus passes (instrument_fx.h) */
+  le_fx_slot inst_fx[LE_MAX_INSTRUMENTS];
   /* audio thread: whether this block's buses hold this block's audio (0 for
    * a block larger than the scratch, whose instrument sources then read
    * silence) */
