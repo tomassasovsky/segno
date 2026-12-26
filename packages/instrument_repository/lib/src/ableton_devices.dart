@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
 import 'package:instrument_repository/src/models/sound.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart'
     show InstrumentDevice, kSamplerZonesMax;
 
@@ -35,6 +36,7 @@ final class AbletonDeviceTable {
     this.playedAs = const {},
     this.optionsPlayedAs = const {},
     this.zonePlayedAs = const {},
+    this.warps = false,
     this.samplesOf = _sampleParts,
   });
 
@@ -53,6 +55,7 @@ final class AbletonDeviceTable {
     Map<String, double> playedAs = const {},
     Map<String, List<int>> optionsPlayedAs = const {},
     Map<String, double> zonePlayedAs = const {},
+    bool warps = false,
     List<Map<String, StoredValue>> Function(AbletonPreset) samplesOf =
         _sampleParts,
   }) => AbletonDeviceTable(
@@ -60,6 +63,7 @@ final class AbletonDeviceTable {
     playedAs: playedAs,
     optionsPlayedAs: optionsPlayedAs,
     zonePlayedAs: zonePlayedAs,
+    warps: warps,
     engine: engine,
     schema: schema,
     tableNames: tableNames,
@@ -122,6 +126,10 @@ final class AbletonDeviceTable {
   /// (Simpler's zone loops, which its own loop settings replace).
   final Map<String, double> zonePlayedAs;
 
+  /// Whether the device plays a warped zone. The engine loops one as Simpler
+  /// does, without the loops of Sampler's own zones.
+  final bool warps;
+
   /// The samples [AbletonPreset] stores in the form of zones: its sample
   /// parts, Impulse's slots ([impulseSamples]) or Drum Sampler's one
   /// ([drumSamplerSamples]).
@@ -173,9 +181,10 @@ final class AbletonDeviceTable {
   }
 
   /// [zone]'s settings in the engine's order, each kept in its range, or
-  /// null when they are not exactly [zoneParameters].
+  /// null when they are not exactly [zoneParameters], its warp's aside.
   List<double>? zoneValues(SampleZone zone) {
-    if (zone.values.length != zoneParameters.length) return null;
+    final held = zone.values.keys.where((name) => !isWarpSetting(name)).length;
+    if (held != zoneParameters.length) return null;
     final values = <double>[];
     for (final range in zoneParameters) {
       final value = zone.values[range.name];
@@ -236,6 +245,11 @@ final class AbletonDeviceTable {
       for (final part in samplesOf(preset)) {
         final zone = _zoneOf(part);
         if (zone == null) return null;
+        // The engine does not stretch a sample it plays backward.
+        if (values['Player/Reverse'] == 1 &&
+            zone.values.keys.any(isWarpSetting)) {
+          return null;
+        }
         zones.add(zone);
       }
     }
@@ -251,14 +265,15 @@ final class AbletonDeviceTable {
   }
 
   /// The zone [part] stores, or null when it does not store a sample's
-  /// place and every setting the engine takes as a finite number, or asks
-  /// for warped playback, which this build does not play.
+  /// place and every setting the engine takes as a finite number, or is
+  /// warped in a way this build does not play ([warps], [warpSettings]).
   SampleZone? _zoneOf(Map<String, StoredValue> part) {
     final place = part[samplerZonePlace]?.raw;
-    if (place == null || part['SampleWarpProperties/IsWarped']?.raw == 'true') {
+    final warp = warpSettings(part);
+    if (place == null || warp == null || (warp.isNotEmpty && !warps)) {
       return null;
     }
-    final values = <String, double>{};
+    final values = <String, double>{...warp};
     for (final range in zoneParameters) {
       final value = switch (part[range.name]?.raw) {
         'true' => 1.0,
@@ -323,6 +338,7 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
       schema: SamplerSchema(device),
       absent: _samplerAbsent,
       fixed: const {'Player/LoopModulators/IsModulated'},
+      warps: device == 'OriginalSimpler',
       zoneParameters: samplerZoneParameters,
       // Simpler plays its own loop over the whole sample; Sampler plays
       // each zone's loops, the whole sample from its start.

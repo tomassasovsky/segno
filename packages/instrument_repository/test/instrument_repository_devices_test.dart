@@ -7,10 +7,12 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
 import 'helpers/presets.dart';
+import 'helpers/warped_zone.dart';
 
 /// An engine that answers [refusal] to a rack that holds anything.
 class _RefusingEngine extends MockAudioEngine {
@@ -590,6 +592,29 @@ void main() {
       player.apply(copyOf(driftSound()));
       await settle(ticks);
       expect(engine.simulatedSampleZones(2), isEmpty);
+    });
+
+    test('hands the engine how a warped zone follows the tempo', () async {
+      final (player, ticks) = await start(
+        (place) async => LiveSample(
+          channels: 1,
+          sampleRate: 48000,
+          int16: Int16List(48000),
+          onsets: const [0, 12000],
+        ),
+      );
+      final plain = zone('Samples/A.wav');
+      final warped = SampleZone(
+        place: plain.place,
+        values: {...plain.values, ...warpSettings(warpStored())!},
+      );
+      player.apply(copyOf(sound([plain, warped])));
+      await settle(ticks);
+      final sent = engine.simulatedSampleZones(2);
+      expect(sent.first.warp, isNull);
+      expect(sent.last.warp!.frames, [0, 24000]);
+      expect(sent.last.warp!.onsets, [0, 12000]);
+      expect(sent.last.settings, sent.first.settings);
     });
 
     test("Sampler plays each zone's own loop, over the whole sample", () async {

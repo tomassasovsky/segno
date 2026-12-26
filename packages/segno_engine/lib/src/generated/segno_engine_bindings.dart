@@ -200,6 +200,7 @@ external int le_digest_update(
     ffi.Double,
     ffi.Pointer<ffi.Int32>,
     ffi.Int32,
+    ffi.Pointer<le_sampler_warp>,
   )
 >()
 external int le_engine_add_instrument_sample(
@@ -214,6 +215,7 @@ external int le_engine_add_instrument_sample(
   double sample_rate,
   ffi.Pointer<ffi.Int32> markers,
   int marker_count,
+  ffi.Pointer<le_sampler_warp> warp,
 );
 
 @ffi.Native<
@@ -449,7 +451,8 @@ external int le_engine_begin_instrument_rack(
 /// `markers` holds the sample's `marker_count` transient markers (frames,
 /// ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
 /// there are none): Snap moves the start, the end and the loop's start to
-/// them.
+/// them. `warp` stretches the sample to the song's tempo, unless the device
+/// plays it backward; NULL plays it as it is.
 /// Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
 /// setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
 /// zones) or LE_ERR_CAPACITY (out of memory: the zone is not added).
@@ -5454,6 +5457,8 @@ const int LE_PERF_RING_SECONDS_MAX = 8;
 const int LE_SAMPLER_FRAMES_MAX = 134217728;
 
 const int LE_SAMPLER_MARKERS_MAX = 1048576;
+
+const int LE_SAMPLER_WARP_POINTS_MAX = 4096;
 
 const int LE_SAMPLER_ZONES_MAX = 128;
 
@@ -13747,6 +13752,104 @@ enum le_sampler_param {
     229 => LE_SMP_LAYER_CROSSFADE,
     230 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
+  };
+}
+
+/// A zone's warping. The markers tie `point_count` (2 to
+/// LE_SAMPLER_WARP_POINTS_MAX) frames to the beats they fall on, both
+/// ascending. A segment is `grid` beats long (0..64), or, when that is 0,
+/// runs from one transient to the next: `onsets` holds `onset_count`
+/// ascending frames within the sample (none plays quarter beats). `envelope`
+/// is 0..1: how long each segment takes to die away, or 1 to hold its level.
+/// Re-Pitch reads only the markers.
+final class le_sampler_warp extends ffi.Struct {
+  /// le_sampler_warp_mode
+  @ffi.Int32()
+  external int mode;
+
+  /// le_sampler_warp_repeat
+  @ffi.Int32()
+  external int repeat;
+
+  @ffi.Double()
+  external double grid;
+
+  @ffi.Float()
+  external double envelope;
+
+  @ffi.Int32()
+  external int point_count;
+
+  external ffi.Pointer<ffi.Double> frames;
+
+  external ffi.Pointer<ffi.Double> beats;
+
+  external ffi.Pointer<ffi.Int32> onsets;
+
+  @ffi.Int32()
+  external int onset_count;
+
+  static ffi.Pointer<le_sampler_warp> $allocate(
+    ffi.Allocator $allocator, {
+    required int mode,
+    required int repeat,
+    required double grid,
+    required double envelope,
+    required int point_count,
+    required ffi.Pointer<ffi.Double> frames,
+    required ffi.Pointer<ffi.Double> beats,
+    required ffi.Pointer<ffi.Int32> onsets,
+    required int onset_count,
+  }) => $allocator<le_sampler_warp>()
+    ..ref.mode = mode
+    ..ref.repeat = repeat
+    ..ref.grid = grid
+    ..ref.envelope = envelope
+    ..ref.point_count = point_count
+    ..ref.frames = frames
+    ..ref.beats = beats
+    ..ref.onsets = onsets
+    ..ref.onset_count = onset_count;
+}
+
+/// How a warped zone follows the song's tempo: in segments, each at the
+/// note's pitch, or by the speed it is read at.
+enum le_sampler_warp_mode {
+  LE_SAMPLER_WARP_BEATS(0),
+  LE_SAMPLER_WARP_REPITCH(1),
+  LE_SAMPLER_WARP_MODES(2);
+
+  final int value;
+  const le_sampler_warp_mode(this.value);
+
+  static le_sampler_warp_mode fromValue(int value) => switch (value) {
+    0 => LE_SAMPLER_WARP_BEATS,
+    1 => LE_SAMPLER_WARP_REPITCH,
+    2 => LE_SAMPLER_WARP_MODES,
+    _ => throw ArgumentError('Unknown value for le_sampler_warp_mode: $value'),
+  };
+}
+
+/// What fills the time a segment leaves when the song is slower than the
+/// sample: silence, or the segment's second half over again, forward or back
+/// and forth.
+enum le_sampler_warp_repeat {
+  LE_SAMPLER_WARP_REPEAT_OFF(0),
+  LE_SAMPLER_WARP_REPEAT_FORWARD(1),
+  LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH(2),
+  LE_SAMPLER_WARP_REPEATS(3);
+
+  final int value;
+  const le_sampler_warp_repeat(this.value);
+
+  static le_sampler_warp_repeat fromValue(int value) => switch (value) {
+    0 => LE_SAMPLER_WARP_REPEAT_OFF,
+    1 => LE_SAMPLER_WARP_REPEAT_FORWARD,
+    2 => LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH,
+    3 => LE_SAMPLER_WARP_REPEATS,
+    _ => throw ArgumentError(
+      'Unknown value for le_sampler_warp_repeat: $value',
+    ),
   };
 }
 

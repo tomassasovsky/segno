@@ -378,9 +378,20 @@ abstract final class AbletonPresetReader {
       for (final part in element.findElements('MultiSamplePart')) {
         final zone = <String, StoredValue>{};
         for (final child in part.childElements) {
-          _collect(child, '', depth + 2, zone, unread);
+          _collect(child, '', 1, zone, unread);
         }
         parts.add(Map.unmodifiable(zone));
+      }
+      return;
+    }
+    // A stretched sample's markers and onsets share their names too: each is
+    // told by its place among them.
+    if (_warpLists[element.name.local] case (final item, final settings)?) {
+      for (final (i, event) in element.findElements(item).indexed) {
+        for (final name in settings) {
+          final raw = event.getAttribute(name);
+          if (raw != null) values['$key/$item.$i/$name'] = StoredValue(raw);
+        }
       }
       return;
     }
@@ -404,8 +415,16 @@ abstract final class AbletonPresetReader {
     }
   }
 
-  /// How deep a device's parameters are read; Live's own sit four deep at
-  /// most. A document nested without end stops here.
+  /// The lists of a zone's warping, each with its items' name and what they
+  /// store.
+  static const _warpLists = {
+    'WarpMarkers': ('WarpMarker', ['SecTime', 'BeatTime']),
+    'UserOnsets': ('OnsetEvent', ['Time']),
+  };
+
+  /// How deep a device's parameters, and those of one of its zones, are
+  /// read; Live's own sit five deep at most. A document nested without end
+  /// stops here.
   static const _maxDepth = 8;
 
   /// A parameter is an element holding `<Manual Value=...>`, or a
