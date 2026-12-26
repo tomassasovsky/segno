@@ -1641,6 +1641,13 @@ static void test_instrument_fx_hybrid_response(void) {
   sound.channels = 2;
   ifx_respond(&sound, v, N);
   CHECK(fabsf(g_ifx_out[0][1500]) > 0.0f && g_ifx_out[1][1500] == 0.0f);
+  /* a damaged file's frames are silence */
+  const float whole = g_ifx_out[0][1500];
+  h[100] = NAN;
+  h[200] = INFINITY;
+  ifx_respond(&sound, v, N);
+  CHECK(fabsf(g_ifx_out[0][1500] / whole - 1.0f) < 1.0e-2f);
+  h[100] = h[200] = 0.5f;
   /* the sound was copied, and one at half the rate lasts as long in time */
   sound.sample_rate = 24000;
   ifx_respond(&sound, v, N);

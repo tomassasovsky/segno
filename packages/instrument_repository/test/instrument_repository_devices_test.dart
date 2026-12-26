@@ -753,6 +753,9 @@ void main() {
         });
         player.apply(copyOf(reverb(['Samples/L.wav'])));
         await settle(ticks);
+        // Its effects play meanwhile, without the response.
+        expect(engine.simulatedEffects(2).single.values.last, 1);
+        expect(handed(), isNull);
         player.apply(copyOf(reverb(const [], mix: 0)));
         await settle(ticks);
         gate.complete();

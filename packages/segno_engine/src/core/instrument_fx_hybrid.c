@@ -621,6 +621,10 @@ static float* shape_response(int32_t sample_rate, const float* v, const le_inst_
         y[i] = in[k < sound->frames ? k : sound->frames - 1];
       }
     }
+    /* a damaged file's */
+    for (int32_t i = 0; i < n; ++i) {
+      if (!isfinite(y[i])) y[i] = 0.0f;
+    }
     if (shaped) {
       const float rise = 1.0f / (float)((attack > 2 ? attack : 2) - 1);
       float g = 0.0f;
