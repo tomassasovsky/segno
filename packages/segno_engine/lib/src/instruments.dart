@@ -256,7 +256,28 @@ enum InstrumentEffect {
   eqThree(LE_INST_FX_EQ_THREE),
 
   /// Hybrid Reverb (`le_ifx_hybrid_param`).
-  hybridReverb(LE_INST_FX_HYBRID);
+  hybridReverb(LE_INST_FX_HYBRID),
+
+  /// Overdrive (`le_ifx_overdrive_param`).
+  overdrive(LE_INST_FX_OVERDRIVE),
+
+  /// Pedal (`le_ifx_pedal_param`).
+  pedal(LE_INST_FX_PEDAL),
+
+  /// the older Chorus (`le_ifx_old_chorus_param`).
+  oldChorus(LE_INST_FX_OLD_CHORUS),
+
+  /// Auto Pan (`le_ifx_auto_pan_param`).
+  autoPan(LE_INST_FX_AUTO_PAN),
+
+  /// Shifter (`le_ifx_shifter_param`).
+  shifter(LE_INST_FX_SHIFTER),
+
+  /// Auto Filter (`le_ifx_auto_filter_param`).
+  autoFilter(LE_INST_FX_AUTO_FILTER),
+
+  /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER);
 
   new(this.id);
 
@@ -282,6 +303,13 @@ enum InstrumentEffect {
     glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
     eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
     hybridReverb => le_ifx_hybrid_param.LE_IFX_HYBRID_PARAMS.value,
+    overdrive => le_ifx_overdrive_param.LE_IFX_OVD_PARAMS.value,
+    pedal => le_ifx_pedal_param.LE_IFX_PED_PARAMS.value,
+    oldChorus => le_ifx_old_chorus_param.LE_IFX_OCH_PARAMS.value,
+    autoPan => le_ifx_auto_pan_param.LE_IFX_APN_PARAMS.value,
+    shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
+    autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
+    oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
   };
 }
 

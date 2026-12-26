@@ -209,7 +209,10 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_PHASER, LE_INST_FX_LIMITER, LE_INST_FX_EQ_EIGHT,
                                   LE_INST_FX_UTILITY, LE_INST_FX_COMPRESSOR, LE_INST_FX_DRUM_BUSS,
                                   LE_INST_FX_ECHO, LE_INST_FX_REDUX, LE_INST_FX_GLUE,
-                                  LE_INST_FX_EQ_THREE, LE_INST_FX_HYBRID};
+                                  LE_INST_FX_EQ_THREE, LE_INST_FX_HYBRID, LE_INST_FX_OVERDRIVE,
+                                  LE_INST_FX_PEDAL, LE_INST_FX_OLD_CHORUS, LE_INST_FX_AUTO_PAN,
+                                  LE_INST_FX_SHIFTER, LE_INST_FX_AUTO_FILTER,
+                                  LE_INST_FX_OLD_AUTO_FILTER};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -378,6 +381,68 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_HYBRID_SIZE] = 0.8f;
         then[LE_IFX_HYBRID_LOW_FREQUENCY] = 300.0f;
         then[LE_IFX_HYBRID_DRY_WET] = 0.8f;
+        break;
+      case LE_INST_FX_OVERDRIVE:
+        then[LE_IFX_OVD_FREQUENCY] = 400.0f;
+        then[LE_IFX_OVD_DRIVE] = 90.0f;
+        then[LE_IFX_OVD_TONE] = 20.0f;
+        break;
+      case LE_INST_FX_PEDAL:
+        v[LE_IFX_PED_TYPE] = 2.0f;
+        v[LE_IFX_PED_OVERSAMPLE] = 1.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_PED_GAIN] = 0.8f;
+        then[LE_IFX_PED_BASS] = 0.5f;
+        then[LE_IFX_PED_SUB] = 1.0f;
+        break;
+      case LE_INST_FX_OLD_CHORUS:
+        v[LE_IFX_OCH_FEEDBACK] = 0.6f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_OCH_DELAY_1] = 9.0f;
+        then[LE_IFX_OCH_HIGH_PASS] = 200.0f;
+        then[LE_IFX_OCH_AMOUNT] = 4.0f;
+        break;
+      case LE_INST_FX_AUTO_PAN:
+        v[LE_IFX_APN_AMOUNT] = 1.0f;
+        v[LE_IFX_APN_RATE] = 5.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_APN_SHAPE] = 0.7f;
+        then[LE_IFX_APN_RATE] = 11.0f;
+        break;
+      case LE_INST_FX_SHIFTER:
+        v[LE_IFX_SHF_DELAY_ON] = 1.0f;
+        v[LE_IFX_SHF_DELAY_SYNC] = 0.0f;
+        v[LE_IFX_SHF_DELAY_TIME] = 0.02f;
+        v[LE_IFX_SHF_FEEDBACK] = 0.7f;
+        v[LE_IFX_SHF_LFO_PITCH] = 3.0f;
+        v[LE_IFX_SHF_LFO_WAVE] = 8.0f;
+        v[LE_IFX_SHF_LFO_RATE] = 20.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_SHF_MODE] = 1.0f;
+        then[LE_IFX_SHF_SHIFT_COARSE] = 300.0f;
+        then[LE_IFX_SHF_LFO_HZ] = 200.0f;
+        then[LE_IFX_SHF_TONE] = 3000.0f;
+        break;
+      case LE_INST_FX_AUTO_FILTER:
+        v[LE_IFX_AFL_CIRCUIT] = 1.0f;
+        v[LE_IFX_AFL_DRIVE] = v[LE_IFX_AFL_LFO_AMOUNT] = 0.3f;
+        v[LE_IFX_AFL_FREQUENCY] = 800.0f;
+        v[LE_IFX_AFL_LFO_WAVE] = 6.0f;
+        v[LE_IFX_AFL_LFO_HZ] = 20.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_AFL_FREQUENCY] = 2000.0f;
+        then[LE_IFX_AFL_ENV_AMOUNT] = 0.4f;
+        then[LE_IFX_AFL_TYPE] = 6.0f;
+        break;
+      case LE_INST_FX_OLD_AUTO_FILTER:
+        v[LE_IFX_OAF_CIRCUIT] = 2.0f;
+        v[LE_IFX_OAF_CUTOFF] = 70.0f;
+        v[LE_IFX_OAF_LFO_AMOUNT] = 12.0f;
+        v[LE_IFX_OAF_LFO_RATE] = 9.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_OAF_CUTOFF] = 90.0f;
+        then[LE_IFX_OAF_RESONANCE] = 0.8f;
+        then[LE_IFX_OAF_CIRCUIT] = 4.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -1036,6 +1101,346 @@ static void test_instrument_fx_eq_three(void) {
 }
 
 /* Echo with neither filter nor dry sound, at `seconds`. */
+/* The effects of older presets, each setting against reference values. */
+static void test_instrument_fx_older(void) {
+  printf("test_instrument_fx_older\n");
+  static const struct {
+    int32_t fx;
+    struct {
+      int32_t p;
+      float to;
+    } set[8]; /* parameter 0 is On, and ends them */
+    float want[6];
+  } kinds[] = {
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.491328f, -0.479653f, -0.258723f, -0.245641f, 0.633236f, 0.543926f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 100},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 0},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.831824f, -0.830816f, -0.717077f, -0.681735f, 0.675330f, 0.669462f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 100},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 1},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.844247f, -0.852682f, -0.211034f, -0.201006f, 1.012984f, 1.029611f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 0}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.326735f, -0.513097f, -0.298475f, -0.307479f, 0.146461f, 0.723588f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 100}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.403789f, -0.142504f, -0.055012f, -0.019985f, 0.721865f, 0.016070f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 0.5f}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 400}},
+     {-0.305338f, -0.299014f, -0.259657f, -0.249994f, 0.254468f, 0.234251f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 9}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 100}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 5000}},
+     {-0.312299f, -0.307128f, -0.252957f, 0.174067f, 0.609945f, -0.016340f}},
+    {LE_INST_FX_OVERDRIVE, {{LE_IFX_OVD_WIDTH, 5}, {LE_IFX_OVD_DRIVE, 50},
+     {LE_IFX_OVD_DRY_WET, 30}, {LE_IFX_OVD_TONE, 50}, {LE_IFX_OVD_DYNAMICS, 0.5f},
+     {LE_IFX_OVD_FREQUENCY, 1000}},
+     {-0.115393f, -0.510151f, -0.117906f, -0.411687f, 0.176311f, 0.547106f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}},
+     {0.063034f, -0.373716f, -0.152931f, -0.099209f, 0.018995f, 0.096712f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 1}},
+     {0.062724f, -0.374063f, -0.152752f, -0.098856f, 0.019380f, 0.096357f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_OVERSAMPLE, 1}},
+     {-0.010634f, 0.235035f, 0.277049f, 0.384903f, -0.164551f, -0.387699f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_TYPE, 1}},
+     {0.096540f, -0.177390f, -0.182507f, 0.142719f, 0.194772f, -0.143631f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 1}, {LE_IFX_PED_TYPE, 1}},
+     {0.091572f, -0.182103f, -0.187985f, -0.171408f, 0.054888f, 0.171301f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_TYPE, 1},
+     {LE_IFX_PED_OVERSAMPLE, 1}},
+     {-0.180826f, 0.185531f, 0.173594f, 0.172548f, -0.188841f, -0.172782f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_TYPE, 2}},
+     {0.245057f, -0.112876f, -0.104588f, -0.082340f, -0.070476f, 0.190113f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0}, {LE_IFX_PED_TYPE, 2}},
+     {0.248068f, -0.095637f, -0.099444f, -0.076131f, -0.069276f, 0.180714f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_TYPE, 2},
+     {LE_IFX_PED_OVERSAMPLE, 1}},
+     {0.188986f, 0.276731f, 0.277437f, 0.220251f, -0.133432f, -0.091560f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0}, {LE_IFX_PED_BASS, 0.6f}, {LE_IFX_PED_MID, -0.7f},
+     {LE_IFX_PED_TREBLE, 0.5f}, {LE_IFX_PED_OUTPUT, -6}, {LE_IFX_PED_MID_FREQUENCY, 0}},
+     {0.191867f, -0.152939f, 0.010599f, -0.084453f, -0.068414f, 0.083513f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0}, {LE_IFX_PED_BASS, 0.6f}, {LE_IFX_PED_MID, -0.7f},
+     {LE_IFX_PED_TREBLE, 0.5f}, {LE_IFX_PED_OUTPUT, -6}, {LE_IFX_PED_MID_FREQUENCY, 2}},
+     {0.145852f, -0.168609f, -0.020904f, -0.122743f, -0.111179f, 0.121809f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.2f}, {LE_IFX_PED_SUB, 1}},
+     {0.278412f, -0.519928f, -0.132116f, -0.414213f, -0.251133f, 0.407798f}},
+    {LE_INST_FX_PEDAL, {{LE_IFX_PED_GAIN, 0.5f}, {LE_IFX_PED_DRY_WET, 0.4f}},
+     {0.222859f, -0.371218f, -0.211172f, -0.209389f, -0.142402f, 0.208391f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}},
+     {0.164705f, -0.184776f, -0.294662f, -0.022091f, -0.046555f, 0.127266f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}, {LE_IFX_OCH_HIGH_QUALITY, 0}},
+     {0.164705f, -0.184776f, -0.295108f, -0.022100f, -0.047544f, 0.127277f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 1}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}},
+     {0.164705f, -0.184776f, -0.404504f, -0.272003f, 0.013204f, 0.341746f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 0}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}},
+     {0.164705f, -0.184776f, -0.323233f, -0.192233f, 0.144631f, 0.279410f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}, {LE_IFX_OCH_FEEDBACK, 0.7f}},
+     {0.164705f, -0.184776f, -0.363724f, -0.263239f, -0.079682f, 0.119753f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}, {LE_IFX_OCH_FEEDBACK, 0.7f}, {LE_IFX_OCH_POSITIVE, 0}},
+     {0.164705f, -0.184776f, -0.235073f, 0.018162f, -0.022421f, 0.053954f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 3}, {LE_IFX_OCH_TIMES_20, 1}},
+     {0.164705f, -0.184776f, 0.190475f, -0.180359f, -0.082197f, 0.180377f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 1500}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 2},
+     {LE_IFX_OCH_RATE, 1.3f}, {LE_IFX_OCH_DRY_WET, 1}},
+     {0.000000f, 0.000000f, -0.132345f, 0.335318f, -0.183585f, -0.242763f}},
+    {LE_INST_FX_OLD_CHORUS, {{LE_IFX_OCH_DELAY_1, 5}, {LE_IFX_OCH_DELAY_2, 9},
+     {LE_IFX_OCH_HIGH_PASS, 200}, {LE_IFX_OCH_MODE_2, 2}, {LE_IFX_OCH_AMOUNT, 6.5f},
+     {LE_IFX_OCH_RATE, 1.3f}, {LE_IFX_OCH_LINK, 1}},
+     {0.164705f, -0.307856f, -0.039293f, -0.047851f, -0.532002f, -0.056277f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 1}, {LE_IFX_APN_RATE, 3}},
+     {0.168639f, -0.180363f, -0.173563f, -0.086479f, -0.242466f, 0.008522f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 0.7f}, {LE_IFX_APN_WAVE, 1}, {LE_IFX_APN_RATE, 3},
+     {LE_IFX_APN_SHAPE, 0.6f}},
+     {0.099558f, -0.368727f, -0.075806f, -0.281931f, -0.241789f, 0.094143f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 1}, {LE_IFX_APN_WAVE, 2}, {LE_IFX_APN_RATE, 5},
+     {LE_IFX_APN_PHASE, 90}, {LE_IFX_APN_INVERT, 1}},
+     {0.025672f, -0.104962f, -0.022206f, -0.095884f, -0.129470f, 0.221025f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 1}, {LE_IFX_APN_SYNC, 1}, {LE_IFX_APN_BEATS, 6}},
+     {0.305428f, -0.026904f, -0.236595f, -0.015166f, -0.016405f, 0.264284f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 1}, {LE_IFX_APN_WAVE, 1}, {LE_IFX_APN_SYNC, 1},
+     {LE_IFX_APN_BEATS, 9}, {LE_IFX_APN_OFFSET, 60}, {LE_IFX_APN_PHASE, 90}},
+     {0.212314f, -0.074591f, -0.148541f, -0.022098f, -0.060021f, 0.065492f}},
+    {LE_INST_FX_AUTO_PAN, {{LE_IFX_APN_AMOUNT, 1}, {LE_IFX_APN_RATE, 3}, {LE_IFX_APN_SPIN_ON, 1},
+     {LE_IFX_APN_SPIN, 0.3f}},
+     {0.168639f, -0.190512f, -0.173563f, -0.211217f, -0.242466f, 0.227038f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_PITCH_COARSE, -12}, {LE_IFX_SHF_WINDOW, 0.03f}},
+     {0.085419f, 0.044589f, 0.619161f, 0.138836f, 0.718018f, 0.231255f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_PITCH_COARSE, 3}, {LE_IFX_SHF_PITCH_FINE, 0.2f}, {LE_IFX_SHF_WIDE, 1}},
+     {0.000000f, 0.000000f, 0.000000f, 0.000000f, -0.536754f, 0.323241f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_LFO_PITCH, 2}},
+     {0.000000f, 0.000000f, 0.000000f, 0.000000f, 0.574086f, -0.454308f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}},
+     {0.457963f, 0.104969f, 0.653890f, 0.040797f, -0.193540f, 0.360985f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, -350}, {LE_IFX_SHF_SHIFT_FINE, 5},
+     {LE_IFX_SHF_WIDE, 1}},
+     {0.159232f, -0.045381f, 0.038223f, -0.189183f, 0.209315f, -0.124842f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 1}},
+     {0.457251f, -0.394198f, 0.007241f, 0.387336f, 0.193551f, 0.120268f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 5}, {LE_IFX_SHF_DUTY, 0.5f}},
+     {0.456361f, 0.408443f, -0.674517f, 0.400801f, 0.112319f, 0.320821f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 7}, {LE_IFX_SHF_SPIN_ON, 1}, {LE_IFX_SHF_SPIN, 0.25f}},
+     {-0.133405f, -0.394627f, 0.668790f, 0.121618f, -0.113429f, -0.121424f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 6}, {LE_IFX_SHF_LFO_SYNC, 1}, {LE_IFX_SHF_LFO_BEATS, 6}},
+     {-0.133056f, -0.202162f, 0.665819f, 0.170626f, 0.020892f, -0.178920f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 2}},
+     {0.457770f, 0.104971f, 0.611331f, -0.022484f, -0.174979f, -0.060331f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_LFO_HZ, 200},
+     {LE_IFX_SHF_LFO_WAVE, 3}},
+     {0.457963f, -0.394466f, 0.653890f, 0.130649f, 0.293198f, -0.015226f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_FOLLOW_ON, 1}, {LE_IFX_SHF_FOLLOW_HZ, 300}},
+     {0.362934f, 0.413307f, 0.680361f, 0.127123f, -0.251043f, 0.037460f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 2}, {LE_IFX_SHF_RING_COARSE, 300}},
+     {-0.188581f, 0.252499f, -0.000372f, -0.004377f, -0.001216f, 0.004056f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 2}, {LE_IFX_SHF_RING_COARSE, 300}, {LE_IFX_SHF_DRIVE_ON, 1},
+     {LE_IFX_SHF_DRIVE, 12}},
+     {-0.593991f, 0.662714f, -0.001330f, -0.013401f, -0.004786f, 0.012419f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_DRY_WET, 0.5f},
+     {LE_IFX_SHF_TONE, 2000}},
+     {0.453496f, -0.140830f, 0.208825f, -0.115541f, -0.254768f, 0.467397f}},
+    {LE_INST_FX_SHIFTER, {{LE_IFX_SHF_LFO_RATE, 1.3f}, {LE_IFX_SHF_PHASE, 90},
+     {LE_IFX_SHF_MODE, 1}, {LE_IFX_SHF_SHIFT_COARSE, 100}, {LE_IFX_SHF_DELAY_ON, 1},
+     {LE_IFX_SHF_DELAY_SYNC, 0}, {LE_IFX_SHF_FEEDBACK, 0.8f}, {LE_IFX_SHF_DELAY_TIME, 0.01f}},
+     {0.000000f, 0.000000f, 0.424333f, 0.386020f, -0.512530f, -0.032739f}},
+  };
+  ifx_tones();
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    float v[LE_INST_FX_MAX_PARAMS];
+    const int32_t params = le_inst_fx_find(kinds[k].fx)->params;
+    CHECK(le_inst_fx_defaults(kinds[k].fx, v, params) == LE_OK);
+    for (int i = 0; i < 8 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    ifx_tones_are(kinds[k].fx, v, kinds[k].want, 2e-4f);
+  }
+}
+
+/* How much of `hz` the left of the output holds over `n` frames from `from`. */
+static double ifx_holds(float hz, int32_t from, int32_t n) {
+  double c = 0.0, s = 0.0;
+  for (int32_t i = 0; i < n; ++i) {
+    const double t = 6.283185307179586 * hz * i / 48000.0;
+    c += g_ifx_out[0][from + i] * cos(t);
+    s += g_ifx_out[0][from + i] * sin(t);
+  }
+  return 2.0 * sqrt(c * c + s * s) / n;
+}
+
+/* After a long pause every pedal starts from where it did at first. */
+static void test_instrument_fx_pedal(void) {
+  printf("test_instrument_fx_pedal\n");
+  float v[LE_IFX_PED_PARAMS];
+  for (int type = 0; type < 3; ++type) {
+    CHECK(le_inst_fx_defaults(LE_INST_FX_PEDAL, v, LE_IFX_PED_PARAMS) == LE_OK);
+    v[LE_IFX_PED_TYPE] = (float)type;
+    v[LE_IFX_PED_GAIN] = 0.7f;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < 2000; ++i) {
+      g_ifx_in[0][i] = g_ifx_in[0][40000 + i] = 0.4f * sinf((float)(i + 1) * 0.05f);
+      g_ifx_in[1][i] = g_ifx_in[1][40000 + i] = 0.1f * sinf((float)(i + 1) * 0.09f);
+    }
+    ifx_run(LE_INST_FX_PEDAL, v, NULL, 48000, 48000, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, 2000) > 0.05f);
+    CHECK(g_ifx_out[0][39999] == 0.0f && g_ifx_out[1][39999] == 0.0f);
+    float apart = 0.0f;
+    for (int32_t i = 0; i < 4000; ++i) {
+      apart = fmaxf(apart, fabsf(g_ifx_out[i % 2][i / 2] - g_ifx_out[i % 2][40000 + i / 2]));
+    }
+    CHECK(apart < 1e-4f);
+  }
+}
+
+static void test_instrument_fx_auto_pan(void) {
+  printf("test_instrument_fx_auto_pan\n");
+  enum { N = 48000, APN = LE_INST_FX_AUTO_PAN };
+  float v[LE_IFX_APN_PARAMS];
+  for (int c = 0; c < 2; ++c) {
+    for (int32_t i = 0; i < N; ++i) g_ifx_in[c][i] = 1.0f;
+  }
+  /* half a cycle apart, the sides add up to the whole; together they match */
+  for (int together = 0; together < 2; ++together) {
+    CHECK(le_inst_fx_defaults(APN, v, LE_IFX_APN_PARAMS) == LE_OK);
+    v[LE_IFX_APN_AMOUNT] = 1.0f;
+    v[LE_IFX_APN_RATE] = 4.0f;
+    if (together) v[LE_IFX_APN_PHASE] = 0.0f;
+    ifx_run(APN, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    float lo = 1.0f, hi = 0.0f;
+    for (int32_t i = 480; i < N; ++i) {
+      const float l = g_ifx_out[0][i], r = g_ifx_out[1][i];
+      CHECK(fabsf(together ? l - r : l + r - 1.0f) < 1e-3f);
+      lo = fminf(lo, l);
+      hi = fmaxf(hi, l);
+    }
+    CHECK(lo < 0.01f && hi > 0.99f);
+  }
+  /* switched off, the wave stands in the middle */
+  v[LE_IFX_APN_LFO_ON] = 0.0f;
+  ifx_run(APN, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][N - 1] - 0.5f) < 1e-6f && fabsf(g_ifx_out[1][N - 1] - 0.5f) < 1e-6f);
+  /* at the tempo a beat's cycle comes round every beat */
+  v[LE_IFX_APN_LFO_ON] = v[LE_IFX_APN_SYNC] = 1.0f;
+  v[LE_IFX_APN_BEATS] = 9.0f;
+  for (int fast = 0; fast < 2; ++fast) {
+    ifx_run(APN, v, NULL, 48000, N, 64, fast ? 240.0f : 120.0f, g_ifx_out);
+    const int32_t beat = fast ? 12000 : 24000;
+    for (int32_t i = 960; i < N - beat; i += 7) {
+      CHECK(fabsf(g_ifx_out[0][i] - g_ifx_out[0][i + beat]) < 0.01f);
+    }
+    CHECK(fabsf(g_ifx_out[0][4000] - g_ifx_out[0][4000 + beat / 2]) > 0.3f);
+  }
+  /* the random wave moves, further apart the wider it is */
+  double apart[2];
+  for (int wide = 0; wide < 2; ++wide) {
+    CHECK(le_inst_fx_defaults(APN, v, LE_IFX_APN_PARAMS) == LE_OK);
+    v[LE_IFX_APN_AMOUNT] = 1.0f;
+    v[LE_IFX_APN_RATE] = 10.0f;
+    v[LE_IFX_APN_WAVE] = 3.0f;
+    v[LE_IFX_APN_WIDTH] = (float)wide;
+    ifx_run(APN, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    apart[wide] = 0.0;
+    float lo = 1.0f, hi = 0.0f;
+    for (int32_t i = 480; i < N; ++i) {
+      apart[wide] += fabs((double)g_ifx_out[0][i] - g_ifx_out[1][i]) / N;
+      lo = fminf(lo, g_ifx_out[0][i]);
+      hi = fmaxf(hi, g_ifx_out[0][i]);
+    }
+    CHECK(lo >= 0.0f && hi <= 1.0f && hi - lo > 0.3f);
+  }
+  CHECK(apart[0] < 1e-6 && apart[1] > 0.1);
+}
+
+static void test_instrument_fx_shifter(void) {
+  printf("test_instrument_fx_shifter\n");
+  enum { N = 48000, SHF = LE_INST_FX_SHIFTER };
+  float v[LE_IFX_SHF_PARAMS];
+  for (int c = 0; c < 2; ++c) {
+    for (int32_t i = 0; i < N; ++i) {
+      g_ifx_in[c][i] = 0.5f * (float)sin(6.283185307179586 * 1000.0 * i / 48000.0);
+    }
+  }
+  /* an octave up, a hundred hertz up, and both sides of the tone */
+  static const struct {
+    float mode, there, other;
+  } kinds[] = {{0, 2000, 1000}, {1, 1100, 900}, {2, 700, 1000}, {2, 1300, 1000}};
+  for (int k = 0; k < 4; ++k) {
+    CHECK(le_inst_fx_defaults(SHF, v, LE_IFX_SHF_PARAMS) == LE_OK);
+    v[LE_IFX_SHF_MODE] = kinds[k].mode;
+    v[LE_IFX_SHF_PITCH_COARSE] = 12.0f;
+    v[LE_IFX_SHF_SHIFT_COARSE] = 100.0f;
+    v[LE_IFX_SHF_RING_COARSE] = 300.0f;
+    ifx_run(SHF, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_holds(kinds[k].there, N / 2, N / 2) > 0.2);
+    CHECK(ifx_holds(kinds[k].other, N / 2, N / 2) < 0.02);
+  }
+  /* a click comes back a delay later, and again by the feedback */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < 240; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f;
+  CHECK(le_inst_fx_defaults(SHF, v, LE_IFX_SHF_PARAMS) == LE_OK);
+  v[LE_IFX_SHF_MODE] = 1.0f;
+  v[LE_IFX_SHF_DELAY_ON] = 1.0f;
+  v[LE_IFX_SHF_DELAY_BEATS] = 6.0f; /* an eighth */
+  v[LE_IFX_SHF_FEEDBACK] = 0.5f;
+  ifx_run(SHF, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  const double first = ifx_energy(g_ifx_out, 11900, 13900), second = ifx_energy(g_ifx_out, 23900, 25900);
+  CHECK(ifx_energy(g_ifx_out, 0, 11900) < 1e-9);
+  CHECK(first > 10.0 && second > 0.15 * first && second < 0.35 * first);
+  /* and from the first note on at the tempo there is */
+  ifx_run(SHF, v, NULL, 48000, N, 64, 80.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 0, 17900) < 1e-9);
+  CHECK(ifx_energy(g_ifx_out, 17900, 19900) > 0.9 * first);
+  /* a random wave moves the pitch, whatever its rate */
+  for (int wave = 8; wave < 10; ++wave) {
+    CHECK(le_inst_fx_defaults(SHF, v, LE_IFX_SHF_PARAMS) == LE_OK);
+    v[LE_IFX_SHF_LFO_WAVE] = (float)wave;
+    v[LE_IFX_SHF_LFO_PITCH] = 12.0f;
+    v[LE_IFX_SHF_LFO_RATE] = 50.0f;
+    v[LE_IFX_SHF_RANDOM_WIDTH] = 1.0f;
+    ifx_burst(N);
+    ifx_run(SHF, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, N) < 2.0f && ifx_energy(g_ifx_out, 0, N) > 1.0);
+  }
+}
+
 static void ifx_echo_plain(float* v, float seconds) {
   CHECK(le_inst_fx_defaults(LE_INST_FX_ECHO, v, LE_IFX_ECHO_PARAMS) == LE_OK);
   v[LE_IFX_ECHO_DRY_WET] = 1.0f;
@@ -1389,6 +1794,308 @@ static void test_instrument_fx_reverb(void) {
   CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
 }
 
+/* A setting of an effect, and more of them with what the tones then come out
+ * as; parameter 0 is On, and ends a list. */
+typedef struct ifx_setting {
+  int32_t p;
+  float to;
+} ifx_setting;
+
+typedef struct ifx_kind {
+  ifx_setting set[12];
+  float want[6];
+} ifx_kind;
+
+static void ifx_kinds_are(int32_t fx, const ifx_setting* all, const ifx_kind* kinds, size_t n) {
+  ifx_tones();
+  for (size_t k = 0; k < n; ++k) {
+    float v[LE_INST_FX_MAX_PARAMS];
+    CHECK(le_inst_fx_defaults(fx, v, le_inst_fx_find(fx)->params) == LE_OK);
+    for (const ifx_setting* s = all; s->p != 0; ++s) v[s->p] = s->to;
+    for (int i = 0; i < 12 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    ifx_tones_are(fx, v, kinds[k].want, 2e-4f);
+  }
+}
+
+static void test_instrument_fx_auto_filter(void) {
+  printf("test_instrument_fx_auto_filter\n");
+  enum { N = 48000, AFL = LE_INST_FX_AUTO_FILTER };
+  static const ifx_setting all[] = {{LE_IFX_AFL_FREQUENCY, 900}, {LE_IFX_AFL_RESONANCE, 0.6f},
+                                    {LE_IFX_AFL_MORPH, 0.3f}, {LE_IFX_AFL_DRIVE, 0.2f},
+                                    {LE_IFX_AFL_LFO_HZ, 1.3f}, {0, 0}};
+  static const ifx_kind kinds[] = {
+    {{{LE_IFX_AFL_TYPE, 0}},
+     {0.825892f, -0.677884f, -0.209021f, -1.196713f, -0.977153f, 1.196713f}},
+    {{{LE_IFX_AFL_TYPE, 1}, {LE_IFX_AFL_STEEP, 0}},
+     {0.424140f, 0.184488f, 0.017681f, 0.008417f, 0.015261f, -0.008417f}},
+    {{{LE_IFX_AFL_TYPE, 2}},
+     {-0.150412f, 0.040786f, 0.032958f, 0.157935f, 0.089866f, -0.157935f}},
+    {{{LE_IFX_AFL_TYPE, 3}},
+     {1.083070f, -0.525637f, -0.409325f, -0.898899f, -1.071137f, 0.898899f}},
+    {{{LE_IFX_AFL_TYPE, 4}, {LE_IFX_AFL_MORPH_SLOPE, 0}},
+     {0.253857f, -0.494460f, -0.251705f, -0.370752f, -0.200997f, 0.370752f}},
+    {{{LE_IFX_AFL_TYPE, 4}, {LE_IFX_AFL_MORPH_SLOPE, 1}},
+     {-0.064419f, -0.648785f, -0.403486f, -0.108143f, 0.009836f, 0.108143f}},
+    {{{LE_IFX_AFL_TYPE, 4}, {LE_IFX_AFL_MORPH_SLOPE, 3}},
+     {0.034674f, -0.008309f, -0.118236f, 0.154606f, -0.019560f, -0.154606f}},
+    {{{LE_IFX_AFL_TYPE, 5}, {LE_IFX_AFL_DJ_CONTROL, 0.4f}},
+     {0.028762f, -0.260373f, -0.217725f, 1.796933f, 0.138789f, -1.796885f}},
+    {{{LE_IFX_AFL_TYPE, 5}, {LE_IFX_AFL_DJ_CONTROL, -0.4f}},
+     {0.213605f, -0.982535f, -0.574371f, -0.912036f, -0.525472f, 0.912036f}},
+    {{{LE_IFX_AFL_TYPE, 6}},
+     {0.928388f, 0.053886f, -0.020927f, -0.746877f, -0.923925f, 0.746877f}},
+    {{{LE_IFX_AFL_FREQUENCY, 9000}, {LE_IFX_AFL_TYPE, 7}},
+     {0.629890f, -0.941652f, -0.299086f, -0.893328f, -0.469234f, 0.893328f}},
+    {{{LE_IFX_AFL_TYPE, 8}},
+     {0.100934f, -0.831333f, -0.788446f, -0.733550f, 0.093552f, 0.731234f}},
+    {{{LE_IFX_AFL_DRIVE, 0}, {LE_IFX_AFL_TYPE, 9}, {LE_IFX_AFL_PITCH, 3},
+      {LE_IFX_AFL_FORMANT, 0.4f}},
+     {-0.068983f, -0.246569f, -0.266272f, 0.165592f, -0.030707f, -0.169620f}},
+    {{{LE_IFX_AFL_CIRCUIT, 2}},
+     {0.886429f, -0.498217f, -0.076792f, -0.965169f, -1.052994f, 0.963080f}},
+    {{{LE_IFX_AFL_CIRCUIT, 2}, {LE_IFX_AFL_TYPE, 1}, {LE_IFX_AFL_STEEP, 0}},
+     {0.438968f, 0.064884f, -0.021837f, 0.107730f, -0.006955f, -0.107774f}},
+    {{{LE_IFX_AFL_CIRCUIT, 2}, {LE_IFX_AFL_TYPE, 4}},
+     {-0.162808f, -0.212997f, -0.213425f, -0.044021f, 0.036117f, 0.039728f}},
+    {{{LE_IFX_AFL_CIRCUIT, 3}},
+     {0.772723f, -0.692360f, -0.273616f, -1.068766f, -1.008448f, 1.051114f}},
+    {{{LE_IFX_AFL_CIRCUIT, 3}, {LE_IFX_AFL_TYPE, 1}},
+     {0.431965f, 0.034632f, -0.144232f, 0.002584f, -0.177369f, -0.002330f}},
+    {{{LE_IFX_AFL_LFO_HZ, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_WAVE, 0},
+      {LE_IFX_AFL_LFO_PHASE, 90}},
+     {0.820918f, -0.893135f, -0.647709f, -0.910328f, -1.619946f, 1.078188f}},
+    {{{LE_IFX_AFL_LFO_HZ, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_WAVE, 1},
+      {LE_IFX_AFL_LFO_BEND, 0.5f}},
+     {0.780585f, -0.790887f, -0.444063f, -0.955766f, -1.783709f, 0.710675f}},
+    {{{LE_IFX_AFL_LFO_HZ, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_WAVE, 2},
+      {LE_IFX_AFL_LFO_BEND, -0.5f}},
+     {0.825656f, -0.681753f, -0.298419f, -1.019426f, -0.917133f, 0.920818f}},
+    {{{LE_IFX_AFL_LFO_HZ, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_WAVE, 3},
+      {LE_IFX_AFL_LFO_SPIN_ON, 1}, {LE_IFX_AFL_LFO_SPIN, 0.3f}},
+     {-0.178302f, -0.893259f, -1.237058f, -0.867506f, -1.106991f, -2.004526f}},
+    {{{LE_IFX_AFL_LFO_HZ, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_WAVE, 5},
+      {LE_IFX_AFL_LFO_TIME, 1}, {LE_IFX_AFL_LFO_SECONDS, 0.12f}},
+     {-0.085108f, -0.892621f, -0.916389f, -0.891661f, -0.950917f, 1.008429f}},
+    {{{LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_TIME, 2}, {LE_IFX_AFL_LFO_BEATS, 12},
+      {LE_IFX_AFL_LFO_QUANTIZE, 1}, {LE_IFX_AFL_LFO_STEPS, 5}},
+     {0.825892f, -0.677884f, -0.209021f, -1.196713f, -1.078043f, 0.873961f}},
+    {{{LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_TIME, 5}, {LE_IFX_AFL_LFO_BEATS, 12},
+      {LE_IFX_AFL_LFO_QUANTIZE, 1}, {LE_IFX_AFL_LFO_STEPS, 5}, {LE_IFX_AFL_LFO_SIXTEENTHS, 1},
+      {LE_IFX_AFL_LFO_OFFSET, 90}},
+     {-0.178302f, -0.893259f, -1.237058f, -0.867506f, -0.915072f, 0.945079f}},
+    {{{LE_IFX_AFL_LFO_AMOUNT, 0.2f}, {LE_IFX_AFL_LFO_TIME, 3}, {LE_IFX_AFL_LFO_BEATS, 12},
+      {LE_IFX_AFL_LFO_QUANTIZE, 2}, {LE_IFX_AFL_LFO_STEPS, 5}, {LE_IFX_AFL_LFO_GRID, -6}},
+     {0.825892f, -0.677884f, -0.209021f, -1.196713f, -1.100434f, 0.870006f}},
+    {{{LE_IFX_AFL_ENV_AMOUNT, 0.3f}, {LE_IFX_AFL_ATTACK, 0.002f}, {LE_IFX_AFL_RELEASE, 0.1f}},
+     {0.637297f, -0.954992f, -0.773716f, -0.899586f, -0.981474f, 0.901673f}},
+    {{{LE_IFX_AFL_ENV_AMOUNT, -0.3f}, {LE_IFX_AFL_HOLD, 0}},
+     {0.973047f, -0.193435f, 0.487031f, -1.497694f, -1.670622f, 1.340284f}},
+    {{{LE_IFX_AFL_ENV_AMOUNT, 0.3f}, {LE_IFX_AFL_ENV_HELD, 1}, {LE_IFX_AFL_ENV_GRID, -6}},
+     {0.825892f, -0.677884f, -0.209021f, -1.196713f, -0.997795f, 0.898150f}},
+    {{{LE_IFX_AFL_ENV_AMOUNT, 0.3f}, {LE_IFX_AFL_KEY_EQ, 1}, {LE_IFX_AFL_KEY_MODE, 4},
+      {LE_IFX_AFL_KEY_FREQUENCY, 300}, {LE_IFX_AFL_KEY_Q, 2}, {LE_IFX_AFL_KEY_MONO, 0}},
+     {0.695125f, -0.871602f, -1.280745f, -0.852581f, -1.083299f, 0.852955f}},
+    {{{LE_IFX_AFL_ENV_AMOUNT, 0.3f}, {LE_IFX_AFL_KEY_EQ, 1}, {LE_IFX_AFL_KEY_MODE, 1},
+      {LE_IFX_AFL_KEY_GAIN, 9}, {LE_IFX_AFL_KEY_LISTEN, 1}},
+     {-0.098241f, -0.098241f, -0.614694f, -0.614694f, -0.047492f, -0.047492f}},
+    {{{LE_IFX_AFL_KEY_EQ, 1}, {LE_IFX_AFL_KEY_MODE, 0}, {LE_IFX_AFL_KEY_GAIN, -9},
+      {LE_IFX_AFL_KEY_LISTEN, 1}},
+     {-0.164725f, -0.164725f, -0.218944f, -0.218944f, 0.107764f, 0.107764f}},
+    {{{LE_IFX_AFL_SOFT_CLIP, 1}, {LE_IFX_AFL_OUTPUT, 0.5f}, {LE_IFX_AFL_DRY_WET, 0.6f}},
+     {0.362760f, -0.344475f, -0.162685f, -0.396490f, -0.358411f, 0.396490f}},
+  };
+  ifx_kinds_are(AFL, all, kinds, sizeof(kinds) / sizeof(kinds[0]));
+  float v[LE_IFX_AFL_PARAMS];
+  /* the circuit that hisses does so only under a sound */
+  CHECK(le_inst_fx_defaults(AFL, v, LE_IFX_AFL_PARAMS) == LE_OK);
+  v[LE_IFX_AFL_CIRCUIT] = 1.0f;
+  v[LE_IFX_AFL_FREQUENCY] = 1000.0f;
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] =
+        i < N / 2 ? 0.1f * (float)sin(6.283185307179586 * 200.0 * i / 48000.0) : 0.0f;
+  }
+  ifx_run(AFL, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_holds(200.0f, 4800, 19200) > 0.05 && ifx_holds(200.0f, 4800, 19200) < 0.2);
+  CHECK(ifx_energy(g_ifx_out, N - 4800, N) < 1e-6);
+  /* a square wave at the tempo closes the filter every other beat */
+  CHECK(le_inst_fx_defaults(AFL, v, LE_IFX_AFL_PARAMS) == LE_OK);
+  v[LE_IFX_AFL_FREQUENCY] = 1000.0f;
+  v[LE_IFX_AFL_LFO_AMOUNT] = 0.5f;
+  v[LE_IFX_AFL_LFO_WAVE] = 3.0f;
+  v[LE_IFX_AFL_LFO_TIME] = 2.0f;
+  v[LE_IFX_AFL_LFO_BEATS] = 8.0f; /* a half note */
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)sin(6.283185307179586 * 1000.0 * i / 48000.0);
+  }
+  ifx_run(AFL, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  CHECK(ifx_holds(1000.0f, 4800, 14400) > 0.45 && ifx_holds(1000.0f, 28800, 14400) < 0.01);
+  /* the random waves move it, each side its own way when they are apart */
+  for (int wave = 6; wave < 8; ++wave) {
+    v[LE_IFX_AFL_LFO_WAVE] = (float)wave;
+    v[LE_IFX_AFL_LFO_TIME] = 0.0f;
+    v[LE_IFX_AFL_LFO_HZ] = 20.0f;
+    for (int apart = 0; apart < 2; ++apart) {
+      v[LE_IFX_AFL_LFO_PHASE] = apart ? 90.0f : 0.0f;
+      ifx_run(AFL, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+      double differs = 0.0, lo = 1.0, hi = 0.0;
+      for (int32_t i = 0; i < N; ++i) differs += fabs((double)g_ifx_out[0][i] - g_ifx_out[1][i]) / N;
+      for (int32_t i = 480; i + 480 <= N; i += 480) {
+        lo = fmin(lo, ifx_holds(1000.0f, i, 480));
+        hi = fmax(hi, ifx_holds(1000.0f, i, 480));
+      }
+      CHECK(hi > 0.4 && lo < 0.2);
+      CHECK(apart ? differs > 0.01 : differs == 0.0);
+    }
+  }
+}
+
+static void test_instrument_fx_old_auto_filter(void) {
+  printf("test_instrument_fx_old_auto_filter\n");
+  enum { N = 48000, OAF = LE_INST_FX_OLD_AUTO_FILTER };
+  static const ifx_setting all[] = {{LE_IFX_OAF_CUTOFF, 70}, {LE_IFX_OAF_RESONANCE, 0.5f},
+                                    {LE_IFX_OAF_MORPH, 0.3f}, {LE_IFX_OAF_DRIVE, 6},
+                                    {LE_IFX_OAF_LFO_RATE, 1.3f}, {0, 0}};
+  static const ifx_kind kinds[] = {
+    {{{LE_IFX_OAF_TYPE, 0}},
+     {0.644232f, 0.327047f, 0.219184f, -0.507959f, -0.639488f, 0.507957f}},
+    {{{LE_IFX_OAF_TYPE, 1}, {LE_IFX_OAF_STEEP, 0}},
+     {0.100592f, 0.124301f, 0.026355f, 0.336668f, 0.083211f, -0.336667f}},
+    {{{LE_IFX_OAF_TYPE, 2}},
+     {-0.221751f, -0.262341f, -0.047604f, 0.254473f, 0.143547f, -0.254470f}},
+    {{{LE_IFX_OAF_TYPE, 3}},
+     {0.522146f, 0.031613f, 0.084112f, -0.126497f, -0.434810f, 0.126498f}},
+    {{{LE_IFX_OAF_MORPH, 0.7f}, {LE_IFX_OAF_TYPE, 4}},
+     {0.378923f, 0.018813f, 0.024247f, -0.045421f, -0.262013f, 0.045422f}},
+    {{{LE_IFX_OAF_CIRCUIT, 1}},
+     {0.939521f, 0.523504f, 0.689231f, -0.099889f, -0.888325f, 0.088003f}},
+    {{{LE_IFX_OAF_CIRCUIT, 2}},
+     {0.934077f, 0.555745f, 0.743094f, -0.142665f, -1.066954f, 0.125999f}},
+    {{{LE_IFX_OAF_CIRCUIT, 3}},
+     {1.191058f, 0.724797f, 0.678059f, 0.069514f, -1.308194f, -0.087358f}},
+    {{{LE_IFX_OAF_CIRCUIT, 4}},
+     {0.881283f, 0.566867f, 0.788994f, -0.043260f, -0.983140f, 0.025228f}},
+    {{{LE_IFX_OAF_TYPE, 1}, {LE_IFX_OAF_CIRCUIT, 4}, {LE_IFX_OAF_STEEP, 0}},
+     {0.078728f, 0.106356f, -0.154356f, 0.584684f, 0.309508f, -0.585196f}},
+    {{{LE_IFX_OAF_TYPE, 2}, {LE_IFX_OAF_OSR_CIRCUIT, 1}},
+     {-0.242128f, -0.254346f, -0.153307f, 0.044324f, 0.229784f, -0.045162f}},
+    {{{LE_IFX_OAF_MORPH, 0.7f}, {LE_IFX_OAF_TYPE, 4}, {LE_IFX_OAF_OSR_CIRCUIT, 1}},
+     {0.375267f, 0.025366f, 0.016994f, -0.010981f, -0.266312f, 0.007855f}},
+    {{{LE_IFX_OAF_ENV_AMOUNT, 40}, {LE_IFX_OAF_ATTACK, 2}},
+     {0.640911f, 0.311006f, -0.112523f, -0.471061f, -0.384285f, 0.422329f}},
+    {{{LE_IFX_OAF_ENV_AMOUNT, -40}, {LE_IFX_OAF_RELEASE, 30}},
+     {0.644593f, 0.329066f, 0.516059f, -0.083610f, 0.431956f, -0.114867f}},
+    {{{LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 12}},
+     {0.644232f, 0.327047f, -0.050533f, 0.390011f, -0.890196f, 0.521886f}},
+    {{{LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 12}, {LE_IFX_OAF_LFO_WAVE, 1}},
+     {0.644232f, 0.327047f, -0.071924f, 0.114352f, 0.162850f, 0.457104f}},
+    {{{LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 12}, {LE_IFX_OAF_LFO_WAVE, 2},
+      {LE_IFX_OAF_LFO_SPIN_ON, 1}, {LE_IFX_OAF_LFO_SPIN, 0.4f}},
+     {0.644232f, 0.327047f, 0.490499f, -0.464835f, -0.708972f, 0.580925f}},
+    {{{LE_IFX_OAF_LFO_AMOUNT, 12}, {LE_IFX_OAF_LFO_SYNC, 1}, {LE_IFX_OAF_LFO_BEATS, 2},
+      {LE_IFX_OAF_LFO_WAVE, 3}, {LE_IFX_OAF_LFO_OFFSET, 90}},
+     {0.644232f, 0.327047f, 0.143148f, 0.421140f, -0.449166f, 0.265004f}},
+    {{{LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 12}, {LE_IFX_OAF_LFO_WAVE, 4},
+      {LE_IFX_OAF_LFO_PHASE, 90}},
+     {0.644232f, 0.327047f, -0.011902f, -0.545520f, -0.522356f, 0.503480f}},
+    {{{LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 12}, {LE_IFX_OAF_LFO_QUANTIZE, 1},
+      {LE_IFX_OAF_LFO_GRID, 0}},
+     {0.644232f, 0.327047f, 0.219184f, -0.507959f, -0.639488f, 0.507957f}},
+    {{{LE_IFX_OAF_CUTOFF, 125}, {LE_IFX_OAF_LFO_RATE, 9}, {LE_IFX_OAF_LFO_AMOUNT, 30},
+      {LE_IFX_OAF_LIMIT, 127}},
+     {0.339887f, -0.363635f, -0.178562f, -0.343071f, 0.022818f, 0.291942f}},
+  };
+  ifx_kinds_are(OAF, all, kinds, sizeof(kinds) / sizeof(kinds[0]));
+  float v[LE_IFX_OAF_PARAMS];
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)sin(6.283185307179586 * 1000.0 * i / 48000.0);
+  }
+  /* a random wave of its own on each side, or one for both */
+  for (int wave = 5; wave < 7; ++wave) {
+    CHECK(le_inst_fx_defaults(OAF, v, LE_IFX_OAF_PARAMS) == LE_OK);
+    v[LE_IFX_OAF_CUTOFF] = 83.0f;
+    v[LE_IFX_OAF_LFO_AMOUNT] = 30.0f;
+    v[LE_IFX_OAF_LFO_WAVE] = (float)wave;
+    v[LE_IFX_OAF_LFO_RATE] = 5.0f;
+    ifx_run(OAF, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    double differs = 0.0;
+    for (int32_t i = 0; i < N; ++i) differs += fabs((double)g_ifx_out[0][i] - g_ifx_out[1][i]) / N;
+    CHECK(wave == 5 ? differs > 0.01 : differs == 0.0);
+  }
+  /* in steps it plays each value of the wave a step late: a square wave of
+   * two beats, taken every beat */
+  CHECK(le_inst_fx_defaults(OAF, v, LE_IFX_OAF_PARAMS) == LE_OK);
+  v[LE_IFX_OAF_CUTOFF] = 83.0f;
+  v[LE_IFX_OAF_LFO_AMOUNT] = 30.0f;
+  v[LE_IFX_OAF_LFO_WAVE] = 1.0f;
+  v[LE_IFX_OAF_LFO_SYNC] = v[LE_IFX_OAF_LFO_QUANTIZE] = 1.0f;
+  v[LE_IFX_OAF_LFO_BEATS] = 9.0f; /* a beat */
+  v[LE_IFX_OAF_LFO_GRID] = 2.0f;  /* half of one */
+  ifx_run(OAF, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  CHECK(ifx_holds(1000.0f, 12000 + 2400, 9600) > 0.45);
+  CHECK(ifx_holds(1000.0f, 24000 + 2400, 9600) < 0.05);
+  CHECK(ifx_holds(1000.0f, 36000 + 2400, 9600) > 0.45);
+  /* and one that starts near the end of its cycle stays within it */
+  v[LE_IFX_OAF_CUTOFF] = 60.0f;
+  v[LE_IFX_OAF_LFO_AMOUNT] = 12.0f;
+  v[LE_IFX_OAF_LFO_BEATS] = v[LE_IFX_OAF_LFO_PHASE] = 0.0f;
+  v[LE_IFX_OAF_LFO_OFFSET] = 355.0f;
+  ifx_run(OAF, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  for (int step = 0; step < 4; ++step) CHECK(ifx_holds(1000.0f, step * 12000 + 2400, 9600) < 0.2);
+}
+
+/* Switches of the Auto Filters' waves, thrown while they play. */
+static void test_instrument_fx_auto_filter_live(void) {
+  printf("test_instrument_fx_auto_filter_live\n");
+  float v[LE_INST_FX_MAX_PARAMS], x[2][64];
+  /* stepped, moving and stepped again, the old one plays on as loud */
+  const le_inst_fx* fx = le_inst_fx_find(LE_INST_FX_OLD_AUTO_FILTER);
+  void* d = calloc(1, fx->size(48000));
+  CHECK(le_inst_fx_defaults(LE_INST_FX_OLD_AUTO_FILTER, v, LE_IFX_OAF_PARAMS) == LE_OK);
+  v[LE_IFX_OAF_CUTOFF] = 70.0f;
+  v[LE_IFX_OAF_LFO_AMOUNT] = 30.0f;
+  v[LE_IFX_OAF_LFO_RATE] = 5.0f;
+  v[LE_IFX_OAF_LFO_GRID] = 9.0f;
+  v[LE_IFX_OAF_LFO_QUANTIZE] = 1.0f;
+  fx->init(d, 48000, v);
+  float peak = 0.0f;
+  for (int32_t b = 0; b < 1500; ++b) {
+    if (b == 20 || b == 60) {
+      v[LE_IFX_OAF_LFO_QUANTIZE] = b == 20 ? 0.0f : 1.0f;
+      fx->set_values(d, v);
+    }
+    for (int32_t i = 0; i < 64; ++i) x[0][i] = x[1][i] = 0.3f * sinf((float)(b * 64 + i) * 0.05f);
+    fx->process(d, x[0], x[1], 64);
+    for (int32_t i = 0; i < 64; ++i) peak = isfinite(x[0][i]) ? fmaxf(peak, fabsf(x[0][i])) : INFINITY;
+  }
+  CHECK(peak > 0.1f && peak < 1.0f);
+  free(d);
+  /* after spinning, the sides are as far apart as the phase says */
+  fx = le_inst_fx_find(LE_INST_FX_AUTO_FILTER);
+  d = calloc(1, fx->size(48000));
+  CHECK(le_inst_fx_defaults(LE_INST_FX_AUTO_FILTER, v, LE_IFX_AFL_PARAMS) == LE_OK);
+  v[LE_IFX_AFL_FREQUENCY] = 800.0f;
+  v[LE_IFX_AFL_LFO_AMOUNT] = 0.4f;
+  v[LE_IFX_AFL_LFO_HZ] = 5.0f;
+  v[LE_IFX_AFL_LFO_SPIN_ON] = 1.0f;
+  v[LE_IFX_AFL_LFO_SPIN] = 0.3f;
+  fx->init(d, 48000, v);
+  float spinning = 0.0f, after = 0.0f;
+  for (int32_t b = 0; b < 1500; ++b) {
+    if (b == 700) {
+      v[LE_IFX_AFL_LFO_SPIN_ON] = 0.0f;
+      fx->set_values(d, v);
+    }
+    for (int32_t i = 0; i < 64; ++i) x[0][i] = x[1][i] = 0.3f * sinf((float)(b * 64 + i) * 0.05f);
+    fx->process(d, x[0], x[1], 64);
+    float* apart = b < 700 ? &spinning : &after;
+    for (int32_t i = 0; b < 700 || b > 1000 ? i < 64 : 0; ++i) {
+      *apart = fmaxf(*apart, fabsf(x[0][i] - x[1][i]));
+    }
+  }
+  CHECK(spinning > 0.05f && after < 1e-4f);
+  free(d);
+}
+
 /* Switched off while it rings and on again later, an effect starts from
  * silence. */
 static void test_instrument_fx_off_and_on(void) {
@@ -1405,6 +2112,7 @@ static void test_instrument_fx_off_and_on(void) {
     if (kIfxAll[k] == LE_INST_FX_UTILITY) on[LE_IFX_UTL_GAIN] = 0.5f;
     if (kIfxAll[k] == LE_INST_FX_COMPRESSOR) on[LE_IFX_CMP_THRESHOLD] = 0.01f;
     if (kIfxAll[k] == LE_INST_FX_GLUE) on[LE_IFX_GLU_MAKEUP] = 6.0f;
+    if (kIfxAll[k] == LE_INST_FX_AUTO_PAN) on[LE_IFX_APN_AMOUNT] = 1.0f;
     memcpy(off, on, sizeof(off));
     off[0] = 0.0f;
     CHECK(le_fx_slot_set(&s, 48000, &kIfxAll[k], 1, on, NULL) == LE_OK);
@@ -1697,6 +2405,13 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_redux();
   test_instrument_fx_glue();
   test_instrument_fx_eq_three();
+  test_instrument_fx_older();
+  test_instrument_fx_pedal();
+  test_instrument_fx_auto_pan();
+  test_instrument_fx_shifter();
+  test_instrument_fx_auto_filter();
+  test_instrument_fx_old_auto_filter();
+  test_instrument_fx_auto_filter_live();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();
