@@ -95,7 +95,18 @@ void main() {
         ],
         ['track1', 'track2', 'track3', 'track4'],
       );
-      expect(mute.title, 'TRACKS MODE');
+      expect(mute.title, 'MUTE MODE');
+      expect(of(InteractionMode.record)!.title, 'TRACKS MODE');
+      expect(
+        readoutPedalsOf(
+          lookupAppLocalizations(const Locale('es')),
+          mode: InteractionMode.mute,
+          bank: 0,
+          trackNames: names,
+          selected: (channel: 0, undoAlone: true, redoAlone: true),
+        )!.title,
+        'MODO SILENCIAR',
+      );
       expect(pedal(mute, 'mode').exit, isFalse);
     });
 

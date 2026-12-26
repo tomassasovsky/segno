@@ -382,6 +382,11 @@ static void rdx_process(void* p, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t rdx_latency(int32_t sample_rate, const float* v) {
+  (void)sample_rate;
+  return v[LE_IFX_RDX_ECO] == 0.0f ? 64 : 0;
+}
+
 const le_inst_fx le_ifx_redux = {
     .id = LE_INST_FX_REDUX,
     .params = LE_IFX_RDX_PARAMS,
@@ -392,4 +397,5 @@ const le_inst_fx le_ifx_redux = {
     .set_values = rdx_set_values,
     .reset = rdx_reset,
     .process = rdx_process,
+    .latency = rdx_latency,
 };

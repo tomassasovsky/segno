@@ -206,23 +206,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                 soundId: id,
                 params: params,
               ),
-              final AbletonSound sound => SessionAbletonSound(
-                device: sound.device,
-                preset: sound.presetName,
-                values: sound.values,
-                wavetables: sound.wavetables,
-                zones: [
-                  for (final zone in sound.zones)
-                    SessionSampleZone(place: zone.place, values: zone.values),
-                ],
-                effects: [
-                  for (final effect in sound.effects)
-                    SessionSoundEffect(
-                      device: effect.device,
-                      values: effect.values,
-                    ),
-                ],
-              ),
+              final AbletonSound sound => _sessionSoundOf(sound),
             },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
@@ -275,20 +259,7 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
                 id: soundId,
                 params: params,
               ),
-              final SessionAbletonSound sound => AbletonSound(
-                device: sound.device,
-                presetName: sound.preset,
-                values: sound.values,
-                wavetables: sound.wavetables,
-                zones: [
-                  for (final zone in sound.zones)
-                    SampleZone(place: zone.place, values: zone.values),
-                ],
-                effects: [
-                  for (final effect in sound.effects)
-                    AbletonEffect(device: effect.device, values: effect.values),
-                ],
-              ),
+              final SessionAbletonSound sound => _soundFromSession(sound),
             },
             midi: MidiNoteInput(
               enabled: i.midi.enabled,
@@ -321,6 +292,114 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
           Tombstone(slot: t.slot, name: t.name),
       ],
     );
+
+SessionAbletonSound _sessionSoundOf(AbletonSound sound) => SessionAbletonSound(
+  device: sound.device,
+  preset: sound.presetName,
+  values: sound.values,
+  wavetables: sound.wavetables,
+  zones: [
+    for (final zone in sound.zones)
+      SessionSampleZone(place: zone.place, values: zone.values),
+  ],
+  effects: _sessionEffectsOf(sound.effects),
+  chains: [
+    for (final chain in sound.chains)
+      SessionSoundChain(
+        sound: _sessionSoundOf(chain.sound),
+        pad: switch (chain.pad) {
+          null => null,
+          ChainPad(:final note, :final plays, :final choke) => SessionChainPad(
+            note: note,
+            plays: plays,
+            choke: choke,
+          ),
+        },
+        keys: _sessionRangeOf(chain.keys),
+        velocities: _sessionRangeOf(chain.velocities),
+        output: chain.output,
+        sends: chain.sends,
+      ),
+  ],
+  returns: [
+    for (final each in sound.returns)
+      SessionSoundReturn(
+        effects: _sessionEffectsOf(each.effects),
+        output: each.output,
+        sends: each.sends,
+      ),
+  ],
+);
+
+List<SessionSoundEffect> _sessionEffectsOf(List<AbletonEffect> effects) => [
+  for (final effect in effects)
+    SessionSoundEffect(
+      device: effect.device,
+      values: effect.values,
+      samples: effect.samples,
+    ),
+];
+
+SessionChainRange _sessionRangeOf(ChainRange range) => SessionChainRange(
+  low: range.low,
+  high: range.high,
+  fadeLow: range.fadeLow,
+  fadeHigh: range.fadeHigh,
+);
+
+AbletonSound _soundFromSession(SessionAbletonSound sound) => AbletonSound(
+  device: sound.device,
+  presetName: sound.preset,
+  values: sound.values,
+  wavetables: sound.wavetables,
+  zones: [
+    for (final zone in sound.zones)
+      SampleZone(place: zone.place, values: zone.values),
+  ],
+  effects: _effectsFromSession(sound.effects),
+  chains: [
+    for (final chain in sound.chains)
+      AbletonChain(
+        sound: _soundFromSession(chain.sound),
+        pad: switch (chain.pad) {
+          null => null,
+          SessionChainPad(:final note, :final plays, :final choke) => ChainPad(
+            note: note,
+            plays: plays,
+            choke: choke,
+          ),
+        },
+        keys: _rangeFromSession(chain.keys),
+        velocities: _rangeFromSession(chain.velocities),
+        output: chain.output,
+        sends: chain.sends,
+      ),
+  ],
+  returns: [
+    for (final each in sound.returns)
+      AbletonReturn(
+        effects: _effectsFromSession(each.effects),
+        output: each.output,
+        sends: each.sends,
+      ),
+  ],
+);
+
+List<AbletonEffect> _effectsFromSession(List<SessionSoundEffect> effects) => [
+  for (final effect in effects)
+    AbletonEffect(
+      device: effect.device,
+      values: effect.values,
+      samples: effect.samples,
+    ),
+];
+
+ChainRange _rangeFromSession(SessionChainRange range) => ChainRange(
+  low: range.low,
+  high: range.high,
+  fadeLow: range.fadeLow,
+  fadeHigh: range.fadeHigh,
+);
 
 /// The manifest form of the looper domain's [setup].
 SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {

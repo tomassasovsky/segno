@@ -1103,7 +1103,7 @@ static void le_return_predict(le_engine* engine, le_track* t, int32_t kept,
  * paths so a pending arm can't fire a surprise recording on an emptied track.
  * Returns the DISARM push result (LE_OK when there was no arm to cancel) —
  * the internal callers discard it, le_engine_cancel_arm reports it. */
-static int32_t le_cancel_arm(le_engine* engine, int32_t channel);
+static int32_t le_undo_arm(le_engine* engine, int32_t channel);
 static int32_t le_post_clock_command(le_engine* engine, int32_t code,
                                        int32_t value);
 
@@ -1148,7 +1148,7 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
     if (t->redo_count >= LE_POOL_SLOTS) break;
     le_stage_played_image(engine, channel);
     if (le_push(engine, LE_CMD_UNDO_TO_EMPTY, channel, 0.0f) != LE_OK) break;
-    le_cancel_arm(engine, channel);
+    le_undo_arm(engine, channel);
     (void)le_redo_push(t, base);
     t->empty_len = len;
     le_mark_empty_cmd(engine, t);
@@ -1853,7 +1853,7 @@ static int le_effective_quantize(le_engine* engine, int32_t channel) {
  * audio thread to clear the pending flag. Arming creates no undo layer (layers
  * are captured per pass once the overdub actually runs), so there is nothing
  * to reverse. No-op when the track is not armed. */
-static int32_t le_cancel_arm(le_engine* engine, int32_t channel) {
+static int32_t le_drop_arm(le_engine* engine, int32_t channel, int undo) {
   if (!engine->armed[channel]) return LE_OK; /* nothing to cancel */
   engine->armed[channel] = 0;
   /* The push can fail — a full ring (stalled audio callbacks on a lost
@@ -1861,9 +1861,20 @@ static int32_t le_cancel_arm(le_engine* engine, int32_t channel) {
    * audio thread even though control now reads unarmed. The internal callers
    * are void and have always discarded this; returning it is what lets the
    * public le_engine_cancel_arm tell its caller the arm may still fire. */
-  const int32_t rc = le_push(engine, LE_CMD_DISARM, channel, 0.0f);
+  const int32_t rc =
+      le_push(engine, LE_CMD_DISARM, channel, undo ? 1.0f : 0.0f);
   if (rc == LE_OK) le_ticket_launch_cancel(engine, channel);
   return rc;
+}
+
+/* The player's own cancel: a stop that waited for that arm goes with it. */
+static int32_t le_cancel_arm(le_engine* engine, int32_t channel) {
+  return le_drop_arm(engine, channel, 0);
+}
+
+/* An Undo's: the pass or the take goes, and a stop that waited stays. */
+static int32_t le_undo_arm(le_engine* engine, int32_t channel) {
+  return le_drop_arm(engine, channel, 1);
 }
 
 /* What [t] sounds as while a Bounce is on its way: what it published, since a
@@ -1878,15 +1889,24 @@ static int32_t le_sounding_state(le_track* t) {
  * ticking — with everything parked or empty the clock is HELD at the top
  * (advance_transport_frame's idle branch), so a deferred action would wait
  * forever. Callers act immediately instead: the held position IS the top. */
-static int le_transport_active(le_engine* engine) {
+static int le_transport_active(le_engine* engine, int32_t except) {
   for (int32_t c = 0; c < engine->track_count; ++c) {
     const int32_t st = le_sounding_state(&engine->tracks[c]);
     if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
         st == LE_TRACK_OVERDUBBING) {
       return 1;
     }
+    /* A Play waiting for the loop's top keeps the clock running (SEG-201). */
+    const uint32_t wait = atomic_load_explicit(&engine->wait[c].a_wait,
+                                               memory_order_relaxed);
+    if (c != except && (wait & 0xFFu) == LE_TRACK_WAIT_START) return 1;
   }
-  return 0;
+  /* So does a section waiting for the one before it, which may have stopped
+   * already. */
+  const int32_t target =
+      (int32_t)(atomic_load_explicit(&engine->a_song_queue,
+                                     memory_order_relaxed) & 0x7Fu) - 1;
+  return target >= 0 && target != except;
 }
 
 /* Whether rhythm track [c] records a first take that no posted press ends: a
@@ -2681,7 +2701,7 @@ static le_record_admission le_classify_record(le_engine* e, int channel) {
       !(load_i32(&e->a_record_start) > 0 && !has_master);
   const int quantized = !handoff && (le_effective_quantize(e, channel) ||
       (state == LE_TRACK_EMPTY && le_take_starts_at_top(e, channel))) &&
-      has_master && le_transport_active(e);
+      has_master && le_transport_active(e, channel);
   if (e->armed[channel] && load_i32(&t->a_pending)) {
     const int trigger = e->armed_trigger[channel];
     if ((sound && trigger == 1) || (!sound && quantized && trigger == 0)) return LE_RECORD_CANCEL;
@@ -2872,7 +2892,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       st == LE_TRACK_EMPTY && le_take_starts_at_top(engine, channel);
   const int quantized_arm = !handoff_arm &&
       (le_effective_quantize(engine, channel) || sync_force_arm) &&
-      capture_has_master && le_transport_active(engine);
+      capture_has_master && le_transport_active(engine, channel);
   /* Whether a fresh take zeroes its live slots (le_prepare_new_capture
    * below): its heard image is zeroed with them, and the #1146 guard weighs
    * the same verdict (#1713). */
@@ -3286,17 +3306,24 @@ int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
   }
   return le_push(engine, LE_CMD_SPARE_TAIL, channel, 0.0f);
 }
-int32_t le_engine_play(le_engine* engine, int32_t channel) {
+static int32_t le_play(le_engine* engine, int32_t channel, int aligned) {
   if (!engine || channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
   if (le_launch_cancellable(&engine->tracks[channel]))
     return le_engine_cancel_arm(engine, channel);
   if (engine && engine->record_start_command > atomic_load_explicit(
       &engine->a_commands_published, memory_order_acquire)) return LE_ERR_NOT_READY;
-  const int32_t rc = le_push(engine, LE_CMD_PLAY, channel, 0.0f);
+  const int32_t rc =
+      le_push(engine, LE_CMD_PLAY, channel, aligned ? 1.0f : 0.0f);
   /* handle_play routes a track still in its launch grace to handle_record,
    * which empties the take: ticket a PLAY that drains against one (#1146). */
   if (rc == LE_OK) le_ticket_launch_cancel(engine, channel);
   return rc;
+}
+int32_t le_engine_play(le_engine* engine, int32_t channel) {
+  return le_play(engine, channel, 0);
+}
+int32_t le_engine_play_aligned(le_engine* engine, int32_t channel) {
+  return le_play(engine, channel, 1);
 }
 /* Builds the restore point for a clear about to be posted on `t` (control
  * thread), or returns 0 when there is nothing worth restoring — an already-empty
@@ -3696,14 +3723,16 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
      * audio thread drains it, the queued tap swaps it out, and the swap
      * leaves it on the redo stack. A pass that wrote nothing still retires
      * (the pre-pass image) and the tap then peels the previous layer. */
-    (void)le_cancel_arm(engine, channel);
+    (void)le_undo_arm(engine, channel);
     /* Once per punch-out. A second tap before the audio thread drains the
      * first would post a second RECORD, and the audio thread applies the
      * pair as punch-out then punch-IN: asking to remove two passes would
      * leave the track recording input again. The peel still queues, because
      * that is what the tap asked for. */
     if (!t->dub_punch_out_posted) {
-      const int32_t rc = le_push(engine, LE_CMD_RECORD, channel, 0.0f);
+      const int32_t rc = le_push_cmd(
+          engine, (le_command){.code = LE_CMD_RECORD,
+                               .clock = {.value = channel, .undo = 1}});
       if (rc != LE_OK) return rc;
       t->dub_punch_out_posted = 1;
     }
@@ -3716,7 +3745,7 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
      * the audio thread's to decide, so the redo entry is filed when
      * LE_EVT_TAKE_CANCELLED comes back; checked here that it will fit. */
     if (t->redo_count >= LE_POOL_SLOTS) return LE_ERR_INVALID;
-    (void)le_cancel_arm(engine, channel);
+    (void)le_undo_arm(engine, channel);
     const int32_t rc = le_push(engine, LE_CMD_CANCEL_TAKE, channel, 0.0f);
     if (rc != LE_OK) return rc;
     t->queued_undo = 0;
@@ -3786,7 +3815,7 @@ int32_t le_engine_undo(le_engine* engine, int32_t channel) {
   }
   /* An emptied track must not have a quantized/auto-record arm still pending —
    * it would fire a surprise fresh recording at the next loop top. */
-  le_cancel_arm(engine, channel);
+  le_undo_arm(engine, channel);
   (void)le_redo_push(t, base);
   t->empty_len = len;
   le_mark_empty_cmd(engine, t);
@@ -4855,7 +4884,8 @@ static int32_t le_stop_record(le_engine* engine, int32_t channel, int park,
   if (cohort && !park) return le_engine_cancel_count_in(engine);
   if (state == LE_TRACK_RECORDING || state == LE_TRACK_OVERDUBBING) {
     const int quantized = le_effective_quantize(engine, channel) &&
-        le_rig_effective_master_len(engine) > 0 && le_transport_active(engine);
+        le_rig_effective_master_len(engine) > 0 &&
+      le_transport_active(engine, channel);
     const int pending = engine->armed[channel] && load_i32(&t->a_pending);
     if (pending && quantized && engine->armed_trigger[channel] != 0)
       return LE_ERR_INVALID;
@@ -4894,6 +4924,46 @@ int32_t le_engine_stop_record_control(le_engine* engine, int32_t channel) {
 int32_t le_engine_stop_record_park(le_engine* engine, int32_t channel,
                                    int32_t following) {
   return le_stop_record(engine, channel, 1, following);
+}
+
+int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
+                                  int32_t when, float seconds, int32_t all) {
+  if (!engine || channel < 0 || channel >= engine->track_count ||
+      when < LE_STOP_NOW || when > LE_STOP_FADE ||
+      (when == LE_STOP_FADE && (!isfinite(seconds) || seconds < 0.0f))) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire))
+    return LE_ERR_NOT_RUNNING;
+  le_engine_drain_events(engine);
+  int cohort = load_i32(&engine->a_counting_in);
+  for (int32_t c = 0; c < engine->track_count; ++c)
+    cohort |= load_i32(&engine->tracks[c].a_launch_grace);
+  /* As le_stop_record: a stop that saw a countdown cancels it, and never
+   * finishes the take that begins meanwhile. */
+  if (cohort) return le_engine_cancel_count_in(engine);
+  const int state = le_effective_state(&engine->tracks[channel]);
+  const int grid =
+      (state == LE_TRACK_RECORDING ||
+       (state == LE_TRACK_OVERDUBBING && when != LE_STOP_END)) &&
+      le_effective_quantize(engine, channel) &&
+      le_rig_effective_master_len(engine) > 0 &&
+      le_transport_active(engine, channel);
+  const int32_t rc = le_push_cmd(
+      engine, (le_command){.code = LE_CMD_STOP_TRACK,
+                           .stop_track = {.channel = channel,
+                                          .when = (uint8_t)when,
+                                          .all = all != 0,
+                                          .grid = (uint8_t)grid,
+                                          .seconds = seconds}});
+  if (rc != LE_OK) return rc;
+  engine->armed[channel] = grid;
+  engine->armed_trigger[channel] = 0;
+  /* Any capture it ends may be a void take, on the tracks it takes along
+   * too. */
+  for (int32_t c = 0; c < engine->track_count; ++c)
+    le_ticket_emptying(engine, c);
+  return rc;
 }
 
 int32_t le_engine_finalize_take(le_engine* engine, int32_t channel) {
@@ -4993,6 +5063,7 @@ int32_t le_engine_restore_tempo(le_engine* engine, float bpm, int32_t source) {
       engine->clock_commands_posted !=
           atomic_load_explicit(&engine->a_clock_commands_applied,
                                memory_order_acquire)) return LE_ERR_NOT_READY;
+  if (le_transport_active(engine, -1)) return LE_ERR_NOT_READY;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];
     const int32_t state = le_effective_state(t);
