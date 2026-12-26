@@ -24,12 +24,11 @@ class _FullStore extends FakeKeyValueStore {
 void main() {
   setUpAll(loadBundledFonts);
 
-  testWidgets('a name that could not be saved keeps the sheet open saying so, '
-      'and saves on the next try (SEG-152)', (tester) async {
-    final store = _FullStore();
-    final settings = SettingsRepository(store: store);
-    final cubit = TracksCubit(settings: settings);
-    addTearDown(cubit.close);
+  final sheet = find.byKey(const Key('console_rename_sheet'));
+  final cancel = find.byKey(const Key('console_rename_cancel'));
+  final error = find.byKey(const Key('console_rename_error'));
+
+  Future<void> open(WidgetTester tester, TracksCubit cubit) async {
     await tester.pumpApp(
       Builder(
         builder: (context) => TextButton(
@@ -46,11 +45,72 @@ void main() {
       ),
       largeText: true,
     );
-    final sheet = find.byKey(const Key('console_rename_sheet'));
-    final error = find.byKey(const Key('console_rename_error'));
-
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('Cancel after a refused save leaves the old name (SEG-152)', (
+    tester,
+  ) async {
+    final cubit = TracksCubit(
+      settings: SettingsRepository(store: _FullStore()),
+    );
+    addTearDown(cubit.close);
+    await open(tester, cubit);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(cubit.state.given, isEmpty);
+  });
+
+  testWidgets('while a session operation holds the rename, Cancel drops it '
+      '(SEG-152)', (tester) async {
+    final settings = SettingsRepository(store: FakeKeyValueStore());
+    final cubit = TracksCubit(settings: settings);
+    addTearDown(cubit.close);
+    final end = Completer<void>();
+    cubit.holdRenames(end.future);
+    await open(tester, cubit);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsOneWidget);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    end.complete();
+    await tester.pumpAndSettle();
+    expect(cubit.state.given, isEmpty);
+    expect(await settings.loadTrackNames(), isNull);
+  });
+
+  testWidgets("another session's names close the sheet with no error "
+      '(SEG-152)', (tester) async {
+    final cubit = TracksCubit(
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    addTearDown(cubit.close);
+    final end = Completer<void>();
+    cubit.holdRenames(end.future);
+    await open(tester, cubit);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await cubit.install({0: 'KEYS'});
+    end.complete();
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(cubit.state.given, {0: 'KEYS'});
+  });
+
+  testWidgets('a name that could not be saved keeps the sheet open saying so, '
+      'and saves on the next try (SEG-152)', (tester) async {
+    final store = _FullStore();
+    final settings = SettingsRepository(store: store);
+    final cubit = TracksCubit(settings: settings);
+    addTearDown(cubit.close);
+    await open(tester, cubit);
     final size = tester.getSize(sheet);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();

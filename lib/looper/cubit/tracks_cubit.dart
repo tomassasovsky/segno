@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/model/track_rename_result.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'tracks_state.dart';
@@ -24,18 +25,20 @@ class TracksCubit({
         TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
       );
 
-  /// The read in flight; false when it failed, or the names given meanwhile
-  /// could not be written with it.
+  /// The read in flight; false when it failed.
   Future<bool>? _loading;
 
   /// Whether the state holds the stored names, so writing it loses none.
   bool _known = false;
 
-  /// The names given while the stored ones were not known, which go over them.
-  final Map<int, String> _early = {};
-
   /// How many times a session's names replaced those shown.
   int _installs = 0;
+
+  /// How many times a rename was cancelled.
+  int _cancels = 0;
+
+  /// Completes when the name being written is stored or refused.
+  Future<void>? _saving;
 
   /// Completes when the session operation that holds renames back ends.
   Future<void>? _held;
@@ -57,12 +60,7 @@ class TracksCubit({
       final names = await _settings.loadTrackNames() ?? console;
       if (_known || isClosed) return true;
       _known = true;
-      emit(
-        TracksState(names: _listOf({...names, ..._early}), console: console),
-      );
-      if (_early.isEmpty) return true;
-      _early.clear();
-      await _settings.saveTrackNames(state.given);
+      emit(TracksState(names: _listOf(names), console: console));
       return true;
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
@@ -70,10 +68,12 @@ class TracksCubit({
     }
   }
 
-  /// Loads the names, or throws when they cannot be read: a session must not
-  /// be saved with default names over the ones it had.
+  /// Loads the names and lets the one being written finish, or throws when
+  /// they cannot be read: a session must not be saved with default names over
+  /// the ones it had.
   Future<void> settle() async {
     await load();
+    await _saving;
     if (!_known) throw StateError('the track names could not be read');
   }
 
@@ -89,39 +89,64 @@ class TracksCubit({
     );
   }
 
-  /// Renames track [channel] and persists the new [name]. While the stored
-  /// names cannot be read, the new one is only shown: it is written with them
-  /// once they can. A rename held back while another session's names came in
-  /// is dropped: it was for a track of the session that left. A failed save
-  /// keeps the name for this run and calls [onNotSaved].
+  /// Renames track [channel]: the new [name] is stored, then shown, and
+  /// [onResult] hears what became of it. One that can't be stored changes
+  /// nothing. It waits for a session operation that holds renames back and for
+  /// the stored names; [cancelRename], or another session's names coming in
+  /// meanwhile, drops it.
   Future<void> rename(
     int channel,
     String name, {
-    void Function()? onNotSaved,
+    void Function(TrackRenameResult result)? onResult,
   }) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
+    final result = await _rename(channel, name.trim());
+    onResult?.call(result);
+  }
+
+  /// Drops a rename that is not stored yet.
+  void cancelRename() => _cancels++;
+
+  Future<TrackRenameResult> _rename(int channel, String name) async {
+    if (name.isEmpty || channel < 0 || channel >= state.names.length) {
+      return TrackRenameResult.dropped;
+    }
     final installs = _installs;
-    while (_held != null) {
-      await _held;
+    final cancels = _cancels;
+    bool dropped() => isClosed || installs != _installs || cancels != _cancels;
+    while (true) {
+      if (dropped()) return TrackRenameResult.dropped;
+      if (_held ?? _saving case final wait?) {
+        await wait;
+      } else if (_known) {
+        break;
+      } else if (!await _load()) {
+        return dropped() ? TrackRenameResult.dropped : TrackRenameResult.failed;
+      }
     }
-    if (isClosed || installs != _installs) return;
-    emit(
-      TracksState(
-        names: [...state.names]..[channel] = trimmed,
-        console: state.console,
-      ),
+    final next = TracksState(
+      names: [...state.names]..[channel] = name,
+      console: state.console,
     );
-    if (!_known) {
-      _early[channel] = trimmed;
-      if (!await _load()) onNotSaved?.call();
-      return;
-    }
+    final saving = Completer<void>();
+    _saving = saving.future;
     try {
-      await _settings.saveTrackNames(state.given);
+      await _settings.saveTrackNames(next.given);
+      if (!dropped()) {
+        emit(next);
+        return TrackRenameResult.saved;
+      }
+      // Cancelled as it was written: the old names go back. An install writes
+      // the session's own over it.
+      if (cancels != _cancels && installs == _installs) {
+        await _settings.saveTrackNames(state.given);
+      }
+      return TrackRenameResult.dropped;
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
-      onNotSaved?.call();
+      return dropped() ? TrackRenameResult.dropped : TrackRenameResult.failed;
+    } finally {
+      _saving = null;
+      saving.complete();
     }
   }
 
@@ -133,9 +158,9 @@ class TracksCubit({
   /// that is not in [names] gets its default one.
   Future<void> install(Map<int, String> names) async {
     _known = true;
-    _early.clear();
     _installs++;
     emit(TracksState(names: _listOf(names), console: state.console));
+    await _saving;
     await _settings.saveTrackNames(state.given);
   }
 

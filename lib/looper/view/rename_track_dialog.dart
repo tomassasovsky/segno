@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/track_rename_result.dart';
 
 /// Asks for a new name for track [channel] (current name [current]) and
 /// persists the result through [cubit]. Shared by the Tracks grid and the
@@ -20,7 +21,7 @@ Future<void> showRenameTrackDialog({
   final l10n = context.l10n;
   // The KeyboardRename board: the track by number, what renaming leaves
   // alone, and caps locked, since tracks are named in capitals.
-  await showConsoleRenameSheet(
+  final name = await showConsoleRenameSheet(
     context,
     title: l10n.keyboardRenameTrackTitle(channel + 1),
     hint: l10n.keyboardRenameTrackHint,
@@ -28,11 +29,16 @@ Future<void> showRenameTrackDialog({
     capsLock: true,
     current: current,
     fieldLabel: l10n.tracksRenameSheetTitle,
-    // A name that could not be saved keeps the sheet open, saying so.
+    // A name that could not be saved keeps the sheet open, saying so. One
+    // dropped for another session's names just closes it: the track it was
+    // for is gone.
     onSave: (name) async {
-      var saved = true;
-      await cubit.rename(channel, name, onNotSaved: () => saved = false);
-      return saved ? null : l10n.routingNameSaveFailed;
+      var result = TrackRenameResult.dropped;
+      await cubit.rename(channel, name, onResult: (value) => result = value);
+      return result == TrackRenameResult.failed
+          ? l10n.routingNameSaveFailed
+          : null;
     },
   );
+  if (name == null) cubit.cancelRename();
 }

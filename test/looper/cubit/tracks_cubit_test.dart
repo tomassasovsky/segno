@@ -4,6 +4,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/track_rename_result.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -40,6 +41,8 @@ void main() {
       'rename updates and persists the name',
       build: () => TracksCubit(settings: settings),
       act: (cubit) => cubit.rename(1, ' Guitar '),
+      // The stored names, read first.
+      skip: 1,
       expect: () => [
         isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
       ],
@@ -92,36 +95,113 @@ void main() {
         settings = SettingsRepository(store: store);
       });
 
-      blocTest<TracksCubit, TracksState>(
-        'rename keeps the name and reports the error',
-        build: () => TracksCubit(settings: settings),
-        act: (cubit) => cubit.rename(1, 'Guitar'),
-        expect: () => [
-          isA<TracksState>().having((s) => s.names[1], 'name', 'Guitar'),
-        ],
-        errors: () => [isA<StateError>()],
-      );
-
-      test('rename says the name was not saved, before the names were read '
-          'and after (SEG-152)', () async {
-        final cubit = TracksCubit(settings: settings);
+      test('the track keeps its old name, and a later save cannot write the '
+          'refused one (SEG-152)', () async {
+        final errors = <Object>[];
+        final cubit = _LoggedCubit(settings: settings, errors: errors);
         addTearDown(cubit.close);
-        var refused = 0;
-        await cubit.rename(1, 'Guitar', onNotSaved: () => refused++);
-        expect(refused, 1);
-        await cubit.rename(1, 'Bass', onNotSaved: () => refused++);
-        expect(refused, 2);
+        final results = <TrackRenameResult>[];
+        await cubit.rename(1, 'Guitar', onResult: results.add);
+        expect(results, [TrackRenameResult.failed]);
+        expect(errors, [isStateError]);
+        expect(cubit.state.given, isEmpty);
+
+        store.full = false;
+        await cubit.save();
+        expect(await settings.loadTrackNames(), isEmpty);
+        await cubit.rename(1, 'Bass', onResult: results.add);
+        expect(results.last, TrackRenameResult.saved);
+        expect(cubit.state.given, {1: 'Bass'});
+        expect(await settings.loadTrackNames(), {1: 'Bass'});
       });
     });
 
-    test('a saved rename does not say otherwise', () async {
+    test('a rename cancelled while a session operation holds it is dropped '
+        '(SEG-152)', () async {
       final cubit = TracksCubit(settings: settings);
       addTearDown(cubit.close);
-      var refused = 0;
-      await cubit.rename(1, 'Guitar', onNotSaved: () => refused++);
-      await cubit.rename(1, 'Bass', onNotSaved: () => refused++);
-      expect(refused, 0);
-      expect(await settings.loadTrackNames(), {1: 'Bass'});
+      final end = Completer<void>();
+      cubit.holdRenames(end.future);
+      final results = <TrackRenameResult>[];
+      final rename = cubit.rename(0, 'Bass', onResult: results.add);
+      await pumpEventQueue();
+      cubit.cancelRename();
+      end.complete();
+      await rename;
+      expect(results, [TrackRenameResult.dropped]);
+      expect(cubit.state.given, isEmpty);
+      expect(await settings.loadTrackNames(), isNull);
+    });
+
+    group('while a name is being written', () {
+      late _FailingSettings slow;
+      late Completer<void> write;
+      late List<Map<int, String>> written;
+
+      setUp(() {
+        slow = _FailingSettings();
+        write = Completer<void>();
+        written = [];
+        when(() => slow.loadConsoleTrackNames(any()))
+            .thenAnswer((_) async => {});
+        when(slow.loadTrackNames).thenAnswer((_) async => {0: 'Vox'});
+        when(() => slow.saveTrackNames(any())).thenAnswer((call) async {
+          written.add(call.positionalArguments.single as Map<int, String>);
+          if (written.length == 1) await write.future;
+        });
+      });
+
+      test('Cancel puts the old names back (SEG-152)', () async {
+        final cubit = TracksCubit(settings: slow);
+        addTearDown(cubit.close);
+        final results = <TrackRenameResult>[];
+        final rename = cubit.rename(0, 'Bass', onResult: results.add);
+        await pumpEventQueue();
+        cubit.cancelRename();
+        write.complete();
+        await rename;
+        expect(results, [TrackRenameResult.dropped]);
+        expect(cubit.state.given, {0: 'Vox'});
+        expect(written, [
+          {0: 'Bass'},
+          {0: 'Vox'},
+        ]);
+      });
+
+      test(
+        "a session's names are written after it, and stay (SEG-152)",
+        () async {
+          final cubit = TracksCubit(settings: slow);
+          addTearDown(cubit.close);
+          final results = <TrackRenameResult>[];
+          final rename = cubit.rename(0, 'Bass', onResult: results.add);
+          await pumpEventQueue();
+          final install = cubit.install({0: 'Keys'});
+          await pumpEventQueue();
+          expect(written, hasLength(1));
+          write.complete();
+          await rename;
+          await install;
+          expect(results, [TrackRenameResult.dropped]);
+          expect(cubit.state.given, {0: 'Keys'});
+          expect(written.last, {0: 'Keys'});
+        },
+      );
+
+      test('a session waits for it, so it saves the new name', () async {
+        final cubit = TracksCubit(settings: slow);
+        addTearDown(cubit.close);
+        final rename = cubit.rename(0, 'Bass');
+        await pumpEventQueue();
+        var settled = false;
+        final settle = cubit.settle().then((_) => settled = true);
+        await pumpEventQueue();
+        expect(settled, isFalse);
+        write.complete();
+        await rename;
+        await settle;
+        expect(cubit.state.given, {0: 'Bass'});
+      });
     });
 
     blocTest<TracksCubit, TracksState>(
@@ -170,10 +250,12 @@ void main() {
 
       final open = Completer<void>();
       cubit.holdRenames(open.future);
-      final dropped = cubit.rename(0, 'Late');
+      final results = <TrackRenameResult>[];
+      final dropped = cubit.rename(0, 'Late', onResult: results.add);
       await cubit.install({0: 'Vox', 1: 'Keys'});
       open.complete();
       await dropped;
+      expect(results, [TrackRenameResult.dropped]);
       expect(cubit.state.given, {0: 'Vox', 1: 'Keys'});
       expect(await settings.loadTrackNames(), {0: 'Vox', 1: 'Keys'});
     });
@@ -188,19 +270,17 @@ void main() {
       });
 
       blocTest<TracksCubit, TracksState>(
-        'a rename shows and is not written over them, and a session does not '
+        'a rename fails and is not written over them, and a session does not '
         'settle',
         setUp: () => when(failing.loadTrackNames).thenThrow(StateError('io')),
         build: () => TracksCubit(settings: failing),
         act: (cubit) async {
-          var refused = 0;
-          await cubit.rename(0, 'Bass', onNotSaved: () => refused++);
-          expect(refused, 1);
+          final results = <TrackRenameResult>[];
+          await cubit.rename(0, 'Bass', onResult: results.add);
+          expect(results, [TrackRenameResult.failed]);
           await expectLater(cubit.settle(), throwsStateError);
         },
-        expect: () => [
-          isA<TracksState>().having((s) => s.given, 'names', {0: 'Bass'}),
-        ],
+        expect: () => <TracksState>[],
         errors: () => [isStateError, isStateError],
         verify: (_) => verifyNever(() => failing.saveTrackNames(any())),
       );
@@ -218,7 +298,7 @@ void main() {
         build: () => TracksCubit(settings: failing),
         act: (cubit) async {
           await cubit.rename(0, 'Bass');
-          await cubit.settle();
+          await cubit.rename(0, 'Bass');
         },
         skip: 1,
         expect: () => [
@@ -237,9 +317,24 @@ void main() {
 }
 
 class _RefusingStore extends FakeKeyValueStore {
+  bool full = true;
+
   @override
   Future<void> setString(String key, String value) async {
-    throw StateError('disk full');
+    if (full) throw StateError('disk full');
+    await super.setString(key, value);
+  }
+}
+
+class _LoggedCubit extends TracksCubit {
+  new({required super.settings, required this.errors});
+
+  final List<Object> errors;
+
+  @override
+  void onError(Object error, StackTrace stackTrace) {
+    errors.add(error);
+    super.onError(error, stackTrace);
   }
 }
 
