@@ -11,6 +11,7 @@
  * where it did.
  */
 #include "engine_memory.h"
+#include "engine_hold.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -159,6 +160,7 @@ static void le_mem_forget_slot(le_engine* e, int32_t ch, int32_t slot) {
 
 /* Frees pool slot [slot] of [ch] on every lane. Nothing names it. */
 static void le_mem_free_slot(le_engine* e, int32_t ch, int32_t slot) {
+  le_hold_lose(e, ch, slot);
   le_own_free(e, ch, slot);
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     le_lane* ln = &e->tracks[ch].lanes[l];
@@ -205,7 +207,7 @@ static void le_mem_drop_erased(le_engine* e, int32_t ch) {
  * what le_mem_free says; returns what it is afterwards. */
 static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
   if (!le_mem_quiet(e)) return left;
-  int erased = 0;
+  int erased = le_hold_give_up(e);
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (le_mem_track_busy(e, c) || !le_mem_erased(e, c)) continue;
     le_mem_drop_erased(e, c);
@@ -222,7 +224,7 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
         held = t->lanes[l].pool[s] != NULL;
       }
       if (!held || le_mem_named(t, s, 0, 0) ||
-          !le_block_over(e, e->slot_ticket[c][s])) {
+          le_hold_keeps(e, c, s) || !le_block_over(e, e->slot_ticket[c][s])) {
         continue;
       }
       left += le_mem_slot_bytes(e, c, s, load_i32(&t->lanes[0].a_len));
@@ -312,7 +314,8 @@ static int64_t le_mem_gain(le_engine* e, const le_mem_plan* p, int32_t ch,
         p->undo[ch] < t->undo_count || p->redo[ch] < t->redo_count) {
       return 0;
     }
-  } else if (le_mem_named(t, h->slot, p->undo[ch], p->redo[ch])) {
+  } else if (le_mem_named(t, h->slot, p->undo[ch], p->redo[ch]) ||
+             le_hold_keeps(e, ch, h->slot)) {
     return 0;
   }
   int32_t len = h->len;

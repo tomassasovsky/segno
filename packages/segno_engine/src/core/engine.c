@@ -47,6 +47,7 @@
 #include "engine_internal.h"
 #include "engine_miniaudio.h"
 #include "engine_platform.h"
+#include "engine_hold.h"     /* images a save reads (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
@@ -123,6 +124,7 @@ int le_lane_ensure_slot(le_engine* e, le_lane* ln, int32_t slot,
 void le_free_audio_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
+  if (le_hold_take(e, buf)) return;
   le_rt_free(buf);
 }
 
@@ -167,6 +169,7 @@ void le_collect_retired(le_engine* e, int all) {
 void le_retire_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
+  if (le_hold_take(e, buf)) return;
   if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
   if (e->retired_count == LE_RETIRED_MAX) {
     /* Nothing published since the table filled (no callback is running):
@@ -559,6 +562,7 @@ static int le_engine_reset_material(le_engine* engine,
   engine->retime_len = 0;
   engine->retime_frac = 0.0;
   store_i32(&engine->a_dormant_len, 0);
+  le_hold_drop_all(engine);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
     uint32_t* const maps = chunk_maps + (size_t)t * 4u * map_words;
@@ -1626,6 +1630,11 @@ void le_engine_destroy(le_engine* engine) {
   engine->analysis = NULL;
   le_chords_destroy(engine->chords); /* SEG-85: likewise */
   engine->chords = NULL;
+  le_hold_drop_all(engine);
+  free(engine->holds);
+  engine->holds = NULL;
+  engine->hold_cap = 0;
+  engine->hold_live = 0;
   le_own_free_all(engine); /* SEG-288; a staged layer keeps its image */
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
