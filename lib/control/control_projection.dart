@@ -274,7 +274,6 @@ PedalStateFrame projectFrame(
   bool performanceArmed = false,
   double masterGain = 1.0,
   Map<int, bool?> boundChains = const {},
-  Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Map<int, bool> customFunctions = const {},
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
@@ -330,7 +329,6 @@ PedalStateFrame projectFrame(
     sessionStates: sessionStates,
     backing: backing,
     sessionHeld: onSessions ? sessionHeld : const {},
-    boundSwitches: boundSwitches,
     pressed: pressed,
     clearFilling: clearFilling,
   );
@@ -463,7 +461,6 @@ List<PedalLedState?> projectPedalLights(
   Map<PedalButton, bool> sessionStates = const {},
   FootBackingProjection? backing,
   Set<PedalButton> sessionHeld = const {},
-  Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
 }) {
@@ -607,23 +604,16 @@ List<PedalLedState?> projectPedalLights(
     // while held.
     _ when _slotless(mode, button) => null,
     _ when mode == InteractionMode.custom => customState(button),
-    // FX mode (#1229): Clear lights only for what its binding drives, as
-    // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
-    // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
-    // light as in Record mode: Rec/Play shows the loop state, Stop and Undo
-    // stay dark.
-    PedalButton.clear when mode == InteractionMode.fx =>
-      (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
-    // A track chain with no effects in it has nothing to be on, as on its
-    // face.
+    // FX mode (#1229): Clear and the track pedals light for what they switch.
+    // Rec/Play, Stop and Undo keep their looper jobs
+    // (`PedalBindingKey.keepsItsJob`), so they fall through and light as in
+    // Record mode: Rec/Play shows the loop state, Stop and Undo stay dark.
+    PedalButton.clear ||
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
-    PedalButton.track4
-        when mode == InteractionMode.fx &&
-            fxFace[button].emptyChain &&
-            fxFace[button].hold?.reading == null =>
-      null,
+    PedalButton.track4 when mode == InteractionMode.fx =>
+      (fxFace[button].isOn ?? false) ? PedalLedState.engaged : null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
@@ -724,7 +714,7 @@ Set<PedalButton> switchesOff(
       );
       return {
         for (final button in PedalButton.values)
-          if (face[button].switchesOff) button,
+          if (face[button].isOn == false) button,
       };
     case InteractionMode.custom:
       return {

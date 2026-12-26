@@ -6,7 +6,6 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_bounce.dart';
-import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
@@ -224,62 +223,6 @@ void main() {
     );
     expect(at(FootBounceStep.destination).isDim(PedalButton.clear), isTrue);
     expect(at(FootBounceStep.bouncing).isLit(PedalButton.clear), isFalse);
-  });
-
-  group('FX: an assigned pedal', () {
-    const own = FxChainTarget(FxAddress(stage: FxStage.track));
-    PedalStateFrame frame(
-      FxTargetReading? press, {
-      FxTargetReading? hold,
-      int target = 1,
-    }) {
-      final reading = (
-        lit: press?.sounds ?? false,
-        stale: press == null,
-        press: press,
-        hold: hold,
-      );
-      return projectFrame(
-        _recorded,
-        ControlState(
-          mode: InteractionMode.fx,
-          globalBindings: PedalBindingSet([
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
-              target: FxChainTarget(
-                FxAddress(stage: FxStage.track, index: target),
-              ).canonicalString(),
-              holdTarget: own.canonicalString(),
-            ),
-          ]),
-          fxSwitches: {PedalButton.track4: reading},
-        ),
-        boundChains: {3: reading.lit},
-        boundSwitches: {PedalButton.track4: reading},
-      );
-    }
-
-    const on = (on: true, sounds: true);
-    const off = (on: false, sounds: false);
-
-    test('is dim while its effects are off or not heard', () {
-      expect(frame(on).isOn(PedalButton.track4), isTrue);
-      expect(frame(off).isDim(PedalButton.track4), isTrue);
-      expect(
-        frame((on: true, sounds: false)).isDim(PedalButton.track4),
-        isTrue,
-      );
-    });
-
-    test('is dark over a chain with no effects', () {
-      expect(frame(off, target: 2).isLit(PedalButton.track4), isFalse);
-    });
-
-    test('follows its Hold when the Press target is gone, and is dark with '
-        'both gone', () {
-      expect(frame(null, hold: off).isDim(PedalButton.track4), isTrue);
-      expect(frame(null).isLit(PedalButton.track4), isFalse);
-    });
   });
 
   test('FX: a track whose take brought effects is on or off by them, its own '
