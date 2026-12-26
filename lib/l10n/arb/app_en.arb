@@ -7077,6 +7077,10 @@
     "@fxCatalogueFailed": {
         "description": "Notice: a tap that opens the effects or Sound found the factory effects unreadable. Its action is Try again (consoleTryAgain)."
     },
+    "fxCatalogueFailedRow": "Effects could not be loaded. Try again.",
+    "@fxCatalogueFailedRow": {
+        "description": "Under a row that leads to the effects or to Sound, when the factory effects could not be read. Pressing the row tries again."
+    },
     "footFxFailure": "The effect could not be switched. Try again.",
     "@footFxFailure": {
         "description": "FX face: the rig refused a bound switch's write."

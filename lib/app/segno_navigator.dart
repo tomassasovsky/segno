@@ -79,7 +79,8 @@ class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
 }
 
 /// The root navigator's [SegnoRouteStack].
-final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack()
+  ..addListener(_sayWaiting);
 
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
@@ -181,15 +182,38 @@ Future<bool> _catalogueRead(Future<void> Function() open) async {
       : catalogue.state;
   if (!context.mounted) return false;
   final notices = context.read<NoticesCubit>();
+  _catalogueNotice = null;
   if (read.status == FxCatalogueStatus.loaded) {
     notices.clear(AppNoticeId.fxCatalogue);
     return true;
   }
-  // The message is on the stage's band, so a page over it closes first, as
-  // it does when the effects open.
-  if (segnoRouteStack.coversMessageBar) _toStageBand();
-  notices.show(fxCatalogueFailedNotice(() => unawaited(open())));
+  void say() {
+    if (notices.isClosed ||
+        catalogue.state.status != FxCatalogueStatus.failed) {
+      return;
+    }
+    notices.show(fxCatalogueFailedNotice(() => unawaited(open())));
+  }
+
+  if (segnoRouteStack.coversMessageBar) {
+    _catalogueNotice = say;
+  } else {
+    say();
+  }
   return false;
+}
+
+/// The message of a failed catalogue read that waits for the message bar: a
+/// failure closes no page. The rows that lead to the effects and to Sound
+/// say it in the meantime.
+void Function()? _catalogueNotice;
+
+/// Says what waited, once nothing covers the message bar.
+void _sayWaiting() {
+  if (segnoRouteStack.coversMessageBar) return;
+  final say = _catalogueNotice;
+  _catalogueNotice = null;
+  say?.call();
 }
 
 /// Pushes Sound (SEG-248), open on the board of [item], or of the selected
@@ -204,7 +228,8 @@ Future<void> openSound({FxDestination? item}) => _pushOnce(
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
 /// with the add sheet over it when [add]: every chain is edited there, so a
-/// page above the stage closes first and the loops come back into view.
+/// page above the stage closes first and the loops come back into view. One
+/// with changes it has not saved asks about them instead.
 Future<void> openFx({
   required FxDestination destination,
   bool add = false,
@@ -212,10 +237,8 @@ Future<void> openFx({
   if (!await _catalogueRead(() => openFx(destination: destination, add: add))) {
     return;
   }
-  final navigator = segnoNavigatorKey.currentState;
   final context = segnoNavigatorKey.currentContext;
-  if (navigator == null || context == null || !context.mounted) return;
-  navigator.popUntil((route) => route.isFirst);
+  if (context == null || !context.mounted || !_toStageBand()) return;
   context.read<StageEditCubit>().open(destination, add: add);
 }
 
@@ -223,19 +246,28 @@ Future<void> openFx({
 /// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
 void openBackingPanel() {
-  _toStageBand();
-  StageBackingPanelHost.show();
+  if (_toStageBand()) StageBackingPanelHost.show();
 }
 
-/// Closes the pages above the stage, whose band the panels hang from.
-void _toStageBand() =>
-    segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+/// Closes the pages above the stage, whose band the panels hang from, and
+/// answers whether the stage is in view. A page that cannot be left as it is
+/// (`LeaveGuard`) stays, and asks what to do with its changes.
+bool _toStageBand() {
+  final navigator = segnoNavigatorKey.currentState;
+  if (navigator == null) return false;
+  var stage = false;
+  navigator.popUntil((route) {
+    stage = route.isFirst;
+    return stage || route.popDisposition == RoutePopDisposition.doNotPop;
+  });
+  if (!stage) navigator.maybePop();
+  return stage;
+}
 
 /// Opens the tempo panel over the stage, as a tap on the band's tempo does.
 /// The pages above the stage close first.
 void openTempoPanel() {
-  _toStageBand();
-  StageTempoPanelHost.show();
+  if (_toStageBand()) StageTempoPanelHost.show();
 }
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
@@ -510,6 +542,7 @@ Future<void> openControllerFirmware() => _pushOnce(
 @visibleForTesting
 void resetSegnoNavigatorForTest() {
   _openRoutes.clear();
+  _catalogueNotice = null;
   setupSheetEnabled = false;
 }
 

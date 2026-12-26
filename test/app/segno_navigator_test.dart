@@ -6,11 +6,14 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/leave_guard.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/theme/theme.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/test_log.dart';
@@ -19,11 +22,15 @@ import '../helpers/test_log.dart';
 /// asked.
 class _Flaky extends TestFxCatalogue {
   bool broken = true;
+
+  /// Holds the read open until completed, when set.
+  Completer<void>? held;
   int asked = 0;
 
   @override
   Future<FxCatalogue> catalogue() async {
     asked++;
+    await held?.future;
     if (broken) throw StateError('no assets');
     return FxCatalogue.empty;
   }
@@ -54,6 +61,9 @@ void main() {
         child: MaterialApp(
           navigatorKey: segnoNavigatorKey,
           navigatorObservers: [segnoRouteStack],
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: AppTheme.neon,
           home: const Text('stage'),
         ),
       ),
@@ -83,22 +93,73 @@ void main() {
       expect(find.byType(SoundPage), findsNothing);
     });
 
-    testWidgets('a page over the stage closes, so the message is seen', (
+    /// Opens a page over the stage, holding a draft when [changed].
+    Future<void> openPage(WidgetTester tester, {required bool changed}) async {
+      segnoNavigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => LeaveGuard(
+            changed: changed,
+            onSave: () {},
+            child: const Text('page'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a failure closes no page, and the stage says it once the '
+        'page is left', (tester) async {
+      await pump(tester);
+      await openPage(tester, changed: false);
+
+      unawaited(openSound());
+      unawaited(openFx(destination: const FxDestination.recordedTrack(2)));
+      await tester.pumpAndSettle();
+      expect(find.text('page'), findsOneWidget);
+      expect(message(), isNull);
+
+      segnoNavigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(message()?.id, AppNoticeId.fxCatalogue);
+      notices.clear(AppNoticeId.fxCatalogue);
+    });
+
+    testWidgets('a page opened while the effects load stays', (tester) async {
+      await pump(tester);
+      final read = repository.held = Completer<void>();
+      unawaited(openSound());
+      await openPage(tester, changed: true);
+
+      read.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('page'), findsOneWidget);
+      expect(find.byKey(const Key('leave_sheet')), findsNothing);
+    });
+
+    testWidgets('effects that load ask before a page with changes closes', (
       tester,
     ) async {
       await pump(tester);
-      segnoNavigatorKey.currentState!.push(
-        MaterialPageRoute<void>(builder: (_) => const Text('page')),
-      );
+      repository.broken = false;
+      const track = FxDestination.recordedTrack(2);
+      await openPage(tester, changed: true);
+
+      unawaited(openFx(destination: track));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('leave_sheet')), findsOneWidget);
+      expect(edits.state.open, isFalse);
+
+      await tester.tap(find.byKey(const Key('leave_cancel')));
       await tester.pumpAndSettle();
       expect(find.text('page'), findsOneWidget);
+      expect(edits.state.open, isFalse);
 
-      unawaited(openSound());
+      await openPage(tester, changed: false);
+      unawaited(openFx(destination: track));
       await tester.pumpAndSettle();
-
-      expect(find.text('page'), findsNothing);
+      await tester.tap(find.byKey(const Key('leave_discard')));
+      await tester.pumpAndSettle();
       expect(find.text('stage'), findsOneWidget);
-      expect(message()?.id, AppNoticeId.fxCatalogue);
     });
 
     testWidgets('Try again opens the effects asked for once they load', (
