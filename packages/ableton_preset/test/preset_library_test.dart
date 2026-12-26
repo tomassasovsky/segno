@@ -339,6 +339,42 @@ void main() {
       expect(keptAt('Samples/S.aif.asd').existsSync(), isFalse);
     });
 
+    test("copies the files of a Hybrid Reverb's response", () async {
+      String slot(String name, String place) =>
+          '''
+<$name><Value><SampleRef><FileRef><RelativePath Value="$place" />
+</FileRef></SampleRef></Value></$name>''';
+      write(
+        'Presets/Rack.adg',
+        gzipped(
+          document(
+            rackElement(
+              'InstrumentGroupDevice',
+              chains: [
+                rackChain([
+                  chainDevice('Hybrid', [
+                    '<ImpulseResponseHandler>',
+                    slot('SampleSlot', 'Samples/Hall L.wav'),
+                    slot('SampleSlotTrueStereo', 'Samples/Hall R.wav'),
+                    '</ImpulseResponseHandler>',
+                  ]),
+                ]),
+              ],
+            ),
+          ),
+        ),
+      );
+      write('Builtin/Samples/Hall L.wav', const [1]);
+      write('Builtin/Samples/Hall R.wav', const [2]);
+      await PresetLibrary.scan(
+        root,
+        samplesInto: LiveSamples(kept),
+        keepsRack: (_) => true,
+      );
+      expect(keptAt('Samples/Hall L.wav').readAsBytesSync(), [1]);
+      expect(keptAt('Samples/Hall R.wav').readAsBytesSync(), [2]);
+    });
+
     test('copies the samples the devices of a kept rack name', () async {
       String simpler(String place) => chainDevice('OriginalSimpler', [
         samplerPlayer([samplePart(place)]),

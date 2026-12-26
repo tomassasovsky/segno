@@ -137,8 +137,12 @@ final class AbletonSound extends Sound {
 
 /// An effect a rack plays after its instrument.
 final class AbletonEffect extends Equatable {
-  /// The effect [device] with [values].
-  const new({required this.device, required this.values});
+  /// The effect [device] with [values], playing [samples].
+  const new({
+    required this.device,
+    required this.values,
+    this.samples = const [],
+  });
 
   /// Decodes [json]; throws [FormatException] when it is malformed.
   factory fromJson(Map<String, dynamic> json) {
@@ -147,7 +151,15 @@ final class AbletonEffect extends Equatable {
     if (device is! String || stored is! Map) {
       throw FormatException('Malformed effect', json);
     }
-    return AbletonEffect(device: device, values: _valuesOf(stored, json));
+    final samples = json['samples'] ?? const <Object?>[];
+    if (samples is! List || samples.any((place) => place is! String)) {
+      throw FormatException('Malformed effect samples', json);
+    }
+    return AbletonEffect(
+      device: device,
+      values: _valuesOf(stored, json),
+      samples: List.unmodifiable(samples.cast<String>()),
+    );
   }
 
   /// Its element name in a preset (`Saturator`); a chain's mixer has one
@@ -158,11 +170,19 @@ final class AbletonEffect extends Equatable {
   /// preset stores them in.
   final Map<String, double> values;
 
+  /// The files of the impulse response it plays, by their places among
+  /// Live's samples: one, or one for each side of the input.
+  final List<String> samples;
+
   /// The JSON form.
-  Map<String, dynamic> toJson() => {'device': device, 'values': values};
+  Map<String, dynamic> toJson() => {
+    'device': device,
+    'values': values,
+    if (samples.isNotEmpty) 'samples': samples,
+  };
 
   @override
-  List<Object?> get props => [device, values];
+  List<Object?> get props => [device, values, samples];
 }
 
 /// The parameter values [stored] in [json], a sound or a part of one.

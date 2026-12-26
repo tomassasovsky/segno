@@ -811,6 +811,45 @@ class FxChainPersistence {
   }
 }
 
+/// Writes track [channel]'s Track-stage chain envelope (`{chainEnabled,
+/// entries}`, R13/R15) to the settings store, read back by the boot restore.
+///
+/// ONE definition, shared by every surface that can flip a Track chain:
+/// `LooperBloc` (the on-screen FX dock and the keyboard) and `ControlCubit`
+/// (the pedal's FX-mode stomps). A cubit never calls a bloc, so the pedal path
+/// cannot route its persistence through the bloc's handler — without this
+/// helper the two paths would carry two copies of the envelope encoding and
+/// could drift, leaving a stomped chain that resurrects on the next boot.
+///
+/// No-op when [settings] is null (the bloc's settings dependency is optional).
+void persistTrackFxChain({
+  required SettingsRepository? settings,
+  required FxChainPersistence projection,
+  required int channel,
+}) {
+  unawaited(
+    saveTrackFxChain(
+      settings: settings,
+      projection: projection,
+      channel: channel,
+    ),
+  );
+}
+
+/// Awaitable twin for lifecycle-fenced FX writes.
+Future<void> saveTrackFxChain({
+  required SettingsRepository? settings,
+  required FxChainPersistence projection,
+  required int channel,
+}) async {
+  if (settings == null) return;
+  await saveFxOwner(
+    settings: settings,
+    projection: projection,
+    address: FxAddress(stage: FxStage.track, index: channel),
+  );
+}
+
 /// Persists an acknowledged complete FX owner, retaining lane provenance.
 Future<void> saveFxOwner({
   required SettingsRepository settings,

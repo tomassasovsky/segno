@@ -3079,14 +3079,6 @@
     "@loopTempoBpmUnit": {
         "description": "Unit under the tempo readout."
     },
-    "loopTempoStepWhole": "1 BPM",
-    "@loopTempoStepWhole": {
-        "description": "Tempo step: whole beats."
-    },
-    "loopTempoStepFine": "0.01 BPM",
-    "@loopTempoStepFine": {
-        "description": "Tempo step: hundredths."
-    },
     "loopTempoTap": "Tap tempo",
     "@loopTempoTap": {
         "description": "Tap tempo button."
@@ -7056,6 +7048,14 @@
     "footFxUnavailable": "This pedal's effect is no longer available. Reassign it.",
     "@footFxUnavailable": {
         "description": "FX face: a stomp on a binding whose chain or effect is gone."
+    },
+    "fxCatalogueFailed": "Effects could not be loaded",
+    "@fxCatalogueFailed": {
+        "description": "Notice: a tap that opens the effects or Sound found the factory effects unreadable. Its action is Try again (consoleTryAgain)."
+    },
+    "fxCatalogueFailedRow": "Effects could not be loaded. Try again.",
+    "@fxCatalogueFailedRow": {
+        "description": "Under a row that leads to the effects or to Sound, when the factory effects could not be read. Pressing the row tries again."
     },
     "footFxFailure": "The effect could not be switched. Try again.",
     "@footFxFailure": {
@@ -11521,10 +11521,6 @@
     "@setupLoopModeFree": {
         "description": "Setup > Loop: the Free mode card's line"
     },
-    "setupLoopTempoHelp": "Set by the first loop until you change it.",
-    "@setupLoopTempoHelp": {
-        "description": "Setup > Loop: the help under the Tempo block's title"
-    },
     "setupLoopSignatureLocked": "Clear all tracks to change the time signature.",
     "@setupLoopSignatureLocked": {
         "description": "Setup > Loop: follows the tempo lock's line in the Tempo block's help while recorded loops hold the time signature"
@@ -14249,21 +14245,6 @@
                 "type": "String"
             },
             "pedal": {
-                "type": "String"
-            }
-        }
-    },
-    "boardFootswitchTurnsAll": "{count, plural, one{{switches} turns {board}'s effects on and off} other{{switches} turn {board}'s effects on and off}}",
-    "@boardFootswitchTurnsAll": {
-        "description": "What the chosen footswitches do for a whole track or input.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            },
-            "switches": {
-                "type": "String"
-            },
-            "board": {
                 "type": "String"
             }
         }

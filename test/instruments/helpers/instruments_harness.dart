@@ -18,6 +18,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/standard_palettes.dart';
+import '../../helpers/test_fx_catalogue.dart';
 import '../../helpers/text_fit.dart';
 import 'instruments_rig.dart';
 
@@ -53,7 +54,8 @@ MonitorCubit rigMonitors(InstrumentsRig rig) => MonitorCubit(
 /// Pumps Audio routing opened on Instruments over [rig] at console size,
 /// the appliance's build when [appliance], with the Live presets of
 /// [ableton] when given, and the pedal assignments of [control].
-/// [largeText] turns on Setup › Appearance › Text size › Large.
+/// [largeText] turns on Setup › Appearance › Text size › Large;
+/// [effectsFailed] leaves the factory effects unread.
 Future<void> pumpInstruments(
   WidgetTester tester,
   InstrumentsRig rig, {
@@ -64,6 +66,7 @@ Future<void> pumpInstruments(
   ControlCubit? control,
   Locale? locale,
   bool largeText = false,
+  bool effectsFailed = false,
 }) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
@@ -97,6 +100,10 @@ Future<void> pumpInstruments(
           BlocProvider<LooperBloc>.value(value: bloc),
           BlocProvider.value(value: monitorCubit),
           BlocProvider.value(value: notices),
+          BlocProvider(
+            create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+            lazy: false,
+          ),
           if (control != null) BlocProvider.value(value: control),
         ],
         child: textSized(

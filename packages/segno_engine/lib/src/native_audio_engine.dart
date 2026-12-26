@@ -3302,9 +3302,19 @@ class NativeAudioEngine implements AudioEngine {
     final values = [for (final e in effects) ...e.values];
     final idsPtr = calloc<Int32>(effects.length + 1);
     final valuesPtr = calloc<Float>(values.length + 1);
+    final soundsPtr = calloc<le_inst_fx_sound>(effects.length + 1);
     try {
       for (final (i, e) in effects.indexed) {
         idsPtr[i] = e.effect.id;
+        if (e.sound case final sound?) {
+          final samples = calloc<Float>(sound.samples.length + 1);
+          samples.asTypedList(sound.samples.length).setAll(0, sound.samples);
+          soundsPtr[i]
+            ..samples = samples
+            ..frames = sound.frames
+            ..channels = sound.channels
+            ..sample_rate = sound.sampleRate;
+        }
       }
       valuesPtr.asTypedList(values.length).setAll(0, values);
       return EngineResult.fromCode(
@@ -3314,12 +3324,17 @@ class NativeAudioEngine implements AudioEngine {
           idsPtr,
           effects.length,
           valuesPtr,
+          soundsPtr,
         ),
       );
     } finally {
+      for (var i = 0; i < effects.length; i++) {
+        calloc.free(soundsPtr[i].samples);
+      }
       calloc
         ..free(idsPtr)
-        ..free(valuesPtr);
+        ..free(valuesPtr)
+        ..free(soundsPtr);
     }
   }
 

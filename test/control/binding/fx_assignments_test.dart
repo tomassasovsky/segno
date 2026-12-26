@@ -255,17 +255,11 @@ void main() {
           control,
     ];
 
-    test("every track's effects are reached, those a take brings with it "
-        'included, whatever is bound', () {
+    test('every Track-stage chain is reached, whatever is bound', () {
       final keys = fxReachOf(const ControlState()).expand((c) => c.whenOn);
       expect(keys, {
-        for (var channel = 0; channel < 8; channel++) ...{
+        for (var channel = 0; channel < 8; channel++)
           FxSwitchKey.chain(FxAddress(stage: FxStage.track, index: channel)),
-          for (var lane = 0; lane < kMaxLanes; lane++)
-            FxSwitchKey.chain(
-              FxAddress(stage: FxStage.loop, index: channel, lane: lane),
-            ),
-        },
       });
     });
 

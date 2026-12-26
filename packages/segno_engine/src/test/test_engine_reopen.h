@@ -291,12 +291,12 @@ static void test_reopen_reverts_partial_pass_across_segments(void) {
   le_engine_destroy(e);
 }
 
-/* A punched-out pass whose post-punch drain is still running (loop longer than
- * one drain chunk) reverts to the image captured before the punch-in. */
-static void test_reopen_reverts_pass_mid_drain(void) {
-  printf("test_reopen_reverts_pass_mid_drain\n");
+/* A punched-out pass whose layer is still being filled (loop longer than one
+ * block fills) reverts to the image captured before the punch-in. */
+static void test_reopen_reverts_pass_mid_fill(void) {
+  printf("test_reopen_reverts_pass_mid_fill\n");
   le_engine* e = le_engine_create();
-  const int32_t len = LE_DRAIN_CHUNK_MAX + 8000; /* > one drain block */
+  const int32_t len = LE_DRAIN_CHUNK_MAX + 8000; /* more than a block fills */
   CHECK(le_engine_configure(e, 48000, 1, 1, len + 60000) == LE_OK);
   le_snapshot s;
   CHECK(le_engine_record(e, 0) == LE_OK);
@@ -313,13 +313,13 @@ static void test_reopen_reverts_pass_mid_drain(void) {
   CHECK(le_engine_record(e, 0) == LE_OK); /* punch in */
   pump_frames(e, 0.5f, 1000);
   CHECK(le_engine_record(e, 0) == LE_OK); /* punch out */
-  int draining = 0;
-  for (int k = 0; k < 64 && !draining; ++k) {
+  int filling = 0;
+  for (int k = 0; k < 64 && !filling; ++k) {
     pump_frames(e, 0.0f, 64);
-    draining = e->tracks[0].dub_draining;
+    filling = layer_filling(&e->tracks[0]);
   }
-  CHECK(draining); /* the drain is mid-flight: count < len */
-  CHECK(e->tracks[0].dub_count > 0 && e->tracks[0].dub_count < len);
+  CHECK(filling);
+  CHECK(e->tracks[0].dub_retire_at > 0); /* part of it is there */
 
   int32_t outcome = -1;
   CHECK(le_engine_reopen_configured(e, 48000, 1, 1, len + 60000, &outcome, NULL) ==
@@ -334,6 +334,56 @@ static void test_reopen_reverts_pass_mid_drain(void) {
   CHECK(s.tracks[0].layer_in_flight == 0);
   free(image);
   free(back);
+  le_engine_destroy(e);
+}
+
+/* SEG-299: the device goes just after a Stop and another Record. The pass the
+ * Stop ended stays, though its layer was still being filled, and the unfinished
+ * one that Record began goes. */
+static void test_reopen_keeps_the_pass_before_the_stop(void) {
+  printf("test_reopen_keeps_the_pass_before_the_stop\n");
+  le_engine* e = le_engine_create();
+  const int32_t len = 3 * LE_DRAIN_CHUNK_MAX;
+  const size_t bytes = (size_t)len * sizeof(float);
+  CHECK(le_engine_configure(e, 48000, 1, 1, len + 60000) == LE_OK);
+  le_track* t = &e->tracks[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_frames(e, 1.0f, len);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_frames(e, 1.0f, 600); /* and its seam */
+  float* take = (float*)malloc(bytes);
+  float* pass = (float*)malloc(bytes);
+  float* got = (float*)malloc(bytes);
+  CHECK(le_engine_export_track(e, 0, take, len) == len);
+  /* The second pass writes at the loop's end, which the layer gets last. */
+  CHECK(le_engine_set_record_offset(e, 1000) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_frames(e, 0.5f, 5000);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  pump_frames(e, 0.5f, 64);
+  memcpy(pass, t->lanes[0].pool[load_i32(&t->lanes[0].a_live)], bytes);
+  CHECK(memcmp(pass, take, bytes) != 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_frames(e, 0.25f, 64);
+  CHECK(layer_filling(t) && le_dub_written(t));
+
+  int32_t outcome = -1;
+  CHECK(le_engine_reopen_configured(e, 48000, 1, 1, len + 60000, &outcome,
+                                    NULL) == LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+  CHECK(s.tracks[0].undo_depth == 1);
+  CHECK(le_engine_export_track(e, 0, got, len) == len);
+  CHECK(memcmp(got, pass, bytes) == 0);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_export_track(e, 0, got, len) == len);
+  CHECK(memcmp(got, take, bytes) == 0);
+  free(take);
+  free(pass);
+  free(got);
   le_engine_destroy(e);
 }
 
@@ -685,7 +735,8 @@ static void test_reopen_pending_state_drops_track(void) {
 }
 
 /* Two complete passes at the loss — the older parked on a full event ring,
- * the newer frozen complete in the armed slot — are BOTH filed, oldest first. */
+ * the newer whole behind it in the armed slot — are BOTH filed, oldest
+ * first. */
 static void test_reopen_files_two_complete_passes(void) {
   printf("test_reopen_files_two_complete_passes\n");
   le_engine* e = make_configured_engine();
@@ -700,9 +751,9 @@ static void test_reopen_files_two_complete_passes(void) {
   process_const(e, 0.5f, LOOP_N, out); /* pass 1 completes, parks */
   CHECK(e->tracks[0].dub_retire_slot >= 0);
   const int32_t parked = e->tracks[0].dub_retire_slot;
-  process_const(e, 0.5f, LOOP_N, out); /* pass 2 completes, frozen */
+  process_const(e, 0.5f, LOOP_N, out); /* pass 2 completes behind it */
   CHECK(e->tracks[0].dub_slot >= 0 && e->tracks[0].dub_slot != parked);
-  CHECK(e->tracks[0].dub_count >= e->tracks[0].dub_len);
+  CHECK(layer_waiting(&e->tracks[0]));
   CHECK(e->tracks[0].dub_retire_slot == parked);
   reopen_check_const(e, 0, 2.0f, LOOP_N);
   CHECK(reopen_same(e) == LE_REOPEN_RETAINED);

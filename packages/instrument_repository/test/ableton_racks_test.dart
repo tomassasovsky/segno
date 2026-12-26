@@ -250,11 +250,25 @@ void main() {
     );
   });
 
+  test('a Hybrid Reverb names the files of its response', () {
+    final [left, right] = hybridResponsePlaces;
+    List<String> samples(Map<String, String> places) => soundOf([
+      rackChain([drift, effect('Hybrid', places)]),
+    ])!.effects.single.samples;
+    expect(samples(const {}), isEmpty);
+    expect(samples({left: 'Samples/L.wav'}), ['Samples/L.wav']);
+    expect(samples({left: 'Samples/L.wav', right: 'Samples/R.wav'}), [
+      'Samples/L.wav',
+      'Samples/R.wav',
+    ]);
+  });
+
   test('leaves out an effect set to what the engine does not play', () {
-    for (final (device, name) in [
-      ('Compressor2', 'SideChain/OnOff'),
-      ('Compressor2', 'Live8LegacyMode'),
-      ('GlueCompressor', 'SideChain/OnOff'),
+    for (final (device, name, off, on) in [
+      ('Compressor2', 'SideChain/OnOff', 'false', 'true'),
+      ('Compressor2', 'Live8LegacyMode', 'false', 'true'),
+      ('GlueCompressor', 'SideChain/OnOff', 'false', 'true'),
+      ('Shifter', 'Global_PitchMode', '0', '1'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([
@@ -262,8 +276,8 @@ void main() {
           effect(device, {name: value}),
         ]),
       ]);
-      expect(having('false')!.effects, [effectOf(device)], reason: name);
-      expect(having('true'), isNull, reason: name);
+      expect(having(off)!.effects, [effectOf(device)], reason: name);
+      expect(having(on), isNull, reason: name);
     }
   });
 
@@ -296,6 +310,13 @@ void main() {
     ])!;
     expect(AbletonSound.fromJson(sound.toJson()), sound);
     expect(sound.withValue('Lfo_Rate', 1).effects, sound.effects);
+    final hall = soundOf([
+      rackChain([
+        drift,
+        effect('Hybrid', {hybridResponsePlaces.first: 'Samples/L.wav'}),
+      ]),
+    ])!;
+    expect(AbletonSound.fromJson(hall.toJson()), hall);
     Map<String, dynamic> stored(Object? effects) => {
       ...sound.toJson(),
       'effects': effects,
@@ -312,6 +333,17 @@ void main() {
           'values': {'On': 'yes'},
         },
       ],
+      for (final samples in <Object>[
+        'Samples/L.wav',
+        [1],
+      ])
+        [
+          {
+            'device': 'Hybrid',
+            'values': {'On': 1.0},
+            'samples': samples,
+          },
+        ],
     ]) {
       expect(() => AbletonSound.fromJson(stored(wrong)), throwsFormatException);
     }

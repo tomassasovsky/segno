@@ -2839,6 +2839,9 @@ void main() {
     'rec_warnings_es',
     'rec_warnings_message',
     'rec_warnings_message_es',
+    'effects_failed',
+    'effects_failed_es',
+    'effects_failed_large',
     'rec_warnings_message_backing',
     'saving',
     'menu_empty',
@@ -2872,7 +2875,14 @@ void main() {
       await pump(
         tester,
         locale: scene.endsWith('_es') ? const Locale('es') : null,
+        largeText: scene.endsWith('_large'),
       );
+      if (scene.startsWith('effects_failed')) {
+        notices.show(fxCatalogueFailedNotice(() {}));
+        for (var frame = 0; frame < 60; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
       if (scene.startsWith('rec_warnings_message')) {
         notices.raise(
           Notice(
@@ -2912,6 +2922,8 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_band_$scene.png'),
       );
+      // Ends its countdown with the test.
+      notices.clear(AppNoticeId.fxCatalogue);
     }, skip: !rendersScreenshots);
   }
 

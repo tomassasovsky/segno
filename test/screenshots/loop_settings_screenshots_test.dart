@@ -825,6 +825,36 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    for (final (size, large) in const [('', false), ('_large', true)]) {
+      testWidgets('an exact tempo $locale$size (SEG-146)', (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.tempo,
+          locale: locale,
+          largeText: large,
+          state: const LooperState(
+            tracks: [Track(state: TrackState.playing, lengthFrames: 96000)],
+            tempoFollow: TempoFollowState.retimes,
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 128.47,
+              tempoSource: TempoSource.manual,
+            ),
+          ),
+        );
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_exact$suffix$size.png'),
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_tempo_clear')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_exact_more$suffix$size.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
     testWidgets("another device's tempo $locale", (tester) async {
       await pump(
         tester,
@@ -972,7 +1002,7 @@ void main() {
       await tester.pump();
       expect(
         find.textContaining(lookupAppLocalizations(locale).loopTempoTooSlow),
-        findsOneWidget,
+        findsNWidgets(2),
       );
       await expectLater(
         screen,

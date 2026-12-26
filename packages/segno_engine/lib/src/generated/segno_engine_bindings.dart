@@ -2370,11 +2370,13 @@ external int le_engine_set_instrument_effect_params(
 /// Gives `slot` the `count` effects of `effects` (LE_INST_FX_*, in the order
 /// the sound passes them; 0: none), from the next block. `values` holds every
 /// effect's parameters one after another, each clamped to its range (NULL:
-/// the defaults). They fade in over 5 ms from the effects before. Reset by
-/// configure, as the slot's instrument is. Allocates, so never from the audio
-/// thread; from one thread at a time. Returns LE_OK, LE_ERR_INVALID (a bad
-/// slot, count, effect or NaN value: nothing changed), LE_ERR_CAPACITY (out of
-/// memory: nothing changed) or LE_ERR_NOT_RUNNING before configure.
+/// the defaults). `sounds` holds one for each effect, copied, or is NULL when
+/// none has one; only LE_INST_FX_HYBRID takes one. They fade in over 5 ms from
+/// the effects before. Reset by configure, as the slot's instrument is.
+/// Allocates, so never from the audio thread; from one thread at a time.
+/// Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
+/// value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
+/// or LE_ERR_NOT_RUNNING before configure.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -2382,6 +2384,7 @@ external int le_engine_set_instrument_effect_params(
     ffi.Pointer<ffi.Int32>,
     ffi.Int32,
     ffi.Pointer<ffi.Float>,
+    ffi.Pointer<le_inst_fx_sound>,
   )
 >()
 external int le_engine_set_instrument_effects(
@@ -2390,6 +2393,7 @@ external int le_engine_set_instrument_effects(
   ffi.Pointer<ffi.Int32> effects,
   int count,
   ffi.Pointer<ffi.Float> values,
+  ffi.Pointer<le_inst_fx_sound> sounds,
 );
 
 /// Sets family parameter `param` (0..2) of `slot` to `value` (0..100, clamped),
@@ -4988,6 +4992,8 @@ const int LE_INST_DEVICE_WAVETABLE = 8;
 
 const int LE_INST_EVENT_CAPACITY = 256;
 
+const int LE_INST_FX_AUTO_PAN = 21;
+
 const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_CHORUS = 6;
@@ -5006,6 +5012,8 @@ const int LE_INST_FX_EQ_THREE = 16;
 
 const int LE_INST_FX_GLUE = 15;
 
+const int LE_INST_FX_HYBRID = 17;
+
 const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
@@ -5014,6 +5022,12 @@ const int LE_INST_FX_MAX_PARAMS = 96;
 
 const int LE_INST_FX_MIXER = 1;
 
+const int LE_INST_FX_OLD_CHORUS = 20;
+
+const int LE_INST_FX_OVERDRIVE = 18;
+
+const int LE_INST_FX_PEDAL = 19;
+
 const int LE_INST_FX_PHASER = 7;
 
 const int LE_INST_FX_REDUX = 14;
@@ -5021,6 +5035,8 @@ const int LE_INST_FX_REDUX = 14;
 const int LE_INST_FX_REVERB = 4;
 
 const int LE_INST_FX_SATURATOR = 2;
+
+const int LE_INST_FX_SHIFTER = 22;
 
 const int LE_INST_FX_UTILITY = 10;
 
@@ -7577,6 +7593,73 @@ final class le_fx_workers_telemetry extends ffi.Struct {
   external ffi.Array<le_fx_worker_snapshot> worker;
 }
 
+/// LE_INST_FX_AUTO_PAN's parameters: each one's range, then its default.
+enum le_ifx_auto_pan_param {
+  LE_IFX_APN_ON(0),
+
+  /// 0 sine, 1 triangle, 2 saw down, 3 random; 0
+  LE_IFX_APN_WAVE(1),
+
+  /// 0.05..90 Hz, 1
+  LE_IFX_APN_RATE(2),
+
+  /// 0
+  LE_IFX_APN_SYNC(3),
+
+  /// 0..21, from 1/64 to 8 bars; 4
+  LE_IFX_APN_BEATS(4),
+
+  /// 0
+  LE_IFX_APN_SPIN_ON(5),
+
+  /// 0..0.5, 0
+  LE_IFX_APN_SPIN(6),
+
+  /// the right ahead, 0..360 degrees, 180
+  LE_IFX_APN_PHASE(7),
+
+  /// while synced, 0..360 degrees, 0
+  LE_IFX_APN_OFFSET(8),
+
+  /// 1
+  LE_IFX_APN_LFO_ON(9),
+
+  /// the random wave's, 0..1, 0.5
+  LE_IFX_APN_WIDTH(10),
+
+  /// 0..1, 0
+  LE_IFX_APN_AMOUNT(11),
+
+  /// 0
+  LE_IFX_APN_INVERT(12),
+
+  /// 0..1, to a square; 0
+  LE_IFX_APN_SHAPE(13),
+  LE_IFX_APN_PARAMS(14);
+
+  final int value;
+  const le_ifx_auto_pan_param(this.value);
+
+  static le_ifx_auto_pan_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_APN_ON,
+    1 => LE_IFX_APN_WAVE,
+    2 => LE_IFX_APN_RATE,
+    3 => LE_IFX_APN_SYNC,
+    4 => LE_IFX_APN_BEATS,
+    5 => LE_IFX_APN_SPIN_ON,
+    6 => LE_IFX_APN_SPIN,
+    7 => LE_IFX_APN_PHASE,
+    8 => LE_IFX_APN_OFFSET,
+    9 => LE_IFX_APN_LFO_ON,
+    10 => LE_IFX_APN_WIDTH,
+    11 => LE_IFX_APN_AMOUNT,
+    12 => LE_IFX_APN_INVERT,
+    13 => LE_IFX_APN_SHAPE,
+    14 => LE_IFX_APN_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_auto_pan_param: $value'),
+  };
+}
+
 /// LE_INST_FX_CHANNEL_EQ's parameters: each one's range, then its default.
 /// The gains are linear.
 enum le_ifx_channel_eq_param {
@@ -8395,6 +8478,245 @@ enum le_ifx_glue_param {
   };
 }
 
+/// LE_INST_FX_HYBRID's parameters. It plays an impulse response, handed over
+/// with the strip (le_inst_fx_sound); without one that half is silent. The
+/// response takes LE_IFX_HYBRID_IR_* as they are then, and keeps its shape
+/// until the next strip.
+enum le_ifx_hybrid_param {
+  /// 0/1; 1
+  LE_IFX_HYBRID_ON(0),
+
+  /// 0/1: the pre-delay in sixteenths; 0
+  LE_IFX_HYBRID_PRE_DELAY_SYNC(1),
+
+  /// seconds, 0..4; 0.01
+  LE_IFX_HYBRID_PRE_DELAY(2),
+
+  /// 0..16; 2
+  LE_IFX_HYBRID_PRE_DELAY_SIXTEENTHS(3),
+
+  /// 0..0.95; 0
+  LE_IFX_HYBRID_FEEDBACK(4),
+
+  /// the same while synced; 0
+  LE_IFX_HYBRID_FEEDBACK_SYNCED(5),
+
+  /// 0/1: the next three shape the response; 1
+  LE_IFX_HYBRID_IR_SHAPED(6),
+
+  /// seconds, 0..3; 0
+  LE_IFX_HYBRID_IR_ATTACK(7),
+
+  /// seconds, 0.02..20; 20
+  LE_IFX_HYBRID_IR_DECAY(8),
+
+  /// 0.2..5 times as long; 1
+  LE_IFX_HYBRID_IR_SIZE(9),
+
+  /// the reverb: 0 Dark Hall, 1 Quartz, 2 Shimmer, 3 Tides, 4 Prism; 0
+  LE_IFX_HYBRID_TYPE(10),
+
+  /// the reverb's own delay, seconds, 0..1; 0
+  LE_IFX_HYBRID_DELAY(11),
+
+  /// 0/1; 0
+  LE_IFX_HYBRID_FREEZE(12),
+
+  /// 0/1: a frozen reverb takes input; 0
+  LE_IFX_HYBRID_FREEZE_IN(13),
+
+  /// seconds, 0.1..60; 3.5
+  LE_IFX_HYBRID_DECAY(14),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_SIZE(15),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_DAMPING(16),
+
+  /// 0..1; 1
+  LE_IFX_HYBRID_DIFFUSION(17),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_MODULATION(18),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_SHAPE(19),
+
+  /// the bass's decay, 0.25..4 times; 1
+  LE_IFX_HYBRID_BASS_MULTIPLIER(20),
+
+  /// Hz, 80..1000; 440
+  LE_IFX_HYBRID_BASS_CROSSOVER(21),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_SHIMMER(22),
+
+  /// semitones, -12..12; 12
+  LE_IFX_HYBRID_PITCH_SHIFT(23),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_TIDES_AMOUNT(24),
+
+  /// 0..29, slow to fast; 22
+  LE_IFX_HYBRID_TIDES_RATE(25),
+
+  /// noise at 0, a sine at 0.5, a square at 1; 0.5
+  LE_IFX_HYBRID_TIDES_WAVEFORM(26),
+
+  /// degrees, 0..180; 90
+  LE_IFX_HYBRID_TIDES_PHASE_OFFSET(27),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_LOW_DAMPING(28),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_DISTANCE(29),
+
+  /// Prism's highs' decay, 0.1..5 times; 1
+  LE_IFX_HYBRID_HIGH_MULTIPLIER(30),
+
+  /// and its lows'; 1
+  LE_IFX_HYBRID_LOW_MULTIPLIER(31),
+
+  /// between them, Hz, 400..5500; 800
+  LE_IFX_HYBRID_CROSSOVER(32),
+
+  /// 0/1; 1
+  LE_IFX_HYBRID_EQ_ON(33),
+
+  /// 0/1: the EQ before the reverb; 0
+  LE_IFX_HYBRID_EQ_PRE(34),
+
+  /// 0 a cut, 1 a shelf; 0
+  LE_IFX_HYBRID_LOW_TYPE(35),
+
+  /// Hz, 20..20000; 80
+  LE_IFX_HYBRID_LOW_FREQUENCY(36),
+
+  /// a gain, 0.25..4; 1
+  LE_IFX_HYBRID_LOW_GAIN(37),
+
+  /// 0..9, a cut of 1 to 16 poles; 1
+  LE_IFX_HYBRID_LOW_SLOPE(38),
+
+  /// Hz; 700
+  LE_IFX_HYBRID_PEAK1_FREQUENCY(39),
+
+  /// 0.25..4; 1
+  LE_IFX_HYBRID_PEAK1_GAIN(40),
+
+  /// 0.1..4; 0.707
+  LE_IFX_HYBRID_PEAK1_Q(41),
+
+  /// Hz; 1500
+  LE_IFX_HYBRID_PEAK2_FREQUENCY(42),
+
+  /// 0.25..4; 1
+  LE_IFX_HYBRID_PEAK2_GAIN(43),
+
+  /// 0.1..4; 0.707
+  LE_IFX_HYBRID_PEAK2_Q(44),
+
+  /// 0 a cut, 1 a shelf; 1
+  LE_IFX_HYBRID_HIGH_TYPE(45),
+
+  /// Hz; 5000
+  LE_IFX_HYBRID_HIGH_FREQUENCY(46),
+
+  /// 0.25..4; 1
+  LE_IFX_HYBRID_HIGH_GAIN(47),
+
+  /// 0..9; 4
+  LE_IFX_HYBRID_HIGH_SLOPE(48),
+
+  /// 0..1; 1
+  LE_IFX_HYBRID_SEND(49),
+
+  /// 0 the response into the reverb, 1 side by side, 2 the reverb alone, 3 the response alone; 1
+  LE_IFX_HYBRID_ROUTING(50),
+
+  /// the response at 0, the reverb at 1; 0.5
+  LE_IFX_HYBRID_BLEND(51),
+
+  /// 0 off, 1..4 older and older converters; 0
+  LE_IFX_HYBRID_VINTAGE(52),
+
+  /// 0..2; 1
+  LE_IFX_HYBRID_STEREO_WIDTH(53),
+
+  /// 0/1: below 180 Hz; 0
+  LE_IFX_HYBRID_BASS_MONO(54),
+
+  /// 0..1; 0.5
+  LE_IFX_HYBRID_DRY_WET(55),
+  LE_IFX_HYBRID_PARAMS(56);
+
+  final int value;
+  const le_ifx_hybrid_param(this.value);
+
+  static le_ifx_hybrid_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_HYBRID_ON,
+    1 => LE_IFX_HYBRID_PRE_DELAY_SYNC,
+    2 => LE_IFX_HYBRID_PRE_DELAY,
+    3 => LE_IFX_HYBRID_PRE_DELAY_SIXTEENTHS,
+    4 => LE_IFX_HYBRID_FEEDBACK,
+    5 => LE_IFX_HYBRID_FEEDBACK_SYNCED,
+    6 => LE_IFX_HYBRID_IR_SHAPED,
+    7 => LE_IFX_HYBRID_IR_ATTACK,
+    8 => LE_IFX_HYBRID_IR_DECAY,
+    9 => LE_IFX_HYBRID_IR_SIZE,
+    10 => LE_IFX_HYBRID_TYPE,
+    11 => LE_IFX_HYBRID_DELAY,
+    12 => LE_IFX_HYBRID_FREEZE,
+    13 => LE_IFX_HYBRID_FREEZE_IN,
+    14 => LE_IFX_HYBRID_DECAY,
+    15 => LE_IFX_HYBRID_SIZE,
+    16 => LE_IFX_HYBRID_DAMPING,
+    17 => LE_IFX_HYBRID_DIFFUSION,
+    18 => LE_IFX_HYBRID_MODULATION,
+    19 => LE_IFX_HYBRID_SHAPE,
+    20 => LE_IFX_HYBRID_BASS_MULTIPLIER,
+    21 => LE_IFX_HYBRID_BASS_CROSSOVER,
+    22 => LE_IFX_HYBRID_SHIMMER,
+    23 => LE_IFX_HYBRID_PITCH_SHIFT,
+    24 => LE_IFX_HYBRID_TIDES_AMOUNT,
+    25 => LE_IFX_HYBRID_TIDES_RATE,
+    26 => LE_IFX_HYBRID_TIDES_WAVEFORM,
+    27 => LE_IFX_HYBRID_TIDES_PHASE_OFFSET,
+    28 => LE_IFX_HYBRID_LOW_DAMPING,
+    29 => LE_IFX_HYBRID_DISTANCE,
+    30 => LE_IFX_HYBRID_HIGH_MULTIPLIER,
+    31 => LE_IFX_HYBRID_LOW_MULTIPLIER,
+    32 => LE_IFX_HYBRID_CROSSOVER,
+    33 => LE_IFX_HYBRID_EQ_ON,
+    34 => LE_IFX_HYBRID_EQ_PRE,
+    35 => LE_IFX_HYBRID_LOW_TYPE,
+    36 => LE_IFX_HYBRID_LOW_FREQUENCY,
+    37 => LE_IFX_HYBRID_LOW_GAIN,
+    38 => LE_IFX_HYBRID_LOW_SLOPE,
+    39 => LE_IFX_HYBRID_PEAK1_FREQUENCY,
+    40 => LE_IFX_HYBRID_PEAK1_GAIN,
+    41 => LE_IFX_HYBRID_PEAK1_Q,
+    42 => LE_IFX_HYBRID_PEAK2_FREQUENCY,
+    43 => LE_IFX_HYBRID_PEAK2_GAIN,
+    44 => LE_IFX_HYBRID_PEAK2_Q,
+    45 => LE_IFX_HYBRID_HIGH_TYPE,
+    46 => LE_IFX_HYBRID_HIGH_FREQUENCY,
+    47 => LE_IFX_HYBRID_HIGH_GAIN,
+    48 => LE_IFX_HYBRID_HIGH_SLOPE,
+    49 => LE_IFX_HYBRID_SEND,
+    50 => LE_IFX_HYBRID_ROUTING,
+    51 => LE_IFX_HYBRID_BLEND,
+    52 => LE_IFX_HYBRID_VINTAGE,
+    53 => LE_IFX_HYBRID_STEREO_WIDTH,
+    54 => LE_IFX_HYBRID_BASS_MONO,
+    55 => LE_IFX_HYBRID_DRY_WET,
+    56 => LE_IFX_HYBRID_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_hybrid_param: $value'),
+  };
+}
+
 /// LE_INST_FX_LIMITER's parameters: each one's range, then its default. It
 /// plays 64 to 262 frames late up to 80 kHz, with its look-ahead.
 enum le_ifx_limiter_param {
@@ -8483,6 +8805,167 @@ enum le_ifx_mixer_param {
     2 => LE_IFX_MIXER_PAN,
     3 => LE_IFX_MIXER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_mixer_param: $value'),
+  };
+}
+
+/// LE_INST_FX_OLD_CHORUS's parameters: each one's range, then its default.
+enum le_ifx_old_chorus_param {
+  LE_IFX_OCH_ON(0),
+
+  /// 0.01..20 ms, 3
+  LE_IFX_OCH_DELAY_1(1),
+
+  /// before delay 1, 20..15000 Hz, 1000
+  LE_IFX_OCH_HIGH_PASS(2),
+
+  /// 0.01..20 ms, 7
+  LE_IFX_OCH_DELAY_2(3),
+
+  /// 0 off, 1 still, 2 moving; 2
+  LE_IFX_OCH_MODE_2(4),
+
+  /// delay 2 as long as delay 1, 0
+  LE_IFX_OCH_LINK(5),
+
+  /// 0..6.5 ms, 1.9
+  LE_IFX_OCH_AMOUNT(6),
+
+  /// 0.03..10 Hz, 1.01
+  LE_IFX_OCH_RATE(7),
+
+  /// 0
+  LE_IFX_OCH_TIMES_20(8),
+
+  /// 0..0.95, 0
+  LE_IFX_OCH_FEEDBACK(9),
+
+  /// 1
+  LE_IFX_OCH_POSITIVE(10),
+
+  /// 0..1, 0.5
+  LE_IFX_OCH_DRY_WET(11),
+
+  /// 1
+  LE_IFX_OCH_HIGH_QUALITY(12),
+  LE_IFX_OCH_PARAMS(13);
+
+  final int value;
+  const le_ifx_old_chorus_param(this.value);
+
+  static le_ifx_old_chorus_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_OCH_ON,
+    1 => LE_IFX_OCH_DELAY_1,
+    2 => LE_IFX_OCH_HIGH_PASS,
+    3 => LE_IFX_OCH_DELAY_2,
+    4 => LE_IFX_OCH_MODE_2,
+    5 => LE_IFX_OCH_LINK,
+    6 => LE_IFX_OCH_AMOUNT,
+    7 => LE_IFX_OCH_RATE,
+    8 => LE_IFX_OCH_TIMES_20,
+    9 => LE_IFX_OCH_FEEDBACK,
+    10 => LE_IFX_OCH_POSITIVE,
+    11 => LE_IFX_OCH_DRY_WET,
+    12 => LE_IFX_OCH_HIGH_QUALITY,
+    13 => LE_IFX_OCH_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_old_chorus_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_OVERDRIVE's parameters: each one's range, then its default.
+enum le_ifx_overdrive_param {
+  LE_IFX_OVD_ON(0),
+
+  /// 50..20000 Hz, 1250
+  LE_IFX_OVD_FREQUENCY(1),
+
+  /// 0.5..9 octaves, 6.5
+  LE_IFX_OVD_WIDTH(2),
+
+  /// 0..100, up to 36 dB; 50
+  LE_IFX_OVD_DRIVE(3),
+
+  /// 0..100, 50
+  LE_IFX_OVD_DRY_WET(4),
+
+  /// 0..100, 50
+  LE_IFX_OVD_TONE(5),
+
+  /// 0..1, 0.5
+  LE_IFX_OVD_DYNAMICS(6),
+  LE_IFX_OVD_PARAMS(7);
+
+  final int value;
+  const le_ifx_overdrive_param(this.value);
+
+  static le_ifx_overdrive_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_OVD_ON,
+    1 => LE_IFX_OVD_FREQUENCY,
+    2 => LE_IFX_OVD_WIDTH,
+    3 => LE_IFX_OVD_DRIVE,
+    4 => LE_IFX_OVD_DRY_WET,
+    5 => LE_IFX_OVD_TONE,
+    6 => LE_IFX_OVD_DYNAMICS,
+    7 => LE_IFX_OVD_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_overdrive_param: $value',
+    ),
+  };
+}
+
+/// LE_INST_FX_PEDAL's parameters: each one's range, then its default.
+enum le_ifx_pedal_param {
+  LE_IFX_PED_ON(0),
+
+  /// 0 overdrive, 1 distortion, 2 fuzz; 0
+  LE_IFX_PED_TYPE(1),
+
+  /// 0..1, 0
+  LE_IFX_PED_GAIN(2),
+
+  /// -20..20 dB, 0
+  LE_IFX_PED_OUTPUT(3),
+
+  /// -1..1, 0
+  LE_IFX_PED_BASS(4),
+
+  /// -1..1, 0
+  LE_IFX_PED_MID(5),
+
+  /// -1..1, 0
+  LE_IFX_PED_TREBLE(6),
+
+  /// 0 low, 1 middle, 2 high; 1
+  LE_IFX_PED_MID_FREQUENCY(7),
+
+  /// 0
+  LE_IFX_PED_SUB(8),
+
+  /// 0..1, 1
+  LE_IFX_PED_DRY_WET(9),
+
+  /// 0
+  LE_IFX_PED_OVERSAMPLE(10),
+  LE_IFX_PED_PARAMS(11);
+
+  final int value;
+  const le_ifx_pedal_param(this.value);
+
+  static le_ifx_pedal_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_PED_ON,
+    1 => LE_IFX_PED_TYPE,
+    2 => LE_IFX_PED_GAIN,
+    3 => LE_IFX_PED_OUTPUT,
+    4 => LE_IFX_PED_BASS,
+    5 => LE_IFX_PED_MID,
+    6 => LE_IFX_PED_TREBLE,
+    7 => LE_IFX_PED_MID_FREQUENCY,
+    8 => LE_IFX_PED_SUB,
+    9 => LE_IFX_PED_DRY_WET,
+    10 => LE_IFX_PED_OVERSAMPLE,
+    11 => LE_IFX_PED_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_pedal_param: $value'),
   };
 }
 
@@ -8919,6 +9402,159 @@ enum le_ifx_saturator_param {
   };
 }
 
+/// LE_INST_FX_SHIFTER's parameters: each one's range, then its default.
+enum le_ifx_shifter_param {
+  LE_IFX_SHF_ON(0),
+
+  /// 0 pitch, 1 frequency, 2 ring; 0
+  LE_IFX_SHF_MODE(1),
+
+  /// 0..1, 1
+  LE_IFX_SHF_DRY_WET(2),
+
+  /// 300..22000 Hz, at the top off; 22000
+  LE_IFX_SHF_TONE(3),
+
+  /// the right's fine turned over, 0
+  LE_IFX_SHF_WIDE(4),
+
+  /// -24..24 semitones, 0
+  LE_IFX_SHF_PITCH_COARSE(5),
+
+  /// -1..1 semitones, 0
+  LE_IFX_SHF_PITCH_FINE(6),
+
+  /// 0.01..0.35 s, 0.08
+  LE_IFX_SHF_WINDOW(7),
+
+  /// -10000..10000 Hz, 0
+  LE_IFX_SHF_SHIFT_COARSE(8),
+
+  /// 1..10000 Hz, 1000
+  LE_IFX_SHF_RING_COARSE(9),
+
+  /// -500..500 Hz, 0
+  LE_IFX_SHF_SHIFT_FINE(10),
+
+  /// 0
+  LE_IFX_SHF_DRIVE_ON(11),
+
+  /// 0..24 dB, 0
+  LE_IFX_SHF_DRIVE(12),
+
+  /// 0..5000 Hz, 0
+  LE_IFX_SHF_LFO_HZ(13),
+
+  /// 0..24 semitones, 0
+  LE_IFX_SHF_LFO_PITCH(14),
+
+  /// 0..9: sine, triangle, rounder, in 8 and 16 steps,
+  /// saw up, saw down, square, random, held random;
+  /// 0
+  LE_IFX_SHF_LFO_WAVE(15),
+
+  /// 0
+  LE_IFX_SHF_LFO_SYNC(16),
+
+  /// 0.01..50 Hz, 0.5
+  LE_IFX_SHF_LFO_RATE(17),
+
+  /// 0..21, from 8 bars to 1/64; 12
+  LE_IFX_SHF_LFO_BEATS(18),
+
+  /// 0
+  LE_IFX_SHF_SPIN_ON(19),
+
+  /// 0..360 degrees, 180
+  LE_IFX_SHF_PHASE(20),
+
+  /// 0..0.5, 0
+  LE_IFX_SHF_SPIN(21),
+
+  /// while synced, 0..360 degrees, 0
+  LE_IFX_SHF_LFO_OFFSET(22),
+
+  /// 0..1, 0
+  LE_IFX_SHF_RANDOM_WIDTH(23),
+
+  /// -1..1, 0
+  LE_IFX_SHF_DUTY(24),
+
+  /// 0
+  LE_IFX_SHF_FOLLOW_ON(25),
+
+  /// 0.0001..0.03 s, 0.006
+  LE_IFX_SHF_ATTACK(26),
+
+  /// 0.0001..0.4 s, 0.2
+  LE_IFX_SHF_RELEASE(27),
+
+  /// -5000..5000 Hz, 0
+  LE_IFX_SHF_FOLLOW_HZ(28),
+
+  /// -24..24 semitones, 0
+  LE_IFX_SHF_FOLLOW_PITCH(29),
+
+  /// 0
+  LE_IFX_SHF_DELAY_ON(30),
+
+  /// 1
+  LE_IFX_SHF_DELAY_SYNC(31),
+
+  /// 0.01..8 s, 0.25
+  LE_IFX_SHF_DELAY_TIME(32),
+
+  /// 0..21, from 1/64 to 8 bars; 9
+  LE_IFX_SHF_DELAY_BEATS(33),
+
+  /// 0..1.5, 0
+  LE_IFX_SHF_FEEDBACK(34),
+  LE_IFX_SHF_PARAMS(35);
+
+  final int value;
+  const le_ifx_shifter_param(this.value);
+
+  static le_ifx_shifter_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_SHF_ON,
+    1 => LE_IFX_SHF_MODE,
+    2 => LE_IFX_SHF_DRY_WET,
+    3 => LE_IFX_SHF_TONE,
+    4 => LE_IFX_SHF_WIDE,
+    5 => LE_IFX_SHF_PITCH_COARSE,
+    6 => LE_IFX_SHF_PITCH_FINE,
+    7 => LE_IFX_SHF_WINDOW,
+    8 => LE_IFX_SHF_SHIFT_COARSE,
+    9 => LE_IFX_SHF_RING_COARSE,
+    10 => LE_IFX_SHF_SHIFT_FINE,
+    11 => LE_IFX_SHF_DRIVE_ON,
+    12 => LE_IFX_SHF_DRIVE,
+    13 => LE_IFX_SHF_LFO_HZ,
+    14 => LE_IFX_SHF_LFO_PITCH,
+    15 => LE_IFX_SHF_LFO_WAVE,
+    16 => LE_IFX_SHF_LFO_SYNC,
+    17 => LE_IFX_SHF_LFO_RATE,
+    18 => LE_IFX_SHF_LFO_BEATS,
+    19 => LE_IFX_SHF_SPIN_ON,
+    20 => LE_IFX_SHF_PHASE,
+    21 => LE_IFX_SHF_SPIN,
+    22 => LE_IFX_SHF_LFO_OFFSET,
+    23 => LE_IFX_SHF_RANDOM_WIDTH,
+    24 => LE_IFX_SHF_DUTY,
+    25 => LE_IFX_SHF_FOLLOW_ON,
+    26 => LE_IFX_SHF_ATTACK,
+    27 => LE_IFX_SHF_RELEASE,
+    28 => LE_IFX_SHF_FOLLOW_HZ,
+    29 => LE_IFX_SHF_FOLLOW_PITCH,
+    30 => LE_IFX_SHF_DELAY_ON,
+    31 => LE_IFX_SHF_DELAY_SYNC,
+    32 => LE_IFX_SHF_DELAY_TIME,
+    33 => LE_IFX_SHF_DELAY_BEATS,
+    34 => LE_IFX_SHF_FEEDBACK,
+    35 => LE_IFX_SHF_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_shifter_param: $value'),
+  };
+}
+
 /// LE_INST_FX_UTILITY's parameters: each one's range, then its default.
 enum le_ifx_utility_param {
   LE_IFX_UTL_ON(0),
@@ -9052,6 +9688,34 @@ enum le_impulse_zone_setting {
       'Unknown value for le_impulse_zone_setting: $value',
     ),
   };
+}
+
+/// A sound an effect plays, an impulse response: `frames` frames of each of
+/// `channels` (1, 2, or 4: what the left gives the left and the right, then
+/// what the right gives them), one channel after another. 0 frames: none.
+final class le_inst_fx_sound extends ffi.Struct {
+  external ffi.Pointer<ffi.Float> samples;
+
+  @ffi.Int32()
+  external int frames;
+
+  @ffi.Int32()
+  external int channels;
+
+  @ffi.Int32()
+  external int sample_rate;
+
+  static ffi.Pointer<le_inst_fx_sound> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Float> samples,
+    required int frames,
+    required int channels,
+    required int sample_rate,
+  }) => $allocator<le_inst_fx_sound>()
+    ..ref.samples = samples
+    ..ref.frames = frames
+    ..ref.channels = channels
+    ..ref.sample_rate = sample_rate;
 }
 
 final class le_inst_remap extends ffi.Struct {

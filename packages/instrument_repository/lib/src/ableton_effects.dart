@@ -15,6 +15,7 @@ final class AbletonEffectTable {
     required this.engine,
     required this.parameters,
     this.off = const [],
+    this.samples = const [],
   });
 
   /// The engine's effect.
@@ -28,10 +29,14 @@ final class AbletonEffectTable {
   /// preset.
   final List<String> off;
 
+  /// Where the preset names the files of the impulse response it plays.
+  final List<String> samples;
+
   /// The [device] effect storing [stored], or null when it does not store
   /// every parameter as a finite number, or has one of [off] on.
   AbletonEffect? effectOf(String device, Map<String, StoredValue> stored) {
-    if (off.any((name) => stored[name]?.raw == 'true')) return null;
+    const on = {'true', '1'};
+    if (off.any((name) => on.contains(stored[name]?.raw))) return null;
     final values = <String, double>{};
     for (final name in parameters) {
       final value = switch (stored[name]?.raw) {
@@ -42,7 +47,11 @@ final class AbletonEffectTable {
       if (value == null || !value.isFinite) return null;
       values[name] = value;
     }
-    return AbletonEffect(device: device, values: Map.unmodifiable(values));
+    return AbletonEffect(
+      device: device,
+      values: Map.unmodifiable(values),
+      samples: List.unmodifiable([for (final at in samples) ?stored[at]?.raw]),
+    );
   }
 }
 
@@ -512,6 +521,174 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'HighOn',
       'Slope',
     ],
+  ),
+  'Hybrid': AbletonEffectTable(
+    engine: InstrumentEffect.hybridReverb,
+    samples: hybridResponsePlaces,
+    parameters: [
+      'On',
+      'PreDelay_Sync',
+      'PreDelay_Time',
+      'PreDelay_Sixteenth',
+      'PreDelay_FeedbackTime',
+      'PreDelay_FeedbackSixteenth',
+      'Convolution_IrPostProcessingOn',
+      'Convolution_IrAttackTime',
+      'Convolution_IrDecayTime',
+      'Convolution_IrSize',
+      'Algorithm_Type',
+      'Algorithm_Delay',
+      'Algorithm_Freeze',
+      'Algorithm_FreezeIn',
+      'Algorithm_Decay',
+      'Algorithm_Size',
+      'Algorithm_Damping',
+      'Algorithm_Diffusion',
+      'Algorithm_Modulation',
+      'Algorithm_Shape',
+      'Algorithm_BassMultiplier',
+      'Algorithm_BassCrossover',
+      'Algorithm_Shimmer',
+      'Algorithm_PitchShift',
+      'Algorithm_TidesAmount',
+      'Algorithm_TidesRate',
+      'Algorithm_TidesWaveform',
+      'Algorithm_TidesPhaseOffset',
+      'Algorithm_Quartz_LowDamping',
+      'Algorithm_Quartz_Distance',
+      'Algorithm_Prism_HighMultiplier',
+      'Algorithm_Prism_LowMultiplier',
+      'Algorithm_Prism_CrossoverFrequency',
+      'Eq_On',
+      'Eq_PreAlgo',
+      'Eq_LowBandType',
+      'Eq_LowBandFrequency',
+      'Eq_LowBandGain',
+      'Eq_LowBandSlope',
+      'Eq_Peak1Frequency',
+      'Eq_Peak1Gain',
+      'Eq_Peak1Q',
+      'Eq_Peak2Frequency',
+      'Eq_Peak2Gain',
+      'Eq_Peak2Q',
+      'Eq_HighBandType',
+      'Eq_HighBandFrequency',
+      'Eq_HighBandGain',
+      'Eq_HighBandSlope',
+      'Send',
+      'Routing',
+      'ConvoAlgoBlend',
+      'Vintage',
+      'StereoWidth',
+      'BassMono',
+      'DryWet',
+    ],
+  ),
+  'Overdrive': AbletonEffectTable(
+    engine: InstrumentEffect.overdrive,
+    parameters: [
+      'On',
+      'MidFreq',
+      'BandWidth',
+      'Drive',
+      'DryWet',
+      'Tone',
+      'PreserveDynamics',
+    ],
+  ),
+  'Pedal': AbletonEffectTable(
+    engine: InstrumentEffect.pedal,
+    parameters: [
+      'On',
+      'Type',
+      'Gain',
+      'Output',
+      'Bass',
+      'Mid',
+      'Treble',
+      'MidFreq',
+      'Sub',
+      'DryWet',
+      'Oversampling',
+    ],
+  ),
+  'Chorus': AbletonEffectTable(
+    engine: InstrumentEffect.oldChorus,
+    parameters: [
+      'On',
+      'DelayTime1',
+      'HighPassFreq',
+      'DelayTime2',
+      'Delay2Mode',
+      'Link',
+      'ModAmount',
+      'ModFreq',
+      'LfoMultiplier',
+      'Feedback',
+      'FeedbackSign',
+      'DryWet',
+      'HiQuality',
+    ],
+  ),
+  'AutoPan': AbletonEffectTable(
+    engine: InstrumentEffect.autoPan,
+    parameters: [
+      'On',
+      'Lfo/Type',
+      'Lfo/Frequency',
+      'Lfo/RateType',
+      'Lfo/BeatRate',
+      'Lfo/StereoMode',
+      'Lfo/Spin',
+      'Lfo/Phase',
+      'Lfo/Offset',
+      'Lfo/IsOn',
+      'Lfo/NoiseWidth',
+      'Lfo/LfoAmount',
+      'Lfo/LfoInvert',
+      'Lfo/LfoShape',
+    ],
+  ),
+  'Shifter': AbletonEffectTable(
+    engine: InstrumentEffect.shifter,
+    parameters: [
+      'On',
+      'Global_ShifterMode',
+      'Global_DryWet',
+      'Global_Tone',
+      'Global_Wide',
+      'Pitch_Coarse',
+      'Pitch_Fine',
+      'Pitch_WindowSize',
+      'ModBasedShifting_FShift_Coarse',
+      'ModBasedShifting_RingMod_Coarse',
+      'ModBasedShifting_Fine',
+      'ModBasedShifting_RingMod_Drive',
+      'ModBasedShifting_RingMod_DriveAmount',
+      'Lfo_Amount',
+      'Lfo_AmountPitch',
+      'Lfo_Waveform',
+      'Lfo_SyncOn',
+      'Lfo_RateHz',
+      'Lfo_SyncedRate',
+      'Lfo_SpinOn',
+      'Lfo_PhaseOffset',
+      'Lfo_SpinAmount',
+      'Lfo_Offset',
+      'Lfo_SHWidth',
+      'Lfo_DutyCycle',
+      'EnvelopeFollower_On',
+      'EnvelopeFollower_Attack',
+      'EnvelopeFollower_Release',
+      'EnvelopeFollower_AmountHz',
+      'EnvelopeFollower_AmountPitch',
+      'Delay_On',
+      'Delay_SyncOn',
+      'Delay_TimeSeconds',
+      'Delay_SyncedTime',
+      'Delay_Feedback',
+    ],
+    off: ['Global_PitchMode'],
   ),
 };
 
