@@ -806,10 +806,12 @@ void le_heard_op(le_engine* e, le_track* t, le_heard_rec op) {
 void le_heard_seam_fold(le_engine* e, le_track* t, int32_t len, int32_t F,
                         int shadow) {
   const int16_t live = (int16_t)load_i32(&t->lanes[0].a_live);
-  if (shadow && t->dub_slot >= 0 && load_i32(&t->a_layer_in_flight)) {
+  const int32_t layers[2] = {t->dub_slot, t->dub_retire_slot};
+  for (int i = 0; shadow && i < 2 && load_i32(&t->a_layer_in_flight); ++i) {
+    if (layers[i] < 0) continue;
     le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_SHADOW_FOLD,
                                      .slot = live,
-                                     .slot2 = (int16_t)t->dub_slot,
+                                     .slot2 = (int16_t)layers[i],
                                      .a = len, .b = F});
   }
   le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_SEAM_FOLD,
@@ -917,14 +919,6 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
           hr[r->a] = wr;
         }
         if (r->b >= 0 && r->b < cap) {
-          /* Backup-on-write first, as the clean take's: the shadow keeps the
-           * pre-pass image. */
-          const int32_t d = r->slot2;
-          if (d >= 0 && d < LE_POOL_SLOTS && le_heard_plane(h, 0, d) != NULL &&
-              r->b < tr->lanes[l].pool_cap[d]) {
-            le_heard_plane(h, 0, d)[r->b] = hl[r->b];
-            le_heard_plane(h, 1, d)[r->b] = hr[r->b];
-          }
           hl[r->b] = hl[r->b] * r->fb + wl * r->g;
           hr[r->b] = hr[r->b] * r->fb + wr * r->g;
         }
@@ -942,33 +936,6 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
     lg->n = 0;
   }
   le_heard_tail_post(e, par, in, ch_in, excluded);
-}
-
-void le_heard_run_copy(le_engine* e, le_track* t, int32_t live, int32_t shadow,
-                       int32_t w0, int32_t run, int shadow_to_live) {
-  if (atomic_load_explicit(&e->a_heard_lanes, memory_order_relaxed) == 0) {
-    return;
-  }
-  const int32_t ch = (int32_t)(t - e->tracks);
-  if (live < 0 || live >= LE_POOL_SLOTS || shadow < 0 ||
-      shadow >= LE_POOL_SLOTS) {
-    return;
-  }
-  const int32_t lanes = le_lanes_active(t);
-  for (int32_t l = 0; l < lanes; ++l) {
-    if (!le_heard_any(e, ch, l)) continue;
-    le_heard* h = &e->heard[ch][l];
-    for (int p = 0; p < LE_HEARD_PLANES; ++p) {
-      float* lb = le_heard_plane(h, p, live);
-      float* sb = le_heard_plane(h, p, shadow);
-      if (lb == NULL || sb == NULL) continue;
-      if (shadow_to_live) {
-        memcpy(lb + w0, sb + w0, (size_t)run * sizeof(float));
-      } else {
-        memcpy(sb + w0, lb + w0, (size_t)run * sizeof(float));
-      }
-    }
-  }
 }
 
 void le_heard_truncate(le_engine* e, le_track* t, int64_t from, int64_t to,

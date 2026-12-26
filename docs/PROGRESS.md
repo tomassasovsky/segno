@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
+| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |
@@ -72,7 +73,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects, starts with Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter on `feat/ableton-chorus-phaser` | build | needs-merge | `feat/ableton-chorus-phaser` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that | build | needs-merge | `feat/ableton-older-effects` |
 
 ---
 
@@ -635,6 +636,80 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 both Auto Filters after an instrument (SEG-109)
+
+- Racks play Live's Auto Filter and the older one: ten kinds of filter, the
+  analogue circuits, the LFO, the envelope and the stepped modes. Of the 810
+  instrument racks Live 12 Suite installs, 475 play, up from 463.
+- Checked against Live's renders at 48 kHz with the LFO and envelope off:
+  -94 dB or better, but for the DFM circuit (-69), whose own hiss is random.
+- Live stops an effect while its input is silent, and its LFO with it. Here
+  both go on, so a filter that moves stands somewhere else after a pause.
+  Moving filters are checked against reference values instead: -84 dB or
+  better, but for DFM presets, a comb preset (-61) and the random waves.
+- While synced, the LFO keeps the tempo but not the place in the song.
+- High quality, an external side chain and the older filter's legacy mode are
+  not played, so a rack that uses one does not play.
+- The plain filters take up to 0.3% of one core of an M-series Mac, the
+  circuits up to 1.5%. They have not been timed on the pedal.
+
+## December 2026 five more of Live's effects after an instrument (SEG-109)
+
+- Racks play Overdrive, Pedal, the old Chorus, Auto Pan and Shifter. Of the
+  810 instrument racks Live 12 Suite installs, 463 play, up from 433.
+- Checked against Live's renders at 48 kHz: Overdrive is -114 dB or better
+  and Pedal -112, but for the later sounds of three distortion settings (-61
+  to -77). The old Chorus, Auto Pan and Shifter move with a wave of their
+  own, which stands somewhere else in every render of Live, so they are
+  checked over the first sound and against reference values: the Chorus is
+  -68 to -104, Shifter -53 or better but for one preset (-28) whose tone runs
+  a hair faster. What is random cannot match sample for sample.
+- Auto Pan with its LFO switched off holds the gain in the middle. Live's
+  gain grows without end there; none of its presets does that.
+- Shifter's MIDI pitch mode is not played, so a rack that uses it does not
+  play. None of Live's presets does.
+- Pedal takes up to 1.6% of one core of an M-series Mac, 5.6% oversampled;
+  the other four 0.3% or less. They have not been timed on the pedal.
+
+## December 2026 Hybrid Reverb after an instrument (SEG-109)
+
+- Racks play Hybrid Reverb: its impulse responses, its five reverbs, the
+  four ways to join the two, its EQ and its Vintage converters. Of the 810
+  instrument racks Live 12 Suite installs, 433 play, up from 415.
+- An impulse response is a sample file. The drive scan copies the ones the
+  presets on it name, as it does for Simpler. Live keeps them in its
+  `Builtin/Samples` folder, not in the Core Library, so a drive needs both.
+  Without its file the response half is silent, and it plays once the file
+  is copied in.
+- Checked against Live's renders at 48 kHz: with nothing random moving,
+  presets are -71 to -101 dB, and -60 to -74 with Vintage on. The reverbs'
+  own motion is random, so two renders of Live differ too: there the levels
+  agree within 1.5 dB in every octave, 2.6 in Prism.
+- It takes 1.3 to 2.6% of one core of an M-series Mac, 2.8 MB, and what the
+  response needs. It has not been timed on the pedal.
+
+## December 2026 eight more of Live's effects after an instrument (SEG-109)
+
+- Racks play EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue
+  Compressor and EQ Three too. Of the 810 instrument racks Live 12 Suite
+  installs, 415 play, up from 377. Most of the rest wait for Hybrid Reverb,
+  Auto Filter and the old Chorus.
+- Checked against Live's renders of its presets and of made-up settings, at
+  48 kHz: EQ Eight is -130 dB or better, Utility -124, Compressor -110,
+  Redux -101, Glue Compressor -83, Echo -79 and EQ Three -65. What is
+  random in Live cannot match sample for sample: Drum Buss's noise (-35 to
+  -77), Redux's jitter, and Echo's noise, wobble and random modulation.
+- Echo's noise and wobble are made by the engine. Live plays recordings
+  there, which Segno does not ship.
+- EQ Three always plays its flat response, as Live does whatever a preset
+  stores for it.
+- A rack whose Compressor or Glue Compressor listens to another track, or
+  whose Compressor is in its Live 8 mode, does not play.
+- Three play late and Segno does not make up for it: Redux 64 frames (none
+  in Eco), Glue Compressor 32 with oversampling, Compressor its look-ahead.
+- The heaviest, Echo with everything on, takes about 2.4% of one core of an
+  M-series Mac. They have not been timed on the pedal.
 
 ## December 2026 four more of Live's effects after an instrument (SEG-109)
 

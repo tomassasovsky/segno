@@ -6956,6 +6956,22 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
 #define LE_INST_FX_PHASER 7    /* le_ifx_phaser_param */
 #define LE_INST_FX_LIMITER 8   /* le_ifx_limiter_param */
+#define LE_INST_FX_EQ_EIGHT 9  /* le_ifx_eq_eight_param */
+#define LE_INST_FX_UTILITY 10  /* le_ifx_utility_param */
+#define LE_INST_FX_COMPRESSOR 11 /* le_ifx_compressor_param */
+#define LE_INST_FX_DRUM_BUSS 12 /* le_ifx_drum_buss_param */
+#define LE_INST_FX_ECHO 13 /* le_ifx_echo_param */
+#define LE_INST_FX_REDUX 14 /* le_ifx_redux_param */
+#define LE_INST_FX_GLUE 15 /* le_ifx_glue_param */
+#define LE_INST_FX_EQ_THREE 16 /* le_ifx_eq_three_param */
+#define LE_INST_FX_HYBRID 17 /* le_ifx_hybrid_param */
+#define LE_INST_FX_OVERDRIVE 18 /* le_ifx_overdrive_param */
+#define LE_INST_FX_PEDAL 19 /* le_ifx_pedal_param */
+#define LE_INST_FX_OLD_CHORUS 20 /* le_ifx_old_chorus_param */
+#define LE_INST_FX_AUTO_PAN 21 /* le_ifx_auto_pan_param */
+#define LE_INST_FX_SHIFTER 22 /* le_ifx_shifter_param */
+#define LE_INST_FX_AUTO_FILTER 23 /* le_ifx_auto_filter_param */
+#define LE_INST_FX_OLD_AUTO_FILTER 24 /* le_ifx_old_auto_filter_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7159,25 +7175,513 @@ typedef enum le_ifx_limiter_param {
   LE_IFX_LIM_PARAMS
 } le_ifx_limiter_param;
 
+/* One band's settings in LE_INST_FX_EQ_EIGHT. */
+typedef enum le_ifx_eq_eight_band_param {
+  LE_IFX_EQ8_BAND_ON = 0,
+  LE_IFX_EQ8_BAND_TYPE, /* 0 low cut 48 dB, 1 low cut 12 dB, 2 low shelf, 3 bell,
+                           4 notch, 5 high shelf, 6 high cut 12 dB, 7 high cut
+                           48 dB */
+  LE_IFX_EQ8_BAND_FREQ, /* 10..22000 Hz */
+  LE_IFX_EQ8_BAND_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_EQ8_BAND_Q,    /* 0.1..18, 0.7071 */
+  LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_band_param;
+
+/* LE_INST_FX_EQ_EIGHT's parameters: each one's range, then its default. Each
+ * of the eight bands has two settings, one after the other: the first for
+ * left and right, for left or for the middle, the second for right or for
+ * the sides. With OVERSAMPLE it plays 16 frames late below 88.2 kHz. */
+typedef enum le_ifx_eq_eight_param {
+  LE_IFX_EQ8_ON = 0,
+  LE_IFX_EQ8_OVERSAMPLE,       /* 0; nothing from 88.2 kHz up */
+  LE_IFX_EQ8_CHANNELS,         /* 0 left and right, 1 each of them, 2 middle
+                                  and sides; 0 */
+  LE_IFX_EQ8_GAIN,             /* -12..12 dB, 0 */
+  LE_IFX_EQ8_SCALE,            /* of the bands' gains, -2..2, 1 */
+  LE_IFX_EQ8_ADAPTIVE,         /* a bell narrows as its gain grows, 1 */
+  LE_IFX_EQ8_ADAPTIVE_FACTOR,  /* how much a dB, 0.5..2, 1.12 */
+  LE_IFX_EQ8_ADAPTIVE_SHELVES, /* so do the shelves, 0 */
+  LE_IFX_EQ8_OLD_SHELVES,      /* the shelves of older versions, 0 */
+  LE_IFX_EQ8_BANDS,            /* band 1's first setting, and on from it */
+  LE_IFX_EQ8_PARAMS = LE_IFX_EQ8_BANDS + 8 * 2 * LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_param;
+
+/* LE_INST_FX_UTILITY's parameters: each one's range, then its default. */
+typedef enum le_ifx_utility_param {
+  LE_IFX_UTL_ON = 0,
+  LE_IFX_UTL_INVERT_LEFT,  /* 0 */
+  LE_IFX_UTL_INVERT_RIGHT, /* 0 */
+  LE_IFX_UTL_CHANNELS,     /* 0 left, 1 both, 2 right, 3 swapped; 1 */
+  LE_IFX_UTL_WIDTH,        /* 0..4, 1 */
+  LE_IFX_UTL_MID_SIDE,     /* 0 middle, 1 both, 2 sides; 1 */
+  LE_IFX_UTL_MID_SIDE_ON,  /* MID_SIDE plays instead of WIDTH, 0 */
+  LE_IFX_UTL_MONO,         /* 0 */
+  LE_IFX_UTL_BASS_MONO,    /* 0 */
+  LE_IFX_UTL_BASS_FREQ,    /* 50..500 Hz, 120 */
+  LE_IFX_UTL_BASS_HEAR,    /* only what is below it plays, 0 */
+  LE_IFX_UTL_BALANCE,      /* -1..1, 0 */
+  LE_IFX_UTL_GAIN,         /* 0..56.23, 1 */
+  LE_IFX_UTL_OLD_GAIN,     /* with OLD, -35..35 dB, 0 */
+  LE_IFX_UTL_MUTE,         /* 0 */
+  LE_IFX_UTL_DC,           /* takes out what does not move, 0 */
+  LE_IFX_UTL_OLD,          /* the laws of older versions, 0 */
+  LE_IFX_UTL_PARAMS
+} le_ifx_utility_param;
+
+/* LE_INST_FX_COMPRESSOR's parameters: each one's range, then its default. It
+ * plays as late as it looks ahead. */
+typedef enum le_ifx_compressor_param {
+  LE_IFX_CMP_ON = 0,
+  LE_IFX_CMP_THRESHOLD,   /* a gain, 0.000316..1.995, 1 */
+  LE_IFX_CMP_RATIO,       /* from 1, over 100 a limiter, 4 */
+  LE_IFX_CMP_EXPANSION,   /* Expand's ratio, 1..2, 1.15 */
+  LE_IFX_CMP_ATTACK,      /* 0.01..1000 ms, 1 */
+  LE_IFX_CMP_RELEASE,     /* 1..3000 ms, 30 */
+  LE_IFX_CMP_AUTO,        /* the release by the sound, 0 */
+  LE_IFX_CMP_GAIN,        /* -36..36 dB, 0 */
+  LE_IFX_CMP_MAKEUP,      /* 0 */
+  LE_IFX_CMP_DRY_WET,     /* 0..1, 1 */
+  LE_IFX_CMP_MODEL,       /* 0 Peak, 1 RMS, 2 Expand; 0 */
+  LE_IFX_CMP_FEEDBACK,    /* 2: no look-ahead; 0 */
+  LE_IFX_CMP_LOG,         /* the envelope is of the gain in dB, 1; 0: of the level */
+  LE_IFX_CMP_KNEE,        /* half its width, 0..18 dB, 6 */
+  LE_IFX_CMP_LOOKAHEAD,   /* 0..2 for 0, 1 and 10 ms, 0 */
+  LE_IFX_CMP_LISTEN,      /* what the detector hears plays, 0 */
+  LE_IFX_CMP_EQ_ON,       /* the detector's filter, 0 */
+  LE_IFX_CMP_EQ_MODE,     /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                             4 band-pass, 5 high-pass; 5 */
+  LE_IFX_CMP_EQ_FREQ,     /* 30..15000 Hz, 80 */
+  LE_IFX_CMP_EQ_Q,        /* 0.1..12, 0.7071 */
+  LE_IFX_CMP_EQ_GAIN,     /* -15..15 dB, 0 */
+  LE_IFX_CMP_AUTO_FAST,   /* AUTO's times, 0.01..3000 ms: 8 */
+  LE_IFX_CMP_AUTO_SLOW,   /* 250 */
+  LE_IFX_CMP_AUTO_SHORT,  /* 15 */
+  LE_IFX_CMP_AUTO_LONG,   /* 1500 */
+  LE_IFX_CMP_AUTO_SMOOTH, /* 10 */
+  LE_IFX_CMP_PARAMS
+} le_ifx_compressor_param;
+
+/* LE_INST_FX_DRUM_BUSS's parameters: each one's range, then its default. */
+typedef enum le_ifx_drum_buss_param {
+  LE_IFX_DB_ON = 0,
+  LE_IFX_DB_COMPRESS,   /* 0 */
+  LE_IFX_DB_DRIVE,      /* 0..1, 0.2 */
+  LE_IFX_DB_TYPE,       /* 0 Soft, 1 Medium, 2 Hard; 0 */
+  LE_IFX_DB_CRUNCH,     /* 0..1, 0 */
+  LE_IFX_DB_DAMP,       /* 500..20000 Hz, 9200 */
+  LE_IFX_DB_TRANSIENTS, /* -1..1, 0 */
+  LE_IFX_DB_BOOM_FREQ,  /* 30..90 Hz, 50 */
+  LE_IFX_DB_BOOM,       /* 0..1, 0 */
+  LE_IFX_DB_BOOM_DECAY, /* 0..1, 1 */
+  LE_IFX_DB_BOOM_HEAR,  /* only the low end plays, 0 */
+  LE_IFX_DB_TRIM,       /* the input's gain, 0.000316..1, 1 */
+  LE_IFX_DB_OUTPUT,     /* the output's gain, 0.01..1.41, 1 */
+  LE_IFX_DB_DRY_WET,    /* 0..1, 1 */
+  LE_IFX_DB_PARAMS
+} le_ifx_drum_buss_param;
+
+/* LE_INST_FX_ECHO's parameters: each one's range, then its default. */
+typedef enum le_ifx_echo_param {
+  LE_IFX_ECHO_ON = 0,
+  LE_IFX_ECHO_SYNC_L, /* the left follows the tempo, 1 */
+  LE_IFX_ECHO_SYNC_R, /* 1 */
+  LE_IFX_ECHO_TIME_L, /* 0.001..2.5 s, 0.375 */
+  LE_IFX_ECHO_TIME_R, /* 0.375 */
+  LE_IFX_ECHO_DIVISION_L, /* -6..0 for 1/64..1 bar, -3 */
+  LE_IFX_ECHO_DIVISION_R, /* -3 */
+  LE_IFX_ECHO_SIXTEENTHS_L, /* 1..16, 3 */
+  LE_IFX_ECHO_SIXTEENTHS_R, /* 3 */
+  LE_IFX_ECHO_NOTE_L, /* 0 straight, 1 triplet, 2 dotted, 3 sixteenths; 0 */
+  LE_IFX_ECHO_NOTE_R, /* 0 */
+  LE_IFX_ECHO_OFFSET_L, /* -0.33..0.33 of the time, 0 */
+  LE_IFX_ECHO_OFFSET_R, /* 0 */
+  LE_IFX_ECHO_LINK, /* the right takes the left's time, 1 */
+  LE_IFX_ECHO_REPITCH, /* a new time glides, 1; 0: fades in */
+  LE_IFX_ECHO_GLIDE, /* 0.01..1 s, 0.4 */
+  LE_IFX_ECHO_FEEDBACK, /* 0..1.5, 0.5 */
+  LE_IFX_ECHO_INVERT, /* 0 */
+  LE_IFX_ECHO_CHANNELS, /* 0 stereo, 1 ping pong, 2 mid/side; 0 */
+  LE_IFX_ECHO_INPUT, /* -40..40 dB, 0 */
+  LE_IFX_ECHO_OUTPUT, /* a gain, 0..4, 1 */
+  LE_IFX_ECHO_CLIP_DRY, /* the gains and the saturator reach the dry sound, 0 */
+  LE_IFX_ECHO_GATE_ON, /* 0 */
+  LE_IFX_ECHO_GATE_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_GATE_RELEASE, /* 0.0001..3 s, 0.05 */
+  LE_IFX_ECHO_DUCK_ON, /* 0 */
+  LE_IFX_ECHO_DUCK_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_DUCK_RELEASE, /* 0.02..1.5 s, 0.1 */
+  LE_IFX_ECHO_FILTER_ON, /* 1 */
+  LE_IFX_ECHO_HIGH_PASS, /* 20..20000 Hz, 50 */
+  LE_IFX_ECHO_HIGH_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_LOW_PASS, /* 20..20000 Hz, 5000 */
+  LE_IFX_ECHO_LOW_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_MOD_WAVE, /* 0 sine, 1 triangle, 2 up, 3 down, 4 square, 5 random; 0 */
+  LE_IFX_ECHO_MOD_FREQ, /* 0.01..40 Hz, 2 */
+  LE_IFX_ECHO_MOD_SYNC, /* 1 */
+  LE_IFX_ECHO_MOD_RATE, /* 0..21 for 8 bars..1/64, 12 */
+  LE_IFX_ECHO_MOD_PHASE, /* the right's, 0..180 degrees, 90 */
+  LE_IFX_ECHO_MOD_ENVELOPE, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIME, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIMES_FOUR, /* 0 */
+  LE_IFX_ECHO_MOD_FILTER, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB_DECAY, /* 0..1, 0.5 */
+  LE_IFX_ECHO_REVERB_PLACE, /* 0 before the delay, 1 after it, 2 in its loop; 0 */
+  LE_IFX_ECHO_NOISE_ON, /* 0 */
+  LE_IFX_ECHO_NOISE, /* 0..1, 0 */
+  LE_IFX_ECHO_NOISE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_ON, /* 0 */
+  LE_IFX_ECHO_WOBBLE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WIDTH, /* 0..2, 1 */
+  LE_IFX_ECHO_DRY_WET, /* 0..1, 0.7 */
+  LE_IFX_ECHO_DRY_WET_MODE, /* 0 a straight fade, 1 as loud all the way; 0 */
+  LE_IFX_ECHO_PARAMS
+} le_ifx_echo_param;
+
+/* LE_INST_FX_REDUX's parameters: each one's range, then its default. */
+typedef enum le_ifx_redux_param {
+  LE_IFX_RDX_ON = 0,
+  LE_IFX_RDX_RATE, /* 20..40000 Hz, 40000 */
+  LE_IFX_RDX_JITTER, /* 0..1 of the clock's cycle, 0 */
+  LE_IFX_RDX_BITS, /* 1..16, 16 */
+  LE_IFX_RDX_SHAPE, /* 0..1, even levels to crowded round silence; 0 */
+  LE_IFX_RDX_DC_SHIFT, /* no level at silence, 0 */
+  LE_IFX_RDX_PRE, /* 0 */
+  LE_IFX_RDX_POST, /* 0 */
+  LE_IFX_RDX_POST_OCTAVES, /* -4..4 from half the clock's rate, 0 */
+  LE_IFX_RDX_ECO, /* bare steps, 0 */
+  LE_IFX_RDX_DRY_WET, /* 0..1, 1 */
+  LE_IFX_RDX_PARAMS
+} le_ifx_redux_param;
+
+/* LE_INST_FX_GLUE's parameters: each one's range, then its default. */
+typedef enum le_ifx_glue_param {
+  LE_IFX_GLU_ON = 0,
+  LE_IFX_GLU_THRESHOLD, /* -40..0 dB, 0 */
+  LE_IFX_GLU_RANGE, /* 0..70 dB, the most it turns down; 70 */
+  LE_IFX_GLU_MAKEUP, /* 0..20 dB, 0 */
+  LE_IFX_GLU_ATTACK, /* 0..6 for 0.01, 0.1, 0.3, 1, 3, 10, 30 ms; 3 */
+  LE_IFX_GLU_RATIO, /* 0..2 for 2:1, 4:1, 10:1; 1 */
+  LE_IFX_GLU_RELEASE, /* 0..6 for 0.1, 0.2, 0.4, 0.6, 0.8, 1.2 s, auto; 3 */
+  LE_IFX_GLU_DRY_WET, /* 0..1, 1 */
+  LE_IFX_GLU_CLIP, /* a soft clip after it, 0 */
+  LE_IFX_GLU_OVERSAMPLE, /* 0 */
+  LE_IFX_GLU_LISTEN, /* what the detector hears, 0 */
+  LE_IFX_GLU_EQ_ON, /* 0 */
+  LE_IFX_GLU_EQ_MODE, /* 0 low shelf, 1 bell, 2 high shelf, 3 low, 4 band, 5 high pass; 5 */
+  LE_IFX_GLU_EQ_FREQ, /* 30..15000 Hz, 200 */
+  LE_IFX_GLU_EQ_Q, /* 0.1..12, 0.71 */
+  LE_IFX_GLU_EQ_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_GLU_PARAMS
+} le_ifx_glue_param;
+
+/* LE_INST_FX_EQ_THREE's parameters: each one's range, then its default. */
+typedef enum le_ifx_eq_three_param {
+  LE_IFX_EQ3_ON = 0,
+  LE_IFX_EQ3_LOW, /* a gain, 0..2, 1 */
+  LE_IFX_EQ3_MID, /* 1 */
+  LE_IFX_EQ3_HIGH, /* 1 */
+  LE_IFX_EQ3_FREQ_LOW, /* 50..5000 Hz, 250 */
+  LE_IFX_EQ3_FREQ_HIGH, /* 200..18000 Hz, 2500 */
+  LE_IFX_EQ3_LOW_ON, /* 1 */
+  LE_IFX_EQ3_MID_ON, /* 1 */
+  LE_IFX_EQ3_HIGH_ON, /* 1 */
+  LE_IFX_EQ3_SLOPE, /* 0 for 24 dB an octave, 1 for 48; 1 */
+  LE_IFX_EQ3_PARAMS
+} le_ifx_eq_three_param;
+
+/* LE_INST_FX_HYBRID's parameters. It plays an impulse response, handed over
+ * with the strip (le_inst_fx_sound); without one that half is silent. The
+ * response takes LE_IFX_HYBRID_IR_* as they are then, and keeps its shape
+ * until the next strip. */
+typedef enum le_ifx_hybrid_param {
+  LE_IFX_HYBRID_ON, /* 0/1; 1 */
+  LE_IFX_HYBRID_PRE_DELAY_SYNC, /* 0/1: the pre-delay in sixteenths; 0 */
+  LE_IFX_HYBRID_PRE_DELAY, /* seconds, 0..4; 0.01 */
+  LE_IFX_HYBRID_PRE_DELAY_SIXTEENTHS, /* 0..16; 2 */
+  LE_IFX_HYBRID_FEEDBACK, /* 0..0.95; 0 */
+  LE_IFX_HYBRID_FEEDBACK_SYNCED, /* the same while synced; 0 */
+  LE_IFX_HYBRID_IR_SHAPED, /* 0/1: the next three shape the response; 1 */
+  LE_IFX_HYBRID_IR_ATTACK, /* seconds, 0..3; 0 */
+  LE_IFX_HYBRID_IR_DECAY, /* seconds, 0.02..20; 20 */
+  LE_IFX_HYBRID_IR_SIZE, /* 0.2..5 times as long; 1 */
+  LE_IFX_HYBRID_TYPE, /* the reverb: 0 Dark Hall, 1 Quartz, 2 Shimmer, 3 Tides, 4 Prism; 0 */
+  LE_IFX_HYBRID_DELAY, /* the reverb's own delay, seconds, 0..1; 0 */
+  LE_IFX_HYBRID_FREEZE, /* 0/1; 0 */
+  LE_IFX_HYBRID_FREEZE_IN, /* 0/1: a frozen reverb takes input; 0 */
+  LE_IFX_HYBRID_DECAY, /* seconds, 0.1..60; 3.5 */
+  LE_IFX_HYBRID_SIZE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DAMPING, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DIFFUSION, /* 0..1; 1 */
+  LE_IFX_HYBRID_MODULATION, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_SHAPE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_BASS_MULTIPLIER, /* the bass's decay, 0.25..4 times; 1 */
+  LE_IFX_HYBRID_BASS_CROSSOVER, /* Hz, 80..1000; 440 */
+  LE_IFX_HYBRID_SHIMMER, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_PITCH_SHIFT, /* semitones, -12..12; 12 */
+  LE_IFX_HYBRID_TIDES_AMOUNT, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_TIDES_RATE, /* 0..29, slow to fast; 22 */
+  LE_IFX_HYBRID_TIDES_WAVEFORM, /* noise at 0, a sine at 0.5, a square at 1; 0.5 */
+  LE_IFX_HYBRID_TIDES_PHASE_OFFSET, /* degrees, 0..180; 90 */
+  LE_IFX_HYBRID_LOW_DAMPING, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DISTANCE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_HIGH_MULTIPLIER, /* Prism's highs' decay, 0.1..5 times; 1 */
+  LE_IFX_HYBRID_LOW_MULTIPLIER, /* and its lows'; 1 */
+  LE_IFX_HYBRID_CROSSOVER, /* between them, Hz, 400..5500; 800 */
+  LE_IFX_HYBRID_EQ_ON, /* 0/1; 1 */
+  LE_IFX_HYBRID_EQ_PRE, /* 0/1: the EQ before the reverb; 0 */
+  LE_IFX_HYBRID_LOW_TYPE, /* 0 a cut, 1 a shelf; 0 */
+  LE_IFX_HYBRID_LOW_FREQUENCY, /* Hz, 20..20000; 80 */
+  LE_IFX_HYBRID_LOW_GAIN, /* a gain, 0.25..4; 1 */
+  LE_IFX_HYBRID_LOW_SLOPE, /* 0..9, a cut of 1 to 16 poles; 1 */
+  LE_IFX_HYBRID_PEAK1_FREQUENCY, /* Hz; 700 */
+  LE_IFX_HYBRID_PEAK1_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_PEAK1_Q, /* 0.1..4; 0.707 */
+  LE_IFX_HYBRID_PEAK2_FREQUENCY, /* Hz; 1500 */
+  LE_IFX_HYBRID_PEAK2_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_PEAK2_Q, /* 0.1..4; 0.707 */
+  LE_IFX_HYBRID_HIGH_TYPE, /* 0 a cut, 1 a shelf; 1 */
+  LE_IFX_HYBRID_HIGH_FREQUENCY, /* Hz; 5000 */
+  LE_IFX_HYBRID_HIGH_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_HIGH_SLOPE, /* 0..9; 4 */
+  LE_IFX_HYBRID_SEND, /* 0..1; 1 */
+  LE_IFX_HYBRID_ROUTING, /* 0 the response into the reverb, 1 side by side, 2 the reverb alone, 3 the response alone; 1 */
+  LE_IFX_HYBRID_BLEND, /* the response at 0, the reverb at 1; 0.5 */
+  LE_IFX_HYBRID_VINTAGE, /* 0 off, 1..4 older and older converters; 0 */
+  LE_IFX_HYBRID_STEREO_WIDTH, /* 0..2; 1 */
+  LE_IFX_HYBRID_BASS_MONO, /* 0/1: below 180 Hz; 0 */
+  LE_IFX_HYBRID_DRY_WET, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_PARAMS
+} le_ifx_hybrid_param;
+
+/* LE_INST_FX_OVERDRIVE's parameters: each one's range, then its default. */
+typedef enum le_ifx_overdrive_param {
+  LE_IFX_OVD_ON = 0,
+  LE_IFX_OVD_FREQUENCY, /* 50..20000 Hz, 1250 */
+  LE_IFX_OVD_WIDTH,     /* 0.5..9 octaves, 6.5 */
+  LE_IFX_OVD_DRIVE,     /* 0..100, up to 36 dB; 50 */
+  LE_IFX_OVD_DRY_WET,   /* 0..100, 50 */
+  LE_IFX_OVD_TONE,      /* 0..100, 50 */
+  LE_IFX_OVD_DYNAMICS,  /* 0..1, 0.5 */
+  LE_IFX_OVD_PARAMS
+} le_ifx_overdrive_param;
+
+/* LE_INST_FX_PEDAL's parameters: each one's range, then its default. */
+typedef enum le_ifx_pedal_param {
+  LE_IFX_PED_ON = 0,
+  LE_IFX_PED_TYPE,          /* 0 overdrive, 1 distortion, 2 fuzz; 0 */
+  LE_IFX_PED_GAIN,          /* 0..1, 0 */
+  LE_IFX_PED_OUTPUT,        /* -20..20 dB, 0 */
+  LE_IFX_PED_BASS,          /* -1..1, 0 */
+  LE_IFX_PED_MID,           /* -1..1, 0 */
+  LE_IFX_PED_TREBLE,        /* -1..1, 0 */
+  LE_IFX_PED_MID_FREQUENCY, /* 0 low, 1 middle, 2 high; 1 */
+  LE_IFX_PED_SUB,           /* 0 */
+  LE_IFX_PED_DRY_WET,       /* 0..1, 1 */
+  LE_IFX_PED_OVERSAMPLE,    /* 0 */
+  LE_IFX_PED_PARAMS
+} le_ifx_pedal_param;
+
+/* LE_INST_FX_OLD_CHORUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_chorus_param {
+  LE_IFX_OCH_ON = 0,
+  LE_IFX_OCH_DELAY_1,      /* 0.01..20 ms, 3 */
+  LE_IFX_OCH_HIGH_PASS,    /* before delay 1, 20..15000 Hz, 1000 */
+  LE_IFX_OCH_DELAY_2,      /* 0.01..20 ms, 7 */
+  LE_IFX_OCH_MODE_2,       /* 0 off, 1 still, 2 moving; 2 */
+  LE_IFX_OCH_LINK,         /* delay 2 as long as delay 1, 0 */
+  LE_IFX_OCH_AMOUNT,       /* 0..6.5 ms, 1.9 */
+  LE_IFX_OCH_RATE,         /* 0.03..10 Hz, 1.01 */
+  LE_IFX_OCH_TIMES_20,     /* 0 */
+  LE_IFX_OCH_FEEDBACK,     /* 0..0.95, 0 */
+  LE_IFX_OCH_POSITIVE,     /* 1 */
+  LE_IFX_OCH_DRY_WET,      /* 0..1, 0.5 */
+  LE_IFX_OCH_HIGH_QUALITY, /* 1 */
+  LE_IFX_OCH_PARAMS
+} le_ifx_old_chorus_param;
+
+/* LE_INST_FX_AUTO_PAN's parameters: each one's range, then its default. */
+typedef enum le_ifx_auto_pan_param {
+  LE_IFX_APN_ON = 0,
+  LE_IFX_APN_WAVE,    /* 0 sine, 1 triangle, 2 saw down, 3 random; 0 */
+  LE_IFX_APN_RATE,    /* 0.05..90 Hz, 1 */
+  LE_IFX_APN_SYNC,    /* 0 */
+  LE_IFX_APN_BEATS,   /* 0..21, from 1/64 to 8 bars; 4 */
+  LE_IFX_APN_SPIN_ON, /* 0 */
+  LE_IFX_APN_SPIN,    /* 0..0.5, 0 */
+  LE_IFX_APN_PHASE,   /* the right ahead, 0..360 degrees, 180 */
+  LE_IFX_APN_OFFSET,  /* while synced, 0..360 degrees, 0 */
+  LE_IFX_APN_LFO_ON,  /* 1 */
+  LE_IFX_APN_WIDTH,   /* the random wave's, 0..1, 0.5 */
+  LE_IFX_APN_AMOUNT,  /* 0..1, 0 */
+  LE_IFX_APN_INVERT,  /* 0 */
+  LE_IFX_APN_SHAPE,   /* 0..1, to a square; 0 */
+  LE_IFX_APN_PARAMS
+} le_ifx_auto_pan_param;
+
+/* LE_INST_FX_SHIFTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_shifter_param {
+  LE_IFX_SHF_ON = 0,
+  LE_IFX_SHF_MODE,         /* 0 pitch, 1 frequency, 2 ring; 0 */
+  LE_IFX_SHF_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_SHF_TONE,         /* 300..22000 Hz, at the top off; 22000 */
+  LE_IFX_SHF_WIDE,         /* the right's fine turned over, 0 */
+  LE_IFX_SHF_PITCH_COARSE, /* -24..24 semitones, 0 */
+  LE_IFX_SHF_PITCH_FINE,   /* -1..1 semitones, 0 */
+  LE_IFX_SHF_WINDOW,       /* 0.01..0.35 s, 0.08 */
+  LE_IFX_SHF_SHIFT_COARSE, /* -10000..10000 Hz, 0 */
+  LE_IFX_SHF_RING_COARSE,  /* 1..10000 Hz, 1000 */
+  LE_IFX_SHF_SHIFT_FINE,   /* -500..500 Hz, 0 */
+  LE_IFX_SHF_DRIVE_ON,     /* 0 */
+  LE_IFX_SHF_DRIVE,        /* 0..24 dB, 0 */
+  LE_IFX_SHF_LFO_HZ,       /* 0..5000 Hz, 0 */
+  LE_IFX_SHF_LFO_PITCH,    /* 0..24 semitones, 0 */
+  LE_IFX_SHF_LFO_WAVE,     /* 0..9: sine, triangle, rounder, in 8 and 16 steps,
+                              saw up, saw down, square, random, held random;
+                              0 */
+  LE_IFX_SHF_LFO_SYNC,     /* 0 */
+  LE_IFX_SHF_LFO_RATE,     /* 0.01..50 Hz, 0.5 */
+  LE_IFX_SHF_LFO_BEATS,    /* 0..21, from 8 bars to 1/64; 12 */
+  LE_IFX_SHF_SPIN_ON,      /* 0 */
+  LE_IFX_SHF_PHASE,        /* 0..360 degrees, 180 */
+  LE_IFX_SHF_SPIN,         /* 0..0.5, 0 */
+  LE_IFX_SHF_LFO_OFFSET,   /* while synced, 0..360 degrees, 0 */
+  LE_IFX_SHF_RANDOM_WIDTH, /* 0..1, 0 */
+  LE_IFX_SHF_DUTY,         /* -1..1, 0 */
+  LE_IFX_SHF_FOLLOW_ON,    /* 0 */
+  LE_IFX_SHF_ATTACK,       /* 0.0001..0.03 s, 0.006 */
+  LE_IFX_SHF_RELEASE,      /* 0.0001..0.4 s, 0.2 */
+  LE_IFX_SHF_FOLLOW_HZ,    /* -5000..5000 Hz, 0 */
+  LE_IFX_SHF_FOLLOW_PITCH, /* -24..24 semitones, 0 */
+  LE_IFX_SHF_DELAY_ON,     /* 0 */
+  LE_IFX_SHF_DELAY_SYNC,   /* 1 */
+  LE_IFX_SHF_DELAY_TIME,   /* 0.01..8 s, 0.25 */
+  LE_IFX_SHF_DELAY_BEATS,  /* 0..21, from 1/64 to 8 bars; 9 */
+  LE_IFX_SHF_FEEDBACK,     /* 0..1.5, 0 */
+  LE_IFX_SHF_PARAMS
+} le_ifx_shifter_param;
+
+/* LE_INST_FX_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_auto_filter_param {
+  LE_IFX_AFL_ON = 0,
+  LE_IFX_AFL_TYPE,           /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch,
+                                4 morph, 5 DJ, 6 comb, 7 resampling, 8 notch
+                                and low-pass, 9 vowel; 0 */
+  LE_IFX_AFL_STEEP,          /* 24 dB an octave, not 12; 1 */
+  LE_IFX_AFL_MORPH_SLOPE,    /* the plain morph's: 6, 12, 24 or 48 dB, 0..3; 2 */
+  LE_IFX_AFL_CIRCUIT,        /* of types 0..4: 0 SVF, 1 DFM, 2 MS2, 3 PRD, 4 as
+                                0; 0 */
+  LE_IFX_AFL_FREQUENCY,      /* 20..20000 Hz, 10000 */
+  LE_IFX_AFL_RESONANCE,      /* 0..1, 0 */
+  LE_IFX_AFL_MORPH,          /* 0..1, 0 */
+  LE_IFX_AFL_DRIVE,          /* 0..1, up to 36 dB; 0 */
+  LE_IFX_AFL_DJ_CONTROL,     /* -1..1, 0 */
+  LE_IFX_AFL_PITCH,          /* the vowel's, -36..36 semitones, 0 */
+  LE_IFX_AFL_FORMANT,        /* from a to u, 0..1, 0 */
+  LE_IFX_AFL_LFO_AMOUNT,     /* 0..1, eight octaves; 0 */
+  LE_IFX_AFL_LFO_WAVE,       /* 0..7: sine, triangle, saw, square, ramp up,
+                                ramp down, wander, random; 0 */
+  LE_IFX_AFL_LFO_TIME,       /* 0 Hz, 1 seconds, 2 synced, 3 triplet, 4 dotted,
+                                5 sixteenths; 0 */
+  LE_IFX_AFL_LFO_HZ,         /* 0.1..60, 1 */
+  LE_IFX_AFL_LFO_SECONDS,    /* 0.1..200, 1 */
+  LE_IFX_AFL_LFO_BEATS,      /* 0..21, from 8 bars to 1/64; 4 */
+  LE_IFX_AFL_LFO_SIXTEENTHS, /* 1..64, 16 */
+  LE_IFX_AFL_LFO_PHASE,      /* the right ahead, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_OFFSET,     /* while synced, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_SPIN_ON,    /* 0 */
+  LE_IFX_AFL_LFO_SPIN,       /* 0..0.5, 0 */
+  LE_IFX_AFL_LFO_BEND,       /* -1..1, 0 */
+  LE_IFX_AFL_LFO_SMOOTH,     /* the random wave's, 0..1, 0 */
+  LE_IFX_AFL_LFO_QUANTIZE,   /* 0 off, 1 steps a cycle, 2 a grid; 0 */
+  LE_IFX_AFL_LFO_STEPS,      /* 2..64, 8 */
+  LE_IFX_AFL_LFO_GRID,       /* -6..0, powers of 2 of a whole note; -4 */
+  LE_IFX_AFL_ENV_AMOUNT,     /* -1..1, eight octaves; 0 */
+  LE_IFX_AFL_ATTACK,         /* 0..0.1 s, 0.001 */
+  LE_IFX_AFL_HOLD,           /* 1 */
+  LE_IFX_AFL_RELEASE,        /* 0..3 s, 0.25 */
+  LE_IFX_AFL_ENV_HELD,       /* in steps, 0 */
+  LE_IFX_AFL_ENV_GRID,       /* -6..0, as LFO_GRID; -4 */
+  LE_IFX_AFL_KEY_EQ,         /* before the envelope, 0 */
+  LE_IFX_AFL_KEY_MODE,       /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                                4 band-pass, 5 high-pass; 5 */
+  LE_IFX_AFL_KEY_FREQUENCY,  /* 30..15000 Hz, 200 */
+  LE_IFX_AFL_KEY_Q,          /* 0.1..12, 0.707 */
+  LE_IFX_AFL_KEY_GAIN,       /* -15..15 dB, 0 */
+  LE_IFX_AFL_KEY_MONO,       /* 1 */
+  LE_IFX_AFL_KEY_LISTEN,     /* 0 */
+  LE_IFX_AFL_OUTPUT,         /* 0..1, 1 */
+  LE_IFX_AFL_SOFT_CLIP,      /* 0 */
+  LE_IFX_AFL_DRY_WET,        /* 0..1, 1 */
+  LE_IFX_AFL_PARAMS
+} le_ifx_auto_filter_param;
+
+/* LE_INST_FX_OLD_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_auto_filter_param {
+  LE_IFX_OAF_ON = 0,
+  LE_IFX_OAF_TYPE,         /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch, 4
+                              morph; 0 */
+  LE_IFX_OAF_CIRCUIT,      /* of types 0 and 1: 0 clean, 1 OSR, 2 MS2, 3 SMP, 4
+                              PRD; 0 */
+  LE_IFX_OAF_OSR_CIRCUIT,  /* of the others, 0 */
+  LE_IFX_OAF_STEEP,        /* 24 dB an octave, not 12; 1 */
+  LE_IFX_OAF_CUTOFF,       /* a note, 20..135, 127 */
+  LE_IFX_OAF_LIMIT,        /* the highest note it moves to, 127..135, 135 */
+  LE_IFX_OAF_RESONANCE,    /* 0..1.25, 0 */
+  LE_IFX_OAF_MORPH,        /* 0..1, 0 */
+  LE_IFX_OAF_DRIVE,        /* 0..24 dB, 0 */
+  LE_IFX_OAF_ENV_AMOUNT,   /* -127..127 semitones, 0 */
+  LE_IFX_OAF_ATTACK,       /* 0.1..30 ms, 6 */
+  LE_IFX_OAF_RELEASE,      /* 0.1..400 ms, 200 */
+  LE_IFX_OAF_LFO_AMOUNT,   /* 0..30 semitones, 0 */
+  LE_IFX_OAF_LFO_WAVE,     /* 0..6: sine, square, triangle, saw up, saw down,
+                              random, random together; 0 */
+  LE_IFX_OAF_LFO_RATE,     /* 0.01..10 Hz, 0.11 */
+  LE_IFX_OAF_LFO_SYNC,     /* 0 */
+  LE_IFX_OAF_LFO_BEATS,    /* 0..21, from 1/64 to 8 bars; 4 */
+  LE_IFX_OAF_LFO_SPIN_ON,  /* 0 */
+  LE_IFX_OAF_LFO_SPIN,     /* 0..0.5, 0 */
+  LE_IFX_OAF_LFO_PHASE,    /* the right ahead, 0..360 degrees, 180 */
+  LE_IFX_OAF_LFO_OFFSET,   /* while synced, 0..360 degrees, 0 */
+  LE_IFX_OAF_LFO_ON,       /* 1 */
+  LE_IFX_OAF_LFO_QUANTIZE, /* moves in steps, 0 */
+  LE_IFX_OAF_LFO_GRID,     /* 0..9, from 1/32 to a bar; 2 */
+  LE_IFX_OAF_PARAMS
+} le_ifx_old_auto_filter_param;
+
 /* The most parameters any effect takes. */
-#define LE_INST_FX_MAX_PARAMS 48
+#define LE_INST_FX_MAX_PARAMS 96
 
 /* Reads the value each parameter of effect `effect` (LE_INST_FX_*) starts at
  * into `out`: `count` floats, exactly the effect's parameter count. A pure
  * read, from any thread. Returns LE_OK or LE_ERR_INVALID. */
 LE_EXPORT int32_t le_inst_fx_defaults(int32_t effect, float* out, int32_t count);
 
+/* A sound an effect plays, an impulse response: `frames` frames of each of
+ * `channels` (1, 2, or 4: what the left gives the left and the right, then
+ * what the right gives them), one channel after another. 0 frames: none. */
+typedef struct le_inst_fx_sound {
+  const float* samples;
+  int32_t frames;
+  int32_t channels;
+  int32_t sample_rate;
+} le_inst_fx_sound;
+
 /* Gives `slot` the `count` effects of `effects` (LE_INST_FX_*, in the order
  * the sound passes them; 0: none), from the next block. `values` holds every
  * effect's parameters one after another, each clamped to its range (NULL:
- * the defaults). They fade in over 5 ms from the effects before. Reset by
- * configure, as the slot's instrument is. Allocates, so never from the audio
- * thread; from one thread at a time. Returns LE_OK, LE_ERR_INVALID (a bad
- * slot, count, effect or NaN value: nothing changed), LE_ERR_CAPACITY (out of
- * memory: nothing changed) or LE_ERR_NOT_RUNNING before configure. */
+ * the defaults). `sounds` holds one for each effect, copied, or is NULL when
+ * none has one; only LE_INST_FX_HYBRID takes one. They fade in over 5 ms from
+ * the effects before. Reset by configure, as the slot's instrument is.
+ * Allocates, so never from the audio thread; from one thread at a time.
+ * Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
+ * value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
+ * or LE_ERR_NOT_RUNNING before configure. */
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
-                                                   const float* values);
+                                                   const float* values,
+                                                   const le_inst_fx_sound* sounds);
 
 /* Sets every parameter of effect `index` of the slot's strip, which is an
  * `effect` (its parameter count of them), from the next block. Returns LE_OK,

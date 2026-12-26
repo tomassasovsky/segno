@@ -229,7 +229,55 @@ enum InstrumentEffect {
   phaser(LE_INST_FX_PHASER),
 
   /// Limiter (`le_ifx_limiter_param`).
-  limiter(LE_INST_FX_LIMITER);
+  limiter(LE_INST_FX_LIMITER),
+
+  /// EQ Eight (`le_ifx_eq_eight_param`).
+  eqEight(LE_INST_FX_EQ_EIGHT),
+
+  /// Utility (`le_ifx_utility_param`).
+  utility(LE_INST_FX_UTILITY),
+
+  /// Compressor (`le_ifx_compressor_param`).
+  compressor(LE_INST_FX_COMPRESSOR),
+
+  /// Drum Buss (`le_ifx_drum_buss_param`).
+  drumBuss(LE_INST_FX_DRUM_BUSS),
+
+  /// Echo (`le_ifx_echo_param`).
+  echo(LE_INST_FX_ECHO),
+
+  /// Redux (`le_ifx_redux_param`).
+  redux(LE_INST_FX_REDUX),
+
+  /// Glue Compressor (`le_ifx_glue_param`).
+  glueCompressor(LE_INST_FX_GLUE),
+
+  /// EQ Three (`le_ifx_eq_three_param`).
+  eqThree(LE_INST_FX_EQ_THREE),
+
+  /// Hybrid Reverb (`le_ifx_hybrid_param`).
+  hybridReverb(LE_INST_FX_HYBRID),
+
+  /// Overdrive (`le_ifx_overdrive_param`).
+  overdrive(LE_INST_FX_OVERDRIVE),
+
+  /// Pedal (`le_ifx_pedal_param`).
+  pedal(LE_INST_FX_PEDAL),
+
+  /// the older Chorus (`le_ifx_old_chorus_param`).
+  oldChorus(LE_INST_FX_OLD_CHORUS),
+
+  /// Auto Pan (`le_ifx_auto_pan_param`).
+  autoPan(LE_INST_FX_AUTO_PAN),
+
+  /// Shifter (`le_ifx_shifter_param`).
+  shifter(LE_INST_FX_SHIFTER),
+
+  /// Auto Filter (`le_ifx_auto_filter_param`).
+  autoFilter(LE_INST_FX_AUTO_FILTER),
+
+  /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER);
 
   new(this.id);
 
@@ -246,20 +294,63 @@ enum InstrumentEffect {
     chorus => le_ifx_chorus_param.LE_IFX_CHO_PARAMS.value,
     phaser => le_ifx_phaser_param.LE_IFX_PHA_PARAMS.value,
     limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
+    eqEight => le_ifx_eq_eight_param.LE_IFX_EQ8_PARAMS.value,
+    utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
+    compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
+    drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
+    echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
+    redux => le_ifx_redux_param.LE_IFX_RDX_PARAMS.value,
+    glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
+    eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
+    hybridReverb => le_ifx_hybrid_param.LE_IFX_HYBRID_PARAMS.value,
+    overdrive => le_ifx_overdrive_param.LE_IFX_OVD_PARAMS.value,
+    pedal => le_ifx_pedal_param.LE_IFX_PED_PARAMS.value,
+    oldChorus => le_ifx_old_chorus_param.LE_IFX_OCH_PARAMS.value,
+    autoPan => le_ifx_auto_pan_param.LE_IFX_APN_PARAMS.value,
+    shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
+    autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
+    oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
   };
+}
+
+/// A sound an effect plays, such as an impulse response.
+@immutable
+final class InstrumentEffectSound {
+  /// [samples], one channel after another, of [channels] at [sampleRate].
+  const new({
+    required this.samples,
+    required this.channels,
+    required this.sampleRate,
+  });
+
+  /// The samples: every frame of the first channel, then of the next.
+  final Float32List samples;
+
+  /// 1, 2, or 4: what the left input gives the left and the right, then what
+  /// the right input gives them.
+  final int channels;
+
+  /// Frames a second.
+  final int sampleRate;
+
+  /// How many frames each channel has.
+  int get frames => samples.length ~/ channels;
 }
 
 /// An effect and the value of each of its parameters.
 @immutable
 final class InstrumentEffectValues {
-  /// [effect] with [values].
-  const new(this.effect, this.values);
+  /// [effect] with [values], playing [sound].
+  const new(this.effect, this.values, {this.sound});
 
   /// The effect.
   final InstrumentEffect effect;
 
   /// Its parameters, in its native order, On first.
   final List<double> values;
+
+  /// The sound it plays; null for none. Only Hybrid Reverb takes one.
+  final InstrumentEffectSound? sound;
 
   /// Whether [values] is one number for each of the effect's parameters.
   bool get isComplete =>
