@@ -100,8 +100,11 @@ extension _FootLengthControl on ControlCubit {
   Future<void> _holdLengthEdit(PedalButton button, int channel) async {
     final edit = FootLengthProjection.editOf(_lengthRole(button).hold!)!;
     _setHoldRunning(button, true);
-    if (await _editLengthChannel(channel, edit)) _noteHoldFired(button);
-    _setHoldRunning(button, false);
+    try {
+      if (await _editLengthChannel(channel, edit)) _noteHoldFired(button);
+    } finally {
+      _setHoldRunning(button, false);
+    }
   }
 
   /// Selects a recorded track; an empty one is dimmed and silent.

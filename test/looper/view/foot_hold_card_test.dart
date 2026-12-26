@@ -9,17 +9,9 @@ import 'package:segno/control/control.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/live_control_cubit.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
-
-/// Publishes its state as the real cubit does: at once, before its listeners
-/// hear of it.
-class _LiveControl extends Cubit<ControlState> implements ControlCubit {
-  new() : super(const ControlState());
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 void main() {
   const threshold = Duration(milliseconds: 800);
@@ -221,7 +213,7 @@ void main() {
             .getClip(const Size(100, 10))
             .width;
 
-        final live = _LiveControl();
+        final live = LiveControlCubit();
         addTearDown(() => unawaited(live.close()));
         await pump(tester, 'Redo', cubit: live);
         live.emit(const ControlState(pendingHolds: {PedalButton.undo}));
