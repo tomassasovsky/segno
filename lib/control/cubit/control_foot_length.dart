@@ -16,9 +16,9 @@ extension _FootLengthControl on ControlCubit {
       FootLengthProjection.rolesFor(state.mode)[button]!;
 
   /// Multiply / Divide pedals (pen 16). Every role fires on contact except
-  /// Undo, which undoes on a release before the hold threshold. Held, it
-  /// redoes in Multiply (the Tracks Undo gesture itself) and keeps the first
-  /// half in Divide.
+  /// Divide's First half, which fires on a release before the hold threshold
+  /// and gives way to Undo on a hold. Undo in Multiply is the Tracks Undo
+  /// gesture itself (tap Undo, hold Redo).
   void _onLengthPress(PedalButton button) {
     final role = _lengthRole(button);
     if (role.press == FootLengthAction.exit) {
@@ -26,7 +26,7 @@ extension _FootLengthControl on ControlCubit {
       return;
     }
     if (!_lengthEditable) return;
-    if (role.hold == FootLengthAction.redo) {
+    if (role.press == FootLengthAction.undo) {
       _armUndo();
       return;
     }
@@ -39,12 +39,9 @@ extension _FootLengthControl on ControlCubit {
         _systemGesture(button)!,
         cue: button,
         onTap: () {
-          if (_lengthEditable) _undoLength(channel);
+          if (_lengthEditable) _editSelectedLength(role.press, channel);
         },
-        onHold: () {
-          if (_lengthEditable) unawaited(_holdLengthEdit(button, channel));
-          return false; // reads as fired once the edit lands
-        },
+        onHold: () => _lengthEditable && _undoLength(channel),
       );
       return;
     }
@@ -77,9 +74,10 @@ extension _FootLengthControl on ControlCubit {
   }
 
   /// Undoes [channel]'s latest change, as the Tracks Undo tap does.
-  void _undoLength(int channel) {
+  /// Undoes the last layer on [channel]; true when the engine took it.
+  bool _undoLength(int channel) {
     _trace('undo ch=$channel  (length surface)');
-    undo(channel);
+    return _looper.undo(channel: channel).isOk;
   }
 
   /// Applies the edit [action] makes to the selected [channel]. An empty
@@ -94,19 +92,6 @@ extension _FootLengthControl on ControlCubit {
     return true;
   }
 
-  /// Runs the edit a hold of [button] makes on [channel], and says the hold
-  /// fired only once the edit landed: the engine can still refuse it. Until
-  /// then the hold reads as running.
-  Future<void> _holdLengthEdit(PedalButton button, int channel) async {
-    final edit = FootLengthProjection.editOf(_lengthRole(button).hold!)!;
-    _setHoldRunning(button, true);
-    try {
-      if (await _editLengthChannel(channel, edit)) _noteHoldFired(button);
-    } finally {
-      _setHoldRunning(button, false);
-    }
-  }
-
   /// Selects a recorded track; an empty one is dimmed and silent.
   bool _selectLengthChannel(int channel) {
     if (channel < 0 || channel >= 8) return false;
@@ -117,19 +102,16 @@ extension _FootLengthControl on ControlCubit {
 
   /// Applies [edit] to the recorded [channel] from the surface. A press
   /// that changes nothing says why, unless the visit it belonged to ended
-  /// first. True when the edit landed and that visit is still open.
-  Future<bool> _editLengthChannel(int channel, LengthEdit edit) async {
+  /// first.
+  Future<void> _editLengthChannel(int channel, LengthEdit edit) async {
     final visit = _surfaceVisit;
     final session = _looper.sessionRevision;
     final refusal = await _footLengthActions.edit(channel, edit);
+    if (refusal == null || refusal == FootLengthRefusal.empty) return;
     if (isClosed || !identical(visit, _surfaceVisit) || !state.mode.isLength) {
-      return false;
+      return;
     }
-    if (refusal == null) return true;
-    if (refusal != FootLengthRefusal.empty) {
-      _reportLengthRefusal(refusal, session);
-    }
-    return false;
+    _reportLengthRefusal(refusal, session);
   }
 
   /// Reports one refused Multiply / Divide with its reason, unless the

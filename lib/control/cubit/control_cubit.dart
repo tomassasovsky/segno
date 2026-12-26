@@ -3672,7 +3672,7 @@ class ControlCubit({
     _dispatchLengthAction(role.press, role.slot);
   }
 
-  /// Accessible semantic hold: the role's hold action (Divide's First half), or
+  /// Accessible semantic hold: the role's hold action (Divide's Undo), or
   /// nothing for a role without one.
   void holdFootLengthPedal(PedalButton button) {
     final hold = _lengthRole(button).hold;
@@ -4683,20 +4683,6 @@ class ControlCubit({
       state.copyWith(
         pendingHolds: Set<PedalButton>.unmodifiable(
           pending ? {...holds, button} : ({...holds}..remove(button)),
-        ),
-      ),
-    );
-  }
-
-  /// Publishes whether [button]'s fired hold waits for the engine.
-  void _setHoldRunning(PedalButton button, bool running) {
-    if (_closing || isClosed) return;
-    final holds = state.runningHolds;
-    if (holds.contains(button) == running) return;
-    emit(
-      state.copyWith(
-        runningHolds: Set<PedalButton>.unmodifiable(
-          running ? {...holds, button} : ({...holds}..remove(button)),
         ),
       ),
     );

@@ -7361,7 +7361,7 @@
     },
     "footLengthFirstHalf": "First half",
     "@footLengthFirstHalf": {
-        "description": "Foot Divide: holding the Undo pedal keeps the first half."
+        "description": "Foot Divide: the Undo pedal keeps the first half."
     },
     "footLengthLastHalf": "Last half",
     "@footLengthLastHalf": {
@@ -8835,7 +8835,7 @@
             }
         }
     },
-    "footDivideNote": "Hold Undo to keep the first half; Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
+    "footDivideNote": "Undo keeps the first half, Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
     "@footDivideNote": {
         "placeholders": {
             "name": {
@@ -8846,7 +8846,7 @@
             }
         }
     },
-    "footDivideNoteShort": "Hold Undo to keep the first half; Clear keeps the last half. Speed and pitch unchanged.",
+    "footDivideNoteShort": "Undo keeps the first half, Clear keeps the last half. Speed and pitch unchanged.",
     "footMultiplyRepeatsTo": "{name} · repeats to {length}",
     "@footMultiplyRepeatsTo": {
         "placeholders": {
@@ -10386,7 +10386,7 @@
     "@readoutPedalHelpMultiply": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpDivide": "Press a track pedal to pick a track. Clear keeps its last half; hold Undo to keep the first.",
+    "readoutPedalHelpDivide": "Press a track pedal to pick a track. Undo keeps its first half, Clear its last half.",
     "@readoutPedalHelpDivide": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },

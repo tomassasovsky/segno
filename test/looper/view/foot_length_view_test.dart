@@ -122,26 +122,25 @@ void main() {
     expect(find.text('Exit'), findsOneWidget);
   });
 
-  testWidgets('Divide: Undo held and Clear keep a half, in bars', (
-    tester,
-  ) async {
+  testWidgets('Divide: Undo and Clear keep a half, in bars', (tester) async {
     given(const ControlState(mode: InteractionMode.divide));
     await pump(tester);
     expect(find.text('Keep bar 1'), findsOneWidget);
     expect(find.text('Keep bar 2'), findsOneWidget);
+    expect(rich('Undo'), findsWidgets);
     final undo = tester
         .widget<FootStrip>(find.byType(FootStrip))
         .pedals[PedalButton.undo]!;
-    expect((undo.press, undo.hold), ('Undo', 'Keep bar 1'));
-    // Only its first take: a tap still undoes it, which empties the track.
+    expect((undo.press, undo.hold), ('Keep bar 1', 'Undo'));
+    // Only its first take: a hold still undoes it, which empties the track.
     expect((undo.pressAvailable, undo.holdAvailable), (true, true));
-    expect(rich('Hold Undo to keep the first half'), findsOneWidget);
     expect(find.text('First half · bar 1'), findsOneWidget);
     expect(find.text('Last half · bar 2'), findsOneWidget);
   });
 
-  testWidgets("Divide: a screen reader's long-press on Undo keeps the "
-      'first half', (tester) async {
+  testWidgets("Divide: a screen reader's long-press on Undo undoes", (
+    tester,
+  ) async {
     given(const ControlState(mode: InteractionMode.divide));
     await pump(tester);
     // The Undo pedal's accessible long-press, as a screen reader sends it.
@@ -182,7 +181,7 @@ void main() {
         final undo = pedals[PedalButton.undo];
         expect(
           (undo?.pressAvailable, undo?.holdAvailable, undo?.enabled),
-          (true, false, true),
+          (false, true, true),
         );
       }
       await tester.pumpWidget(const SizedBox());

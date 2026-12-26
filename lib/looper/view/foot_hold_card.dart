@@ -276,8 +276,8 @@ class _FootHoldCardState extends State<FootHoldCard>
     _ticker.start();
   }
 
-  /// The hold settled, or the engine answered the edit it ran.
-  void _onSettled() {
+  void _onPending(bool pending) {
+    if (pending) return _start(FootHoldPhase.holding);
     if (_phase != FootHoldPhase.holding) return;
     _from = footHoldFrame(
       phase: _phase,
@@ -286,13 +286,9 @@ class _FootHoldCardState extends State<FootHoldCard>
       pause: widget.pause,
     ).progress;
     // A hold that fires is settled just before it says so: wait for that
-    // word before draining. One whose edit still runs stays full.
+    // word before draining.
     scheduleMicrotask(() {
-      if (!mounted) return;
-      final state = context.read<ControlCubit>().state;
-      if (_phase == FootHoldPhase.holding &&
-          !state.pendingHolds.contains(widget.button) &&
-          !state.runningHolds.contains(widget.button)) {
+      if (mounted && _phase == FootHoldPhase.holding) {
         _start(FootHoldPhase.released);
       }
     });
@@ -326,15 +322,8 @@ class _FootHoldCardState extends State<FootHoldCard>
           listenWhen: (before, after) =>
               before.pendingHolds.contains(widget.button) !=
               after.pendingHolds.contains(widget.button),
-          listener: (_, state) => state.pendingHolds.contains(widget.button)
-              ? _start(FootHoldPhase.holding)
-              : _onSettled(),
-        ),
-        BlocListener<ControlCubit, ControlState>(
-          listenWhen: (before, after) =>
-              before.runningHolds.contains(widget.button) &&
-              !after.runningHolds.contains(widget.button),
-          listener: (_, _) => _onSettled(),
+          listener: (_, state) =>
+              _onPending(state.pendingHolds.contains(widget.button)),
         ),
         BlocListener<ControlCubit, ControlState>(
           listenWhen: (before, after) =>

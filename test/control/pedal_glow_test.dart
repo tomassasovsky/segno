@@ -239,17 +239,13 @@ void main() {
     expect(frame(const Track(redoDepth: 1)).isDim(PedalButton.clear), isTrue);
   });
 
-  test('Undo glows for a track that holds only its first take, on Tracks, '
-      'Multiply and Divide: it empties it', () {
+  test('Undo glows for a track that holds only its first take, on Tracks '
+      'and in Multiply: it empties it', () {
     const take = LooperState(
       status: EngineStatus(isConnected: true, devicePresent: true),
       tracks: [Track(state: TrackState.playing, lengthFrames: 48000)],
     );
-    for (final mode in [
-      InteractionMode.record,
-      InteractionMode.multiply,
-      InteractionMode.divide,
-    ]) {
+    for (final mode in [InteractionMode.record, InteractionMode.multiply]) {
       expect(
         _frame(take, _in(mode)).isDim(PedalButton.undo),
         isTrue,
