@@ -2754,8 +2754,7 @@ typedef struct le_heard {
    * is still live and holds no image (it is the only writer of that slot's
    * entries then), and reports through a_attach_done (release) and
    * a_attach_ok. Control owns attach[] until the report and frees it on a
-   * refusal. [attach_slot] is -1 while none is in flight; [attach] stays NULL
-   * for a take kept at its own rate, which needs no planes (SEG-288). */
+   * refusal. [attach_slot] is -1 while none is in flight. */
   float* attach[LE_HEARD_PLANES];
   int32_t attach_slot;
   uint32_t attach_posted;
@@ -4310,23 +4309,25 @@ struct le_engine {
   uint32_t* held_fold_map[LE_MAX_TRACKS];
   /* Images kept at the rate they were recorded at (SEG-288,
    * engine_own_rate.h), at the end so no field the mixer reads moves.
-   * own_image[t][slot]: slot [slot] of track t's pool as such an image, in
-   * place of its buffers (pool[slot] is NULL on every lane while it is set);
-   * control publishes it (release), the callback loads it per frame.
-   * a_own_images: how many are published in the engine. The callback reads it
+   * own[t][slot]: what slot [slot] of track t's pool has of such an image, NULL
+   * for a slot like any other; control publishes it (release), the callback
+   * loads it per frame.
+   * a_own_images: how many slots in the engine have one. The callback reads it
    * as a block starts and mixes the block with a copy that reads them while
    * there are any: an Undo inside the block may make any of them live, but a
-   * new one waits for a command, so for a later block.
+   * new one waits for a command, so for a later block. An undo layer counts
+   * once it is filed, before the live slot it was copied from lets go of the
+   * image (le_own_settle), so the count is never 0 between the two.
    * own_rows: LE_OWN_ROWS coefficient rows per track, the callback's, made
-   * with the first image. The rest is control's: how many images a track
-   * holds, the coefficient tables, the images dropped and not freed yet, and
-   * the last id given. */
-  struct le_own_image* _Atomic own_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
+   * with the first image. The rest is control's: how many slots of a track
+   * have an image, the coefficient tables, what was dropped and is not freed
+   * yet, and the last id given. */
+  struct le_own_slot* _Atomic own[LE_MAX_TRACKS][LE_POOL_SLOTS];
   _Atomic int32_t a_own_images;
   struct le_own_row* own_rows;
   int32_t own_count[LE_MAX_TRACKS];
   struct le_rate_table* rate_tables;
-  struct le_own_image* own_retired;
+  struct le_own_slot* own_retired;
   uint32_t own_next_id;
 };
 
@@ -4400,6 +4401,13 @@ static inline int32_t load_i32(_Atomic int32_t* slot) {
 }
 static inline void store_i32(_Atomic int32_t* slot, int32_t v) {
   atomic_store_explicit(slot, v, memory_order_relaxed);
+}
+
+/* Lane [ln]'s live slot, for a callback that goes on to read the slot itself
+ * while an Undo may publish one: a slot kept at a rate of its own is given its
+ * buffers just before that (le_own_open, SEG-288). */
+static inline int32_t le_live_slot(const le_lane* ln) {
+  return atomic_load_explicit(&((le_lane*)ln)->a_live, memory_order_acquire);
 }
 
 /* A take's as-played anchor (#854): the master lap, counted from the rig's

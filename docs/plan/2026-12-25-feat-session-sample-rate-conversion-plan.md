@@ -35,7 +35,13 @@ The buffer size needs no work. A session does not store it and Open does not
 check it.
 
 A prototype of the engine part works on a Mac ("The trial"), and its cost was
-measured on the console ("Cost"). Nothing is built in the app yet.
+measured on the console ("Cost"). The engine is being built ("Parts"). Nothing is
+built in the app yet.
+
+SEG-300's plan (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`, #2358)
+covers what happens when loops and Undo steps fill the RAM. The copies here
+follow its rule for free memory, and the save that holds one recording at a time
+moved there.
 
 ### Rejected
 
@@ -102,22 +108,29 @@ exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 
 ### Overdub, Undo and Redo
 
-An image at another rate is never written. When a pass starts on one:
+An image at another rate is never written. A pass writes buffers at the device's
+rate, as it does on every loop:
 
-1. The pass's new buffer, at the device's rate, becomes the live image at once.
-   The original becomes the pass's Undo image. It is complete from the start.
-2. The new buffer is filled from the original in pieces of 32 frames. A write
-   fills its own piece first. The rest is filled a little in every block.
-3. A read of a piece that is not filled yet takes it from the original, through
-   the filter.
+1. An image gets those buffers when it becomes the one its track plays: at an
+   Open, an Undo or a Redo. Nothing has touched them, so they take no memory
+   yet, and the loop plays from the image through the filter. A press of Record
+   makes their memory ready, as it does for the Undo layers.
+2. They are filled from the image in pieces of 32 frames, each one just before
+   it is first written. A list says which pieces are filled. A read takes those
+   from the buffers and the rest from the image.
+3. The layer a pass leaves for Undo is copied in chunks, as today, with the list:
+   a piece that is not filled here is not filled there, and the layer keeps the
+   image too. So the layer of the first pass has no piece filled. Its buffers are
+   freed, and it is the original again.
+4. When all of its pieces are filled, a live image or a layer lets go of the
+   original and is like any other.
 
-Nothing waits for the fill, so Record and Undo answer as fast as today. A pass
-fills what it writes, so the fill is done within one lap. A pass that wrote
-nothing puts the original back.
+Nothing waits for a conversion, so Record and Undo answer as fast as today, and
+a pass costs the filter only for the pieces it writes first. The effects that
+ring on after a pass fill what they reach in the same way.
 
-The control thread allocates and clears the list of filled pieces together with
-the pass's buffer. The fill stays inside the part of the buffer that
-`engine_prefault.h` has made ready.
+The control thread allocates the buffers and the list. When it cannot have the
+memory for them, the loop plays on and Record is refused, as on a reversed loop.
 
 ### The copy a loop plays from
 
@@ -139,10 +152,11 @@ converts it whole, with the same filter, into a free buffer.
 - Every track gets a copy after an Open, and so does a track whose Undo or Redo
   makes an original live. Undo layers get none: they do not play, and they are
   most of a large session.
-- A copy is made only while 512 MB would stay free (`LE_MEM_RESERVE_BYTES`, the
-  rule for decoding a backing track). When less than that is free later, copies
-  are dropped first and their loops play through the filter again. They are not
-  made again before 1 GB is free.
+- Copies follow SEG-300's rule for free memory (`engine_memory.c`). A copy is
+  made only while 512 MB would stay free (`LE_MEM_RESERVE_BYTES`), and no Undo
+  step goes for it. When something else needs the room, copies are dropped first
+  and their loops play through the filter again. They are not made again before
+  1 GB is free.
 
 ### Everything else that reads a loop
 
@@ -231,7 +245,7 @@ recording before it writes the first. So:
    new one is loaded.
 2. **Straight into the engine.** Each recording is read from its file in blocks
    into the engine's own buffer.
-3. **A save holds one recording at a time.**
+3. **A save holds one recording at a time.** SEG-300 does this, as its Part 2.
 
 The engine without loops takes 100 MB at 44.1 kHz and 102 MB at 96 kHz.
 
@@ -251,7 +265,7 @@ exported was compared. The files and the figures are in the owner's notes,
 - 320 runs of random Record, Undo, Redo, Stop and Play presses match, with and
   without copies, but for one. Today's engine is wrong there: Stop during an
   overdub, Record within about 11 ms, then Undo does not bring the loop back.
-  That is being fixed on its own.
+  That is fixed since (SEG-299).
 - Without copies a second run differs. Today's engine drops an Undo step when
   Record is pressed again before the last pass has finished, and a loop at its
   own rate keeps it.
@@ -325,8 +339,10 @@ Four stacked pull requests:
   import of one, and `le_slot_read` everywhere in the table above. The engine's
   own bench gains a row for it.
 - **p2** Overdub, Undo, Redo and Clear on such an image.
-- **p3** The copy a loop plays from: the worker, the swap, what the history and
-  the save name, and the memory rule.
+- **p3** The copy a loop plays from: the worker, the swap, and what the history
+  and the save name. It waits for SEG-300's Part 1, which brings the rule for
+  free memory. That rule finds a loop's audio only in the ordinary buffers, so
+  p3 also makes it count and free the images kept at their own rate.
 - **p4** Prints for Transpose and tempo at the loop's own rate.
 
 Tests (native):
@@ -353,6 +369,9 @@ Tests (native):
   `applySession` calls it after `_awaitCleared`.
 - `SessionBundle` and `SessionRig` carry each recording's file and length
   instead of its samples.
+- It loads by SEG-300's rule for free memory: the loops that play first, then the
+  Undo steps from the newest to the oldest, as far as they fit. A session whose
+  loops alone do not fit is refused before the current one is cleared.
 
 Tests: the existing Open tests pass with files. An Open of a 1 GB session uses
 under 64 MB beyond the engine's buffers. After a clear and a release no loop
@@ -381,7 +400,11 @@ Tests:
   the same lengths. The same with an overdub made at 96 kHz.
 - Open and leave without an edit: the saved session is byte for byte the same.
 
-### Part 4: a save holds one recording at a time
+### Part 4: a save holds one recording at a time (moved to SEG-300)
+
+It is Part 2 of SEG-300's plan, which builds what follows with two changes. The
+save also reads and writes in blocks. An old Undo step that is dropped while it
+runs is left out, where this plan started the save again.
 
 Every save copies one recording, takes its digest, links the file the session
 already has or writes a new one, and releases it. The mixdown is summed as the
@@ -407,9 +430,10 @@ overdubs, Undo and Clear during it.
 - **Eight tracks with all eight inputs, each recorded with effects,** need more
   than the audio core has at 96 kHz, as today. At 48 kHz they just fit.
 - **Recording more.** A new take at 96 kHz needs 2.2 times the memory of one at
-  44.1 kHz. What happens when the RAM is full does not change.
+  44.1 kHz. SEG-300 covers what happens when the RAM is full.
 - **A session made on a computer with more memory** can be too large for the
-  console at any rate, as today. Its rate no longer adds to that.
+  console at any rate. It then opens without its oldest Undo steps, or not at all
+  when its loops alone do not fit (SEG-300). Its rate no longer adds to that.
 - **Missing or damaged recordings** are still reported, with the repair sheet
   (SEG-58).
 

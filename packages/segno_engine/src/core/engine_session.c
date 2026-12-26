@@ -570,7 +570,10 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
   /* An attach in flight may still install into the live slot. */
   if (le_heard_attach_pending(engine, channel)) return LE_ERR_NOT_READY;
   struct le_own_image* img = le_own_make(engine, src);
-  if (img == NULL) return LE_ERR_CAPACITY;
+  if (img == NULL || !le_own_publish(engine, channel, ordinal, img)) {
+    le_own_release(img);
+    return LE_ERR_CAPACITY;
+  }
   le_import_grow_lanes(engine, channel, src->lanes);
   if (ordinal == 0) { /* a new take, as in le_engine_import_layer */
     store_i32(&t->a_import_span, 0);
@@ -586,7 +589,6 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
     ln->pool_cap[ordinal] = 0;
   }
   le_forget_slot_images(engine, channel); /* #1143: slot content redefined */
-  le_own_publish(engine, channel, ordinal, img);
   for (int32_t l = 0; l < src->lanes; ++l) {
     store_i32(&t->lanes[l].a_len, src->len); /* staged */
     if (src->pcm[l] != NULL) store_i32(&t->lanes[l].a_recoverable, 1);
@@ -708,8 +710,10 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
    * would be read past by playback or export. An image at a rate of its own
    * stands for exactly its length, on every lane. */
   for (int32_t s = 0; s < images; ++s) {
-    const struct le_own_image* img = le_own_at(engine, channel, s);
-    if (img != NULL && img->len != lens[s]) return LE_ERR_INVALID;
+    const struct le_own_slot* own = le_own_at(engine, channel, s);
+    if (own != NULL && le_own_image_of(own)->len != lens[s]) {
+      return LE_ERR_INVALID;
+    }
     for (int32_t l = 0; l < lanes; ++l) {
       if (le_slot_frames(engine, channel, l, s) < lens[s]) {
         return LE_ERR_INVALID;
@@ -753,6 +757,9 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
   for (int32_t s = images; s < LE_POOL_SLOTS; ++s) {
     le_own_drop(engine, channel, s);
   }
+  /* The live image gets the buffers a pass writes (SEG-288). The track is
+   * still EMPTY, so nothing reads the slot. */
+  (void)le_own_open(engine, channel, live);
   le_publish_live_image(engine, t, live, 0, 0);
   le_track_forget_slot_keys(t); /* every slot was refilled */
   store_i32(&t->a_undo_depth, undo_count);

@@ -5,13 +5,16 @@
  *
  * test_engine_own_rate.h drives both from one thread, so a TSAN run over it
  * would check nothing about the threads that share an image: the callback
- * reading one through the filter while control swaps another in (Undo, Redo),
- * edits a loop made of one, gives a lane a heard image, replaces one for a
- * new take and frees it. Here the callback never stops, on the production
- * engine (no test hooks compiled in).
+ * reading one through the filter, and making the pieces of it a pass writes,
+ * while control swaps another in (Undo, Redo), files the layers, edits a loop
+ * made of one, gives a lane a heard image, replaces one for a new take and
+ * frees it. Here the callback never stops, on the production engine (no test
+ * hooks compiled in).
  *
  * It runs in the plain native suite (the functional check) and in the
- * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread).
+ * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread). On macOS
+ * TSAN also reports le_rt_prefault's atomic add of zero, which may meet the
+ * callback's writes (rt_alloc.h); Linux has no such store.
  */
 #include <math.h>
 #include <pthread.h>
@@ -75,13 +78,15 @@ static void* audio_thread(void* arg) {
   return NULL;
 }
 
-/* [call] until the engine takes it: it may have to wait for the callback. */
-#define UNTIL_OK(call)                                  \
+/* Waits until [cond], which may have to wait for the callback... */
+#define UNTIL(cond)                                     \
   do {                                                  \
     int tries = 0;                                      \
-    while ((call) != LE_OK && ++tries < 20000) sleep_us(100); \
-    CHECK(tries < 20000);                               \
+    while (!(cond) && ++tries < 200000) sleep_us(100);  \
+    CHECK(tries < 200000);                              \
   } while (0)
+/* ...and [call], until the engine takes it. */
+#define UNTIL_OK(call) UNTIL((call) == LE_OK)
 
 static void blocks_pass(long n) {
   const long from = atomic_load_explicit(&g_blocks, memory_order_relaxed);
@@ -134,14 +139,60 @@ static void check_export(float* first, int round) {
   CHECK(memcmp(first, now, sizeof(now)) == 0);
 }
 
+/* What the engine reports of the track, once it has taken in what the callback
+ * told it. */
+static le_track_snapshot track_now(void) {
+  static le_snapshot snap;
+  le_engine_get_snapshot(g_engine, &snap);
+  return snap.tracks[0];
+}
+
+/* Passes over the live image, the last ones over what the first left, with a
+ * heard image for a lane that has none in between. In some rounds the echoes of
+ * the last are added to the lanes'. Taken back, the last one often while its
+ * layer is still on its way, the loop is as it was. */
+static void overdub(int round) {
+  static float before[LANES][LEN], after[LEN];
+  le_engine* e = g_engine;
+  UNTIL(track_now().undo_depth == 1);
+  for (int l = 0; l < LANES; ++l) {
+    CHECK(le_engine_export_track_lane(e, 0, l, before[l], LEN) == LEN);
+  }
+  for (int pass = 0; pass < 3; ++pass) {
+    UNTIL_OK(le_engine_record(e, 0));
+    blocks_pass(5 + (7 * round + 40 * pass) % 120); /* a lap is 75 */
+    UNTIL_OK(le_engine_record(e, 0));
+    blocks_pass(2 + (round + pass) % 4);
+    if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
+  }
+  if (round % 20 == 1) {
+    UNTIL((track_now(), atomic_load(&e->heard_tail[0]) != NULL));
+    blocks_pass(10);
+  }
+  do {
+    UNTIL_OK(le_engine_undo(e, 0));
+    UNTIL(!track_now().layer_in_flight);
+    blocks_pass(round % 3);
+  } while (track_now().undo_depth > 1);
+  for (int l = 0; l < LANES; ++l) {
+    CHECK(le_engine_export_track_lane(e, 0, l, after, LEN) == LEN);
+    CHECK(memcmp(before[l], after, sizeof(after)) == 0);
+  }
+}
+
 int main(void) {
   static float first[LEN];
-  static le_snapshot snap;
   uint64_t id;
   le_engine* e = g_engine = le_engine_create();
   CHECK(le_engine_configure(e, DEVICE_RATE, 2, 2, DEVICE_RATE) == LE_OK);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
   CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  /* What is recorded has echoes that go on after it. */
+  for (int c = 0; c < 2; ++c) {
+    CHECK(le_engine_set_monitor_input(e, c, 1) == LE_OK);
+    CHECK(le_engine_set_monitor_input_fx(e, c, 0, LE_FX_DELAY) == LE_OK);
+    CHECK(le_engine_set_monitor_input_fx_count(e, c, 1) == LE_OK);
+  }
   pthread_t audio;
   CHECK(pthread_create(&audio, NULL, audio_thread, NULL) == 0);
   blocks_pass(2);
@@ -164,7 +215,9 @@ int main(void) {
     UNTIL_OK(le_engine_set_lane_count(e, 0, LANES + 1));
     UNTIL_OK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id));
     UNTIL_OK(le_engine_undo(e, 0));
+    UNTIL_OK(le_engine_toggle_reverse(e, 0, &id)); /* forwards again */
     blocks_pass(1);
+    overdub(round);
     UNTIL_OK(le_engine_clear_undoable(e, 0));
     blocks_pass(round % 4);
     UNTIL_OK(le_engine_undo(e, 0)); /* the Clear */
@@ -174,7 +227,7 @@ int main(void) {
       /* Its lanes go, and the images with them. */
       UNTIL_OK(le_engine_set_lane_count(e, 0, 1));
       for (int i = 0; i < 20000 && e->own_count[0] > 0; ++i) {
-        le_engine_get_snapshot(e, &snap); /* drains */
+        (void)track_now(); /* drains */
         sleep_us(100);
       }
       CHECK(e->own_count[0] == 0);

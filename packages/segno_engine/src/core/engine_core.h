@@ -120,6 +120,34 @@ static inline int32_t le_lanes_active(const le_track* t) {
   return n;
 }
 
+/* Whether a posted lane-count change has yet to land. Control thread. */
+static inline int le_lane_growth_pending(const le_engine* e) {
+  return e->lane_growth_command >
+         atomic_load_explicit(&((le_engine*)e)->a_commands_published,
+                              memory_order_acquire);
+}
+
+/* The lanes of track [ch] whose buffers a slot needs before the track plays
+ * it: the active ones, or every one while a lane count is on its way, since one
+ * may be joining right now. Control thread. */
+static inline int32_t le_lanes_to_prepare(const le_engine* e, int32_t ch) {
+  return le_lane_growth_pending(e) ? LE_MAX_LANES
+                                   : le_lanes_active(&e->tracks[ch]);
+}
+
+/* The buffer an undo layer for a settled `len`-frame loop needs: the length
+ * rounded up to LE_LAYER_QUANTUM, capped at the recording cap — a 2 s loop's
+ * layer costs ~2 s of floats, not the cap. `len <= 0` (not settled — a pre-arm
+ * posted while the loop is still being recorded) can only be served by the full
+ * cap; le_handle_retired shrinks such a slot back to size once its pass retires
+ * and the real length is known. Control thread. */
+static inline int32_t le_layer_slot_frames(const le_engine* e, int32_t len) {
+  if (len <= 0) return e->max_loop_frames;
+  const int32_t want =
+      ((len + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
+  return want > e->max_loop_frames ? e->max_loop_frames : want;
+}
+
 /* FNV-1a fold of one 32-bit value, byte by byte in little-endian order so the
  * hash is endianness-independent. The primitive under every chain-fingerprint
  * fold (engine_snapshot.c's canonical le_fx_chain_fingerprint, the wet cache's

@@ -67,16 +67,16 @@ typedef struct le_bridge {
 #define LE_BRIDGE_LIVE 1
 #define LE_BRIDGE_TONAL 2
 
-struct le_own_image;
+struct le_own_view;
 struct le_own_row;
 
 /* What the grains read, `len` frames at the take's own timing: [buf], or with
- * [own] a lane or plane of an image kept at a rate of its own (SEG-288). [buf]
- * is then its recorded frames, which stand for those, and [rows] the track's
- * coefficients. engine_own_rate.h has the two reads. */
+ * [own] a lane or plane of a slot that still needs its image at a rate of its
+ * own (SEG-288), with [rows] the track's coefficients. engine_own_rate.h has
+ * the two reads. */
 typedef struct le_bridge_src {
   const float* buf;
-  const struct le_own_image* own;
+  const struct le_own_view* own;
   struct le_own_row* rows;
 } le_bridge_src;
 
@@ -88,11 +88,10 @@ static inline le_bridge_src le_bridge_buffer(const float* buf) {
 #ifdef __cplusplus
 extern "C" {
 #endif
-float le_own_head_read(struct le_own_row* rows, const struct le_own_image* img,
-                       const float* pcm, int32_t len, const le_read_head* h,
-                       double index);
-void le_own_gather(const struct le_own_image* img, const float* pcm,
-                   int32_t len, int64_t i, int64_t by, int32_t n, float* out);
+float le_own_head_read(struct le_own_row* rows, const struct le_own_view* view,
+                       int32_t len, const le_read_head* h, double index);
+void le_own_gather(const struct le_own_view* view, int32_t len, int64_t i,
+                   int64_t by, int32_t n, float* out);
 #ifdef __cplusplus
 }
 #endif
@@ -103,7 +102,7 @@ static inline void le_bridge_gather(const le_bridge_src* src, int32_t len,
                                     int64_t i, int64_t by, int32_t n,
                                     float* out) {
   if (src->own != NULL) {
-    le_own_gather(src->own, src->buf, len, i, by, n, out);
+    le_own_gather(src->own, len, i, by, n, out);
     return;
   }
   for (int32_t j = 0; j < n; ++j) {
@@ -412,7 +411,7 @@ static inline float le_bridge_grain(const le_bridge_src* src, int32_t len,
   const double x = le_bridge_wrap_near(
       start + (reversed ? -g : g) * (double)into, len);
   if (src->own != NULL) {
-    return le_own_head_read(src->rows, src->own, src->buf, len, &gh, x);
+    return le_own_head_read(src->rows, src->own, len, &gh, x);
   }
   return le_head_read(src->buf, len, &gh, x);
 }
