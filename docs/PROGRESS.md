@@ -37,6 +37,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/brainstorm/2026-12-26-quantize-loops-brainstorm-doc.md`). Next: the plan, and the setting drawn for the console screen | plan | needs-plan-approval | `docs/quantize-loops` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |

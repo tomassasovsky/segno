@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Quantize pedal mode</title>
+<meta name="claude:search" content="A working mock-up of a looper's Quantize foot mode, in two pedal layouts to compare. Press and hold the pedals to select loops, step the note value and switch the correction off, turn the encoder for the amount, and play the loops to hear the notes move onto the beat. Dark stage screen with four track columns and ten coloured pedals.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050506;color:#F3F4F7;font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:3px solid #38BDF8;outline-offset:3px}
+main{max-width:1240px;margin:auto;padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.1;letter-spacing:-.5px;margin:0 0 16px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.tabs button{min-height:56px;border-radius:12px;border:2px solid #2E2E36;background:#111115;font-weight:700;padding:8px 12px;line-height:1.2}
+.tabs button[aria-pressed=true]{background:#F3F4F7;color:#050506;border-color:#F3F4F7}
+#how{margin:0 0 16px;color:#D4D4DA;min-height:3em}
+#frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:10px;border:1px solid #2E2E36}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;display:flex;flex-direction:column;background:#050506}
+#band{height:112px;padding:0 24px;display:flex;align-items:center;gap:24px;border-bottom:2px solid #1A1A1F}
+#band>div:first-child{flex:1}
+#band .t{font-size:32px;font-weight:700;line-height:1.2}
+#band .chip{display:inline-block;font-size:22px;line-height:1.3;font-weight:800;padding:2px 10px;border-radius:8px;border:2px solid #93C5FD;color:#93C5FD;text-transform:uppercase;letter-spacing:.5px}
+#band .r{text-align:right;line-height:1.1}
+#band b{display:block;font-size:44px;font-weight:800;line-height:1}
+#band .m{font-size:30px}
+#band small{font-size:20px;color:#A0A0AA}
+#cols{height:824px;padding:16px 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.col{border-radius:16px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:14px;background:#0B0B0E;border:2px solid transparent;cursor:pointer}
+.col.sel{border-color:#F3F4F7}.col.dim{opacity:.45}
+.hd{display:flex;align-items:baseline;gap:14px;white-space:nowrap}
+.hd i{font-style:normal;font-size:22px;font-weight:500;color:#5A5A64}
+.hd strong{flex:1;font-size:34px;font-weight:600;letter-spacing:-.5px}
+.hd span{font-size:18px;color:#8C8C96}
+.bar{height:6px;border-radius:3px;background:#24242B;overflow:hidden}.bar u{display:block;height:100%;width:0;background:#6A6A74}
+.val{font-size:88px;font-weight:600;line-height:1;letter-spacing:-2px;margin-top:10px;white-space:nowrap}
+.val em{font-style:normal;font-size:30px;font-weight:500;letter-spacing:0;color:#8C8C96;margin-left:8px}
+.quiet{color:#8C8C96}
+.note{font-size:26px;line-height:1.35;color:#8C8C96;height:35px}
+.well{flex:1;border-radius:10px;background:#08080A;overflow:hidden;position:relative}
+.well svg{display:block;width:100%;height:100%}
+.tc{height:80px;border-radius:14px;border:3px solid;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800}
+.hold{height:52px;border-radius:12px;border:2px solid;background:#17171C;position:relative;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;overflow:hidden}
+.hold s{position:absolute;left:10px;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:1px;padding:2px 6px;border-radius:5px;color:#050506;line-height:1.3}
+#strip{height:144px;padding:6px 24px 16px;display:grid;grid-template-columns:repeat(4,1fr) 1px repeat(2,1fr);column-gap:24px}
+#strip hr{border:0;margin:0;background:#24242B;width:1px}
+.cell{cursor:pointer}
+.pc{height:64px;border-radius:12px;color:#050506;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;margin-bottom:6px;white-space:nowrap}
+.pc small{font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;line-height:1.2}
+.pc b{font-size:26px;line-height:1.1}
+.cell .hold{height:46px;border-radius:10px}
+.faint{opacity:.35}
+#ctl{display:grid;grid-template-columns:auto 1fr;gap:16px 24px;align-items:center;margin:20px 0}
+#play{min-height:52px;padding:0 24px;border-radius:12px;border:0;background:#F3F4F7;color:#050506;font-weight:800}
+#enc{display:flex;align-items:center;gap:14px}
+#enc input{flex:1;accent-color:#93C5FD;height:44px}
+#enc output{font-weight:700;font-size:20px;width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+#plate{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.ped{min-height:92px;border-radius:14px;border:2px solid var(--c);background:#111115;padding:10px 6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;line-height:1.2;user-select:none;-webkit-user-select:none;transition:transform .12s,background .12s;touch-action:none}
+.ped::before{content:"";width:34px;height:6px;border-radius:3px;background:var(--c)}
+.ped b{font-size:15px}.ped small{font-size:13px;color:#A0A0AA;min-height:1.2em}
+.ped.down{transform:scale(.96);background:#26262C}
+.ped:nth-child(1){grid-column:1}.ped.wide{}
+#plate .gap{display:block}
+#msg{min-height:1.5em;color:#A0A0AA;margin:14px 0 0}
+.key{margin:20px 0 0;color:#A0A0AA;max-width:75ch}
+@media(max-width:700px){#ctl{grid-template-columns:1fr}#plate{grid-template-columns:repeat(4,1fr);gap:8px}#plate .gap{display:none}.ped b{font-size:14px}#play{width:100%}}
+@media(prefers-reduced-motion:reduce){.ped{transition:none}}
+</style></head><body><main>
+<h1>Quantize pedal mode</h1>
+<div class="tabs"><button id="ta" aria-pressed="true">A. Select, then step</button><button id="tb" aria-pressed="false">B. Track pedal switches it</button></div>
+<p id="how"></p>
+<div id="frame"><div id="stage"><div id="band"><div><div class="t">Evening loop</div><span class="chip">Quantize mode</span></div><div class="r"><b>84</b><small>BPM · 4/4</small></div><div class="r"><b class="m">MULTI</b><small>Starts on the bar</small></div></div><div id="cols"></div><div id="strip"></div></div></div>
+<div id="ctl"><button id="play">Play the loops</button><label id="enc" for="amt"><span>Encoder: amount</span><input id="amt" type="range" min="0" max="100" step="5" value="100"><output id="ao">100%</output></label></div>
+<div id="plate"></div>
+<p id="msg" role="status"></p>
+<p class="key">Press or hold the pedals, or touch the screen above. In each track, the grey marks are the notes as played and the white marks are where you hear them. The lines are the chosen note value. The loops and their timing are made up.</p>
+</main>
+<script>{
+const $=i=>document.getElementById(i);
+const VAL=['Off','1/4','1/8','1/8 T','1/16','1/16 T'],G=[0,4,2,4/3,1,2/3];
+const C={rec:'#FB7185',stop:'#F3F4F7',undo:'#A3E635',mode:'#93C5FD',clear:'#FB923C',bank:'#818CF8',t0:'#3B82F6',t1:'#E879F9',t2:'#FACC15',t3:'#22D3EE'};
+const mk=(name,snd,layers,v,hits)=>({name,snd,layers,v,last:v||2,amt:100,hits});
+const T=[
+ mk('GUITAR','gtr',2,2,[0,2.35,3.7,6.4,8.3,9.65,12.4,14.3]),
+ mk('BOOM','kick',1,2,[0,3.6,8.35,10.4]),
+ mk('SHAKER','hat',1,0,[0.1,1.3,1.8,3.25,4.2,4.75,6.3,7.2,7.8,9.25,10.25,10.8,12.2,13.3,13.8,15.2]),
+ mk('VOX','vox',1,0,[0.3,4.45,7.6,12.4]),
+ mk('BASS','bass',1,0,[0,3.4,6.35,8.3,11.6,14.35]),
+ mk('CLAP','clap',1,0,[4.3,12.35]),null,null];
+let ver='A',bank=0,sel=new Set([0]),cur=0,by=false,playing=false,exited=false;
+const heard=(t,h)=>{const g=by?0:G[t.v];return g?h+(Math.round(h/g)*g-h)*t.amt/100:h};
+const act=()=>ver==='A'?[...sel].map(i=>T[i]):T[cur]&&T[cur].v?[T[cur]]:[];
+const say=s=>$('msg').textContent=s;
+const step=d=>{const a=act();if(!a.length)return say(ver==='A'?'Select a track first.':'Turn a track on first.');
+ const lo=ver==='A'?0:1;a.forEach(t=>{t.v=Math.min(5,Math.max(lo,t.v+d));if(t.v)t.last=t.v});say('')};
+const off=()=>{act().forEach(t=>t.v=0);say('Off: heard as played.')};
+const target=d=>{const a=act();if(!a.length)return null;const s=new Set(a.map(t=>t.v));if(s.size>1)return d<0?'Coarser':'Finer';
+ const n=[...s][0]+d;return n<(ver==='A'?0:1)||n>5?'Limit':VAL[n]};
+const roles=()=>{const o=bank?'A':'B',n=[...sel].filter(i=>(i>3)!==!!bank).length,R={
+ rec:{p:'Record',h:by?'Quantize on':'As played',pr(){say('Records and plays, as in Tracks.')},ho(){by=!by;say(by?'Every track as played, to compare.':'Quantize is back on.')},lit:T[cur]?T[cur].name:'Track '+(cur+1)},
+ stop:{p:'Stop',pr(){if(playing)toggle();say('Stopped.')},same:1},
+ undo:{p:target(-1)||'Coarser',h:ver==='A'?'Off':null,pr(){step(-1)},ho:off,faint:!target(-1)},
+ mode:{p:'Exit',pr(){say('Leaves the mode. The settings stay.')}},
+ clear:{p:target(1)||'Finer',h:ver==='A'?'Off':null,pr(){step(1)},ho:off,faint:!target(1)},
+ bank:{p:ver==='A'&&n?`Bank ${o} · ${n} selected`:'Bank '+o,pr(){bank=1-bank;say('')}}};
+ for(let s=0;s<4;s++){const i=bank*4+s,t=T[i];R['t'+s]={p:!t?'Empty':ver==='A'?(sel.has(i)?'Selected':'Select'):(t.v?'Turn off':'Turn on'),pr(){if(!t)return say('This track is empty.');cur=i;
+  if(ver==='A'){sel.has(i)?sel.delete(i):sel.add(i);say('')}else{t.v=t.v?0:t.last;say(t.name+(t.v?' snaps to '+VAL[t.v]+'.':' as played.'))}}}}
+ return R};
+let R=roles();
+const well=t=>{const g=G[t.v],x=p=>14+p*(376/16);let s='';
+ if(g)for(let p=0;p<16.01;p+=g)s+=`<path d="M${x(p)} 0V400" stroke="#2A2A31" stroke-width="2"/>`;
+ else for(let p=0;p<17;p+=4)s+=`<path d="M${x(p)} 0V400" stroke="#1C1C22" stroke-width="2"/>`;
+ t.hits.forEach(h=>{const a=x(h),b=x(heard(t,h));s+=`<rect x="${a-4}" y="8%" width="8" height="30%" rx="4" fill="#5A5A64"/><rect x="${b-5}" y="56%" width="10" height="36%" rx="5" fill="${t.v&&!by?'#F3F4F7':'#A0A0AA'}"/>`});
+ return `<svg viewBox="0 0 404 400" preserveAspectRatio="none">${s}<rect class="ph" x="-9" y="0" width="3" height="400" fill="#38BDF8"/></svg>`};
+const hold=(h,c)=>h?`<div class="hold" style="border-color:${c}"><s style="background:${c}">HOLD</s>${h}</div>`:'';
+function draw(){R=roles();let h='';
+ for(let s=0;s<4;s++){const i=bank*4+s,t=T[i],c=C['t'+s],on=ver==='A'?sel.has(i):cur===i;
+  h+=`<div class="col ${on?'sel':''} ${ver==='A'&&sel.size&&!on?'dim':''}" data-p="t${s}"><div class="hd"><i>${s+1}</i><strong class="${t?'':'quiet'}">${t?t.name:'TRACK '+(i+1)}</strong><span>${t?'1 bar · '+t.layers+(t.layers>1?' layers':' layer'):'Empty'}</span></div><div class="bar"><u></u></div>`+
+  (t?`<div class="val ${!t.v||by?'quiet':''}">${VAL[t.v].replace(' T','<em>triplet</em>')}</div><div class="note">${by?'As played':t.v?t.amt+'%':ver==='A'&&!sel.size?'Select':''}</div><div class="well">${well(t)}</div>`:'<div class="well"></div>')+
+  (ver==='B'&&t?`<div class="tc" style="border-color:${c};${t.v?`background:${c};color:#050506`:`color:${c}`}">Quantize ${t.v?'on':'off'}</div>`:'')+'</div>'}
+ $('cols').innerHTML=h;
+ const cell=k=>{const r=R[k];if(r.same)return'<div></div>';return `<div class="cell" data-p="${k}"><div class="pc ${r.faint?'faint':''}" style="background:${C[k]}"><small>${{rec:'Rec/Play',undo:'Undo',mode:'Mode',clear:'Clear',bank:'Bank'}[k]}</small><b>${r.lit||r.p}</b></div>${r.h&&r.faint?`<div class="faint">${hold(r.h,C[k])}</div>`:hold(r.h,C[k])}</div>`};
+ $('strip').innerHTML=cell('rec')+cell('stop')+cell('undo')+cell('mode')+'<hr>'+cell('clear')+cell('bank');
+ for(const b of document.querySelectorAll('.ped')){const r=R[b.dataset.p];b.querySelector('small').textContent=r.lit&&b.dataset.p==='rec'?r.lit:r.p;b.title=r.h?'Hold: '+r.h:''}
+ const a=act();$('amt').value=a.length?a[0].amt:100;$('amt').disabled=!a.length;$('ao').textContent=a.length?a[0].amt+'%':'–';
+ $('how').textContent=ver==='A'?'Works like Transpose. Track pedals select one or more tracks. Undo and Clear step the note value, and holding either turns Quantize off. A stray stomp on a track changes nothing you hear.':'Works like Reverse. One stomp on a track turns its Quantize on, at its last note value, or off. Undo and Clear step the note value of the last track you pressed while it is on.';
+ $('ta').setAttribute('aria-pressed',ver==='A');$('tb').setAttribute('aria-pressed',ver==='B')}
+const N={t0:'Track 1',t1:'Track 2',t2:'Track 3',t3:'Track 4',rec:'Rec/Play',stop:'Stop',undo:'Undo',mode:'Mode',clear:'Clear',bank:'Bank'};
+$('plate').innerHTML=['t0','t1','t2','t3','','','rec','stop','undo','mode','clear','bank'].map(k=>k?`<button class="ped" data-p="${k}" style="--c:${C[k]}"><b>${N[k]}</b><small></small></button>`:'<span class="gap"></span>').join('');
+let down=null;
+const press=(k,h)=>{const r=R[k];h&&r.ho?r.ho():r.pr();draw()};
+const start=e=>{const el=e.target.closest('[data-p]');if(!el||e.button)return;end(true);const k=el.dataset.p,d=down={k,done:false};
+ const p=document.querySelector(`.ped[data-p=${k}]`);p.classList.add('down');d.p=p;
+ if(R[k].h)d.t=setTimeout(()=>{d.done=true;press(k,true)},600)};
+const end=c=>{if(!down)return;const d=down;down=null;clearTimeout(d.t);d.p.classList.remove('down');if(!d.done&&c!==true)press(d.k)};
+document.addEventListener('pointerdown',start);document.addEventListener('pointerup',()=>end());document.addEventListener('pointercancel',()=>end(true));
+$('plate').addEventListener('contextmenu',e=>e.preventDefault());
+$('plate').addEventListener('keydown',e=>{const b=e.target.closest('.ped');if(!b||e.repeat||(e.key!=='Enter'&&e.key!==' '))return;e.preventDefault();press(b.dataset.p,e.shiftKey)});
+$('amt').addEventListener('input',e=>{act().forEach(t=>t.amt=+e.target.value);draw()});
+const reset=v=>{ver=v;by=false;bank=0;cur=0;sel=new Set([0]);say('');draw()};
+$('ta').onclick=()=>reset('A');$('tb').onclick=()=>reset('B');
+let ac,t0=0,lap=0,noise,out;const S16=60/84/4,LEN=S16*16;
+const tone=(t,f,d,type,g,f2)=>{const o=ac.createOscillator(),a=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d*.6);a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(g,t+.004);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(out);o.start(t);o.stop(t+d)};
+const nz=(t,d,hz,g)=>{const s=ac.createBufferSource(),f=ac.createBiquadFilter(),a=ac.createGain();s.buffer=noise;f.type='highpass';f.frequency.value=hz;a.gain.setValueAtTime(g,t);a.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f).connect(a).connect(out);s.start(t);s.stop(t+d)};
+const snd={gtr:(t,n)=>[220,277.2,329.6].forEach(f=>tone(t,n%4===3?f*1.122:f,.35,'triangle',.09)),kick:t=>tone(t,150,.28,'sine',.5,45),hat:t=>nz(t,.05,7000,.13),vox:t=>tone(t,440,.5,'sine',.1),bass:(t,n)=>tone(t,n%3===2?82.4:110,.3,'sawtooth',.09),clap:t=>nz(t,.14,1200,.3)};
+let q=[],timer;
+const sched=()=>{const now=ac.currentTime;while(t0+lap*LEN<now-LEN)lap++;
+ for(const L of [lap,lap+1])T.forEach((t,ti)=>t&&t.hits.forEach((h,n)=>{const id=L+'.'+ti+'.'+n,at=t0+L*LEN+heard(t,h)*S16;if(at>=now&&at<now+.12&&!q.includes(id)){q.push(id);if(q.length>300)q.splice(0,150);snd[t.snd](at,n)}}));
+ };
+function toggle(){playing=!playing;$('play').textContent=playing?'Stop the loops':'Play the loops';
+ if(playing){if(!ac){ac=new AudioContext();out=ac.createDynamicsCompressor();out.connect(ac.destination);noise=ac.createBuffer(1,ac.sampleRate/2,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  ac.resume().catch(()=>{});t0=ac.currentTime+.1;lap=0;q=[];timer=setInterval(sched,25);requestAnimationFrame(tick)}else clearInterval(timer)}
+$('play').onclick=toggle;
+function tick(){const p=playing?Math.max(0,(ac.currentTime-t0)/LEN)%1:0;document.querySelectorAll('.ph').forEach(e=>e.setAttribute('x',playing?14+p*376:-9));document.querySelectorAll('.col').forEach((c,s)=>{if(T[bank*4+s])c.querySelector('u').style.width=p*100+'%'});if(playing)requestAnimationFrame(tick)}
+const fit=()=>$('stage').style.transform=`scale(${$('frame').clientWidth/1920})`;
+const ro=new ResizeObserver(fit);ro.observe($('frame'));fit();draw();
+}</script></body></html>
