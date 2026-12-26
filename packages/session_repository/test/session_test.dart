@@ -3,6 +3,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:session_repository/session_repository.dart';
 
+const Map<String, dynamic> _inner = {
+  'device': 'Drift',
+  'preset': 'Inner',
+  'values': <String, dynamic>{},
+};
+
 void main() {
   const session = Session(
     sampleRate: 48000,
@@ -580,10 +586,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v29) and the grid in beats', () {
+    test('serializes the manifest version (v30) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 29);
+      expect(json['version'], 30);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1042,6 +1048,49 @@ void main() {
           effects: [
             SessionSoundEffect(device: 'Saturator', values: {'PreDrive': 6}),
           ],
+          chains: [
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Kick',
+                values: {'Volume': 1},
+              ),
+              pad: SessionChainPad(note: 36, plays: 60, choke: 1),
+              output: 1,
+              sends: [0.5, 0],
+            ),
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Low',
+                values: {},
+                chains: [
+                  SessionSoundChain(
+                    sound: SessionAbletonSound(
+                      device: 'Drift',
+                      preset: 'Inner',
+                      values: {},
+                    ),
+                  ),
+                ],
+              ),
+              keys: SessionChainRange(high: 59, fadeHigh: 48),
+              velocities: SessionChainRange(low: 1, fadeLow: 40),
+            ),
+          ],
+          returns: [
+            SessionSoundReturn(
+              effects: [
+                SessionSoundEffect(
+                  device: 'Hybrid',
+                  values: {'On': 1},
+                  samples: ['Samples/Test/Room.wav'],
+                ),
+              ],
+              sends: [0, 0.25],
+            ),
+            SessionSoundReturn(output: 0),
+          ],
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
@@ -1129,6 +1178,29 @@ void main() {
           ableton({
             'effects': <Object>[
               {'device': 'Saturator', 'values': 6},
+            ],
+          }),
+          for (final chain in [
+            <String, dynamic>{},
+            {
+              'pad': [36, 60],
+            },
+            {
+              'keys': [0, 127],
+            },
+            {'output': 0.5},
+            {
+              'sends': ['loud'],
+            },
+          ])
+            ableton({
+              'chains': <Object>[
+                {if (chain.isNotEmpty) 'sound': _inner, ...chain},
+              ],
+            }),
+          ableton({
+            'returns': <Object>[
+              {'effects': 1},
             ],
           }),
           {...ableton({})}..['ableton'] = <String, dynamic>{'device': 'Drift'},

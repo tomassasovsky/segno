@@ -2534,11 +2534,57 @@ static void test_instrument_fx_hybrid_response(void) {
   le_fx_slot_clear(&s);
 }
 
+/* The frames a strip plays behind, at the values it is built with: what its
+ * effects that are on add up to. */
+static void test_instrument_fx_latency(void) {
+  printf("test_instrument_fx_latency\n");
+  const struct {
+    int32_t fx, rate, p, late, q;
+    float v, w;
+  } cases[] = {
+      {LE_INST_FX_MIXER, 48000, 0, 0, 0, 1.0f, 1.0f},
+      {LE_INST_FX_SATURATOR, 48000, LE_IFX_SAT_OVERSAMPLING, 0, 0, 0.0f, 1.0f},
+      {LE_INST_FX_SATURATOR, 48000, LE_IFX_SAT_OVERSAMPLING, 2, 0, 1.0f, 1.0f},
+      {LE_INST_FX_LIMITER, 48000, LE_IFX_LIM_LOOKAHEAD, 256, 0, 2.0f, 1.0f},
+      {LE_INST_FX_LIMITER, 96000, LE_IFX_LIM_LOOKAHEAD, 256, 0, 1.0f, 1.0f},
+      {LE_INST_FX_LIMITER, 48000, LE_IFX_LIM_ROUTING, 128, 0, 1.0f, 1.0f},
+      {LE_INST_FX_LIMITER, 48000, LE_IFX_LIM_ROUTING, 64, LE_IFX_LIM_MODE, 1.0f, 1.0f},
+      {LE_INST_FX_LIMITER, 48000, LE_IFX_LIM_ROUTING, 134, LE_IFX_LIM_MODE, 1.0f, 2.0f},
+      {LE_INST_FX_LIMITER, 48000, 0, 0, 0, 0.0f, 0.0f},
+      {LE_INST_FX_EQ_EIGHT, 48000, LE_IFX_EQ8_OVERSAMPLE, 16, 0, 1.0f, 1.0f},
+      {LE_INST_FX_EQ_EIGHT, 96000, LE_IFX_EQ8_OVERSAMPLE, 0, 0, 1.0f, 1.0f},
+      {LE_INST_FX_COMPRESSOR, 48000, LE_IFX_CMP_LOOKAHEAD, 480, 0, 2.0f, 1.0f},
+      {LE_INST_FX_COMPRESSOR, 48000, LE_IFX_CMP_LOOKAHEAD, 0, LE_IFX_CMP_FEEDBACK, 2.0f, 2.0f},
+      {LE_INST_FX_REDUX, 48000, LE_IFX_RDX_ECO, 64, 0, 0.0f, 1.0f},
+      {LE_INST_FX_REDUX, 48000, LE_IFX_RDX_ECO, 0, 0, 1.0f, 1.0f},
+      {LE_INST_FX_GLUE, 48000, LE_IFX_GLU_OVERSAMPLE, 32, 0, 1.0f, 1.0f},
+      {LE_INST_FX_OVERDRIVE, 48000, 0, 5, 0, 1.0f, 1.0f},
+      {LE_INST_FX_PEDAL, 48000, LE_IFX_PED_OVERSAMPLE, 86, 0, 1.0f, 1.0f},
+      {LE_INST_FX_PEDAL, 48000, LE_IFX_PED_OVERSAMPLE, 0, 0, 0.0f, 1.0f},
+  };
+  CHECK(le_fx_strip_latency(NULL) == 0);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    float v[2 * LE_INST_FX_MAX_PARAMS];
+    const int32_t n = le_inst_fx_find(cases[i].fx)->params;
+    CHECK(le_inst_fx_defaults(cases[i].fx, v, n) == LE_OK);
+    v[0] = 1.0f;
+    v[cases[i].p] = cases[i].v;
+    v[cases[i].q] = cases[i].w;
+    memcpy(v + n, v, sizeof(float) * (size_t)n);
+    const int32_t two[2] = {cases[i].fx, cases[i].fx};
+    le_fx_strip* s = NULL;
+    CHECK(le_fx_strip_new(cases[i].rate, two, 2, v, NULL, &s) == LE_OK);
+    CHECK(le_fx_strip_latency(s) == 2 * cases[i].late);
+    le_fx_strip_free(s);
+  }
+}
+
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
   test_engine_instrument_fx_cut();
   test_instrument_fx_delay_tempo();
   test_instrument_fx_strip();
+  test_instrument_fx_latency();
   test_instrument_fx_handover();
   test_instrument_fx_arguments();
   test_engine_instrument_fx();

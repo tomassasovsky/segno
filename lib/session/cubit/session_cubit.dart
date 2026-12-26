@@ -22,14 +22,25 @@ part 'session_state.dart';
 /// ([SessionRepository.fingerprint]) and of the player's `edits` in it
 /// ([SessionRepository.editsFingerprint]). Its `routes` are the tracks' inputs
 /// and outputs. Its `setup` is the input pans and output settings, null when
-/// the live ones are not the open interface's: then they are not compared.
+/// the live ones are not the open interface's: then they are not compared. Its
+/// `monitors` are how each input is heard, apart because the pairs of an
+/// interface that opens change them.
 typedef _RigFingerprint = ({
   String all,
   String edits,
   MixSettingsSnapshot routes,
+  Map<int, InputMonitor> monitors,
   _Setup? setup,
 });
 typedef _Setup = ({InputSetup pans, SessionOutputSetup outputs});
+
+/// An input missing from one of them is not heard, as the default monitor.
+bool _sameMonitors(Map<int, InputMonitor> a, Map<int, InputMonitor> b) =>
+    {...a.keys, ...b.keys}.every(
+      (input) =>
+          (a[input] ?? InputMonitor(input: input)) ==
+          (b[input] ?? InputMonitor(input: input)),
+    );
 
 bool _sameRig(_RigFingerprint a, _RigFingerprint b) =>
     a.all == b.all && _sameSetup(a, b);
@@ -39,6 +50,7 @@ bool _sameEdits(_RigFingerprint a, _RigFingerprint b) =>
 
 bool _sameSetup(_RigFingerprint a, _RigFingerprint b) =>
     a.routes == b.routes &&
+    _sameMonitors(a.monitors, b.monitors) &&
     (a.setup == null || b.setup == null || a.setup == b.setup);
 
 MixSettingsSnapshot _routesOf(MixSettingsSnapshot mix) => MixSettingsSnapshot(
@@ -120,6 +132,7 @@ class SessionCubit({
       routes: _routesOf(
         saved.routes.copyWith(inputSetup: inputs).withWholePairs(tracks),
       ),
+      monitors: saved.monitors,
       setup: saved.setup,
     );
   }
@@ -127,29 +140,34 @@ class SessionCubit({
   /// Takes the setup loaded for another audio interface as saved, unless the
   /// player had changed the one it replaced, [left]: a change of interface is
   /// no edit of the session.
-  void _followInterface(MixSettingsSnapshot left) {
+  void _followInterface(MixSettingsSnapshot? left) {
     final saved = _savedFingerprint;
     if (saved == null) return;
     final setup = saved.setup;
-    if (setup != null &&
-        setup !=
-            (
-              pans: InputSetup(pan: left.inputSetup.pan),
-              outputs: sessionOutputSetup(left.outputSetup),
-            )) {
-      return;
-    }
+    final changed =
+        setup != null &&
+        (left == null ||
+            setup !=
+                (
+                  pans: InputSetup(pan: left.inputSetup.pan),
+                  outputs: sessionOutputSetup(left.outputSetup),
+                ));
     final loaded = _mixSettings.durableSnapshot;
     _savedFingerprint = (
       all: saved.all,
       edits: saved.edits,
       routes: saved.routes,
-      setup: (
-        // An instrument's pan does not come with an interface.
-        pans: InputSetup(pan: loaded.inputSetup.pan)
-            .withInstrumentPansOf(setup?.pans ?? const InputSetup.empty()),
-        outputs: sessionOutputSetup(loaded.outputSetup),
-      ),
+      // The pairs it brings change how their right inputs are heard.
+      monitors: monitorsInPairs(saved.monitors, loaded.inputSetup.pairs.keys),
+      setup: changed
+          ? setup
+          : (
+              // An instrument's pan does not come with an interface.
+              pans: InputSetup(
+                pan: loaded.inputSetup.pan,
+              ).withInstrumentPansOf(setup?.pans ?? const InputSetup.empty()),
+              outputs: sessionOutputSetup(loaded.outputSetup),
+            ),
     );
   }
 
@@ -469,6 +487,7 @@ class SessionCubit({
           revision,
           generation,
           device,
+          setupOf: state.currentSessionId,
         ),
       );
       final sessions = await _repository.listSessions();
@@ -542,6 +561,7 @@ class SessionCubit({
       laneOutputs: settings.laneOutputs,
       laneCounts: settings.laneCounts,
     ),
+    monitors: monitorsFromSession(chains.monitors),
     setup: settings.interfaceKnown
         ? (
             pans: InputSetup(pan: settings.inputPans),
@@ -816,21 +836,39 @@ class SessionCubit({
   /// any recorded audio. The fingerprint is taken before the
   /// write's own capture, so an edit landing between the two makes it older,
   /// never newer: the next Open then saves once more rather than skipping an
-  /// edit.
+  /// edit. A new bundle written while the interface's setup is not known takes
+  /// it from the session [setupOf].
   Future<({_RigFingerprint fingerprint, bool hasAudio})> _saveCurrentRig(
     String directory,
     String? name,
     int revision,
     int generation,
-    String device,
-  ) async {
+    String device, {
+    SessionId? setupOf,
+  }) async {
     final (:fingerprint, :written) = await _writeCurrentRig(
       directory,
       name,
       revision,
       generation,
       device,
-      write: _repository.save,
+      write:
+          (
+            directory, {
+            required settings,
+            chains = const SessionChains(),
+            name,
+            captureStillValid,
+          }) async => await _repository.save(
+            directory,
+            settings: settings,
+            chains: chains,
+            name: name,
+            captureStillValid: captureStillValid,
+            setupOf: settings.interfaceKnown || setupOf == null
+                ? null
+                : await _repository.bundlePathOf(setupOf),
+          ),
     );
     return (fingerprint: fingerprint, hasAudio: written.tracks.isNotEmpty);
   }

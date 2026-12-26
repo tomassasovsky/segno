@@ -12,6 +12,7 @@
 #include "meld_voice.h"
 #include "operator_voice.h"
 #include "impulse_voice.h"
+#include "instrument_rack.h"
 #include "sampler_voice.h"
 #include "tension_voice.h"
 #include "wavetable_voice.h"
@@ -21,7 +22,8 @@
  * instance and calls P's own. */
 #define LE_DEVICE_FUNCTIONS(T, P)                                                    \
   static void P##_set_values_v(void* d, const float* v) { P##_set_values((T*)d, v); } \
-  LE_DEVICE_FUNCTIONS_BASE(T, P)
+  LE_DEVICE_FUNCTIONS_BASE(T, P)                                                      \
+  LE_DEVICE_COUNTS(T, P)
 
 /* The same without set_values, for a device that splits it in two. */
 #define LE_DEVICE_FUNCTIONS_BASE(T, P)                                               \
@@ -56,7 +58,10 @@
     P##_render((T*)d, l, r, n);                                                      \
   }                                                                                  \
   static int32_t P##_active_v(const void* d) { return P##_active((const T*)d); }     \
-  static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }     \
+  static int32_t P##_fading_v(const void* d) { return P##_fading((const T*)d); }
+
+/* The counts a device keeps in fields of its own. */
+#define LE_DEVICE_COUNTS(T, P)                                                      \
   static uint32_t P##_stolen_v(const void* d) { return ((const T*)d)->stolen; }    \
   static int32_t P##_sustained_v(const void* d) {                                    \
     return ((const T*)d)->sustain_n > 0;                                             \
@@ -77,6 +82,7 @@
 
 LE_DEVICE_FUNCTIONS(le_drift, le_drift)
 LE_DEVICE_FUNCTIONS_BASE(le_operator, le_operator)
+LE_DEVICE_COUNTS(le_operator, le_operator)
 /* Operator builds its user waves where the values are set, off the audio
  * thread, and the audio thread only takes them up. */
 static void le_operator_prepare_values_v(void* d, const float* v) {
@@ -93,6 +99,11 @@ LE_DEVICE_FUNCTIONS(le_collision, le_collision)
 LE_DEVICE_FUNCTIONS(le_wavetable, le_wavetable)
 LE_DEVICE_FUNCTIONS(le_sampler, le_sampler)
 LE_DEVICE_FUNCTIONS(le_impulse, le_impulse)
+/* A rack counts what its chains' instruments have. */
+LE_DEVICE_FUNCTIONS_BASE(le_rack, le_rack)
+static void le_rack_set_values_v(void* d, const float* v) { le_rack_set_values((le_rack*)d, v); }
+static uint32_t le_rack_stolen_v(const void* d) { return le_rack_stolen((const le_rack*)d); }
+static int32_t le_rack_sustained_v(const void* d) { return ((const le_rack*)d)->sustain_n > 0; }
 
 const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_DRIFT, le_drift, le_drift, LE_DRIFT_PARAMS),
@@ -106,6 +117,7 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_WAVETABLE, le_wavetable, le_wavetable, LE_WT_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_SAMPLER, le_sampler, le_sampler, LE_SAMPLER_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_IMPULSE, le_impulse, le_impulse, LE_IMPULSE_PARAMS),
+    LE_DEVICE_ENTRY(LE_INST_DEVICE_RACK, le_rack, le_rack, 0),
 };
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
@@ -119,7 +131,7 @@ _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_SAMPLER_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_IMPULSE_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
                "LE_INST_DEVICE_MAX_PARAMS holds every device's parameters");
-_Static_assert(LE_INST_DEVICE_IMPULSE - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
+_Static_assert(LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
                "one table entry per device");
 
 const le_inst_device* le_inst_device_find(int32_t id) {

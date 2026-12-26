@@ -20,6 +20,7 @@
 #include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
+#include "engine_instruments.h"
 #include "segno_engine_api.h"
 
 /* SC sequence + SC tuple fields give one bounded, race-free copy. A full
@@ -509,6 +510,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
   le_arms_collect(engine);
+  le_instruments_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;

@@ -672,6 +672,10 @@ static void ped_process(void* p, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t ped_latency(int32_t sample_rate, const float* v) {
+  return v[LE_IFX_PED_OVERSAMPLE] != 0.0f && sample_rate < 100000 ? 86 : 0;
+}
+
 const le_inst_fx le_ifx_pedal = {
     .id = LE_INST_FX_PEDAL,
     .params = LE_IFX_PED_PARAMS,
@@ -682,4 +686,5 @@ const le_inst_fx le_ifx_pedal = {
     .set_values = ped_set_values,
     .reset = ped_reset,
     .process = ped_process,
+    .latency = ped_latency,
 };

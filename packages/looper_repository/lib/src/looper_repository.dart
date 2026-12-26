@@ -1204,6 +1204,23 @@ class LooperRepository {
     if (!_mixChanges.isClosed) _mixChanges.add(null);
   }
 
+  /// Has the right input of each pair in [lefts] heard live as the left one is
+  /// ([monitorsInPairs]), apart from its level, which goes with the mix
+  /// ([MixSettingsSnapshot.withPairLevels]).
+  void hearAsPairs(Iterable<int> lefts) {
+    final own = allMonitors();
+    final paired = monitorsInPairs(own, lefts);
+    for (final left in lefts) {
+      final heard = paired[left + 1];
+      if (heard == null || heard == own[left + 1]) continue;
+      // Silence before enabling; unmute only after the destination is ready.
+      if (heard.muted) setMonitorMute(input: heard.input, muted: true);
+      setMonitorOutput(input: heard.input, mask: heard.outputMask);
+      setMonitorInputMode(input: heard.input, mode: heard.mode);
+      if (!heard.muted) setMonitorMute(input: heard.input, muted: false);
+    }
+  }
+
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
     final old = _mixIntent();
     final lanes = <(int, int), StereoMix>{};

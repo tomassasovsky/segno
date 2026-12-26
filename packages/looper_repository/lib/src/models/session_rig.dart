@@ -429,26 +429,30 @@ class SessionRig {
   /// Band's rhythm tracks (SEG-203).
   final Set<int> rhythmTracks;
 
-  /// [monitors] on a console with the pairs of [consoleInputs]. The right
-  /// input of a pair is heard as the left one is: its mode, outputs, mute and
-  /// level. The session may have been saved without the pair. The right
-  /// input keeps its own effects, which play again once it is unlinked.
-  List<SessionRigMonitor> monitorsFor(InputSetup consoleInputs) {
-    final byInput = {for (final monitor in monitors) monitor.input: monitor};
-    for (final left in consoleInputs.pairs.keys) {
-      final heard = byInput[left];
-      final own = byInput[left + 1];
-      if (heard == null && own == null) continue;
-      byInput[left + 1] = SessionRigMonitor(
-        input: left + 1,
-        mode: heard?.mode ?? MonitorMode.off,
-        outputMask: heard?.outputMask ?? kDefaultMonitorOutputMask,
-        volume: heard?.volume ?? 1,
-        muted: heard?.muted ?? false,
-        effects: own?.effects ?? const [],
-        chainEnabled: own?.chainEnabled ?? true,
-      );
-    }
-    return byInput.values.toList();
-  }
+  /// [monitors] on a console with the pairs of [consoleInputs], as
+  /// [monitorsInPairs] has them. The session may have been saved without the
+  /// pair.
+  List<SessionRigMonitor> monitorsFor(InputSetup consoleInputs) => [
+    for (final monitor in monitorsInPairs({
+      for (final monitor in monitors)
+        monitor.input: InputMonitor(
+          input: monitor.input,
+          mode: monitor.mode,
+          outputMask: monitor.outputMask,
+          volume: monitor.volume,
+          muted: monitor.muted,
+          effects: monitor.effects,
+          chainEnabled: monitor.chainEnabled,
+        ),
+    }, consoleInputs.pairs.keys).values)
+      SessionRigMonitor(
+        input: monitor.input,
+        mode: monitor.mode,
+        outputMask: monitor.outputMask,
+        volume: monitor.volume,
+        muted: monitor.muted,
+        effects: monitor.effects,
+        chainEnabled: monitor.chainEnabled,
+      ),
+  ];
 }

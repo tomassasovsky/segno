@@ -113,13 +113,17 @@ typedef _Edit = MixSettingsSnapshot? Function(MixSettingsSnapshot);
 
 /// Constant-size composition of saturated physical gain steps.
 class _GainEdit {
-  new(this.target, {this.absolute, int direction = 0})
+  new(this.target, {this.absolute, this.pair = false, int direction = 0})
     : high = target.$1 == _Control.trackLevel ? 40 : 20 {
     if (direction != 0) step(direction);
   }
 
   final _Target target;
   final double? absolute;
+
+  /// Whether a live input's level is also that of the other one of the pair
+  /// it is in when this is applied.
+  final bool pair;
   int net = 0;
   int low = 0;
   int high;
@@ -167,7 +171,12 @@ class _GainEdit {
     return target.$1 == _Control.trackLevel
         ? value.copyWith(trackLevels: {...value.trackLevels, target.$2: gain})
         : value.copyWith(
-            monitorLevels: {...value.monitorLevels, target.$2: gain},
+            monitorLevels: {
+              ...value.monitorLevels,
+              for (final input
+                  in pair ? value.inputSetup.membersOf(target.$2) : [target.$2])
+                input: gain,
+            },
           );
   }
 }
@@ -408,7 +417,7 @@ class MixSettingsCoordinator {
 
   /// Told when an interface's setup was loaded, with the mix as it was when
   /// the live setup was last an interface's own.
-  void Function(MixSettingsSnapshot left)? onInterfaceLoaded;
+  void Function(MixSettingsSnapshot? left)? onInterfaceLoaded;
 
   /// Told that the empty `tracks` now record both sides of each pair in
   /// `inputs` they recorded one side of.
@@ -416,7 +425,10 @@ class MixSettingsCoordinator {
 
   /// Says that a session put input and output settings live that are not
   /// stored for any interface: the next one that opens loads its own.
-  void interfaceReplaced() => _setup = const _NoSetup();
+  void interfaceReplaced() {
+    _setup = const _NoSetup();
+    _left = null;
+  }
 
   /// Loads the setup of an interface that opened while running. A running
   /// drain looks for one itself, and an exclusive action does as it ends.
@@ -429,6 +441,13 @@ class MixSettingsCoordinator {
 
   /// The empty tracks and the input setup [_followPairs] last looked at.
   (int, InputSetup)? _pairsFollowed;
+
+  /// As [_pairsFollowed], of an edit that did not land, or not yet. One that
+  /// was refused is tried again with the next edit.
+  (int, InputSetup)? _pairsTried;
+
+  /// The tracks that edit is for. It may land when one of them records.
+  List<int> _pairsAsked = const [];
 
   /// The tracks that hold no take and are not about to record one.
   List<int> _emptyTracks(LooperState state) => [
@@ -450,17 +469,31 @@ class MixSettingsCoordinator {
     if (!acceptingEdits || !settled || _interfaceDue || _device().isEmpty) {
       return;
     }
-    _pairsFollowed = looked;
-    onPairsFollowed?.call(empty, inputs);
     final live = _repository.mixSettingsSnapshot;
-    if (live.withWholePairs(empty) == live) return;
+    if (live.withWholePairs(empty) == live) {
+      _pairsFollowed = looked;
+      _tellPairs({...empty, ..._pairsAsked});
+      _pairsAsked = const [];
+      return;
+    }
+    if (looked == _pairsTried) return;
+    _pairsTried = looked;
+    _pairsAsked = empty;
     unawaited(
-      _submit((
-        _Control.wholePairs,
-        0,
-        0,
-      ), (value) => value.withWholePairs(_emptyTracks(_repository.state))),
+      _submit(
+        (_Control.wholePairs, 0, 0),
+        (value) => value.withWholePairs(_emptyTracks(_repository.state)),
+      ).then((_) => _tellPairs(empty)),
     );
+  }
+
+  /// Tells which of [tracks] record both sides of each pair by now.
+  void _tellPairs(Iterable<int> tracks) {
+    final live = _repository.mixSettingsSnapshot;
+    onPairsFollowed?.call([
+      for (final track in tracks)
+        if (live.withWholePairs([track]) == live) track,
+    ], live.inputSetup);
   }
 
   /// Replaces the live input and output settings with what is saved for the
@@ -485,7 +518,8 @@ class MixSettingsCoordinator {
         : recording.isNotEmpty
         ? _NoSetup(failure: result, recording: recording)
         : _NoSetup(failure: result, failedIn: lifetime);
-    if (_left case final left? when result.isOk) onInterfaceLoaded?.call(left);
+    _pairsTried = null;
+    if (result.isOk) onInterfaceLoaded?.call(_left);
     return result;
   }
 
@@ -517,10 +551,12 @@ class MixSettingsCoordinator {
     };
     if (recording.isNotEmpty) return (_waitsForTake, recording);
     final admitted = _repository.applyMixSettings(
-      live.copyWith(
-        inputSetup: saved.inputs.withInstrumentPansOf(live.inputSetup),
-        outputSetup: saved.outputs,
-      ),
+      live
+          .copyWith(
+            inputSetup: saved.inputs.withInstrumentPansOf(live.inputSetup),
+            outputSetup: saved.outputs,
+          )
+          .withPairLevels(after),
       restoring: true,
     );
     final settled = admitted.isOk
@@ -538,6 +574,7 @@ class MixSettingsCoordinator {
         const <int>{},
       );
     }
+    _repository.hearAsPairs(after);
     for (var output = 0; output < kMaxOutputs; output++) {
       final enabled = !saved.disabledOutputs.contains(output);
       if (_repository.outputEnabled(output) == enabled) continue;
@@ -1054,6 +1091,7 @@ class MixSettingsCoordinator {
       _queuedDevice = device;
     }
     _retryLoad();
+    if (target.$1 != _Control.wholePairs) _pairsTried = null;
     _requeueWaiting();
     // The newest of a controller and an ordinary edit counts.
     if (_kept.isNotEmpty) _ordinaryTargets([target]).forEach(_kept.remove);
@@ -1547,6 +1585,8 @@ class MixSettingsCoordinator {
     });
     void ended() {
       _exclusiveCount--;
+      // It may have replaced the tracks' inputs.
+      _pairsFollowed = _pairsTried = null;
       _followInterface();
     }
 
@@ -1576,9 +1616,10 @@ class MixSettingsCoordinator {
     }
     final checkpoint = _recoveryCheckpoint;
     if (checkpoint == null) {
-      // It waited for this while the mix was owed.
-      final loaded = await loadInterface();
-      return loaded.isOk ? loaded : _report(loaded);
+      // The interface's setup waited for this. The drain that follows loads
+      // it and reports that on its own.
+      _retryLoad();
+      return _applied;
     }
     try {
       await _persistence.restore(checkpoint.$1, checkpoint.$2);
@@ -1841,8 +1882,11 @@ class MixSettingsCoordinator {
   }) => setMonitorVolumes({input: volume});
 
   /// Sets the live level of each input of [volumes], all in one transaction or
-  /// none of them.
-  Future<MixSettingsOutcome> setMonitorVolumes(Map<int, double> volumes) {
+  /// none of them. With [pairs], an input in a pair sets both of it.
+  Future<MixSettingsOutcome> setMonitorVolumes(
+    Map<int, double> volumes, {
+    bool pairs = false,
+  }) {
     if (volumes.isEmpty) return Future.syncValue(_applied);
     for (final MapEntry(key: input, value: volume) in volumes.entries) {
       if (!_source(input) || !volume.isFinite || volume < 0 || volume > 1) {
@@ -1852,7 +1896,11 @@ class MixSettingsCoordinator {
     // Only the last one starts the work, with all of them queued.
     late Future<MixSettingsOutcome> result;
     for (final (i, MapEntry(:key, :value)) in volumes.entries.indexed) {
-      final gain = _GainEdit((_Control.monitor, key, 0), absolute: value);
+      final gain = _GainEdit(
+        (_Control.monitor, key, 0),
+        absolute: value,
+        pair: pairs,
+      );
       result = _submit(
         gain.target,
         gain.call,

@@ -964,8 +964,27 @@ void main() {
       },
     );
 
-    test('the current schema opens with no conversion', () async {
+    test("schema 29 opens with its rack's sound as saved (SEG-109)", () async {
       final dir = copyFixture('v29_rack_sound');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 29);
+      expect(conversion.manifest, {
+        ...original,
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, isEmpty);
+      final sound =
+          bundle.session.instruments.definitions[2].sound
+              as SessionAbletonSound;
+      expect(sound.effects.single.device, 'Saturator');
+      expect(sound.effects.single.samples, isEmpty);
+      expect(sound.chains, isEmpty);
+      expect(sound.returns, isEmpty);
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v30_rack_chains');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1057,6 +1076,37 @@ void main() {
               values: {'On': 1, 'PreDrive': 6},
             ),
           ],
+          chains: [
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Kick',
+                values: {'Global_Volume': 0.5},
+              ),
+              pad: SessionChainPad(note: 36, plays: 60, choke: 1),
+              sends: [0.5],
+            ),
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Low',
+                values: {},
+              ),
+              keys: SessionChainRange(high: 59, fadeHigh: 48),
+              output: 0,
+            ),
+          ],
+          returns: [
+            SessionSoundReturn(
+              effects: [
+                SessionSoundEffect(
+                  device: 'Hybrid',
+                  values: {'On': 1},
+                  samples: ['Samples/Test/Room.wav'],
+                ),
+              ],
+            ),
+          ],
         ),
       );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
@@ -1115,7 +1165,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v29_rack_sound'));
+        final manifest = manifestOf(copyFixture('v30_rack_chains'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
