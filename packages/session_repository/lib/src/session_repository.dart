@@ -190,6 +190,8 @@ class SessionSettings {
     this.defaultLengthPresetBars = 0,
     this.defaultFadeDurationMs = 4000,
     this.trackFadeDurationOverrides = const {},
+    this.defaultFadePasses = 1,
+    this.trackFadePassOverrides = const {},
     this.trackRecordTimingOverrides = const {},
     this.trackOverdubDecayOverrides = const {},
     this.trackOneShotOverrides = const {},
@@ -239,6 +241,8 @@ class SessionSettings {
       trackFadeDurationOverrides = Map.unmodifiable(
         source.trackFadeDurationOverrides,
       ),
+      defaultFadePasses = source.defaultFadePasses,
+      trackFadePassOverrides = Map.unmodifiable(source.trackFadePassOverrides),
       trackRecordTimingOverrides = Map.unmodifiable(
         source.trackRecordTimingOverrides,
       ),
@@ -334,6 +338,12 @@ class SessionSettings {
 
   /// Explicit Custom durations for the eight track slots.
   final Map<int, int> trackFadeDurationOverrides;
+
+  /// Default Fade time in loop passes (SEG-192).
+  final double defaultFadePasses;
+
+  /// Explicit Custom Fade times in loop passes.
+  final Map<int, double> trackFadePassOverrides;
 
   /// Explicit record timing choices for any track.
   final Map<int, RecordTiming> trackRecordTimingOverrides;
@@ -3599,6 +3609,8 @@ class SessionRepository {
       defaultLengthPresetBars: settings.defaultLengthPresetBars,
       defaultFadeDurationMs: settings.defaultFadeDurationMs,
       trackFadeDurationOverrides: settings.trackFadeDurationOverrides,
+      defaultFadePasses: settings.defaultFadePasses,
+      trackFadePassOverrides: settings.trackFadePassOverrides,
       trackRecordTimingOverrides: settings.trackRecordTimingOverrides,
       trackOverdubDecayOverrides: settings.trackOverdubDecayOverrides,
       trackOneShotOverrides: settings.trackOneShotOverrides,

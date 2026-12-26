@@ -11,6 +11,32 @@ class SettingsMixPersistence implements MixSettingsPersistence {
   final SettingsRepository settings;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async {
+    final saved = await settings.loadMixSettings(device);
+    final (:trimDb, :pan, :pairs) = saved.inputSetup;
+    final (:level, :muted, :mono, :balance) = saved.outputSetup;
+    return (
+      inputs: InputSetup(trimDb: trimDb, pan: pan, pairs: pairs),
+      outputs: OutputSetup.fromMaps(
+        level: level,
+        muted: muted,
+        mono: mono,
+        balance: balance,
+      ),
+      // Only a switched-off output is saved.
+      disabledOutputs: {
+        for (var output = 0; output < kMaxOutputs; output++)
+          if (await settings.loadOutputEnabled(
+                device: device,
+                output: output,
+              ) ==
+              false)
+            output,
+      },
+    );
+  }
+
+  @override
   Future<String?> read(String device) => settings.readMixSettingsCheckpoint();
 
   @override

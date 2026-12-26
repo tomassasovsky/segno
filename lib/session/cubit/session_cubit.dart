@@ -810,6 +810,8 @@ class SessionCubit({
               fade: FadeDurations(
                 defaultMs: bundle.session.defaultFadeDurationMs,
                 overrides: bundle.session.trackFadeDurationOverrides,
+                defaultPasses: bundle.session.defaultFadePasses,
+                passOverrides: bundle.session.trackFadePassOverrides,
               ),
               backing: (
                 backing: bundle.session.backing,
@@ -939,6 +941,8 @@ class SessionCubit({
             fade: FadeDurations(
               defaultMs: live.defaultFadeDurationMs,
               overrides: live.trackFadeDurationOverrides,
+              defaultPasses: live.defaultFadePasses,
+              passOverrides: live.trackFadePassOverrides,
             ),
           );
           applied = true;
@@ -1044,11 +1048,16 @@ class SessionCubit({
           throw StateError('audio device must be running before session load');
         }
       }
+      // The session is written into the open interface's setup, so that has to
+      // be the one that plays.
+      final setup = await _mixSettings.loadInterface();
+      if (!setup.isOk) {
+        throw StateError('interface setup not loaded: ${setup.error}');
+      }
       final device = _looper.state.status.deviceName;
-      final consoleInputs = await _consoleInputs(device);
       final candidate = MixSettingsSnapshot.fromRig(
         rig,
-        consoleInputs: consoleInputs,
+        consoleInputs: _looper.inputSetup,
       );
       if (!candidate.isValid) throw StateError('session mix is invalid');
       // The commit point: nothing has changed yet, and from here the rig
@@ -1154,7 +1163,7 @@ class SessionCubit({
         // The callback continues processing the imported, stopped tracks.
         _looper.blockStartForSessionBoot();
         try {
-          await _looper.applySession(rig, consoleInputs: consoleInputs);
+          await _looper.applySession(rig);
         } on Object catch (error, stack) {
           // Logged before the rollback, which can replace it (SEG-108).
           applyFailure = error;
@@ -1266,20 +1275,6 @@ class SessionCubit({
     } finally {
       applying?.release();
     }
-  }
-
-  /// The trims and pairs the console keeps for [device], which no session
-  /// changes (SEG-204). The saved ones are read, not the live ones: with an
-  /// interface plugged in after the start the live setup is still empty, and
-  /// opening a session would save it over them. The live ones when [device]
-  /// has none saved, or no device is open.
-  Future<InputSetup> _consoleInputs(String device) async {
-    final saved = device.isEmpty
-        ? null
-        : await _settings.loadSavedInputSetup(device);
-    return saved == null
-        ? _looper.inputSetup
-        : InputSetup(trimDb: saved.trimDb, pairs: saved.pairs);
   }
 
   /// Opens the audio device again after an apply that failed and rolled

@@ -54,6 +54,13 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   int restores = 0;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async => (
+    inputs: const InputSetup.empty(),
+    outputs: const OutputSetup(),
+    disabledOutputs: const <int>{},
+  );
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override
@@ -572,12 +579,7 @@ void main() {
             .having((s) => s.error, 'error', SessionError.unsupportedVersion)
             .having((s) => s.currentSessionName, 'current', 'Current'),
       ],
-      verify: (_) => verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ),
+      verify: (_) => verifyNever(() => looper.applySession(any())),
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -594,12 +596,7 @@ void main() {
             .having((s) => s.error, 'error', SessionError.unconvertible),
       ],
       verify: (_) {
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
         verifyNever(() => repository.commitConversion(any(), any()));
       },
     );
@@ -617,12 +614,7 @@ void main() {
             .having((s) => s.error, 'error', SessionError.modeMismatch)
             .having((s) => s.failedSessionId, 'failed', 'X'),
       ],
-      verify: (_) => verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ),
+      verify: (_) => verifyNever(() => looper.applySession(any())),
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -637,12 +629,7 @@ void main() {
             .having((s) => s.failedSessionId, 'failed', 'X')
             .having((s) => s.audioToRepair, 'recordings', repairRecordings),
       ],
-      verify: (_) => verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ),
+      verify: (_) => verifyNever(() => looper.applySession(any())),
     );
 
     // The original of the copy 'X' is never named: only 'X' is.
@@ -673,12 +660,7 @@ void main() {
         expect(cubit.state.audioToRepair, isEmpty);
         expect(cubit.state.currentSessionId, isNull);
         verify(() => repository.deleteSession('X')).called(1);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       });
     }
 
@@ -790,12 +772,7 @@ void main() {
         );
         expect((mixPersistence as _WriteThenThrowPersistence).restores, 0);
         verifyNever(performance.disarmForSessionChange);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
         verifyNever(looper.blockStartForSessionBoot);
         verifyNever(looper.stopEngine);
         expect(fxPersistence.sessionTransitionActive, isFalse);
@@ -831,12 +808,7 @@ void main() {
               ),
             ),
           );
-          when(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          ).thenAnswer((_) async {
+          when(() => looper.applySession(any())).thenAnswer((_) async {
             expect(blocked, isTrue);
           });
         },
@@ -859,12 +831,7 @@ void main() {
         verify: (cubit) {
           expect(blocked, isFalse);
           expect(cubit.state.outcome, SessionOutcome.loaded);
-          verify(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          ).called(1);
+          verify(() => looper.applySession(any())).called(1);
           expect(fxPersistence.sessionTransitionActive, isFalse);
         },
       );
@@ -886,12 +853,8 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenThrow(const LooperModeMismatch('modeMismatch'));
+        when(() => looper.applySession(any()))
+            .thenThrow(const LooperModeMismatch('modeMismatch'));
       },
       build: build,
       act: (cubit) => cubit.open('A'),
@@ -918,12 +881,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenThrow(StateError('refused'));
+        when(() => looper.applySession(any())).thenThrow(StateError('refused'));
       },
       build: build,
       act: (cubit) => cubit.open('A'),
@@ -931,10 +889,7 @@ void main() {
         expect(cubit.state.status, SessionStatus.failure);
         verifyInOrder([
           looper.blockStartForSessionBoot,
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
           looper.stopEngine,
           looper.clearSessionBootStartBlock,
         ]);
@@ -960,12 +915,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenThrow(StateError('refused'));
+        when(() => looper.applySession(any())).thenThrow(StateError('refused'));
         when(() => looper.lastEngineConfig).thenReturn(_engineConfig);
         when(() => looper.startEngine(_engineConfig, warmUp: true))
             .thenReturn(EngineResult.ok);
@@ -980,10 +930,7 @@ void main() {
           isA<StateError>().having((e) => e.message, 'message', 'refused'),
         ]);
         verifyInOrder([
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
           looper.stopEngine,
           looper.clearSessionBootStartBlock,
           () => looper.startEngine(_engineConfig, warmUp: true),
@@ -1037,12 +984,7 @@ void main() {
       // Counted like every other failure, so the Library shows it once.
       expect(cubit.state.failureCount, 1);
       verifyNever(performance.disarmForSessionChange);
-      verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      );
+      verifyNever(() => looper.applySession(any()));
       expect(fxPersistence.sessionTransitionActive, isFalse);
       expect(guards.active.single.kind, GuardKind.deviceChange);
     });
@@ -1071,12 +1013,7 @@ void main() {
         seenAtFinalize.addAll(guards.active.map((o) => o.kind));
         return EngineResult.ok;
       });
-      when(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ).thenAnswer((_) async {
+      when(() => looper.applySession(any())).thenAnswer((_) async {
         seenAtApply.addAll(guards.active.map((o) => o.kind));
         // A take cannot start under an apply.
         expect(
@@ -1127,12 +1064,7 @@ void main() {
       await load;
       expect(cubit.state.status, SessionStatus.failure);
       expect(fxPersistence.sessionTransitionActive, isFalse);
-      verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      );
+      verifyNever(() => looper.applySession(any()));
     });
 
     test('Save As and Save capture the current desired settings', () async {
@@ -1232,12 +1164,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {
+        when(() => looper.applySession(any())).thenAnswer((_) async {
           order.add('apply B');
         });
         final cubit = build();
@@ -1248,12 +1175,7 @@ void main() {
         final load = cubit.open('B');
         await Future<void>.delayed(Duration.zero);
         expect(order, ['save A']);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
 
         finishSave.complete(_session);
         await save;
@@ -1301,12 +1223,7 @@ void main() {
 
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.currentSessionName, isNull);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
         expect(failing.restores, 1);
         if (refuseRestore) {
           expect(failing.durable, 'incoming mix');
@@ -1590,12 +1507,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {});
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
       },
       build: build,
       act: (cubit) => cubit.open('A'),
@@ -1623,12 +1535,7 @@ void main() {
             liveSettings: any(named: 'liveSettings'),
           ),
         ).called(1);
-        verify(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).called(1);
+        verify(() => looper.applySession(any())).called(1);
         verify(performance.disarmForSessionChange).called(1);
         verifyNever(() => repository.commitConversion(any(), any()));
       },
@@ -1648,12 +1555,7 @@ void main() {
           ),
         ),
       );
-      when(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ).thenAnswer((_) async {});
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
       final controls = _MockSessionControls();
       when(() => controls.commands).thenAnswer((_) => const Stream.empty());
       when(controls.sessionLoaded).thenThrow(StateError('boot'));
@@ -1697,12 +1599,7 @@ void main() {
             conversion: _conversion,
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {});
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
       }
 
       blocTest<SessionCubit, SessionState>(
@@ -1730,10 +1627,7 @@ void main() {
         ],
         verify: (_) async {
           verifyInOrder([
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
+            () => looper.applySession(any()),
             // Before any wait, so nothing recorded since passes for it.
             () => repository.noteOpened('A'),
             () => repository.commitConversion('/root/A', _conversion),
@@ -1801,12 +1695,8 @@ void main() {
         'is not written back when it does not apply',
         setUp: () {
           stubConvertedOpen();
-          when(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          ).thenThrow(StateError('refused'));
+          when(() => looper.applySession(any()))
+              .thenThrow(StateError('refused'));
         },
         build: build,
         act: (cubit) => cubit.open('A'),
@@ -1830,12 +1720,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {});
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
         when(() => repository.nextAutomaticName(any()))
             .thenAnswer((_) async => 'New session 3');
       }
@@ -1897,10 +1782,7 @@ void main() {
             name: 'A',
             captureStillValid: any(named: 'captureStillValid'),
           ),
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
         ]);
         expect(cubit.state.currentSessionId, 'B');
       });
@@ -2064,12 +1946,7 @@ void main() {
           'it is unchanged saves nothing', () async {
         stubOpen();
         // Applying A makes the live rig A's, which differs from the baseline.
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {
+        when(() => looper.applySession(any())).thenAnswer((_) async {
           liveFingerprint = 'A as opened';
         });
         final cubit = build();
@@ -2109,12 +1986,7 @@ void main() {
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.saveFailed);
           expect(cubit.state.currentSessionId, 'A');
-          verifyNever(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          );
+          verifyNever(() => looper.applySession(any()));
         },
       );
 
@@ -2163,12 +2035,8 @@ void main() {
           test('an Open that fails after it names both, and the new session is '
               'current', () async {
             final cubit = await withLessAudio();
-            when(
-              () => looper.applySession(
-                any(),
-                consoleInputs: any(named: 'consoleInputs'),
-              ),
-            ).thenThrow(StateError('refused'));
+            when(() => looper.applySession(any()))
+                .thenThrow(StateError('refused'));
 
             await cubit.open('B');
 
@@ -2232,12 +2100,7 @@ void main() {
         verifyNoSave();
         verifyNever(() => looper.cancelArm(channel: any(named: 'channel')));
         verifyNever(looper.cancelCountIn);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       });
 
       test('with no baseline a rig without audio is not saved', () async {
@@ -2480,12 +2343,7 @@ void main() {
           expect(cubit.state.error, SessionError.captureInProgress);
           expect(cubit.state.currentSessionId, 'A');
           verifyNoSave();
-          verifyNever(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          );
+          verifyNever(() => looper.applySession(any()));
         });
       });
     });
@@ -2525,12 +2383,7 @@ void main() {
             trackLevels: {0: 0.5},
           );
         });
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((inv) async {
+        when(() => looper.applySession(any())).thenAnswer((inv) async {
           events.add('apply');
           applied.add(inv.positionalArguments.first as SessionRig);
         });
@@ -2610,10 +2463,7 @@ void main() {
         expect(rig.countInBars, 2);
         expect(rig.trackLevels, {0: 0.5});
         verifyInOrder([
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
           () => repository.save(
             '/root/new',
             chains: any(named: 'chains'),
@@ -2664,10 +2514,7 @@ void main() {
 
         verifyInOrder([
           repository.stopAudition,
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
         ]);
       });
 
@@ -2753,10 +2600,7 @@ void main() {
             name: 'A',
             captureStillValid: any(named: 'captureStillValid'),
           ),
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
         ]);
       });
 
@@ -2783,10 +2627,7 @@ void main() {
               name: 'A',
               captureStillValid: any(named: 'captureStillValid'),
             ),
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
+            () => looper.applySession(any()),
             () => repository.save(
               '/root/new',
               chains: any(named: 'chains'),
@@ -2847,12 +2688,7 @@ void main() {
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.error, SessionError.saveFailed);
         expect(cubit.state.currentSessionId, 'A');
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
         verifyNever(repository.newSessionId);
       });
 
@@ -2873,12 +2709,7 @@ void main() {
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.currentSessionId, 'A');
         verify(() => repository.releaseSessionId('new')).called(1);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       });
 
       test('an empty rig that cannot be written leaves the new session started '
@@ -2899,12 +2730,7 @@ void main() {
 
         await cubit.newLoop();
 
-        verify(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).called(1);
+        verify(() => looper.applySession(any())).called(1);
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.error, SessionError.newLoopNotSaved);
         expect(cubit.state.currentSessionId, 'new');
@@ -2966,12 +2792,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {
+        when(() => looper.applySession(any())).thenAnswer((_) async {
           liveFingerprint = 'the empty rig';
         });
         final cubit = build();
@@ -3200,12 +3021,7 @@ void main() {
           await cubit.newLoop(template: template);
 
           verifyPreservedTo('/root/A', name: 'A').called(1);
-          verifyNever(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          );
+          verifyNever(() => looper.applySession(any()));
           verifyNever(repository.newSessionId);
           expect(renamed, isEmpty);
           expect(events, isNot(contains('release')));
@@ -3259,12 +3075,7 @@ void main() {
 
               await cubit.newLoop(template: recording);
 
-              verifyNever(
-                () => looper.applySession(
-                  any(),
-                  consoleInputs: any(named: 'consoleInputs'),
-                ),
-              );
+              verifyNever(() => looper.applySession(any()));
               verifyNever(repository.newSessionId);
               expect(renamed, isEmpty);
               expect(cubit.state.error, SessionError.templateInputsChanged);
@@ -3299,12 +3110,7 @@ void main() {
           await cubit.newLoop(template: template);
 
           verify(() => looper.stopRecordControl(channel: 4)).called(1);
-          verifyNever(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          );
+          verifyNever(() => looper.applySession(any()));
           expect(cubit.state.error, SessionError.templateDoesNotFit);
         });
 
@@ -3328,12 +3134,7 @@ void main() {
 
           await cubit.newLoop(template: template);
 
-          verify(
-            () => looper.applySession(
-              any(),
-              consoleInputs: any(named: 'consoleInputs'),
-            ),
-          ).called(1);
+          verify(() => looper.applySession(any())).called(1);
           expect(cubit.state.outcome, SessionOutcome.newLoop);
         });
 
@@ -3440,12 +3241,7 @@ void main() {
             .having((state) => state.status, 'status', SessionStatus.failure)
             .having((state) => state.currentSessionName, 'current', 'A'),
       ],
-      verify: (_) => verifyNever(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ),
+      verify: (_) => verifyNever(() => looper.applySession(any())),
     );
 
     blocTest<SessionCubit, SessionState>(
@@ -3495,12 +3291,7 @@ void main() {
       ],
       verify: (_) {
         verifyNever(performance.disarmForSessionChange);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
         verifyNever(looper.stopEngine);
       },
     );
@@ -3522,12 +3313,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {});
+        when(() => looper.applySession(any())).thenAnswer((_) async {});
       },
       build: build,
       act: (cubit) => cubit.open('A'),
@@ -3536,10 +3322,7 @@ void main() {
           () =>
               repository.open(any(), liveSettings: any(named: 'liveSettings')),
           performance.disarmForSessionChange,
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
+          () => looper.applySession(any()),
         ]);
       },
     );
@@ -3583,12 +3366,7 @@ void main() {
           () =>
               repository.open(any(), liveSettings: any(named: 'liveSettings')),
         ).called(1);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       },
     );
 
@@ -3673,12 +3451,7 @@ void main() {
       ],
       verify: (_) {
         verify(() => repository.deleteSession('B')).called(1);
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       },
     );
 
@@ -4306,12 +4079,7 @@ void main() {
           ),
         ),
       );
-      when(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ).thenAnswer((_) async {});
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
       when(repository.listSessions).thenAnswer((_) async => const []);
       final coordinator = withBacking();
       final cubit = SessionCubit(
@@ -4373,12 +4141,7 @@ void main() {
             ),
           ),
         );
-        when(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).thenAnswer((_) async {
+        when(() => looper.applySession(any())).thenAnswer((_) async {
           order.add('applySession');
         });
         when(repository.listSessions).thenAnswer((_) async => const []);
@@ -4429,12 +4192,8 @@ void main() {
           ),
         ),
       );
-      when(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ).thenThrow(StateError('engine refused the rig'));
+      when(() => looper.applySession(any()))
+          .thenThrow(StateError('engine refused the rig'));
       when(repository.listSessions).thenAnswer((_) async => const []);
 
       final cubit = SessionCubit(
@@ -4478,12 +4237,7 @@ void main() {
           ),
         ),
       );
-      when(
-        () => looper.applySession(
-          any(),
-          consoleInputs: any(named: 'consoleInputs'),
-        ),
-      ).thenAnswer((_) async {});
+      when(() => looper.applySession(any())).thenAnswer((_) async {});
       when(repository.listSessions).thenAnswer((_) async => const []);
     }
 
@@ -4512,12 +4266,7 @@ void main() {
         expect(cubit.state.errorMessage, contains('release'));
         expect(persistence.restores, 1);
         expect(persistence.durable, 'previous mix');
-        verifyNever(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        );
+        verifyNever(() => looper.applySession(any()));
       },
     );
 
@@ -4537,12 +4286,7 @@ void main() {
         expect(cubit.state.bootRecoveryRequired, isTrue);
         expect(cubit.state.errorMessage, contains('loaded'));
         expect(cubit.state.outcome, isNot(SessionOutcome.loaded));
-        verify(
-          () => looper.applySession(
-            any(),
-            consoleInputs: any(named: 'consoleInputs'),
-          ),
-        ).called(1);
+        verify(() => looper.applySession(any())).called(1);
         verify(looper.stopEngine).called(1);
       },
     );

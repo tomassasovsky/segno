@@ -3,6 +3,9 @@
 #define LE_ENGINE_FADE_H
 #include <math.h>
 #include <stdint.h>
+/* The shortest full travel a Fade takes: 10 ms, so it never clicks. There is
+ * no longest: a fade over 8 passes of the longest loop runs whole (SEG-192). */
+#define LE_FADE_MIN_SECONDS 0.01f
 typedef struct le_fade {
   double amount;
   float target;

@@ -26,6 +26,13 @@ class _Persistence implements MixSettingsPersistence {
   int restores = 0;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async => (
+    inputs: const InputSetup.empty(),
+    outputs: const OutputSetup(),
+    disabledOutputs: const <int>{},
+  );
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override
@@ -595,7 +602,8 @@ void main() {
       gate.complete();
       await replacement;
       expect((await oldMessage).status, MixSettingsStatus.superseded);
-      expect(audio.calls, isNot(contains('setMix')));
+      // Another device brings its own setup, and nothing of the message.
+      if (!switchDevice) expect(audio.calls, isNot(contains('setMix')));
       expect(persistence.candidates, isEmpty);
       expect(
         coordinator.durableSnapshot.trackLevels[0] ?? 1,

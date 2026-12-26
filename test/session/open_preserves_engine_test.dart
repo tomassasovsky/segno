@@ -36,7 +36,7 @@ import '../helpers/test_log.dart';
 class _NamedEngine extends PumpedNativeEngine {
   // The console keeps the input setup by interface name.
   @override
-  String get deviceName => 'open test rig';
+  String get deviceName => snapshot().isRunning ? 'open test rig' : '';
 }
 
 class _MockPedalRepository extends Mock implements PedalRepository;
@@ -296,25 +296,6 @@ void main() {
         expect(session.state.unsavedChanges, isFalse);
       });
 
-      test('an interface that came after the start keeps its saved trims '
-          'when a session is opened', () async {
-        await session.saveAs('A');
-        expect((await mix.setInputTrimDb(input: 0, db: 3)).isOk, isTrue);
-        // What such a start leaves: saved, and never loaded.
-        expect(looper.setInputSetup(const InputSetup.empty()), EngineResult.ok);
-        await looper.settleMixSettings();
-
-        await session.saveAs('B');
-        await session.open(await idOf('A'));
-
-        expect(session.state.status, SessionStatus.success);
-        expect(looper.inputSetup.trimDb, {0: 3});
-        expect(
-          (await settings.loadMixSettings('open test rig')).inputSetup.trimDb,
-          {0: 3},
-        );
-      });
-
       test('takes recorded from a pair play the same without it, and its '
           'inputs record as two', () async {
         await recordPair();
@@ -347,8 +328,9 @@ void main() {
         expect(await played(), unpaired);
       });
 
-      test('a track that recorded one side of what is now a pair plays the '
-          'same and records both next', () async {
+      test('a track with a take from one side of what is now a pair stays as '
+          'it was, and records both once it is cleared', () async {
+        expect((await mix.setTrackOutput(channel: 0, mask: 2)).isOk, isTrue);
         await session.saveAs('Mono');
         final recorded = track(0);
         expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
@@ -358,12 +340,56 @@ void main() {
 
         expect(session.state.status, SessionStatus.success);
         expect(track(0), recorded);
-        expect(looper.state.tracks[0].lanes.first.imagePan, 0);
-        final live = looper.mixSettingsSnapshot;
-        expect(live.laneCounts[0], 2);
-        expect(live.laneInputs[(0, 1)] ?? 1, 1);
-        // A start refuses a saved mix that splits a pair.
+        expect(looper.state.tracks[0].lanes.single.imagePan, 0);
+        expect(looper.laneCount(0), 1);
+        // The empty tracks follow the pair.
+        expect(looper.laneCount(1), 2);
+        // Other edits go on.
         expect((await mix.setInputTrimDb(input: 0, db: 1)).isOk, isTrue);
+        expect(
+          (await mix.setRecordingInput(
+            channel: 0,
+            input: 3,
+            selected: true,
+          )).isOk,
+          isTrue,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final split = looper.mixSettingsSnapshot;
+        expect(split.loneSideOf(0, 0), 0);
+
+        expect(looper.clear(), EngineResult.ok);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final live = looper.mixSettingsSnapshot;
+        expect(live.loneSideOf(0, 0), isNull);
+        expect(live.laneCounts[0], 3);
+        expect(live.laneInputs[(0, 2)] ?? 2, 1);
+        expect(live.laneOutputs[(0, 2)], 2);
+        expect(
+          (await settings.loadMixSettings('open test rig')).laneCounts[0],
+          3,
+        );
+      });
+
+      test('a session saved without the console pair is heard on both sides, '
+          'as the left one is', () async {
+        looper
+          ..setMonitorInputMode(input: 0, mode: MonitorMode.on)
+          ..setMonitorOutput(input: 0, mask: 1);
+        expect((await mix.setMonitorVolume(input: 0, volume: .5)).isOk, isTrue);
+        await session.saveAs('Mono');
+        expect((await mix.setInputPair(input: 0, paired: true)).isOk, isTrue);
+        await session.saveAs('Stereo');
+
+        await session.open(await idOf('Mono'));
+
+        expect(session.state.status, SessionStatus.success);
+        for (final input in [0, 1]) {
+          expect(looper.monitorMode(input), MonitorMode.on);
+          final monitor = looper.allMonitors()[input]!;
+          expect(monitor.outputMask, 1);
+          expect(monitor.volume, closeTo(.5, 1e-6));
+        }
       });
     });
 

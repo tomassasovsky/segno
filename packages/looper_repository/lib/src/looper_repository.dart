@@ -997,7 +997,14 @@ class LooperRepository {
   );
 
   /// Validates a detached candidate before durable storage is touched.
-  EngineResult validateMixSettings(MixSettingsSnapshot value) {
+  ///
+  /// An edit may not leave a track recording one input of a pair. With
+  /// [restoring] (a saved setup coming back) that is accepted: the pair and
+  /// the track's inputs were saved apart, and neither may be lost.
+  EngineResult validateMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
     if (!value.isValid) return EngineResult.invalid;
     for (var channel = 0; channel < 8; channel++) {
       final count = value.laneCounts[channel] ?? 1;
@@ -1011,13 +1018,14 @@ class LooperRepository {
       if (sourceChanged && recordingInputsLocked(channel)) {
         return EngineResult.invalid;
       }
+      if (restoring) continue;
+      final live = mixSettingsSnapshot;
       for (final lower in value.inputSetup.pairs.keys) {
-        if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
-        final selected = {
-          for (var lane = 0; lane < count; lane++)
-            value.laneInputs[(channel, lane)] ?? lane,
-        };
-        if (selected.contains(lower) != selected.contains(lower + 1)) {
+        // A track may hold one side already: a take keeps its inputs.
+        final side = value.loneSideOf(channel, lower);
+        if (side != null &&
+            !(_inputSetup.pairs.containsKey(lower) &&
+                live.loneSideOf(channel, lower) == side)) {
           return EngineResult.invalid;
         }
       }
@@ -1037,8 +1045,12 @@ class LooperRepository {
 
   /// Publishes all live controls in one bounded native command. Recorded
   /// source images are retained from the current confirmed repository.
-  EngineResult applyMixSettings(MixSettingsSnapshot value) {
-    final valid = validateMixSettings(value);
+  /// [restoring] is [validateMixSettings]'s.
+  EngineResult applyMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
+    final valid = validateMixSettings(value, restoring: restoring);
     if (!valid.isOk) return _mixFailure(valid);
     return _requestMix(_mixIntentOf(value));
   }
@@ -2884,6 +2896,18 @@ class LooperRepository {
       pollInterval: const Duration(milliseconds: 10),
       attempts: timeout.inMilliseconds ~/ 10,
     );
+  }
+
+  /// How long one pass of track [channel]'s own loop takes as it plays now:
+  /// its Speed and the tempo it follows are counted (SEG-192). Null for an
+  /// empty track or a stopped engine.
+  double? passSeconds(int channel) {
+    final snapshot = _engine.snapshot();
+    if (channel < 0 || channel >= snapshot.tracks.length) return null;
+    final track = snapshot.tracks[channel];
+    final framesPerSecond = track.headRate * snapshot.sampleRate;
+    if (track.lengthFrames <= 0 || framesPerSecond <= 0) return null;
+    return track.lengthFrames / framesPerSecond;
   }
 
   /// Completes with the exact callback outcome, never queue acceptance alone.
@@ -5902,8 +5926,7 @@ class LooperRepository {
   /// own (the re-apply cache is still correctly reset — see the inline doc
   /// above `_primaryTrack = null`).
   ///
-  /// [consoleInputs] are the trims and pairs the console keeps, the live ones
-  /// when omitted: a session has none of its own (SEG-204).
+  /// The live trims and pairs stay: a session has none of its own (SEG-204).
   ///
   /// Clears are applied asynchronously on the audio thread;
   /// [clearPollInterval] / [clearPollAttempts] bound how long the settle wait
@@ -5911,7 +5934,6 @@ class LooperRepository {
   /// to clear or an import/commit is rejected.
   Future<void> applySession(
     SessionRig rig, {
-    InputSetup? consoleInputs,
     Duration clearPollInterval = const Duration(milliseconds: 8),
     int clearPollAttempts = 64,
   }) async {
@@ -5924,10 +5946,7 @@ class LooperRepository {
     if (rig.outputChains.keys.any((bus) => bus < 0 || bus >= kMaxOutputBuses)) {
       throw StateError('session output chains cannot be restored');
     }
-    final mix = MixSettingsSnapshot.fromRig(
-      rig,
-      consoleInputs: consoleInputs ?? _inputSetup,
-    );
+    final mix = MixSettingsSnapshot.fromRig(rig, consoleInputs: _inputSetup);
     if (!mix.isValid) throw StateError('session mix cannot be restored');
     if (rig.loopBars < 0 ||
         rig.loopBars > 0x7fffffff ~/ 15 ||
@@ -6527,7 +6546,8 @@ class LooperRepository {
       // not just its chain but its enable / routing / mix too, or an input
       // enabled under session A would keep monitoring under session B (the F2
       // leftover class). Reset to the disabled defaults, then apply the rig's.
-      final definedMonitors = {for (final m in rig.monitors) m.input};
+      final monitors = rig.monitorsFor(restoredMix.input);
+      final definedMonitors = {for (final m in monitors) m.input};
       // Snapshot the configured inputs before the reset loop mutates the maps.
       // Resetting a monitor already at the disabled default is a no-op, so the
       // default-omitting `allMonitors()` covers every input that needs
@@ -6547,7 +6567,7 @@ class LooperRepository {
           ),
         );
       }
-      for (final monitor in rig.monitors) {
+      for (final monitor in monitors) {
         // Silence before enabling; unmute only after the destination is ready.
         if (monitor.muted) {
           _requireSessionSetting(
@@ -6926,7 +6946,7 @@ class LooperRepository {
 
   /// The default monitor output routing (the first stereo pair) an undefined
   /// monitor resets to on a session apply — matches [monitorOutput]'s default.
-  static const int _defaultMonitorOutputMask = 0x3;
+  static const int _defaultMonitorOutputMask = kDefaultMonitorOutputMask;
 
   /// The ceiling on how many times a session-import retries the posted-clear
   /// ack race (a few audio buffers). Bounds a genuinely-bad stem's failure so a

@@ -120,6 +120,7 @@ void main() {
     'v25_monitor_through',
     'v26_speed_transpose',
     'v27_rhythm_tracks',
+    'v28_fade_passes',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -137,7 +138,7 @@ void main() {
       );
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v27') ? isNull : isNotNull,
+        name.startsWith('v28') ? isNull : isNotNull,
       );
     });
   }

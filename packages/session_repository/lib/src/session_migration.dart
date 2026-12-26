@@ -97,6 +97,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   24: _addMonitorThrough,
   25: _addSpeedAndTranspose,
   26: _addRhythmTracks,
+  27: _addFadePasses,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -632,6 +633,13 @@ void _addRhythmTracks(Map<String, dynamic> m, SessionMigrationContext c) {
   m['rhythmTracks'] = <int>{crown, if (together) ...oneLoop.keys}.toList()
     ..sort();
   c.note('rhythmTracks', 'the tracks that played under the others');
+}
+
+/// 27 → 28: Fade times in loop passes (SEG-192), beside the ones in seconds,
+/// which stay. An older session never set any: one pass on every track.
+void _addFadePasses(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'defaultFadePasses', 1.0);
+  _fill(m, c, 'trackFadePassOverrides', <String, dynamic>{});
 }
 
 // ---- shared pieces ----

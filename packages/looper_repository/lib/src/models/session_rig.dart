@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:audio_values/audio_values.dart';
 import 'package:looper_repository/src/models/fx_chain_envelope.dart';
 import 'package:looper_repository/src/models/input_monitor.dart';
+import 'package:looper_repository/src/models/input_setup.dart';
 import 'package:looper_repository/src/models/output_setup.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:meta/meta.dart';
@@ -165,6 +166,9 @@ class SessionRigMonitor {
   /// v4-or-earlier manifest — migration defaults every level to enabled.
   final bool chainEnabled;
 }
+
+/// The outputs a monitor plays to until it is given others.
+const int kDefaultMonitorOutputMask = 0x3;
 
 /// Everything a saved session defines, expressed in looper-domain types.
 ///
@@ -424,4 +428,27 @@ class SessionRig {
 
   /// Band's rhythm tracks (SEG-203).
   final Set<int> rhythmTracks;
+
+  /// [monitors] on a console with the pairs of [consoleInputs]. The right
+  /// input of a pair is heard as the left one is: its mode, outputs, mute and
+  /// level. The session may have been saved without the pair. The right
+  /// input keeps its own effects, which play again once it is unlinked.
+  List<SessionRigMonitor> monitorsFor(InputSetup consoleInputs) {
+    final byInput = {for (final monitor in monitors) monitor.input: monitor};
+    for (final left in consoleInputs.pairs.keys) {
+      final heard = byInput[left];
+      final own = byInput[left + 1];
+      if (heard == null && own == null) continue;
+      byInput[left + 1] = SessionRigMonitor(
+        input: left + 1,
+        mode: heard?.mode ?? MonitorMode.off,
+        outputMask: heard?.outputMask ?? kDefaultMonitorOutputMask,
+        volume: heard?.volume ?? 1,
+        muted: heard?.muted ?? false,
+        effects: own?.effects ?? const [],
+        chainEnabled: own?.chainEnabled ?? true,
+      );
+    }
+    return byInput.values.toList();
+  }
 }

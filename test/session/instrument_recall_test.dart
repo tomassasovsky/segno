@@ -90,14 +90,12 @@ class _Looper extends LooperRepository {
   @override
   Future<void> applySession(
     SessionRig rig, {
-    InputSetup? consoleInputs,
     Duration clearPollInterval = const Duration(milliseconds: 8),
     int clearPollAttempts = 64,
   }) {
     if (failApply) throw StateError('session import refused');
     return super.applySession(
       rig,
-      consoleInputs: consoleInputs,
       clearPollInterval: clearPollInterval,
       clearPollAttempts: clearPollAttempts,
     );

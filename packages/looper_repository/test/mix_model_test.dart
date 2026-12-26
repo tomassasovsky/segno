@@ -890,11 +890,89 @@ void main() {
       expect(mix.laneInputs[(1, 1)], 1);
     });
 
+    test('the lane added for the other side of a pair plays to the same '
+        'outputs, and a track with a take gets none', () {
+      final mix = MixSettingsSnapshot.fromRig(
+        SessionRig(
+          tracks: [
+            SessionRigTrack(
+              channel: 1,
+              fadeAmount: 1,
+              reversed: false,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [Float32List(4)],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 12,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+          laneOutputs: const {(0, 0): 12},
+        ),
+        consoleInputs: InputSetup(pairs: const {0: 0}),
+      );
+      expect(mix.laneCounts[0], 2);
+      expect(mix.laneOutputs[(0, 1)], 12);
+      expect(mix.laneCounts[1], 1);
+      expect(mix.loneSideOf(1, 0), 0);
+    });
+
+    test('the right input of a console pair is heard as the left one is, '
+        'with its own effects kept', () {
+      SessionRigMonitor monitor(
+        int input,
+        MonitorMode mode, {
+        int outputMask = 3,
+        double volume = 1,
+        bool muted = false,
+        List<TrackEffect> effects = const [],
+      }) => SessionRigMonitor(
+        input: input,
+        mode: mode,
+        outputMask: outputMask,
+        volume: volume,
+        muted: muted,
+        effects: effects,
+      );
+      final echo = BuiltInEffect(type: TrackEffectType.delay);
+      final rig = SessionRig(
+        monitors: [
+          monitor(0, MonitorMode.on, outputMask: 12, volume: .5, muted: true),
+          monitor(3, MonitorMode.on, effects: [echo]),
+        ],
+      );
+      final pairs = InputSetup(pairs: const {0: 0, 2: 0, 4: 0});
+      final heard = {for (final m in rig.monitorsFor(pairs)) m.input: m};
+      expect(heard.keys, unorderedEquals([0, 1, 3]));
+      expect(heard[1]!.mode, MonitorMode.on);
+      expect(heard[1]!.outputMask, 12);
+      expect(heard[1]!.volume, .5);
+      expect(heard[1]!.muted, isTrue);
+      // The left one is off, so the right one is.
+      expect(heard[3]!.mode, MonitorMode.off);
+      expect(heard[3]!.effects, [echo]);
+      expect(
+        MixSettingsSnapshot.fromRig(rig, consoleInputs: pairs).monitorLevels[1],
+        .5,
+      );
+      expect(rig.monitorsFor(const InputSetup.empty()), hasLength(2));
+    });
+
     test('restores track pans, lane images and the input setup', () async {
       final repo = start()
         ..setTrackPan(0.9, channel: 1)
         ..setTrackSolo(channel: 1, solo: true)
-        ..setInputPan(input: 1, pan: 0.2)
+        ..setInputSetup(
+          InputSetup(
+            trimDb: const {0: -3},
+            pan: const {2: 0.2},
+            pairs: const {0: 0.5},
+          ),
+        )
         ..setOutputMute(bus: 0, muted: true);
       await repo.applySession(
         SessionRig(
@@ -924,7 +1002,6 @@ void main() {
           inputPans: const {3: -0.5},
           outputSetup: const OutputSetup(buses: {1: OutputBus(level: 0.5)}),
         ),
-        consoleInputs: InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
         clearPollInterval: Duration.zero,
       );
       // The output setup is the rig's: bus 1's level in, the old mute gone.
@@ -962,11 +1039,11 @@ void main() {
       expect(engine.monitorPan[0], -1.0);
       expect(engine.monitorPan[1], 1.0);
       expect(engine.monitorVolume[0], closeTo(0.70710678, 1e-6));
-      // The rig recorded one side of what is a pair here: the track records
-      // both from now on, as when the pair is linked.
+      // The rig recorded one side of what is a pair here. The take keeps it,
+      // and an unrelated edit goes on.
       expect(repo.setVolume(.7), EngineResult.ok);
-      expect(repo.laneCount(0), 2);
-      expect(repo.mixSettingsSnapshot.laneInputs[(0, 1)], 1);
+      expect(repo.laneCount(0), 1);
+      expect(repo.laneCount(1), 2);
       expect(repo.inputSetup.isPairLeft(0), isTrue);
     });
 

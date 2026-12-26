@@ -35,7 +35,8 @@ class MixSettingsSnapshot extends Equatable {
   ///
   /// The trims and pairs are [consoleInputs]'s (SEG-204); only the pans are
   /// the session's. The session may have been saved with other pairs, so its
-  /// tracks are fitted to these ([_withWholePairs]).
+  /// empty tracks ([withWholePairs]) and its monitors
+  /// ([SessionRig.monitorsFor]) are fitted to these.
   factory fromRig(SessionRig rig, {required InputSetup consoleInputs}) {
     for (final track in rig.tracks) {
       final count = rig.laneCounts[track.channel];
@@ -74,13 +75,19 @@ class MixSettingsSnapshot extends Equatable {
             (track.channel, lane.lane): lane.volume,
       },
       monitorLevels: {
-        for (final monitor in rig.monitors) monitor.input: monitor.volume,
+        for (final monitor in rig.monitorsFor(consoleInputs))
+          monitor.input: monitor.volume,
       },
-    )._withWholePairs();
+    ).withWholePairs([
+      for (var channel = 0; channel < 8; channel++)
+        if (!rig.tracks.any((t) => t.channel == channel && t.lanes.isNotEmpty))
+          channel,
+    ]);
   }
 
   /// This mix with [channel] recording [input] too, in its first free lane or
-  /// a new one. Null when every lane is taken.
+  /// a new one. A new lane for one side of a pair plays to the outputs of the
+  /// lane that records the other side. Null when every lane is taken.
   MixSettingsSnapshot? withRecordingInput(int channel, int input) {
     final count = laneCounts[channel] ?? 1;
     int inputOf(int lane) => laneInputs[(channel, lane)] ?? lane;
@@ -90,35 +97,59 @@ class MixSettingsSnapshot extends Equatable {
       if (inputOf(lane) < 0) free = lane;
     }
     if (free >= kMaxLanes) return null;
+    final left = inputSetup.pairOf(input);
+    final outputs = free < count || left == null
+        ? null
+        : [
+            for (var lane = 0; lane < count; lane++)
+              if (inputOf(lane) == (input == left ? left + 1 : left))
+                laneOutputs[(channel, lane)],
+          ].firstOrNull;
     return copyWith(
       laneInputs: {...laneInputs, (channel, free): input},
+      laneOutputs: outputs == null
+          ? null
+          : {...laneOutputs, (channel, free): outputs},
       laneLevels: free < count ? null : {(channel, free): 1, ...laneLevels},
       laneCounts: free < count ? null : {...laneCounts, channel: free + 1},
     );
   }
 
-  /// This mix with every track that records one side of a pair recording
-  /// both, as linking the pair does. A track with no lane left for the other
-  /// side stops recording the one it has. Only what a track records next
-  /// changes; the takes in its lanes stay.
-  MixSettingsSnapshot _withWholePairs() {
+  /// The input of the pair [left] that [channel] records without the other
+  /// one. Null when it records both or neither.
+  int? loneSideOf(int channel, int left) {
+    final inputs = {
+      for (var lane = 0; lane < (laneCounts[channel] ?? 1); lane++)
+        laneInputs[(channel, lane)] ?? lane,
+    };
+    return switch ((inputs.contains(left), inputs.contains(left + 1))) {
+      (true, false) => left,
+      (false, true) => left + 1,
+      _ => null,
+    };
+  }
+
+  /// This mix with each of [channels] that records one side of a pair
+  /// recording both, as linking the pair does. A track with no lane left for
+  /// the other side stops recording the one it has.
+  ///
+  /// For empty tracks only. A take keeps the inputs it was recorded from: an
+  /// overdub on two sides would leave the first layer in the middle and put
+  /// the new ones left and right.
+  MixSettingsSnapshot withWholePairs(Iterable<int> channels) {
     var next = this;
     for (final left in inputSetup.pairs.keys) {
-      for (var channel = 0; channel < 8; channel++) {
-        final sides = {
-          for (var lane = 0; lane < (next.laneCounts[channel] ?? 1); lane++)
-            if (next.laneInputs[(channel, lane)] ?? lane case final input
-                when input == left || input == left + 1)
-              lane: input,
-        };
-        if (sides.isEmpty || sides.values.toSet().length == 2) continue;
-        final missing = sides.values.first == left ? left + 1 : left;
+      for (final channel in channels) {
+        final side = next.loneSideOf(channel, left);
+        if (side == null) continue;
         next =
-            next.withRecordingInput(channel, missing) ??
+            next.withRecordingInput(channel, side == left ? left + 1 : left) ??
             next.copyWith(
               laneInputs: {
                 ...next.laneInputs,
-                for (final lane in sides.keys) (channel, lane): -1,
+                for (var lane = 0; lane < next.laneCounts[channel]!; lane++)
+                  if ((next.laneInputs[(channel, lane)] ?? lane) == side)
+                    (channel, lane): -1,
               },
             );
       }

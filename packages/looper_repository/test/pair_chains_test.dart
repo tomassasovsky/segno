@@ -615,6 +615,7 @@ void main() {
               muted: false,
               effects: effects,
             );
+        link(2);
         await repo.applySession(
           SessionRig(
             monitors: [
@@ -623,7 +624,6 @@ void main() {
               monitor(3, [_fx(_reverb)]),
             ],
           ),
-          consoleInputs: InputSetup().withPair(2, paired: true),
         );
         expect(repo.inputSetup.pairs.keys, [2]);
         expectBothHeld(2);
@@ -655,11 +655,12 @@ void main() {
   });
 
   test(
-    'a session loaded without the pair gives each input its own chain',
+    'a session loaded after unlinking gives each input its own chain',
     () async {
       start();
       repo.setMonitorEffects(input: 0, effects: [_fx(_drive)]);
       link(0);
+      unlink(0);
       await repo.applySession(
         SessionRig(
           monitors: [
@@ -673,7 +674,6 @@ void main() {
             ),
           ],
         ),
-        consoleInputs: const InputSetup.empty(),
       );
       expect(repo.inputSetup.pairs, isEmpty);
       expect(running(0), isEmpty);
