@@ -28,7 +28,7 @@ typedef struct le_inst_device {
   float (*clamp)(int32_t param, float value);
   int32_t (*init)(void* d, int32_t sample_rate);
   void (*set_values)(void* d, const float* values);
-  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+  int32_t (*note_on)(void* d, uint32_t origin, int32_t note, float velocity, int chord);
   void (*note_off)(void* d, uint32_t origin);
   int32_t (*sustain)(void* d, uint32_t origin, int on);
   void (*expression)(void* d, int32_t kind, float value);

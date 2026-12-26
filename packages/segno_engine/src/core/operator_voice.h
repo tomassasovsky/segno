@@ -233,7 +233,7 @@ void le_operator_set_values(le_operator* d, const float* values);
  * origin is replaced first, unless `chord` (a chord's later notes share
  * their origin with the first). Returns 0, or -1 on bad arguments. */
 int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note,
-                            int32_t velocity, int chord);
+                            float velocity, int chord);
 
 /* Releases every held voice of `origin` (sustained if sustain holds). */
 void le_operator_note_off(le_operator* d, uint32_t origin);

@@ -1,0 +1,654 @@
+{
+  "version": 31,
+  "sampleRate": 48000,
+  "channels": 1,
+  "baseLengthFrames": 2400,
+  "tracks": [
+    {
+      "channel": 0,
+      "multiple": 1,
+      "lengthFrames": 2400,
+      "fadeAmount": 1.0,
+      "reversed": false,
+      "spanFrames": 0,
+      "anchorLap": 0,
+      "lanes": [
+        {
+          "lane": 0,
+          "volume": 1.0,
+          "muted": false,
+          "outputMask": 3,
+          "inputChannel": 0,
+          "recordedInput": 0,
+          "layers": [
+            {
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32",
+              "heard": "audio/cdfa2bc9fae5e047c0bf3a8e4db35dd3ee7dd4ab4cd62ff1b6529a654c88576c_stereo.wav",
+              "heardAudio": {
+                "audioId": "sha256:cdfa2bc9fae5e047c0bf3a8e4db35dd3ee7dd4ab4cd62ff1b6529a654c88576c",
+                "frames": 2400,
+                "sampleRate": 48000,
+                "channels": 2,
+                "encoding": "f32"
+              }
+            },
+            {
+              "file": "audio/883822547e00114ca62309706e96c727851ee105fff09653ef5afbbd23f9c14f.wav",
+              "audioId": "sha256:883822547e00114ca62309706e96c727851ee105fff09653ef5afbbd23f9c14f",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            },
+            {
+              "file": "audio/a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a.wav",
+              "audioId": "sha256:a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32",
+              "heard": "audio/02a48d648c16532e3c67854b449d913847e510d8475ec7db35a0cefc1fed12f8_stereo.wav",
+              "heardAudio": {
+                "audioId": "sha256:02a48d648c16532e3c67854b449d913847e510d8475ec7db35a0cefc1fed12f8",
+                "frames": 2400,
+                "sampleRate": 48000,
+                "channels": 2,
+                "encoding": "f32"
+              }
+            }
+          ],
+          "history": [
+            {
+              "kind": "layer",
+              "skipped": 0
+            },
+            {
+              "kind": "layer",
+              "skipped": 0
+            }
+          ],
+          "undoCount": 2,
+          "redoCount": 0
+        }
+      ],
+      "transposeSemitones": 2
+    },
+    {
+      "channel": 1,
+      "multiple": 2,
+      "lengthFrames": 4800,
+      "fadeAmount": 1.0,
+      "reversed": true,
+      "spanFrames": 0,
+      "anchorLap": 1,
+      "lanes": [
+        {
+          "lane": 0,
+          "volume": 0.5,
+          "muted": true,
+          "outputMask": 3,
+          "inputChannel": 0,
+          "recordedInput": 0,
+          "layers": [
+            {
+              "file": "audio/db5b6860a308c523002f5986636efe66b993ae91ba493e39cf80646f423ddc17.wav",
+              "audioId": "sha256:db5b6860a308c523002f5986636efe66b993ae91ba493e39cf80646f423ddc17",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            }
+          ],
+          "history": [],
+          "undoCount": 0,
+          "redoCount": 0
+        },
+        {
+          "lane": 1,
+          "volume": 1.5,
+          "muted": false,
+          "outputMask": 1,
+          "inputChannel": 1,
+          "recordedInput": 3,
+          "layers": [
+            {
+              "file": "audio/193bc4564446c80b812ddff20cba7d5045aede7f1b643e29f56dbf8112cf7195.wav",
+              "audioId": "sha256:193bc4564446c80b812ddff20cba7d5045aede7f1b643e29f56dbf8112cf7195",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            }
+          ],
+          "pan": 0.5,
+          "balance": 0.75,
+          "history": [],
+          "undoCount": 0,
+          "redoCount": 0
+        }
+      ],
+      "transposeSemitones": 0
+    },
+    {
+      "channel": 2,
+      "multiple": 1,
+      "lengthFrames": 2400,
+      "fadeAmount": 1.0,
+      "reversed": false,
+      "spanFrames": 0,
+      "anchorLap": 0,
+      "lanes": [
+        {
+          "lane": 0,
+          "volume": 1.0,
+          "muted": false,
+          "outputMask": 3,
+          "inputChannel": 0,
+          "recordedInput": 0,
+          "layers": [
+            {
+              "file": "audio/1f1825268a6ed32d70815b590458c17b1cb08b40f3cc1429929fce266ce0cd67.wav",
+              "audioId": "sha256:1f1825268a6ed32d70815b590458c17b1cb08b40f3cc1429929fce266ce0cd67",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            },
+            {
+              "file": "audio/453653971cb05c0e84892ecbbbda2f4808fc0ac7d987e2c5cdfa44e6c4cd8b98.wav",
+              "audioId": "sha256:453653971cb05c0e84892ecbbbda2f4808fc0ac7d987e2c5cdfa44e6c4cd8b98",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            }
+          ],
+          "history": [
+            {
+              "kind": "layer",
+              "skipped": 0
+            }
+          ],
+          "undoCount": 0,
+          "redoCount": 1
+        }
+      ],
+      "transposeSemitones": -12
+    },
+    {
+      "channel": 3,
+      "multiple": 1,
+      "lengthFrames": 2400,
+      "fadeAmount": 1.0,
+      "reversed": false,
+      "spanFrames": 2400,
+      "anchorLap": 0,
+      "lanes": [
+        {
+          "lane": 0,
+          "volume": 1.0,
+          "muted": false,
+          "outputMask": 3,
+          "inputChannel": 0,
+          "recordedInput": 0,
+          "layers": [
+            {
+              "file": "audio/a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a.wav",
+              "audioId": "sha256:a810d6f5046c21570848f92fb3dc6d55b5ec75cf23ec8d62c23820ce5ff0887a",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            },
+            {
+              "file": "audio/fdf0246f5621ed4242824329c9ef42d9744bcfc92748bda0e0f06f09e54263d7.wav",
+              "audioId": "sha256:fdf0246f5621ed4242824329c9ef42d9744bcfc92748bda0e0f06f09e54263d7",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            }
+          ],
+          "history": [
+            {
+              "kind": "peel",
+              "skipped": 0
+            }
+          ],
+          "undoCount": 1,
+          "redoCount": 0
+        }
+      ],
+      "transposeSemitones": 0
+    },
+    {
+      "channel": 4,
+      "multiple": 2,
+      "lengthFrames": 4800,
+      "fadeAmount": 1.0,
+      "reversed": false,
+      "spanFrames": 2400,
+      "anchorLap": 0,
+      "lanes": [
+        {
+          "lane": 0,
+          "volume": 1.0,
+          "muted": false,
+          "outputMask": 3,
+          "inputChannel": 0,
+          "recordedInput": 0,
+          "layers": [
+            {
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            },
+            {
+              "file": "audio/36c19e09a6172305d3d858f25edf74c01db92c376d0be637a478bf546f25db98.wav",
+              "audioId": "sha256:36c19e09a6172305d3d858f25edf74c01db92c376d0be637a478bf546f25db98",
+              "frames": 4800,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            },
+            {
+              "file": "audio/33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d.wav",
+              "audioId": "sha256:33f4b5357a33e3b455c9cb10dd9efa969c04605ccded71f419546640d7b9576d",
+              "frames": 2400,
+              "sampleRate": 48000,
+              "channels": 1,
+              "encoding": "f32"
+            }
+          ],
+          "history": [
+            {
+              "kind": "length",
+              "skipped": 0,
+              "start": 0
+            },
+            {
+              "kind": "length",
+              "skipped": 0,
+              "start": 2400
+            }
+          ],
+          "undoCount": 1,
+          "redoCount": 1
+        }
+      ],
+      "transposeSemitones": 0
+    }
+  ],
+  "laneChains": [
+    {
+      "channel": 0,
+      "lane": 0,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[{\"type\":3,\"params\":[0.3,0.4,0.5,0.0],\"slotId\":\"204f9ee7-0\"},{\"type\":7,\"params\":[0.5,0.5,0.35,0.0],\"slotId\":\"204f9ee7-1\"}]}"
+    },
+    {
+      "channel": 3,
+      "lane": 1,
+      "encoded": "{\"chainEnabled\":false,\"entries\":[{\"type\":1,\"params\":[0.5,0.8,0.0,0.0],\"slotId\":\"204f9ee7-2\"}]}"
+    }
+  ],
+  "monitors": [
+    {
+      "input": 0,
+      "mode": "auto",
+      "outputMask": 3,
+      "volume": 0.9,
+      "muted": false,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[{\"type\":6,\"params\":[0.45,0.5,0.35,0.0],\"slotId\":\"204f9ee7-5\"}]}"
+    },
+    {
+      "input": 1,
+      "mode": "on",
+      "outputMask": 2,
+      "volume": 0.75,
+      "muted": true,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[]}"
+    },
+    {
+      "input": 33,
+      "mode": "on",
+      "outputMask": 3,
+      "volume": 0.75,
+      "muted": false,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[]}"
+    }
+  ],
+  "trackChains": [
+    {
+      "channel": 1,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[{\"type\":4,\"params\":[0.3,0.7,0.0,0.0],\"slotId\":\"204f9ee7-3\"}]}"
+    }
+  ],
+  "outputChains": [
+    {
+      "bus": 1,
+      "encoded": "{\"chainEnabled\":true,\"entries\":[{\"type\":2,\"params\":[0.5,0.2,0.0,0.0],\"slotId\":\"204f9ee7-4\"}]}"
+    }
+  ],
+  "allTracksChain": "{\"chainEnabled\":false,\"entries\":[{\"type\":1,\"params\":[0.5,0.8,0.0,0.0],\"slotId\":\"204f9ee7-2\"}]}",
+  "tempoBpm": 100.0,
+  "tempoSource": "manual",
+  "tsNum": 3,
+  "tsDen": 4,
+  "quantizeDiv": "bar",
+  "loopBars": 0,
+  "loopBeats": 2,
+  "recordTiming": "bar",
+  "overdubDecay": 20,
+  "clickMode": "rec",
+  "clickOutputMask": 2,
+  "clickVolume": 0.8,
+  "countInBars": 2,
+  "looperMode": "sync",
+  "primaryTrack": 0,
+  "rhythmTracks": [
+    0,
+    2
+  ],
+  "defaultOneShot": false,
+  "defaultLengthPresetBars": 4,
+  "defaultFadeDurationMs": 6000,
+  "trackFadeDurationOverrides": {
+    "1": 2500
+  },
+  "defaultFadePasses": 0.5,
+  "trackFadePassOverrides": {
+    "2": 4.0
+  },
+  "trackRecordTimingOverrides": {
+    "2": "immediately"
+  },
+  "trackOverdubDecayOverrides": {
+    "1": 50
+  },
+  "trackOneShotOverrides": {
+    "2": true,
+    "5": true
+  },
+  "trackLengthPresetOverrides": {
+    "1": 2
+  },
+  "trackPans": {
+    "1": -0.25
+  },
+  "trackLevels": {
+    "1": 0.7
+  },
+  "laneInputs": {
+    "3.0": 1,
+    "3.1": 33
+  },
+  "laneOutputs": {
+    "3.0": 2
+  },
+  "laneCounts": {
+    "3": 2
+  },
+  "syncTempo": false,
+  "recDub": true,
+  "autoRecord": true,
+  "inputSetup": {
+    "trimDb": {
+      "0": -3.0
+    },
+    "pairs": {
+      "0": 0.2
+    }
+  },
+  "outputSetup": {
+    "level": {
+      "0": 0.8
+    },
+    "mono": {
+      "1": true
+    }
+  },
+  "backing": {
+    "prepared": [
+      {
+        "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "Evening lights.wav"
+      },
+      {
+        "digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        "name": "Count-in.mp3"
+      }
+    ],
+    "loaded": {
+      "digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "name": "Count-in.mp3"
+    },
+    "endMode": "next",
+    "level": 0.7,
+    "pan": -0.3,
+    "outputMask": 3
+  },
+  "clickPan": 0.4,
+  "trackNames": {
+    "0": "Guitar",
+    "4": "Coro 2"
+  },
+  "recordedTempoBpm": 120.0,
+  "recordedLengthFrames": 1200,
+  "defaultFollowTempo": false,
+  "trackFollowTempoOverrides": {
+    "1": true,
+    "3": false
+  },
+  "defaultPitchMode": "followsSpeed",
+  "trackPitchModeOverrides": {
+    "2": "unchanged"
+  },
+  "trackMonitorThrough": {
+    "1": "armed",
+    "3": "recording"
+  },
+  "instruments": {
+    "definitions": [
+      {
+        "id": "5f3a9c1e-0",
+        "slot": 0,
+        "name": "Bass",
+        "soundId": "synth-bass",
+        "params": [
+          30.0,
+          55.0,
+          70.0
+        ],
+        "midi": {
+          "enabled": false,
+          "low": 0,
+          "high": 127,
+          "remaps": []
+        },
+        "keys": {
+          "enabled": true,
+          "mappings": [
+            {
+              "key": "A",
+              "notes": [
+                36
+              ]
+            },
+            {
+              "key": "S",
+              "notes": [
+                38,
+                43
+              ]
+            }
+          ]
+        },
+        "buttonNotes": [
+          36
+        ]
+      },
+      {
+        "id": "5f3a9c1e-1",
+        "slot": 1,
+        "name": "Pad",
+        "soundId": "pad",
+        "params": [
+          42.0,
+          60.0,
+          72.0
+        ],
+        "midi": {
+          "enabled": true,
+          "deviceId": "usb:1234:5678:Keystation",
+          "channel": 2,
+          "low": 48,
+          "high": 84,
+          "remaps": [
+            {
+              "trigger": "controller",
+              "number": 64,
+              "channel": 2,
+              "notes": [
+                60,
+                64,
+                67
+              ]
+            }
+          ]
+        },
+        "keys": {
+          "enabled": false,
+          "mappings": []
+        },
+        "buttonNotes": [
+          60,
+          64,
+          67
+        ]
+      },
+      {
+        "id": "5f3a9c1e-2",
+        "slot": 2,
+        "name": "Drift bass",
+        "ableton": {
+          "device": "Drift",
+          "preset": "Bass One",
+          "values": {
+            "Oscillator1_Type": 4.0,
+            "Filter_Frequency": 640.0,
+            "Envelope1_Release": 0.25
+          },
+          "wavetables": [
+            "Wavetables/Test/Ramp.wav"
+          ],
+          "zones": [
+            {
+              "place": "Samples/Test/Click.wav",
+              "values": {
+                "RootKey": 60.0
+              }
+            }
+          ],
+          "effects": [
+            {
+              "device": "Saturator",
+              "values": {
+                "On": 1.0,
+                "PreDrive": 6.0
+              }
+            }
+          ],
+          "chains": [
+            {
+              "sound": {
+                "device": "Drift",
+                "preset": "Kick",
+                "values": {
+                  "Global_Volume": 0.5
+                }
+              },
+              "noteEffects": [
+                {
+                  "device": "MidiPitcher",
+                  "values": {
+                    "Pitch": -12.0
+                  }
+                }
+              ],
+              "rests": {
+                "pressure": 0.25,
+                "slide": 0.5
+              },
+              "pad": [
+                36,
+                60,
+                1
+              ],
+              "sends": [
+                0.5
+              ]
+            },
+            {
+              "sound": {
+                "device": "Drift",
+                "preset": "Low",
+                "values": {}
+              },
+              "keys": [
+                0,
+                59,
+                0,
+                48
+              ],
+              "output": 0
+            }
+          ],
+          "returns": [
+            {
+              "effects": [
+                {
+                  "device": "Hybrid",
+                  "values": {
+                    "On": 1.0
+                  },
+                  "samples": [
+                    "Samples/Test/Room.wav"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "midi": {
+          "enabled": false,
+          "low": 0,
+          "high": 127,
+          "remaps": []
+        },
+        "keys": {
+          "enabled": false,
+          "mappings": []
+        },
+        "buttonNotes": [
+          60
+        ]
+      }
+    ],
+    "tombstones": [
+      {
+        "slot": 3,
+        "name": "Electric keys"
+      }
+    ]
+  },
+  "speed": "half",
+  "transposeBypass": true
+}

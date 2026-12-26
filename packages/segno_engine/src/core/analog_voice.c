@@ -3016,7 +3016,7 @@ static void voice_run(le_analog* d, int32_t vi, av_cv cv, const float* clock, le
   float mm[93];
   mm[0] = 0.0f;
   for (int32_t k = 0; k < 46; ++k) {
-    mm[1 + k] = fmaf(p->mm_amt[1][k], 0.0f, p->mm_amt[0][k] * cv.pressure);
+    mm[1 + k] = fmaf(p->mm_amt[1][k], d->slide, p->mm_amt[0][k] * cv.pressure);
     mm[47 + k] = p->mm_amt[0][k] + p->mm_amt[1][k];
   }
   /* keyboard, unison detune, glide, vibrato */
@@ -3497,12 +3497,12 @@ void le_analog_set_tempo(le_analog* d, float bpm) {
  * one origin. A note-on that is not a chord's later note releases the
  * keys its origin holds first. Segno: with every key tracked, a new key
  * is refused, since its note-off could not find it. */
-int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!chord) le_analog_note_off(d, origin);
   if (d->keys_n >= LE_ANALOG_HELD_MAX) return -1;
   d->keys[d->keys_n++] = (le_analog_key){origin, note};
-  input_push(d, EV_ON, note, velocity, 0.0f);
+  input_push(d, EV_ON, note, (int32_t)(velocity + 0.5f), 0.0f);
   return 0;
 }
 
@@ -3555,7 +3555,9 @@ int32_t le_analog_sustain(le_analog* d, uint32_t origin, int on) {
 
 void le_analog_expression(le_analog* d, int32_t kind, float value) {
   if (d == NULL || value != value) return;
-  if (kind == LE_SYNTH_BEND) {
+  if (kind == LE_SYNTH_SLIDE) {
+    d->slide = le_analog_clampf(value, 0.0f, 1.0f);
+  } else if (kind == LE_SYNTH_BEND) {
     /* a 14-bit bend, as the engine scales it */
     int32_t i = (int32_t)lrintf(le_analog_clampf(value, -1.0f, 1.0f) * 8192.0f);
     if (i > 8191) i = 8191;
@@ -3667,7 +3669,7 @@ int32_t le_analog_can_stop(const le_analog* d) { return d == NULL ? 1 : d->can_s
  * from their rest. */
 static void cut_expression(le_analog* d) {
   for (int32_t v = 0; v < LE_ANALOG_VOICES; ++v) d->voices[v].bend = d->voices[v].pressure = 0.0f;
-  d->cc1 = 0.0f;
+  d->cc1 = d->slide = 0.0f;
 }
 
 /* A cut's end: every voice silent and idle, as after a reset. */

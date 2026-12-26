@@ -1764,7 +1764,7 @@ static void voice_sources(const le_collision* d, const le_collision_voice* v, fl
   src[S_BEND] = bend;
   src[S_WHEEL] = (float)(int32_t)lroundf(d->mod * 127.0f) * CL_K127;
   src[S_PRESSURE] = (float)(int32_t)lroundf(d->pressure * 127.0f) * CL_K127;
-  src[S_SLIDE] = 0.0f;
+  src[S_SLIDE] = d->slide;
   src[S_LFO1] = v->lfo[0].out[0];
   src[S_LFO2] = v->lfo[1].out[0];
 }
@@ -2197,10 +2197,10 @@ static int origin_held(const le_collision* d, uint32_t origin) {
   return 0;
 }
 
-int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!chord) le_collision_note_off(d, origin);
-  queue(d, 1, origin, note, velocity);
+  queue(d, 1, origin, note, (int32_t)(velocity + 0.5f));
   /* queue() always appends, after it hands a full queue on */
   d->queue[d->queue_n - 1].start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   return 0;
@@ -2266,6 +2266,7 @@ void le_collision_expression(le_collision* d, int32_t kind, float value) {
   if (kind == LE_SYNTH_BEND) d->bend = value;
   else if (kind == LE_SYNTH_MOD) d->mod = value;
   else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+  else if (kind == LE_SYNTH_SLIDE) d->slide = value;
 }
 
 void le_collision_release_matching(le_collision* d, uint32_t mask, uint32_t value) {
@@ -2313,7 +2314,7 @@ void le_collision_cut(le_collision* d) {
   }
   d->busy = 0;
   mono_forget(d);
-  d->bend = d->mod = d->pressure = 0.0f;
+  d->bend = d->mod = d->pressure = d->slide = 0.0f;
 }
 
 void le_collision_share_clock(le_collision* d, uint64_t* clock) {

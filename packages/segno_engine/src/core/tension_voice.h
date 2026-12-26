@@ -271,7 +271,7 @@ typedef struct le_tension {
   float f_mag[6], f_sign[6];
   le_tension_knob a_cut, a_q; /* the filter adapter's own knobs for cutoff and Q */
   /* the device's controls */
-  float bend_range, note_bend, cc1;
+  float bend_range, note_bend, cc1, slide;
   int32_t count, rr;
   /* each voice's start number, and the counter shared with the engine's
    * other instruments (le_tension_share_clock), or NULL: `serial` */
@@ -311,7 +311,7 @@ void le_tension_set_values(le_tension* d, const float* values);
  * let go first; with it, the origin holds this key too, as the engine
  * sends a chord's notes. le_tension_note_off lets go every key the origin
  * holds. */
-int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, float velocity, int chord);
 void le_tension_note_off(le_tension* d, uint32_t origin);
 int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on);
 void le_tension_expression(le_tension* d, int32_t kind, float value);

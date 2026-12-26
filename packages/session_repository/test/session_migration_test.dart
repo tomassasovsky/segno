@@ -974,8 +974,26 @@ void main() {
       expect(sound.returns, isEmpty);
     });
 
-    test('the current schema opens with no conversion', () async {
+    test("schema 30 opens with its rack's chains as saved (SEG-109)", () async {
       final dir = copyFixture('v30_rack_chains');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 30);
+      expect(conversion.manifest, {
+        ...original,
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, isEmpty);
+      final sound =
+          bundle.session.instruments.definitions[2].sound
+              as SessionAbletonSound;
+      expect(sound.chains, hasLength(2));
+      expect(sound.chains.first.noteEffects, isEmpty);
+      expect(sound.chains.first.rests, const SessionChainRests());
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v31_note_effects');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1074,6 +1092,13 @@ void main() {
                 preset: 'Kick',
                 values: {'Global_Volume': 0.5},
               ),
+              noteEffects: [
+                SessionSoundEffect(
+                  device: 'MidiPitcher',
+                  values: {'Pitch': -12},
+                ),
+              ],
+              rests: SessionChainRests(pressure: 0.25, slide: 0.5),
               pad: SessionChainPad(note: 36, plays: 60, choke: 1),
               sends: [0.5],
             ),
@@ -1156,7 +1181,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v30_rack_chains'));
+        final manifest = manifestOf(copyFixture('v31_note_effects'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

@@ -555,6 +555,14 @@ LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t sl
   return le_rack_set_effects(rack_at(engine, slot), chain, effects, count, values, sounds);
 }
 
+LE_EXPORT int32_t le_engine_set_rack_chain_note_effects(le_engine* engine, int32_t slot,
+                                                        int32_t chain, const int32_t* effects,
+                                                        int32_t count, const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  return le_rack_set_note_effects(rack_at(engine, slot), chain, effects, count, values);
+}
+
 LE_EXPORT int32_t le_engine_commit_instrument_rack(le_engine* engine, int32_t slot) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;

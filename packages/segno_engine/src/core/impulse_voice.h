@@ -95,7 +95,7 @@ float le_impulse_clamp(int32_t param, float value);
 int32_t le_impulse_init(le_impulse* d, int32_t sample_rate);
 void le_impulse_set_values(le_impulse* d, const float* values);
 
-int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, float velocity,
                            int chord);
 void le_impulse_note_off(le_impulse* d, uint32_t origin);
 int32_t le_impulse_sustain(le_impulse* d, uint32_t origin, int on);

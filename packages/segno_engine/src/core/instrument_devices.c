@@ -29,7 +29,7 @@
 /* The same without set_values, for a device that splits it in two. */
 #define LE_DEVICE_FUNCTIONS_BASE(T, P)                                               \
   static int32_t P##_init_v(void* d, int32_t sr) { return P##_init((T*)d, sr); }     \
-  static int32_t P##_note_on_v(void* d, uint32_t o, int32_t n, int32_t v, int c) {   \
+  static int32_t P##_note_on_v(void* d, uint32_t o, int32_t n, float v, int c) {   \
     return P##_note_on((T*)d, o, n, v, c);                                           \
   }                                                                                  \
   static void P##_note_off_v(void* d, uint32_t o) { P##_note_off((T*)d, o); }        \

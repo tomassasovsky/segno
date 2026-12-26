@@ -789,9 +789,9 @@ static void release(le_impulse* d, le_imp_voice* v) {
   if (v->sounding && v->gate && !v->decaying && !v->stolen) decay_start(d, v);
 }
 
-int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   take_samples(d);
   /* a key already held is not struck again, whichever origin holds it */
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
@@ -835,7 +835,7 @@ int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t
   }
   /* a voice still fading is cut */
   v->sounding = 0;
-  voice_start(d, v, z, pad, origin, note, (float)velocity);
+  voice_start(d, v, z, pad, origin, note, velocity);
   while (le_impulse_active(d) > d->voice_limit) {
     if (!le_impulse_fade_oldest(d, 0)) break;
   }

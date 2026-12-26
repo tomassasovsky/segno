@@ -2006,10 +2006,9 @@ static void let_go(le_operator* d, le_operator_voice* v) {
   }
 }
 
-int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note, float velocity,
                             int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
-  const float vel = (float)velocity;
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!chord) {
     for (int32_t i = 0; i < LE_OPERATOR_VOICE_SLOTS; ++i) {
       le_operator_voice* v = &d->voices[i];
@@ -2068,7 +2067,7 @@ int32_t le_operator_note_on(le_operator* d, uint32_t origin, int32_t note, int32
     if (a == NULL) break;
     a->wait = took ? wait : 0;
     const float rnd = s == 0 ? pan_rnd : lcg_bipolar(&d->rng);
-    start_voice(d, a, origin, note, vel, serial, sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT,
+    start_voice(d, a, origin, note, velocity, serial, sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT,
                 rnd, glide);
   }
   d->last_pitch = (float)note;

@@ -1209,7 +1209,7 @@ static void note_start(le_drift* d, le_drift_block* blk, int32_t k, int32_t note
   l->cyc_ph = 0.0f;
   l->started = 1;
   ramp_set(&l->pressure, d->pressure);
-  ramp_set(&l->slide, 0.0f);
+  ramp_set(&l->slide, d->slide);
   l->note_bend = 1.0f;
   lane_products(d, l);
 }
@@ -2113,12 +2113,12 @@ static void apply_pending_values(le_drift* d) { apply_values(d); }
 
 static void note_off_now(le_drift* d, uint32_t origin);
 
-static void note_on_now(le_drift* d, uint32_t origin, int32_t note, int32_t velocity,
+static void note_on_now(le_drift* d, uint32_t origin, int32_t note, float velocity,
                         int chord) {
   apply_pending_values(d);
   apply_held(d, 1);
   if (!chord && origin_held(d, origin)) note_off_now(d, origin);
-  const float vel = (float)velocity / 127.0f;
+  const float vel = velocity / 127.0f;
   if (d->mode == MODE_MONO) {
     mono_note_on(d, origin, note, vel);
   } else {
@@ -2127,8 +2127,8 @@ static void note_on_now(le_drift* d, uint32_t origin, int32_t note, int32_t velo
 }
 
 int32_t le_drift_note_on(le_drift* d, uint32_t origin, int32_t note,
-                         int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+                         float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   note_on_now(d, origin, note, velocity, chord);
   return 0;
 }
@@ -2197,6 +2197,8 @@ void le_drift_expression(le_drift* d, int32_t kind, float value) {
     set_global_bend(d);
   } else if (kind == LE_SYNTH_MOD) {
     d->mod = value;
+  } else if (kind == LE_SYNTH_SLIDE) {
+    d->slide = value; /* from the next note */
   } else if (kind == LE_SYNTH_PRESSURE) {
     d->pressure = value;
     const int32_t n = ramp_length(d);
@@ -2257,7 +2259,7 @@ void le_drift_cut(le_drift* d) {
   d->sustain_n = 0;
   d->mono_n = 0;
   d->glide_on = 0;
-  d->bend = d->mod = 0.0f;
+  d->bend = d->mod = d->slide = 0.0f;
   set_global_bend(d);
   le_drift_expression(d, LE_SYNTH_PRESSURE, 0.0f);
 }

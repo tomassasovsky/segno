@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "le_math.h"
+#include "synth_voice.h" /* LE_SYNTH_SLIDE */
 
 enum { FX_STRETCH = 0, FX_LOOP, FX_PITCH, FX_PUNCH, FX_8BIT, FX_FM, FX_RING, FX_SUB, FX_NOISE };
 enum { ENV_ATTACK = 0, ENV_HOLD, ENV_DECAY, ENV_SUSTAIN, ENV_CUT };
@@ -25,8 +26,6 @@ enum { ENV_ATTACK = 0, ENV_HOLD, ENV_DECAY, ENV_SUSTAIN, ENV_CUT };
 #define LN_1000 -6.907759f  /* ln 0.001 */
 #define LN_10000 -9.210345f /* ln 0.0001 */
 #define SAMPLES_MAX 2147483520.0f
-/* a slide never moved: Segno sends none */
-#define SLIDE_AT_REST 0.0f
 
 /* ---- parameters ---- */
 
@@ -425,7 +424,7 @@ static void follow(const le_drum_sampler* d, le_drs_voice* v) {
   /* the modulation */
   const int32_t target = (int32_t)p[LE_DRS_MOD_TARGET];
   const float a = p[LE_DRS_MOD_AMOUNT];
-  const float m = p[LE_DRS_MOD_SOURCE] == 0.0f ? v->note.velocity : SLIDE_AT_REST;
+  const float m = p[LE_DRS_MOD_SOURCE] == 0.0f ? v->note.velocity : d->slide;
   const float u = (m - 0.007874016f) / 0.992126f;
   const float b = m <= 0.503937f ? (m - 0.007874016f) / 0.496063f - 1.0f
                                  : (m - 0.503937f) / 0.496063f;
@@ -733,15 +732,15 @@ static void take_sample(le_drum_sampler* d) {
 }
 
 int32_t le_drum_sampler_note_on(le_drum_sampler* d, uint32_t origin, int32_t note,
-                                int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+                                float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   take_sample(d);
   if (!chord) le_drum_sampler_note_off(d, origin);
   if (le_pad_samples_of(&d->samples, 0) == NULL) return 0;
   d->next = (le_drs_note){.origin = origin,
                           .serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial,
                           .key = note,
-                          .velocity = (float)velocity / 127.0f,
+                          .velocity = velocity / 127.0f,
                           .on = 1,
                           .held = 1};
   cut(d);
@@ -769,11 +768,10 @@ int32_t le_drum_sampler_sustain(le_drum_sampler* d, uint32_t origin, int on) {
   return d == NULL ? -1 : 0;
 }
 
-/* It takes a note's own bend and slide only, which Segno does not send. */
+/* Of the expression it takes the slide. */
 void le_drum_sampler_expression(le_drum_sampler* d, int32_t kind, float value) {
-  (void)d;
-  (void)kind;
-  (void)value;
+  if (d == NULL || kind != LE_SYNTH_SLIDE || value != value) return;
+  d->slide = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
 }
 
 void le_drum_sampler_release_matching(le_drum_sampler* d, uint32_t mask, uint32_t value) {
@@ -789,6 +787,7 @@ int32_t le_drum_sampler_held(const le_drum_sampler* d, uint32_t origin) {
 void le_drum_sampler_cut(le_drum_sampler* d) {
   if (d == NULL) return;
   d->next.on = 0;
+  d->slide = 0.0f;
   cut(d);
 }
 
