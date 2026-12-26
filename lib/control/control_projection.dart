@@ -859,10 +859,14 @@ bool _stopActs(
   return track != null &&
       (track.pending ||
           track.pendingLaunch != null ||
+          looper.songWaitingSection == overlay.cursor ||
           track.wait != null ||
           (stopsTracks
               ? track.isActive
-              : track.isCapturing || track.hasContent && !track.muted));
+              : track.isCapturing ||
+                    track.hasContent && !track.muted ||
+                    // With nothing heard, it parks the rig.
+                    track.isRunning && !looper.othersHeard(overlay.cursor)));
 }
 
 /// Whether Mute mode's press on [channel] does something: it holds a take or

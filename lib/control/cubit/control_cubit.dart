@@ -2528,17 +2528,12 @@ class ControlCubit({
     final when = _transportNow.stop == TrackStop.fade && fadeSeconds == null
         ? TrackStop.now
         : _transportNow.stop;
-    final track = _trackAt(channel);
-    final atOnce =
-        track != null &&
-        track.state == TrackState.playing &&
-        (when == TrackStop.now || track.wait != null);
     return _looper
         .stopTrackWhen(
           when,
           channel: channel,
           fadeSeconds: fadeSeconds ?? 0,
-          all: atOnce && !_l.othersHeard(channel),
+          last: !_l.othersHeard(channel),
         )
         .isOk;
   }
@@ -4571,7 +4566,12 @@ class ControlCubit({
       case TrackOperation.play:
         return _playTrack(channel);
       case TrackOperation.stop:
-        if (track == null || (!track.hasContent && !track.isCapturing)) {
+        // An empty track may be about to record: a Stop calls that off.
+        if (track == null ||
+            (!track.hasContent &&
+                !track.isCapturing &&
+                !track.pending &&
+                !_l.transport.countingIn)) {
           return false;
         }
         return _stopTrack(channel);
