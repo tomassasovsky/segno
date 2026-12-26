@@ -64,6 +64,8 @@ bool _playable(AbletonSound sound) => isPlayableRack(sound.device)
 AbletonSound? _rackSound(AbletonPreset rack, String name) {
   final contents = rack.rack;
   if (contents == null) throw const _NotPlayed();
+  // A soloed return is heard alone, with what is sent to it.
+  if (contents.returns.any((each) => each.soloed)) throw const _NotPlayed();
   final drums = rack.device == abletonDrumRack;
   final selector = drums
       ? null
@@ -94,13 +96,13 @@ AbletonSound? _rackSound(AbletonPreset rack, String name) {
 bool _isOn(AbletonPreset device) =>
     (device.rack?.values ?? device.values)['On']?.raw != 'false';
 
-/// The chains of [rack] that sound: not muted, among the soloed ones when
-/// there are any, and where the chain [selector] stands.
+/// The chains of [rack] that sound: the soloed ones, muted or not, or when
+/// there are none those not muted, and where the chain [selector] stands.
 List<RackChain> _heard(RackContents rack, double? selector) {
   final soloed = rack.chains.where((chain) => chain.soloed);
   return [
     for (final chain in soloed.isEmpty ? rack.chains : soloed)
-      if (chain.mixer['Speaker']?.raw != 'false' &&
+      if ((chain.soloed || chain.mixer['Speaker']?.raw != 'false') &&
           _selectorGain(chain, selector) != null)
         chain,
   ];

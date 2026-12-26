@@ -74,6 +74,7 @@ static void test_rack_chains_play_their_zones(void) {
   rck_play();
   CHECK(le_rack_active(&g_rck) == 0);
   CHECK(le_rack_note_on(&g_rck, 1, 40, 100, 0) == 0);
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, 64); /* a voice counts from its first block */
   CHECK(le_rack_active(&g_rck) == 1);
   rck_peaks(&l, &r);
   CHECK(l > 1e-3f && r < 1e-6f);
@@ -88,12 +89,14 @@ static void test_rack_chains_play_their_zones(void) {
   CHECK(l == 0.0f && r == 0.0f);
   /* both play a key in both, only the first a soft one */
   CHECK(le_rack_note_on(&g_rck, 2, 50, 100, 0) == 0);
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, 64);
   CHECK(le_rack_active(&g_rck) == 2);
   le_rack_note_off(&g_rck, 2);
   CHECK(!le_rack_held(&g_rck, 2));
   le_rack_cut(&g_rck);
   rck_peaks(&l, &r);
   CHECK(le_rack_note_on(&g_rck, 3, 50, 63, 0) == 0);
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, 64);
   CHECK(le_rack_active(&g_rck) == 1);
   rck_end();
 }
@@ -177,6 +180,90 @@ static void test_rack_returns(void) {
   CHECK(fabsf(rck_with_returns(second, -1) - 1.25f * dry) < 1e-3f * dry);
   CHECK(fabsf(rck_with_returns(none, 1) - 0.5f * dry) < 1e-3f * dry);
   CHECK(fabsf(rck_with_returns(last, -1) - 2.25f * dry) < 1e-3f * dry);
+}
+
+/* A chain playing into the first of two returns that play into each other:
+ * the left of a note, played in blocks of `block`, in `out`. */
+static void rck_loop(int32_t block, float* out) {
+  rck_begin();
+  le_inst_chain c = rck_chain(-1);
+  c.out = 0;
+  rck_add(&c);
+  le_inst_chain ret = {.rack = -1, .is_return = 1, .out = -1};
+  ret.send[1] = 0.5f;
+  rck_add(&ret);
+  ret.send[1] = 0.0f;
+  ret.send[0] = 0.5f;
+  rck_add(&ret);
+  rck_play();
+  le_rack_note_on(&g_rck, 1, 60, 100, 0);
+  for (int32_t at = 0; at < RCK_N; at += block) {
+    const int32_t n = RCK_N - at < block ? RCK_N - at : block;
+    le_rack_render(&g_rck, g_rck_l + at, g_rck_r + at, n);
+  }
+  memcpy(out, g_rck_l, sizeof(g_rck_l));
+  rck_end();
+}
+
+/* Returns in a loop play the same whatever the blocks: none drops a part of
+ * what the other played into it. */
+static void test_rack_returns_in_a_loop(void) {
+  printf("test_rack_returns_in_a_loop\n");
+  static float whole[RCK_N], other[RCK_N];
+  rck_loop(256, whole);
+  CHECK(drift_peak(whole, RCK_N) > 1e-3f);
+  const int32_t blocks[4] = {480, 300, 64, 41};
+  for (int32_t b = 0; b < 4; ++b) {
+    rck_loop(blocks[b], other);
+    float off = 0.0f;
+    for (int32_t i = 0; i < RCK_N; ++i) off = fmaxf(off, fabsf(other[i] - whole[i]));
+    CHECK(off < 1e-6f);
+  }
+}
+
+/* A return's delay repeats a short hit long after the pad that sent it went
+ * to sleep, the second time as the first. */
+static void test_rack_return_wakes_for_its_echo(void) {
+  printf("test_rack_return_wakes_for_its_echo\n");
+  float l, r, echo[2] = {0};
+  rck_begin();
+  le_inst_chain pad = rck_chain(-1);
+  pad.pad_note = 36;
+  pad.play_note = 60;
+  pad.choke = 1;
+  pad.out = 0;
+  rck_add(&pad);
+  /* one that is not heard, to end the first */
+  pad.pad_note = 37;
+  pad.out = -1;
+  rck_mixer(rck_add(&pad), 0.0f, 0.0f);
+  const le_inst_chain ret = {.rack = -1, .is_return = 1, .out = -1};
+  const int32_t back = rck_add(&ret), fx = LE_INST_FX_DELAY;
+  float v[LE_IFX_DELAY_PARAMS];
+  CHECK(le_inst_fx_defaults(fx, v, LE_IFX_DELAY_PARAMS) == LE_OK);
+  v[LE_IFX_DELAY_SYNC_L] = v[LE_IFX_DELAY_SYNC_R] = 0.0f;
+  v[LE_IFX_DELAY_TIME_L] = v[LE_IFX_DELAY_TIME_R] = 0.5f;
+  v[LE_IFX_DELAY_FEEDBACK] = 0.0f;
+  v[LE_IFX_DELAY_DRY_WET] = 1.0f;
+  CHECK(le_rack_set_effects(&g_rck, back, &fx, 1, v, NULL) == LE_OK);
+  rck_play();
+  for (int32_t hit = 0; hit < 2; ++hit) {
+    le_rack_note_on(&g_rck, 1, 36, 100, 0);
+    le_rack_render(&g_rck, g_rck_l, g_rck_r, 960);
+    le_rack_note_on(&g_rck, 2, 37, 100, 0);
+    for (int32_t i = 0; i < 4; ++i) {
+      rck_peaks(&l, &r);
+      CHECK(l < 1e-6f);
+    }
+    /* then past the ten seconds it stays awake for */
+    for (int32_t i = 0; i < 120; ++i) {
+      rck_peaks(&l, &r);
+      echo[hit] = fmaxf(echo[hit], l);
+    }
+  }
+  CHECK(echo[0] > 1e-3f);
+  CHECK(fabsf(echo[1] - echo[0]) < 0.05f * echo[0]);
+  rck_end();
 }
 
 /* A limiter that a quiet note leaves as it is, its look-ahead late. */
@@ -280,6 +367,10 @@ static void test_rack_shares_and_changes(void) {
   CHECK(le_rack_fading(&g_rck) == 1);
   le_rack_sustain(&g_rck, 9, 0);
   CHECK(!(g_rck.sustain_n > 0));
+  /* what only fades is none of the voices the budget counts */
+  le_rack_cut(&g_rck);
+  CHECK(le_rack_oldest(&g_rck, 0) == UINT64_MAX);
+  CHECK(le_rack_active(&g_rck) == 0 && le_rack_fading(&g_rck) > 0);
   le_rack_note_on(&g_rck, 2, 60, 100, 0);
   rck_peaks(&l, &r);
   const float before = g_rck_l[RCK_N - 1];
@@ -345,6 +436,10 @@ static void test_engine_rack(void) {
   drift_run(e, RCK_N, 64, 0, l, r);
   const le_rack* rack = (const le_rack*)le_instruments_device(e, LE_INST_DEVICE_RACK, 0);
   CHECK(rack->leaving == NULL && atomic_load(&rack->retired) != NULL);
+  /* the next look at the engine frees what it let go */
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(atomic_load(&rack->retired) == NULL);
   le_engine_destroy(e);
 }
 
@@ -352,6 +447,8 @@ static void run_instrument_rack_tests(void) {
   test_rack_chains_play_their_zones();
   test_rack_pads_and_choke();
   test_rack_returns();
+  test_rack_returns_in_a_loop();
+  test_rack_return_wakes_for_its_echo();
   test_rack_chains_line_up();
   test_rack_shares_and_changes();
   test_engine_rack();

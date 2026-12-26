@@ -8,17 +8,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
 import 'helpers/presets.dart';
 
+/// An engine that answers [refusal] to a rack that holds anything.
+class _RefusingEngine extends MockAudioEngine {
+  le.EngineResult? refusal;
+
+  @override
+  le.EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
+  }) => switch (refusal) {
+    final refusal? when chains.isNotEmpty => refusal,
+    _ => super.setInstrumentRack(slot: slot, chains: chains),
+  };
+}
+
 /// Instruments that play a Live device's sound (SEG-109).
 void main() {
-  late MockAudioEngine engine;
+  late _RefusingEngine engine;
   late StreamController<EngineSnapshot> snapshots;
   late InstrumentRepository repository;
 
   setUp(() {
-    engine = MockAudioEngine()..start(MockAudioEngine().defaultConfig);
+    engine = _RefusingEngine()..start(MockAudioEngine().defaultConfig);
     snapshots = StreamController<EngineSnapshot>();
     repository = InstrumentRepository(
       engine: engine,
@@ -893,6 +908,15 @@ void main() {
 
   group('a rack', () {
     final held = <String>{};
+    final broken = <String>{};
+    LiveSample? sampleAt(String place) => held.contains(place)
+        ? LiveSample(
+            channels: 2,
+            // One with no rate is none the engine takes.
+            sampleRate: broken.contains(place) ? 0 : 44100,
+            int16: Int16List(8),
+          )
+        : null;
     late InstrumentRepository player;
     late StreamController<EngineSnapshot> ticks;
 
@@ -900,14 +924,13 @@ void main() {
       held
         ..clear()
         ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
+      broken.clear();
       ticks = StreamController<EngineSnapshot>();
       player = InstrumentRepository(
         engine: engine,
         snapshots: ticks.stream,
         midiCaptures: OpenMidiCaptures(),
-        samples: (place) async => held.contains(place)
-            ? LiveSample(channels: 2, sampleRate: 44100, int16: Int16List(8))
-            : null,
+        samples: (place) async => sampleAt(place),
         wavetables: (name) async => Float32List(kWavetableFrame),
       );
     });
@@ -1026,6 +1049,44 @@ void main() {
       player.apply(copyOf(driftSound()));
       await settle();
       expect(engine.simulatedRack(2), isEmpty);
+    });
+
+    test('plays without a sample the engine does not take', () async {
+      held.add('Samples/Lost.wav');
+      broken.add('Samples/Kick.wav');
+      player.apply(copyOf(kit()));
+      await settle();
+      final [kick, pads, _, _] = engine.simulatedRack(2);
+      expect(kick.zones, isEmpty);
+      expect(pads.samples, hasLength(1));
+    });
+
+    test('the engine has no memory for stops the one before', () async {
+      player.apply(copyOf(kit()));
+      await settle();
+      expect(engine.simulatedRack(2), isNotEmpty);
+      engine.refusal = le.EngineResult.capacity;
+      final second = AbletonSound(
+        device: 'InstrumentGroupDevice',
+        presetName: 'Two',
+        values: const {},
+        chains: [AbletonChain(sound: driftSound())],
+      );
+      player.apply(copyOf(second));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      // It is not copied over again, but one an engine that was not running
+      // did not take is.
+      engine.refusal = null;
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      engine.refusal = le.EngineResult.notRunning;
+      player.apply(copyOf(kit()));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+      engine.refusal = null;
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(4));
     });
 
     test('asked for while another is read, the last stands', () async {

@@ -135,6 +135,14 @@ void main() {
       ),
     );
     expect(soundOfRack(selected)!.effects, isEmpty);
+    // A soloed chain sounds though it is muted.
+    expect(
+      soundOf([
+        reverb,
+        rackChain([drift], soloed: true, mixer: const {'Speaker': 'false'}),
+      ])!.effects,
+      isEmpty,
+    );
     // A soloed chain that does not sound lets no other one sound.
     final silent = rackChain([drift], soloed: true, selector: (5, 5));
     expect(
@@ -478,6 +486,25 @@ void main() {
     expect(parts.first.loaded()!.pad!.note, 36);
     expect(parts[3].loaded()!.device, isNull);
     expect(AbletonSound.fromJson(sound.toJson()), sound);
+  });
+
+  test('a rack with a soloed return does not play', () {
+    AbletonSound? rack({required bool soloed}) => soundOfRack(
+      read(
+        rackPreset(
+          [
+            rackChain([drift], sends: [1]),
+          ],
+          abletonDrumRack,
+          const {'On': 'true'},
+          [
+            rackChain([effect('Reverb')], soloed: soloed),
+          ],
+        ),
+      ),
+    );
+    expect(rack(soloed: false), isNotNull);
+    expect(rack(soloed: true), isNull);
   });
 
   test('an effect rack of one chain plays in series', () {

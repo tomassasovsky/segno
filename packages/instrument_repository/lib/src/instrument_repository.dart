@@ -1133,34 +1133,41 @@ class InstrumentRepository {
     return read;
   }
 
+  /// The pads [read] plays, without a sample the engine does not take: it
+  /// refuses all of them for one.
   static List<ImpulseSample> _padSamplesOf(
     List<(List<double>, LiveSample)> read,
   ) => [
     for (final (settings, sample) in read)
-      ImpulseSample(
-        pad: settings[0].toInt(),
-        start: settings[1],
-        end: settings[2],
-        int16: sample.int16,
-        float32: sample.float32,
-        channels: sample.channels,
-        sampleRate: sample.sampleRate.round(),
-        markers: sample.markers,
-      ),
+      if (ImpulseSample(
+            pad: settings[0].toInt(),
+            start: settings[1],
+            end: settings[2],
+            int16: sample.int16,
+            float32: sample.float32,
+            channels: sample.channels,
+            sampleRate: sample.sampleRate.round(),
+            markers: sample.markers,
+          )
+          case final pad when pad.isValid)
+        pad,
   ];
 
+  /// The zones [read] plays, as [_padSamplesOf].
   static List<InstrumentSampleZone> _zoneSamplesOf(
     List<(List<double>, LiveSample)> read,
   ) => [
     for (final (settings, sample) in read)
-      InstrumentSampleZone(
-        settings: settings,
-        int16: sample.int16,
-        float32: sample.float32,
-        channels: sample.channels,
-        sampleRate: sample.sampleRate,
-        markers: sample.markers,
-      ),
+      if (InstrumentSampleZone(
+            settings: settings,
+            int16: sample.int16,
+            float32: sample.float32,
+            channels: sample.channels,
+            sampleRate: sample.sampleRate,
+            markers: sample.markers,
+          )
+          case final zone when zone.isValid)
+        zone,
   ];
 
   /// Hands [slot] the rack of [parts] once what they play is read; what this
@@ -1186,8 +1193,13 @@ class InstrumentRepository {
       chains.add(chain!);
     }
     final result = _engine.setInstrumentRack(slot: slot, chains: chains);
-    // One the engine has no memory for is not copied over again and again.
-    if (result == le.EngineResult.notRunning) _racksSent[slot] = null;
+    if (result == le.EngineResult.notRunning) {
+      _racksSent[slot] = null;
+    } else if (!result.isOk) {
+      // One the engine has no memory for is not copied over again and again.
+      // An empty rack frees what was copied, and the rack before stops.
+      _engine.setInstrumentRack(slot: slot, chains: const []);
+    }
     _racksMissing[slot]
       ..clear()
       ..addAll(missing);

@@ -25,6 +25,10 @@
  * effect that keeps sound (a delay). */
 #define RACK_QUIET_PLAIN 0.1f
 #define RACK_QUIET_KEEPS 10.0f
+/* A return's input holds this many frames, in a ring: the chunk it plays, and
+ * after that what a return that runs later plays into it, heard RACK_CHUNK
+ * frames late whatever the chunks' lengths. */
+#define RACK_BUS (2 * RACK_CHUNK)
 
 /* The chains of one rack. */
 typedef struct rack_row {
@@ -42,7 +46,7 @@ typedef struct rack_chain {
   le_fx_strip* strip; /* its effects, then its volume and pan; NULL: none */
   int32_t next;       /* the next chain or return of the same rack, or -1 */
   rack_row row;       /* what a rack holds */
-  float* bus;         /* a return's input: RACK_CHUNK frames, left then right */
+  float* bus;         /* a return's input: RACK_BUS frames, left then right */
   /* The frames its effects play behind, those it is late by where it comes
    * out, and those it waits so that all that meets there meets in time:
    * where the rack's chains add up, and at each return. */
@@ -53,7 +57,8 @@ typedef struct rack_chain {
   int32_t line_frames;
   /* audio thread */
   int32_t line_at;   /* where it writes next */
-  int32_t fed;       /* a return: whether anything reached `bus` */
+  int32_t bus_at;    /* a return: where in `bus` the chunk starts */
+  int32_t ran;       /* a return: whether its turn in the chunk is over */
   int32_t struck;    /* a pad: whether it has played a note, `origin` */
   uint32_t origin;
   int32_t awake;
@@ -100,9 +105,14 @@ static void free_sets(le_rack_set* s) {
   }
 }
 
+void le_rack_collect(le_rack* r) {
+  if (r == NULL) return;
+  free_sets(atomic_exchange_explicit(&r->retired, NULL, memory_order_acquire));
+}
+
 int32_t le_rack_begin(le_rack* r) {
   if (r == NULL || r->sample_rate <= 0) return LE_ERR_INVALID;
-  free_sets(atomic_exchange_explicit(&r->retired, NULL, memory_order_acquire));
+  le_rack_collect(r);
   free_set(r->building);
   r->building = (le_rack_set*)le_rt_alloc_prefaulted(sizeof(le_rack_set));
   if (r->building == NULL) return LE_ERR_CAPACITY;
@@ -148,7 +158,7 @@ int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* v
   rack_chain c = {.is = *chain, .next = -1, .row = kNoRow};
   c.quiet_max = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
   if (chain->is_return) {
-    c.bus = (float*)le_rt_alloc_prefaulted(2 * RACK_CHUNK * sizeof(float));
+    c.bus = (float*)le_rt_alloc_prefaulted(2 * RACK_BUS * sizeof(float));
     if (c.bus == NULL) return LE_ERR_CAPACITY;
   } else if (chain->device != LE_INST_DEVICE_RACK) {
     c.dv = le_inst_device_find(chain->device);
@@ -205,7 +215,7 @@ static int feeds(const le_rack_set* s, const rack_row* row, int32_t from, int32_
 }
 
 /* Puts a row's returns in the order they run in. Of two that play into each
- * other one goes first, and hears the other a chunk late. */
+ * other one goes first, and hears the other RACK_CHUNK frames late. */
 static void order_returns(le_rack_set* s, rack_row* row) {
   int32_t done[LE_INST_SENDS_MAX] = {0};
   for (int32_t n = 0; n < row->returns; ++n) {
@@ -248,7 +258,7 @@ static int32_t line_up(le_rack_set* s, const rack_row* row) {
     int32_t k = 0;
     while (row->ret[k] != at) ++k;
     for (int32_t i = row->first; i >= 0; i = s->c[i].next) fed[k] |= meet(&s->c[i], k, &in[k]);
-    /* one that runs after it is heard a chunk late as it is */
+    /* one that runs after it is heard late as it is */
     for (int32_t j = 0; j < row->returns; ++j) {
       if (fed[j]) fed[k] |= meet(&s->c[row->ret[j]], k, &in[k]);
     }
@@ -550,10 +560,14 @@ void le_rack_set_tempo(le_rack* r, float bpm) {
   EACH_INSTRUMENT(r->live, c->dv->set_tempo(c->d, bpm);)
 }
 
+/* Whether an instrument holds a voice the budget can fade; one that does not
+ * only fades or rings out, as the engine tells its own devices apart. */
+static int holds_voice(const rack_chain* c) { return c->dv->oldest(c->d, 0) != UINT64_MAX; }
+
 int32_t le_rack_active(const le_rack* r) {
   int32_t n = 0;
   if (r == NULL) return 0;
-  EACH_INSTRUMENT(r->live, n += c->dv->active(c->d);)
+  EACH_INSTRUMENT(r->live, if (holds_voice(c)) n += c->dv->active(c->d);)
   return n;
 }
 
@@ -563,7 +577,10 @@ int32_t le_rack_fading(const le_rack* r) {
    * plays: a rack it no longer plays is freed */
   int32_t n = r->leaving != NULL ||
               atomic_load_explicit(&r->pending, memory_order_relaxed) != NULL;
-  EACH_INSTRUMENT(r->live, n += c->dv->fading(c->d);)
+  EACH_INSTRUMENT(r->live, {
+    n += c->dv->fading(c->d);
+    if (!holds_voice(c)) n += c->dv->active(c->d);
+  })
   return n;
 }
 
@@ -613,6 +630,32 @@ static void keep(rack_chain* c, const float* cl, const float* cr, int32_t n) {
   c->line_at = at + n < c->line_frames ? at + n : at + n - c->line_frames;
 }
 
+/* Adds `n` frames to return `to`'s input: to the chunk it is about to play,
+ * or once its turn is over, late. */
+static void feed(rack_chain* to, const float* l, const float* r, int32_t n, float gain) {
+  const int32_t at = (to->bus_at + (to->ran ? RACK_CHUNK : 0)) % RACK_BUS;
+  const int32_t first = RACK_BUS - at < n ? RACK_BUS - at : n;
+  float* right = to->bus + RACK_BUS;
+  add(to->bus + at, l, first, gain);
+  add(right + at, r, first, gain);
+  add(to->bus, l + first, n - first, gain);
+  add(right, r + first, n - first, gain);
+}
+
+/* Takes the chunk return `c` plays out of its input. */
+static void take_fed(rack_chain* c, float* l, float* r, int32_t n) {
+  const int32_t first = RACK_BUS - c->bus_at < n ? RACK_BUS - c->bus_at : n;
+  float* right = c->bus + RACK_BUS;
+  memcpy(l, c->bus + c->bus_at, sizeof(float) * (size_t)first);
+  memcpy(r, right + c->bus_at, sizeof(float) * (size_t)first);
+  memcpy(l + first, c->bus, sizeof(float) * (size_t)(n - first));
+  memcpy(r + first, right, sizeof(float) * (size_t)(n - first));
+  memset(c->bus + c->bus_at, 0, sizeof(float) * (size_t)first);
+  memset(right + c->bus_at, 0, sizeof(float) * (size_t)first);
+  memset(c->bus, 0, sizeof(float) * (size_t)(n - first));
+  memset(right, 0, sizeof(float) * (size_t)(n - first));
+}
+
 /* What a chain or return plays, to where it plays and what it sends. */
 static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const float* cl,
                     const float* cr, float* l, float* r, int32_t n) {
@@ -623,17 +666,21 @@ static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const fl
     add(l, cl, n, 1.0f);
     add(r, cr, n, 1.0f);
   }
-  for (int32_t k = 0; k < row->returns; ++k) {
+  /* one that goes to sleep has been quiet for long: it wakes no return */
+  for (int32_t k = 0; k < row->returns && c->awake; ++k) {
     const float g = c->is.send[k] + (c->is.out == k ? 1.0f : 0.0f);
     if (g == 0.0f) continue;
     rack_chain* to = &s->c[row->ret[k]];
-    to->fed = to->awake = 1;
+    to->awake = 1;
+    /* what it is fed now may be heard from its effects much later */
+    if (c->quiet == 0) to->quiet = 0;
     if (c->send_wait[k] > 0) {
-      add_late(c, c->send_wait[k], to->bus, to->bus + RACK_CHUNK, n, g);
+      float wl[RACK_CHUNK] = {0}, wr[RACK_CHUNK] = {0};
+      add_late(c, c->send_wait[k], wl, wr, n, 1.0f);
+      feed(to, wl, wr, n, g);
       continue;
     }
-    add(to->bus, cl, n, g);
-    add(to->bus + RACK_CHUNK, cr, n, g);
+    feed(to, cl, cr, n, g);
   }
 }
 
@@ -661,14 +708,18 @@ static int render_row(le_rack_set* s, const rack_row* row, float* l, float* r, i
   }
   for (int32_t i = row->playing; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
+    c->ran = 1;
     if (!c->awake) continue;
-    memcpy(cl, c->bus, sizeof(float) * (size_t)n);
-    memcpy(cr, c->bus + RACK_CHUNK, sizeof(float) * (size_t)n);
-    if (c->fed) memset(c->bus, 0, sizeof(float) * 2 * RACK_CHUNK);
-    c->fed = 0;
+    take_fed(c, cl, cr, n);
     finish(c, cl, cr, n, bpm, 0);
     awake |= c->awake;
     hand_on(s, row, c, cl, cr, l, r, n);
+  }
+  for (int32_t i = row->playing; i >= 0; i = s->c[i].next) {
+    rack_chain* c = &s->c[i];
+    c->bus_at = (c->bus_at + n) % RACK_BUS;
+    c->ran = 0;
+    awake |= c->awake; /* one woken after its turn */
   }
   return awake;
 }

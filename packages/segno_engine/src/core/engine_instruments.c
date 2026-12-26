@@ -455,6 +455,11 @@ static le_rack* rack_at(le_engine* e, int32_t slot) {
   return (le_rack*)le_instruments_device(e, LE_INST_DEVICE_RACK, slot);
 }
 
+void le_instruments_collect(le_engine* e) {
+  if (rack_at(e, 0) == NULL) return;
+  for (int32_t k = 0; k < LE_MAX_INSTRUMENTS; ++k) le_rack_collect(rack_at(e, k));
+}
+
 /* The instance of `device` that slot `slot` plays, or with `chain` 0 or more
  * that chain of the rack begun on it; NULL when there is none. */
 static void* instance_at(le_engine* e, int32_t device, int32_t slot, int32_t chain) {

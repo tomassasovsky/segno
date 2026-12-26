@@ -62,6 +62,8 @@ void* le_rack_chain_device(le_rack* r, int32_t chain, int32_t device);
 /* The audio thread takes the set at its next block; one with no chains plays
  * nothing. */
 int32_t le_rack_commit(le_rack* r);
+/* Frees the sets the audio thread has let go. */
+void le_rack_collect(le_rack* r);
 
 /* No callback running: frees everything it holds. */
 void le_rack_free_sets(le_rack* r);
