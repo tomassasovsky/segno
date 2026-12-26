@@ -1174,6 +1174,35 @@ void main() {
       }
     });
 
+    testWidgets('the panel says playing loops will stop when one waits to '
+        'start (SEG-201)', (tester) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+      );
+      await pump(tester, state: lengths);
+      final l10n = l10nOf(tester);
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopModeStopsLoops), findsNothing);
+      states.add(
+        LooperState(
+          tracks: [
+            const Track(
+              state: TrackState.stopped,
+              wait: TrackWait.start,
+              lengthFrames: 384000,
+            ),
+            ...lengths.tracks.skip(1),
+          ],
+          transport: lengths.transport,
+          status: lengths.status,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopModeStopsLoops), findsOneWidget);
+    });
+
     testWidgets('lengths that do not fit: the panel names the track, Keep '
         'changes nothing, and the action clears it and switches', (
       tester,
