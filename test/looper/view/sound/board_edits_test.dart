@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
@@ -12,6 +14,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../../helpers/sound_harness.dart';
 
@@ -25,6 +28,59 @@ class _MockTempo extends Mock implements TempoCubit;
 
 class _MockInputs extends Mock implements InputsCubit;
 
+class _MockRepository extends Mock implements LooperRepository;
+
+class _MockSettings extends Mock implements SettingsRepository;
+
+/// The app's edits over the rig the looper shows, whose single switches the
+/// mocked cubit answers.
+class _Edits extends FxEdits {
+  new(this._fx, LooperBloc looper, _MockRepository repository)
+    : super(
+        looper: repository,
+        settings: _MockSettings(),
+        persistence: FxChainPersistence(looper: repository),
+      ) {
+    LooperState rig() => looper.state;
+    Track track(Invocation call) =>
+        rig().tracks[call.positionalArguments.first as int];
+    when(() => repository.state).thenAnswer((_) => rig());
+    when(repository.allTrackChains).thenAnswer(
+      (_) => {
+        for (final track in rig().tracks)
+          track.channel: const FxChainEnvelope(),
+      },
+    );
+    when(() => repository.trackEffects(any()))
+        .thenAnswer((call) => track(call).effects);
+    when(() => repository.trackChainEnabled(any()))
+        .thenAnswer((call) => track(call).chainEnabled);
+    when(() => repository.fxChainHeld(any())).thenAnswer(
+      (call) => rig().fxHeld.contains(call.positionalArguments.first),
+    );
+  }
+
+  final _MockFx _fx;
+
+  @override
+  FxEditResult setEffectEnabled(
+    FxAddress address,
+    String slotId, {
+    required bool enabled,
+  }) => _fx.setEffectEnabled(address, slotId, enabled: enabled);
+
+  @override
+  FxEditResult setGroupEnabled(
+    FxAddress address,
+    String groupId, {
+    required bool enabled,
+  }) => _fx.setGroupEnabled(address, groupId, enabled: enabled);
+
+  @override
+  FxEditResult setChainEnabled(FxAddress address, {required bool enabled}) =>
+      _fx.setChainEnabled(address, enabled: enabled);
+}
+
 void main() {
   late _MockFx fx;
   late _MockLooper looper;
@@ -36,6 +92,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(const <FxAddress>[]);
     registerFallbackValue(const FxAddress(stage: FxStage.track));
   });
 
@@ -45,6 +102,20 @@ void main() {
     inputs = _MockInputs();
     said = [];
     asked = [];
+    final shared = _Edits(fx, looper, _MockRepository());
+    when(() => fx.setPedalOn(any(), any(), on: any(named: 'on'))).thenAnswer(
+      (call) => shared.setPedalOn(
+        call.positionalArguments[0] as FxAddress,
+        call.positionalArguments[1] as String,
+        on: call.namedArguments[#on] as bool,
+      ),
+    );
+    when(() => fx.setAllOn(any(), on: any(named: 'on'))).thenAnswer(
+      (call) => shared.setAllOn(
+        call.positionalArguments.single as Iterable<FxAddress>,
+        on: call.namedArguments[#on] as bool,
+      ),
+    );
     edits = BoardEdits(
       fx: fx,
       looper: looper,

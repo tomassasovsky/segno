@@ -5,6 +5,7 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
@@ -110,6 +111,7 @@ void main() {
         cancelled: any(named: 'cancelled'),
       ),
     ).thenAnswer((_) async => EngineResult.ok);
+    when(() => persistence.sessionTransitionActive).thenReturn(false);
     when(() => persistence.trialsAt(any())).thenReturn(const []);
     when(() => persistence.withoutTrials(any(), any()))
         .thenAnswer((call) => call.positionalArguments[1] as List<TrackEffect>);
@@ -130,8 +132,11 @@ void main() {
         .thenReturn(null);
     cubit = FxCubit(
       repository: repository,
-      settings: settings,
-      persistence: persistence,
+      edits: FxEdits(
+        looper: repository,
+        settings: settings,
+        persistence: persistence,
+      ),
       initial: const FxDestination.recordedTrack(0),
     );
     addTearDown(cubit.close);
@@ -277,8 +282,11 @@ void main() {
       ).thenReturn(EngineResult.ok);
       final input = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: persistence,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: persistence,
+        ),
         initial: const FxDestination.liveInput(0),
       );
       addTearDown(input.close);
@@ -346,8 +354,11 @@ void main() {
       final shared = FxChainPersistence(looper: repository);
       final owner = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: shared,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: shared,
+        ),
         initial: const FxDestination.recordedTrack(0),
       );
       addTearDown(owner.close);
@@ -390,8 +401,11 @@ void main() {
     Future<FxEditStatus> append(int input) async {
       final live = FxCubit(
         repository: repository,
-        settings: settings,
-        persistence: persistence,
+        edits: FxEdits(
+          looper: repository,
+          settings: settings,
+          persistence: persistence,
+        ),
         initial: FxDestination.liveInput(input),
       );
       addTearDown(live.close);
@@ -479,8 +493,11 @@ void main() {
       final shared = FxChainPersistence(looper: realLooper);
       final owner = FxCubit(
         repository: realLooper,
-        settings: realSettings,
-        persistence: shared,
+        edits: FxEdits(
+          looper: realLooper,
+          settings: realSettings,
+          persistence: shared,
+        ),
         initial: const FxDestination.recordedTrack(0),
       );
       addTearDown(realLooper.dispose);

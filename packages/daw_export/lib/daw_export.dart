@@ -1,5 +1,6 @@
 /// Generates an Ableton Live 12 `.als` set from a finalized
-/// performance-recording capture.
+/// performance-recording capture, and reads the capture as loops and tracks
+/// over time.
 library;
 
 export 'src/als_builder.dart';
@@ -12,3 +13,5 @@ export 'src/event_log_reader.dart';
 export 'src/fx_chains.dart';
 export 'src/manifest_reader.dart';
 export 'src/segno_vst3_plugins.dart';
+export 'src/take_timeline.dart';
+export 'src/take_timeline_reader.dart';

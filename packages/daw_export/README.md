@@ -4,7 +4,9 @@ Standalone library that turns a finished performance recording into an
 Ableton Live 12 set. `DawManifestReader` reads a capture directory's
 `performance.json` and `events.log` into a `DawProject`, `buildAls` renders
 that project as a gzipped `.als` file, and `FxChainsWriter` writes a
-readable summary of each track's effect chain. It is pure Dart and depends on
+readable summary of each track's effect chain. `TakeTimelineReader` reads the
+same two files as a `TakeTimeline`: each pass of the shared loop, and when each
+track ran and could be heard. It is pure Dart and depends on
 neither `segno_engine` nor `performance_repository`: it reads only the
 documented file formats. The app's `writeDawProject`
 (`lib/performance/application/daw_project_export.dart`) calls it when a take's
@@ -33,6 +35,9 @@ void exportCapture(String captureDir) {
 
 ## Notes
 
+- `TakeTimelineReader` reads no `events.log` newer than its `newestLogVersion`:
+  a new version may change what a code means. A test fails when the engine
+  writes a newer one; check the reader against it, then raise the number.
 - The set is generated from a set Live 12.2.7 saved
   (`lib/src/live_set_template.dart`, from `test/corpus/automation.als`): its
   one audio track is copied once per track, so every element and default is

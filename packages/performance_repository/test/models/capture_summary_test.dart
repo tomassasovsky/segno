@@ -21,6 +21,9 @@ void main() {
     List<CapturePart> parts = const [master, input],
     int sampleRate = 48000,
     bool recovered = false,
+    String takeId = 'a',
+    bool stemsReady = false,
+    int bytes = 0,
   }) => CaptureSummary(
     path: '/exports/take',
     name: 'take',
@@ -28,6 +31,9 @@ void main() {
     durationFrames: 72000,
     sampleRate: sampleRate,
     recovered: recovered,
+    takeId: takeId,
+    stemsReady: stemsReady,
+    bytes: bytes,
     parts: parts,
   );
 
@@ -56,6 +62,9 @@ void main() {
       expect(summary(), isNot(summary(parts: const [master])));
       expect(summary(), isNot(summary(parts: const [input, master])));
       expect(summary(), isNot(summary(recovered: true)));
+      expect(summary(), isNot(summary(takeId: 'b')));
+      expect(summary(), isNot(summary(stemsReady: true)));
+      expect(summary(), isNot(summary(bytes: 1)));
       expect('${summary()}', contains('take'));
     });
 

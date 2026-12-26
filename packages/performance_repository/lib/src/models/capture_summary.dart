@@ -100,6 +100,9 @@ class CaptureSummary {
     this.startedAt,
     this.recovered = false,
     this.hasDawProject = false,
+    this.takeId = '',
+    this.stemsReady = false,
+    this.bytes = 0,
   });
 
   /// The take's directory.
@@ -125,6 +128,16 @@ class CaptureSummary {
   /// Whether `project.als` is in the bundle.
   final bool hasDawProject;
 
+  /// What names the take whatever the player calls it: 32 hex digits that
+  /// Rename leaves alone.
+  final String takeId;
+
+  /// Whether the stems are rendered, every lane's.
+  final bool stemsReady;
+
+  /// The size of the files `PerformanceRepository.companionFiles` lists.
+  final int bytes;
+
   /// Every audio part in order: the main output's first, then each input's.
   final List<CapturePart> parts;
 
@@ -137,6 +150,9 @@ class CaptureSummary {
     sampleRate: sampleRate,
     recovered: recovered,
     hasDawProject: hasDawProject,
+    takeId: takeId,
+    stemsReady: stemsReady,
+    bytes: bytes,
     parts: parts,
   );
 
@@ -164,6 +180,9 @@ class CaptureSummary {
       other.sampleRate == sampleRate &&
       other.recovered == recovered &&
       other.hasDawProject == hasDawProject &&
+      other.takeId == takeId &&
+      other.stemsReady == stemsReady &&
+      other.bytes == bytes &&
       _listEquals(other.parts, parts);
 
   @override
@@ -175,6 +194,9 @@ class CaptureSummary {
     sampleRate,
     recovered,
     hasDawProject,
+    takeId,
+    stemsReady,
+    bytes,
     Object.hashAll(parts),
   );
 

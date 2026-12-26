@@ -270,6 +270,13 @@ does not list while lane 0 has a take held nothing, and reads as silence
 there. The Track stage chain the lanes sum
 into (`trackChains`) is not replayed; its commands are manifest-only.
 
+## Picture (`picture.bin`, SEG-295)
+
+`PerformanceRepository.takePicture` keeps the main output's peaks in the
+bundle: 512 bytes, one a column over the whole take, each 0 to 255. The file
+is there only once someone asked for the picture. It is in no export, and it
+can be deleted: the next ask makes it again.
+
 ## `armSnapshot`
 
 The capture's initial state. Lane, monitor and track chains come from the

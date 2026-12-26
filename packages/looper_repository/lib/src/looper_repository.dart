@@ -3297,6 +3297,7 @@ class LooperRepository {
               state: s.tracks[i].state.toRepo,
               fade: s.tracks[i].fade.toRepo,
               reversed: s.tracks[i].reversed,
+              headRate: s.tracks[i].headRate,
               transpose: s.tracks[i].transpose,
               transposeRefused: _refusedTransposes.contains(i),
               followTempoOverride: _followTempo.live.overrides[i],

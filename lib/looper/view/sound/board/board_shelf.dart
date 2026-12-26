@@ -5,10 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
-import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
@@ -20,32 +20,6 @@ import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
-
-/// A pedal of the shelf: what it adds and the entry it is.
-typedef ShelfPedal = ({String name, FxLibraryChoice choice, TrackEffect entry});
-
-/// The pedal called [name] in [PedalKind.pedals], or null for one this build
-/// does not have.
-ShelfPedal? shelfPedal(String name, {FxPreset? preset}) {
-  final entry = fxLoneModule(name, placement: FxPlacement.post, preset: preset);
-  if (entry != null) {
-    return (
-      name: name,
-      choice: FxModuleChoice(name, preset: preset),
-      entry: entry,
-    );
-  }
-  for (final MapEntry(key: type, value: look) in kFxBuiltInLooks.entries) {
-    if (look == name) {
-      return (
-        name: name,
-        choice: FxSingleChoice(type),
-        entry: BuiltInEffect(type: type),
-      );
-    }
-  }
-  return null;
-}
 
 /// What each kind of pedal is called.
 String pedalKindName(AppLocalizations l10n, PedalKind kind) => switch (kind) {

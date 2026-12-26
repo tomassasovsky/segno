@@ -12,6 +12,7 @@ import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
@@ -282,6 +283,13 @@ class SoundsRig {
           RepositoryProvider<LooperRepository>.value(value: repository),
           RepositoryProvider.value(value: settings),
           RepositoryProvider.value(value: persistence),
+          RepositoryProvider(
+            create: (_) => FxEdits(
+              looper: repository,
+              settings: settings,
+              persistence: persistence,
+            ),
+          ),
         ],
         child: MultiBlocProvider(
           providers: [

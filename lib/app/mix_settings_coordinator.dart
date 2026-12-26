@@ -288,6 +288,16 @@ class MixSettingsCoordinator {
   bool get acceptingEdits =>
       !_closed && _exclusiveCount == 0 && _recovery == null;
 
+  /// Completes when no exclusive work is left, so an edit [acceptingEdits]
+  /// refused can be tried again: controller values, a session change or a
+  /// restore. New work may start before the caller runs, so check again. Never
+  /// await it inside [runExclusive]: that work would wait for itself.
+  Future<void> get exclusiveSettled async {
+    while (_exclusiveCount > 0) {
+      await _exclusiveTail;
+    }
+  }
+
   /// Whether the last durable rollback, or an owed mix receipt, still needs
   /// explicit recovery.
   bool get recoveryRequired =>
