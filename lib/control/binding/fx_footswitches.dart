@@ -65,6 +65,11 @@ class FxFootswitches extends Equatable {
   ExternalSwitchSetup? _button(JackFootswitch on) =>
       external.forJack(on.jack).switchAt(on.index);
 
+  ExternalActivation? _row(JackFootswitch on, FxBindingTarget target) =>
+      _button(on)?.controls.activations
+          .where((row) => row.target == target)
+          .firstOrNull;
+
   /// The buttons of the footswitch [jack] is set up for: none for an
   /// expression pedal.
   List<JackFootswitch> onJack(PedalCtrlJack jack) => [
@@ -76,8 +81,9 @@ class FxFootswitches extends Equatable {
   List<FxBindingTarget> turnedBy(FxFootswitch on) => switch (on) {
     ConsoleFootswitch(:final key) => [?_binding(key)?.decodeTarget()],
     JackFootswitch() => [
-      for (final row in _button(on)?.controls.activations ?? const [])
-        (row as ExternalActivation).target,
+      for (final row
+          in _button(on)?.controls.activations ?? const <ExternalActivation>[])
+        row.target,
     ],
   };
 
@@ -93,20 +99,24 @@ class FxFootswitches extends Equatable {
   ];
 
   /// Has [to] alone turn [target] on and off, or nothing. A footswitch of the
-  /// console leaves what its press did before; a button on a jack can do both.
+  /// console leaves what its press did before and keeps its hold; a button on
+  /// a jack can do both. One that turns it already stays as it is.
   FxFootswitches moved(FxBindingTarget target, FxFootswitch? to) {
     var next = bindings.withoutTargets((each) => each == target);
     if (to case ConsoleFootswitch(:final key)) {
       final encoded = target.canonicalString();
+      final was = _binding(key);
       next = next.withBinding(
-        next
-                .lookup(key.button, bank: key.bank ?? 0)
-                ?.copyWith(
-                  target: encoded,
-                  behavior: BindingBehavior.toggle,
-                  scope: BindingScope.fixed,
-                ) ??
-            PedalBinding(key: key, target: encoded),
+        was == null
+            ? PedalBinding(key: key, target: encoded)
+            : was.decodeTarget() == target
+            ? was
+            : was.copyWith(
+                target: encoded,
+                behavior: BindingBehavior.toggle,
+                scope: BindingScope.fixed,
+                clearHold: was.decodeHoldTarget() == target,
+              ),
       );
     }
     var jacks = external;
@@ -116,7 +126,9 @@ class FxFootswitches extends Equatable {
           jacks,
           on,
           target,
-          on == to ? ExternalActivation(target: target) : null,
+          on == to
+              ? _row(on, target) ?? ExternalActivation(target: target)
+              : null,
         );
       }
     }
@@ -138,17 +150,7 @@ class FxFootswitches extends Equatable {
           final was = before._binding(key);
           next = was == null ? next.without(key) : next.withBinding(was);
         case JackFootswitch():
-          jacks = _with(
-            jacks,
-            on,
-            target,
-            before
-                ._button(on)
-                ?.controls
-                .activations
-                .where((row) => row.target == target)
-                .firstOrNull,
-          );
+          jacks = _with(jacks, on, target, before._row(on, target));
       }
     }
     return FxFootswitches(next, jacks);

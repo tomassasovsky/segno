@@ -77,6 +77,7 @@ Future<void> setBoardFootswitch(
   final cubit = context.read<ControlCubit>();
   final target = boardFootswitchTarget(pedal);
   final before = _read(cubit.state);
+  if (before.moved(target, to) == before) return;
 
   Future<bool> write(
     FxFootswitches Function(FxFootswitches now) change, {
