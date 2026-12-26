@@ -3929,6 +3929,39 @@ static void test_instrument_fx_spectral_resonator_rings(void) {
   CHECK(least < 0.03f && most > 0.12f && most < 0.21f);
 }
 
+/* Sines that rang and are taken away do not ring on when they are back. */
+static void test_instrument_fx_spectral_resonator_fewer(void) {
+  printf("test_instrument_fx_spectral_resonator_fewer\n");
+  enum { N = 48000 };
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR);
+  float v[LE_IFX_SRS_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_RESONATOR, v, LE_IFX_SRS_PARAMS) == LE_OK);
+  v[LE_IFX_SRS_FREQUENCY] = 60.0f;
+  v[LE_IFX_SRS_DECAY] = 20.0f;
+  v[LE_IFX_SRS_VOICES] = 1.0f;
+  v[LE_IFX_SRS_UNISON] = 3.0f;
+  void* d = srs_new(48000, v);
+  srs_noise(N);
+  srs_go(d, N);
+  CHECK(ifx_energy(g_ifx_out, 24000, N) > 1.0);
+  /* only the lowest 512 for a second, whose own ring dies away at once; the
+   * sound is a tone below them all, so that it does not fall asleep */
+  v[LE_IFX_SRS_UNISON] = 0.0f;
+  v[LE_IFX_SRS_DECAY] = 0.01f;
+  e->set_values(d, v);
+  for (int32_t i = 0; i < N; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = 0.001f;
+  srs_go(d, N);
+  CHECK(ifx_peak(g_ifx_out, N) > 0.0f && ifx_energy(g_ifx_out, 24000, N) < 0.1);
+  v[LE_IFX_SRS_UNISON] = 3.0f;
+  v[LE_IFX_SRS_DECAY] = 20.0f;
+  e->set_values(d, v);
+  srs_go(d, N);
+  const double back = ifx_energy(g_ifx_out, 0, N);
+  if (!(back < 1.0)) printf("  %g\n", back);
+  CHECK(back < 1.0);
+  free(d);
+}
+
 /* Each way it moves its sines: at every rate the sound stays about as loud
  * and changes, and it is the same each time. */
 static void test_instrument_fx_spectral_resonator_moves(void) {
@@ -4634,6 +4667,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_spectral_time_any();
   test_instrument_fx_spectral_resonator();
   test_instrument_fx_spectral_resonator_rings();
+  test_instrument_fx_spectral_resonator_fewer();
   test_instrument_fx_spectral_resonator_moves();
   test_instrument_fx_spectral_resonator_waits();
   test_instrument_fx_vocoder();

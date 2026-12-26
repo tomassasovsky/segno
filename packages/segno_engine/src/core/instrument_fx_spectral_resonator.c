@@ -283,6 +283,10 @@ static void srs_choose(spectral_resonator* d) {
 
   const int32_t sines = copies * 256 << (int32_t)v[LE_IFX_SRS_VOICES];
   d->sines = sines < MOST ? sines : MOST;
+  /* one that is gone is not to ring on when it comes back */
+  for (int k = 0; k < 2; ++k) {
+    memset(d->side[k].level + d->sines, 0, sizeof(float) * (size_t)(MOST - d->sines));
+  }
   d->sounding = copies * (int32_t)fx_log_param(v[LE_IFX_SRS_HARMONICS], 1.0f, 256.0f);
   d->shift = fx_exp2(-srs_kept(d, LE_IFX_SRS_SHIFT) / 12.0f);
   const float b = srs_kept(d, LE_IFX_SRS_PITCH) / 12.0f;
@@ -409,7 +413,10 @@ static void run_four(const spectral_resonator* d, srs_side* s, int32_t i, int he
     sounds[l] = i + l < d->sounding && turn[l] >= lowest && turn[l] <= highest;
     any |= sounds[l];
   }
-  if (!any) return;
+  if (!any) {
+    memset(level, 0, 4 * sizeof(float));
+    return;
+  }
   int heard = 0;
   for (int l = 0; l < 4; ++l) {
     if (!sounds[l]) {
