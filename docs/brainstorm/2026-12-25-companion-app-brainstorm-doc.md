@@ -31,6 +31,7 @@ live control on one page of small grey buttons. The direction since then:
 - **Songs** works with the console off: which tracks play in each part, the
   words, and the order of the set.
 - **Takes**: keep, trim, fix the balance and send.
+- **Edit** opens a downloaded take and changes it. See "Editing a performance".
 - **Left out:** the stage view, the pedal modes, the console's menu and Setup.
 
 The owner's example is
@@ -196,6 +197,45 @@ The same code is packaged for iOS and Android when a feature needs it.
   layout. It is a controller, not a companion.
 - Best when: only some extra faders are wanted.
 
+### Editing a performance
+
+The owner asked for this on 2026-12-26: download a full performance recording
+and edit it, "sort of like a DAW but way more specific for a looped recording".
+
+What makes it specific to loops:
+
+- **Rows are tracks and columns are times round the loop.** There are no clips
+  to line up, because everything already sits on the bar.
+- **One fix reaches every repeat.** An edit applies just here, in every chorus,
+  or every time. A wrong hit in a loop is fixed once.
+- **A bar can borrow another bar** of the same loop.
+- **An empty square brings the loop in**, so a loop that was started too late or
+  stopped too early can be fixed afterwards.
+- **A late loop moves back onto the beat** for the whole song.
+- **Parts can be cut, repeated, moved and made longer.**
+- **What was played live is not a loop.** It is edited where it happened, or
+  replaced by the same bars of another chorus, which line up because the loops
+  underneath are the same.
+- **Pedals can be changed afterwards**, because the clean sound is recorded.
+- The take itself is never changed. The result is sent as a song or as separate
+  tracks, or goes back to the console as a song to play live.
+
+What the console already keeps in a take: each input clean and as heard, the
+loops, the overdub layers, and a timed log of mutes, levels and pedal changes.
+What is still needed:
+
+- a way to fetch a take over the network. The demo's 1.7 MB per second of music
+  is an estimate, not a measurement;
+- the bar each loop started on, checked against real takes, and what a take
+  keeps of undo, clear and replace. SEG-50 works on that for the stems;
+- Segno's effects running on the tablet, or the console rendering the result;
+- a rule for finding a late loop or a stray hit. The demo plants both.
+
+On 2026-11-12 the owner turned down "our own editor" as months of work next to
+Ableton Live, which can already open a take. This editor is smaller: it changes
+loops and parts, and leaves detailed mixing to Live. The cost still needs a
+decision before it is planned.
+
 ### What it could do
 
 Ordered by what I would build first. "Needs" says what is missing beyond the
@@ -217,6 +257,7 @@ connection itself.
 | 12 | **Bandmate's monitor mix** | each player sets their own ears | per-output levels in the engine |
 | 13 | **Tempo shared with other apps** (Ableton Link) | play along with an iPad synth | licence check |
 | 14 | **Pads and keys** for the instruments | play without a MIDI keyboard | wired link only |
+| 15 | **Edit a take**: fix loops, cut and move parts | finish a recording without a computer | see "Editing a performance" |
 
 Number 1 alone is a useful product, and it exercises every part of the link.
 The owner called filming (8) a gimmick, so it is not in the demo.
