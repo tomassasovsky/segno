@@ -67,7 +67,7 @@ static float gat_default(int32_t p) {
 static float gat_clamp(int32_t p, float v) {
   switch (p) {
     case LE_IFX_GAT_THRESHOLD:
-      return fx_clamp(v, 0.0f, 1.0f);
+      return fx_clamp(v, 0.0f, 1.9952623f);
     case LE_IFX_GAT_RETURN:
       return fx_clamp(v, 0.0f, 24.0f);
     case LE_IFX_GAT_ATTACK:

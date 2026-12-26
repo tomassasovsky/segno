@@ -1,7 +1,7 @@
 /*
  * instrument_fx_side_eq.h — the filter a compressor's detector may hear
- * through (SEG-109), as Compressor and Glue Compressor after an instrument
- * share it: trapezoidal, one of six shapes.
+ * through (SEG-109), as Compressor, Glue Compressor and Gate after an
+ * instrument share it: trapezoidal, one of six shapes.
  */
 #ifndef SEGNO_INSTRUMENT_FX_SIDE_EQ_H
 #define SEGNO_INSTRUMENT_FX_SIDE_EQ_H

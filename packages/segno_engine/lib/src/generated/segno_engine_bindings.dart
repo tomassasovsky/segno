@@ -8883,7 +8883,7 @@ enum le_ifx_erosion_param {
 enum le_ifx_gate_param {
   LE_IFX_GAT_ON(0),
 
-  /// an amplitude, 0..1, 0.251
+  /// an amplitude, 0..1.995, 0.251
   LE_IFX_GAT_THRESHOLD(1),
 
   /// dB under it at which it closes, 0..24, 3

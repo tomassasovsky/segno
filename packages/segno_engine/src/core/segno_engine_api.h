@@ -7824,7 +7824,7 @@ typedef enum le_ifx_vinyl_param {
 /* LE_INST_FX_GATE's parameters: each one's range, then its default. */
 typedef enum le_ifx_gate_param {
   LE_IFX_GAT_ON = 0,
-  LE_IFX_GAT_THRESHOLD, /* an amplitude, 0..1, 0.251 */
+  LE_IFX_GAT_THRESHOLD, /* an amplitude, 0..1.995, 0.251 */
   LE_IFX_GAT_RETURN, /* dB under it at which it closes, 0..24, 3 */
   LE_IFX_GAT_ATTACK, /* 0.02..150 ms, 3.5 */
   LE_IFX_GAT_HOLD, /* 1..1500 ms, 10 */

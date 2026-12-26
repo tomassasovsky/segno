@@ -2410,6 +2410,14 @@ static void test_instrument_fx_gate(void) {
   v[LE_IFX_GAT_THRESHOLD] = 0.9f;
   ifx_run(GAT, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
   CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+  /* the threshold goes over full scale, up to 6 dB */
+  for (int32_t i = 0; i < N; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = 1.5f;
+  v[LE_IFX_GAT_THRESHOLD] = 1.9952623f;
+  ifx_run(GAT, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+  v[LE_IFX_GAT_THRESHOLD] = 1.4f;
+  ifx_run(GAT, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) > 1.4f);
 }
 
 static void test_instrument_fx_auto_filter_live(void) {
