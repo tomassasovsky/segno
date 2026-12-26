@@ -645,7 +645,7 @@ rules follow the Looper X.
   to -77). The old Chorus, Auto Pan and Shifter move with a wave of their
   own, which stands somewhere else in every render of Live, so they are
   checked over the first sound and against reference values: the Chorus is
-  -70 to -104, Shifter -53 or better but for one preset (-28) whose tone runs
+  -68 to -104, Shifter -53 or better but for one preset (-28) whose tone runs
   a hair faster. What is random cannot match sample for sample.
 - Auto Pan with its LFO switched off holds the gain in the middle. Live's
   gain grows without end there; none of its presets does that.
