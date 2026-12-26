@@ -221,8 +221,7 @@ class _Position extends StatelessWidget {
     return KeyedSubtree(
       key: const Key('stage_backing_position'),
       child: StagePanelSlider(
-        // Another file ends a drag on the last one.
-        key: ValueKey(file),
+        subject: file,
         label: l10n.stageBackingPosition,
         value: length > Duration.zero
             ? at.inMicroseconds / length.inMicroseconds
@@ -273,8 +272,10 @@ class _Files extends StatelessWidget {
     });
     final prepared = view.prepared;
     final backing = context.read<BackingCubit>();
+    final scale = StagePanelScale.of(context);
+    const height = _rows * _row + (_rows - 1) * _gap;
     return SizedBox(
-      height: _rows * _row + (_rows - 1) * _gap,
+      height: height,
       child: prepared.isEmpty
           ? Center(
               child: AppText(
@@ -286,28 +287,54 @@ class _Files extends StatelessWidget {
                 ),
               ),
             )
-          // An overlay of its own keeps the row in hand inside the list, at
-          // the panel's scale.
-          : Overlay.wrap(
-              child: ReorderableListView.builder(
-                padding: EdgeInsets.zero,
-                buildDefaultDragHandles: false,
-                onReorderItem: (from, to) =>
-                    backing.move(prepared[from].digest, to),
-                proxyDecorator: (child, _, _) =>
-                    ColoredBox(color: context.stagePalette.sheet, child: child),
-                itemCount: prepared.length,
-                itemBuilder: (context, index) {
-                  final item = prepared[index];
-                  return Padding(
-                    key: ValueKey(item.digest),
-                    padding: EdgeInsets.only(
-                      bottom: index == prepared.length - 1 ? 0 : _gap,
+          // The list follows a finger in screen pixels, so it is laid out at
+          // its size on the screen and drawn back up to the panel's. An
+          // overlay of its own keeps the row in hand inside it.
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                return FittedBox(
+                  child: SizedBox(
+                    width: width * scale,
+                    height: height * scale,
+                    child: Overlay.wrap(
+                      child: ReorderableListView.builder(
+                        padding: EdgeInsets.zero,
+                        buildDefaultDragHandles: false,
+                        onReorderItem: (from, to) =>
+                            backing.move(prepared[from].digest, to),
+                        proxyDecorator: (child, _, _) => ColoredBox(
+                          color: context.stagePalette.sheet,
+                          child: child,
+                        ),
+                        itemCount: prepared.length,
+                        itemBuilder: (context, index) {
+                          final item = prepared[index];
+                          final gap = index == prepared.length - 1 ? 0.0 : _gap;
+                          return SizedBox(
+                            key: ValueKey(item.digest),
+                            height: (_row + gap) * scale,
+                            child: FittedBox(
+                              child: SizedBox(
+                                width: width,
+                                height: _row + gap,
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: _FileRow(
+                                    index: index,
+                                    item: item,
+                                    view: view,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                    child: _FileRow(index: index, item: item, view: view),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
     );
   }

@@ -394,6 +394,23 @@ void main() {
       expect(named.digest, isNot(ghost.digest));
     });
 
+    test('a recalled load that Clear cancels is not Missing', () async {
+      final [a] = await prepare(['a.wav']);
+      await player.play();
+      final saved = player.capture(f.settings.mix);
+      player.clear();
+      final gate = Completer<void>();
+      f.decoder.beforeDecode = () => gate.future;
+      final recall = player.recall(saved);
+      await pumpQueue();
+      expect(f.repository.state.loading, a.digest);
+      player.clear();
+      gate.complete();
+      await recall;
+      expect(player.state.missing, isEmpty);
+      expect(player.state.loaded, isNull);
+    });
+
     test('recalling the file already loaded stops it at 0', () async {
       final [a] = await prepare(['a.wav']);
       player.select(a.digest);

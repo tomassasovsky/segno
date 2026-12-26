@@ -386,12 +386,16 @@ class BackingPlayer {
       ),
     );
     await _refreshMissing(also: loaded);
+    final refusals = _state.failureCount;
     if (loaded == null) {
       clear();
     } else if (_repository.state.loaded == loaded.digest) {
       _emit(_state.copyWith(loaded: loaded));
       await _restage();
-    } else if (!await _load(loaded, play: false)) {
+    } else if (!await _load(loaded, play: false) &&
+        // Every refusal is counted. With none, a later command took the
+        // load's place, and what it did stands.
+        _state.failureCount != refusals) {
       // Keep the session's reference to it, as a Missing one, so the next
       // Save still names it (D9: never dropped silently; review of P5, L1).
       _repository.clear();

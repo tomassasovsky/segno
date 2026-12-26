@@ -678,10 +678,43 @@ void main() {
           sampleRate: 48000,
         ),
       );
+      // The same list once the backing has moved on to its second file.
+      const next = BackingState(
+        prepared: [
+          song,
+          BackingItem(digest: 'b', name: 'Slow blues'),
+          BackingItem(digest: 'c', name: 'Gone'),
+        ],
+        loaded: BackingItem(digest: 'b', name: 'Slow blues'),
+        selected: 'b',
+        missing: {'c'},
+        player: BackingPlayerState(
+          loaded: 'b',
+          transport: BackingTransport.playing,
+          position: 48000,
+          frames: 300 * 48000,
+          sampleRate: 48000,
+        ),
+      );
       Finder key(String name) => find.byKey(Key(name));
+      Finder positionText(String text) => find.descendant(
+        of: key('stage_backing_position'),
+        matching: find.text(text),
+      );
 
-      Future<void> open(WidgetTester tester, [BackingState? state]) async {
+      Future<void> open(
+        WidgetTester tester, [
+        BackingState? state,
+        Stream<BackingCubitState>? then,
+      ]) async {
         backingState(state ?? files);
+        if (then != null) {
+          whenListen(
+            backing,
+            then,
+            initialState: BackingCubitState(backing: state ?? files),
+          );
+        }
         await pump(tester);
         StageBackingPanelHost.show();
         await tester.pump();
@@ -736,6 +769,85 @@ void main() {
         await tester.pumpAndSettle();
         verify(() => backing.move('a', 1)).called(1);
         verifyNever(() => backing.play());
+      });
+
+      // The panel shrinks to fit a window this low.
+      for (final height in [1080.0, 640.0]) {
+        testWidgets('the row in hand follows the finger and lands under it in '
+            'a window ${height.round()} high', (tester) async {
+          backingState(files);
+          await pump(tester);
+          tester.view.physicalSize = Size(1920, height);
+          await tester.pump();
+          StageBackingPanelHost.show();
+          await tester.pumpAndSettle();
+          final grips = find.byType(ReorderGrip);
+          final first = tester.getCenter(grips.at(0));
+          final second = tester.getCenter(grips.at(1));
+          final step = second.dy - first.dy;
+          expect(step, height == 1080 ? greaterThan(68) : lessThan(50));
+
+          final drag = await tester.startGesture(first);
+          await tester.pump(const Duration(milliseconds: 50));
+          // Off the start, then on in small steps to the last row.
+          var at = first;
+          for (var i = 0; i < 40; i++) {
+            at += Offset(0, step * 2 / 40);
+            await drag.moveTo(at);
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          final held = find.descendant(
+            of: find.byKey(const Key('stage_backing_panel')),
+            matching: find.text('Groove in A'),
+          );
+          expect(held, findsOneWidget);
+          expect(tester.getCenter(held).dy, closeTo(at.dy, 1.5));
+          await drag.up();
+          await tester.pumpAndSettle();
+          verify(() => backing.move('a', 2)).called(1);
+        });
+      }
+
+      testWidgets('the position keeps the focus when the backing moves to its '
+          'next file', (tester) async {
+        final states = StreamController<BackingCubitState>.broadcast();
+        addTearDown(states.close);
+        await open(tester, null, states.stream);
+        FocusNode focus() => FocusManager.instance.primaryFocus!;
+        final slider = find.descendant(
+          of: key('stage_backing_position'),
+          matching: find.byType(CustomPaint),
+        );
+        Focus.of(tester.element(slider.first)).requestFocus();
+        await tester.pump();
+        final node = focus();
+        states.add(const BackingCubitState(backing: next));
+        await tester.pump();
+        await tester.pump();
+        expect(positionText('0:01 / 5:00'), findsOneWidget);
+        expect(focus(), same(node));
+      });
+
+      testWidgets('a drag on the position is dropped when the backing moves to '
+          'its next file', (tester) async {
+        final states = StreamController<BackingCubitState>.broadcast();
+        addTearDown(states.close);
+        await open(tester, null, states.stream);
+        final slider = tester.getRect(key('stage_backing_position'));
+        final drag = await tester.startGesture(
+          Offset(slider.center.dx, slider.bottom - 6),
+        );
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        states.add(const BackingCubitState(backing: next));
+        await tester.pump();
+        await tester.pump();
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        expect(positionText('0:01 / 5:00'), findsOneWidget);
+        await drag.up();
+        await tester.pump();
+        verifyNever(() => backing.seek(any()));
       });
 
       testWidgets('a touch on the position plays from there', (tester) async {
