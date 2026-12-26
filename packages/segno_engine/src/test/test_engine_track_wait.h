@@ -1331,13 +1331,18 @@ static void tw_do(tw_rig* r, const tw_press* p) {
       break;
     }
     case TW_RECORD: {
+      int armed = 0; /* another Record, which may win the grid they share */
+      for (int o = 0; o < TW_TRACKS; ++o) {
+        armed |= o != ch && e->tracks[o].pending_record;
+      }
+      r->uneven |= armed;
       const int32_t rc = le_engine_record(e, ch);
       if (rc == LE_OK && may_run) tw_called_off(r, c);
       if (rc != LE_OK || p->frames == 0) break;
       drain(e);
       tw_run(e, 1);
       /* A first take may go on to its bar's end. */
-      if (told && st != LE_TRACK_RECORDING && tw_word(r, c) == was) {
+      if (told && !armed && st != LE_TRACK_RECORDING && tw_word(r, c) == was) {
         tw_fault(r, "a Record did nothing");
       }
       break;
