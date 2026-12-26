@@ -95,25 +95,31 @@ void main() {
         settings = SettingsRepository(store: store);
       });
 
-      test('the track keeps its old name, and a later save cannot write the '
-          'refused one (SEG-152)', () async {
-        final errors = <Object>[];
-        final cubit = _LoggedCubit(settings: settings, errors: errors);
-        addTearDown(cubit.close);
-        final results = <TrackRenameResult>[];
-        await cubit.rename(1, 'Guitar', onResult: results.add);
-        expect(results, [TrackRenameResult.failed]);
-        expect(errors, [isStateError]);
-        expect(cubit.state.given, isEmpty);
+      blocTest<TracksCubit, TracksState>(
+        'the track keeps its old name, and a later save cannot write the '
+        'refused one (SEG-152)',
+        build: () => TracksCubit(settings: settings),
+        act: (cubit) async {
+          final results = <TrackRenameResult>[];
+          await cubit.rename(1, 'Guitar', onResult: results.add);
+          expect(results, [TrackRenameResult.failed]);
+          expect(cubit.state.given, isEmpty);
 
-        store.full = false;
-        await cubit.save();
-        expect(await settings.loadTrackNames(), isEmpty);
-        await cubit.rename(1, 'Bass', onResult: results.add);
-        expect(results.last, TrackRenameResult.saved);
-        expect(cubit.state.given, {1: 'Bass'});
-        expect(await settings.loadTrackNames(), {1: 'Bass'});
-      });
+          store.full = false;
+          await cubit.save();
+          expect(await settings.loadTrackNames(), isEmpty);
+          await cubit.rename(1, 'Bass', onResult: results.add);
+          expect(results.last, TrackRenameResult.saved);
+        },
+        // The stored names, read first.
+        skip: 1,
+        expect: () => [
+          isA<TracksState>().having((s) => s.given, 'names', {1: 'Bass'}),
+        ],
+        errors: () => [isStateError],
+        verify: (_) async =>
+            expect(await settings.loadTrackNames(), {1: 'Bass'}),
+      );
     });
 
     test('a rename cancelled while a session operation holds it is dropped '
@@ -323,18 +329,6 @@ class _RefusingStore extends FakeKeyValueStore {
   Future<void> setString(String key, String value) async {
     if (full) throw StateError('disk full');
     await super.setString(key, value);
-  }
-}
-
-class _LoggedCubit extends TracksCubit {
-  new({required super.settings, required this.errors});
-
-  final List<Object> errors;
-
-  @override
-  void onError(Object error, StackTrace stackTrace) {
-    errors.add(error);
-    super.onError(error, stackTrace);
   }
 }
 
