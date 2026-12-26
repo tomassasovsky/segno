@@ -925,7 +925,7 @@ class MixSettingsCoordinator {
       // [flush].
       var tried = 0;
       bool saves() => _savedAdoption != _adoptions && tried != _adoptions;
-      if (_interfaceDue) {
+      if (_interfaceDue && (!_closed || _pending.isNotEmpty)) {
         final loaded = await loadInterface();
         if (!loaded.isOk) {
           outcome = loaded;
@@ -1273,7 +1273,10 @@ class MixSettingsCoordinator {
 
   Future<MixSettingsOutcome> _flushEdits() async {
     if (_draining case final draining?) await draining;
-    if (_savedAdoption != _adoptions || _interfaceDue) await _startDrain();
+    // Closing leaves an interface that just opened as it is.
+    if (_savedAdoption != _adoptions || (_interfaceDue && !_closed)) {
+      await _startDrain();
+    }
     return _recovery ?? _applied;
   }
 
