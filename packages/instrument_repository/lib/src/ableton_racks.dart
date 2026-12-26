@@ -84,8 +84,8 @@ AbletonSound? _rackSound(AbletonPreset rack, String name) {
   ];
   if (chains.isEmpty) return null;
   final router = EffectRouter([
-    for (final each in contents.returns)
-      (_returnPathOf(each), (output: _outputOf(each), sends: _sendsOf(each))),
+    for (final (i, each) in contents.returns.indexed)
+      (_returnPathOf(each), _returnRouteOf(each, i)),
   ]);
   if (chains case [final only]
       when only.pad == null &&
@@ -359,6 +359,16 @@ int? _outputOf(RackChain chain) {
     throw const _NotPlayed();
   }
   return output;
+}
+
+/// Where the return [chain] at [place] plays to; throws when that is itself,
+/// which effects side by side would hide from [rackPartsOf].
+EffectRoute _returnRouteOf(RackChain chain, int place) {
+  final (:output, :sends) = (output: _outputOf(chain), sends: _sendsOf(chain));
+  if (output == place || (sends.elementAtOrNull(place) ?? 0) != 0) {
+    throw const _NotPlayed();
+  }
+  return (output: output, sends: sends);
 }
 
 /// The gain [chain] sends each return, without the ones after the last it

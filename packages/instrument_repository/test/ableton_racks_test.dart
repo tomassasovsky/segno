@@ -637,6 +637,38 @@ void main() {
     expect(rackPartsOf(sound), hasLength(6));
   });
 
+  test('a return that plays into itself through effects side by side does '
+      'not play', () {
+    for (final (output, sends) in [
+      ('AudioOut/RELATIVE/DeviceIn.PARENT.R0,ChainIn', const <double>[]),
+      ('AudioOut/None', const [0.5]),
+    ]) {
+      for (final effects in [
+        effect('Delay'),
+        side([
+          rackChain([effect('Delay')]),
+          rackChain([effect('Vinyl')]),
+        ]),
+      ]) {
+        final sound = soundOfRack(
+          read(
+            rackPreset(
+              [
+                rackChain([drift], sends: [1]),
+              ],
+              'InstrumentGroupDevice',
+              const {'On': 'true'},
+              [
+                rackChain([effects], output: output, sends: sends),
+              ],
+            ),
+          ),
+        );
+        expect(sound, isNull, reason: '$output $sends');
+      }
+    }
+  });
+
   test("a return's effects side by side keep where it plays to", () {
     final sound = soundOfRack(
       read(
