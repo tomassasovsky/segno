@@ -1569,6 +1569,8 @@ void main() {
             async.elapse(const Duration(milliseconds: 100));
             rig.refuseAfterLoad = false;
             if (rig.engine.mixResult != le.EngineResult.ok) {
+              // What was refused is no edit of the session either.
+              if (started) expect(rig.unsaved, isFalse, reason: '$log');
               rig.engine.mixResult = le.EngineResult.ok;
               // The console's own, so no edit of the session.
               final db = unique();
