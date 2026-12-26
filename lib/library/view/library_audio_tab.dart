@@ -167,10 +167,70 @@ class LibraryAudioHeadings extends StatelessWidget {
   }
 }
 
-/// The list's rows, or one line when it has none to show.
-class LibraryAudioRows extends StatelessWidget {
+/// Each row's height, its gap included.
+const double _rowExtent = 92;
+
+/// The list's rows, or one line when it has none to show. A file that is
+/// selected is scrolled into view.
+class LibraryAudioRows extends StatefulWidget {
   /// Creates the rows.
   const new({super.key});
+
+  @override
+  State<LibraryAudioRows> createState() => _LibraryAudioRowsState();
+}
+
+class _LibraryAudioRowsState extends State<LibraryAudioRows> {
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The Library can open on a recording that is selected already.
+    _reveal();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Brings the selected row into view, once the list that holds it is laid
+  /// out.
+  void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || !_scroll.hasClients) return;
+    final state = context.read<LibraryAudioCubit>().state;
+    final at = state.items.indexWhere((i) => i.key == state.selectedKey);
+    if (at < 0) return;
+    final position = _scroll.position;
+    final top = at * _rowExtent;
+    final bottom = top + _rowExtent - position.viewportDimension;
+    if (position.pixels > top) {
+      _scroll.jumpTo(top);
+    } else if (position.pixels < bottom) {
+      _scroll.jumpTo(bottom);
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocListener<LibraryAudioCubit, LibraryAudioState>(
+        listenWhen: (previous, current) =>
+            previous.selectedKey != current.selectedKey &&
+            current.selectedKey != null,
+        listener: (_, _) => _reveal(),
+        child: LibraryAudioRowList(controller: _scroll),
+      );
+}
+
+/// The rows of [LibraryAudioRows], scrolled by [controller].
+class LibraryAudioRowList extends StatelessWidget {
+  /// Creates the list.
+  const new({required this.controller, super.key});
+
+  /// Scrolls the rows.
+  final ScrollController controller;
 
   @override
   Widget build(BuildContext context) {
@@ -189,8 +249,9 @@ class LibraryAudioRows extends StatelessWidget {
     final cubit = context.read<LibraryAudioCubit>();
     return ListView.builder(
       key: Key('library_audio_rows_${state.folder.name}'),
+      controller: controller,
       padding: EdgeInsets.zero,
-      itemExtent: 92,
+      itemExtent: _rowExtent,
       itemCount: items.length,
       itemBuilder: (context, i) {
         final item = items[i];
@@ -309,16 +370,23 @@ class LibraryAudioSide extends StatelessWidget {
     final saved = context.select<LibraryAudioCubit, bool>(
       (c) => c.state.folder == LibraryAudioFolder.saved,
     );
+    final unlisted = context.select<LibraryAudioCubit, LibraryUnlisted?>(
+      (c) => c.state.unlisted,
+    );
+    final l10n = context.l10n;
     return Padding(
       key: const Key('library_audio_side'),
       padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       child: item == null
-          ? LibraryPreviewNotice(
-              saved
-                  ? context.l10n.librarySavedAudioNoSelection
-                  : context.l10n.libraryAudioNoSelection,
-              textKey: const Key('library_audio_no_selection'),
-            )
+          ? LibraryPreviewNotice(switch (unlisted) {
+              LibraryRecordingOnDrive(:final drive) =>
+                l10n.libraryRecordingOnDrive(libraryDriveName(l10n, drive)),
+              LibraryRecordingDriveGone() => l10n.libraryRecordingDriveGone,
+              LibraryRecordingSaving() => l10n.libraryRecordingSaving,
+              LibraryRecordingGone() => l10n.libraryRecordingGone,
+              null when saved => l10n.librarySavedAudioNoSelection,
+              null => l10n.libraryAudioNoSelection,
+            }, textKey: const Key('library_audio_no_selection'))
           // One file's foot does not turn into another's.
           : LibraryAudioDetail(key: ValueKey(item.key), item: item),
     );

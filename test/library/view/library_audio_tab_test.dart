@@ -151,8 +151,13 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
+  Future<void> press(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
   /// Pumps the Library at the pen's 1920 x 1080 and shows its Audio
-  /// section.
+  /// section, or opens it on [recording].
   Future<void> openAudio(
     WidgetTester tester, {
     StorageRepository? volumes,
@@ -160,6 +165,7 @@ void main() {
     GuardRegistry? guards,
     StorageCubit? storageCubit,
     BackingPlayer? backing,
+    ValueNotifier<String?>? recording,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: const LooperState());
@@ -194,13 +200,12 @@ void main() {
               value: storageCubit ?? mockStorageCubit(),
             ),
           ],
-          child: const LibraryPage(),
+          child: LibraryPage(recording: recording),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('library_tab_audio')));
-    await tester.pumpAndSettle();
+    if (recording == null) await press(tester, 'library_tab_audio');
   }
 
   Finder row(String key) => find.byKey(Key('library_audio_row_$key'));
@@ -215,11 +220,6 @@ void main() {
         find.byKey(const Key('library_audio_preview')),
       )
       .playing;
-
-  Future<void> press(WidgetTester tester, String key) async {
-    await tester.tap(find.byKey(Key(key)));
-    await tester.pumpAndSettle();
-  }
 
   /// Selects [take] and copies it alone, up to where the copy first waits.
   Future<void> copy(WidgetTester tester, CaptureSummary take) async {
@@ -958,5 +958,99 @@ void main() {
       inCard(find.text(l10n.libraryAudioDeleteWaits('Exporting Evening loop'))),
       findsOneWidget,
     );
+  });
+
+  group('opened from a saved take’s notice (SEG-142)', () {
+    late ValueNotifier<String?> recording;
+
+    setUp(() => recording = ValueNotifier(null));
+    tearDown(() => recording.dispose());
+
+    testWidgets('shows Audio with the take selected, Rename beside it', (
+      tester,
+    ) async {
+      recording.value = single.path;
+      await openAudio(tester, recording: recording);
+
+      expect(inCard(find.text('Evening loop')), findsOneWidget);
+      expect(find.byKey(const Key('library_audio_rename')), findsOneWidget);
+    });
+
+    testWidgets('an open Library goes to the take and scrolls to it, whatever '
+        'it showed', (tester) async {
+      final takes = [for (var i = 0; i < 30; i++) take('Take $i')];
+      when(() => performance.listCaptures()).thenAnswer((_) async => takes);
+      await openAudio(tester, recording: recording);
+      expect(find.byKey(const Key('library_audio_side')), findsNothing);
+
+      recording.value = takes[25].path;
+      await tester.pumpAndSettle();
+      expect(inCard(find.text('Take 25')), findsOneWidget);
+      expect(row(takes[25].path).hitTestable(), findsOneWidget);
+
+      await press(tester, 'library_audio_folder_saved');
+      recording.value = takes[1].path;
+      await tester.pumpAndSettle();
+      expect(inCard(find.text('Take 1')), findsOneWidget);
+
+      await tester.drag(
+        find.byKey(const Key('library_audio_rows_performances')),
+        const Offset(0, -2000),
+      );
+      await tester.pumpAndSettle();
+      expect(row(takes[1].path).hitTestable(), findsNothing);
+      recording.value = takes[1].path;
+      await tester.pumpAndSettle();
+      expect(row(takes[1].path).hitTestable(), findsOneWidget);
+    });
+
+    PerformanceManifest manifest({required bool finalized}) =>
+        PerformanceManifest(
+          slug: 'take',
+          finalized: finalized,
+          native: const {},
+        );
+
+    for (final (why, folder, found, text) in [
+      (
+        'is on the connected drive',
+        'usb/Segno/Performances',
+        manifest(finalized: true),
+        (AppLocalizations l) => l.libraryRecordingOnDrive('USB'),
+      ),
+      (
+        'is on a drive that is gone',
+        'gone/Segno/Performances',
+        null,
+        (AppLocalizations l) => l.libraryRecordingDriveGone,
+      ),
+      (
+        'is still being written',
+        'exports',
+        manifest(finalized: false),
+        (AppLocalizations l) => l.libraryRecordingSaving,
+      ),
+      (
+        'was renamed or deleted',
+        'exports',
+        null,
+        (AppLocalizations l) => l.libraryRecordingGone,
+      ),
+    ]) {
+      testWidgets('a take that $why is not in the list, and Audio says so '
+          'until another is selected', (tester) async {
+        when(performance.exportsRoot)
+            .thenAnswer((_) async => '${temp.path}/exports');
+        when(() => performance.readManifest(any())).thenReturn(found);
+        recording.value = '${temp.path}/$folder/take';
+        await openAudio(tester, recording: recording);
+        expect(inCard(find.text(text(l10n))), findsOneWidget);
+
+        await tester.tap(row(single.path));
+        await tester.pumpAndSettle();
+        expect(inCard(find.text('Evening loop')), findsOneWidget);
+        expect(find.text(text(l10n)), findsNothing);
+      });
+    }
   });
 }

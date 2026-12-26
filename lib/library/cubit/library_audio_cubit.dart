@@ -192,6 +192,41 @@ class LibraryAudioCubit({
     if (item != null) await select(item);
   }
 
+  /// Shows the recording in the directory [path], selected in Performances;
+  /// one the list does not have says why ([LibraryAudioState.unlisted]).
+  Future<void> showRecording(String path) async {
+    openFolder(LibraryAudioFolder.performances);
+    stopPreview();
+    // Selected afresh, so the list scrolls to it even if it was selected.
+    emit(state.copyWith(query: '', clearSelection: true));
+    final request = ++_selectRequest;
+    await load();
+    if (isClosed || request != _selectRequest || state.loadFailed) return;
+    final item = state.recordings.where((i) => i.key == path).firstOrNull;
+    if (item != null) return await select(item);
+    final unlisted = await _whyUnlisted(path);
+    if (isClosed || request != _selectRequest) return;
+    emit(state.copyWith(unlisted: unlisted));
+  }
+
+  Future<LibraryUnlisted> _whyUnlisted(String path) async {
+    final manifest = _performance.readManifest(path);
+    final drive = _storage.current
+        .where((v) => v.mountPoint != null)
+        .where((v) => path.startsWith('${v.mountPoint}/'))
+        .firstOrNull;
+    if (drive != null && manifest != null) {
+      return LibraryRecordingOnDrive(drive.label);
+    }
+    if (drive == null &&
+        !path.startsWith('${await _performance.exportsRoot()}/')) {
+      return const LibraryRecordingDriveGone();
+    }
+    return manifest != null && !manifest.finalized
+        ? const LibraryRecordingSaving()
+        : const LibraryRecordingGone();
+  }
+
   /// Whether the last copy failed and the selected item has said so: moving
   /// on from it drops the message.
   bool get _failureSeen => state.selectedExport is LibraryExportFailed;

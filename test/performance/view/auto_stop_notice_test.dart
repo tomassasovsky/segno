@@ -108,6 +108,7 @@ void main() {
       final en = lookupAppLocalizations(const Locale('en'));
       expect(said.titles, [en.perfStoppedDiskFull]);
       expect(said.shown.single.body, isNull);
+      expect(said.shown.single.action!.label(en), en.stageLibrary);
       await tester.pump(const Duration(seconds: 10));
     });
 

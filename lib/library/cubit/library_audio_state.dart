@@ -286,6 +286,45 @@ enum LibraryRenameProblem {
   failed,
 }
 
+/// Why the recording the Library was asked to show is not in its list.
+sealed class LibraryUnlisted extends Equatable {
+  const new();
+
+  @override
+  List<Object?> get props => const [];
+}
+
+/// It was recorded to the USB drive called [drive], which is connected: the
+/// list holds the console's own recordings.
+final class LibraryRecordingOnDrive extends LibraryUnlisted {
+  /// Creates the reason for a recording on [drive].
+  const new(this.drive);
+
+  /// The drive's label; empty when it has none.
+  final String drive;
+
+  @override
+  List<Object?> get props => [drive];
+}
+
+/// It was recorded to a USB drive that is not connected.
+final class LibraryRecordingDriveGone extends LibraryUnlisted {
+  /// Creates the reason.
+  const new();
+}
+
+/// Its files are still being written.
+final class LibraryRecordingSaving extends LibraryUnlisted {
+  /// Creates the reason.
+  const new();
+}
+
+/// It was renamed or deleted.
+final class LibraryRecordingGone extends LibraryUnlisted {
+  /// Creates the reason.
+  const new();
+}
+
 /// A file playing through Listen.
 class LibraryAudioPreview extends Equatable {
   /// Creates the preview of the item [key].
@@ -349,6 +388,7 @@ class LibraryAudioState extends Equatable {
     this.mixdowns = const [],
     this.saved = const [],
     this.selectedKey,
+    this.unlisted,
     this.peaks,
     this.preview,
     this.previewRefusal,
@@ -382,6 +422,10 @@ class LibraryAudioState extends Equatable {
 
   /// The selected item's key.
   final String? selectedKey;
+
+  /// Why the recording the Library was asked to show is not in the list, or
+  /// null. A selection clears it.
+  final LibraryUnlisted? unlisted;
 
   /// The selected item's waveform, once read; null while reading or when it
   /// does not read.
@@ -452,6 +496,7 @@ class LibraryAudioState extends Equatable {
     List<LibraryMixdown>? mixdowns,
     List<LibrarySavedAudio>? saved,
     String? selectedKey,
+    LibraryUnlisted? unlisted,
     List<double>? peaks,
     LibraryAudioPreview? preview,
     LibraryListenRefusal? previewRefusal,
@@ -477,6 +522,9 @@ class LibraryAudioState extends Equatable {
     mixdowns: mixdowns ?? this.mixdowns,
     saved: saved ?? this.saved,
     selectedKey: clearSelection ? null : (selectedKey ?? this.selectedKey),
+    unlisted: clearSelection || selectedKey != null
+        ? unlisted
+        : (unlisted ?? this.unlisted),
     peaks: clearPeaks || clearSelection ? null : (peaks ?? this.peaks),
     preview: clearPreview ? null : (preview ?? this.preview),
     previewRefusal: clearRefusal
@@ -503,6 +551,7 @@ class LibraryAudioState extends Equatable {
     mixdowns,
     saved,
     selectedKey,
+    unlisted,
     peaks,
     preview,
     previewRefusal,

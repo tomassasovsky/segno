@@ -221,7 +221,11 @@ void main() {
     double? rendering,
     StorageCubit? storageCubit,
     BackingPlayer? backing,
+    ({String path, PerformanceManifest? manifest})? opensOn,
+    double textScale = 1,
   }) async {
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -327,6 +331,11 @@ void main() {
           (_) async =>
               Float32List.fromList([for (final bar in _bars) bar / 240]),
         );
+    when(performance.exportsRoot)
+        .thenAnswer((_) async => '${temp.path}/exports');
+    when(() => performance.readManifest(any())).thenReturn(opensOn?.manifest);
+    final recording = ValueNotifier(opensOn?.path);
+    addTearDown(recording.dispose);
     final pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
     final looper = _MockLooperBloc();
@@ -359,12 +368,13 @@ void main() {
               value: storageCubit ?? mockStorageCubit(),
             ),
           ],
-          child: const LibraryPage(),
+          child: LibraryPage(recording: recording),
         ),
       ),
       locale: locale,
     );
     await tester.pumpAndSettle();
+    if (opensOn != null) return;
     await tester.tap(find.byKey(const Key('library_tab_audio')));
     await tester.pumpAndSettle();
   }
@@ -533,6 +543,47 @@ void main() {
       );
       await tester.pumpAndSettle();
     });
+  }
+
+  // Opened from a saved take's notice (SEG-142): the take, and a take the
+  // list does not hold.
+  for (final (language, locale, textScale) in const [
+    ('', null, 1.0),
+    ('es_', Locale('es'), 1.0),
+    ('large_', null, 1.3),
+  ]) {
+    shoot('${language}from_notice', (tester) async {
+      await pump(
+        tester,
+        locale: locale,
+        textScale: textScale,
+        opensOn: (path: '${temp.path}/exports/$take1', manifest: null),
+      );
+    });
+    for (final (name, path, finalized) in const [
+      ('on_drive', 'usb/Segno/Performances/x', true),
+      ('drive_gone', 'gone/Segno/Performances/x', null),
+      ('still_saving', 'exports/x', false),
+      ('renamed_or_deleted', 'exports/x', null),
+    ]) {
+      shoot('${language}from_notice_$name', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          textScale: textScale,
+          opensOn: (
+            path: '${temp.path}/$path',
+            manifest: finalized == null
+                ? null
+                : PerformanceManifest(
+                    slug: 'x',
+                    finalized: finalized,
+                    native: const {},
+                  ),
+          ),
+        );
+      });
+    }
   }
 
   shoot('load_failed', (tester) => pump(tester, unreadable: true));

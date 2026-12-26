@@ -2851,7 +2851,15 @@ void main() {
   // SEG-232: the saved take and a stop on its own, said in the band's
   // centre with the session name kept at the edge (Performance recording:
   // saved, auto-stop).
-  for (final scene in const ['saved', 'auto_stop']) {
+  for (final (scene, locale, reason) in [
+    ('saved', null, null),
+    ('es_saved', const Locale('es'), null),
+    for (final reason in PerformanceStopReason.values) ...[
+      ('stopped_${reason.name}', null, reason),
+      ('es_stopped_${reason.name}', const Locale('es'), reason),
+    ],
+  ]) {
+    final saved = reason == null;
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
       final states = StreamController<PerformanceRecorderState>();
@@ -2859,12 +2867,12 @@ void main() {
       whenListen(
         performanceRecorder,
         states.stream,
-        initialState: scene == 'saved'
+        initialState: saved
             ? const PerformanceRecorderRendering(percent: 100)
             : const PerformanceRecorderIdle(),
       );
-      await pump(tester);
-      if (scene == 'saved') {
+      await pump(tester, locale: locale);
+      if (saved) {
         states.add(
           const PerformanceRecorderCompleted(
             PerformanceRecordDone('/a/take'),
@@ -2894,8 +2902,14 @@ void main() {
           Notice(
             id: AppNoticeId.performance,
             tone: NoticeTone.warning,
-            title: (l10n) => perfStoppedTitle(l10n, PerformanceStopReason.idle),
-            body: (l10n) => l10n.perfStoppedKept,
+            title: (l10n) => perfStoppedTitle(l10n, reason),
+            body: reason == PerformanceStopReason.idle
+                ? (l10n) => l10n.perfStoppedKept
+                : null,
+            action: NoticeAction(
+              label: (l10n) => l10n.stageLibrary,
+              onPressed: () {},
+            ),
             explains: true,
           ),
         );
@@ -2905,7 +2919,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
-      if (scene == 'saved') {
+      if (saved && locale == null) {
         // Too long for one line: the facts take a second line, and the
         // Library button stays (part 3's band rule).
         expect(

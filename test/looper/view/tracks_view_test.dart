@@ -39,6 +39,7 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -6128,6 +6129,41 @@ void main() {
       expect(said.shown.single.tone, NoticeTone.warning);
       await tester.pump(const Duration(seconds: 10));
     });
+
+    for (final (name, result, glitch) in const [
+      ('saved', PerformanceRecordDone('/tmp/perf-1'), false),
+      ('dropped frames', PerformanceRecordDone('/tmp/perf-1'), true),
+      ('partial', PerformanceRecordPartial('/tmp/perf-1'), false),
+    ]) {
+      testWidgets('the $name notice opens the Library on the take (SEG-142)', (
+        tester,
+      ) async {
+        whenListen(
+          performanceRecorder,
+          Stream.value(PerformanceRecorderCompleted(result, hadGlitch: glitch)),
+          initialState: const PerformanceRecorderIdle(),
+        );
+        seed(const LooperState(tracks: [Track()]));
+        final pushed = <Route<dynamic>>[];
+        await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
+        await tester.pump();
+        pushed.clear();
+
+        said.shown.single.action!.onPressed();
+        await tester.idle();
+        final route = pushed.single as PageRouteBuilder<dynamic>;
+        expect(route.settings.name, segnoLibraryRouteName);
+        // Taken down before it builds against this test's providers.
+        final page = route.pageBuilder(
+          tester.element(find.byType(Navigator).first),
+          kAlwaysCompleteAnimation,
+          kAlwaysDismissedAnimation,
+        );
+        expect((page as LibraryPage).recording!.value, '/tmp/perf-1');
+        segnoNavigatorKey.currentState!.removeRoute(route);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
 
     testWidgets('a short-capture auto-discard is said in the band', (
       tester,
