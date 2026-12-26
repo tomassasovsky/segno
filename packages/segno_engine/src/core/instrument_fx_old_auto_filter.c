@@ -304,7 +304,8 @@ static void oaf_wave_start(old_auto_filter* d) {
     float at = from + (k == 0 ? 0.0f : ahead);
     if (at >= 360.0f) at -= 360.0f;
     /* at the tempo a cycle starts with its first step */
-    d->ch[k].phase = at * ((float)OAF_WAVE / 360.0f) + (sync ? d->by[k] : 0.0f);
+    const float phase = at * ((float)OAF_WAVE / 360.0f) + (sync ? d->by[k] : 0.0f);
+    d->ch[k].phase = phase - (float)OAF_WAVE * floorf(phase / (float)OAF_WAVE);
     d->ch[k].clock = from / 360.0f;
   }
 }
@@ -350,6 +351,7 @@ static void oaf_set_values(void* p, const float* v) {
                                     LE_IFX_OAF_LFO_SPIN_ON, LE_IFX_OAF_LFO_PHASE,
                                     LE_IFX_OAF_LFO_OFFSET};
   const int32_t type = d->type, circuit = d->circuit, steep = d->steep;
+  const int quantized = oaf_quantizes(d);
   int again = 0;
   for (int i = 0; i < 5; ++i) again |= d->v.now[starts[i]] != v[starts[i]];
   fx_glide_to(&d->v, v, oaf_jumps);
@@ -357,6 +359,8 @@ static void oaf_set_values(void* p, const float* v) {
   if (d->type != type || d->circuit != circuit || d->steep != steep) {
     oaf_clear_filter(d);
   }
+  /* the first take is at once: what the last step set going must not run on */
+  if (oaf_quantizes(d) && !quantized) d->grid = 1.0;
   if (again) oaf_wave_start(d);
 }
 

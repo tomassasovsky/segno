@@ -2034,6 +2034,66 @@ static void test_instrument_fx_old_auto_filter(void) {
   CHECK(ifx_holds(1000.0f, 12000 + 2400, 9600) > 0.45);
   CHECK(ifx_holds(1000.0f, 24000 + 2400, 9600) < 0.05);
   CHECK(ifx_holds(1000.0f, 36000 + 2400, 9600) > 0.45);
+  /* and one that starts near the end of its cycle stays within it */
+  v[LE_IFX_OAF_CUTOFF] = 60.0f;
+  v[LE_IFX_OAF_LFO_AMOUNT] = 12.0f;
+  v[LE_IFX_OAF_LFO_BEATS] = v[LE_IFX_OAF_LFO_PHASE] = 0.0f;
+  v[LE_IFX_OAF_LFO_OFFSET] = 355.0f;
+  ifx_run(OAF, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  for (int step = 0; step < 4; ++step) CHECK(ifx_holds(1000.0f, step * 12000 + 2400, 9600) < 0.2);
+}
+
+/* Switches of the Auto Filters' waves, thrown while they play. */
+static void test_instrument_fx_auto_filter_live(void) {
+  printf("test_instrument_fx_auto_filter_live\n");
+  float v[LE_INST_FX_MAX_PARAMS], x[2][64];
+  /* stepped, moving and stepped again, the old one plays on as loud */
+  const le_inst_fx* fx = le_inst_fx_find(LE_INST_FX_OLD_AUTO_FILTER);
+  void* d = calloc(1, fx->size(48000));
+  CHECK(le_inst_fx_defaults(LE_INST_FX_OLD_AUTO_FILTER, v, LE_IFX_OAF_PARAMS) == LE_OK);
+  v[LE_IFX_OAF_CUTOFF] = 70.0f;
+  v[LE_IFX_OAF_LFO_AMOUNT] = 30.0f;
+  v[LE_IFX_OAF_LFO_RATE] = 5.0f;
+  v[LE_IFX_OAF_LFO_GRID] = 9.0f;
+  v[LE_IFX_OAF_LFO_QUANTIZE] = 1.0f;
+  fx->init(d, 48000, v);
+  float peak = 0.0f;
+  for (int32_t b = 0; b < 1500; ++b) {
+    if (b == 20 || b == 60) {
+      v[LE_IFX_OAF_LFO_QUANTIZE] = b == 20 ? 0.0f : 1.0f;
+      fx->set_values(d, v);
+    }
+    for (int32_t i = 0; i < 64; ++i) x[0][i] = x[1][i] = 0.3f * sinf((float)(b * 64 + i) * 0.05f);
+    fx->process(d, x[0], x[1], 64);
+    for (int32_t i = 0; i < 64; ++i) peak = isfinite(x[0][i]) ? fmaxf(peak, fabsf(x[0][i])) : INFINITY;
+  }
+  CHECK(peak > 0.1f && peak < 1.0f);
+  free(d);
+  /* after spinning, the sides are as far apart as the phase says */
+  fx = le_inst_fx_find(LE_INST_FX_AUTO_FILTER);
+  d = calloc(1, fx->size(48000));
+  CHECK(le_inst_fx_defaults(LE_INST_FX_AUTO_FILTER, v, LE_IFX_AFL_PARAMS) == LE_OK);
+  v[LE_IFX_AFL_FREQUENCY] = 800.0f;
+  v[LE_IFX_AFL_LFO_AMOUNT] = 0.4f;
+  v[LE_IFX_AFL_LFO_HZ] = 5.0f;
+  v[LE_IFX_AFL_LFO_SPIN_ON] = 1.0f;
+  v[LE_IFX_AFL_LFO_SPIN] = 0.3f;
+  fx->init(d, 48000, v);
+  float spinning = 0.0f, after = 0.0f;
+  for (int32_t b = 0; b < 1500; ++b) {
+    if (b == 700) {
+      v[LE_IFX_AFL_LFO_SPIN_ON] = 0.0f;
+      fx->set_values(d, v);
+    }
+    for (int32_t i = 0; i < 64; ++i) x[0][i] = x[1][i] = 0.3f * sinf((float)(b * 64 + i) * 0.05f);
+    fx->process(d, x[0], x[1], 64);
+    float* apart = b < 700 ? &spinning : &after;
+    for (int32_t i = 0; b < 700 || b > 1000 ? i < 64 : 0; ++i) {
+      *apart = fmaxf(*apart, fabsf(x[0][i] - x[1][i]));
+    }
+  }
+  CHECK(spinning > 0.05f && after < 1e-4f);
+  free(d);
 }
 
 /* Switched off while it rings and on again later, an effect starts from
@@ -2351,6 +2411,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_shifter();
   test_instrument_fx_auto_filter();
   test_instrument_fx_old_auto_filter();
+  test_instrument_fx_auto_filter_live();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();

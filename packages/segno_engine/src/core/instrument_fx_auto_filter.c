@@ -502,12 +502,13 @@ static void afl_set_values(void* p, const float* v) {
   auto_filter* d = (auto_filter*)p;
   const int32_t type = d->type, circuit = d->circuit, steep = d->steep, sections = d->sections;
   const float ahead = d->ahead;
+  const int spun = afl_is(d, LE_IFX_AFL_LFO_SPIN_ON);
   fx_glide_to(&d->v, v, afl_jumps);
   afl_coefficients(d);
   if (d->type != type || d->circuit != circuit || d->steep != steep || d->sections != sections) {
     afl_clear_filter(d);
   }
-  if (d->ahead != ahead) {
+  if (d->ahead != ahead || afl_is(d, LE_IFX_AFL_LFO_SPIN_ON) != spun) {
     d->ch[1].phase = d->ch[0].phase + (double)d->ahead;
     if (d->ch[1].phase >= 1.0) d->ch[1].phase -= 1.0;
   }
