@@ -352,7 +352,8 @@ class LooperState extends Equatable {
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no
   /// content yet but is the section that sounds; else, of [candidates], the
-  /// one sounding now, else the one that sounded last, else the first. A
+  /// one sounding now, else the one that waits to start, else the one that
+  /// sounded last, else the first. A
   /// muted section counts only when every one is muted. Null with no
   /// candidates and no take.
   int? sectionToStart(Iterable<Track> candidates) {
@@ -367,6 +368,7 @@ class LooperState extends Equatable {
     final last = transport.songLastSection;
     Track? pick(Iterable<Track> pool) =>
         pool.where((track) => track.isRunning).firstOrNull ??
+        pool.where((track) => track.waitsToStart).firstOrNull ??
         pool.where((track) => track.channel == last).firstOrNull ??
         pool.firstOrNull;
     return (pick(content.where((track) => !track.muted)) ?? pick(content))

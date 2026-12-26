@@ -1074,7 +1074,7 @@ class MockAudioEngine
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) => _requireRunning();
 
   @override

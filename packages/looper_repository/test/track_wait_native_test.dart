@@ -99,11 +99,28 @@ void main() {
     expect(track(1).state, TrackState.playing);
   });
 
-  test('a stop of everything stops every track together', () {
-    expect(repository.stopTrackWhen(TrackStop.end, all: true), EngineResult.ok);
-    engine.pump(frames: 79);
-    expect(track(0).state, TrackState.playing);
-    expect(track(1).wait, TrackWait.end);
+  test('with nothing else heard, a stop at once stops every track and one '
+      'that waits stops alone', () {
+    expect(
+      repository.stopTrackWhen(TrackStop.end, last: true),
+      EngineResult.ok,
+    );
+    engine.pump(frames: 80);
+    expect(track(0).state, TrackState.stopped);
+    expect(track(1).state, TrackState.playing);
+    expect(
+      repository.stopTrackWhen(TrackStop.now, channel: 1, last: true),
+      EngineResult.ok,
+    );
+    engine.pump(frames: 1);
+    expect(track(1).state, TrackState.stopped);
+    expect(repository.play(channel: 1), EngineResult.ok);
+    expect(repository.play(), EngineResult.ok);
+    engine.pump(frames: 1);
+    expect(
+      repository.stopTrackWhen(TrackStop.now, last: true),
+      EngineResult.ok,
+    );
     engine.pump(frames: 1);
     expect(track(0).state, TrackState.stopped);
     expect(track(1).state, TrackState.stopped);

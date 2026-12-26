@@ -222,9 +222,13 @@ static int64_t le_stop_fade_frames(le_engine* e, double level, float seconds) {
                        (e->sample_rate > 0 ? e->sample_rate : 48000));
 }
 
-/* Starts the stop of running track [ch] alone. */
+static void le_stop_all_begin(le_engine* e, int32_t when, float seconds,
+                              uint64_t frame);
+
+/* Starts the stop of running track [ch] alone. With [last] nothing else is
+ * heard: a stop that lands at once is the whole rig's. */
 static void le_stop_begin(le_engine* e, int32_t ch, int32_t when,
-                          float seconds, uint64_t frame) {
+                          float seconds, int last, uint64_t frame) {
   le_track* t = &e->tracks[ch];
   const le_loop_clock* clock =
       e->clock.length > 0 ? &e->clock : &t->free_clock;
@@ -236,6 +240,10 @@ static void le_stop_begin(le_engine* e, int32_t ch, int32_t when,
     le_wait_set(e, ch, LE_WAIT_FADE);
     e->wait[ch].w.total = le_stop_fade_frames(e, t->fade.amount, seconds);
     le_stop_fade_begin(e, ch, seconds, frame);
+  } else if (last) {
+    e->stop_all.spared = 0u;
+    e->stop_all.lead = ch;
+    le_stop_all_begin(e, LE_STOP_NOW, 0.0f, frame);
   } else {
     le_stop_land(e, ch, 0, frame);
   }
@@ -325,7 +333,7 @@ static void le_stop_track(le_engine* e, const le_command* cmd,
   /* Every other take is phased on the primary in Sync: with it gone the loop
    * is over (SEG-201, owner's decision). */
   const int waits = (e->waits & LE_WAIT_ALL_BIT) != 0u;
-  const int all = cmd->stop_track.all || (waits && e->stop_all.lead == ch) ||
+  const int all = (waits && e->stop_all.lead == ch) ||
                   (runs && load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SYNC &&
                    load_i32(&e->a_primary_track) == ch);
   if (!all && !runs) return;
@@ -369,7 +377,8 @@ static void le_stop_track(le_engine* e, const le_command* cmd,
   if (all) {
     le_stop_all_begin(e, when, cmd->stop_track.seconds, frame);
   } else {
-    le_stop_begin(e, ch, when, cmd->stop_track.seconds, frame);
+    le_stop_begin(e, ch, when, cmd->stop_track.seconds, cmd->stop_track.last,
+                  frame);
   }
 }
 
@@ -409,7 +418,7 @@ static void le_stops_step(le_engine* e, uint64_t frame) {
     } else if (w.kind == LE_WAIT_GRID) {
       if (le_capture_awaits_grid(e, c)) continue;
       le_wait_set(e, c, LE_WAIT_NONE);
-      le_stop_begin(e, c, w.when, w.seconds, frame);
+      le_stop_begin(e, c, w.when, w.seconds, 0, frame);
     } else if (w.kind == LE_WAIT_FADE && !(e->tracks[c].fade.amount > 0)) {
       le_stop_land(e, c, 0, frame);
     }
@@ -565,9 +574,9 @@ static int64_t le_wait_frames_left(le_engine* e, const le_wait* w,
   }
 }
 
-/* Publishes what waits on each track, once per block: the kind and the share
- * of the wait already played, in one word, so a reader never pairs one wait
- * with another's progress. A track the rig's stop takes along shows that one,
+/* Publishes what waits on each track, once per block: the kind, the share of
+ * the wait already played and the frames left, in one word, so a reader never
+ * pairs one wait with another's progress. A track the rig's stop takes along shows that one,
  * unless it has one of its own. A stop that waits for its capture's end shows
  * as that armed end. */
 static void le_waits_publish(le_engine* e, uint32_t frames) {
@@ -586,7 +595,7 @@ static void le_waits_publish(le_engine* e, uint32_t frames) {
       w = &e->stop_all.w;
       on = e->stop_all.follow;
     }
-    uint32_t word = 0u;
+    uint64_t word = 0u;
     if (w->kind != LE_WAIT_NONE && w->kind != LE_WAIT_GRID) {
       int64_t left = le_wait_frames_left(e, w, on);
       if (left < 1) left = 1;
@@ -596,7 +605,8 @@ static void le_waits_publish(le_engine* e, uint32_t frames) {
       const uint32_t shown = w->kind == LE_WAIT_START ? LE_TRACK_WAIT_START
                              : w->kind == LE_WAIT_END ? LE_TRACK_WAIT_END
                                                       : LE_TRACK_WAIT_FADE;
-      word = progress << 8 | shown;
+      word = (uint64_t)(left < INT32_MAX ? left : INT32_MAX) << 32 |
+             progress << 8 | shown;
     }
     atomic_store_explicit(&e->wait[c].a_wait, word, memory_order_relaxed);
   }

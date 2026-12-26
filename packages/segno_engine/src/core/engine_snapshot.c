@@ -169,10 +169,11 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->capture_target_frames = active ? load_i32(&tr->a_capture_target) : 0;
   out->capture_viz_points =
       active ? load_i32(&engine->a_cap_viz_filled[tr - engine->tracks]) : 0;
-  const uint32_t wait = atomic_load_explicit(
+  const uint64_t wait = atomic_load_explicit(
       &engine->wait[tr - engine->tracks].a_wait, memory_order_relaxed);
   out->transport_wait = (int32_t)(wait & 0xFFu);
-  out->transport_wait_progress = (float)(wait >> 8) / 16777216.0f;
+  out->transport_wait_progress = (float)((uint32_t)wait >> 8) / 16777216.0f;
+  out->transport_wait_frames = (int32_t)(wait >> 32);
   out->pending_trigger =
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
