@@ -78,11 +78,6 @@ abstract interface class StorageIo {
   /// so a layer of hundreds of megabytes is never copied whole.
   String digestBytes(Uint8List bytes);
 
-  /// [digestBytes] a window at a time, with a turn of the event loop between
-  /// them, so hashing hundreds of megabytes holds up no frame. [bytes] must
-  /// not change until it completes.
-  Future<String> digestBytesInSteps(Uint8List bytes);
-
   /// The SHA-256 of [length] bytes of the file at [path] starting at
   /// [offset]; a null [length] reads to the end of the file.
   ///
@@ -207,11 +202,6 @@ mixin DartIoEntries implements StorageIo {
   @override
   StorageDigest beginDigest() => _CollectedDigest(this);
 
-  /// In one step, for an implementation whose digest is quick.
-  @override
-  Future<String> digestBytesInSteps(Uint8List bytes) async =>
-      digestBytes(bytes);
-
   @override
   FileSystemEntityType typeOf(String path) => FileSystemEntity.typeSync(path);
 
@@ -283,27 +273,6 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
     final hash = _Hash();
     try {
       hash.add(bytes);
-      return hash.finish();
-    } finally {
-      hash.dispose();
-    }
-  }
-
-  @override
-  Future<String> digestBytesInSteps(Uint8List bytes) async {
-    final hash = _Hash();
-    try {
-      for (var at = 0; at < bytes.length; at += windowBytes) {
-        if (at > 0) await Future<void>.delayed(Duration.zero);
-        final left = bytes.length - at;
-        hash.add(
-          Uint8List.sublistView(
-            bytes,
-            at,
-            at + (left < windowBytes ? left : windowBytes),
-          ),
-        );
-      }
       return hash.finish();
     } finally {
       hash.dispose();
