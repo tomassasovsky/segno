@@ -2053,7 +2053,13 @@ void main() {
         1: [fx(TrackEffectType.reverb), fx(TrackEffectType.filter)],
         4: [fx(TrackEffectType.echo)],
       };
-      final output = [fx(TrackEffectType.compressor)];
+      final output = [
+        BuiltInEffect(
+          type: TrackEffectType.compressor,
+          slotId: 'compressor',
+          module: 'Compressor',
+        ),
+      ];
       when(repository.allMonitors).thenReturn({
         for (final MapEntry(key: input, value: chain) in effects.entries)
           input: InputMonitor(

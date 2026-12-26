@@ -108,8 +108,9 @@ int fxAssignmentsTo(
 ///   when it acts on the selected one.
 /// - Every track's effects, those its takes bring with them included: an
 ///   unbound track switch in FX mode, the keyboard's digit keys and the Track
-///   effects on command all switch them on.
-/// - Every input's and instrument's effects: FX mode's Inputs switch them on.
+///   effects on command all switch them on. FX mode's Inputs are weighed when
+///   pressed instead, as a switch on the screen is: room kept for every input
+///   would hold off effects a saved rig plays.
 /// - Each enabled MIDI mapping's effect switches. A button (toggle or
 ///   momentary) alternates the switches it turns on at its top with those it
 ///   turns on at its bottom; a knob or a Program Change may leave any of
@@ -144,10 +145,6 @@ List<FxControlReach> fxReachOf(ControlState control) {
         for (var channel = 0; channel < channels; channel++)
           ..._keys(
             FxChainTarget(FxAddress(stage: FxStage.track, index: channel)),
-          ),
-        for (var input = 0; input < kMaxSources; input++)
-          ..._keys(
-            FxChainTarget(FxAddress(stage: FxStage.input, index: input)),
           ),
       },
     ),

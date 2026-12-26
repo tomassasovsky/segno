@@ -11,6 +11,7 @@ import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -293,6 +294,120 @@ void main() {
     await rig.stomp(PedalButton.bank);
     await rig.stomp(PedalButton.track1);
     expect(rig.looper.monitorChainEnabled(8), isFalse);
+  });
+
+  test('a pedal assigned to its own input does nothing while that input has '
+      'no effects, and keeps its hold', () async {
+    await start();
+    await rig.effectOn(3);
+    await rig.assign([
+      _bind(0, _chain(0)),
+      _bind(1, _chain(1), hold: _chain(3)),
+    ]);
+    await rig.openInputs();
+    await rig.stomp(PedalButton.track1);
+    await rig.stomp(PedalButton.track2);
+    // The number keys and a tap on the screen.
+    rig.control
+      ..activateFootFxPedal(PedalButton.track1)
+      ..activateFootFxPedal(PedalButton.track2);
+    expect(rig.looper.monitorChainEnabled(0), isTrue);
+    expect(rig.looper.monitorChainEnabled(1), isTrue);
+    expect(rig.control.state.footFxFailure, 0);
+    await rig.hold(PedalButton.track2);
+    expect(rig.looper.monitorChainEnabled(3), isFalse);
+    expect(rig.looper.monitorChainEnabled(1), isTrue);
+
+    await rig.effectOn(0);
+    await rig.settle();
+    expect(rig.on(PedalButton.track1), isTrue);
+    await rig.stomp(PedalButton.track1);
+    expect(rig.looper.monitorChainEnabled(0), isFalse);
+  });
+
+  test('a rig that nearly fills the effects budget keeps all it plays, and '
+      'an input that does not fit is refused', () async {
+    await start();
+    List<TrackEffect> chain(int input, int count) => [
+      for (var i = 0; i < count; i++)
+        BuiltInEffect(
+          type: TrackEffectType.harmonizer,
+          slotId: 'harmonizer-$input-$i',
+        ),
+    ];
+    final looper = rig.looper
+      ..setMonitorEffects(input: 1, effects: chain(1, 2))
+      ..setMonitorChainEnabled(input: 1, enabled: false)
+      ..setTrackEffects(
+        channel: 0,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'drive')],
+      )
+      ..setMonitorThrough(channel: 0, mode: MonitorThrough.recording);
+    await looper.settleFxRecipes();
+    looper.setMonitorEffects(input: 2, effects: chain(2, 6));
+    await looper.settleFxRecipes();
+    await rig.settle();
+    expect(looper.state.fxHeld, isEmpty);
+    expect(looper.monitorThroughHeld(0), isFalse);
+    expect(
+      looper.fxGrowthNs(
+        const {},
+        chainSwitches: {const FxAddress(stage: FxStage.input, index: 1): true},
+      ),
+      greaterThan(looper.fxRoomNs),
+    );
+
+    await rig.openInputs();
+    await rig.stomp(PedalButton.track2);
+    expect(rig.control.state.footFxRefusal, FootFxRefusal.noRoom);
+    expect(rig.control.state.footFxFailure, 1);
+    expect(looper.monitorChainEnabled(1), isFalse);
+    expect(looper.state.fxHeld, isEmpty);
+    expect(looper.monitorThroughHeld(0), isFalse);
+
+    // Off and back on: what played before always fits.
+    await rig.stomp(PedalButton.track3);
+    expect(looper.monitorChainEnabled(2), isFalse);
+    await rig.stomp(PedalButton.track3);
+    expect(looper.monitorChainEnabled(2), isTrue);
+    expect(rig.control.state.footFxFailure, 1);
+  });
+
+  test('the page that assigns the pedals shows the bank Inputs uses, Bank '
+      'turns it, and closing it goes back', () async {
+    await start(inputs: 12);
+    await rig.effectOn(4);
+    await rig.assign([_bind(0, _chain(4), bank: 1)]);
+    await rig.openInputs();
+    await rig.stomp(PedalButton.bank);
+    final control = rig.control..beginFxAssigning();
+    expect(control.state.activeBank, 1);
+    expect(control.state.footFx.domain, FootMixerDomain.tracks);
+    await rig.stomp(PedalButton.track1);
+    expect(rig.looper.monitorChainEnabled(4), isFalse);
+    await rig.stomp(PedalButton.bank);
+    expect(control.state.activeBank, 0);
+    // Nothing else may move the page off the bank it edits.
+    await rig.hold(PedalButton.bank);
+    expect(control.state.footFx.domain, FootMixerDomain.tracks);
+    control.endFxAssigning();
+    expect(control.state.footFx.domain, FootMixerDomain.inputs);
+    expect(control.state.footFx.page, 1);
+    expect(control.state.activeBank, 0);
+
+    // A page of inputs past the assignments leaves the bank in view.
+    await rig.stomp(PedalButton.bank);
+    control.beginFxAssigning();
+    expect(control.state.activeBank, 0);
+    // Out of FX mode meanwhile, nothing comes back.
+    control
+      ..setMode(InteractionMode.record)
+      ..browseBank(1)
+      ..endFxAssigning();
+    expect(control.state.activeBank, 1);
+    control.setMode(InteractionMode.fx);
+    await rig.hold(PedalButton.bank);
+    expect(control.state.footFx.domain, FootMixerDomain.inputs);
   });
 
   test('a linked pair switches as one from either pedal', () async {

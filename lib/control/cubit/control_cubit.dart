@@ -2331,6 +2331,7 @@ class ControlCubit({
         final notice = !_fxStopNoticeShown;
         _fxStopNoticeShown = true;
         _storeFxStopNotice();
+        _fxBeforeAssigning = null;
         emit(
           state
               .entering(next)
@@ -3279,6 +3280,44 @@ class ControlCubit({
     _pushProjected();
   }
 
+  /// The FX face as it was when its assignments opened over Inputs.
+  ({FootMixerSelection view, int bank})? _fxBeforeAssigning;
+
+  /// Whether the page that assigns FX mode's pedals is open.
+  bool _assigningFx = false;
+
+  /// The page that assigns FX mode's pedals opened. It edits a bank of
+  /// assignments, and Bank has to turn it, so FX mode shows Tracks there, on
+  /// the bank whose assignments were in use.
+  void beginFxAssigning() {
+    if (isClosed) return;
+    _assigningFx = true;
+    final view = state.footFx;
+    if (state.mode != InteractionMode.fx ||
+        view.domain != FootMixerDomain.inputs) {
+      return;
+    }
+    _fxBeforeAssigning = (view: view, bank: state.activeBank);
+    final bank = view.page < ControlState.bankCount
+        ? view.page
+        : state.activeBank;
+    emit(state.viewing(bank).copyWith(footFx: const FootMixerSelection()));
+  }
+
+  /// That page closed: FX mode is back where it was opened from.
+  void endFxAssigning() {
+    _assigningFx = false;
+    final before = _fxBeforeAssigning;
+    _fxBeforeAssigning = null;
+    if (before == null ||
+        state.mode != InteractionMode.fx ||
+        _closing ||
+        isClosed) {
+      return;
+    }
+    emit(state.viewing(before.bank).copyWith(footFx: before.view));
+  }
+
   /// Turns the FX face to the next four tracks or inputs. Paging inputs
   /// leaves the bank of tracks where it is.
   void nextFootFxPage() {
@@ -3300,9 +3339,10 @@ class ControlCubit({
   }
 
   /// Switches the FX face between tracks and inputs, from the first page of
-  /// inputs or the bank of tracks that was in view.
+  /// inputs or the bank of tracks that was in view. Not while its pedals are
+  /// being assigned ([beginFxAssigning]).
   void switchFootFxDomain() {
-    if (state.mode != InteractionMode.fx || isClosed) return;
+    if (state.mode != InteractionMode.fx || _assigningFx || isClosed) return;
     emit(
       state.copyWith(
         footFx: FootMixerSelection(
@@ -3358,7 +3398,7 @@ class ControlCubit({
       }
       return;
     }
-    if (hold && !binding.hasHold) return;
+    if (hold ? !binding.hasHold : _overEmptyInput(button)) return;
     final behavior = hold ? binding.holdBehavior : binding.behavior;
     // A semantic activation has no contact to hold a momentary down, so it
     // acts as press-and-release: a momentary is a no-op, as it would be for
@@ -4038,9 +4078,10 @@ class ControlCubit({
       }
       final binding = _fxBinding(button);
       if (binding != null) {
+        final inert = _overEmptyInput(button);
         if (binding.hasHold) {
-          _armBoundHold(binding);
-        } else {
+          _armBoundHold(binding, holdOnly: inert);
+        } else if (!inert) {
           _pressBinding(binding);
         }
         return;
@@ -4578,7 +4619,9 @@ class ControlCubit({
   /// the same latching every system gesture uses. The generation is what
   /// makes a configuration change retire this one rather than letting it
   /// land somewhere else.
-  void _armBoundHold(PedalBinding binding) {
+  ///
+  /// [holdOnly] when its press does nothing ([_overEmptyInput]).
+  void _armBoundHold(PedalBinding binding, {required bool holdOnly}) {
     _armGesture(
       _bindingGestures.putIfAbsent(binding.key.button, _HoldGesture.new),
       cue: binding.key.button,
@@ -4586,7 +4629,9 @@ class ControlCubit({
           state.mode == InteractionMode.fx &&
           _pressBinding(binding, hold: true),
       onTap: () {
-        if (state.mode == InteractionMode.fx) _pressBinding(binding);
+        if (state.mode == InteractionMode.fx && !holdOnly) {
+          _pressBinding(binding);
+        }
       },
     );
   }
@@ -5308,6 +5353,15 @@ class ControlCubit({
     final on = _looper.bindingOn(target)!;
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
+        // The budget keeps no room for one that FX mode's Inputs reach.
+        if (!on &&
+            !_looper.fxReachFits([
+              ...fxReachOf(state),
+              FxControlReach(whenOn: {target.switchKey}),
+            ])) {
+          _reportFxRefusal(FootFxRefusal.noRoom);
+          return false;
+        }
         _trace('binding toggle ${binding.key.button.name} -> ${!on}');
         if (!_looper.setBindingEnabled(target, enabled: !on)) {
           _reportFxRefusal(_switchRefusal(target));
@@ -5436,6 +5490,17 @@ class ControlCubit({
   /// What [button] runs in FX mode ([footFxBinding]).
   PedalBinding? _fxBinding(PedalButton button) =>
       footFxBinding(state, _l, button, chainAt: _looper.chainEntriesAt);
+
+  /// Whether a press of [button] in Inputs would only switch the effects of an
+  /// input that has none: it does nothing, as on a pedal with no assignment,
+  /// or the first effect added there would come in switched off.
+  bool _overEmptyInput(PedalButton button) =>
+      state.footFx.domain == FootMixerDomain.inputs &&
+      projectFootFx(
+        state,
+        _l,
+        chainAt: _looper.chainEntriesAt,
+      )[button].emptyChain;
 
   /// What each BOUND switch's own target currently reads, keyed by button. In
   /// Inputs a track switch over an input with effects reads those.

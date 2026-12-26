@@ -403,18 +403,3 @@ FootFxPedal _project(
 List<TrackEffect> _effectsOf(Track track) => [
   for (final chain in trackChains(track)) ...chain.effects,
 ];
-
-/// Whether every track's effects are switched the same way in [a] and [b], held
-/// off for room in both or in neither, and empty in both or in neither: what
-/// the words of an unbound pedal ([FootFxRole.ownChain]) depend on.
-bool sameTrackChains(LooperState a, LooperState b) {
-  if (a.tracks.length != b.tracks.length) return false;
-  for (final (i, track) in a.tracks.indexed) {
-    final other = b.tracks[i];
-    if (trackEffectsOn(track, a.fxHeld) != trackEffectsOn(other, b.fxHeld) ||
-        _effectsOf(track).isEmpty != _effectsOf(other).isEmpty) {
-      return false;
-    }
-  }
-  return true;
-}

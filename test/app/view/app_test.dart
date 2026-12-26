@@ -6109,6 +6109,53 @@ void main() {
       expect(windowService.readouts.last.activeBank, 1);
     });
 
+    testWidgets("on FX mode's Inputs the readout follows an instrument's name "
+        '(SEG-298)', (tester) async {
+      _console(tester);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        isRunning: true,
+        devicePresent: true,
+        inputChannels: 0,
+      );
+      void instrument(String name) => repository.setInstrumentSources([
+        LiveSource.instrument(slot: 0, instrument: 'piano', name: name),
+      ]);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream)
+        ..startEngine(const EngineConfig());
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      instrument('Keys');
+      repository.setMonitorEffects(
+        input: kInstrumentSourceBase,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+      );
+      Future<void> tick() async {
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      await tick();
+      final control =
+          tester.element(find.byType(LooperPage)).read<ControlCubit>()
+            ..setMode(InteractionMode.fx)
+            ..switchFootFxDomain();
+      await tick();
+      String job() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Track 1')
+          .job;
+      expect(job(), 'Turn Keys chain off');
+
+      final before = control.state;
+      instrument('Organ');
+      await tick();
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(job(), 'Turn Organ chain off');
+    });
+
     testWidgets("in Custom the readout's Undo drops the track's name when only "
         'the clear history changes (SEG-167)', (tester) async {
       _console(tester);
