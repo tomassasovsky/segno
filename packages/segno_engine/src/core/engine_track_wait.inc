@@ -109,13 +109,6 @@ static void le_stop_land_one(le_engine* e, int32_t ch, uint64_t frame) {
     return;
   }
   if (!le_state_sounds(st)) return;
-  if (e->wait[ch].fade_kept && t->fade.amount > 0) {
-    /* A second press mid-fade: silent as fast as a Stop is. */
-    t->fade.target = 0;
-    t->fade.seconds = LE_FADE_MIN_SECONDS;
-    t->fade.frames = 0;
-    le_fade_log(e, ch, frame);
-  }
   if (st == LE_TRACK_OVERDUBBING) le_dub_stop_tail(e, t);
   if (ended && load_i32(&t->a_one_shot)) {
     le_one_shot_stop(e, t, ch, frame); /* where Once ends it */
@@ -353,6 +346,12 @@ static void le_stop_fades_settle(le_engine* e, uint64_t frame) {
     if (st != LE_TRACK_STOPPED) w->alone = 0;
     if (!w->fade_kept || w->kind != LE_WAIT_NONE) continue;
     if (st == LE_TRACK_STOPPED) {
+      if (t->fade.amount > 0 && t->fade.seconds > LE_FADE_MIN_SECONDS) {
+        /* Stopped mid-fade: silent as fast as a Stop is. */
+        t->fade.seconds = LE_FADE_MIN_SECONDS;
+        t->fade.frames = 0;
+        le_fade_log(e, c, frame);
+      }
       if (t->fade.amount > 0 || e->trk_play_gain[c] > 0.0f ||
           e->trk_tail_gain[c] > 0.0f) {
         continue;
