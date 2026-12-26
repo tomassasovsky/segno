@@ -628,6 +628,8 @@ Sources:
    Calibration gathers targets, then tests before Keep; cancel, timeout, disconnect
    or failed save preserves the old profile. Encoder cancellation remains possible
    with bad touch alignment. Production profiles bind the correct physical panel.
+   A screen that cannot be calibrated keeps its row, faded, with the reason. The
+   console leaves out Keyboard shortcuts, since it has no keyboard (SEG-190).
 7. Storage shows actual Internal/USB capacity and shared transfer state. Eject is
    unavailable during USB work; successful OS unmount alone allows Safe to remove.
    Cancel/failure retains the drive; reconnect cannot be consumed by an old callback.
