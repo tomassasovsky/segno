@@ -22,6 +22,7 @@ import 'package:segno_engine/segno_engine.dart'
         LoopbackInfo,
         LoopbackKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         PluginEffect,
         PluginRef,
@@ -53,9 +54,15 @@ class _MuteBootEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => muted
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _DecayBootEngine extends FakeAudioEngine {
@@ -1581,6 +1588,41 @@ void main() {
       final mintedId = persisted.entries.single.slotId;
       expect(mintedId, isNotNull);
       expect(mintedId, repository.laneEffects(0, 0).single.slotId);
+    });
+
+    test("restores when each track's effects are heard on its inputs, and "
+        'reads a value it does not know as off (SEG-125)', () async {
+      await settings.saveAudioConfig(
+        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
+      );
+      await settings.saveTrackMonitorThrough(0, 'recording');
+      await settings.saveTrackMonitorThrough(1, 'sideways');
+      await settings.saveTrackMonitorThrough(2, 'armed');
+      engine.nextSnapshot = const EngineSnapshot(
+        isRunning: true,
+        sampleRate: 48000,
+        bufferFrames: 128,
+        framesProcessed: 0,
+        xrunCount: 0,
+        inputRms: 0,
+        inputPeak: 0,
+        outputRms: 0,
+        latencyState: le.LatencyState.idle,
+        measuredLatencyMs: -1,
+        tracks: _emptyTrackSlots,
+      );
+
+      final result = await tryAutoStartEngine(
+        mixSettings: testMixSettings(repository, settings: settings),
+        repository: repository,
+        settings: settings,
+      );
+
+      expect(result.started, isTrue);
+      expect(repository.allMonitorThrough(), {
+        0: MonitorThrough.recording,
+        2: MonitorThrough.armed,
+      });
     });
 
     test('restores an ENVELOPE lane chain — flag + inheritance meta ride the '

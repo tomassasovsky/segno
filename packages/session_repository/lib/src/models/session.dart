@@ -267,19 +267,20 @@ class SessionLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
-  /// This lane with [layers] in place of its own.
-  SessionLane withLayers(List<SessionLayer> layers) => SessionLane(
-    lane: lane,
-    volume: volume,
-    muted: muted,
-    outputMask: outputMask,
-    inputChannel: inputChannel,
-    layers: layers,
-    history: history,
-    pan: pan,
-    balance: balance,
-    recordedInput: recordedInput,
-  );
+  /// This lane with [layers] in place of its own, and [history] when given.
+  SessionLane withLayers(List<SessionLayer> layers, {TrackHistory? history}) =>
+      SessionLane(
+        lane: lane,
+        volume: volume,
+        muted: muted,
+        outputMask: outputMask,
+        inputChannel: inputChannel,
+        layers: layers,
+        history: history ?? this.history,
+        pan: pan,
+        balance: balance,
+        recordedInput: recordedInput,
+      );
 
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
@@ -350,6 +351,7 @@ class SessionTrack {
     required this.lanes,
     this.spanFrames = 0,
     this.anchorLap = 0,
+    this.transposeSemitones = 0,
   });
 
   /// Projects a [SessionTrack] from a current-schema JSON map.
@@ -392,6 +394,10 @@ class SessionTrack {
     if (anchor is! int || anchor < 0 || anchor >= math.max(multiple, 1)) {
       throw const FormatException('invalid track anchor lap');
     }
+    final transpose = json['transposeSemitones'];
+    if (transpose is! int || transpose < -12 || transpose > 12) {
+      throw const FormatException('invalid track Transpose');
+    }
     return SessionTrack(
       channel: channel,
       multiple: multiple,
@@ -401,6 +407,7 @@ class SessionTrack {
       lanes: lanes,
       spanFrames: span,
       anchorLap: anchor,
+      transposeSemitones: transpose,
     );
   }
 
@@ -438,6 +445,11 @@ class SessionTrack {
   /// others rather than from lap 0.
   final int anchorLap;
 
+  /// The pitch the player set, -12 to 12 semitones (Transpose, #1179, schema
+  /// 26), kept while [Session.transposeBypass] is on. Recalled before the
+  /// stopped commit, like [reversed].
+  final int transposeSemitones;
+
   /// This track with [lanes] in place of its own.
   SessionTrack withLanes(List<SessionLane> lanes) => SessionTrack(
     channel: channel,
@@ -445,6 +457,7 @@ class SessionTrack {
     lengthFrames: lengthFrames,
     fadeAmount: fadeAmount,
     reversed: reversed,
+    transposeSemitones: transposeSemitones,
     lanes: lanes,
     spanFrames: spanFrames,
     anchorLap: anchorLap,
@@ -460,6 +473,7 @@ class SessionTrack {
     'spanFrames': spanFrames,
     'anchorLap': anchorLap,
     'lanes': [for (final l in lanes) l.toJson()],
+    'transposeSemitones': transposeSemitones,
   };
 
   @override
@@ -474,6 +488,7 @@ class SessionTrack {
           reversed == other.reversed &&
           spanFrames == other.spanFrames &&
           anchorLap == other.anchorLap &&
+          transposeSemitones == other.transposeSemitones &&
           _listEquals(lanes, other.lanes);
 
   @override
@@ -485,6 +500,7 @@ class SessionTrack {
     reversed,
     spanFrames,
     anchorLap,
+    transposeSemitones,
     Object.hashAll(lanes),
   );
 }
@@ -1097,10 +1113,13 @@ class Session {
     this.countInBars = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
     this.defaultFadeDurationMs = 4000,
     this.trackFadeDurationOverrides = const {},
+    this.defaultFadePasses = 1,
+    this.trackFadePassOverrides = const {},
     this.trackRecordTimingOverrides = const {},
     this.trackOverdubDecayOverrides = const {},
     this.trackOneShotOverrides = const {},
@@ -1123,7 +1142,11 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.trackMonitorThrough = const {},
+    this.speed = SpeedFactor.normal,
+    this.transposeBypass = false,
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1183,9 +1206,19 @@ class Session {
       countInBars: _readCountIn(json['countInBars']),
       looperMode: _readEnum(json['looperMode'], LooperMode.values),
       primaryTrack: (json['primaryTrack'] as num).toInt(),
+      rhythmTracks: {
+        for (final channel in json['rhythmTracks'] as List<dynamic>)
+          (channel as num).toInt(),
+      },
       defaultFadeDurationMs: _fadeDuration(json['defaultFadeDurationMs']),
       trackFadeDurationOverrides: _fadeOverrides(
         json['trackFadeDurationOverrides'],
+        _fadeDuration,
+      ),
+      defaultFadePasses: _fadePasses(json['defaultFadePasses']),
+      trackFadePassOverrides: _fadeOverrides(
+        json['trackFadePassOverrides'],
+        _fadePasses,
       ),
       defaultOneShot: json['defaultOneShot'] as bool,
       defaultLengthPresetBars: (json['defaultLengthPresetBars'] as num).toInt(),
@@ -1245,7 +1278,17 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      trackMonitorThrough: _readTrackOverrides(
+        json['trackMonitorThrough'] as Map<String, dynamic>,
+        (value) => _readEnum(value, MonitorThrough.values),
+      ),
+      speed: _readEnum(json['speed'], SpeedFactor.values),
+      transposeBypass: json['transposeBypass'] as bool,
       instruments: SessionInstruments.fromJson(json['instruments']),
+      trackNames: _readTrackOverrides(
+        json['trackNames'] as Map<String, dynamic>,
+        (value) => value! as String,
+      ),
     );
   }
 
@@ -1261,8 +1304,16 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one.
-  static const int formatVersion = 23;
+  /// carries no pedal map: the console's map is the only one. Since 24
+  /// (SEG-252) a session carries the names of its tracks. Since 25 (SEG-125)
+  /// it carries when each track's effects are heard on the inputs it records.
+  /// Since 26 (#1179) it carries its Speed, each track's Transpose and the
+  /// Transpose bypass. Since 27 (SEG-203) it names Band's rhythm tracks.
+  /// Since 28 (SEG-192) it carries the Fade times in loop passes beside those
+  /// in seconds; which of the two is in use is the console's. Since 29
+  /// (SEG-109) a Live device's sound keeps its wavetables, samples and
+  /// effects.
+  static const int formatVersion = 29;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1372,6 +1423,10 @@ class Session {
   /// was ever crowned (default).
   final int primaryTrack;
 
+  /// Band's rhythm tracks (SEG-203): they play together, and every other
+  /// track is a section, one at a time.
+  final Set<int> rhythmTracks;
+
   /// The default playback choice: Loop (`false`) or Once (`true`).
   final bool defaultOneShot;
 
@@ -1383,6 +1438,12 @@ class Session {
 
   /// Explicit Custom durations in milliseconds, including equality to Default.
   final Map<int, int> trackFadeDurationOverrides;
+
+  /// The Fade time in loop passes for tracks inheriting Default (SEG-192).
+  final double defaultFadePasses;
+
+  /// Explicit Custom Fade times in loop passes.
+  final Map<int, double> trackFadePassOverrides;
 
   /// Explicit record timing choices, including choices equal to the default.
   final Map<int, RecordTiming> trackRecordTimingOverrides;
@@ -1429,6 +1490,10 @@ class Session {
   /// The click's balance, `-1..1` (schema 15, #1200 D6); 0 is centre.
   final double clickPan;
 
+  /// The names the player gave the tracks, by channel (schema 24, SEG-252). A
+  /// track that is not here has its default name.
+  final Map<int, String> trackNames;
+
   /// The tempo the takes were laid down at and the master length it measured
   /// (#1179, schema 16); both 0 when the takes are at [tempoBpm] on
   /// [baseLengthFrames] or there is no grid. A recall commits the takes at
@@ -1451,6 +1516,18 @@ class Session {
 
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (schema 25,
+  /// SEG-125). A track that is not here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
+
+  /// The speed every recorded track plays at (#1179, schema 26). Recalled
+  /// once the takes are in; [SpeedFactor.normal] in a session without any.
+  final SpeedFactor speed;
+
+  /// Whether every track plays at its recorded pitch, each
+  /// [SessionTrack.transposeSemitones] kept (#1179, schema 26).
+  final bool transposeBypass;
 
   /// The instruments' definitions and removed-instrument labels (schema 20,
   /// #1197 D7). Lane routes and monitors name their sources like any input's.
@@ -1484,7 +1561,8 @@ class Session {
   /// into this constructor call, and the field-table test fails until it is.
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
-  /// in place of this session's.
+  /// in place of this session's, and its own [laneInputs], [laneOutputs] and
+  /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
@@ -1495,6 +1573,9 @@ class Session {
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    Map<(int, int), int>? laneInputs,
+    Map<(int, int), int>? laneOutputs,
+    Map<int, int>? laneCounts,
     bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
@@ -1530,19 +1611,22 @@ class Session {
     clickVolume: clickVolume,
     countInBars: countInBars,
     looperMode: looperMode,
+    rhythmTracks: rhythmTracks,
     defaultOneShot: defaultOneShot,
     defaultLengthPresetBars: defaultLengthPresetBars,
     defaultFadeDurationMs: defaultFadeDurationMs,
     trackFadeDurationOverrides: trackFadeDurationOverrides,
+    defaultFadePasses: defaultFadePasses,
+    trackFadePassOverrides: trackFadePassOverrides,
     trackRecordTimingOverrides: trackRecordTimingOverrides,
     trackOverdubDecayOverrides: trackOverdubDecayOverrides,
     trackOneShotOverrides: trackOneShotOverrides,
     trackLengthPresetOverrides: trackLengthPresetOverrides,
     trackLevels: trackLevels,
     trackPans: trackPans,
-    laneInputs: laneInputs,
-    laneOutputs: laneOutputs,
-    laneCounts: laneCounts,
+    laneInputs: laneInputs ?? this.laneInputs,
+    laneOutputs: laneOutputs ?? this.laneOutputs,
+    laneCounts: laneCounts ?? this.laneCounts,
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
@@ -1550,15 +1634,55 @@ class Session {
     outputSetup: outputSetup,
     backing: backing,
     clickPan: clickPan,
-    // The recorded pair describes the takes, which New session drops; Follow
-    // tempo and Pitch are settings and stay.
+    // The recorded pair describes the takes, which New session drops, and
+    // Speed and the Transpose bypass play them, so they go too; Follow tempo
+    // and Pitch are settings and stay.
     defaultFollowTempo: defaultFollowTempo,
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    // It belongs to the effects, and goes with them.
+    trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
+    trackNames: trackNames,
   );
+
+  /// This session named [name] with [tracks], some of its own less what is
+  /// lost (SEG-58). A track that is not among them is empty, and keeps every
+  /// setting a session holds for an empty one: its level, pan, effects, and
+  /// the source, output and count of its lanes. The crown goes with its take.
+  Session withTracks(List<SessionTrack> tracks, {required String name}) {
+    final kept = {for (final track in tracks) track.channel};
+    final emptied = [
+      for (final track in this.tracks)
+        if (!kept.contains(track.channel)) track,
+    ];
+    return Session.fromJson({
+      ...toJson(),
+      'name': name,
+      'tracks': [for (final track in tracks) track.toJson()],
+      if (emptied.any((track) => track.channel == primaryTrack))
+        'primaryTrack': -1,
+      'laneInputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.inputChannel,
+        ...laneInputs,
+      }),
+      'laneOutputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.outputMask,
+        ...laneOutputs,
+      }),
+      'laneCounts': _channelMapToJson({
+        for (final track in emptied)
+          track.channel: track.lanes.map((l) => l.lane).reduce(math.max) + 1,
+        ...laneCounts,
+      }),
+    });
+  }
 
   /// Serializes this session manifest to a JSON map. Always writes the
   /// current [formatVersion].
@@ -1589,11 +1713,16 @@ class Session {
     'countInBars': countInBars,
     'looperMode': looperMode.name,
     'primaryTrack': primaryTrack,
+    'rhythmTracks': rhythmTracks.toList()..sort(),
     'defaultOneShot': defaultOneShot,
     'defaultLengthPresetBars': defaultLengthPresetBars,
     'defaultFadeDurationMs': defaultFadeDurationMs,
     'trackFadeDurationOverrides': {
       for (final e in trackFadeDurationOverrides.entries) '${e.key}': e.value,
+    },
+    'defaultFadePasses': defaultFadePasses,
+    'trackFadePassOverrides': {
+      for (final e in trackFadePassOverrides.entries) '${e.key}': e.value,
     },
     'trackRecordTimingOverrides': {
       for (final entry in trackRecordTimingOverrides.entries)
@@ -1629,6 +1758,7 @@ class Session {
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
+    'trackNames': _channelMapToJson(trackNames),
     'recordedTempoBpm': recordedTempoBpm,
     'recordedLengthFrames': recordedLengthFrames,
     'defaultFollowTempo': defaultFollowTempo,
@@ -1641,7 +1771,13 @@ class Session {
       for (final entry in trackPitchModeOverrides.entries)
         '${entry.key}': entry.value.name,
     },
+    'trackMonitorThrough': {
+      for (final entry in trackMonitorThrough.entries)
+        '${entry.key}': entry.value.name,
+    },
     'instruments': instruments.toJson(),
+    'speed': speed.name,
+    'transposeBypass': transposeBypass,
   };
 
   @override
@@ -1668,6 +1804,8 @@ class Session {
           countInBars == other.countInBars &&
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
+          rhythmTracks.length == other.rhythmTracks.length &&
+          rhythmTracks.containsAll(other.rhythmTracks) &&
           _listEquals(outputChains, other.outputChains) &&
           allTracksChain == other.allTracksChain &&
           _listEquals(tracks, other.tracks) &&
@@ -1681,6 +1819,8 @@ class Session {
             trackFadeDurationOverrides,
             other.trackFadeDurationOverrides,
           ) &&
+          defaultFadePasses == other.defaultFadePasses &&
+          _mapEquals(trackFadePassOverrides, other.trackFadePassOverrides) &&
           syncTempo == other.syncTempo &&
           recDub == other.recDub &&
           autoRecord == other.autoRecord &&
@@ -1715,7 +1855,11 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
-          instruments == other.instruments;
+          speed == other.speed &&
+          transposeBypass == other.transposeBypass &&
+          _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
+          instruments == other.instruments &&
+          _mapEquals(trackNames, other.trackNames);
 
   // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
@@ -1739,6 +1883,7 @@ class Session {
     countInBars,
     looperMode,
     primaryTrack,
+    Object.hashAllUnordered(rhythmTracks),
     Object.hashAll(outputChains),
     allTracksChain,
     Object.hashAll(tracks),
@@ -1756,6 +1901,8 @@ class Session {
     _mapHash(trackLengthPresetOverrides),
     defaultFadeDurationMs,
     _mapHash(trackFadeDurationOverrides),
+    defaultFadePasses,
+    _mapHash(trackFadePassOverrides),
     _mapHash(trackPans),
     _mapHash(trackLevels),
     _laneMapHash(laneInputs),
@@ -1771,6 +1918,10 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    _mapHash(trackMonitorThrough),
+    _mapHash(trackNames),
+    speed,
+    transposeBypass,
     instruments,
   ]);
 }
@@ -2013,13 +2164,20 @@ int _fadeDuration(Object? value) {
   return value;
 }
 
-Map<int, int> _fadeOverrides(Object? value) {
+double _fadePasses(Object? value) {
+  if (value is! num || !const [0.25, 0.5, 1, 2, 4, 8].contains(value)) {
+    throw const FormatException('Invalid Fade time in loop passes');
+  }
+  return value.toDouble();
+}
+
+Map<int, T> _fadeOverrides<T>(Object? value, T Function(Object?) read) {
   if (value is! Map<String, dynamic>) {
     throw const FormatException('Missing or invalid Fade overrides');
   }
   return Map.unmodifiable({
     for (final entry in value.entries)
-      _fadeChannel(entry.key): _fadeDuration(entry.value),
+      _fadeChannel(entry.key): read(entry.value),
   });
 }
 

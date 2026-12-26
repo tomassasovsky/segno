@@ -44,6 +44,7 @@ final class FxEditResult {
     this.status, {
     this.groupId,
     this.before,
+    this.after,
     bool chainCommitted = false,
   }) : committed =
            chainCommitted ||
@@ -64,6 +65,10 @@ final class FxEditResult {
   /// The chain from before a [committed] edit of its entries, which
   /// [FxCubit.restoreChain] puts back.
   final List<TrackEffect>? before;
+
+  /// The chain a [committed] edit of its entries made, which
+  /// [FxCubit.restoreChain] tells later changes from.
+  final List<TrackEffect>? after;
 }
 
 /// A chain with a library choice on it: its entries, the added group's
@@ -206,6 +211,7 @@ class FxCubit({
       address,
       groupId: proposed.groupId,
       before: current,
+      after: proposed.entries,
       stale: stale,
     );
   }
@@ -268,6 +274,7 @@ class FxCubit({
     required String? groupId,
     required bool Function() stale,
     List<TrackEffect>? before,
+    List<TrackEffect>? after,
   }) async {
     try {
       await _persistence.saveConfirmed(address, _settings);
@@ -276,6 +283,7 @@ class FxCubit({
         FxEditStatus.unsaved,
         groupId: groupId,
         before: before,
+        after: after,
       );
     }
     if (stale()) {
@@ -283,10 +291,16 @@ class FxCubit({
         FxEditStatus.stale,
         groupId: groupId,
         before: before,
+        after: after,
         chainCommitted: true,
       );
     }
-    return FxEditResult(FxEditStatus.applied, groupId: groupId, before: before);
+    return FxEditResult(
+      FxEditStatus.applied,
+      groupId: groupId,
+      before: before,
+      after: after,
+    );
   }
 
   /// The newest trial and where it plays, until it ends.
@@ -464,14 +478,19 @@ class FxCubit({
     for (final fx in added) ?fx.slotId,
   };
 
-  /// [current] with [choice] after it as a new group, or null when the choice
-  /// holds no effect.
+  /// [current] with [choice] after it as a new group, at the placement of what
+  /// is there, or null when the choice holds no effect.
   static _Addition? _atEnd(
     List<TrackEffect> current,
     FxLibraryChoice choice,
     FxPlacement placement,
   ) {
-    final added = withFreshSlotIds(_entriesFor(choice, placement: placement));
+    final added = withFreshSlotIds(
+      _entriesFor(
+        choice,
+        placement: current.lastOrNull?.placement ?? placement,
+      ),
+    );
     if (added.isEmpty) return null;
     return (
       entries: [...current, ...added],
@@ -660,35 +679,38 @@ class FxCubit({
         );
       });
 
-  /// Puts [choice] into the chain before the entry at [at] ([fxInsertAt]).
+  /// Puts [choice] into the chain before the entry at [at] ([fxInsertAt]). The
+  /// first of a chain goes to [placement], or to where the destination's do.
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> insertChoice(
     FxDestination destination,
     FxLibraryChoice choice, {
     required int at,
+    FxPlacement? placement,
   }) => _insert(
     destination,
-    _entriesFor(choice, placement: destination.defaultPlacement),
+    _entriesFor(choice, placement: placement ?? destination.defaultPlacement),
     at: at,
   );
 
   /// Puts a copy of [entry], from any chain, at the end of [destination]'s:
   /// its settings and power, under an identity of its own, so nothing assigned
-  /// to the original drives the copy.
+  /// to the original drives the copy. For [placement] see [insertChoice].
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> copyEntry(
     FxDestination destination,
-    TrackEffect entry,
-  ) => _insert(destination, [
-    switch (entry.inRack(null)) {
-      final BuiltInEffect fx => fx.copyWith(
-        placement: destination.defaultPlacement,
-      ),
-      final PluginEffect fx => fx.copyWith(
-        placement: destination.defaultPlacement,
-      ),
-    },
-  ]);
+    TrackEffect entry, {
+    FxPlacement? placement,
+  }) => _insert(
+    destination,
+    fxSetPlacement([_alone(entry)], placement ?? destination.defaultPlacement),
+  );
+
+  /// [entry] out of its rack, on or off as it was in it.
+  static TrackEffect _alone(TrackEffect entry) => switch (entry.inRack(null)) {
+    final BuiltInEffect fx => fx.copyWith(enabled: entry.effectiveEnabled),
+    final PluginEffect fx => fx.copyWith(enabled: entry.effectiveEnabled),
+  };
 
   Future<FxEditResult> _insert(
     FxDestination destination,
@@ -756,13 +778,14 @@ class FxCubit({
   /// Moves the entry [slotId] of [from]'s chain into [to]'s chain at [at],
   /// with its settings. It gets a new slot id there. `into` is the edit of
   /// [to]'s chain and `out` the edit of [from]'s, which is null when the entry
-  /// never arrived.
+  /// never arrived. For [placement] see [insertChoice].
   // ignore: prefer_void_public_cubit_methods
   Future<({FxEditResult into, FxEditResult? out})> carryEntry(
     FxDestination from,
     String slotId,
     FxDestination to, {
     required int at,
+    FxPlacement? placement,
   }) async {
     final source = from.address;
     final entry = source == null
@@ -773,7 +796,11 @@ class FxCubit({
     if (source == null || entry == null) {
       return (into: const FxEditResult(FxEditStatus.refused), out: null);
     }
-    final into = await _insert(to, [entry.inRack(null)], at: at);
+    final into = await _insert(
+      to,
+      fxSetPlacement([_alone(entry)], placement ?? to.defaultPlacement),
+      at: at,
+    );
     if (!into.committed || into.status == FxEditStatus.stale) {
       return (into: into, out: null);
     }
@@ -782,14 +809,16 @@ class FxCubit({
 
   /// Makes [choice] the whole chain of [destination]. A factory rack comes
   /// with the pedals its preset has switched on; the others are its spares
-  /// ([fxSpareModules]).
+  /// ([fxSpareModules]). They go to [placement], or to where the destination's
+  /// do.
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> replaceSound(
     FxDestination destination,
-    FxLibraryChoice choice,
-  ) {
+    FxLibraryChoice choice, {
+    FxPlacement? placement,
+  }) {
     final address = destination.address;
-    final placement = destination.defaultPlacement;
+    placement ??= destination.defaultPlacement;
     final on = switch (choice) {
       FxRackChoice(:final preset) => fxFactoryRack(
         preset,
@@ -830,37 +859,31 @@ class FxCubit({
   );
 
   /// Puts back [before], the chain an earlier edit of [address] replaced
-  /// ([FxEditResult.before]). What the player has set since on an effect that
-  /// is still there stays ([fxRestored]).
+  /// ([FxEditResult.before]) with [after]. What the player has set since on an
+  /// effect that is still there stays ([fxRestored]).
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> restoreChain(
     FxAddress address,
-    List<TrackEffect> before,
-  ) => _editChain(
+    List<TrackEffect> before, {
+    required List<TrackEffect> after,
+  }) => _editChain(
     address,
-    (current) => (entries: fxRestored(before, current), groupId: null),
+    (current) =>
+        (entries: fxRestored(before, current, after: after), groupId: null),
   );
 
-  /// Moves one current group to the requested stage.
+  /// Puts every effect of [address]'s chain at [placement]: heard in what Stop
+  /// cuts, or ringing out after it.
   // ignore: prefer_void_public_cubit_methods
-  Future<FxEditResult> setGroupPlacement(
-    FxAddress address,
-    String groupId,
-    FxPlacement placement,
-  ) => _editChain(address, (current) {
-    final group = fxChainGroups(current)
-        .where((entry) => fxGroupId(entry) == groupId)
-        .firstOrNull;
-    if (group == null ||
-        address.stage == FxStage.output ||
-        address.stage == FxStage.allTracks) {
-      return null;
-    }
-    return (
-      entries: fxSetGroupPlacement(current, group.start, group.end, placement),
-      groupId: groupId,
-    );
-  });
+  Future<FxEditResult> setPlacement(FxAddress address, FxPlacement placement) =>
+      _editChain(
+        address,
+        (current) => switch (address.stage) {
+          // Their stage is after the mix.
+          FxStage.output || FxStage.allTracks => null,
+          _ => (entries: fxSetPlacement(current, placement), groupId: null),
+        },
+      );
 
   /// Changes one effect's power by stable identity, even after a reorder.
   // ignore: prefer_void_public_cubit_methods
@@ -1031,6 +1054,43 @@ class FxCubit({
     return const FxEditResult(FxEditStatus.applied);
   }
 
+  /// Sets when the effects of track [channel] are heard on the inputs it
+  /// records (SEG-125), and saves it for the next start.
+  ///
+  /// Turning it on is [FxEditStatus.overBudget] when there is no room.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> setMonitorThrough(
+    int channel,
+    MonitorThrough mode,
+  ) async {
+    // A session on its way in brings its own, and would lose or save this one.
+    if (isClosed || _persistence.sessionTransitionActive) {
+      return const FxEditResult(FxEditStatus.refused);
+    }
+    if (_repository.monitorThrough(channel) != mode) {
+      final result = _repository.setMonitorThrough(
+        channel: channel,
+        mode: mode,
+      );
+      if (result == EngineResult.capacity) {
+        return const FxEditResult(FxEditStatus.overBudget);
+      }
+      if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
+    }
+    // Saved even when it is on already: the last save may have failed.
+    try {
+      await _persistence.trackSave(
+        _settings.saveTrackMonitorThrough(
+          channel,
+          mode == MonitorThrough.off ? null : mode.name,
+        ),
+      );
+    } on Object {
+      return const FxEditResult(FxEditStatus.unsaved);
+    }
+    return const FxEditResult(FxEditStatus.applied);
+  }
+
   /// Moves one built-in parameter without replacing the DSP chain.
   // ignore: prefer_void_public_cubit_methods
   FxEditResult setParameter(
@@ -1137,30 +1197,6 @@ class FxCubit({
     _persistence.scheduleSave(address, _settings);
     return const FxEditResult(FxEditStatus.applied);
   }
-
-  /// Applies one group's channel handling to its current members.
-  // ignore: prefer_void_public_cubit_methods
-  Future<FxEditResult> setGroupChannels(
-    FxAddress address,
-    String groupId,
-    FxChannels channels,
-  ) => _editChain(address, (current) {
-    final group = fxChainGroups(current)
-        .where((entry) => fxGroupId(entry) == groupId)
-        .firstOrNull;
-    if (group == null) return null;
-    final writes = fxGroupChannelWrites(group, channels);
-    if (writes.isEmpty) return (entries: current, groupId: groupId);
-    final next = List<TrackEffect>.of(current);
-    for (final write in writes.entries) {
-      final effect = current[write.key];
-      next[write.key] = switch (effect) {
-        BuiltInEffect() => effect.copyWith(channels: write.value),
-        PluginEffect() => effect.copyWith(channels: write.value),
-      };
-    }
-    return (entries: next, groupId: groupId);
-  });
 
   /// The entries [choice] adds, each in the on/off state its source gives
   /// it: a factory rack's pedals as the preset sets them (as the Looper X

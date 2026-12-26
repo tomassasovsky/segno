@@ -215,6 +215,7 @@ class FxChainPersistence {
       device: rig.status.deviceName,
       chains: Map.unmodifiable(chains),
       laneMutes: Map.unmodifiable(laneMutes),
+      monitorThrough: _looper.allMonitorThrough(),
       monitors: Map.unmodifiable(inputs),
     );
   }
@@ -266,6 +267,13 @@ class FxChainPersistence {
         entry.key.$2,
         muted: entry.value,
       );
+    }
+    for (var channel = 0; channel < 8; channel++) {
+      final mode = image.monitorThrough[channel]?.name;
+      await settings.saveTrackMonitorThrough(channel, mode);
+      if (await settings.loadTrackMonitorThrough(channel) != mode) {
+        throw StateError('session monitor through was not confirmed');
+      }
     }
     for (final entry in image.monitors.entries) {
       final input = entry.key;
@@ -944,6 +952,7 @@ class _SessionBootImage {
     required this.device,
     required this.chains,
     required this.laneMutes,
+    required this.monitorThrough,
     required this.monitors,
   });
 
@@ -953,6 +962,10 @@ class _SessionBootImage {
   final String device;
   final Map<FxAddress, String?> chains;
   final Map<(int, int), bool> laneMutes;
+
+  /// When each track's effects are heard on its inputs (SEG-125); a track
+  /// absent here is off.
+  final Map<int, MonitorThrough> monitorThrough;
 
   /// Every source's live monitor; null for an instrument slot with none.
   final Map<int, _SessionBootMonitor?> monitors;

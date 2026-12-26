@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
@@ -34,6 +35,11 @@ class PerformanceRecorderCubit({
   /// How often [PerformanceRepository.renderProgress] is polled after
   /// disarm.
   final Duration _renderPollInterval = const Duration(milliseconds: 200),
+
+  /// How long [takeDelivered] waits for a render whose percent stands still.
+  /// One percent of the longest take is several hundred MB, minutes of work
+  /// on a slow stick.
+  final Duration _renderStallLimit = const Duration(minutes: 10),
   final DateTime Function() _now = DateTime.now,
   // The editor's bloc parser reads this nullable parameter as a method.
   // ignore: prefer_void_public_cubit_methods
@@ -89,11 +95,13 @@ class PerformanceRecorderCubit({
   /// on a USB drive holds a `recording` lease on it from the arm until it is
   /// finalized, so the drive cannot be ejected under it; the lease failing
   /// (the drive pulled) ends the take as [PerformanceStopReason.volumeLost].
-  /// Without [_storage] every take goes to Internal. A pedal arm reaches the
-  /// repository directly and records to Internal.
+  /// Without [_storage] every take goes to Internal.
   this : super(const PerformanceRecorderIdle()) {
     _statusSubscription = _performance.captureStatus.listen(_onStatus);
     _refusalSubscription = _performance.armRefusals.listen(_onArmRefused);
+    _volumesSubscription = _storage?.volumes.listen(
+      (_) => unawaited(_recoverDriveTakes()),
+    );
   }
 
   /// The default `currentChains`: an empty rig, which is what
@@ -135,6 +143,14 @@ class PerformanceRecorderCubit({
 
   late final StreamSubscription<PerformanceCaptureStatus> _statusSubscription;
   late final StreamSubscription<PerformanceArmRefusal> _refusalSubscription;
+  StreamSubscription<List<RemovableVolume>>? _volumesSubscription;
+  Timer? _driveRetry;
+  bool _drivesChanged = false;
+  Future<void>? _driveRecovery;
+
+  /// Whether Internal's recovery is still to run or is running: a drive's
+  /// waits for it, as the two would compete for the one render.
+  bool _salvaging = true;
   Timer? _armedTicker;
   Timer? _renderPoller;
   Timer? _recoveringPoller;
@@ -143,6 +159,9 @@ class PerformanceRecorderCubit({
   bool _lowDiskAtArm = false;
   int _ticksSinceDiskCheck = 0;
   bool _finishingSelfStop = false;
+
+  /// Capture statuses heard so far, by which a wait knows of a later one.
+  int _statuses = 0;
 
   /// Whether any armed tick saw dropped capture frames — see
   /// [PerformanceRecorderCompleted.hadGlitch]. Reset on every arm.
@@ -156,6 +175,21 @@ class PerformanceRecorderCubit({
   /// The last path segment — captures live in a folder named after the take.
   static String _basename(String path) =>
       path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).last;
+
+  /// The last take armed, kept after it is delivered or fails, and the lease
+  /// it held on its USB drive.
+  String? _takeDir;
+  HeldLease? _takeLease;
+
+  /// The last take discarded as too short: [finishTake] has nothing to save
+  /// there, whatever the state shows since.
+  String? _discardedDir;
+
+  /// The takes [finishTake] was asked for and has not seen saved, by folder.
+  final Map<String, _TakeEnd> _ends = {};
+
+  /// Whether [finishTake] is ending the take: it is then kept however short.
+  bool _keepTake = false;
 
   /// Why this capture stopped, when the cubit itself stopped it. Preferred
   /// over the manifest's marker, which only the engine's own self-stop writes.
@@ -219,7 +253,99 @@ class PerformanceRecorderCubit({
       // recovery itself blew up (a genuine bug escaping its guards), a
       // permanently-disabled record button must not be the second casualty.
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
+      _salvaging = false;
+      unawaited(_recoverDriveTakes());
     }
+  }
+
+  /// How long a drive that came back while the engine was busy waits before
+  /// its takes are tried again.
+  static const Duration _driveRetryInterval = Duration(seconds: 5);
+
+  /// Finishes, without asking, the takes each drive attached now was being
+  /// recorded to when it was pulled or the power was cut (SEG-58). The drive
+  /// is held meanwhile, so it is not ejected under its own recovery. A drive
+  /// mounted read-only is left alone.
+  Future<void> _recoverDriveTakes() async {
+    if (_storage == null || _salvaging || isClosed) return;
+    // A drive that arrives meanwhile is looked at once this ends.
+    _drivesChanged = true;
+    if (_driveRecovery != null) return;
+    _driveRetry?.cancel();
+    var again = false;
+    try {
+      while (_drivesChanged && !_salvaging && !isClosed) {
+        _drivesChanged = false;
+        final pass = _recoverOnDrives(_storage);
+        _driveRecovery = pass;
+        again = await pass;
+      }
+    } finally {
+      _driveRecovery = null;
+    }
+    if (again && !isClosed) {
+      _driveRetry = Timer(
+        _driveRetryInterval,
+        () => unawaited(_recoverDriveTakes()),
+      );
+    }
+  }
+
+  /// One pass over the drives attached now; true when one was busy.
+  ///
+  /// A take cannot be recorded meanwhile, so the record button reads busy, as
+  /// during [load]'s recovery.
+  Future<bool> _recoverOnDrives(StorageRepository storage) async {
+    var busy = false;
+    var shown = false;
+    try {
+      for (final volume in storage.current) {
+        final mountPoint = volume.mountPoint;
+        if (volume.status != RemovableVolumeStatus.mounted ||
+            mountPoint == null ||
+            !await _performance.hasDriveTakes(volume.fingerprint)) {
+          continue;
+        }
+        final HeldLease lease;
+        try {
+          lease = storage.acquire(
+            StorageDestination.removable(volume.generation),
+            WritePurpose.copy,
+          );
+        } on StorageFailure {
+          busy = true;
+          continue;
+        }
+        try {
+          final current = state;
+          final settled = switch (current) {
+            PerformanceRecorderIdle(:final recovering) => !recovering,
+            PerformanceRecorderCompleted() => true,
+            _ => false,
+          };
+          if (settled && _performance.armBusy == null) {
+            _emit(const PerformanceRecorderIdle(recovering: true));
+            shown = true;
+          }
+          final done = await _performance.recoverDriveTakes(
+            RecordingDrive(
+              fingerprint: volume.fingerprint,
+              label: volume.label,
+              mountPoint: mountPoint,
+            ),
+          );
+          if (!done) busy = true;
+        } finally {
+          lease.release();
+        }
+      }
+    } on Object catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
+    }
+    if (shown && !isClosed) {
+      _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
+    }
+    return busy;
   }
 
   /// Salvages again the takes the last recovery could not recover, the
@@ -235,9 +361,13 @@ class PerformanceRecorderCubit({
       return;
     }
     _emit(const PerformanceRecorderIdle(recovering: true));
+    _salvaging = true;
     try {
+      await _driveRecovery;
       await _performance.retryUnrecovered();
     } finally {
+      _salvaging = false;
+      unawaited(_recoverDriveTakes());
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
     }
   }
@@ -288,9 +418,8 @@ class PerformanceRecorderCubit({
   /// Arms or disarms depending on the current state; refused, with the
   /// reason, while a take finalizes, recovers or renders (no queue, #1633).
   /// That refusal is enforced authoritatively by [PerformanceRepository.arm]
-  /// itself (#671) — that gate also covers the pedal and MIDI controls,
-  /// which never pass through this cubit, and the boot-time background
-  /// salvage (which runs entirely inside the repository) — but refusing here
+  /// itself (#671) — that gate also covers the boot-time background salvage
+  /// (which runs entirely inside the repository) — but refusing here
   /// first is not redundant: falling through to the arm branch would run the
   /// free-space probe and could emit a `lowDiskBlocked` idle state over the
   /// on-screen render progress or the recovering flag. A settled
@@ -301,11 +430,17 @@ class PerformanceRecorderCubit({
   /// route back through an explicit idle state first. The double-press guard
   /// (a disarm within 1s of arming is ignored — the arm and disarm gestures
   /// are easy to fat-finger back to back on the same control) lives in
-  /// [PerformanceRepository.disarm] itself (D-GUARD), shared by every
-  /// caller — this cubit's toolbar path and `ControlCubit`'s pedal
-  /// MODE-long-press path alike — rather than duplicated here.
-  Future<void> toggleArm() async {
-    if (_takeLocked()) return;
+  /// [PerformanceRepository.disarm] itself (D-GUARD), rather than here.
+  ///
+  /// Every control toggles through here, the pedals and MIDI by way of the
+  /// app (SEG-147). The answer tells them whether the press took, and
+  /// whether this cubit's state already says why it did not. A press while an
+  /// arm is under way joins it: a second arm would take the first one's lease
+  /// on the drive.
+  // ignore: prefer_void_public_cubit_methods
+  Future<PerformanceToggleOutcome> toggleArm() async {
+    const announced = (accepted: false, announced: true);
+    if (_takeLocked()) return (accepted: false, announced: false);
     switch (state) {
       // Refused before the free-space probe, same reasoning as the
       // finalizing/rendering case. The salvage may be between its finalize
@@ -316,79 +451,21 @@ class PerformanceRecorderCubit({
             _performance.armBusy ?? PerformanceArmBusy.finalizing,
           ),
         );
+        return announced;
       case PerformanceRecorderIdle():
       case PerformanceRecorderCompleted():
-        // Busy work the repository would refuse anyway (a re-render, a
-        // finalize this cubit did not start) is answered before a drive is
-        // leased or measured, so the reason is never a low-disk one.
-        final busy = _performance.armBusy;
-        if (busy != null) {
-          _onArmRefused(PerformanceArmBusyRefusal(busy));
-          return;
-        }
-        final target = _armTarget();
-        if (target == null) {
-          _emit(
-            PerformanceRecorderIdle(
-              driveUnavailable: true,
-              refusal: ++_refusals,
-            ),
-          );
-          return;
-        }
-        if (await _volumeTooFullToArm(target.root)) {
-          _releaseLease();
-          _emit(
-            PerformanceRecorderIdle(lowDiskBlocked: true, refusal: ++_refusals),
-          );
-          return;
-        }
-        try {
-          await _performance.arm(
-            chains: _currentChains(),
-            names: _currentNames(),
-            root: target.root,
-            scope: target.scope,
-          );
-        } on Object {
-          if (_performance.armedDirectory != null) {
-            // The take started and is recording on the drive; only a later
-            // step failed (the arm snapshot could not be published). It keeps
-            // its lease, so the drive cannot be ejected under it and a pull
-            // still ends it as volumeLost; the armed state shows it.
-            if (_lease?.isLost ?? false) {
-              unawaited(_stopEarly(PerformanceStopReason.volumeLost));
-            }
-            return;
-          }
-          // The bundle could not be created on the drive (full, read-only
-          // on error, gone): give the drive back and say so, rather than
-          // leave a lease that blocks eject and shutdown.
-          _releaseLease();
-          if (target.root == null) rethrow;
-          _emit(
-            PerformanceRecorderIdle(
-              driveUnavailable: true,
-              refusal: ++_refusals,
-            ),
-          );
-          return;
-        }
-        if (_performance.armedDirectory == null) {
-          // Refused (a guard, a render in flight) or failed: no take holds
-          // the drive.
-          _releaseLease();
-        } else if (_lease?.isLost ?? false) {
-          // The drive went during the arm's own awaits.
-          unawaited(_stopEarly(PerformanceStopReason.volumeLost));
-        }
+        return await (_arming ??= _arm().whenComplete(() => _arming = null));
       case PerformanceRecorderArmed():
         try {
-          await _performance.disarm();
+          final result = await _performance.disarm();
+          // A stop the engine refuses goes from Finalizing back to Armed,
+          // which the stage reports (#1639).
+          return (accepted: result.isOk, announced: !result.isOk);
         } on Object catch (error, stackTrace) {
           // The status stream settles the recorder (#1639); the error is
           // only logged here.
           addError(error, stackTrace);
+          return announced;
         }
       // The repository names the work: a finalize, the render, or this
       // cubit's own delivery hold while the DAW project is written (#1638).
@@ -398,25 +475,209 @@ class PerformanceRecorderCubit({
             _performance.armBusy ?? PerformanceArmBusy.finalizing,
           ),
         );
+        return announced;
       case PerformanceRecorderRendering():
         _onArmRefused(
           PerformanceArmBusyRefusal(
             _performance.armBusy ?? PerformanceArmBusy.rendering,
           ),
         );
+        return announced;
+    }
+  }
+
+  Future<PerformanceToggleOutcome>? _arming;
+
+  Future<PerformanceToggleOutcome> _arm() async {
+    const announced = (accepted: false, announced: true);
+    // Busy work the repository would refuse anyway (a re-render, a
+    // finalize this cubit did not start) is answered before a drive is
+    // leased or measured, so the reason is never a low-disk one.
+    final busy = _performance.armBusy;
+    if (busy != null) {
+      _onArmRefused(PerformanceArmBusyRefusal(busy));
+      return announced;
+    }
+    final target = _armTarget();
+    if (target == null) {
+      _emit(
+        PerformanceRecorderIdle(driveUnavailable: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    if (await _volumeTooFullToArm(target.root)) {
+      _releaseLease();
+      _emit(
+        PerformanceRecorderIdle(lowDiskBlocked: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    // The lock can close while the space is measured: a power-off or a session
+    // change must not find a take starting behind it.
+    if (_takeLocked()) {
+      _releaseLease();
+      return (accepted: false, announced: false);
+    }
+    final EngineResult result;
+    try {
+      result = await _performance.arm(
+        chains: _currentChains(),
+        names: _currentNames(),
+        root: target.root,
+        scope: target.scope,
+        drive: target.drive,
+      );
+    } on Object {
+      if (_performance.armedDirectory != null) {
+        // The take started and is recording on the drive; only a later
+        // step failed (the arm snapshot could not be published). It keeps
+        // its lease, so the drive cannot be ejected under it and a pull
+        // still ends it as volumeLost; the armed state shows it.
+        if (_lease?.isLost ?? false) {
+          unawaited(_stopEarly(PerformanceStopReason.volumeLost));
+        }
+        return (accepted: true, announced: false);
+      }
+      // The bundle could not be created on the drive (full, read-only
+      // on error, gone): give the drive back and say so, rather than
+      // leave a lease that blocks eject and shutdown.
+      _releaseLease();
+      if (target.root == null) rethrow;
+      _emit(
+        PerformanceRecorderIdle(driveUnavailable: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    if (_performance.armedDirectory == null) {
+      // Refused (a guard, a render in flight) or failed: no take holds
+      // the drive.
+      _releaseLease();
+    } else if (_lease?.isLost ?? false) {
+      // The drive went during the arm's own awaits.
+      unawaited(_stopEarly(PerformanceStopReason.volumeLost));
+    }
+    // A refusal by the repository is published with its reason
+    // ([PerformanceRepository.armRefusals]); one by the engine is not.
+    return (accepted: result.isOk, announced: result == EngineResult.notReady);
+  }
+
+  /// Ends the take in [dir] and completes once it is whole on its drive, for
+  /// a restart or a shutdown (SEG-275); at once when [dir] is null or its take
+  /// was discarded as too short. Unlike [toggleArm] it has no double-press
+  /// guard, and a short take is kept too. A take that is already ending is
+  /// waited for, and one that another was recorded after is only looked at: the
+  /// other is left alone. Throws when the take could not be stopped or saved,
+  /// with every file of it kept; calling it again then tries again. Its stems
+  /// may still be rendering: [takeDelivered].
+  Future<void> finishTake(String? dir) {
+    if (dir == null || dir == _discardedDir) return Future.value();
+    final end = _ends[dir] ??= _TakeEnd(
+      lease: dir == _takeDir ? _takeLease : null,
+      id: _takeId(dir),
+    );
+    return end.running ??= _finish(
+      dir,
+      end,
+    ).then((_) => _ends.remove(dir)).whenComplete(() => end.running = null);
+  }
+
+  /// What tells the take in [dir] from another one in the same folder.
+  Object? _takeId(String dir) =>
+      _performance.readManifest(dir)?.native['take_id'];
+
+  Future<void> _finish(String dir, _TakeEnd end) async {
+    final taken = end.lease;
+    final isLast = dir == _takeDir;
+    if (isLast) _keepTake = true;
+    // The take's own lease ends with its finalize, before the take is
+    // confirmed: this one keeps the drive from being ejected until then, and
+    // tells when it goes.
+    HeldLease? held;
+    bool driveLost() => (taken?.isLost ?? false) || (held?.isLost ?? false);
+    bool moved() {
+      if (!Directory(dir).existsSync()) return true;
+      final id = _takeId(dir);
+      return id != null && end.id != null && id != end.id;
+    }
+
+    try {
+      if (taken != null && !driveLost()) {
+        held = _storage!.acquire(taken.target, WritePurpose.recording);
+      }
+      if (_performance.armedDirectory == dir) {
+        final result = await _performance.disarmAndFinalize();
+        if (!result.isOk) throw PerformanceTakeNotSaved(dir);
+      } else if (moved()) {
+        throw PerformanceTakeNotSaved(dir, moved: true);
+      } else if (isLast &&
+          !(_performance.readManifest(dir)?.finalized ?? false)) {
+        // An earlier try stopped the engine but could not finalize the take.
+        if (driveLost()) throw PerformanceTakeNotSaved(dir);
+        // Delivered from the capture status, as after a stop.
+        _captureDir = dir;
+        await _performance.finalizeStopped(dir);
+      }
+      // Its files may say it only once it is finalized.
+      end.id ??= _takeId(dir);
+      await _performance.confirmTake(dir);
+      // Whatever still reads there, it is not on the drive that went.
+      if (driveLost()) throw PerformanceTakeNotSaved(dir);
+    } on Object catch (error, stackTrace) {
+      if (held != null && !driveLost()) {
+        await _lostSoon(held);
+      }
+      final lost = error is StorageVolumeLost || driveLost();
+      if (!lost && !moved()) rethrow;
+      Error.throwWithStackTrace(
+        PerformanceTakeNotSaved(dir, driveLost: lost, moved: !lost),
+        stackTrace,
+      );
+    } finally {
+      held?.release();
+    }
+  }
+
+  /// Waits for the drive [lease] holds to be reported gone, which happens a
+  /// moment after its writes start to fail, or for long enough to know that it
+  /// is still there.
+  static Future<void> _lostSoon(HeldLease lease) => Future.any([
+    lease.lost,
+    Future<void>.delayed(const Duration(seconds: 2)),
+  ]);
+
+  /// Completes once the take [finishTake] ended has its stems and its DAW
+  /// project, or none are coming: a start finishes neither for a take that
+  /// was saved, only the Library does, when asked for its DAW project.
+  /// [onProgress] is told the render's percent. A render that stands still
+  /// for the stall limit is not waited for: the take is safe without it.
+  Future<void> takeDelivered({void Function(int percent)? onProgress}) async {
+    var percent = -1;
+    var still = Duration.zero;
+    while (!isClosed) {
+      final progress = _performance.renderProgress;
+      if (_deliveryHold == null && progress.done) return;
+      if (progress.progressPercent != percent) {
+        percent = progress.progressPercent;
+        still = Duration.zero;
+        onProgress?.call(percent);
+      } else if (still >= _renderStallLimit) {
+        return;
+      }
+      await Future<void>.delayed(_renderPollInterval);
+      still += _renderPollInterval;
     }
   }
 
   /// Where this arm records, resolved from [_destination]: Internal, or a
   /// mounted USB drive under a `recording` lease. Null when the chosen drive
   /// cannot take a recording now (the lease is refused).
-  ({String? root, GuardScope scope})? _armTarget() {
+  ({String? root, GuardScope scope, RecordingDrive? drive})? _armTarget() {
     // A lease no take holds any more never outlives the next arm.
     _releaseLease();
     final destination = _destination();
     final storage = _storage;
     if (storage == null || destination is! RemovableDestination) {
-      return (root: null, scope: const GuardScope.internal());
+      return (root: null, scope: const GuardScope.internal(), drive: null);
     }
     final generation = destination.generation;
     final volume = storage.current
@@ -437,6 +698,11 @@ class PerformanceRecorderCubit({
     return (
       root: '$mountPoint/$usbPerformancesDirectory',
       scope: GuardScope.removable(generation),
+      drive: RecordingDrive(
+        fingerprint: volume.fingerprint,
+        label: volume.label,
+        mountPoint: mountPoint,
+      ),
     );
   }
 
@@ -453,9 +719,8 @@ class PerformanceRecorderCubit({
     _leaseLabel = null;
   }
 
-  /// A refused arm, from this cubit's toggle or a pedal's or MIDI control's
-  /// direct call alike: say why on the state the press found, so the refusal
-  /// is visible rather than a dead control (#1633). Idle keeps its
+  /// A refused arm: say why on the state the press found, so the refusal is
+  /// visible rather than a dead control (#1633). Idle keeps its
   /// recovering flag; a finishing take keeps its face and counts the press.
   void _onArmRefused(PerformanceArmRefusal refusal) {
     final current = state;
@@ -512,14 +777,16 @@ class PerformanceRecorderCubit({
   }
 
   void _onStatus(PerformanceCaptureStatus status) {
+    _statuses++;
     switch (status) {
       case PerformanceCaptureStatus.idle:
-        // The initial replay, or a finalize that failed: no delivery
-        // follows, the repository is free to record again, and the take
-        // stays on disk (#1638, #1639).
-        _releaseDeliveryHold();
+        // The initial replay, or a take that could not be finalized: no
+        // delivery follows, the repository is free to record again, and the
+        // take stays on disk (#1638, #1639, SEG-289).
         if (state is PerformanceRecorderFinalizing) {
-          _failTake(PerformanceTakeFailure.notSaved);
+          unawaited(_failUnsavedTake());
+        } else {
+          _releaseDeliveryHold();
         }
       case PerformanceCaptureStatus.armed
           when state is PerformanceRecorderFinalizing &&
@@ -532,6 +799,11 @@ class PerformanceRecorderCubit({
         // A disarm the engine refused leaves the take armed: no delivery.
         _releaseDeliveryHold();
         _captureDir = _performance.armedDirectory;
+        _takeDir = _captureDir;
+        if (_discardedDir == _takeDir) _discardedDir = null;
+        _takeLease = _lease;
+        _ends.remove(_takeDir);
+        _keepTake = false;
         _armedAt = _now();
         _sawOverrun = false;
         _lowDiskAtArm = false;
@@ -559,7 +831,8 @@ class PerformanceRecorderCubit({
           PerformanceRecorderFinalizing(
             refusal: _refusals,
             elapsed: switch (state) {
-              PerformanceRecorderArmed(:final elapsed) => elapsed,
+              PerformanceRecorderArmed(:final elapsed) ||
+              PerformanceRecorderFinalizing(:final elapsed) => elapsed,
               _ => Duration.zero,
             },
             endedBySessionChange: _endedBySessionChange,
@@ -714,6 +987,28 @@ class PerformanceRecorderCubit({
     _armedTicker = Timer.periodic(_armedTickInterval, (_) => _emitArmedTick());
   }
 
+  /// Fails a take that could not be finalized, as [_failTake] does, and tells
+  /// one whose drive went from one that could not be saved. Until that is
+  /// known the take is still ending: it keeps its lease and its delivery hold,
+  /// and nothing else can be recorded.
+  Future<void> _failUnsavedTake() async {
+    final seen = _statuses;
+    final lease = _lease;
+    if (lease != null &&
+        !lease.isLost &&
+        _stopReason != PerformanceStopReason.volumeLost) {
+      await _lostSoon(lease);
+      // Closed, or the take is being saved again: that try settles it.
+      if (isClosed || seen != _statuses) return;
+    }
+    _failTake(
+      _stopReason == PerformanceStopReason.volumeLost ||
+              (lease?.isLost ?? false)
+          ? PerformanceTakeFailure.driveLost
+          : PerformanceTakeFailure.notSaved,
+    );
+  }
+
   /// Ends a take that could not be finalized or delivered on an idle that
   /// says so, so the recorder never stays on saving or rendering and
   /// Capture is available again (#1639).
@@ -726,8 +1021,8 @@ class PerformanceRecorderCubit({
     _stopReason = null;
     _finishingSelfStop = false;
     _releaseLease();
-    // No delivery follows: Capture is available from the moment the
-    // failure shows (#1638).
+    // No delivery follows: Capture is available from the moment this shows
+    // (#1638).
     _releaseDeliveryHold();
     _emit(PerformanceRecorderIdle(takeFailed: failure));
   }
@@ -761,10 +1056,11 @@ class PerformanceRecorderCubit({
     // recovered boot capture): the dialog drops the figure instead of
     // printing 0:00 for a take that plainly ran longer.
     _completedDuration = armedAt == null ? null : elapsed;
-    if (_isShortEmptyCapture(dir, elapsed)) {
+    if (!_keepTake && _isShortEmptyCapture(dir, elapsed)) {
       // The offline render already started in the background (disarm's own
       // fire-and-forget); the discard cancels it, so the render slot is free
       // for the next take (#1638).
+      _discardedDir = dir;
       await _performance.discardUnfinalized(dir);
       _captureDir = null;
       _releaseDeliveryHold();
@@ -920,8 +1216,24 @@ class PerformanceRecorderCubit({
     _armedTicker?.cancel();
     _renderPoller?.cancel();
     _recoveringPoller?.cancel();
+    _driveRetry?.cancel();
+    unawaited(_volumesSubscription?.cancel());
     unawaited(_statusSubscription.cancel());
     unawaited(_refusalSubscription.cancel());
     return super.close();
   }
+}
+
+/// The end of one take, from the first [PerformanceRecorderCubit.finishTake]
+/// for it until it is saved.
+class _TakeEnd({
+  /// The lease the take held on its USB drive while it was recorded.
+  required final HeldLease? lease,
+
+  /// The take's id, when its files say one.
+  required var Object? id,
+}) {
+  /// The try in flight: a second call shares it, so one that takes long is not
+  /// started twice.
+  Future<void>? running;
 }

@@ -65,6 +65,7 @@ void main() {
     sessions = _MockSessions();
     dawWrites = [];
     when(() => performance.listCaptures()).thenAnswer((_) async => []);
+    when(() => performance.listSavedAudio()).thenAnswer((_) async => []);
     when(() => sessions.listSessions()).thenAnswer((_) async => []);
     when(() => sessions.mixdownOf(any())).thenAnswer((_) async => null);
     when(() => performance.readPeaks(any(), buckets: any(named: 'buckets')))
@@ -97,10 +98,13 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  LibraryAudioCubit build({DawProjectWriter? dawProject}) => LibraryAudioCubit(
+  LibraryAudioCubit build({
+    DawProjectWriter? dawProject,
+    StorageRepository? storage,
+  }) => LibraryAudioCubit(
     performance: performance,
     sessions: sessions,
-    storage: drive,
+    storage: storage ?? drive,
     guards: guards,
     previewPoll: const Duration(milliseconds: 1),
     dawProject:
@@ -209,16 +213,55 @@ void main() {
       verifyNever(() => sessions.mixdownOf('s-c'));
     });
 
-    test('a listing that fails leaves the folders empty', () async {
+    test('a listing that fails says so and shows nothing old, and the next '
+        'read clears it', () async {
+      final cubit = await withRecording(take('perf-a'));
       when(() => performance.listCaptures())
+          .thenThrow(const FileSystemException());
+
+      await cubit.load();
+
+      expect(cubit.state.loadFailed, isTrue);
+      expect(cubit.state.recordings, isEmpty);
+      expect(cubit.state.selectedKey, isNull);
+
+      when(() => performance.listCaptures())
+          .thenAnswer((_) async => [take('perf-a')]);
+      await cubit.load();
+
+      expect(cubit.state.loadFailed, isFalse);
+      expect(cubit.state.recordings, hasLength(1));
+    });
+
+    test('a mixdown that does not read fails only its own list', () async {
+      when(() => performance.listCaptures())
+          .thenAnswer((_) async => [take('perf-a')]);
+      when(
+        () => sessions.listSessions(),
+      ).thenAnswer((_) async => const [SessionSummary(id: 's-a', name: 'Gig')]);
+      when(() => sessions.mixdownOf(any()))
           .thenThrow(const FileSystemException());
       final cubit = build();
       addTearDown(cubit.close);
 
       await cubit.load();
 
-      expect(cubit.state.loaded, isTrue);
-      expect(cubit.state.recordings, isEmpty);
+      expect(cubit.state.failedFolders, {LibraryAudioFolder.sessions});
+      expect(cubit.state.loadFailed, isFalse);
+      expect(cubit.state.recordings, hasLength(1));
+
+      cubit.openFolder(LibraryAudioFolder.sessions);
+      expect(cubit.state.loadFailed, isTrue);
+    });
+
+    test('saved audio that does not read fails only its own list', () async {
+      when(() => performance.listSavedAudio())
+          .thenThrow(const FileSystemException());
+      final cubit = await withRecording(take('perf-a'));
+
+      expect(cubit.state.failedFolders, {LibraryAudioFolder.saved});
+      expect(cubit.state.loadFailed, isFalse);
+      expect(cubit.state.recordings, hasLength(1));
     });
 
     test('search filters the open folder by name', () async {
@@ -437,6 +480,7 @@ void main() {
         cubit.state.export,
         LibraryExportDone(
           '$exports/Evening loop',
+          generation: 3,
           drive: 'SANDISK',
           folder: 'Performances',
         ),
@@ -563,6 +607,7 @@ void main() {
         cubit.state.export,
         LibraryExportDone(
           '$exports/Evening loop',
+          generation: 3,
           drive: 'USB',
           folder: 'Performances',
         ),
@@ -828,6 +873,7 @@ void main() {
             '$exports/Evening loop',
             name: 'Evening loop',
             drive: 'USB',
+            generation: 3,
             fraction: 0.5,
             cancelling: cancelling,
           );
@@ -880,6 +926,113 @@ void main() {
       expect(cubit.state.export, isNull);
     });
 
+    group('with two drives (SEG-185)', () {
+      late FakeDrive other;
+      late FakeDrives both;
+      late LibraryAudioCubit cubit;
+      late String key;
+
+      setUp(() async {
+        Directory('${temp.path}/usb2').createSync();
+        other = FakeDrive(
+          '${temp.path}/usb2',
+          storageIo: FakeStorageIo(),
+          generation: 4,
+          label: 'STUDIO',
+        );
+        both = FakeDrives([drive, other]);
+        when(() => performance.listCaptures())
+            .thenAnswer((_) async => [take('Evening loop')]);
+        cubit = build(storage: both);
+        await cubit.load();
+        await cubit.select(cubit.state.items.first);
+        key = cubit.state.selectedKey!;
+      });
+
+      tearDown(() async {
+        await cubit.close();
+        await other.close();
+      });
+
+      test('the drive is asked for first, and the copy goes there', () async {
+        cubit.askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+
+        await cubit.chooseDrive(4);
+        expect(cubit.state.export, LibraryExportChoosing(key, drive: 'STUDIO'));
+
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(other.files, ['Segno/Performances/Evening loop.wav']);
+        expect(drive.files, isEmpty);
+      });
+
+      test('a copy with no question of its own asks for the drive, and a '
+          'taken name stays on it', () async {
+        File('${other.mount}/Segno/Performances/Evening loop.wav')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([9]);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+        expect([...drive.copies, ...other.copies], isEmpty);
+
+        await cubit.chooseDrive(4);
+        expect(cubit.state.export, isA<LibraryExportConflict>());
+        await cubit.resolveConflict(ConflictPolicy.keepBoth);
+
+        expect(other.files, hasLength(2));
+        expect(drive.files, isEmpty);
+      });
+
+      test('the chosen drive pulled before the copy: the other one gets '
+          'nothing unasked', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        other.present = false;
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+
+        expect(cubit.state.export, LibraryExportNeedsDrive(key));
+        expect(drive.copies, isEmpty);
+
+        // Only the other one is in: Try again asks about it.
+        await cubit.retryExport();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+        expect(drive.copies, isEmpty);
+        await cubit.chooseDrive(drive.generation);
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(drive.copies, hasLength(1));
+      });
+
+      test('Try again with only the chosen drive back in goes on', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        other.present = false;
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        other.present = true;
+        drive.present = false;
+        await cubit.retryExport();
+
+        expect(cubit.state.export, isA<LibraryExportDone>());
+        expect(other.copies, hasLength(1));
+      });
+
+      test('a second copy asks again', () async {
+        cubit.askWhatToCopy();
+        await cubit.chooseDrive(4);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        cubit
+          ..dismissExport()
+          ..askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosingDrive(key));
+      });
+
+      test('a read-only drive is not one to choose', () async {
+        drive.status = RemovableVolumeStatus.readOnly;
+        cubit.askWhatToCopy();
+        expect(cubit.state.export, LibraryExportChoosing(key, drive: 'STUDIO'));
+      });
+    });
+
     test('what to copy is asked only once a drive can take it', () async {
       final cubit = await withRecording(take('Evening loop'));
       final key = '$exports/Evening loop';
@@ -918,6 +1071,7 @@ void main() {
         cubit.state.export,
         const LibraryExportDone(
           'session:s-a',
+          generation: 3,
           drive: 'USB',
           folder: 'Sessions',
         ),
@@ -1011,6 +1165,155 @@ void main() {
       expect(cubit.state.dawProjectWritten, isFalse);
       expect(dawWrites, isEmpty);
       expect(project.readAsBytesSync(), [1, 2, 3]);
+    });
+
+    group('while its stems render (SEG-186)', () {
+      late CaptureSummary capture;
+      late Completer<bool> render;
+      late bool Function() cancelled;
+      late void Function(double) onProgress;
+
+      setUp(() {
+        capture = take('perf-old');
+        render = Completer<bool>();
+        when(() => performance.stemsRendered(capture.path)).thenReturn(false);
+        when(
+          () => performance.renderStems(
+            capture.path,
+            cancelled: any(named: 'cancelled'),
+            onProgress: any(named: 'onProgress'),
+          ),
+        ).thenAnswer((call) {
+          cancelled = call.namedArguments[#cancelled] as bool Function();
+          onProgress =
+              call.namedArguments[#onProgress] as void Function(double);
+          return render.future;
+        });
+      });
+
+      test('shows how far it is, then says the project is saved', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        onProgress(0.4);
+
+        expect(
+          cubit.state.selectedExport,
+          LibraryExportRunning(
+            capture.path,
+            name: 'perf-old',
+            drive: null,
+            fraction: 0.4,
+          ),
+        );
+
+        render.complete(true);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.dawProjectWritten, isTrue);
+      });
+
+      test('Cancel writes no project and says nothing failed', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        expect(cancelled(), isFalse);
+        cubit.cancelExport();
+        expect(cancelled(), isTrue);
+
+        render.complete(false);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.error, isNull);
+        expect(dawWrites, isEmpty);
+        expect(File('${capture.path}/project.als').existsSync(), isFalse);
+      });
+
+      test('a Cancel as the render ends still writes no project', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        cubit.cancelExport();
+        render.complete(true);
+        await writing;
+
+        expect(dawWrites, isEmpty);
+        expect(cubit.state.dawProjectWritten, isFalse);
+      });
+
+      test(
+        'a render that fails gives the actions back with the reason',
+        () async {
+          final cubit = await withRecording(capture);
+          final writing = cubit.writeProject();
+          render.complete(false);
+          await writing;
+
+          expect(cubit.state.export, isNull);
+          expect(cubit.state.error, LibraryAudioError.dawProjectFailed);
+        },
+      );
+
+      test('Cancel is not offered while the project is written', () async {
+        final written = Completer<String?>();
+        final cubit = await withRecording(
+          capture,
+          dawProject: (_) => written.future,
+        );
+        final writing = cubit.writeProject();
+        render.complete(true);
+        await pumpEventQueue();
+
+        expect(
+          cubit.state.export,
+          isA<LibraryExportRunning>().having(
+            (e) => e.cancelling,
+            'cancelling',
+            isTrue,
+          ),
+        );
+        written.complete(null);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.dawProjectWritten, isTrue);
+      });
+
+      test('it shows after a copy of the same take failed', () async {
+        drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
+        final cubit = await withRecording(capture);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, isA<LibraryExportFailed>());
+
+        final writing = cubit.writeProject();
+        expect(cubit.state.export, isA<LibraryExportRunning>());
+        render.complete(true);
+        await writing;
+      });
+
+      test('a listing that fails meanwhile keeps it cancellable', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        when(() => performance.listCaptures())
+            .thenThrow(const FileSystemException());
+        await cubit.load();
+
+        expect(cubit.state.selectedExport, isA<LibraryExportRunning>());
+        expect(cubit.state.loadFailed, isFalse);
+        cubit.cancelExport();
+        render.complete(false);
+        await writing;
+        expect(dawWrites, isEmpty);
+      });
+
+      test('nothing else is copied or made meanwhile', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        await cubit.writeProject();
+
+        expect(drive.copies, isEmpty);
+        render.complete(true);
+        await writing;
+        expect(dawWrites, [capture.path]);
+      });
     });
 
     group('the DAW package of a take with no rendered stems (#1824)', () {
@@ -1112,7 +1415,7 @@ void main() {
       final cubit = await withRecording(capture);
       when(() => performance.listCaptures()).thenAnswer((_) async => []);
 
-      await cubit.deleteRecording();
+      await cubit.deleteSelected();
 
       verify(() => performance.deleteCapture(capture)).called(1);
       expect(cubit.state.recordings, isEmpty);
@@ -1131,10 +1434,134 @@ void main() {
         when(() => performance.deleteCapture(any())).thenThrow(refusal);
         final cubit = await withRecording(take('perf-a'));
 
-        await cubit.deleteRecording();
+        await cubit.deleteSelected();
 
         expect(cubit.state.error, error);
         expect(cubit.state.recordings, hasLength(1));
+      });
+    }
+  });
+
+  group('Rename', () {
+    test('the recording stays selected under its new name', () async {
+      final capture = take('perf-a');
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecordings([capture, take('perf-b')]);
+
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+
+      verify(() => performance.renameCapture(capture, 'Encore')).called(1);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+      expect(cubit.state.recordings.map((r) => r.name), ['Encore', 'perf-b']);
+      expect(cubit.state.renameProblem, isNull);
+    });
+
+    test('a search the new name does not match is cleared', () async {
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecording(take('perf-a'))
+        ..search('perf');
+
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+
+      expect(cubit.state.query, isEmpty);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+    });
+
+    test('a waveform still being read is read again under the new '
+        'name', () async {
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final capture = take('perf-a');
+      final cubit = await withRecording(capture);
+      final old = Completer<Float32List?>();
+      when(() => performance.readPeaks(capture, buckets: any(named: 'buckets')))
+          .thenAnswer((_) => old.future);
+      when(() => performance.readPeaks(renamed, buckets: any(named: 'buckets')))
+          .thenAnswer((_) async => Float32List.fromList([0.5]));
+      unawaited(cubit.select(LibraryRecording(capture)));
+
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+      old.complete(null);
+      await pumpEventQueue();
+
+      expect(cubit.state.peaks, [0.5]);
+    });
+
+    test('a name with nothing usable never reaches the disk', () async {
+      final cubit = await withRecording(take('perf-a'));
+
+      await cubit.renameRecording(cubit.state.recordings.first, '!!!');
+
+      expect(cubit.state.renameProblem, LibraryRenameProblem.invalid);
+      verifyNever(() => performance.renameCapture(any(), any()));
+    });
+
+    test('a list being read when the take is renamed is read again', () async {
+      final capture = take('perf-a');
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecording(capture);
+      final old = Completer<List<CaptureSummary>>();
+      when(() => performance.listCaptures()).thenAnswer((_) => old.future);
+      final loading = cubit.load();
+
+      await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+      when(() => performance.listCaptures()).thenAnswer((_) async => [renamed]);
+      old.complete([capture]);
+      await loading;
+
+      expect(cubit.state.recordings, [LibraryRecording(renamed)]);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+    });
+
+    test('a DAW project being written holds the take', () async {
+      final capture = take('perf-a');
+      final writing = Completer<List<DawTrack>>();
+      final cubit = await withRecording(
+        capture,
+        dawProject: (_) => writing.future,
+      );
+      final wants = GuardScope.internal(item: capture.path);
+
+      final done = cubit.writeProject();
+      await pumpEventQueue();
+      expect(guards.blockers(GuardKind.sessionWrite, wants), isNotEmpty);
+
+      writing.complete(const []);
+      await done;
+      expect(guards.blockers(GuardKind.sessionWrite, wants), isEmpty);
+    });
+
+    for (final (refusal, problem) in <(Object, LibraryRenameProblem)>[
+      // The take is not there any more.
+      (ArgumentError('x'), LibraryRenameProblem.failed),
+      (
+        const PerformanceNameCollision(slug: 'Encore'),
+        LibraryRenameProblem.taken,
+      ),
+      (const PerformanceCaptureBusy(), LibraryRenameProblem.busy),
+      (
+        const GuardRefused(wants: GuardKind.sessionWrite, blockers: []),
+        LibraryRenameProblem.busy,
+      ),
+      (const FileSystemException('denied'), LibraryRenameProblem.failed),
+    ]) {
+      test('$refusal leaves it as it was and is ${problem.name}', () async {
+        when(() => performance.renameCapture(any(), any())).thenThrow(refusal);
+        final capture = take('perf-a');
+        final cubit = await withRecording(capture);
+
+        await cubit.renameRecording(cubit.state.recordings.first, 'Encore');
+
+        expect(cubit.state.renameProblem, problem);
+        expect(cubit.state.selected, LibraryRecording(capture));
+        expect(cubit.state.error, isNull);
       });
     }
   });

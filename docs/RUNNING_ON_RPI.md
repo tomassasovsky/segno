@@ -146,16 +146,29 @@ GPIO and not `dtoverlay=gpio-shutdown`. The kernel exposes it as `gpio-keys`
   options (the same card as Settings' Power row): "Playback will stop and your
   session will be saved", the session name, and Cancel / Restart / Shut down.
   Both actions run one path: stop the transport, flush settings, save the
-  session (Save As first if it has no name), wait for storage leases, then
+  session (under the next automatic name if it has none), wait for storage leases, then
   `segno-update-ctl reboot` or `poweroff` (`systemctl start poweroff.target` —
   this image has no logind), showing "Restarting" or "Safe to switch off" and
   darkening the pedal. A failed save keeps Segno on ("Segno is staying on":
-  Stay on / Retry); there is no way to halt without saving. With an update
+  Stay on / Retry), and so does a restart or switch-off that the helper fails:
+  Retry runs only that again, and Stay on lights the pedal again. While
+  something is unsaved, Power options also offer Shut down without saving: it
+  asks once more, then skips only the session save. After a failed save, Retry
+  asks it again. A restart always saves. With an update
   staged, the card says it installs during the restart, and Updates' Install
   and restart goes through the same path. A take or transfer in flight
-  (record, overdub, count-in, punch-tail, performance capture, USB copy or
-  eject): Keep playing only — stop the take, then press again. A second press
-  while that UI is up is ignored.
+  (record, overdub, count-in, punch-tail, a performance still being saved, USB
+  copy or eject): Keep playing only — stop the take, then press again. The
+  refusal during an update shows how far an online install is, and turns into
+  Power options when the install ends. While a performance is recording, one
+  question comes first: Keep recording, or Save and shut down (Save and restart
+  from Install and restart). Saving finishes the recording and checks it is
+  whole on its drive, then runs the path above, and waits for the stems before
+  the goodbye. A recording that had stopped by itself before the answer is told
+  of first, with its length and one button, Shut down or Restart. If the
+  recording cannot be saved, Segno stays on. A second press while that UI is
+  up is
+  ignored.
 - **Long press (~5 s).** The PMIC's uninterceptable force-off. Use it if the
   UI is wedged. It does not flush, save, or show goodbye.
 

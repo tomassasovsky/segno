@@ -79,6 +79,7 @@ void main() {
       ),
     );
 
+    when(() => looper.inputChainRests(any())).thenReturn(false);
     when(() => looper.allMonitors()).thenAnswer(
       (_) => {
         for (final input in monitorChains.keys)
@@ -380,6 +381,7 @@ void main() {
 
     test('Fade offers Default and all fixed tracks only when loaded', () {
       final durations = FadeDurations(
+        unit: FadeUnit.seconds,
         defaultMs: 8000,
         overrides: const {2: 500},
       );

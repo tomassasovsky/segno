@@ -85,6 +85,7 @@ void main() {
     }
     // Input 2 carries a reverb; the lane chain exists but is empty; the
     // master output carries a delay.
+    when(() => repository.inputChainRests(any())).thenReturn(false);
     when(repository.allMonitors).thenReturn({
       1: InputMonitor(
         input: 1,
@@ -435,6 +436,26 @@ void main() {
     expectCard(tester, PedalButton.track4, 'Chain', 'Off');
     // The card alone says Off: the effect's own switch is on.
     expect(within(PedalButton.track4, 'Off'), findsOneWidget);
+  });
+
+  testWidgets('a column whose chain is held off for room reads off', (
+    tester,
+  ) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        tracks: [
+          Track(effects: [BuiltInEffect(type: TrackEffectType.delay)]),
+        ],
+        fxHeld: {const FxAddress(stage: FxStage.track)},
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.fx));
+    await pump(tester);
+    // Its own switch is still on, but a press asks for on.
+    expectCard(tester, PedalButton.track1, 'Chain', 'Off');
+    expect(within(PedalButton.track1, 'On'), findsNothing);
   });
 
   testWidgets('a pedal on one effect of its own track names the effect; its '

@@ -20,6 +20,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 class _Rig {
@@ -115,7 +116,7 @@ class _Rig {
       stomp(button, hold: const Duration(milliseconds: 900));
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     await control.close();

@@ -21,10 +21,11 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// Setup > Pedals, the SetupPedals board: the pedal board, and beside it
-/// what the selected pedal does; under them Pedal lights and External
-/// pedals (SEG-197, SEG-234).
+/// what the selected pedal does; under them Pedal lights, Hold time and
+/// External pedals (SEG-197, SEG-234, SEG-173).
 ///
 /// One draft for what the page edits, one Save. The CTRL jacks and the
 /// Custom assignments have pages of their own, External pedals and Custom
@@ -62,6 +63,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   /// on a rig that has a saved setup. While it is null the page reads the
   /// live one, and the first edit forks from whatever is current then.
   PedalSetup? _draft;
+
+  /// The hold time chosen since the last Save or Cancel, or null while it is
+  /// the saved one.
+  PedalHoldTime? _holdTime;
 
   /// The setup from before the latest Clear custom assignments emptied or
   /// replaced its Custom map, until the draft is saved or cancelled.
@@ -133,6 +138,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             l10n.pedalSetupSaveUncertain,
             'pedal_setup_save_uncertain',
           ),
+          // The rest of the Save is stored by the time the hold time is.
+          final state
+              when _saveFailed &&
+                  !state.pedalSetupRuntimeUnsaved &&
+                  _draft == null &&
+                  _holdTime != null =>
+            (l10n.setupPedalsHoldTimeSaveFailed, 'pedal_setup_save_failed'),
           final state when _saveFailed || state.pedalSetupRuntimeUnsaved => (
             l10n.pedalSetupSaveFailed,
             'pedal_setup_save_failed',
@@ -143,7 +155,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
           ),
           _ => (null, null),
         };
-        final dirty = _draft != null;
+        final dirty = _draft != null || _holdTime != null;
         final canSave = (dirty || pending) && !_saving;
         final message = switch (warning) {
           final warning? => _SetupMessage(
@@ -267,6 +279,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     ),
                     const SizedBox(width: _gap),
                     Expanded(
+                      child: PedalHoldTimeBlock(
+                        time: _holdTime ?? control.state.holdTime,
+                        onChanged: _chooseHoldTime,
+                      ),
+                    ),
+                    const SizedBox(width: _gap),
+                    Expanded(
                       child: ExternalPedalsBlock(
                         external: setup.external,
                         onOpen: (jack) =>
@@ -280,7 +299,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
           ),
         );
         return LeaveGuard(
-          changed: _setup != control.state.pedalSetup,
+          changed: _setup != control.state.pedalSetup || _holdTime != null,
           busy: _saving,
           onSave: () => unawaited(_saveAndLeave(control)),
           child: AbsorbPointer(
@@ -324,8 +343,16 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     ),
   );
 
+  void _chooseHoldTime(PedalHoldTime time) => setState(() {
+    _holdTime = time == _control.state.holdTime ? null : time;
+    _saved = false;
+    // Back on the saved time with no draft, no change is left to save.
+    if (_holdTime == null && _draft == null) _saveFailed = false;
+  });
+
   void _cancel() => setState(() {
     _draft = null;
+    _holdTime = null;
     _replaced = null;
     _customEdited = false;
     _saved = false;
@@ -339,12 +366,28 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
       _saveFailed = false;
     });
     try {
-      await control.changePedalSetup(_onto);
+      final holdTime = _holdTime;
+      // A new hold time alone leaves a saved setup that cannot be read as it
+      // is, but still confirms one whose save is not certain.
+      if (_draft != null ||
+          holdTime == null ||
+          control.state.pedalSetupPersistenceUncertain ||
+          control.state.pedalSetupRuntimeUnsaved) {
+        await control.changePedalSetup(_onto);
+        if (mounted) {
+          setState(() {
+            _draft = null;
+            _replaced = null;
+            _customEdited = false;
+          });
+        }
+      }
+      // Last, so a setup that is refused leaves the hold time as it was. It
+      // is saved even if the page closed meanwhile.
+      if (holdTime != null) await control.setHoldTime(holdTime);
       if (!mounted) return;
       setState(() {
-        _draft = null;
-        _replaced = null;
-        _customEdited = false;
+        _holdTime = null;
         _saved = true;
       });
     } on Object {
@@ -436,6 +479,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: mode,
                 id: 'mode_${ModeAction(mode).token}',
                 label: controlActionLabel(l10n, names, ModeAction(mode)),
+                detail: controlActionDetail(l10n, ModeAction(mode)),
               ),
           ],
         ),
@@ -463,6 +507,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: mode,
                 id: 'mode_${ModeAction(mode).token}',
                 label: controlActionLabel(l10n, names, ModeAction(mode)),
+                detail: controlActionDetail(l10n, ModeAction(mode)),
               ),
           ],
         ),
@@ -519,6 +564,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                 value: hold,
                 id: 'track_hold_${hold.name}',
                 label: trackHoldLabel(l10n, hold),
+                detail: hold == TrackHold.armOverdub
+                    ? l10n.actionHelpArmOverdub
+                    : null,
               ),
           ],
         ),

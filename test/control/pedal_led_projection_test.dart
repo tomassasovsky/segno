@@ -6,6 +6,8 @@ import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _looper(List<Track> overrides, {int masterLengthFrames = 48000}) =>
     LooperState(
       transport: TransportState(
@@ -155,7 +157,7 @@ void main() {
           _empty,
           overlay,
           performanceArmed: true,
-        ).isLit(PedalButton.recPlay),
+        ).isOn(PedalButton.recPlay),
         isFalse,
       );
     });
@@ -225,7 +227,7 @@ void main() {
         allWhite,
         pressed: const {PedalButton.track1},
       );
-      expect(frame.isLit(PedalButton.track1), isTrue);
+      expect(frame.isOn(PedalButton.track1), isTrue);
       expect(frame.colorFor(PedalButton.track1), ledWhite);
     });
 
@@ -242,7 +244,7 @@ void main() {
     test('a dark pedal flashes white, under All white too', () {
       const held = {PedalButton.track2};
       final frame = projectFrame(looper, allWhite, pressed: held);
-      expect(frame.isLit(PedalButton.track2), isTrue);
+      expect(frame.isOn(PedalButton.track2), isTrue);
       expect(frame.colorFor(PedalButton.track2), ledWhite);
     });
 
@@ -278,7 +280,7 @@ void main() {
       overlay.copyWith(parkedResume: const {0}),
     );
     expect(stopped.colorFor(PedalButton.track1), ledGreen);
-    expect(stopped.isLit(PedalButton.track2), isFalse);
+    expect(stopped.isOn(PedalButton.track2), isFalse);
     // The pedal colours do not change it; a dark pedal is still dark.
     final white = projectFrame(
       looper,
@@ -289,20 +291,26 @@ void main() {
       ),
     );
     expect(white.colorFor(PedalButton.track1), ledGreen);
-    expect(white.isLit(PedalButton.track2), isFalse);
+    expect(white.isOn(PedalButton.track2), isFalse);
   });
 
   group('FX mode', () {
     const overlay = ControlState(mode: InteractionMode.fx);
 
     test('an engaged chain is lit in its pedal colour', () {
-      final looper = _looper(const [
-        Track(state: TrackState.playing, lengthFrames: 48000),
+      final looper = _looper([
+        Track(
+          state: TrackState.playing,
+          lengthFrames: 48000,
+          effects: [BuiltInEffect(type: TrackEffectType.delay)],
+        ),
       ]);
       expect(
         _lights(looper, overlay)[PedalButton.track1],
         PedalLedState.engaged,
       );
+      // An empty chain is on by its switch, and has nothing to be on.
+      expect(_lights(looper, overlay)[PedalButton.track2], isNull);
       expect(
         projectFrame(looper, overlay).colorFor(PedalButton.track1),
         const PedalColours().of(PedalButton.track1),
@@ -311,6 +319,16 @@ void main() {
         projectFrame(looper, overlay).colorFor(PedalButton.mode),
         ledFxMode,
       );
+    });
+
+    test('a chain held off for room is dark, whatever its own switch', () {
+      const looper = LooperState(tracks: [Track(), Track(channel: 1)]);
+      const address = FxAddress(stage: FxStage.track);
+      expect(projectTrackLed(looper, overlay, 0), PedalTrackLed.blue);
+      final held = LooperState(tracks: looper.tracks, fxHeld: {address});
+      expect(projectTrackLed(held, overlay, 0), PedalTrackLed.off);
+      expect(projectTrackLed(held, overlay, 1), PedalTrackLed.blue);
+      expect(sameTrackChains(looper, held), isFalse);
     });
 
     test('a bound Clear lights for what it drives; Rec/Play, Stop and Undo '
@@ -523,7 +541,7 @@ void main() {
       expect(frame.queuedButton, held);
       expect(frame.queuedProgress, 100);
       // The board fills a switch only while the frame lights it.
-      expect(frame.isLit(held), isTrue);
+      expect(frame.isOn(held), isTrue);
       // Lit as an open session's switch is: in its own pedal colour.
       expect(frame.pedalColors[held.index], const PedalColours().of(held));
     });
@@ -539,7 +557,7 @@ void main() {
       );
       expect(frame.queuedButton, isNull);
       expect(frame.queuedProgress, 0);
-      expect(frame.isLit(held), isTrue);
+      expect(frame.isOn(held), isTrue);
       // Lit as an open session's switch is: in its own pedal colour.
       expect(frame.pedalColors[held.index], const PedalColours().of(held));
     });
@@ -599,7 +617,7 @@ void main() {
         pressed: const {PedalButton.undo},
       );
       for (final button in [PedalButton.stop, PedalButton.bank]) {
-        expect(frame.isLit(button), isTrue);
+        expect(frame.isOn(button), isTrue);
         expect(
           frame.colorFor(button),
           const PedalColours().of(button),
@@ -608,9 +626,9 @@ void main() {
       }
       expect(frame.colorFor(PedalButton.mode), ledCustomMode);
       // An unassigned pedal still lights while held.
-      expect(frame.isLit(PedalButton.undo), isTrue);
+      expect(frame.isOn(PedalButton.undo), isTrue);
       expect(frame.colorFor(PedalButton.undo), _magenta);
-      expect(frame.isLit(PedalButton.recPlay), isFalse);
+      expect(frame.isOn(PedalButton.recPlay), isFalse);
     });
   });
 
@@ -638,7 +656,7 @@ void main() {
         pressed: PedalButton.values.toSet(),
       );
       for (final button in PedalButton.values) {
-        expect(frame.isLit(button), isTrue, reason: '$mode $button');
+        expect(frame.isOn(button), isTrue, reason: '$mode $button');
         expect(frame.colorFor(button), _magenta, reason: '$mode $button');
       }
     }

@@ -395,7 +395,7 @@ class _MenuSheet extends StatelessWidget {
                     ),
                     title: l10n.stageMenuBacking,
                     line: _backingLine(l10n, backing),
-                    onTap: () => onGo(() => unawaited(openBackingPanel())),
+                    onTap: () => onGo(openBackingPanel),
                   ),
                 ),
               ],

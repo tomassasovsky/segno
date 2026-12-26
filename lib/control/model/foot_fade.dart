@@ -26,8 +26,12 @@ enum FootFadeAction {
   /// Lengthen the selected duration by one step.
   lengthen,
 
-  /// A track inherits Default again; Default returns to four seconds.
+  /// A track inherits Default again; Default returns to one pass, or four
+  /// seconds.
   resetTime,
+
+  /// Count the fade times in the other unit: loop passes or seconds.
+  switchUnit,
 
   /// Show the other four tracks.
   nextBank,
@@ -75,7 +79,7 @@ class FootFadeTrack extends Equatable {
     required this.available,
     required this.amount,
     required this.target,
-    this.milliseconds,
+    this.time,
     this.custom = false,
   });
 
@@ -91,8 +95,9 @@ class FootFadeTrack extends Equatable {
   /// Destination coefficient.
   final double target;
 
-  /// Effective full-travel duration, or null while settings need recovery.
-  final int? milliseconds;
+  /// Effective full-travel time in the unit in use, or null while settings
+  /// need recovery.
+  final num? time;
 
   /// Whether this track has an explicit override.
   final bool custom;
@@ -104,14 +109,7 @@ class FootFadeTrack extends Equatable {
   bool get attenuated => moving || amount < 1;
 
   @override
-  List<Object?> get props => [
-    channel,
-    available,
-    amount,
-    target,
-    milliseconds,
-    custom,
-  ];
+  List<Object?> get props => [channel, available, amount, target, time, custom];
 }
 
 /// Shared semantic read model for captions, touch and physical feedback.
@@ -136,15 +134,6 @@ class FootFadeProjection extends Equatable {
   /// Confirmed durations, or null while settings need recovery.
   final FadeDurations? durations;
 
-  /// The shortest duration, in milliseconds.
-  static const minimumMs = 500;
-
-  /// One duration step, in milliseconds.
-  static const stepMs = 500;
-
-  /// The fresh Default, in milliseconds.
-  static const defaultMs = 4000;
-
   /// One role table drives captions, dispatch and physical LEDs.
   static const pedalRoles = <PedalButton, FootFadePedal>{
     PedalButton.recPlay: FootFadePedal(
@@ -159,7 +148,7 @@ class FootFadeProjection extends Equatable {
     ),
     PedalButton.clear: FootFadePedal(
       FootFadeAction.lengthen,
-      hold: FootFadeAction.resetTime,
+      hold: FootFadeAction.switchUnit,
     ),
     PedalButton.bank: FootFadePedal(
       FootFadeAction.nextBank,
@@ -193,15 +182,15 @@ class FootFadeProjection extends Equatable {
   /// The track shown in visible [slot].
   FootFadeTrack trackAt(int slot) => tracks[channelAt(slot)];
 
-  /// The selected duration, or null while settings need recovery.
-  int? get selectedMs {
-    final durations = this.durations;
-    if (durations == null) return null;
-    final channel = selection.timeChannel;
-    return channel == null
-        ? durations.defaultMs
-        : durations.effectiveMs(channel);
-  }
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!) {
+    FootFadePedal(:final slot?) => trackAt(slot).available,
+    FootFadePedal(press: FootFadeAction.shorten || FootFadeAction.lengthen) =>
+      durations != null,
+    _ => true,
+  };
 
   @override
   List<Object?> get props => [selection, bank, tracks, durations];
@@ -223,8 +212,8 @@ FootFadeProjection projectFootFade(
       available: track?.hasContent ?? false,
       amount: track?.fade.amount ?? 1,
       target: track?.fade.target ?? 1,
-      milliseconds: durations?.effectiveMs(channel),
-      custom: durations?.overrides.containsKey(channel) ?? false,
+      time: durations?.valueOf(channel),
+      custom: durations?.customOf(channel) != null,
     );
   }
 

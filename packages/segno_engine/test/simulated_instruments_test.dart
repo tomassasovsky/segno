@@ -213,6 +213,51 @@ void main() {
     );
   });
 
+  test('takes effects as the engine does', () {
+    final mixer = InstrumentEffectValues(
+      InstrumentEffect.mixer,
+      engine.instrumentEffectDefaults(InstrumentEffect.mixer),
+    );
+    const quiet = InstrumentEffectValues(InstrumentEffect.mixer, [1, 0.5, 0]);
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: [mixer, mixer]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 1, values: quiet),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+    for (final (slot, index, values) in [
+      (0, 2, quiet),
+      (0, -1, quiet),
+      (0, 0, short),
+      (-1, 0, quiet),
+    ]) {
+      expect(
+        engine.setInstrumentEffectParams(
+          slot: slot,
+          index: index,
+          values: values,
+        ),
+        EngineResult.invalid,
+      );
+    }
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffects(
+        slot: 0,
+        effects: List.filled(kInstrumentEffectsMax + 1, quiet),
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+  });
+
   test('a slot plays a device in place of a patch, and back', () {
     final drift = List<double>.filled(InstrumentDevice.drift.params, 0.5);
     expect(

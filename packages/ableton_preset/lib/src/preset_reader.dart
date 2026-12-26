@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/ableton_rack.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
@@ -59,6 +60,10 @@ const int maxPresetFileBytes = 4 * 1024 * 1024;
 /// racks while a small file that inflates without end (a decompression
 /// bomb) is stopped there, not held in memory whole.
 const int maxPresetDocumentBytes = 32 * 1024 * 1024;
+
+/// How many racks may sit inside each other. Live's own library nests two
+/// deep at most; a file nested without end stops here.
+const int maxRackDepth = 16;
 
 /// Children of a device element that are Live's own bookkeeping (browser,
 /// view and automation state, the preset's own metadata), not parameters.
@@ -115,12 +120,16 @@ abstract final class AbletonPresetReader {
 
   /// Reads a preset from the gzip-compressed bytes of its file.
   ///
+  /// Without [rackContents] a rack is only named: its [AbletonPreset.rack]
+  /// is null. A library's racks hold over a million values.
+  ///
   /// Throws an [AbletonPresetException] when the bytes are not a preset,
   /// or are more than [maxPresetFileBytes].
   static AbletonPreset decode(
     List<int> bytes, {
     required String name,
     List<String> folderPath = const [],
+    bool rackContents = true,
   }) {
     final root = _root(_gunzip(bytes));
     if (root.name.local != 'Ableton' ||
@@ -139,23 +148,17 @@ abstract final class AbletonPresetReader {
         'the document holds no device',
       );
     }
-    if (element.name.local == 'GroupDevicePreset') {
-      final rack = element.getElement('Device')?.childElements.firstOrNull;
-      if (rack == null) {
-        throw const AbletonPresetException(
-          PresetFailure.device,
-          'the rack preset holds no device',
-        );
-      }
-      return AbletonPreset(
-        device: rack.name.local,
-        kind: PresetKind.rack,
-        name: name,
-        folderPath: folderPath,
-        values: const {},
-        unread: const [],
-      );
-    }
+    return element.name.local == 'GroupDevicePreset'
+        ? _rack(element, name, folderPath, 0, contents: rackContents)
+        : _device(element, name, folderPath);
+  }
+
+  /// The device preset [element] holds.
+  static AbletonPreset _device(
+    XmlElement element,
+    String name,
+    List<String> folderPath,
+  ) {
     final values = <String, StoredValue>{};
     final unread = <String>[];
     final parts = <Map<String, StoredValue>>[];
@@ -172,6 +175,96 @@ abstract final class AbletonPresetReader {
       unread: unread,
       sampleParts: List.unmodifiable(parts),
     );
+  }
+
+  /// The rack preset [element] holds, inside [depth] other racks.
+  static AbletonPreset _rack(
+    XmlElement element,
+    String name,
+    List<String> folderPath,
+    int depth, {
+    bool contents = true,
+  }) {
+    final rack = element.getElement('Device')?.childElements.firstOrNull;
+    if (rack == null) {
+      throw const AbletonPresetException(
+        PresetFailure.device,
+        'the rack preset holds no device',
+      );
+    }
+    if (depth > maxRackDepth) {
+      throw const AbletonPresetException(
+        PresetFailure.device,
+        'racks sit more than $maxRackDepth deep in each other',
+      );
+    }
+    List<RackChain> chains(String list) => List.unmodifiable([
+      for (final chain
+          in element.getElement(list)?.childElements ?? <XmlElement>[])
+        _chain(chain, depth),
+    ]);
+    return AbletonPreset(
+      device: rack.name.local,
+      kind: PresetKind.rack,
+      name: name,
+      folderPath: folderPath,
+      values: const {},
+      unread: const [],
+      rack: contents
+          ? RackContents(
+              values: _valuesOf(rack),
+              chains: chains('BranchPresets'),
+              returns: chains('ReturnBranchPresets'),
+            )
+          : null,
+    );
+  }
+
+  /// The chain [element] holds, in a rack inside [depth] others. A nested
+  /// preset that holds no device is read as an unknown one, so a rack is
+  /// never taken to play what it leaves out.
+  static RackChain _chain(XmlElement element, int depth) {
+    final selector = element.getElement('BranchSelectorRange');
+    final mixer = element
+        .getElement('MixerPreset')
+        ?.descendantElements
+        .where((e) => e.name.local.endsWith('BranchMixerDevice'))
+        .firstOrNull;
+    final presets = element.getElement('DevicePresets')?.childElements;
+    return RackChain(
+      name: element.getElement('Name')?.getAttribute('Value') ?? '',
+      soloed: element.getElement('IsSoloed')?.getAttribute('Value') == 'true',
+      zone: {
+        if (element.getElement('ZoneSettings') case final zone?)
+          ..._valuesOf(zone),
+        if (selector != null)
+          for (final entry in _valuesOf(selector).entries)
+            'BranchSelectorRange/${entry.key}': entry.value,
+      },
+      mixer: mixer == null ? const {} : _valuesOf(mixer),
+      devices: List.unmodifiable([
+        for (final preset in presets ?? const <XmlElement>[])
+          if (preset.name.local == 'GroupDevicePreset' &&
+              preset.getElement('Device')?.childElements.firstOrNull != null)
+            _rack(preset, '', const [], depth + 1)
+          else
+            _device(
+              preset.getElement('Device')?.childElements.firstOrNull ?? preset,
+              '',
+              const [],
+            ),
+      ]),
+    );
+  }
+
+  /// The parameters of [element], without Live's bookkeeping.
+  static Map<String, StoredValue> _valuesOf(XmlElement element) {
+    final values = <String, StoredValue>{};
+    for (final child in element.childElements) {
+      if (_ignored.contains(child.name.local)) continue;
+      _collect(child, '', 1, values, []);
+    }
+    return values;
   }
 
   /// Reads [element], inside the elements [path] names, into [values]: a

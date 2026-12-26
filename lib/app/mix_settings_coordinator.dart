@@ -293,6 +293,17 @@ class MixSettingsCoordinator {
   bool get recoveryRequired =>
       _recovery != null || _repository.mixRecoveryRequired;
 
+  /// Whether every edit has landed: none is on its way, waits for a Bounce or
+  /// needs recovery, so [durableSnapshot] is the mix the player set.
+  bool get settled =>
+      _repository.mixSettingsSettled &&
+      !recoveryRequired &&
+      _pending.isEmpty &&
+      _draining == null &&
+      !_waitsForBounce &&
+      !_puttingIn &&
+      _savedAdoption == _adoptions;
+
   /// Whether audio was stopped because a durable rollback failed. An owed
   /// mix receipt keeps audio running.
   bool get stoppedForRecovery => _recovery != null;
@@ -986,6 +997,12 @@ class MixSettingsCoordinator {
         engineResult: valid,
       );
     }
+    if (!_repository.inputPairsFit(candidate.inputSetup)) {
+      return const MixSettingsOutcome(
+        MixSettingsStatus.rejected,
+        engineResult: EngineResult.capacity,
+      );
+    }
     final persistent =
         durableCandidate.copyWith(trackSolos: const {}) !=
         durableCurrent.copyWith(trackSolos: const {});
@@ -1432,12 +1449,29 @@ class MixSettingsCoordinator {
   Future<MixSettingsOutcome> setMonitorVolume({
     required int input,
     required double volume,
-  }) {
-    if (!_source(input) || !volume.isFinite || volume < 0 || volume > 1) {
-      return _reject();
+  }) => setMonitorVolumes({input: volume});
+
+  /// Sets the live level of each input of [volumes], all in one transaction or
+  /// none of them.
+  Future<MixSettingsOutcome> setMonitorVolumes(Map<int, double> volumes) {
+    if (volumes.isEmpty) return Future.syncValue(_applied);
+    for (final MapEntry(key: input, value: volume) in volumes.entries) {
+      if (!_source(input) || !volume.isFinite || volume < 0 || volume > 1) {
+        return _reject();
+      }
     }
-    final gain = _GainEdit((_Control.monitor, input, 0), absolute: volume);
-    return _submit(gain.target, gain.call, gain: gain);
+    // Only the last one starts the work, with all of them queued.
+    late Future<MixSettingsOutcome> result;
+    for (final (i, MapEntry(:key, :value)) in volumes.entries.indexed) {
+      final gain = _GainEdit((_Control.monitor, key, 0), absolute: value);
+      result = _submit(
+        gain.target,
+        gain.call,
+        gain: gain,
+        drain: i == volumes.length - 1,
+      );
+    }
+    return result;
   }
 
   /// Changes one destination fact while retaining its other controls.

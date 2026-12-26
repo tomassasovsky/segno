@@ -71,6 +71,11 @@ enum DroppedAudio {
   gone,
 }
 
+/// The open session a save nobody asked for left as it was, because the live
+/// rig held less audio than it does, and the new session the rig was saved
+/// as instead, both by name (SEG-138).
+typedef SavedApart = ({String session, String changes});
+
 /// A classified failure kind, so the UI can show a localized, human-readable
 /// message instead of a raw `toString()`.
 enum SessionError {
@@ -87,12 +92,19 @@ enum SessionError {
   /// A save-as / rename / duplicate targeted a name another session carries.
   nameCollision,
 
+  /// A new folder or a folder's rename targeted a name that is taken.
+  folderNameCollision,
+
   /// The session bundle's overdub-layer data is corrupt or foreign.
   corruptLayers,
 
   /// A track's length does not fit the session's looper mode (SEG-200): the
   /// session is refused as it is, not rewritten.
   modeMismatch,
+
+  /// Recordings the session names are missing or damaged (SEG-58);
+  /// [SessionState.audioToRepair] lists them.
+  audioDamaged,
 
   /// Any other failure (I/O, engine, etc.); see [SessionState.errorMessage].
   unknown,
@@ -131,6 +143,11 @@ enum SessionError {
   /// would go over the effects budget. The take in progress has ended and
   /// the outgoing session is saved; no new session started.
   templateDoesNotFit,
+
+  /// A New session with a template was refused because an input it records
+  /// has gone since it was chosen (SEG-280). As for [templateDoesNotFit], the
+  /// outgoing session is saved and no new session started.
+  templateInputsChanged,
 }
 
 /// State of the [SessionCubit].
@@ -150,6 +167,8 @@ class SessionState extends Equatable {
     this.error,
     this.errorMessage,
     this.failedSessionId,
+    this.audioToRepair = const [],
+    this.takenName,
     this.currentSessionId,
     this.currentSessionName,
     this.sessions = const [],
@@ -161,8 +180,10 @@ class SessionState extends Equatable {
     this.failureCount = 0,
     this.trackNamesNotSaved = false,
     this.keptSessionName,
+    this.savedApart,
     this.droppedAudio,
     this.unavailableInstruments = const [],
+    this.unsavedChanges = false,
   });
 
   /// The current action status.
@@ -181,6 +202,14 @@ class SessionState extends Equatable {
   /// the failure concerns no one session. A per-action result, like [error].
   final SessionId? failedSessionId;
 
+  /// For [SessionError.audioDamaged]: the recordings to find before the
+  /// session can open. A per-transition result, like [error].
+  final List<AudioToRepair> audioToRepair;
+
+  /// For [SessionError.nameCollision] and [SessionError.folderNameCollision]:
+  /// the name that is taken. A per-action result, like [error].
+  final String? takenName;
+
   /// The bundle id of the session currently open (the document model), or
   /// `null` when none is loaded. A runtime pointer — never persisted. The id
   /// is the identity every catalog action addresses; a rename never changes
@@ -191,8 +220,19 @@ class SessionState extends Equatable {
   /// when none is loaded. Follows a rename of the open session.
   final String? currentSessionName;
 
+  /// Whether the open session is on disk. A New session whose first save
+  /// failed has a name but no saved version.
+  bool get currentSessionSaved => sessions.any((s) => s.id == currentSessionId);
+
   /// The saved-session catalog, for the picker.
   final List<SessionSummary> sessions;
+
+  /// The name a save with no open session takes, over [sessions]: what
+  /// [SessionCubit.save] picks while the catalog is as last listed.
+  String get nextAutomaticName => SessionRepository.automaticNameAfter(
+    SessionCubit.automaticNamePrefix,
+    sessions,
+  );
 
   /// The catalog's one-level folders, sorted, for the Library's chips and
   /// Move to folder.
@@ -225,6 +265,12 @@ class SessionState extends Equatable {
   /// [conversion].
   final String? keptSessionName;
 
+  /// The session a save nobody asked for (before an Open, a New session or a
+  /// power-off) left as it was, and the one the live rig was saved as
+  /// instead, or null when it did not. Set on the action's outcome, and on a
+  /// failure after that save. A per-transition result, like [conversion].
+  final SavedApart? savedApart;
+
   /// Whether a Save wrote a rig with no audio over a session that held
   /// some, and whether that can be undone, or null when it did not. A
   /// per-transition result, like [conversion].
@@ -236,6 +282,11 @@ class SessionState extends Equatable {
   /// result, like [conversion].
   final List<String> unavailableInstruments;
 
+  /// Whether the live rig had changed since its last save or open, when
+  /// [SessionCubit.checkUnsavedChanges] last looked. Durable, and as old as
+  /// that look or the save or open since.
+  final bool unsavedChanges;
+
   /// How many actions have failed so far. Durable: a later emit that only
   /// re-lists the catalog keeps it, so a view can tell a failure it has
   /// already seen from a new one.
@@ -244,19 +295,22 @@ class SessionState extends Equatable {
   /// Returns a copy for the next emit.
   ///
   /// The **result** fields ([outcome] / [error] / [errorMessage] /
-  /// [failedSessionId] / [conversion] / [trackNamesNotSaved] /
-  /// [keptSessionName] / [droppedAudio] /
+  /// [failedSessionId] / [audioToRepair] / [takenName] / [conversion] /
+  /// [trackNamesNotSaved] /
+  /// [keptSessionName] / [savedApart] / [droppedAudio] /
   /// [unavailableInstruments]) are
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
   /// ([currentSessionId] / [currentSessionName] / [sessions] / [folders] /
-  /// [hiddenFromFace]) are preserved unless overridden.
+  /// [hiddenFromFace] / [unsavedChanges]) are preserved unless overridden.
   SessionState copyWith({
     SessionStatus? status,
     SessionOutcome? outcome,
     SessionError? error,
     String? errorMessage,
     SessionId? failedSessionId,
+    List<AudioToRepair> audioToRepair = const [],
+    String? takenName,
     SessionId? currentSessionId,
     String? currentSessionName,
     List<SessionSummary>? sessions,
@@ -268,14 +322,18 @@ class SessionState extends Equatable {
     int? failureCount,
     bool trackNamesNotSaved = false,
     String? keptSessionName,
+    SavedApart? savedApart,
     DroppedAudio? droppedAudio,
     List<String> unavailableInstruments = const [],
+    bool? unsavedChanges,
   }) => SessionState(
     status: status ?? this.status,
     outcome: outcome,
     error: error,
     errorMessage: errorMessage,
     failedSessionId: failedSessionId,
+    audioToRepair: audioToRepair,
+    takenName: takenName,
     currentSessionId: currentSessionId ?? this.currentSessionId,
     currentSessionName: currentSessionName ?? this.currentSessionName,
     sessions: sessions ?? this.sessions,
@@ -287,8 +345,10 @@ class SessionState extends Equatable {
     failureCount: failureCount ?? this.failureCount,
     trackNamesNotSaved: trackNamesNotSaved,
     keptSessionName: keptSessionName,
+    savedApart: savedApart,
     droppedAudio: droppedAudio,
     unavailableInstruments: unavailableInstruments,
+    unsavedChanges: unsavedChanges ?? this.unsavedChanges,
   );
 
   @override
@@ -298,6 +358,8 @@ class SessionState extends Equatable {
     error,
     errorMessage,
     failedSessionId,
+    audioToRepair,
+    takenName,
     currentSessionId,
     currentSessionName,
     sessions,
@@ -309,8 +371,10 @@ class SessionState extends Equatable {
     failureCount,
     trackNamesNotSaved,
     keptSessionName,
+    savedApart,
     droppedAudio,
     unavailableInstruments,
+    unsavedChanges,
   ];
 }
 

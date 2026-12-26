@@ -5,8 +5,8 @@ Implementation handoff · 9 September 2026 · Appliance UX programme, issue 919.
 Paths under `docs/design/` and `segno-ui.pen` below are in
 [segno-design](https://github.com/tomassasovsky/segno-design), cloned at
 `../segno-design` (#1496). Some of the studies are on its
-`docs/design-program-2026-09` branch. The pen is frozen since #1503: its
-frames now live in the Penpot file segno-ui (**Design source** in
+`docs/design-program-2026-09` branch. The pen and the
+Penpot file that followed it are history (**Design source** in
 `AGENTS.md`).
 
 This is the product contract distilled from the owner's accepted iterations,
@@ -321,7 +321,13 @@ Sources:
    performance; 3 Fade, Hold Peel; 4 Reverse, Hold Speed; bank B: 1 Multiply,
    Hold Divide; 2 Sessions, Hold Save session; 3 Tap tempo; 4 Cut all sound)
    and saves it on that first boot, so a later build with
-   another default does not change it. A saved setup is kept as it is. The
+   another default does not change it. A saved setup is kept as it is. In
+   Custom mode Record / Play, Stop, Undo and Redo act on the selected track,
+   and their pedals name it (`Stop GUITAR`), on the main screen and the 7-inch
+   readout; selecting another track changes the name (SEG-167). While Undo or
+   Redo would restore or repeat a Clear all, or a Bounce that cleared its
+   sources (SEG-64), or Undo would restore another track's clear, that pedal
+   says only Undo or Redo. The
    Clear custom assignments dialog also offers Use default assignments, which
    puts that map in the draft; Restore covers it as it covers a Clear.
 3. Press/Hold are separate actions. Holding a navigation/control pair must not
@@ -331,6 +337,11 @@ Sources:
    bank position; after it fires, release remains attached to that completed
    gesture. Resolve fixed targets by identity, never visible slot/name. Cancel
    pending gestures on invalidating navigation, disconnect or configuration.
+   Hold time in Setup › Pedals sets how long a hold takes on every pedal:
+   0.5 s, 0.8 s (the default) or 1.2 s, applied by the page's Save. The fill
+   on the screens and the pedal lights takes the same time, and Clear track's
+   hold keeps its short pause on top. A stored time that is not one of the
+   three loads as the nearest (SEG-173).
 4. LEDs represent function state: a toggle stays lit until toggled again. Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from
@@ -352,7 +363,11 @@ Sources:
    Press/Hold on the Pedals tab and keyed like the assignment (track pedals
    per bank). Changing a colour never resets active state. Selection feedback
    in setup must not masquerade as a saved performance latch.
-5. Performance functions retain the same physical map and a foot Exit. Their
+5. Performance functions retain the same physical map and a foot Exit. MODE, or
+   a second press of the pedal assigned to the mode, exits to Record or Mute,
+   whichever the player was in last (SEG-148); Mute exits to Record, and FX
+   and Sessions to the mode they were entered from. A New session, however it
+   is started, lands in Record. Their
    musical meanings are fixed below; exact current pedal captions are in the
    shared performance module, not copied from Looper X hardware.
 
@@ -366,11 +381,11 @@ Sources:
 | Fade | Tap a track fades out/in; tapping mid-fade reverses continuously. Hold selects its duration. Shared four-second default, optional per-track 0.5–30 second overrides. Undo/Clear adjust, holds restore inheritance; hold Bank selects Defaults. Saved Mixer level and transport remain separate; fades continue after Exit. |
 | Speed | Whole recorded loop uses absolute ½×, 1×, 2×, 4× or 8×; speed couples pitch. Repeated 2× stays 2×. Normal restores only that factor. Live inputs/backing/click are unaffected. |
 | Multiply / Divide | Separately assignable. One selected track: Double repeats its material; direct First half or Last half retains that region. No intermediate chooser. Pitch/speed unchanged; omitted material is recoverable through history. Reject incompatible mode lengths rather than alter other tracks. |
-| Peel | Remove the latest overdub layer, preserve the original, disable if none remain, recover through audio history. |
+| Peel | Remove the latest overdub layer, preserve the original, disable if none remain, recover through audio history. Undo brings back the last layer peeled on this visit, whichever track is selected; pressed again, the one peeled before it. It does nothing before a Peel, or once the track has a newer edit. A layer that a Redo peels again on this visit is one Undo brings back. A keyboard Undo and an assigned Undo command do the same in Peel; an Undo assigned to a named track keeps that track (SEG-157). |
 | Bounce | Select sources across banks, then destination, then explicit Bounce/Replace & bounce. Keep/Clear sources and tail choice are visible; selection alone does nothing. One Undo restores the whole operation. |
 | Backing | Select prepared recordings by foot without interrupting current playback, then Play/Pause, Stop, seek/jump, page and Exit. Exit does not stop backing. |
 | Tuner | Select physical inputs by bank, mute only the selected live input/pair temporarily, adjust A4 420–460 Hz/reset 440, and Exit. Detector is before FX; tracks and capture stay independent. No signal clears the old reading. |
-| Sessions | Lists every saved session the player has not hidden from the pedal, whatever folder it is in, in name order (digits compared as numbers), four to a page over the four track pedals. A press on a track pedal shows that session in a readout above the pedals (loop mode, tempo, loop length, recorded tracks, effects) without opening it and without sound; a session saved with a setup and no recordings is shown as that setup, not as empty. A hold opens the session, and the pedal's LED fills left to right while the hold is pending. One hold at a time: a second track pedal going down cancels both. The open session's pedal shows it and has no hold. Clear shows the previous page and Bank the next, on contact, wrapping. Undo saves on release; hold Undo starts a New session. Record/Play and Stop keep the transport. The face states what opening a session would end (playback, a take, a performance recording) before any press; the hold is the confirmation, with no second press. The face closes after Open, Save or New session and returns to the mode it was entered from. A failed Open keeps the face, marks its session and is named in the notice. When the open session is hidden, the readout names it. LED: the pedal under the open session, and Bank past the first page. |
+| Sessions | Lists every saved session the player has not hidden from the pedal, whatever folder it is in, in name order (digits compared as numbers), four to a page over the four track pedals. A press on a track pedal shows that session in a readout above the pedals (loop mode, tempo, loop length, recorded tracks, effects) without opening it and without sound; a session saved with a setup and no recordings is shown as that setup, not as empty. A hold opens the session, and the pedal's LED fills left to right while the hold is pending. One hold at a time: a second track pedal going down cancels both. The open session's pedal shows it and has no hold. Clear shows the previous page and Bank the next, on contact, wrapping. Undo saves on release; hold Undo starts a New session. Record/Play and Stop keep the transport. The face states what opening a session would end (playback, a take, a performance recording) before any press; the hold is the confirmation, with no second press. The face closes after Open, Save or New session and returns to the mode it was entered from; once the New session has started, that is Record. A failed Open keeps the face, marks its session and is named in the notice. When the open session is hidden, the readout names it. LED: the pedal under the open session, and Bank past the first page. |
 | New session / Save session / Record performance | Preserve-and-start-fresh, save, and start/finish recording work directly by foot, including failure retry. New session and Save session are assignable on their own as well as on the Sessions face. A New session by foot says which session it kept. Save on a rig with no session takes the automatic name. A performance recording that a session change ends is finished and saved, and says so without a completion dialog over the new session; a take that did not come out whole still opens it. |
 
 6. The Pedals screen configures CTRL 1/2 as Expression, Single or Dual switch using
@@ -614,9 +629,12 @@ Sources:
    Cancel/failure retains the drive; reconnect cannot be consumed by an old callback.
    Prepared internal copies continue independently. Direct USB recording owns its
    removable target explicitly and has same-drive/exact-part recovery.
-8. Power finishes recording, stops playback and durably saves before shutdown or
-   restart. Stay on/Retry preserves recoverable material on failure; no discard
-   shortcut. Transfers/eject guard it. Safe to switch off and Restarting have
+8. Power asks before it ends a performance recording (owner, 2026-12-24), then
+   finishes recording, stops playback and durably saves before shutdown or
+   restart. Stay on/Retry preserves recoverable material on failure. While
+   something is unsaved, Power options offer Shut down without saving, which asks
+   once more and skips only the session save (owner, 2026-12-09); a restart always
+   saves. Transfers/eject guard it. Safe to switch off and Restarting have
    centered icon/text, and Restarting has no ellipsis. Restart reopens stopped.
 9. Updates separates availability check, explicit Download, internal staging,
    and explicit Install and restart. USB invalid/removed packages cannot turn

@@ -26,7 +26,7 @@ extension _FootReverseControl on ControlCubit {
   bool _dispatchReverseAction(FootReverseAction action, int? slot) {
     switch (action) {
       case FootReverseAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootReverseAction.recordPlay:
         // A reversed cursor track refuses the overdub; the repository
         // reports it with the record-refusal notice, as in every mode.

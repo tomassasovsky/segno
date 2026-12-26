@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
+import 'package:segno/control/view/pedal_colours/pedal_page_parts.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -112,6 +113,22 @@ void main() {
     expect(
       saved().colours.of(PedalButton.track1),
       const PedalColours().of(PedalButton.track1),
+    );
+  });
+
+  testWidgets("the chosen set's tick is level with its words", (tester) async {
+    await pump(tester);
+    final set = find.byKey(const Key('pedal_colours_set_onePerPedal'));
+    final tick = find.descendant(
+      of: set,
+      matching: find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is PedalPageCheck,
+      ),
+    );
+    final words = find.descendant(of: set, matching: find.byType(RichText));
+    expect(
+      tester.getRect(tick).center.dy,
+      moreOrLessEquals(tester.getRect(words).center.dy, epsilon: 1),
     );
   });
 

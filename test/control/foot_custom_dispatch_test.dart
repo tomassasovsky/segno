@@ -17,6 +17,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PerformanceRenderProgress, TrackSnapshot;
@@ -25,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Tracks 1 and 2 are recorded; the rest are empty.
@@ -151,14 +153,19 @@ class _Rig {
       controller: controller,
       midiDevices: midi,
       takeLocked: () => powerOffUp,
-      freeSpaceBytes: (_) async => freeBytes,
       tunerSettings: TunerSettings(settings: settings),
-      sessions: SessionControls()
+      sessions: sessions
         ..commands.listen((command) {
           if (command is NewSessionCommand) newLoops++;
           if (command is SaveSessionCommand) saves++;
         }),
     );
+    recorder = PerformanceRecorderCubit(
+      performance: performance,
+      freeSpaceBytes: (_) async => freeBytes,
+      takeLocked: () => powerOffUp,
+    );
+    _toggles = answerPerformanceToggles(control, recorder);
     link.hello();
   }
 
@@ -166,6 +173,7 @@ class _Rig {
   final store = FakeKeyValueStore();
   final ticks = StreamController<void>.broadcast();
   final link = FakePedalLink();
+  final sessions = SessionControls();
   late final LooperRepository looper;
   late final SettingsRepository settings;
   late final MixSettingsCoordinator mix;
@@ -176,6 +184,8 @@ class _Rig {
   late final PerformanceRepository performance;
   late final FadeSettings fade;
   late final ControlCubit control;
+  late final PerformanceRecorderCubit recorder;
+  late final StreamSubscription<ControlState> _toggles;
 
   /// The power-off route is up: takes and performance actions are locked.
   bool powerOffUp = false;
@@ -233,11 +243,13 @@ class _Rig {
   }
 
   bool lit(PedalButton button) =>
-      link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+      link.lastFrame!.onMask & (1 << button.index) != 0;
 
   Future<void> close() async {
     unawaited(_notices?.cancel());
+    await _toggles.cancel();
     await control.close();
+    await recorder.close();
     await fade.close();
     await persistence.close();
     await mix.close();
@@ -519,7 +531,6 @@ void main() {
         rig.press(PedalButton.recPlay);
         await _pump();
         expect(rig.engine.recordCalls, 1);
-        expect(rig.control.state.customLit[PedalButton.recPlay], isTrue);
         expect(rig.lit(PedalButton.recPlay), isTrue);
         rig.release(PedalButton.recPlay);
       } finally {
@@ -767,8 +778,10 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
+        await _pump(const Duration(milliseconds: 30));
         expect(rig.refused, [perform]);
-        expect(rig.control.state.assignedActionLowDisk, isFalse);
+        expect(rig.recorder.state, const PerformanceRecorderIdle());
+        expect(rig.lit(PedalButton.stop), isFalse);
       } finally {
         await rig.close();
       }
@@ -778,8 +791,6 @@ void main() {
         "recorder's reason, gets no second notice, and arms once the render "
         'is done (#1633)', () async {
       final rig = await enter(performOnStop);
-      final refusals = <PerformanceArmRefusal>[];
-      final subscription = rig.performance.armRefusals.listen(refusals.add);
       try {
         rig.engine.renderProgress = const PerformanceRenderProgress(
           done: false,
@@ -788,9 +799,13 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 0);
-        expect(refusals.map((r) => (r as PerformanceArmBusyRefusal).busy), [
-          PerformanceArmBusy.rendering,
-        ]);
+        expect(
+          rig.recorder.state,
+          const PerformanceRecorderIdle(
+            busyWith: PerformanceArmBusy.rendering,
+            refusal: 1,
+          ),
+        );
         expect(rig.refused, isEmpty, reason: 'one cause, one notice');
 
         rig.engine.renderProgress = PerformanceRenderProgress.empty;
@@ -798,10 +813,8 @@ void main() {
         await _untilPerfArmed(rig);
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.performance.armedDirectory, isNotNull);
-        expect(refusals, hasLength(1));
         expect(rig.refused, isEmpty);
       } finally {
-        await subscription.cancel();
         await rig.close();
       }
     });
@@ -814,14 +827,20 @@ void main() {
         await rig.stomp(PedalButton.stop);
         await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 0);
-        expect(rig.refused, [perform]);
-        expect(rig.control.state.assignedActionLowDisk, isTrue);
+        expect(
+          rig.recorder.state,
+          const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1),
+        );
+        expect(rig.refused, isEmpty, reason: 'one cause, one notice');
+        expect(rig.lit(PedalButton.stop), isFalse);
         // Room again: it arms, and says nothing.
         rig.freeBytes = null;
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
+        await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 1);
-        expect(rig.refused, [perform]);
+        expect(rig.refused, isEmpty);
+        expect(rig.lit(PedalButton.stop), isTrue);
       } finally {
         await rig.close();
       }
@@ -950,5 +969,506 @@ void main() {
       await subscription.cancel();
       await rig.close();
     }
+  });
+
+  group('the armed track, whose effects a player hears on its inputs '
+      '(SEG-125)', () {
+    late _Rig rig;
+
+    setUp(() async {
+      rig = _Rig();
+      await rig.control.load();
+      await rig.poll();
+      rig.engine.armedTrackCalls.clear();
+    });
+
+    tearDown(() => rig.close());
+
+    /// What the engine was told since the last call.
+    List<int?> told() {
+      final calls = [...rig.engine.armedTrackCalls];
+      rig.engine.armedTrackCalls.clear();
+      return calls;
+    }
+
+    Future<void> hold(PedalButton button) async {
+      rig.link.press(button, down: true);
+      await _pump(const Duration(milliseconds: 900));
+      rig.link.press(button, down: false);
+      await _pump(const Duration(milliseconds: 30));
+    }
+
+    test('is the selected track when the app starts, and follows the '
+        'selection once each', () async {
+      final fresh = _Rig();
+      addTearDown(fresh.close);
+      expect(fresh.engine.armedTrackCalls, [0]);
+
+      rig.control
+        ..selectTrack(3)
+        ..selectTrack(3)
+        ..toggleBank();
+      expect(told(), [3]);
+    });
+
+    test('is none in a foot mode opened from Custom, and the selected track '
+        'again on the way back (SEG-292)', () {
+      rig.control.setMode(InteractionMode.custom);
+      expect(told(), isEmpty);
+      rig.control.setMode(InteractionMode.mixer);
+      expect(told(), [null]);
+      rig.control.exitMode();
+      expect(rig.control.state.mode, InteractionMode.custom);
+      expect(told(), [0]);
+    });
+
+    test('is none in FX or Sessions opened from another foot mode, whatever '
+        'opened that one (SEG-292)', () {
+      for (final opened in [InteractionMode.fx, InteractionMode.sessions]) {
+        rig.control
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.mixer);
+        told();
+        rig.control
+          ..setMode(opened)
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty, reason: opened.name);
+      }
+    });
+
+    group('by the way there and back (SEG-292):', () {
+      const custom = InteractionMode.custom;
+      const mixer = InteractionMode.mixer;
+      const fx = InteractionMode.fx;
+      const sessions = InteractionMode.sessions;
+      // The modes opened in turn, how many Exits follow, where that ends, and
+      // whether the track is armed there when it all began in Record.
+      const routes = [
+        ([custom, mixer], 1, custom, true),
+        ([custom, mixer, sessions], 1, custom, true),
+        ([custom, mixer, fx], 2, custom, true),
+        ([custom, mixer, custom], 0, custom, true),
+        ([custom, fx], 1, custom, true),
+        ([custom, sessions], 1, custom, true),
+        ([mixer, fx], 0, fx, false),
+        ([mixer, custom], 0, custom, false),
+        ([mixer, sessions], 0, sessions, false),
+      ];
+      const between = ['nothing', 'a new pedal setup', 'a new session'];
+      for (final start in [InteractionMode.record, InteractionMode.mute]) {
+        for (final (opened, exits, lands, armed) in routes) {
+          for (final event in between) {
+            final route = [
+              start.name,
+              for (final mode in opened) mode.name,
+              for (var i = 0; i < exits; i++) 'exit',
+            ].join(' > ');
+            test('$route, with $event in between', () async {
+              rig.control.setMode(start);
+              opened.forEach(rig.control.setMode);
+              if (event == 'a new pedal setup') {
+                await rig.control.setPedalSetup(
+                  rig.control.state.pedalSetup.withCustom(
+                    PedalButton.track1,
+                    bank: 0,
+                    pair: const ControlGesturePair(press: SelectTrackAction(3)),
+                  ),
+                );
+              } else if (event == 'a new session') {
+                // It lands in Record, and the same way starts again there.
+                rig.sessions.newSessionStarted();
+                expect(rig.control.state.mode, InteractionMode.record);
+                opened.forEach(rig.control.setMode);
+              }
+              // A new pedal setup makes FX leave straight for Custom.
+              for (
+                var i = 0;
+                i < exits && rig.control.state.mode != lands;
+                i++
+              ) {
+                rig.control.exitMode();
+              }
+              expect(rig.control.state.mode, lands);
+
+              final fromRecord =
+                  start == InteractionMode.record || event == 'a new session';
+              told();
+              rig.control.selectTrack(1);
+              expect(told(), armed && fromRecord ? [1] : isEmpty);
+            });
+          }
+        }
+      }
+    });
+
+    test('stays through Custom and FX reached from Record, and back, by the '
+        'pedals as they come', () async {
+      await hold(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      await rig.stomp(PedalButton.track1);
+      expect(rig.control.state.mode, InteractionMode.fx);
+      expect(told(), isEmpty);
+
+      rig.control.selectTrack(1);
+      expect(told(), [1]);
+
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      await hold(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.record);
+      expect(told(), isEmpty);
+    });
+
+    test('is none in every other mode, and in Custom and FX reached from '
+        'one', () {
+      for (final mode in InteractionMode.values) {
+        if (const {
+          InteractionMode.record,
+          InteractionMode.custom,
+          InteractionMode.fx,
+        }.contains(mode)) {
+          continue;
+        }
+        rig.control.setMode(mode);
+        expect(told(), [null], reason: mode.name);
+        rig.control
+          ..setMode(InteractionMode.fx)
+          ..setMode(InteractionMode.custom)
+          ..selectTrack(2)
+          ..selectTrack(0);
+        expect(told(), isEmpty, reason: mode.name);
+        rig.control.setMode(InteractionMode.record);
+        expect(told(), [0], reason: mode.name);
+      }
+    });
+
+    test(
+      'is none in Mute, so with every recorded track on Armed the input '
+      'has its normal sound while they play, and MODE takes it back',
+      () async {
+        for (final track in [0, 1]) {
+          rig.looper.setMonitorThrough(
+            channel: track,
+            mode: MonitorThrough.armed,
+          );
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.mute);
+        expect(told(), [null]);
+        rig.control
+          ..selectTrack(1)
+          ..selectTrack(0);
+        expect(told(), isEmpty);
+        for (final track in [0, 1]) {
+          expect(rig.looper.state.tracks[track].state, TrackState.playing);
+          expect(rig.looper.trackMuted(track), isFalse);
+        }
+        await rig.stomp(PedalButton.mode);
+        expect(rig.control.state.mode, InteractionMode.record);
+        expect(told(), [0]);
+      },
+    );
+
+    test('stays through Sessions opened from Custom reached from Record, and '
+        'back', () async {
+      rig.control
+        ..setMode(InteractionMode.custom)
+        ..setMode(InteractionMode.sessions);
+      expect(told(), isEmpty);
+      // MODE leaves Sessions for the mode that opened it.
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.custom);
+      expect(told(), isEmpty);
+      rig.control.selectTrack(1);
+      expect(told(), [1]);
+    });
+
+    test('Sessions opened from FX reached from Record leaves for Record, '
+        'which keeps it', () async {
+      rig.control
+        ..setMode(InteractionMode.fx)
+        ..setMode(InteractionMode.sessions);
+      await rig.stomp(PedalButton.mode);
+      expect(rig.control.state.mode, InteractionMode.record);
+      expect(told(), isEmpty);
+    });
+
+    test('Sessions opened from Mute, or from Custom not reached from Record, '
+        'ends with none', () {
+      rig.control.setMode(InteractionMode.mute);
+      expect(told(), [null]);
+      rig.control
+        ..setMode(InteractionMode.sessions)
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.custom)
+        ..setMode(InteractionMode.sessions)
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      expect(told(), isEmpty);
+    });
+
+    test('a changed pedal setup in Custom or FX does not change it', () async {
+      for (final mode in [InteractionMode.custom, InteractionMode.fx]) {
+        rig.control.setMode(InteractionMode.mute);
+        rig.control.setMode(mode);
+        told();
+        await rig.control.setPedalSetup(
+          rig.control.state.pedalSetup.withCustom(
+            PedalButton.track1,
+            bank: 0,
+            pair: ControlGesturePair(
+              press: SelectTrackAction(mode == InteractionMode.fx ? 2 : 3),
+            ),
+          ),
+        );
+        rig.control.selectTrack(1);
+        rig.control.selectTrack(0);
+        expect(told(), isEmpty, reason: mode.name);
+        rig.control.setMode(InteractionMode.record);
+        told();
+      }
+    });
+
+    test('an external switch reaches FX as the pedals do', () async {
+      final external = _Rig(
+        jack: const ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            gestures: ControlGesturePair(press: ModeAction(InteractionMode.fx)),
+          ),
+        ),
+      );
+      addTearDown(external.close);
+      await external.control.load();
+      await external.poll();
+      external.engine.armedTrackCalls.clear();
+      for (final value in [0, 255]) {
+        external.link.emit(
+          CtrlMessage(
+            jack: PedalCtrlJack.ctrl1,
+            kind: PedalCtrlKind.switchPedal,
+            value: value,
+          ),
+        );
+        await _pump(const Duration(milliseconds: 30));
+      }
+      expect(external.control.state.mode, InteractionMode.fx);
+      expect(external.engine.armedTrackCalls, isEmpty);
+    });
+
+    test('a restarted engine is told again in FX reached from Record', () {
+      rig.control
+        ..selectTrack(1)
+        ..setMode(InteractionMode.fx);
+      told();
+      rig.looper
+        ..stopEngine()
+        ..startEngine(const EngineConfig());
+      expect(told(), [1]);
+    });
+
+    test('a session loaded in Custom or FX leaves it as it was', () async {
+      for (final mode in [InteractionMode.custom, InteractionMode.fx]) {
+        rig.control.setMode(mode);
+        await rig.looper.applySession(
+          const SessionRig(trackMonitorThrough: {0: MonitorThrough.armed}),
+        );
+        await rig.poll();
+        expect(rig.control.state.mode, mode);
+        expect(told(), isEmpty, reason: mode.name);
+      }
+    });
+
+    test('a Stop in Record mode, or in Custom reached from it, marks its mute '
+        "as Stop's", () async {
+      await rig.stomp(PedalButton.stop);
+      expect(rig.engine.stopMutes, [(0, 0)]);
+      rig.engine.stopMutes.clear();
+
+      rig.control
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      await rig.stomp(PedalButton.stop);
+      expect(rig.looper.trackMuted(1), isTrue);
+      expect(rig.engine.stopMutes, [(1, 0)]);
+    });
+
+    test('a Stop in Custom reached from another mode does not', () async {
+      rig.control
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.custom)
+        ..selectTrack(1);
+      await rig.stomp(PedalButton.stop);
+      expect(rig.looper.trackMuted(1), isTrue);
+      expect(rig.engine.stopMutes, isEmpty);
+    });
+  });
+
+  group('Clear all (SEG-294)', () {
+    const clearAll = CommandAction(ControlCommand.clearAll);
+    late _Rig rig;
+
+    setUp(() async {
+      rig = await enter(
+        const PedalSetup().withCustom(
+          PedalButton.clear,
+          bank: 0,
+          pair: const ControlGesturePair(press: clearAll),
+        ),
+      );
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        devicePresent: true,
+      );
+      await rig.poll();
+    });
+    tearDown(() => rig.close());
+
+    void empty() => rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+      tracks: [for (var i = 0; i < 8; i++) const TrackSnapshot.empty()],
+    );
+
+    test('on an empty rig it does nothing and says nothing', () async {
+      empty();
+      await rig.poll();
+      await rig.stomp(PedalButton.clear);
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.refused, isEmpty);
+      expect(rig.control.state.clearAllPulse, 0);
+      expect(rig.control.state.mode, InteractionMode.custom);
+    });
+
+    test('clears a take that began since the last poll', () async {
+      empty();
+      await rig.poll();
+      rig.engine.publish();
+      rig.control.clearAll();
+
+      expect(rig.engine.cleared, {0, 1});
+      expect(rig.control.state.clearAllPulse, 1);
+    });
+
+    test('behind an edit on its way in, it clears once that has landed, for '
+        'one Undo', () async {
+      rig.engine.commandsAreSettled = false;
+      rig.control
+        ..clearAll()
+        ..clearAll();
+      await _pump();
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.clearAllPulse, 0);
+
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+      expect(rig.engine.cleared, {0, 1});
+      expect(rig.control.state.clearAllPulse, 1);
+      expect(rig.refused, isEmpty);
+    });
+
+    test(
+      'while the audio starts, the press is kept until it is ready',
+      () async {
+        rig.looper.stopEngine();
+        expect(
+          rig.looper.startEngine(
+            const EngineConfig(sampleRate: 48000, bufferFrames: 32),
+            warmUp: true,
+          ),
+          EngineResult.ok,
+        );
+        await rig.poll();
+        await rig.stomp(PedalButton.clear);
+        expect(rig.engine.cleared, isEmpty);
+        expect(rig.refused, isEmpty);
+
+        rig.looper.finishWarmUp();
+        rig.looper.setRecordOffset(0);
+        await rig.poll();
+        expect(rig.engine.cleared, {0, 1});
+        expect(rig.control.state.clearAllPulse, 1);
+        expect(rig.refused, isEmpty);
+      },
+    );
+
+    test('from MIDI, a press that waits does not hold up the MIDI control '
+        'behind it', () async {
+      Future<void> bind(int number, String key) async {
+        final owner = Object();
+        rig.control.beginMidiEdit(device: 'test-midi', owner: owner);
+        final saved = await rig.control.saveMidiMapping(
+          MidiMapping(
+            id: 'draft',
+            source: MidiSource(
+              device: 'test-midi',
+              kind: ControllerSourceKind.midiCc,
+              number: number,
+            ),
+            behavior: MidiBehavior.momentary,
+            controls: [MidiActionControl(key: key)],
+          ),
+          owner: owner,
+          create: true,
+        );
+        expect(saved.saved, isTrue);
+        rig.control.endMidiEdit(owner);
+      }
+
+      await bind(21, clearAll.key);
+      await bind(22, const SelectTrackAction(2).key);
+      rig.engine.commandsAreSettled = false;
+      rig.midi
+        ..push(21, 127)
+        ..push(22, 127);
+      await _pump(const Duration(milliseconds: 30));
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.cursor, 2);
+
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+      expect(rig.engine.cleared, {0, 1});
+    });
+
+    for (final mode in [
+      InteractionMode.custom,
+      InteractionMode.record,
+      InteractionMode.mute,
+    ]) {
+      test('while a session opens, ${mode.name} mode keeps the loops and says '
+          'why', () async {
+        rig.control.setMode(mode);
+        rig.persistence.reserveSessionLoad();
+        await rig.stomp(PedalButton.clear);
+
+        expect(rig.engine.cleared, isEmpty);
+        expect(rig.control.state.clearAllSessionRefusals, 1);
+        expect(rig.refused, isEmpty);
+        expect(rig.control.state.mode, mode);
+      });
+    }
+
+    test('a session that opens during the wait keeps its loops', () async {
+      rig.engine.commandsAreSettled = false;
+      rig.control.clearAll();
+      rig.persistence.reserveSessionLoad();
+      rig.engine.commandsAreSettled = true;
+      await rig.poll();
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.control.state.clearAllSessionRefusals, 1);
+      expect(rig.refused, isEmpty);
+    });
+
+    test('a press the audio will never take says so, in Record mode '
+        'too', () async {
+      rig.control.setMode(InteractionMode.record);
+      rig.engine.commandsAreSettled = false;
+      await rig.stomp(PedalButton.clear);
+      rig.looper.stopEngine();
+      await rig.poll();
+
+      expect(rig.engine.cleared, isEmpty);
+      expect(rig.refused, [clearAll]);
+    });
   });
 }

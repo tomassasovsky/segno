@@ -248,7 +248,7 @@ static void test_follow_guards(void) {
   le_engine_destroy(e);
   /* 10667 frames do not fit a 10000-frame rig: nothing changes. */
   e = tf_fixture(1, 1, 10000);
-  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_ERR_CAPACITY);
   tf_process(e, NULL, 64, 0.0f);
   s = tf_snap(e);
   CHECK(s.tempo_bpm == 120.0f && s.master_length_frames == TF_LEN);
@@ -810,6 +810,8 @@ static void test_follow_mode_gate_counts_laps(void) {
   printf("test_follow_mode_gate_counts_laps\n");
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+  /* Two bars, so the half is a whole one. */
+  CHECK(le_engine_set_time_signature(e, 2, 4) == LE_OK);
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
@@ -1213,6 +1215,8 @@ static void test_follow_undo_after_a_mode_switch(void) {
   for (int retimed = 0; retimed < 2; ++retimed) {
     le_engine* e = le_engine_create();
     CHECK(le_engine_configure(e, TF_SR, 1, 1, 4 * TF_LEN) == LE_OK);
+    /* Two bars, so the half is a whole one. */
+    CHECK(le_engine_set_time_signature(e, 2, 4) == LE_OK);
     CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
     drain(e);
     for (int i = 0; i < TF_LEN; ++i) tf_ramp[i] = (float)i;
@@ -1273,7 +1277,67 @@ static void test_follow_redo_beside_a_new_loop(void) {
   }
 }
 
+/* A tempo at which the loop would pass the longest loop is refused before it
+ * is posted, and one that just fits is taken. */
+static void test_follow_too_slow_is_refused(void) {
+  printf("test_follow_too_slow_is_refused\n");
+  /* 8000 frames at 120: 80 BPM needs 12000, 60 needs 16000. */
+  le_engine* e = tf_fixture(1, 1, 12000);
+  CHECK(le_engine_set_tempo(e, 60.0f) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_tempo(e, 79.0f) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_tempo(e, 0.0f) == LE_ERR_CAPACITY); /* clamps to 30 */
+  drain(e);
+  CHECK(tf_snap(e).tempo_bpm == 120.0f);
+  CHECK(tf_snap(e).master_length_frames == TF_LEN);
+  tf_tempo(e, 80.0f, 12000);
+  CHECK(le_engine_set_tempo(e, 79.0f) == LE_ERR_CAPACITY);
+  tf_tempo(e, 120.0f, TF_LEN);
+  /* With no loop to retime any tempo goes. */
+  tf_clear(e, 0);
+  CHECK(le_engine_set_tempo(e, 60.0f) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tempo_bpm == 60.0f);
+  le_engine_destroy(e);
+}
+
+/* A tapped tempo is known only to the callback, so one too slow for the loops
+ * changes nothing and is counted; a tap that fits, or that finds no loop to
+ * retime, is not. */
+static void test_follow_too_slow_tap_is_counted(void) {
+  printf("test_follow_too_slow_tap_is_counted\n");
+  le_engine* e = tf_fixture(1, 1, 12000);
+  CHECK(tf_snap(e).tap_tempo_refusals == 0u);
+  /* A second apart: 60 BPM, a loop of 16000. */
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  tf_process(e, NULL, TF_SR, 0.0f);
+  CHECK(tf_snap(e).tap_tempo_refusals == 0u);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_bpm == 120.0f);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_MANUAL);
+  CHECK(tf_snap(e).master_length_frames == TF_LEN);
+  /* 0.6 s: 100 BPM, 9600 frames, fits. */
+  tf_process(e, NULL, TF_SR * 6 / 10, 0.0f);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_source == LE_TEMPO_SOURCE_TAPPED);
+  CHECK(tf_snap(e).master_length_frames > TF_LEN);
+  /* With no loop any tempo goes. */
+  tf_clear(e, 0);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  tf_process(e, NULL, TF_SR, 0.0f);
+  CHECK(le_engine_tap_tempo(e) == LE_OK);
+  drain(e);
+  CHECK(tf_snap(e).tap_tempo_refusals == 1u);
+  CHECK(tf_snap(e).tempo_bpm < 62.0f);
+  le_engine_destroy(e);
+}
+
 static void run_tempo_follow_tests(void) {
+  test_follow_too_slow_is_refused();
+  test_follow_too_slow_tap_is_counted();
   test_follow_undo_at_half_tempo();
   test_follow_undo_from_a_third_tempo();
   test_follow_redo_keeps_ratio();

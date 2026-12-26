@@ -25,6 +25,9 @@ enum FootFxRefusal {
   /// The bound effect or chain is no longer in the rig.
   unavailable,
 
+  /// The chain is held off, and there is no room to switch it on.
+  noRoom,
+
   /// The rig refused the write.
   failed,
 }
@@ -134,6 +137,15 @@ class FootFxPedal extends Equatable {
     final press => isOwnChain(press) && effects.isEmpty,
   };
 
+  /// Whether the press or the hold switches something now: not an empty
+  /// chain, nor a target that is gone, which only answers with its notice.
+  bool get usable => switch (role) {
+    FootFxRole.exit || FootFxRole.bank => true,
+    FootFxRole.looper || FootFxRole.inert => false,
+    FootFxRole.binding || FootFxRole.trackChain =>
+      press?.reading != null && !emptyChain || hold?.reading != null,
+  };
+
   @override
   List<Object?> get props => [button, role, press, hold, channel, effects];
 }
@@ -201,6 +213,11 @@ FootFxPedal _project(
   final track = channel != null && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  // A chain the effects budget holds off is on by its own switch and silent.
+  final chainOn =
+      track != null &&
+      track.chainEnabled &&
+      !looper.fxHeld.contains(FxAddress(stage: FxStage.track, index: channel!));
   final binding = control.bindings.lookup(button, bank: control.activeBank);
   if (binding != null) {
     final reading = control.fxSwitches[button];
@@ -258,20 +275,22 @@ FootFxPedal _project(
               FxAddress(stage: FxStage.track, index: channel),
             ),
             entries: track.effects,
-            reading: (on: track.chainEnabled, sounds: track.chainEnabled),
+            reading: (on: chainOn, sounds: chainOn),
           ),
     channel: channel,
     effects: track?.effects ?? const [],
   );
 }
 
-/// Whether every track's chain is switched the same way in [a] and [b], and
-/// is empty in both or in neither: what the words of an unbound pedal
-/// ([FootFxRole.trackChain]) depend on.
+/// Whether every track's chain is switched the same way in [a] and [b], held
+/// off for room in both or in neither, and empty in both or in neither: what
+/// the words of an unbound pedal ([FootFxRole.trackChain]) depend on.
 bool sameTrackChains(LooperState a, LooperState b) {
   if (a.tracks.length != b.tracks.length) return false;
   for (final (i, track) in a.tracks.indexed) {
+    final address = FxAddress(stage: FxStage.track, index: track.channel);
     if (track.chainEnabled != b.tracks[i].chainEnabled ||
+        a.fxHeld.contains(address) != b.fxHeld.contains(address) ||
         track.effects.isEmpty != b.tracks[i].effects.isEmpty) {
       return false;
     }

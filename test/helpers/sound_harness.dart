@@ -7,12 +7,15 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -27,10 +30,13 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
+import 'fake_sound_control.dart';
 import 'helpers.dart';
 import 'test_log.dart';
 import 'text_fit.dart';
@@ -40,7 +46,7 @@ class MockSoundBloc extends MockBloc<LooperEvent, LooperState>
 
 class MockSoundRepository extends Mock implements LooperRepository;
 
-class _MockControlCubit extends MockCubit<ControlState> implements ControlCubit;
+class _MockSoundPedal extends MockCubit<PedalState> implements PedalCubit;
 
 class MockSoundTempo extends MockCubit<TempoState> implements TempoCubit;
 
@@ -268,6 +274,99 @@ LooperState soundCrowdedRig({int first = 9}) => LooperState(
   transport: const TransportState(tempoBpm: 84),
 );
 
+/// [track] with what the live input through it depends on changed.
+Track soundTrackWith(
+  Track track, {
+  MonitorThrough? through,
+  bool held = false,
+  TrackState? state,
+  bool muted = false,
+  bool byStop = false,
+  bool solo = false,
+  bool pending = false,
+  PendingLaunchAction? pendingLaunch,
+  bool chainOn = true,
+  int outputMask = 0x3,
+  FadeImage fade = const FadeImage(),
+  List<TrackEffect>? effects,
+  List<int>? inputs,
+  List<Lane>? lanes,
+}) => Track(
+  channel: track.channel,
+  state: state ?? track.state,
+  lengthFrames: track.lengthFrames,
+  muted: muted,
+  solo: solo,
+  pending: pending,
+  pendingLaunch: pendingLaunch ?? track.pendingLaunch,
+  fade: fade,
+  effects: effects ?? track.effects,
+  chainEnabled: chainOn,
+  monitorThrough: through ?? track.monitorThrough,
+  monitorThroughHeld: held || track.monitorThroughHeld,
+  lanes:
+      lanes ??
+      [
+        for (final (i, input)
+            in (inputs ?? [for (final lane in track.lanes) lane.inputChannel])
+                .indexed)
+          Lane(
+            inputChannel: input,
+            outputMask: outputMask,
+            lengthFrames: track.lengthFrames,
+            muted: muted,
+            mutedByStop: muted && byStop,
+            effects: track.lanes.elementAtOrNull(i)?.effects ?? const [],
+          ),
+      ],
+);
+
+/// [on], or [soundPedalRig], with Monitor through track at [mode] on [track],
+/// and on [also] at Armed. [change] is made to [track], [other] to track
+/// 2.
+LooperState soundThroughRig({
+  LooperState? on,
+  int track = 0,
+  MonitorThrough mode = MonitorThrough.armed,
+  int? also,
+  int? armedTrack,
+  bool held = false,
+  int delayFrames = 0,
+  InputSetup inputSetup = const InputSetup.empty(),
+  Track Function(Track track)? change,
+  Track Function(Track track)? other,
+}) {
+  final rig = on ?? soundPedalRig();
+  return LooperState(
+    tracks: [
+      for (final each in rig.tracks)
+        if (each.channel == track)
+          (change ?? (track) => track)(
+            soundTrackWith(each, through: mode, held: held),
+          )
+        else if (each.channel == also)
+          soundTrackWith(each, through: MonitorThrough.armed)
+        else if (each.channel == 1 && other != null)
+          other(each)
+        else
+          each,
+    ],
+    status: EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Scarlett 18i20',
+      sampleRate: 48000,
+      inputChannels: 8,
+      outputChannels: 4,
+      fxAddedLatencyFrames: delayFrames,
+    ),
+    outputBusCount: 2,
+    transport: rig.transport,
+    inputSetup: inputSetup,
+    armedTrack: armedTrack,
+  );
+}
+
 Track _takes(
   int channel,
   List<(int, List<String>)> inputs, {
@@ -297,6 +396,8 @@ class SoundHarness {
     registerFallbackValue(const FxAddress(stage: FxStage.track));
     registerFallbackValue(<FxAddress, List<TrackEffect>>{});
     registerFallbackValue(<FxAddress, bool>{});
+    registerFallbackValue(MonitorThrough.off);
+    when(() => repository.monitorThrough(any())).thenReturn(MonitorThrough.off);
     when(() => repository.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     when(() => repository.mixSettingsFailures)
@@ -339,6 +440,8 @@ class SoundHarness {
     when(() => repository.monitorEffects(any())).thenReturn(const []);
     when(() => repository.monitorChainEnabled(any())).thenReturn(true);
     when(() => repository.trackEffects(any())).thenReturn(const []);
+    when(repository.allTrackChains).thenReturn(const {});
+    when(repository.allLaneChains).thenReturn(const {});
     when(() => repository.fxRoomNs).thenReturn(1 << 40);
     when(() => repository.fxChainHeld(any())).thenReturn(false);
     when(() => repository.fxHeldChainFits(any())).thenReturn(true);
@@ -366,6 +469,7 @@ class SoundHarness {
   );
   final MockSoundTempo tempo = MockSoundTempo();
   final MockSoundBacking backing = MockSoundBacking();
+  final FakeSoundControl control = FakeSoundControl();
   late MonitorCubit monitors;
 
   /// The rig's later states.
@@ -381,8 +485,11 @@ class SoundHarness {
     Locale? locale,
     bool largeText = false,
     bool named = true,
+    String trackName = 'GUITAR',
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
+    bool highContrast = false,
+    Set<PedalCtrlJack> ctrl = const {},
   }) async {
     addTearDown(changes.close);
     when(() => repository.state).thenReturn(rig);
@@ -393,6 +500,19 @@ class SoundHarness {
       repository: repository,
       settings: settings,
       bloc: bloc,
+      control: control,
+      rig: ControlRig(
+        chains: {
+          for (final track in rig.tracks) ...{
+            FxAddress(stage: FxStage.track, index: track.channel):
+                track.effects,
+            for (final (lane, each) in track.lanes.indexed)
+              FxAddress(stage: FxStage.loop, index: track.channel, lane: lane):
+                  each.effects,
+          },
+        },
+      ),
+      ctrl: ctrl,
       tempo: tempo,
       backing: backing,
       page: page,
@@ -400,8 +520,10 @@ class SoundHarness {
       locale: locale,
       largeText: largeText,
       named: named,
+      trackName: trackName,
       catalogue: catalogue,
       moving: moving,
+      highContrast: highContrast,
     );
   }
 }
@@ -415,6 +537,7 @@ class LiveSound {
   );
   final MockSoundTempo tempo = MockSoundTempo();
   final MockSoundBacking backing = MockSoundBacking();
+  final FakeSoundControl control = FakeSoundControl();
   final StreamController<void> _polls = StreamController.broadcast();
   late final LooperRepository repository = LooperRepository(
     engine: engine,
@@ -433,6 +556,7 @@ class LiveSound {
     Widget page = const SoundPage(),
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
+    Set<PedalCtrlJack> ctrl = const {},
   }) async {
     _moving = moving;
     le.TrackSnapshot track(
@@ -508,6 +632,9 @@ class LiveSound {
       settings: settings,
       bloc: bloc,
       persistence: persistence,
+      control: control,
+      rig: readControlRig(repository),
+      ctrl: ctrl,
       tempo: tempo,
       backing: backing,
       page: page,
@@ -549,6 +676,9 @@ Future<MonitorCubit> _mountSound(
   required LooperRepository repository,
   required SettingsRepository settings,
   required LooperBloc bloc,
+  required FakeSoundControl control,
+  required ControlRig rig,
+  required Set<PedalCtrlJack> ctrl,
   required MockSoundTempo tempo,
   required MockSoundBacking backing,
   required Widget page,
@@ -559,6 +689,8 @@ Future<MonitorCubit> _mountSound(
   Locale? locale,
   bool largeText = false,
   bool named = true,
+  String trackName = 'GUITAR',
+  bool highContrast = false,
 }) async {
   if (!moving) {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -611,7 +743,7 @@ Future<MonitorCubit> _mountSound(
     await outputs.rename(0, 'Main');
     await outputs.rename(1, 'Monitor');
     for (final (i, name) in [
-      'GUITAR',
+      trackName,
       'BOOM',
       'RC20',
       'VOX',
@@ -621,8 +753,21 @@ Future<MonitorCubit> _mountSound(
       await tracks.rename(i, name);
     }
   }
-  final control = _MockControlCubit();
-  when(() => control.state).thenReturn(ControlState(cursor: cursor));
+  control.put(control.state.copyWith(cursor: cursor, rig: rig));
+  addTearDown(() => unawaited(control.close()));
+  final pedal = _MockSoundPedal();
+  when(() => pedal.state).thenReturn(
+    PedalState(
+      status: PedalLinkStatus.connected,
+      ctrl: {
+        for (final jack in ctrl)
+          PedalCtrlInput(jack, PedalCtrlContact.tip): const PedalCtrlReading(
+            kind: PedalCtrlKind.switchPedal,
+            value: 0,
+          ),
+      },
+    ),
+  );
   when(() => tempo.state)
       .thenReturn(const TempoState(bpm: 84, clickOutputMask: 0xC));
   when(() => backing.state)
@@ -646,15 +791,17 @@ Future<MonitorCubit> _mountSound(
           BlocProvider.value(value: presets),
           BlocProvider.value(value: catalogues),
           BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<PedalCubit>.value(value: pedal),
           BlocProvider<TempoCubit>.value(value: tempo),
           BlocProvider<BackingMixCubit>.value(value: backing),
+          BlocProvider<NoticesCubit>(create: (_) => NoticesCubit()),
         ],
         child: textSized(
           large: largeText,
           MaterialApp(
             debugShowCheckedModeBanner: false,
             locale: locale,
-            theme: AppTheme.neon,
+            theme: highContrast ? AppTheme.highContrast : AppTheme.neon,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: page,

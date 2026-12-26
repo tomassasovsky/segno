@@ -88,6 +88,29 @@ static void test_fade_retrigger_and_stopped(void) {
   le_engine_destroy(e);
 }
 
+/* A fade over loop passes (SEG-192): far shorter and far longer than the
+ * 0.5..30 seconds of the fixed times, at the exact slope asked for. */
+static void test_fade_any_length(void) {
+  printf("test_fade_any_length\n");
+  const float seconds[] = {0.01f, 480.0f, 4800.0f};
+  for (int i = 0; i < 3; ++i) {
+    le_engine* e = fade_fixture(48000);
+    uint64_t id;
+    CHECK(le_engine_toggle_fade(e, 0, seconds[i], &id) == LE_OK);
+    fade_process(e, 48000, 512, 1, -1.0 / (48000.0 * seconds[i]), 0.5f);
+    fade_result(e, id, LE_OK);
+    le_track_snapshot snap;
+    le_engine_get_track(e, 0, &snap);
+    CHECK(snap.fade.full_travel_seconds == seconds[i]);
+    CHECK(fabs(snap.fade.amount - fmax(0, 1 - 1.0 / seconds[i])) < 1e-6);
+    le_fade_image image = snap.fade;
+    CHECK(le_engine_install_fade(e, 0, &image, &id) == LE_OK);
+    drain(e);
+    fade_result(e, id, LE_OK);
+    le_engine_destroy(e);
+  }
+}
+
 static void test_fade_images_and_receipts(void) {
   printf("test_fade_images_and_receipts\n");
   le_engine* e = fade_fixture(48000);
@@ -102,7 +125,7 @@ static void test_fade_images_and_receipts(void) {
   image.amount = NAN;
   CHECK(le_engine_install_fade(e, 0, &image, &a) == LE_ERR_INVALID && a == 0);
   CHECK(le_engine_toggle_fade(e, 0, INFINITY, &a) == LE_ERR_INVALID);
-  CHECK(le_engine_toggle_fade(e, 0, 0.49f, &a) == LE_ERR_INVALID);
+  CHECK(le_engine_toggle_fade(e, 0, 0.009f, &a) == LE_ERR_INVALID);
   fade_process(e, 1, 1, 0.25, 0, 0.5f);
   CHECK(le_engine_toggle_fade(e, 1, 1, &a) == LE_OK);
   drain(e); fade_result(e, a, LE_ERR_INVALID); // independent empty track refused
@@ -1035,11 +1058,18 @@ static void test_fade_restore_overdub_source_end(void) {
     }
     CHECK(le_engine_record(e, 0) == LE_OK);
     le_engine_process(e, output, input, 1);
-    CHECK(output[0] > 0); // no layer has retired to describe this new interval
+    CHECK(output[0] > 0);
+    const float heard = output[0];
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
-    fade_render_status(e, dir, 0); // even when the first captured fact is invalidation
+    // The overdub was cleared before the loop came round to it: the stem plays
+    // the image it was written over (SEG-50).
+    fade_render_status(e, dir, 1);
+    float replay[8];
+    const int frames = before_first_sample ? 1 : 2;
+    CHECK(test_read_wet_stem(dir, 0, replay, 8) == frames);
+    CHECK(fabsf(replay[frames - 1] - heard) < 1e-6f);
     le_engine_destroy(e);
   }
 }

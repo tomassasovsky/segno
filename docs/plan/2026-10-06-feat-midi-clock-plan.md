@@ -1,6 +1,6 @@
 # MIDI clock: receive, Follow Play/Stop, clock loss, per-output send and the MIDI Sync page
 
-<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM -->
+<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM TIOCSSERIAL TIOCGICOUNT -->
 
 Tracking: #1228 (gap inventory E8-1 to E8-5), `autonomy:merge-gate` on every
 build part.
@@ -9,8 +9,9 @@ Status: revision 2, after the plan review of PR #1236
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
 (`69e18c403`). Parts 1, 2 and 3a are on master (#1246, #1295, #2120); Part 3b
-is on `feat/midi-clock-tempo-retime` (SEG-66). Pitch/time Part 4a, which 3b
-needs, is on master too.
+is on `feat/midi-clock-tempo-retime` (#2242, SEG-66) and Part 4 on
+`feat/midi-clock-follow-transport`, stacked on it. Pitch/time Part 4a, which
+3b needs, is on master too.
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -517,9 +518,10 @@ review's `p2acq` / `p2drop` / `p2edge` probes as oracles). Over 60 s at 90,
     across a gap.
 - **Receive latency (review M10).** Segno's audio leaves the converter
   `L_out` after the block that renders it (`L_out` = negotiated playback
-  period × periods / rate, the same value D7 uses). A Start whose downbeat
+  period × periods / rate, or on ALSA the start threshold, as Part 4 found; the
+  same value D7 uses). A Start whose downbeat
   pulse is `d` frames in the past at block start sets the shared clock to
-  position `d + L_out` (Continue: the resume position plus that), so
+  position `d + L_out` (Continue: see Part 4, as built), so
   Segno's output, not its block, lands on the master's downbeat. What
   remains is the MIDI transport and the codec delay the driver does not
   report; Part 3's hardware run reports it as a constant offset.
@@ -784,8 +786,8 @@ source is external:
   (UX doc), recorded as decision 9.
 - **Stop**: every capture ends as a Stop would; every playing track stops;
   the set that was playing becomes the resume set; the shared clock and
-  Free/Song private clocks keep their positions (the idle park at
-  `engine_process.c:4834-4841` is skipped while a resume position is held).
+  Free/Song private clocks keep their positions (the idle park,
+  `le_transport_park`, is put off while a resume position is held).
   Pending starts are cancelled (UX doc `:22-23`). A repeated Stop leaves the
   set as it is.
 - **Continue**: captures end first, as for Start; the resume set plays from
@@ -882,6 +884,8 @@ plain switch (`le_engine_set_clock_send`, code 48 renamed
 an external source, so the engine's C1 send tests keep running until Part 6
 replaces the switch and the ring with the per-output table and retires
 code 48.
+Built in Part 6: the switch, the ring and `le_snapshot.clock_send` are gone,
+and code 48 is not used again.
 
 ## 2. Native model
 
@@ -1252,7 +1256,57 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 D9 complete, with the units of D3 and the latency of D4.
 
-Tests (`test_clock_follow.h`): Multi, 8 bars at 120 BPM, sr 48000
+As built (SEG-66, stacked on #2242):
+
+- The transport is in `core/engine_clock_transport.inc`, which
+  `engine_process.c` includes; its tests are in `test_engine_clock.h`, beside
+  the other tests that run the engine under a clock.
+- Stop acts at the block that drains it. Start and Continue end the captures
+  in the block that drains them, and move the loops on their downbeat, the
+  first pulse after them. A capture that takes longer to close (a punch-out's
+  fade; a first take, which runs to its bar line as it does on a Stop press)
+  delays the loops, not their phase: they land at `d + L_out` whenever they
+  start.
+- A take the clock ends in Sync or Band already rounds up here (D5 step 3
+  planned it for Part 5), because a received Stop ends takes too. Part 5
+  reuses it, and `le_cancel_pending_gesture`, which Cut now shares.
+- The resume set holds the tracks that were playing or overdubbing. A track
+  that was recording its first take is kept, stopped and not in the set, as in
+  the loss oracle of Part 5. The rig holds its place while the set is not
+  empty, so there is no separate held flag: Song Position with nothing to
+  resume is ignored without being counted.
+- A count-in take begins at the Start's downbeat in place of its own count.
+  It is not dropped. What is pressed, armed or counted to its end between the
+  byte and the downbeat begins on the downbeat too, so that no take is ended
+  as it starts; without a pulse for 250 ms it begins without one.
+- Song plays one section on Start, and Band its primary and one: a section
+  waiting to record, else one waiting to play, sounding, in the resume set or
+  heard last, else the first with content.
+- A Start whose downbeat comes while the follower still acquires (a master
+  that sends no clock while stopped) places the loops by arrival times. The
+  follower keeps the downbeat's place in its count (`le_clock_follow.mark`)
+  when it corrects the count, so the phase lock holds to it once Synced.
+- A crowned primary recorded again ends by itself after one loop and goes on as
+  an overdub, as a Multi track does. So the clock never finds one that is
+  longer, and nothing is cut.
+- A Continue while the loops run moves nothing; it only closes captures.
+- A Continue adds `L_out` only after a Song Position. The place a Stop keeps
+  already has it, so there it adds the time from the Stop to the pulse the
+  master goes on with, plus `d`. Repeated Stops and Continues do not add up.
+- A first take a Start begins is written the record offset earlier, as later
+  takes are; with an offset longer than `d + L_out` it begins that much after
+  the downbeat's block. When it closes, its loop moves to where it would be
+  had it run since the Start, in one turn. It stays where it is when it goes
+  on into an overdub, or another track is recorded by then.
+- `L_out` is what the playback buffer holds ahead of the output: the period
+  times the periods, or on ALSA the start threshold the duplex loop keeps it
+  at (two periods, or half the ring). A retime (Part 3b) keeps it
+  as a time: it is another part of a lap at another tempo.
+- `events.log` version 25 (23 is #2196's and 24 is #2244's). The tracks a Start, Stop or Continue moves log
+  their own Play, Stop or 329; the renderer reads 348 for the shared clock's
+  place.
+
+Tests (`test_engine_clock.h`): Multi, 8 bars at 120 BPM, sr 48000
 (`clock.length = 768000`). Tracks 1 and 3 playing, 2 stopped by hand. Stop at
 position 300000: 1 and 3 STOPPED, resume mask `0b101`, held 300000 for any
 number of blocks; a second Stop keeps `0b101`. Continue: 1 and 3 play from
@@ -1281,6 +1335,62 @@ D5 and D10: the detection sequence, the Sync/Band round-up finalize,
 `le_cancel_pending_gestures` shared with Cut, Keep and Stop policies,
 `LE_PLOG_CLOCK_LOST` (350), reconnect that starts nothing, the `CLOCK` arm
 that Sound cannot fire, `clock_losses`.
+
+As built (SEG-66, stacked on #2246):
+
+- A loss does what a received Stop does (`le_clock_halt` is shared), but with
+  Keep playing it leaves the tracks that play alone. The tests are in
+  `test_engine_clock.h`.
+- An overdubbed track stops with Keep playing too: its pass ends as a Stop
+  would end it.
+- A first take runs on to its bar line at the last tempo, as on a Stop press,
+  and stops there. Nothing is cut at the detection.
+- With Keep playing, a take or overdub the player had ended before the loss,
+  and that was still running to its bar line or the loop's top, plays from
+  there as that press asked. In rec/dub mode that press asked for an overdub,
+  so the take stops instead.
+- A loss acts at its place in the stream, before the bytes behind it. A Start
+  or Continue after a pause of more than three pulses puts the follower back to
+  Waiting without a loss: the master began its clock again.
+- Silence after a Stop is not a loss, as Part 2 has it, also with Follow
+  Play/Stop off: what plays or records then goes on.
+- With Stop loops the resume set is kept only with Follow Play/Stop on, for the
+  master's Continue. With it off this is an ordinary Stop.
+- A take waiting for a Start's downbeat is cancelled when the clock is lost
+  before it, as arms are.
+- In Sync and Band a take closes by itself at four loops, so it cannot be 4.6
+  times the timing track. Where the loop buffer has no room for four loops it
+  closes at two or one, the longest that fits, and goes on as an overdub. So
+  no ending cuts a take, and the cut count in fact 350 is always 0.
+- A `CLOCK` arm (trigger 2) goes ahead of the Song/Band handoff, Quantize, a
+  Sound start and the count-in. It is prepared as a Sound start is. A second
+  press takes it back; a press on another empty track takes its place, since
+  one track records at a time.
+- A press that starts an overdub on another track, at once, on the grid or
+  behind a count-in, takes its place too (added with Part 6): the Start would
+  otherwise end that overdub. A press that ends a take or an overdub, or one
+  that is refused, leaves the wait.
+- With Follow Play/Stop on it also begins on a Continue's downbeat: a master
+  that continues sends no Start, and the take would never begin. A press while
+  a Start's pulses are already being counted begins at once.
+- A first take can begin before the master's tempo is known: at the Synced
+  edge, or at a Start before it. The first tempo written after the acquisition
+  reaches it while it records, so that it ends on the master's bars and not on
+  those of the tempo the session had.
+- With loops playing (Keep playing, then Record), the Synced edge hands the arm
+  to the loop's top in Sync or with Quantize on, and to the section's end in
+  Song and Band. Else it begins at once.
+- A `CLOCK` arm does not hold back the loops' tempo or their phase lock, as
+  other arms do: with Follow Play/Stop on it may wait for minutes. It does lock
+  the clock source, as every arm does; a second press frees it.
+- Several tracks armed for one Start: the last armed records and the others are
+  cancelled. Before, each ended the take of the one before it, which on an
+  empty rig left a loop of one frame.
+- Arms that the callback drops or fires are forgotten on the control side once
+  its commands are applied (`le_arms_collect`). A Stop or loss that cancelled
+  one used to leave Speed, Reverse and the clock source refused until the next
+  press on that track.
+- `events.log` version 26.
 
 Tests (`test_clock_follow.h`): Multi, master 4 bars at 120 BPM (384000).
 Track 2 records from position 0; pulses stop at frame 48000; loss is
@@ -1318,7 +1428,58 @@ slew, relay rings inside the sink bracket, echo exclusion, the late-tick
 counter; the generator's first tick moved to the Start frame; removal of
 `midi_clock_ring` and the block push.
 
-Tests (`src/test/test_clock_send.h`, scheduler driven through
+As built (SEG-66, stacked on #2251):
+
+- Files: `midi/le_clock_send.{h,c}` says when an output is due its next byte
+  (pure), `midi/le_midi_out_port.h` is what the engine sees of an output
+  handle, `core/engine_clock_send.{h,c}` is the audio thread's anchor, the
+  scheduler thread and the API: `le_engine_attach_midi_out`,
+  `le_engine_detach_midi_out` and `le_engine_set_clock_output`, over 8 slots.
+- The anchor says where the music is at the END of the block, and carries an
+  epoch. A new epoch is a new count: Stop, then Start.
+- The thread sleeps until a word in memory changes or a set time comes, with
+  the same operating system calls as the effects workers, and not on `eventfd`,
+  `timerfd` and `ppoll`, so both hosts have one path and the producers one
+  wake. The audio thread wakes it only when the clock starts, stops, changes
+  its tempo or jumps; between those the thread reads on along the line it has.
+- The thread runs only while an output is attached, at `SCHED_FIFO` 70 where
+  the audio callback has real-time priority itself, else as an ordinary thread.
+- Control and scheduler share a priority-inheriting mutex; the audio thread and
+  the MIDI readers never take it. A detach waits for a send in progress.
+- One relay ring per input port, filled by the source port only, not one per
+  output: the scheduler copies each message to the outputs.
+- **Identity.** A CoreMIDI source and destination of one device have different
+  ids, so the endpoint id of D6 cannot tell that they are one. Each handle
+  names its device instead (`le_midi_sink.device`,
+  `le_midi_out_port.device`): the CoreMIDI device's id, or an endpoint's
+  display name where there is no device; on ALSA the id, as D6 has it. While
+  the source's device is not known nothing is relayed. As D6 says, all ports of
+  one interface count as one device.
+- A loop's ticks divide the loop: 24 to the quarter note of its bars, whatever
+  its length in frames. A first take with a tempo is counted at that tempo; at
+  its end the count goes over to the loop's. Up to 6 ticks (a sixteenth) of
+  difference are caught up or held back, a larger one starts a new count.
+- A first take that sets the tempo itself has no tempo to send, nor while the
+  beat analysis may still correct the tempo of its loop (up to a second). Then
+  the ticks begin at once and Start comes at the next bar line.
+- A loop that is doubled or halved while it plays keeps its count. A loop with no
+  bar grid is counted at the session's tempo from its start.
+- An output that joins while the music runs gets ticks at once and Start at the
+  next bar line.
+- Stop goes out when the stop is heard, after the ticks before it. It also goes
+  out when an output's Clock is turned off, when the output is detached or
+  closed, when the source changes, and 250 ms after the audio stopped without
+  a word. Turning only Play/Stop off sends nothing.
+  An output whose device is picked as the source gets no Stop either: it could
+  stop the start the player just gave it.
+- Relay passes Timing Clock, Start, Continue, Stop and Song Position, in every
+  looper mode. When the source is lost nothing is added.
+- `clock_send_late_ticks` counts ticks sent over 1 ms late and messages a full
+  relay ring dropped. An output a beat behind joins again.
+- No event and no `events.log` version was needed.
+
+Tests (`src/test/test_clock_send.h` and, through the engine,
+`test_engine_clock_send.h`; scheduler driven through
 `le_clock_send_due` with a fake clock; a fake output records `(t_ns,
 bytes)`): 120 BPM 4/4, sr 48000 (1000 frames per tick, `P = 20_833_333.3`
 ns), `L_out = 128/48000 s` (2_666_667 ns), anchor `t_block = 1_000_000_000`
@@ -1350,7 +1511,7 @@ NON-GOALS:
 VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh && EXTRA_CFLAGS='-fsanitize=address -g' bash packages/segno_engine/src/test/run_native_tests.sh && NATIVE_TESTS_ONLY=races EXTRA_CFLAGS='-fsanitize=thread -g' bash packages/segno_engine/src/test/run_native_tests.sh
 ```
 
-### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; closes #1069)
+### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; #1069, now SEG-42)
 
 D8: `midi_backend_serial.c` (termios2 31250 8N1 raw, running-status parser,
 SysEx skip, real-time interleave, reader at `SCHED_FIFO` 70, timestamps,
@@ -1359,6 +1520,49 @@ output writes through the Part 6 scheduler), the Thru ring and wake inside
 the sink bracket, Thru suspending generated and relayed sync on DIN Out;
 Yocto `dtoverlay=uart0-pi5` at `kas-segno-rpi5.yml:137`, `serial-getty@ttyAMA0`
 masked, the firmware serial alias kept off UART0.
+
+As built (SEG-66, stacked on #2256):
+
+- `midi_backend_serial.c` is compiled on every host, so its tests run on a
+  pseudo-terminal on macOS too; there it leaves the speed alone. No port is
+  listed until `le_midi_set_serial_port` names one that exists. Then "MIDI In"
+  and "MIDI Out" come first in the lists, both as `din:<path>`.
+- A serial port has one stream of bytes, so only one input handle at a time can
+  have it open; a second open is refused.
+- The path goes in through `openNativeMidiClient(serialPort:)`, which
+  `run_segno.dart` gives `/dev/ttyAMA0` on the appliance, not through
+  `MidiDeviceRepository`: the client is what enumerates and opens.
+- `le_engine_set_midi_thru(engine, slot, enabled)` belongs to the output slot,
+  as the clock settings do. It has an effect only on a serial port. The bytes
+  come only while that port's input is attached to an engine port, so **Part 8
+  attaches the DIN input whenever Thru is on**. Without it the output is silent:
+  it does not go back to the clock.
+- The Thru ring is in the input port (1024 bytes, a third of a second of a full
+  cable). Thru switched on in mid-stream begins with a whole message, with its
+  status byte added when that one was running. A read that finds the ring full
+  is dropped whole and Thru begins again the same way.
+- Turning Thru on sends the Stop the output is owed. After that it gets neither
+  Segno's clock nor another source's.
+- A write never waits: what the port has no room for is dropped. Thru cannot
+  fill it, as its input is no faster than its output.
+- The debug console stays on `ttyAMA10`. UART0 is kept clear by leaving
+  `ENABLE_UART`, `uart0_console`, `earlycon` and a serial `console=` unset, which
+  `deploy/yocto/test/run_kernel_cmdline_tests.sh` checks, and by the masked getty.
+- When Thru ends, by its switch or because its input or output is closed, the
+  output gets pedal up and All Notes Off on the channels it repeated notes or
+  controls of: the Note Offs of held keys no longer reach it.
+- A byte the UART loses or garbles is left out by the kernel without a word. The
+  reader looks at the port's error counts (`TIOCGICOUNT`) after each read, and
+  marks a gap on the engine port, so instruments let go of their notes.
+- Opening the input drops what came in while it was closed.
+- **The UART holds bytes back.** Its Linux driver hands them over 16 at a time
+  or after a pause of 32 bit times: about 1 ms for a lone message, up to 5 ms on
+  a busy cable. Each byte's time is dated back by the 320 us of every byte after
+  it, so the clock follower sees at most the 1 ms. Thru cannot be dated back, so
+  its added delay is likely above the 1 ms asked for below; measure it. Turning
+  the UART's FIFO off (`TIOCSSERIAL`) gives a byte at a time but loses one
+  whenever an interrupt is 320 us late. A kernel patch for a lower trigger level
+  keeps the FIFO.
 
 Tests (`test_midi_core.c`, against a pseudo-terminal pair): `90 3C 64 3C 00`
 (running status) yields Note On 60/100 then Note Off 60; `90 F8 3C 64` yields
@@ -1416,6 +1620,57 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
+#### As built, Part 8a (engine seam and looper repository)
+
+Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
+8b the saved settings, the shared MIDI ports, the outputs and `MidiSyncCubit`.
+
+- **A session opens on Segno's own clock.** Skipping `restoreTempo`, as D11
+  says, would have the engine take the clock's tempo as the one the takes were
+  recorded at, so they would never be retimed. `applySession` selects Internal
+  for the time it takes, restores the session as always, and selects the
+  external source again when it ends, also when it fails. The follower then
+  finds the clock again and D4 retimes the takes.
+- **The notice is given only while Synced.** Waiting or Lost, the session's
+  tempo does apply until the clock comes.
+- **The saved tempo is not rounded.** The loops' length belongs to the exact
+  tempo they were retimed to. Rounded, a retimed session is refused when it
+  is opened ("session retime was refused").
+- A restart sends the same source again, which changes nothing: the engine
+  keeps it through a stop. A tempo set while stopped goes in on Segno's own
+  clock first, as the engine refuses one under an external source.
+- A request whose answer is lost (a stop or a Session load comes first) or
+  that a start could not send is asked for again by the poll.
+- `le_midi_out_connected` tells an output that was unplugged and plugged in
+  again, which lists the same id but reaches nothing.
+- The tempo the clock set is the one a reopen or a start restores. An older
+  one would relabel the kept loops, and the clock would then retime them.
+- A source asked for while the audio device is away is kept for its return,
+  and a later choice replaces it.
+- The ALSA lists leave out this process's own clients. An open output would
+  otherwise be listed as an input, and as a clock source.
+- `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.
+
+#### As built, Part 8b (settings, ports, outputs and the cubit)
+
+- `InstrumentRepository` stays the owner of the engine's MIDI input ports.
+  `keepMidiInputs` keeps one for the source, also while it is away, and for the
+  DIN input while Thru is on; `midiPortOf` names it. A capture can be on one
+  port only, so a second owner would take it from the instruments.
+- A new synth epoch no longer attaches the captures again. The engine keeps
+  them through a reconfigure, and a rebind of the source is a lost clock (M9).
+- `MidiDeviceRepository` lists the outputs in its poll and opens those in use.
+  `ClockOutputs` in `looper_repository` gives each open one an engine slot.
+- `MidiSyncCubit` saves first and then applies. A source the engine refuses
+  puts the saved settings back. At launch it asks again until the looper takes
+  the source: an engine start or a Session load may be in the way.
+- The notices are in the cubit's state (`MidiSyncNoticeKind`). Their toasts are
+  drawn with the pages, 9a and 9b, as their text has not been seen yet.
+- An offset is a draft until it is committed, and is not heard before.
+- The source is applied after the saved tempo at launch, as the engine refuses
+  a tempo under it. The tempo panel is locked from when a source is selected,
+  not from its first pulse.
+
 ### Part 9a. Clock & sync page, Internal source: Send sync, offsets, Thru and the tabs (about 450 production lines)
 
 Ships after Parts 6, 7 and 8, without waiting on any receive part or 4a
@@ -1449,6 +1704,22 @@ NON-GOALS:
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
 
+#### As built, Part 9a
+
+- The page follows the redesign's Setup boards, which replaced the pen's
+  screens: two columns of blocks, no tabs and no Stage button. Setup > MIDI
+  leads to it from a MIDI clock block, where the SetupMidi board draws Tempo
+  from MIDI clock. Part 9b puts that choice there or on the page.
+- There is no tempo source row yet: with one choice it would say nothing.
+- MIDI Thru shows only where the DIN sockets are.
+- In Song and Free modes, which send no clock, the page says so.
+- An output that is away keeps its card while its Clock is on. Turned off
+  while away, it leaves the list; its settings are kept for its return.
+- An output that is plugged in but would not open says that nothing is sent.
+- A change made while another is being saved is made after it.
+- Text is there for `saveFailed` and `settingsUnreadable`. The other kinds
+  need a source, and come with Part 9b.
+
 ### Part 9b. External sources on the Clock & sync page (about 350 production lines)
 
 Ships after Parts 2, 3a, 4 and 5 (not 3b). The source row with devices,
@@ -1474,6 +1745,38 @@ NON-GOALS:
 - Main view and Loop settings (9c).
 VERIFICATION COMMAND: /Users/Tomas/development/flutter/bin/flutter test && dart analyze --fatal-infos lib test packages && bloc lint lib test packages
 ```
+
+#### As built, Part 9b
+
+It follows the redesign, not the pen frames named above, and takes in what
+Part 9c still needed.
+
+- The source is chosen on Clock & sync. Setup > MIDI, where the board draws
+  it, names the source on the row that opens the page.
+- Segno is one of the choices, so there is no separate "Use internal tempo".
+- The title says who sets the tempo, and one line below it what the device's
+  clock does: followed, waited for, unplugged, lost, outside 30 to 300 BPM,
+  or not taken yet by the loops. The figure is always the loops' tempo. There
+  is no beat pulse.
+- The choice is locked while a track records or is armed, or a count-in runs.
+- The clock is passed on without offsets, in every loop mode. The source's
+  own output says that nothing is sent to it.
+- The stage band says "MIDI" over "Sets the tempo", "Waiting for clock" or
+  "Clock lost", and a tap opens the page. It makes way for a message, which
+  has no room for its detail beside it.
+- The stage's tempo panel and Setup > Loop say why the tempo is locked. In
+  Setup > Loop the entry, Tap, the slider, ÷2, ×2 and Clear are off.
+- A Record that waits says "Waiting for clock", or "Waiting for Play" once
+  the clock is there.
+- A lost clock is a notice that says what became of a take: it was kept, or it
+  did not start. With none, it says what the loops did.
+  This stands for the cue "Clock lost · Captured / audio kept".
+- A track that keeps its speed and is now off the tempo is told once for each
+  source selected.
+- An ignored Song Position is not told: nothing is lost, and a DAW that loops
+  sends one on every pass.
+- The Follow tempo note stays "Recorded audio follows the session tempo.",
+  which holds under a clock too.
 
 ### Part 9c. Main-view sync status, Loop settings under MIDI clock and track cues (about 400 production lines)
 

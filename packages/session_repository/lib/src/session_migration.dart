@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart';
 import 'package:meta/meta.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/session_exception.dart';
@@ -92,6 +93,12 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
+  23: _addTrackNames,
+  24: _addMonitorThrough,
+  25: _addSpeedAndTranspose,
+  26: _addRhythmTracks,
+  27: _addFadePasses,
+  28: _addSoundParts,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -573,6 +580,72 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
     c.note('pedalBindings', "dropped; the console's pedal map applies");
   }
 }
+
+/// 23 → 24: a session carries its tracks' names (SEG-252). Before, the names
+/// were the console's, so a session opens with those.
+void _addTrackNames(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackNames', {
+      for (final MapEntry(:key, :value) in c.live.trackNames.entries)
+        '$key': value,
+    }, live: true);
+
+/// 24 → 25: when each track's effects are heard on the inputs it records
+/// (SEG-125). They never were before, so every track is off.
+void _addMonitorThrough(Map<String, dynamic> m, SessionMigrationContext c) =>
+    _fill(m, c, 'trackMonitorThrough', <String, dynamic>{});
+
+/// 25 → 26: Speed, each track's Transpose and its bypass (#1179). No earlier
+/// schema saved them, and every earlier session opened at its recorded speed
+/// and pitch, so it keeps that.
+void _addSpeedAndTranspose(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'speed', SpeedFactor.normal.name);
+  _fill(m, c, 'transposeBypass', false);
+  for (final track in _list(m, 'tracks').cast<Map<String, dynamic>>()) {
+    track['transposeSemitones'] = 0;
+    c.note('tracks[${track['channel']}].transposeSemitones', 'defaulted to 0');
+  }
+}
+
+/// 26 → 27: Band's rhythm tracks (SEG-203), as the older engine played the
+/// session: the crowned track (or the one it would crown, the lowest
+/// recorded) went on under the others, which took turns. In Band, when that
+/// track held no take of exactly one loop, every take played together. A
+/// take's loop is the one it was laid down on: a tempo change after it moves
+/// the session's loop and leaves the take's length.
+void _addRhythmTracks(Map<String, dynamic> m, SessionMigrationContext c) {
+  final recorded = m['recordedLengthFrames'] as int;
+  final loop = recorded > 0 ? recorded : m['baseLengthFrames'] as int;
+  final oneLoop = {
+    for (final track in _list(m, 'tracks').cast<Map<String, dynamic>>())
+      track['channel'] as int:
+          track['lengthFrames'] ==
+          switch (track['spanFrames'] as int) {
+            0 => loop,
+            final span => span,
+          },
+  };
+  final saved = m['primaryTrack'] as int;
+  final crown = saved >= 0
+      ? saved
+      : oneLoop.isEmpty
+      ? 0
+      : oneLoop.keys.reduce(math.min);
+  final together = m['looperMode'] == 'band' && oneLoop[crown] != true;
+  m['rhythmTracks'] = <int>{crown, if (together) ...oneLoop.keys}.toList()
+    ..sort();
+  c.note('rhythmTracks', 'the tracks that played under the others');
+}
+
+/// 27 → 28: Fade times in loop passes (SEG-192), beside the ones in seconds,
+/// which stay. An older session never set any: one pass on every track.
+void _addFadePasses(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'defaultFadePasses', 1.0);
+  _fill(m, c, 'trackFadePassOverrides', <String, dynamic>{});
+}
+
+/// 28 → 29: a Live device's sound may carry its wavetables, samples and
+/// effects (SEG-109). An older session never held them, so nothing changes.
+void _addSoundParts(Map<String, dynamic> m, SessionMigrationContext c) {}
 
 // ---- shared pieces ----
 

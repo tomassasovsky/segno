@@ -603,11 +603,24 @@ extension MidiControlEditing on ControlCubit {
         : 0;
   }
 
+  /// Whether a MIDI toggle on [key] asks for on: a chain held off for room
+  /// reads off, as it does to a pedal, though the toggle left it on.
+  bool _midiAsksOn(String key) => switch (FxBindingTarget.tryParse(key)) {
+    FxChainTarget(:final address) => _looper.fxChainHeld(address),
+    _ => false,
+  };
+
+  /// The unit Fade times are in now. While they need recovery none can be
+  /// written, so which one it says does not matter.
+  FadeUnit get _fadeUnit =>
+      (_footFadeActions.durations ?? FadeDurations.defaults).unit;
+
   double _midiStep(String key) {
     final target = ControlValueTarget.tryParse(key);
     // Master uses the hardware encoder's established 1/64 normalized step.
     if (target is MasterGainTarget) return ControlCubit._encoderStep;
     if (target is MixValueTarget) return target.relativeStep;
+    if (target is FadeValueTarget) return target.relativeStepIn(_fadeUnit);
     if (target is OwnedValueTarget) return target.relativeStep;
     if (target is FxParamTarget) {
       final param = _midiSteppedParam(target);
@@ -745,7 +758,8 @@ extension MidiControlEditing on ControlCubit {
               var value = literal;
               if (target is FxBindingTarget) {
                 final current = _looper.bindingEnabled(target);
-                if (current == null) {
+                if (current == null ||
+                    (!ending && _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -765,7 +779,10 @@ extension MidiControlEditing on ControlCubit {
                 }
                 if (value != null) powers[target] = value >= 0.5;
               } else if (target is ControlValueTarget) {
-                if (!_controlValueResolves(target, cleanup: ending)) {
+                if (!_controlValueResolves(target, cleanup: ending) ||
+                    (!ending &&
+                        target is FxParamTarget &&
+                        _looper.chainRests(target.address))) {
                   if (ending) {
                     _dropMidiHolder(row, target, holder);
                     accepted.add(op.controlIndex);
@@ -876,6 +893,10 @@ extension MidiControlEditing on ControlCubit {
           activations: powers,
           parameters: fx,
         );
+        if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
+            MidiBehavior.toggle) {
+          _reportNoRoom(powers, admitted);
+        }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
           final receipt = await _looper.settleFxRecipes(
@@ -1055,6 +1076,7 @@ extension MidiControlEditing on ControlCubit {
   /// the value at that point of the parameter's shown range, snapped to its
   /// positions (_bindingToChain).
   double _coerceMidiValue(ControlValueTarget target, double value) {
+    if (target is FadeValueTarget) return target.coerceIn(value, _fadeUnit);
     if (target is OwnedValueTarget) return target.coerce(value);
     var clamped = value.clamp(0.0, 1.0);
     if (target is FxParamTarget) {

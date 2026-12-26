@@ -11,19 +11,27 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 import '../../helpers/test_log.dart';
 
 const _named = PowerSnapshot(currentSessionName: 'friday-set');
 
-PowerCubit _cubit({List<String>? log}) => PowerCubit(
+PowerCubit _cubit({List<String>? log, bool resetFails = false}) => PowerCubit(
   log: silentLog,
   stopTransport: () {},
   flush: ({required retry}) {},
   storage: PowerStorage(),
   guards: GuardRegistry(),
   pedalGoodbye: () {},
-  powerOff: () async => log?.add('powerOff'),
-  reboot: () async => log?.add('reboot'),
+  pedalResume: () {},
+  powerOff: () async {
+    log?.add('powerOff');
+    if (resetFails) throw StateError('helper');
+  },
+  reboot: () async {
+    log?.add('reboot');
+    if (resetFails) throw StateError('helper');
+  },
   updateInstalling: () async => false,
   markHold: Duration.zero,
 );
@@ -34,9 +42,10 @@ Future<void> _pump(
   PowerSnapshot snapshot = _named,
   Future<void> Function()? save,
   String? stagedUpdate,
+  UpdateInstall? updateInstall,
   StorageCubit? storage,
 }) {
-  cubit.press(snapshot);
+  cubit.open(snapshot);
   _console(tester);
   return tester.pumpApp(
     MultiBlocProvider(
@@ -49,9 +58,11 @@ Future<void> _pump(
       ],
       child: Scaffold(
         body: PowerDialog(
+          recording: () => _recording,
           snapshot: () => snapshot,
           save: save ?? () async {},
-          stagedUpdate: stagedUpdate,
+          stagedUpdate: () => stagedUpdate,
+          updateInstall: () => updateInstall,
         ),
       ),
     ),
@@ -68,6 +79,10 @@ void _console(WidgetTester tester) {
 }
 
 void main() {
+  // The panel is laid out for the app's own face, not the test font's wide
+  // squares.
+  setUpAll(loadScreenshotFonts);
+
   group(PowerDialog, () {
     testWidgets('refuse has exactly one action (Keep playing)', (tester) async {
       final cubit = _cubit();
@@ -142,12 +157,13 @@ void main() {
       expect(
         find.text(
           'An update is still being downloaded or installed. Segno cannot '
-          'restart or power off until it finishes. To check, press the power '
-          'button again later: when Power options open, it has finished. If '
-          'it succeeded, the Updates page in Settings says Ready to install.',
+          'restart or power off until it finishes.',
         ),
         findsOneWidget,
       );
+      // Its version and progress are not known here (a USB install, or one
+      // that an earlier run started).
+      expect(find.textContaining('Installing Segno'), findsNothing);
       expect(find.text('Wait for the transfer'), findsNothing);
       expect(find.byKey(const Key('power_keep_playing')), findsOneWidget);
       expect(find.byKey(const Key('power_restart')), findsNothing);
@@ -164,20 +180,45 @@ void main() {
       expect(find.text('Wait for the update'), findsNothing);
     });
 
-    testWidgets('the refusal keeps its words when the install ends while it '
-        'is up', (tester) async {
+    testWidgets('the update refusal shows a known install, and no other '
+        'refusal does', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      const install = (version: '1.1.0', percent: 62);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+
+      cubit.dismiss();
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(takeInFlight: true, updateInFlight: true),
+        updateInstall: install,
+      );
+      expect(find.text('Stop the take first'), findsOneWidget);
+      expect(find.textContaining('Installing Segno'), findsNothing);
+    });
+
+    testWidgets('the refusal keeps its words until the host says the '
+        'install ended', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var snapshot = const PowerSnapshot(updateInFlight: true);
-      cubit.press(snapshot);
+      cubit.open(snapshot);
       await tester.pumpApp(
         BlocProvider.value(
           value: cubit,
           child: Scaffold(
             body: PowerDialog(
+              recording: () => _recording,
               snapshot: () => snapshot,
               save: () async {},
               changes: [changes.stream],
@@ -225,20 +266,95 @@ void main() {
       );
     });
 
-    testWidgets('an unnamed session says it will be named first', (
+    testWidgets('an unnamed session names the session it is saved as', (
       tester,
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
-      await _pump(tester, cubit, snapshot: const PowerSnapshot());
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(automaticName: 'New session 5'),
+      );
       expect(
         find.text(
-          'Playback stops and this session is saved first. You name it '
-          'before it saves.',
+          'Playback stops and this session is saved as New session 5 '
+          'first.',
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a long name is cut, and moves no button', (tester) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: PowerSnapshot(
+          currentSessionName: 'friday ' * 40,
+          unsaved: true,
+        ),
+        stagedUpdate: '1.1.0',
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byKey(const Key('power_dialog'))),
+        const Size(1080, 524),
+      );
+    });
+
+    for (final (name, saved, lost) in [
+      ('set', false, 'This session was never saved, and it will be lost.'),
+      ('set', true, 'Changes to set since it was last saved are lost.'),
+      (null, false, 'This session was never saved, and it will be lost.'),
+    ]) {
+      testWidgets('Shut down without saving asks first '
+          '(${name ?? 'unnamed'}, saved: $saved)', (tester) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log);
+        addTearDown(cubit.close);
+        await _pump(
+          tester,
+          cubit,
+          snapshot: PowerSnapshot(
+            currentSessionName: name,
+            unsaved: true,
+            savedBefore: saved,
+          ),
+          save: () async => log.add('save'),
+          stagedUpdate: '1.1.0',
+        );
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump();
+
+        expect(find.text('Shut down without saving?'), findsOneWidget);
+        expect(find.text(lost), findsOneWidget);
+        expect(find.text('This cannot be undone.'), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('power_discard_back')));
+        await tester.pump();
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('power_discard')));
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_discard_confirm')));
+        await tester.pump();
+        await tester.pump();
+        expect(log, ['powerOff']);
+        expect(cubit.state.session, isNull);
+      });
+    }
+
+    testWidgets('no Shut down without saving while nothing is unsaved', (
+      tester,
+    ) async {
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      await _pump(tester, cubit);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
     });
 
     testWidgets('an empty unnamed session says nothing will be saved, and '
@@ -260,8 +376,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.textContaining('saved first'), findsNothing);
-      expect(find.textContaining('name it before it saves'), findsNothing);
+      expect(find.textContaining('first.'), findsNothing);
       expect(find.byKey(const Key('power_restart')), findsOneWidget);
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
 
@@ -272,24 +387,26 @@ void main() {
       expect(cubit.state.phase, PowerPhase.goodbye);
     });
 
-    testWidgets('the lines follow the rig while the dialog is open', (
-      tester,
-    ) async {
+    testWidgets('the lines follow the rig while the dialog is open, and it '
+        'keeps its size', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var reading = const PowerSnapshot(sessionHasContent: false);
-      cubit.press(reading);
+      cubit.open(reading);
       await tester.pumpApp(
         BlocProvider.value(
           value: cubit,
           child: Scaffold(
-            body: PowerDialog(
-              snapshot: () => reading,
-              save: () async {},
-              changes: [changes.stream],
+            body: Center(
+              child: PowerDialog(
+                recording: () => _recording,
+                snapshot: () => reading,
+                save: () async {},
+                changes: [changes.stream],
+              ),
             ),
           ),
         ),
@@ -298,19 +415,27 @@ void main() {
           'Playback stops. This session is empty, so there is nothing to '
           'save.';
       expect(find.text(empty), findsOneWidget);
+      Rect panel() => tester.getRect(find.byKey(const Key('power_dialog')));
+      final panelAt = panel();
+      expect(panelAt.size, const Size(1080, 480));
 
-      reading = const PowerSnapshot();
+      reading = const PowerSnapshot(unsaved: true);
       changes.add(null);
       await tester.pump();
 
       expect(find.text(empty), findsNothing);
       expect(
         find.text(
-          'Playback stops and this session is saved first. You name it '
-          'before it saves.',
+          'Playback stops and this session is saved as New session 1 '
+          'first.',
         ),
         findsOneWidget,
       );
+      expect(panel(), panelAt);
+      await tester.tap(find.byKey(const Key('power_discard')));
+      await tester.pumpAndSettle();
+      expect(find.text('Shut down without saving?'), findsOneWidget);
+      expect(panel(), panelAt);
     });
 
     testWidgets('a named session that holds nothing keeps the save promise', (
@@ -428,6 +553,35 @@ void main() {
       expect(log, ['save', 'save', 'powerOff']);
     });
 
+    for (final (button, line, reset) in [
+      ('power_restart', 'Segno could not restart.', 'reboot'),
+      ('power_shut_down', 'Segno could not switch off.', 'powerOff'),
+    ]) {
+      testWidgets('a reset that fails: "$line", Retry and Stay on', (
+        tester,
+      ) async {
+        final log = <String>[];
+        final cubit = _cubit(log: log, resetFails: true);
+        addTearDown(cubit.close);
+        await _pump(tester, cubit, save: () async => log.add('save'));
+        await tester.tap(find.byKey(Key(button)));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(find.text(line), findsOneWidget);
+        expect(find.text('Your loops are still here.'), findsNothing);
+        expect(log, ['save', reset]);
+
+        await tester.tap(find.byKey(const Key('power_retry')));
+        await tester.pumpAndSettle();
+        expect(log, ['save', reset, reset]);
+
+        await tester.tap(find.byKey(const Key('power_stay_on')));
+        await tester.pumpAndSettle();
+        expect(cubit.state.phase, PowerPhase.idle);
+      });
+    }
+
     testWidgets('a failed save says when Internal is nearly full, and only '
         'then', (tester) async {
       const body =
@@ -465,7 +619,7 @@ void main() {
         final cubit = _cubit();
         addTearDown(cubit.close);
         _console(tester);
-        cubit.press(_named);
+        cubit.open(_named);
         await tester.pumpApp(
           MultiBlocProvider(
             providers: [
@@ -477,6 +631,7 @@ void main() {
                 onPressed: () => unawaited(
                   showPowerDialog(
                     context,
+                    recording: () => _recording,
                     snapshot: () => _named,
                     save: () async {},
                   ),
@@ -510,6 +665,39 @@ void main() {
       },
     );
 
+    testWidgets('the refusals and staying on set their text at the left, '
+        'under the title', (tester) async {
+      Future<void> check(String title, List<String> lines) async {
+        final left = tester.getRect(find.text(title)).left;
+        for (final line in lines) {
+          expect(tester.getRect(find.text(line)).left, left, reason: line);
+          expect(
+            tester.widget<Text>(find.text(line)).textAlign,
+            anyOf(isNull, TextAlign.start),
+          );
+        }
+      }
+
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      await _pump(
+        tester,
+        cubit,
+        snapshot: const PowerSnapshot(updateInFlight: true),
+        updateInstall: (version: '1.1.0', percent: 62),
+      );
+      await check('Wait for the update', ['Installing Segno 1.1.0 · 62%']);
+      cubit.dismiss();
+      await _pump(tester, cubit, save: () async => throw Exception('full'));
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await tester.pump();
+      await tester.pump();
+      await check('Segno is staying on', [
+        'The session could not be saved, so nothing was switched off.',
+        'Your loops are still here.',
+      ]);
+    });
+
     testWidgets('Stay on after a failed save returns to idle', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
@@ -534,7 +722,7 @@ void main() {
       final cubit = _cubit();
       addTearDown(cubit.close);
       _console(tester);
-      cubit.press(_named);
+      cubit.open(_named);
       await tester.pumpApp(
         MultiBlocProvider(
           providers: [
@@ -546,6 +734,7 @@ void main() {
               onPressed: () => unawaited(
                 showPowerDialog(
                   context,
+                  recording: () => _recording,
                   snapshot: () => _named,
                   save: () async {},
                 ),
@@ -568,3 +757,9 @@ void main() {
     });
   });
 }
+
+final _recording = PowerRecording(
+  take: 'take',
+  finish: () async => null,
+  deliver: (_) async {},
+);

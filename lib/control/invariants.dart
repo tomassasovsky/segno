@@ -193,6 +193,10 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.fade ||
       InteractionMode.reverse ||
       InteractionMode.speed ||
+      InteractionMode.transpose ||
+      InteractionMode.tempo ||
+      InteractionMode.bounce ||
+      InteractionMode.backing ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||
@@ -272,12 +276,14 @@ final List<ControlInvariant> controlInvariants = [
         bank: c.overlay.activeBank,
       );
       final available = pair.press != null || pair.hold != null;
-      final active =
-          (available && (c.physicalCustomStates[button] ?? false)) ||
-          c.pressed.contains(button);
-      if (c.frame.isLit(button) != active) {
-        return 'custom ${button.name} physical LED disagrees with its '
-            'current function state';
+      final lit = c.frame.isLit(button);
+      // What is on lights, and what has no assignment is dark. Between the
+      // two a pedal may glow, or show the loop.
+      if (c.pressed.contains(button) ||
+          available && (c.physicalCustomStates[button] ?? false)) {
+        if (!lit) return 'custom ${button.name} is on but its light is dark';
+      } else if (!available && lit) {
+        return 'custom ${button.name} is lit with nothing assigned';
       }
     }
     return null;
@@ -398,8 +404,9 @@ final List<ControlInvariant> controlInvariants = [
     return null;
   }),
   // FX mode's LED rule: every track LED reads the Track-stage chain flag and
-  // nothing else — blue engaged, dark bypassed (R8: the meaning changes per
-  // mode, the wire does not). A channel the engine does not expose reads dark.
+  // whether it is held off for room — blue engaged, dark otherwise (R8: the
+  // meaning changes per mode, the wire does not). A channel the engine does
+  // not expose reads dark.
   // Named for the unbound case, which is still most of them: a switch with no
   // binding stomps its own channel's Track-stage chain, so its LED mirrors
   // that flag. A BOUND switch drives something else entirely — a chain on any
@@ -411,7 +418,10 @@ final List<ControlInvariant> controlInvariants = [
       final bound = c.boundChains.containsKey(ch);
       final on = bound
           ? c.boundChains[ch] ?? false
-          : _trackAt(c.looper, ch)?.chainEnabled ?? false;
+          : (_trackAt(c.looper, ch)?.chainEnabled ?? false) &&
+                !c.looper.fxHeld.contains(
+                  FxAddress(stage: FxStage.track, index: ch),
+                );
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
         return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '
@@ -501,8 +511,8 @@ final List<ControlTransitionRule> controlTransitionRules = [
   // un-silence.) Holds for every surface and every start path: pedal, bloc,
   // record punch-ins, plain plays, and redo-from-empty resurrection. Song is
   // the exception: it plays one section at a time (#1077). Band resumes its
-  // primary but not its sections (#1323), so a Band section is not held to
-  // the rule.
+  // rhythm tracks but not its sections (#1323), so a Band section is not held
+  // to the rule.
   ControlTransitionRule('unpark-on-start', (t) {
     if (t.post.transport.looperMode == LooperMode.song) return null;
     if (!_transportHeld(t.pre)) return null;

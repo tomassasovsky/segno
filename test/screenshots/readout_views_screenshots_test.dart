@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
@@ -73,7 +74,9 @@ void main() {
     l10n,
     mode: InteractionMode.values.byName(mode),
     bank: 0,
+    pedalSetup: PedalSetup.fresh,
     trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
+    selected: (channel: 0, undoAlone: true, redoAlone: true),
   );
 
   const all = ReadoutViews(
@@ -226,11 +229,13 @@ void main() {
     ),
     'pedals_fade': (readout(views: all, mode: 'fade'), ReadoutView.pedals),
     'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
+    'pedals_tempo': (readout(views: all, mode: 'tempo'), ReadoutView.pedals),
     'pedals_tracks': (readout(views: all), ReadoutView.pedals),
+    'pedals_custom': (readout(views: all, mode: 'custom'), ReadoutView.pedals),
     'levels': (readout(views: all, levels: levels), ReadoutView.levels),
   };
 
-  for (final mode in ['mixer', 'fade', 'speed']) {
+  for (final mode in ['mixer', 'fade', 'speed', 'tempo']) {
     testWidgets('foot_mode_$mode', (tester) async {
       await pump(
         tester,

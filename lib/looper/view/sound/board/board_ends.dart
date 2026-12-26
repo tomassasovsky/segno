@@ -38,6 +38,7 @@ class BoardSource extends StatelessWidget {
     required this.label,
     required this.top,
     this.small = false,
+    this.note,
     this.onTap,
     super.key,
   });
@@ -53,6 +54,9 @@ class BoardSource extends StatelessWidget {
 
   /// Whether it is one of two.
   final bool small;
+
+  /// Smaller words under its name, or null.
+  final String? note;
 
   /// Opens what can be chosen about it, or null.
   final VoidCallback? onTap;
@@ -134,6 +138,21 @@ class BoardSource extends StatelessWidget {
               ),
             ),
           ),
+          if (note case final note?)
+            SizedBox(
+              width: 230,
+              child: AppText(
+                note,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.soundBoardPalette.muted,
+                  fontSize: 24,
+                  height: 1.15,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -206,6 +225,7 @@ class BoardSpeaker extends StatefulWidget {
     required this.onLevelKept,
     required this.outputs,
     required this.onOutputs,
+    this.width = 360,
     super.key,
   });
 
@@ -221,14 +241,18 @@ class BoardSpeaker extends StatefulWidget {
   /// Told the level while the ring is turned.
   final ValueChanged<double> onLevel;
 
-  /// Told what the level was before the turn that ended.
+  /// Told what the level was before the turn that ended, moved or not.
   final ValueChanged<double> onLevelKept;
 
-  /// Where it plays, in words, or null when that is not to be chosen.
-  final String? outputs;
+  /// Where it plays, in words, a line each. Empty when that is not to be
+  /// chosen.
+  final List<String> outputs;
 
   /// Opens the outputs, or null.
   final VoidCallback? onOutputs;
+
+  /// The most room [outputs] can take.
+  final double width;
 
   @override
   State<BoardSpeaker> createState() => _BoardSpeakerState();
@@ -269,7 +293,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     widget.shown.removeListener(_turned);
     _hide?.cancel();
     final before = _before;
-    if (before != null && (_to - before).abs() > 0.004) {
+    if (before != null) {
       scheduleMicrotask(() => widget.onLevelKept(before));
     }
     super.dispose();
@@ -303,7 +327,8 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     if (before == null) return;
     final to = spotLevelRest(context, widget.spot);
     _before = _to = to;
-    if (to == before) return;
+    // Written even when it shows this level: the other input of a pair can be
+    // at another.
     widget
       ..onLevel(to)
       ..onLevelKept(before);
@@ -323,7 +348,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     _before = null;
     _hideSoon();
     if (before == null) return;
-    if ((_to - before).abs() > 0.004) widget.onLevelKept(before);
+    widget.onLevelKept(before);
   }
 
   @override
@@ -415,28 +440,30 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
               ),
             ),
           ),
-          if (outputs != null) ...[
+          if (outputs.isNotEmpty) ...[
             const SizedBox(height: 4),
             BoardTap(
               key: const Key('board_outputs'),
-              semanticLabel: outputs,
+              semanticLabel: outputs.join(' + '),
               borderRadius: 32,
               pressedColor: context.soundBoardPalette.pressedSoft,
               back: Duration.zero,
               onTap: widget.onOutputs,
               child: Container(
                 height: 64,
-                constraints: const BoxConstraints(maxWidth: 360),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                constraints: BoxConstraints(maxWidth: widget.width),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 alignment: Alignment.center,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: AppText(
-                    outputs,
-                    maxLines: 1,
+                    outputs.join('\n'),
+                    maxLines: outputs.length,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: context.soundBoardPalette.ink,
                       fontSize: 26,
+                      height: 1.15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

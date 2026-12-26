@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -9,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
@@ -35,6 +35,8 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 class _MockRecorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
 
+class _MockPerformance extends Mock implements PerformanceRepository;
+
 class _MockPedalRepository extends Mock implements PedalRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
@@ -51,20 +53,28 @@ const _loops = LooperState(
 );
 
 void main() {
+  // The panel is laid out for the app's own face, not the test font's wide
+  // squares.
+  setUpAll(loadScreenshotFonts);
+
   group(PowerHost, () {
     late FakePowerKeySource keys;
     late PowerCubit cubit;
     var stopFails = false;
+    var resetFails = false;
+    var installerBusy = false;
     late _MockLooperBloc looper;
     late _MockSessionCubit session;
     late _MockRecorder recorder;
     late _MockPedalRepository pedal;
+    late _MockPerformance performance;
     late StreamController<PedalEvent> pedalEvents;
     late List<String> log;
     late PowerStorage storage;
 
     setUpAll(() {
       registerFallbackValue(const LooperCutSoundPressed());
+      registerFallbackValue(Duration.zero);
     });
 
     setUp(() {
@@ -72,6 +82,8 @@ void main() {
       keys = FakePowerKeySource();
       storage = PowerStorage();
       stopFails = false;
+      resetFails = false;
+      installerBusy = false;
       cubit = PowerCubit(
         log: silentLog,
         stopTransport: () {
@@ -82,15 +94,21 @@ void main() {
         storage: storage,
         guards: GuardRegistry(),
         pedalGoodbye: () => log.add('pedal'),
-        powerOff: () async => log.add('powerOff'),
+        pedalResume: () => log.add('pedal back'),
+        powerOff: () async {
+          log.add('powerOff');
+          if (resetFails) throw StateError('helper');
+        },
         reboot: () async => log.add('reboot'),
-        updateInstalling: () async => false,
+        updateInstalling: () async => installerBusy,
         markHold: Duration.zero,
       );
       looper = _MockLooperBloc();
       session = _MockSessionCubit();
       recorder = _MockRecorder();
       pedal = _MockPedalRepository();
+      performance = _MockPerformance();
+      when(() => performance.lastTake).thenReturn('/take');
       pedalEvents = StreamController<PedalEvent>.broadcast();
       whenListen(
         looper,
@@ -108,8 +126,8 @@ void main() {
         const Stream<SessionState>.empty(),
         initialState: const SessionState(),
       );
-      when(() => session.save()).thenAnswer((_) async {});
-      when(() => session.saveAs(any())).thenAnswer((_) async {});
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {});
+      when(() => session.refreshSessions()).thenAnswer((_) async {});
       when(() => pedal.events).thenAnswer((_) => pedalEvents.stream);
     });
 
@@ -131,7 +149,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpApp(
         MultiRepositoryProvider(
-          providers: [RepositoryProvider<PedalRepository>.value(value: pedal)],
+          providers: [
+            RepositoryProvider<PedalRepository>.value(value: pedal),
+            RepositoryProvider<PerformanceRepository>.value(value: performance),
+          ],
           child: MultiBlocProvider(
             providers: [
               BlocProvider<PowerCubit>.value(value: cubit),
@@ -162,19 +183,26 @@ void main() {
 
     Future<void> settle(WidgetTester tester) async {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // Past the open or the close, and past the moment that Power options
+      // ignore their commits.
+      await tester.pump(PowerCubit.turnedHold);
     }
 
     /// Pumps the panel's close frame by frame. Every frame shows [shown] and
-    /// never Power options, until the panel is gone.
-    Future<void> expectClosesShowing(WidgetTester tester, Finder shown) async {
+    /// Power options' buttons only with [options], until the panel is gone.
+    Future<void> expectClosesShowing(
+      WidgetTester tester,
+      Finder shown, {
+      bool options = false,
+    }) async {
       await tester.pump();
       var frames = 0;
+      final buttons = options ? findsOneWidget : findsNothing;
       while (find.byKey(const Key('power_dialog')).evaluate().isNotEmpty) {
         expect(shown, findsOneWidget);
-        expect(find.byKey(const Key('power_cancel')), findsNothing);
-        expect(find.byKey(const Key('power_restart')), findsNothing);
-        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+        expect(find.byKey(const Key('power_cancel')), buttons);
+        expect(find.byKey(const Key('power_restart')), buttons);
+        expect(find.byKey(const Key('power_shut_down')), buttons);
         await tester.pump(const Duration(milliseconds: 16));
         expect(++frames, lessThan(100), reason: 'the panel never closed');
       }
@@ -200,15 +228,6 @@ void main() {
         currentSessionName: 'set',
       ),
     );
-
-    Future<void> typeName(WidgetTester tester, String name) async {
-      for (final ch in name.split('')) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: ch);
-      }
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await settle(tester);
-    }
 
     Future<void> pushUnderlay(WidgetTester tester) async {
       Navigator.of(
@@ -274,10 +293,12 @@ void main() {
       late StreamController<double> download;
       late StreamController<UsbInstallReport> usbReports;
       late UpdateCubit update;
+      late bool raucInstalling;
 
       setUp(() async {
         download = StreamController<double>();
         final updates = _MockUpdateRepository();
+        raucInstalling = false;
         usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
         addTearDown(usbReports.close);
         when(() => updates.usbInstallReports)
@@ -288,7 +309,8 @@ void main() {
             .thenAnswer((_) async => Version.parse('1.0.0'));
         when(updates.stagedVersion).thenAnswer((_) async => Version.none);
         when(updates.checkForUpdate).thenAnswer((_) async => offer);
-        when(updates.installInProgress).thenAnswer((_) async => false);
+        when(updates.installInProgress).thenAnswer((_) async => raucInstalling);
+        when(updates.interruptedInstall).thenAnswer((_) async => null);
         when(() => updates.downloadAndStage(offer))
             .thenAnswer((_) => download.stream);
         update = UpdateCubit(
@@ -372,6 +394,125 @@ void main() {
         );
       });
 
+      testWidgets('the open refusal follows the download, and turns into '
+          'Power options with the install line once it has staged '
+          '(SEG-182)', (tester) async {
+        named();
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Installing Segno 1.1.0 · 0%'), findsOneWidget);
+
+        download.add(0.62);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Installing Segno 1.1.0 · 62%'), findsOneWidget);
+        expect(cubit.state.refusal, PowerRefusal.update);
+
+        unawaited(download.close());
+        await tester.pump();
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.text('Wait for the update'), findsNothing);
+        expect(find.byKey(const Key('power_dialog')), findsOneWidget);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+        expect(
+          find.text('Segno 1.1.0 installs during the restart.'),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
+
+      testWidgets('a download that fails while RAUC still writes keeps the '
+          'refusal, without the line, until RAUC is done', (tester) async {
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+
+        raucInstalling = true;
+        download.addError(Exception('helper died'));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+      });
+
+      testWidgets('a refusal from the installer itself, for an install the '
+          'app has no record of, also turns into Power options', (
+        tester,
+      ) async {
+        named();
+        await openOptions(tester, update: update);
+        installerBusy = raucInstalling = true;
+        await tester.tap(find.byKey(const Key('power_restart')));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.text('Wait for the update'), findsOneWidget);
+
+        installerBusy = raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      });
+
+      testWidgets('Power options that replace the refusal wait for the '
+          'listing that names an unnamed session', (tester) async {
+        final listed = Completer<void>();
+        when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+        unawaited(download.close());
+        await tester.pump();
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+
+        listed.complete();
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      });
+
+      testWidgets('a USB install shows no progress line; its end turns the '
+          'open refusal into Power options, and opens nothing when the '
+          'refusal is gone', (tester) async {
+        // The update cubit listens from setUp, outside the test's fake clock.
+        Future<void> report(UsbInstallReport report) =>
+            tester.runAsync(() async => usbReports.add(report));
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        await report(UsbInstallReport.started);
+        keys.emitPress();
+        await settle(tester);
+        expect(find.text('Wait for the update'), findsOneWidget);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('power_cancel')));
+        await settle(tester);
+        await report(UsbInstallReport.started);
+        await tester.pump();
+        await report(UsbInstallReport.ended);
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.idle);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+      });
+
       testWidgets('Install and restart waits for a USB install, and reboots '
           'once it has ended', (tester) async {
         named();
@@ -387,7 +528,7 @@ void main() {
         expect(cubit.state.refusal, PowerRefusal.update);
         expect(find.text('Wait for the update'), findsOneWidget);
         expect(log, isEmpty);
-        verifyNever(() => session.save());
+        verifyNever(() => session.saveKeepingAudio());
 
         await tester.tap(find.byKey(const Key('power_keep_playing')));
         await settle(tester);
@@ -395,7 +536,7 @@ void main() {
         requestRestart(context);
         await settle(tester);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verify(() => session.save()).called(1);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
     });
 
@@ -448,6 +589,127 @@ void main() {
       expect(log, isEmpty);
     });
 
+    group('while a performance is recorded (SEG-275)', () {
+      setUp(() {
+        named();
+        whenListen(
+          recorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: const PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3),
+            overrun: false,
+          ),
+        );
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => log.add('finish'));
+        when(() => recorder.takeDelivered(onProgress: any(named: 'onProgress')))
+            .thenAnswer((_) async => log.add('stems'));
+      });
+
+      testWidgets('press asks one question; Keep recording touches nothing', (
+        tester,
+      ) async {
+        await openOptions(tester);
+        expect(find.text('A performance is recording'), findsOneWidget);
+        expect(
+          find.text('Finish and save it, then switch off?'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('power_shut_down')), findsNothing);
+        await tester.tap(find.byKey(const Key('power_keep_recording')));
+        await settle(tester);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+        expect(log, isEmpty);
+        verifyNever(() => recorder.finishTake(any()));
+      });
+
+      testWidgets('Save and shut down finishes it, then halts', (tester) async {
+        await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
+        verify(() => session.saveKeepingAudio()).called(1);
+      });
+
+      testWidgets('it finishes the performance being recorded at the yes, not '
+          'the last one when the panel opened', (tester) async {
+        when(() => recorder.finishTake('/later'))
+            .thenAnswer((_) async => log.add('finish later'));
+        await openOptions(tester);
+        when(() => performance.lastTake).thenReturn('/later');
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(log.first, 'finish later');
+        expect(log, isNot(contains('finish')));
+      });
+
+      testWidgets('Install and restart asks too, and restarts', (tester) async {
+        await pumpHost(tester);
+        requestRestart(
+          tester.element(find.byKey(const Key('power_host_child'))),
+        );
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('Finish and save it, then restart?'), findsOneWidget);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.text('Save and restart'));
+        await settle(tester);
+        expect(log.last, 'reboot');
+      });
+
+      testWidgets('one the full drive stopped is told of with its length, then '
+          'Shut down saves the session and halts', (tester) async {
+        when(() => performance.stoppedEarlyAt('/take'))
+            .thenReturn(const Duration(minutes: 12, seconds: 8));
+        await openOptions(tester);
+        // It stops by itself under the question.
+        when(() => recorder.state).thenReturn(
+          const PerformanceRecorderRendering(percent: 0, name: 'take'),
+        );
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        await settle(tester);
+        expect(find.text('The recording stopped early'), findsOneWidget);
+        expect(
+          find.text('It is 12:08 long, and it is saved.', findRichText: true),
+          findsOneWidget,
+        );
+        expect(log, ['finish']);
+        verifyNever(() => session.saveKeepingAudio());
+
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_go_on')));
+        await expectClosesShowing(
+          tester,
+          find.text('The recording stopped early'),
+        );
+        expect(log, ['finish', 'stop', 'flush', 'stems', 'pedal', 'powerOff']);
+        verify(() => session.saveKeepingAudio()).called(1);
+      });
+
+      testWidgets('a recording that is not saved says so and stays on', (
+        tester,
+      ) async {
+        when(() => recorder.finishTake('/take'))
+            .thenAnswer((_) async => throw StateError(''));
+        await openOptions(tester);
+        await tester.pump(PowerCubit.turnedHold);
+        await tester.tap(find.byKey(const Key('power_save_recording')));
+        await settle(tester);
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(
+          find.text(
+            'The recording could not be saved, so nothing was switched off.',
+          ),
+          findsOneWidget,
+        );
+        expect(log, isEmpty);
+      });
+    });
+
     testWidgets('Keep playing closes the refusal showing the refusal, never '
         'Power options (SEG-100)', (tester) async {
       whenListen(
@@ -487,7 +749,7 @@ void main() {
       await settle(tester);
       stopFails = false;
       final written = Completer<void>();
-      when(() => session.save()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await tester.tap(find.byKey(const Key('power_retry')));
       await expectClosesShowing(tester, find.text('Segno is staying on'));
       expect(cubit.state.phase, PowerPhase.saving);
@@ -529,9 +791,7 @@ void main() {
       expect(log, isEmpty);
     });
 
-    testWidgets('named Shut down saves and halts without Save As', (
-      tester,
-    ) async {
+    testWidgets('named Shut down saves and halts', (tester) async {
       named();
       await openOptions(tester);
 
@@ -542,14 +802,13 @@ void main() {
       expect(find.byKey(const Key('power_dialog')), findsNothing);
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-      verify(() => session.save()).called(1);
-      verifyNever(() => session.saveAs(any()));
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('the panel goes as the save starts (#1553)', (tester) async {
       named();
       final written = Completer<void>();
-      when(() => session.save()).thenAnswer((_) => written.future);
+      when(() => session.saveKeepingAudio()).thenAnswer((_) => written.future);
       await openOptions(tester);
 
       await tester.tap(find.byKey(const Key('power_shut_down')));
@@ -572,7 +831,7 @@ void main() {
 
       expect(cubit.state.phase, PowerPhase.goodbye);
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('requestRestart (Install and restart) needs no dialog', (
@@ -585,7 +844,7 @@ void main() {
       await settle(tester);
 
       expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-      verify(() => session.save()).called(1);
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     group('empty unnamed session', () {
@@ -605,9 +864,7 @@ void main() {
         );
       });
 
-      testWidgets('Install and restart reboots with no Save As and no save', (
-        tester,
-      ) async {
+      testWidgets('Install and restart reboots with no save', (tester) async {
         await pumpHost(tester, backing: backing);
         await tester.pump();
         requestRestart(
@@ -615,15 +872,14 @@ void main() {
         );
         await settle(tester);
 
-        expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
         expect(cubit.state.phase, PowerPhase.goodbye);
         expect(log, ['stop', 'flush', 'pedal', 'reboot']);
-        verifyNever(() => session.save());
-        verifyNever(() => session.saveAs(any()));
+        verifyNever(() => session.saveKeepingAudio());
       });
 
-      testWidgets('Power options says nothing is saved; Shut down halts '
-          'with no Save As', (tester) async {
+      testWidgets('Power options says nothing is saved; Shut down halts', (
+        tester,
+      ) async {
         await openOptions(tester, backing: backing);
 
         expect(
@@ -639,11 +895,10 @@ void main() {
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
         expect(find.byKey(const Key('power_dialog')), findsNothing);
         expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-        verifyNever(() => session.save());
-        verifyNever(() => session.saveAs(any()));
+        verifyNever(() => session.saveKeepingAudio());
       });
 
-      testWidgets('a prepared backing still asks for a name', (tester) async {
+      testWidgets('a prepared backing is saved', (tester) async {
         final prepared = _MockBackingCubit();
         whenListen(
           prepared,
@@ -661,12 +916,11 @@ void main() {
         );
         await settle(tester);
 
-        expect(cubit.state.phase, PowerPhase.saveAs);
-        expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
-        expect(log, isEmpty);
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
 
-      testWidgets('no backing player mounted counts as content: Save As', (
+      testWidgets('no backing player mounted counts as content', (
         tester,
       ) async {
         await pumpHost(tester);
@@ -676,9 +930,8 @@ void main() {
         );
         await settle(tester);
 
-        expect(cubit.state.phase, PowerPhase.saveAs);
-        expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
-        expect(log, isEmpty);
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        verify(() => session.saveKeepingAudio()).called(1);
       });
 
       testWidgets('a take that finishes while Power options is open replaces '
@@ -698,8 +951,8 @@ void main() {
         expect(find.text(empty), findsNothing);
         expect(
           find.text(
-            'Playback stops and this session is saved first. You name it '
-            'before it saves.',
+            'Playback stops and this session is saved as New session 1 '
+            'first.',
           ),
           findsOneWidget,
         );
@@ -710,7 +963,7 @@ void main() {
       tester,
     ) async {
       named();
-      when(() => session.save()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',
@@ -736,6 +989,28 @@ void main() {
       expect(log, ['stop', 'flush']);
     });
 
+    testWidgets('a rig saved as its own session: the goodbye names that '
+        'session (SEG-138)', (tester) async {
+      named();
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
+        when(() => session.state).thenReturn(
+          const SessionState(
+            currentSessionName: 'New session 5',
+            status: SessionStatus.success,
+            outcome: SessionOutcome.savedAs,
+            savedApart: (session: 'set', changes: 'New session 5'),
+          ),
+        );
+      });
+      await openOptions(tester);
+
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.session, 'New session 5');
+    });
+
     testWidgets('a failed save reads the storage, and says when Internal is '
         'nearly full', (tester) async {
       named();
@@ -752,6 +1027,28 @@ void main() {
         find.textContaining('Internal storage is nearly full.'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a switch-off that fails opens Segno is staying on over the '
+        'app; Stay on lights the pedal again (SEG-175)', (tester) async {
+      named();
+      resetFails = true;
+      await openOptions(tester);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('power_retry')));
+      await settle(tester);
+      expect(find.text('Segno could not switch off.'), findsOneWidget);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff', 'pedal', 'powerOff']);
+
+      await tester.tap(find.byKey(const Key('power_stay_on')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.idle);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log.last, 'pedal back');
+      verify(() => session.saveKeepingAudio()).called(1);
     });
 
     testWidgets('a save that fails at once keeps Segno is staying on up '
@@ -774,7 +1071,7 @@ void main() {
     testWidgets('Install and restart that fails to save opens Stay on / '
         'Retry', (tester) async {
       named();
-      when(() => session.save()).thenAnswer((_) async {
+      when(() => session.saveKeepingAudio()).thenAnswer((_) async {
         when(() => session.state).thenReturn(
           const SessionState(
             currentSessionName: 'set',
@@ -792,143 +1089,201 @@ void main() {
       expect(log, ['stop', 'flush']);
     });
 
-    testWidgets('unnamed: Save As cancel aborts and does not save', (
+    testWidgets('Shut down without saving comes with a take that ends while '
+        'Power options are open, and halts with no session save (SEG-176)', (
       tester,
     ) async {
+      final takes = StreamController<LooperState>.broadcast();
+      final sessions = StreamController<SessionState>.broadcast();
+      addTearDown(takes.close);
+      addTearDown(sessions.close);
+      whenListen(looper, takes.stream, initialState: const LooperState());
+      const set = SessionState(
+        currentSessionId: 'set',
+        currentSessionName: 'set',
+        sessions: [SessionSummary(id: 'set', name: 'set')],
+      );
+      whenListen(session, sessions.stream, initialState: set);
+      when(() => session.checkUnsavedChanges()).thenAnswer((_) {
+        final state = set.copyWith(unsavedChanges: looper.state.hasContent);
+        when(() => session.state).thenReturn(state);
+        sessions.add(state);
+      });
       await openOptions(tester);
+      expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      expect(find.byKey(const Key('power_discard')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('power_restart')));
+      takes.add(_loops);
       await settle(tester);
-      expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
-      expect(cubit.state.phase, PowerPhase.saveAs);
+      await tester.tap(find.byKey(const Key('power_discard')));
+      await tester.pump(PowerCubit.turnedHold);
+      expect(
+        find.text('Changes to set since it was last saved are lost.'),
+        findsOneWidget,
+      );
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.tap(find.byKey(const Key('power_discard_confirm')));
       await settle(tester);
-
-      expect(cubit.state.phase, PowerPhase.idle);
-      expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
-      expect(log, isEmpty);
-      verifyNever(() => session.saveAs(any()));
+      expect(cubit.state.phase, PowerPhase.goodbye);
+      expect(cubit.state.savedAt, isNull);
+      expect(find.byKey(const Key('power_dialog')), findsNothing);
+      expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
+      verifyNever(() => session.saveKeepingAudio());
     });
 
-    testWidgets(
-      'Save As invalid name shows a snackbar and stays on the sheet',
-      (tester) async {
+    testWidgets('a tap already on its way does nothing when Power options '
+        'show late, after a slow listing', (tester) async {
+      named();
+      final listed = Completer<void>();
+      when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+      await pumpHost(tester);
+      await tester.pump();
+      keys.emitPress();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.byKey(const Key('power_shut_down')), findsNothing);
+      listed.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await tester.pump();
+      expect(cubit.state.phase, PowerPhase.options);
+      expect(log, isEmpty);
+
+      await tester.pump(PowerCubit.turnedHold);
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await settle(tester);
+      expect(cubit.state.phase, PowerPhase.goodbye);
+    });
+
+    testWidgets('Power options look for changes again only while they are up', (
+      tester,
+    ) async {
+      named();
+      await openOptions(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verify(() => session.checkUnsavedChanges()).called(greaterThan(2));
+      verifyNever(() => session.refreshSessions());
+      await tester.tap(find.byKey(const Key('power_cancel')));
+      await settle(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 2));
+      verifyNever(() => session.checkUnsavedChanges());
+    });
+
+    group('unnamed session', () {
+      const catalog = [
+        SessionSummary(id: 'a', name: 'New session 1'),
+        SessionSummary(id: 'b', name: 'New session 2'),
+      ];
+      late StreamController<SessionState> states;
+
+      void show(SessionState state) {
+        when(() => session.state).thenReturn(state);
+        states.add(state);
+      }
+
+      setUp(() {
+        states = StreamController<SessionState>.broadcast();
+        addTearDown(states.close);
+        whenListen(session, states.stream, initialState: const SessionState());
+        when(
+          () => session.refreshSessions(),
+        ).thenAnswer((_) async => show(const SessionState(sessions: catalog)));
+      });
+
+      testWidgets('Power options name the session it is saved as, from a '
+          'fresh listing, and Shut down saves it as that with no question', (
+        tester,
+      ) async {
+        when(() => session.saveKeepingAudio()).thenAnswer(
+          (_) async => show(
+            const SessionState(
+              currentSessionId: 'c',
+              currentSessionName: 'New session 3',
+              sessions: catalog,
+            ),
+          ),
+        );
+        await pumpHost(tester);
+        await tester.pump();
+        await pushUnderlay(tester);
+        keys.emitPress();
+        await settle(tester);
+
+        const line =
+            'Playback stops and this session is saved as New session 3 first.';
+        expect(find.text(line), findsOneWidget);
+
+        // The panel opens over the frame settle ends on; let it finish. The
+        // line keeps its words while the panel closes over the save.
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('power_shut_down')));
+        await expectClosesShowing(tester, find.text(line), options: true);
+        await settle(tester);
+
+        expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
+        expect(cubit.state.phase, PowerPhase.goodbye);
+        expect(cubit.state.session, 'New session 3');
+        expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
+        verify(() => session.saveKeepingAudio()).called(1);
+        expect(find.byKey(const Key('power_underlay')), findsOneWidget);
+      });
+
+      testWidgets('Power options wait for the listing; Cancel by pedal '
+          'before it opens nothing', (tester) async {
+        final listed = Completer<void>();
+        when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+        await openOptions(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+
+        pedalEvents.add(const ButtonPressed(PedalButton.recPlay));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.idle);
+        listed.complete();
+        await settle(tester);
+        expect(find.byKey(const Key('power_dialog')), findsNothing);
+      });
+
+      testWidgets('a listing that fails or hangs still opens Power options', (
+        tester,
+      ) async {
+        when(() => session.refreshSessions())
+            .thenAnswer((_) async => throw StateError('no disk'));
+        await openOptions(tester);
+        expect(find.byKey(const Key('power_dialog')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('power_cancel')));
+        await settle(tester);
+
+        when(() => session.refreshSessions())
+            .thenAnswer((_) => Completer<void>().future);
+        keys.emitPress();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(find.byKey(const Key('power_dialog')), findsOneWidget);
+      });
+
+      testWidgets('a save that fails opens Segno is staying on and does '
+          'not halt', (tester) async {
+        when(() => session.saveKeepingAudio()).thenAnswer(
+          (_) async => show(
+            const SessionState(
+              status: SessionStatus.failure,
+              errorMessage: 'disk full',
+            ),
+          ),
+        );
         await openOptions(tester);
         await tester.tap(find.byKey(const Key('power_shut_down')));
         await settle(tester);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.digit1, character: '!');
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await settle(tester);
-
-        expect(cubit.state.phase, PowerPhase.saveAs);
-        expect(find.text('Enter a valid session name.'), findsOneWidget);
-        expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
-        expect(log, isEmpty);
-        verifyNever(() => session.saveAs(any()));
-      },
-    );
-
-    testWidgets('Save As duplicate name shows a snackbar and does not save', (
-      tester,
-    ) async {
-      whenListen(
-        session,
-        const Stream<SessionState>.empty(),
-        initialState: const SessionState(
-          sessions: [SessionSummary(id: 'jam', name: 'jam')],
-        ),
-      );
-      await openOptions(tester);
-      await tester.tap(find.byKey(const Key('power_shut_down')));
-      await settle(tester);
-      await typeName(tester, 'jam');
-
-      expect(cubit.state.phase, PowerPhase.saveAs);
-      expect(
-        find.text('A session named “jam” already exists.'),
-        findsOneWidget,
-      );
-      expect(log, isEmpty);
-      verifyNever(() => session.saveAs(any()));
-    });
-
-    testWidgets('Save As success halts and does not pop a route underneath', (
-      tester,
-    ) async {
-      await pumpHost(tester);
-      await tester.pump();
-      await pushUnderlay(tester);
-
-      keys.emitPress();
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('power_shut_down')));
-      await settle(tester);
-      await typeName(tester, 'jam');
-
-      expect(cubit.state.phase, PowerPhase.goodbye);
-      // The goodbye names the session by the name just given.
-      expect(cubit.state.session, 'jam');
-      expect(log, ['stop', 'flush', 'pedal', 'powerOff']);
-      verify(() => session.saveAs('jam')).called(1);
-      expect(find.byKey(const Key('power_underlay')), findsOneWidget);
-    });
-
-    testWidgets('Save As failure opens Segno is staying on and does not '
-        'halt', (tester) async {
-      when(() => session.saveAs(any())).thenAnswer((_) async {
-        when(() => session.state).thenReturn(
-          const SessionState(
-            status: SessionStatus.failure,
-            errorMessage: 'disk full',
-          ),
-        );
+        expect(cubit.state.phase, PowerPhase.saveFailed);
+        expect(find.text('Segno is staying on'), findsOneWidget);
+        expect(log, ['stop', 'flush']);
       });
-      await pumpHost(tester);
-      await tester.pump();
-      await pushUnderlay(tester);
-
-      keys.emitPress();
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('power_shut_down')));
-      await settle(tester);
-      await typeName(tester, 'jam');
-
-      expect(cubit.state.phase, PowerPhase.saveFailed);
-      expect(find.byKey(const Key('power_dialog')), findsOneWidget);
-      expect(find.text('Segno is staying on'), findsOneWidget);
-      expect(find.byKey(const Key('power_underlay')), findsOneWidget);
-      expect(log, ['stop', 'flush']);
     });
-
-    testWidgets(
-      'pedal during Save As pops only the sheet, not a route underneath',
-      (tester) async {
-        await pumpHost(tester);
-        await tester.pump();
-        await pushUnderlay(tester);
-
-        keys.emitPress();
-        await settle(tester);
-        await tester.tap(find.byKey(const Key('power_shut_down')));
-        await settle(tester);
-        pedalEvents.add(const ButtonPressed(PedalButton.recPlay));
-        await settle(tester);
-        // Both sheets are popped in one frame; their closes take longer
-        // than one settle.
-        await tester.pump(const Duration(milliseconds: 400));
-        // The sheet's close runs past one settle: let it finish.
-        await settle(tester);
-
-        expect(cubit.state.phase, PowerPhase.idle);
-        expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
-        expect(find.byKey(const Key('power_dialog')), findsNothing);
-        expect(find.byKey(const Key('power_underlay')), findsOneWidget);
-        expect(log, isEmpty);
-        verifyNever(() => session.saveAs(any()));
-      },
-    );
   });
 }

@@ -34,6 +34,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(<FxAddress, List<TrackEffect>>{});
     registerFallbackValue(const FxAddress(stage: FxStage.track));
+    registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(Future<void>.value());
   });
 
   setUp(() {
@@ -133,6 +135,72 @@ void main() {
       initial: const FxDestination.recordedTrack(0),
     );
     addTearDown(cubit.close);
+  });
+
+  group('Monitor through track', () {
+    late MonitorThrough now;
+    late EngineResult answer;
+
+    setUp(() {
+      now = MonitorThrough.off;
+      answer = EngineResult.ok;
+      when(() => persistence.sessionTransitionActive).thenReturn(false);
+      when(() => persistence.trackSave(any()))
+          .thenAnswer((call) => call.positionalArguments[0] as Future<void>);
+      when(() => repository.monitorThrough(0)).thenAnswer((_) => now);
+      when(
+        () =>
+            repository.setMonitorThrough(channel: 0, mode: any(named: 'mode')),
+      ).thenAnswer((call) {
+        if (answer.isOk) now = call.namedArguments[#mode] as MonitorThrough;
+        return answer;
+      });
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async {});
+    });
+
+    Future<FxEditStatus> set(MonitorThrough mode) async =>
+        (await cubit.setMonitorThrough(0, mode)).status;
+
+    test('is applied and saved, and Off takes the saved one away', () async {
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(1);
+      expect(await set(MonitorThrough.off), FxEditStatus.applied);
+      verify(() => settings.saveTrackMonitorThrough(0, null)).called(1);
+    });
+
+    test('is not saved when it is refused', () async {
+      answer = EngineResult.capacity;
+      expect(await set(MonitorThrough.armed), FxEditStatus.overBudget);
+      answer = EngineResult.invalid;
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      verifyNever(() => settings.saveTrackMonitorThrough(any(), any()));
+    });
+
+    test('says when it could not be saved', () async {
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async => throw StateError('full'));
+      expect(await set(MonitorThrough.armed), FxEditStatus.unsaved);
+      expect(now, MonitorThrough.armed);
+      // Chosen again, it is saved, and the engine is left alone.
+      clearInteractions(repository);
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async {});
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      verifyNever(
+        () => repository.setMonitorThrough(
+          channel: any(named: 'channel'),
+          mode: any(named: 'mode'),
+        ),
+      );
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(2);
+    });
+
+    test('is refused while a session changes', () async {
+      when(() => persistence.sessionTransitionActive).thenReturn(true);
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      expect(now, MonitorThrough.off);
+    });
   });
 
   test('weighs each addition against the processing left', () {
@@ -702,7 +770,11 @@ void main() {
       ]) {
         final result = await edit();
         expect(slots(), isNot(['first', 'second']));
-        final undone = await cubit.restoreChain(address, result.before!);
+        final undone = await cubit.restoreChain(
+          address,
+          result.before!,
+          after: result.after!,
+        );
         expect(undone.status, FxEditStatus.applied);
         expect(slots(), ['first', 'second']);
       }
@@ -802,7 +874,7 @@ void main() {
     FxChainGroup rackOf(String id) =>
         fxChainGroups(chain).firstWhere((group) => group.rack?.id == id);
 
-    test('takes its rack level from Master Vol', () async {
+    test('ends in a Volume pedal at its Master Vol', () async {
       final result = await cubit.appendChoice(
         track,
         const FxRackChoice(preset),
@@ -815,11 +887,13 @@ void main() {
         'Compressor',
         'Reverb',
         'Delay',
+        'Volume',
       ]);
-      expect(fxRackLevelDb(rack.channels.level), -2.4);
+      expect((rack.entries.last as BuiltInEffect).params.first, 0.4);
+      expect(rack.channels.level, 1);
       // Every pedal as the preset sets it: the compressor and reverb on, the
       // delay off.
-      expect(rack.entries.map((fx) => fx.enabled), [true, true, false]);
+      expect(rack.entries.map((fx) => fx.enabled), [true, true, false, true]);
     });
 
     test('as the whole sound brings only the pedals it has on', () async {
@@ -828,21 +902,14 @@ void main() {
         const FxRackChoice(preset),
       );
       expect(result.status, FxEditStatus.applied);
-      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb']);
+      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb', 'Volume']);
       expect(fxSoleRack(chain)!.name, preset.name);
       expect(fxSpareModules(preset, chain), contains('Delay'));
     });
 
-    test('appended into an existing rack keeps that rack its own '
-        'level', () async {
+    test('appended into an existing rack brings its own Volume', () async {
       final added = await cubit.appendChoice(track, const FxRackChoice(preset));
       final rackId = added.groupId!;
-      await cubit.setGroupChannels(
-        address,
-        rackId,
-        const FxChannels(level: 0.8),
-      );
-
       final result = await cubit.appendToRack(
         address,
         rackId,
@@ -859,13 +926,15 @@ void main() {
 
       expect(result.status, FxEditStatus.applied);
       final rack = rackOf(rackId);
-      // Three Ed's pedals, then the Guitar Rack's gate (segno's, #1644; off
-      // here) and its Spring.
-      expect(rack.length, 5);
-      expect(rack.entries[3].module, 'High-pass gate');
-      expect(rack.entries[3].enabled, isFalse);
-      expect(rack.entries.last.module, 'Spring reverb');
-      expect(rack.channels.level, 0.8);
+      // Ed's four pedals, then the Guitar Rack's gate (segno's, #1644; off
+      // here), its Spring and its Volume.
+      expect(rack.entries.map((fx) => fx.module).skip(3), [
+        'Volume',
+        'High-pass gate',
+        'Spring reverb',
+        'Volume',
+      ]);
+      expect(rack.entries[4].enabled, isFalse);
     });
 
     test(
@@ -941,7 +1010,6 @@ void main() {
         rack.entries.map((fx) => fx.slotId),
         isNot(contains(oldIds.first)),
       );
-      expect(fxRackLevelDb(rackOf(result.groupId!).channels.level), -2.4);
       // The single effect added after it is still after it.
       expect(chain.last.slotId, trailing.groupId);
     });

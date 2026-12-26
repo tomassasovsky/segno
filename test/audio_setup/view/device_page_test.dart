@@ -104,6 +104,7 @@ void main() {
   late StreamController<LooperState> engine;
 
   setUpAll(() {
+    registerFallbackValue(<int>{});
     registerFallbackValue(RecordTiming.immediately);
     registerFallbackValue(GridDivision.off);
     registerFallbackValue(<int, RecordTiming>{});
@@ -231,6 +232,7 @@ void main() {
     });
     when(() => repository.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => repository.setClickOutput(any())).thenReturn(EngineResult.ok);
     when(() => repository.setClickVolume(any())).thenReturn(EngineResult.ok);
   });

@@ -400,6 +400,18 @@ Future<AutoStartResult> _tryAutoStartEngine({
         );
       }
     }
+    final through = MonitorThrough.values
+        .asNameMap()[await settings.loadTrackMonitorThrough(track.channel)];
+    if (through != null &&
+        !admitted(
+          repository.setMonitorThrough(
+            channel: track.channel,
+            mode: through,
+            restoring: true,
+          ),
+        )) {
+      return (started: false, recoveryConfig: null);
+    }
     final trackChain = decodeFxChain(
       await settings.loadTrackFxChain(track.channel),
     );

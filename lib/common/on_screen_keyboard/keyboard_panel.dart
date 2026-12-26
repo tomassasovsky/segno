@@ -9,12 +9,8 @@ import 'package:segno/theme/theme.dart';
 Future<T?> showKeyboardPanel<T>(
   BuildContext context, {
   required WidgetBuilder builder,
-  bool useRootNavigator = false,
-  RouteSettings? routeSettings,
 }) => showModalBottomSheet<T>(
   context: context,
-  useRootNavigator: useRootNavigator,
-  routeSettings: routeSettings,
   barrierColor: context.setupPalette.keyboardScrim,
   enableDrag: false,
   backgroundColor: Colors.transparent,

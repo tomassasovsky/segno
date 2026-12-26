@@ -47,10 +47,6 @@ enum PedalLedState {
   /// Custom mode: the pedal has a function, and one that can be off is on.
   lit,
 
-  /// Custom mode: the pedal does what it does in Tracks. Dimmer than [lit],
-  /// so what the performer put on a pedal stands out.
-  usual,
-
   /// The pedal is held. Every press lights its pedal at once, MODE included.
   pressed,
 }
@@ -75,8 +71,8 @@ const PedalColor ledFxMode = PedalColor(167, 139, 250);
 /// MODE in Custom mode.
 const PedalColor ledCustomMode = PedalColor(244, 114, 182);
 
-/// MODE in the tools: Fade, Reverse, Speed, Peel, Multiply, Divide,
-/// Sessions and Tuner share one colour.
+/// MODE in the tools: Fade, Reverse, Speed, Transpose, Peel, Multiply,
+/// Divide, Sessions and Tuner share one colour.
 const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
 /// The press flash.
@@ -128,6 +124,10 @@ PedalColor pedalModeColour(InteractionMode mode) => switch (mode) {
   InteractionMode.fade ||
   InteractionMode.reverse ||
   InteractionMode.speed ||
+  InteractionMode.transpose ||
+  InteractionMode.tempo ||
+  InteractionMode.bounce ||
+  InteractionMode.backing ||
   InteractionMode.peel ||
   InteractionMode.multiply ||
   InteractionMode.divide ||

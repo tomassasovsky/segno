@@ -49,6 +49,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/mock_midi_sync.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
 
@@ -258,6 +259,7 @@ void main() {
     ).thenReturn(EngineResult.ok);
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => looper.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => devices.connection).thenReturn(_connection);
     when(() => devices.sessions)
         .thenReturn(const {'usb': MidiInputSession('usb', 1)});
@@ -268,6 +270,7 @@ void main() {
   });
 
   setUpAll(() {
+    registerFallbackValue(<int>{});
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
     registerFallbackValue(GridDivision.off);
@@ -293,6 +296,7 @@ void main() {
     bool sheet = false,
     Locale? locale,
     TransportState transport = const TransportState(),
+    MidiSyncSettings midiSync = const MidiSyncSettings(),
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -422,6 +426,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider.value(value: mockMidiSync(midiSync)),
             BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),
@@ -500,6 +505,26 @@ void main() {
       await pump(tester, seeded: true);
       await shot(tester, 'connected');
     });
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      testWidgets("another device's tempo $locale", (tester) async {
+        await pump(
+          tester,
+          seeded: true,
+          locale: locale,
+          transport: const TransportState(
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: ClockState.synced, bpm: 124),
+          ),
+          midiSync: const MidiSyncSettings(
+            source: (id: 'drums', name: 'Drum machine'),
+          ),
+        );
+        await tester.ensureVisible(find.byKey(const Key('midi_open_sync')));
+        await tester.pumpAndSettle();
+        await shot(tester, 'clock_source_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
     // Appearance › Setup opens as › Sheet: the page at full size in the
     // sheet, its body scrolling.
     testWidgets('in the Setup sheet', (tester) async {
@@ -797,6 +822,16 @@ void main() {
     testWidgets('message formats', (tester) async {
       await pump(tester);
       await tap(tester, 'midi_add_mapping');
+      await tap(tester, 'explain_Message format');
+      await tester.pump(const Duration(milliseconds: 400));
+      // The bubble stands over the page.
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/midi_controls_format_explained.png'),
+      );
+      await tester.tapAt(const Offset(960, 20));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       await tap(tester, 'midi_format');
       await shot(tester, 'formats');
     });
@@ -890,29 +925,63 @@ void main() {
       await tap(tester, 'midi_channel');
       await shot(tester, 'channels');
     });
-    testWidgets('unavailable target stays repairable', (tester) async {
-      await pump(
-        tester,
-        savedMapping: MidiMapping(
-          id: 'm1',
-          source: _source,
-          behavior: MidiBehavior.continuous,
-          controls: [
-            MidiParameterControl(
-              key: const FxParamTarget(
-                address: FxAddress(stage: FxStage.track),
-                slotId: 'missing-delay',
-                param: 0,
-              ).canonicalString(),
-              low: 0.2,
-              high: 0.7,
-            ),
-          ],
-        ),
-      );
-      await tap(tester, 'midi_row_edit_m1');
-      await shot(tester, 'missing');
-    });
+    for (final (suffix, locale) in [('', null), ('_es', const Locale('es'))]) {
+      testWidgets('unavailable target stays repairable$suffix', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: MidiMapping(
+            id: 'm1',
+            source: _source,
+            behavior: MidiBehavior.continuous,
+            controls: [
+              MidiParameterControl(
+                key: const FxParamTarget(
+                  address: FxAddress(stage: FxStage.track),
+                  slotId: 'missing-delay',
+                  param: 0,
+                ).canonicalString(),
+                low: 0.2,
+                high: 0.7,
+              ),
+            ],
+          ),
+        );
+        await shot(tester, 'missing_row$suffix');
+        await tap(tester, 'midi_row_edit_m1');
+        await shot(tester, 'missing$suffix');
+      });
+      testWidgets('one of two effects removed$suffix', (tester) async {
+        await pump(
+          tester,
+          locale: locale,
+          savedMapping: MidiMapping(
+            id: 'm1',
+            source: _source,
+            behavior: MidiBehavior.continuous,
+            controls: [
+              MidiParameterControl(
+                key: const TrackVolumeTarget(1).canonicalString(),
+                low: 0,
+                high: 0.5,
+              ),
+              MidiParameterControl(
+                key: const FxParamTarget(
+                  address: FxAddress(stage: FxStage.track),
+                  slotId: 'missing-delay',
+                  param: 0,
+                ).canonicalString(),
+                low: 0.2,
+                high: 0.7,
+              ),
+            ],
+          ),
+        );
+        await shot(tester, 'missing_one_row$suffix');
+        await tap(tester, 'midi_row_edit_m1');
+        await shot(tester, 'missing_one$suffix');
+      });
+    }
     testWidgets('failed off stays paused with recovery choices', (
       tester,
     ) async {

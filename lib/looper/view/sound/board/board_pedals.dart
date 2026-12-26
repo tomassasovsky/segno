@@ -47,6 +47,12 @@ class BoardPedal {
   BoardPedalSize get size => (id: id, kind: kind);
 }
 
+/// Whether the effects of [pedals] are off as a whole: none is lit, and a
+/// chain or a rack that is off keeps some of them dark.
+bool boardEffectsOff(Iterable<BoardPedal> pedals) =>
+    !pedals.any((pedal) => pedal.on) &&
+    pedals.any((pedal) => !pedal.chainOn || pedal.fx.enabled);
+
 /// A pedal where its [mote] has it, with its two sockets.
 class BoardPedalView extends StatelessWidget {
   /// Creates a [BoardPedalView].

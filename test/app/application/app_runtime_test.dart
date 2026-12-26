@@ -22,6 +22,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -39,6 +40,7 @@ import 'package:update_repository/update_repository.dart';
 import 'package:usb_storage_client/usb_storage_client.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/open_power.dart';
 
 class _Sessions extends Mock implements SessionRepository;
 
@@ -249,6 +251,14 @@ void main() {
     final armed = performance.captureStatus.firstWhere(
       (s) => s == PerformanceCaptureStatus.armed,
     );
+    final recorder = PerformanceRecorderCubit(
+      performance: performance,
+      currentChains: runtime.currentChains,
+      currentNames: runtime.currentNames,
+    );
+    addTearDown(recorder.close);
+    final toggles = answerPerformanceToggles(runtime.control, recorder);
+    addTearDown(toggles.cancel);
     runtime.control.togglePerformanceRecord();
     await armed;
 
@@ -395,6 +405,79 @@ void main() {
     ).called(1);
   });
 
+  test("a Save writes the tracks' names, an Open brings the session's, and "
+      "one from an older schema is offered the console's old ones, not the "
+      "open session's (SEG-252)", () async {
+    await runtime.start();
+    await store.setString('track_name.2', 'Old console name');
+    when(() => sessions.nextAutomaticName(any()))
+        .thenAnswer((_) async => 'New session 1');
+    when(
+      () => sessions.save(
+        any(),
+        chains: any(named: 'chains'),
+        settings: any(named: 'settings'),
+        name: any(named: 'name'),
+        captureStillValid: any(named: 'captureStillValid'),
+      ),
+    ).thenAnswer(
+      (_) async => const Session(
+        sampleRate: 48000,
+        channels: 1,
+        baseLengthFrames: 0,
+        tracks: [],
+      ),
+    );
+    await runtime.tracks.rename(0, 'Rhythm');
+
+    await runtime.session.save();
+
+    final saved =
+        verify(
+              () => sessions.save(
+                any(),
+                chains: any(named: 'chains'),
+                settings: captureAny(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).captured.single
+            as SessionSettings;
+    expect(saved.trackNames, {0: 'Rhythm'});
+
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+
+    await runtime.session.open('Incoming');
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+    expect(await settings.loadTrackNames(), {1: 'Bass'});
+    final live =
+        verify(
+              () => sessions.open(
+                any(),
+                liveSettings: captureAny(named: 'liveSettings'),
+              ),
+            ).captured.single
+            as Future<SessionSettings> Function();
+    expect((await live()).trackNames, {2: 'Old console name'});
+  });
+
   Future<(Future<void>, Completer<SessionBundle>)> holdSessionRead() async {
     final entered = Completer<void>();
     final read = Completer<SessionBundle>();
@@ -420,6 +503,22 @@ void main() {
     heardStems: const <(int, int), List<Float32List>>{},
     laneStems: <(int, int), List<Float32List>>{},
   ));
+
+  test('a track renamed while another session opens is not renamed in that '
+      'session (SEG-252)', () async {
+    await runtime.start();
+    final (loading, read) = await holdSessionRead();
+    final renaming = runtime.tracks.rename(0, 'Late');
+    await pumpEventQueue();
+    expect(runtime.tracks.state.given, isEmpty);
+
+    finishRead(read);
+    await loading;
+    await renaming;
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, isEmpty);
+  });
 
   group('the control and the session share the session controls', () {
     const allTracks = FxChainTarget(FxAddress(stage: FxStage.allTracks));
@@ -577,6 +676,7 @@ void main() {
       'retains incoming setup through boot write failure and explicit Retry',
       () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         await runtime.fade.setOverride(0, 6000);
         engine.nextSnapshot = engine.nextSnapshot.copyWith(
@@ -668,7 +768,10 @@ void main() {
         await runtime.session.retryLoadedSession();
         expect(runtime.session.state.outcome, SessionOutcome.loaded);
         expect(repository.sessionBootRecoveryRequired, isFalse);
-        expect(runtime.fade.confirmed, FadeDurations(defaultMs: 12000));
+        expect(
+          runtime.fade.confirmed,
+          FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+        );
         expect(await runtime.fade.recover(), isTrue);
         expect(runtime.fade.confirmed.overrides, isEmpty);
         expect(repository.state.tracks.take(2).map((t) => t.fade.amount), [
@@ -705,6 +808,7 @@ void main() {
           tracks: [],
         );
       });
+      await runtime.fade.setUnit(FadeUnit.seconds);
       store.fadeWrite = Completer<void>();
       final edit = runtime.fade.setOverride(7, 4000);
       await store.fadeWriteEntered.future;
@@ -728,6 +832,7 @@ void main() {
       test('invalid incoming vector ($amount) fails before disarm '
           'or stored setup changes', () async {
         await runtime.start();
+        await runtime.fade.setUnit(FadeUnit.seconds);
         await runtime.fade.setDefault(6000);
         final oldRevision = repository.sessionRevision;
         final oldBytes = store.values['looper.fade_durations'];
@@ -796,6 +901,43 @@ void main() {
     repository.setMasterGain(0.5);
     await pumpEventQueue();
     expect(backing.refreshes, settled);
+  });
+
+  test('a session whose boot settings failed shows its track names, and Retry '
+      'keeps a rename made in between (SEG-252)', () async {
+    await runtime.start();
+    await runtime.tracks.rename(0, 'Outgoing');
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+    final write = store.bootWrite = Completer<void>();
+    final loading = runtime.session.open('Incoming');
+    await store.bootWriteEntered.future;
+    write.completeError(StateError('boot write refused'));
+    await loading;
+    expect(runtime.session.state.bootRecoveryRequired, isTrue);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+
+    await runtime.tracks.rename(2, 'Keys');
+    store.bootWrite = null;
+    await runtime.session.retryLoadedSession();
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass', 2: 'Keys'});
+    expect(await settings.loadTrackNames(), {1: 'Bass', 2: 'Keys'});
   });
 
   test('stopped Session stays reserved through the real boot write', () async {
@@ -915,9 +1057,26 @@ void main() {
         WritePurpose.copy,
       );
       addTearDown(lease.release);
-      runtime.power.press(_named);
+      runtime.power.open(_named);
       expect(runtime.power.state.phase, PowerPhase.refuse);
       expect(runtime.power.state.refusal, PowerRefusal.transfer);
+    });
+
+    test('stops the tracks, the backing track and a Library preview before '
+        'the session is saved', () async {
+      await runtime.start();
+      final before = engine.stopTrackCalls;
+      late (int, int) atSave;
+      runtime.power
+        ..open(_named)
+        ..shutDown(
+          _named,
+          save: () async =>
+              atSave = (engine.stopTrackCalls - before, backing.stops),
+        );
+      await pumpEventQueue();
+      expect(atSave, (repository.state.tracks.length, 1));
+      verify(sessions.stopAudition).called(1);
     });
 
     test('an install the installer reports refuses the shutdown once the '
@@ -925,7 +1084,7 @@ void main() {
       await runtime.start();
       installer.installing = true;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.refuse);
@@ -938,7 +1097,7 @@ void main() {
       await runtime.start();
       HeldLease? lease;
       runtime.power
-        ..press(_named)
+        ..open(_named)
         // The copy starts while the session is being written.
         ..shutDown(
           _named,
@@ -961,7 +1120,7 @@ void main() {
     () async {
       await runtime.start();
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await pumpEventQueue();
       expect(runtime.power.state.phase, PowerPhase.goodbye);
@@ -1220,7 +1379,7 @@ void main() {
       expect(repository.mixRecoveryRequired, isTrue);
       expect(runtime.tempo.clickVolumeOwner.ready, isFalse);
       runtime.power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       for (var i = 0; i < 200 && halts == 0; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -1338,6 +1497,13 @@ class _CountingBacking extends BackingRepository {
       );
 
   int refreshes = 0;
+  int stops = 0;
+
+  @override
+  void stop() {
+    stops++;
+    super.stop();
+  }
 
   @override
   void refresh() {

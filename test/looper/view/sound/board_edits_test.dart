@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
@@ -9,6 +10,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -25,35 +27,48 @@ class _MockInputs extends Mock implements InputsCubit;
 
 void main() {
   late _MockFx fx;
+  late _MockLooper looper;
   late _MockInputs inputs;
   late BoardEdits edits;
   late List<FxEditStatus> said;
+  late List<FxEditAction> asked;
   const home = FxDestination(kind: FxDestinationKind.recordedTrack, index: 0);
+
+  setUpAll(() {
+    registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(const FxAddress(stage: FxStage.track));
+  });
 
   setUp(() {
     fx = _MockFx();
+    looper = _MockLooper();
     inputs = _MockInputs();
     said = [];
+    asked = [];
     edits = BoardEdits(
       fx: fx,
-      looper: _MockLooper(),
+      looper: looper,
       monitors: _MockMonitors(),
       tempo: _MockTempo(),
       backing: MockSoundBacking(),
       inputs: inputs,
-      report: (result) => said.add(result.status),
+      report: (result, action) {
+        said.add(result.status);
+        asked.add(action);
+      },
     )..here = (spot: const ChainSpot(home), open: 0, shared: null);
     addTearDown(edits.dispose);
     when(() => inputs.state).thenReturn(const InputsState());
   });
 
-  void restores(FxEditStatus status) =>
-      when(() => fx.restoreChain(home.address!, any()))
-          .thenAnswer((_) async => FxEditResult(status));
+  void restores(FxEditStatus status) => when(
+    () => fx.restoreChain(home.address!, any(), after: any(named: 'after')),
+  ).thenAnswer((_) async => FxEditResult(status));
 
   Future<void> remove() async {
     when(() => fx.removeEntry(home.address!, any())).thenAnswer(
-      (_) async => const FxEditResult(FxEditStatus.applied, before: []),
+      (_) async =>
+          const FxEditResult(FxEditStatus.applied, before: [], after: []),
     );
     await edits.remove(home, 'a');
   }
@@ -72,6 +87,248 @@ void main() {
         );
       });
 
+  test('a change says what it asked for', () async {
+    const none = FxEditResult(FxEditStatus.overBudget);
+    when(() => fx.setEffectEnabled(home.address!, 'a', enabled: false))
+        .thenReturn(const FxEditResult(FxEditStatus.applied));
+    when(() => fx.setEffectEnabled(home.address!, 'a', enabled: true))
+        .thenReturn(none);
+    when(() => fx.setParameter(home.address!, 'a', 0, 1)).thenReturn(none);
+    await remove();
+    expect(asked.last, FxEditAction.add);
+    edits
+      ..toggle(
+        home,
+        BuiltInEffect(type: TrackEffectType.drive, slotId: 'a'),
+        shownOn: true,
+      )
+      ..setParam(home, 'a', 0, 1);
+    expect(asked.last, FxEditAction.setting);
+    await edits.undo();
+    expect(said.last, FxEditStatus.overBudget);
+    expect(asked.last, FxEditAction.turnOn);
+  });
+
+  group('a tap on a pedal of a rack that is off', () {
+    const rack = FxRack(id: 'r', name: 'Clean', bypassed: true);
+    const applied = FxEditResult(FxEditStatus.applied);
+    BuiltInEffect pedal(String slot, {bool on = true}) => BuiltInEffect(
+      type: TrackEffectType.delay,
+      slotId: slot,
+      enabled: on,
+      rack: rack,
+    );
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(effects: [pedal('a'), pedal('b', on: false), pedal('c')]),
+          ],
+        ),
+      );
+      when(
+        () => fx.setEffectEnabled(
+          home.address!,
+          any(),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+    });
+
+    test('lights it alone, and one undo puts all back', () async {
+      when(
+        () => fx.setGroupEnabled(
+          home.address!,
+          'r',
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+      edits.toggle(home, pedal('a'), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: false),
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: true),
+      ]);
+      await edits.undo();
+      verifyInOrder([
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: true),
+      ]);
+      expect(edits.canUndo, isFalse);
+      verifyNever(
+        () => fx.setEffectEnabled(
+          home.address!,
+          any(that: isNot('c')),
+          enabled: any(named: 'enabled'),
+        ),
+      );
+    });
+
+    test('a second tap before the first is on show changes nothing', () {
+      const same = FxEditResult(FxEditStatus.unchanged);
+      when(() => fx.setEffectEnabled(home.address!, 'c', enabled: false))
+          .thenReturn(same);
+      when(() => fx.setGroupEnabled(home.address!, 'r', enabled: true))
+          .thenReturn(same);
+      edits.toggle(home, pedal('a'), shownOn: false);
+      expect(edits.canUndo, isFalse);
+      verifyNever(
+        () => fx.setEffectEnabled(home.address!, any(), enabled: true),
+      );
+    });
+
+    test('leaves the preset as it was when the pedal itself has no room', () {
+      when(
+        () => fx.setGroupEnabled(
+          home.address!,
+          'r',
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+      when(() => fx.setEffectEnabled(home.address!, 'b', enabled: true))
+          .thenReturn(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: true),
+        () => fx.setGroupEnabled(home.address!, 'r', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('leaves every switch as it was when there is no room', () {
+      when(() => fx.setGroupEnabled(home.address!, 'r', enabled: true))
+          .thenReturn(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'c', enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      verifyNever(
+        () => fx.setEffectEnabled(
+          home.address!,
+          'b',
+          enabled: any(named: 'enabled'),
+        ),
+      );
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+  });
+
+  group('a tap on a pedal of a chain that is off', () {
+    const applied = FxEditResult(FxEditStatus.applied);
+    BuiltInEffect pedal(String slot, {bool on = true}) =>
+        BuiltInEffect(type: TrackEffectType.delay, slotId: slot, enabled: on);
+    void chainSwitches(FxEditResult result) => when(
+      () => fx.setChainEnabled(home.address!, enabled: any(named: 'enabled')),
+    ).thenReturn(result);
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(
+              effects: [pedal('a'), pedal('b', on: false)],
+              chainEnabled: false,
+            ),
+          ],
+        ),
+      );
+      when(
+        () => fx.setEffectEnabled(
+          home.address!,
+          any(),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(applied);
+    });
+
+    test('lights it alone, and one undo puts all back', () async {
+      chainSwitches(applied);
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: true),
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: true),
+      ]);
+      await edits.undo();
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'b', enabled: false),
+        () => fx.setChainEnabled(home.address!, enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('leaves every switch as it was when there is no room', () {
+      chainSwitches(const FxEditResult(FxEditStatus.overBudget));
+      edits.toggle(home, pedal('b', on: false), shownOn: false);
+      verifyInOrder([
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: false),
+        () => fx.setEffectEnabled(home.address!, 'a', enabled: true),
+      ]);
+      expect(said.last, FxEditStatus.overBudget);
+      expect(edits.canUndo, isFalse);
+    });
+  });
+
+  group('a chain held off for room', () {
+    const shared = FxDestination(
+      kind: FxDestinationKind.recordedTrack,
+      index: 1,
+    );
+    const off = FxRack(id: 'r', name: 'Clean', bypassed: true);
+    final a = BuiltInEffect(type: TrackEffectType.delay, slotId: 'a');
+
+    void comesOn(FxEditStatus status) =>
+        when(() => fx.setChainEnabled(home.address!, enabled: true))
+            .thenReturn(FxEditResult(status));
+
+    setUp(() {
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [
+            Track(effects: [a]),
+            Track(channel: 1, effects: [a.inRack(off)]),
+          ],
+          fxHeld: {home.address!},
+        ),
+      );
+    });
+
+    test('that does not fit is refused with nothing written', () {
+      comesOn(FxEditStatus.overBudget);
+      edits.toggle(home, a, shownOn: false);
+      expect(said, [FxEditStatus.overBudget]);
+      expect(edits.canUndo, isFalse);
+      verifyNever(
+        () => fx.setEffectEnabled(any(), any(), enabled: any(named: 'enabled')),
+      );
+    });
+
+    test('that comes back with nothing else changed leaves no step', () {
+      comesOn(FxEditStatus.applied);
+      edits.toggle(home, a, shownOn: false);
+      expect(said, [FxEditStatus.applied]);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('does not keep a preset beside it off', () {
+      comesOn(FxEditStatus.overBudget);
+      when(() => fx.setGroupEnabled(shared.address!, 'r', enabled: true))
+          .thenReturn(const FxEditResult(FxEditStatus.applied));
+      edits.allEffects([home, shared], on: true);
+      expect(said, [FxEditStatus.overBudget, FxEditStatus.applied]);
+      expect(edits.canUndo, isTrue);
+    });
+  });
+
   test('an undo with no room stays to be tried again', () async {
     await remove();
     restores(FxEditStatus.overBudget);
@@ -81,6 +338,24 @@ void main() {
     restores(FxEditStatus.applied);
     await edits.undo();
     expect(edits.canUndo, isFalse);
+  });
+
+  test('an input the interface lacks cannot be put back until it is there '
+      'again', () async {
+    LooperState rig(int inputs) => soundPedalRig(inputChannels: inputs);
+    when(() => looper.state).thenReturn(rig(1));
+    edits.setRecords(4, 1, on: false);
+    await edits.undo();
+    expect(said, [FxEditStatus.refused]);
+    expect(edits.canUndo, isTrue);
+    when(() => looper.state).thenReturn(rig(2));
+    await edits.undo();
+    expect(edits.canUndo, isFalse);
+    verifyInOrder([
+      () =>
+          looper.add(const LooperRecordingInputChanged(4, 1, selected: false)),
+      () => looper.add(const LooperRecordingInputChanged(4, 1, selected: true)),
+    ]);
   });
 
   test('an undo refused twice makes way for the one before it', () async {
@@ -96,8 +371,9 @@ void main() {
     () async {
       await remove();
       final restored = Completer<FxEditResult>();
-      when(() => fx.restoreChain(home.address!, any()))
-          .thenAnswer((_) => restored.future);
+      when(
+        () => fx.restoreChain(home.address!, any(), after: any(named: 'after')),
+      ).thenAnswer((_) => restored.future);
       final undo = edits.undo();
       edits.forget();
       restored.complete(const FxEditResult(FxEditStatus.refused));
@@ -122,4 +398,55 @@ void main() {
       expect(edits.canUndo, isTrue);
     },
   );
+
+  group('Monitor through track', () {
+    setUp(
+      () => when(() => looper.state).thenReturn(
+        const LooperState(
+          tracks: [Track(monitorThrough: MonitorThrough.recording)],
+        ),
+      ),
+    );
+
+    void answers(FxEditStatus status) =>
+        when(() => fx.setMonitorThrough(0, any()))
+            .thenAnswer((_) async => FxEditResult(status));
+
+    test('a change is undone to what it was', () async {
+      answers(FxEditStatus.applied);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.canUndo, isTrue);
+      await edits.undo();
+      verify(() => fx.setMonitorThrough(0, MonitorThrough.recording)).called(1);
+      expect(edits.canUndo, isFalse);
+    });
+
+    test('one with no room is told beside the setting alone, until the '
+        'player goes on', () async {
+      answers(FxEditStatus.overBudget);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      expect(said, isEmpty);
+      expect(edits.canUndo, isFalse);
+      edits.forgetRefusal();
+      expect(edits.throughRefused, isNull);
+
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      edits.forget();
+      expect(edits.throughRefused, isNull);
+
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(edits.throughRefused, 0);
+      await remove();
+      expect(edits.throughRefused, isNull);
+    });
+
+    test('one that was not saved is told and can be undone', () async {
+      answers(FxEditStatus.unsaved);
+      await edits.setMonitorThrough(0, MonitorThrough.armed);
+      expect(said, [FxEditStatus.unsaved]);
+      expect(edits.canUndo, isTrue);
+    });
+  });
 }

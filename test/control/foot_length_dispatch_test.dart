@@ -25,6 +25,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Doubles and halves tracks and publishes the length like the callback.
@@ -432,24 +433,24 @@ void main() {
   );
 
   test('the Divide hold follows the configured long-press time', () async {
-    final rig = await enter(mode: InteractionMode.divide, longPressMs: 300);
+    final rig = await enter(mode: InteractionMode.divide, longPressMs: 500);
     try {
       rig.press(PedalButton.undo);
-      await _pump(const Duration(milliseconds: 400));
+      await _pump(const Duration(milliseconds: 600));
       rig.release(PedalButton.undo);
       await _pump();
-      expect(rig.engine.undoCalls, 1, reason: '400 ms is a hold at 300');
+      expect(rig.engine.undoCalls, 1, reason: '600 ms is a hold at 500');
       expect(rig.engine.edits, isEmpty);
     } finally {
       await rig.close();
     }
-    final slow = await enter(mode: InteractionMode.divide, longPressMs: 1500);
+    final slow = await enter(mode: InteractionMode.divide, longPressMs: 1200);
     try {
       slow.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 900));
       slow.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1500');
+      expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1200');
       expect(slow.engine.edits, [(0, le.LengthEdit.firstHalf)]);
     } finally {
       await slow.close();
@@ -499,15 +500,12 @@ void main() {
       await _pump();
       await rig.poll();
       expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
+        rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index),
         isNonZero,
       );
       rig.release(PedalButton.clear);
       await _pump();
-      expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
-        0,
-      );
+      expect(rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index), 0);
       await tap(rig, PedalButton.clear);
       rig.control.activateFootLengthPedal(PedalButton.clear);
       rig.control.setMode(InteractionMode.divide);
@@ -669,7 +667,7 @@ void main() {
       await tap(rig, PedalButton.track2);
       await rig.poll();
       bool lit(PedalButton button) =>
-          rig.link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+          rig.link.lastFrame!.onMask & (1 << button.index) != 0;
       expect(lit(PedalButton.track2), isTrue);
       expect(lit(PedalButton.track1), isFalse);
       expect(lit(PedalButton.clear), isFalse);

@@ -11,10 +11,12 @@ enum UseAsBackingOutcome {
   /// The file is prepared, selected and loaded, stopped.
   loaded,
 
-  /// Another file is playing: nothing changed until the performer confirms.
+  /// A file is playing: nothing is loaded until the performer confirms.
   needsConfirm,
 
-  /// The load was refused; the reason is in [BackingState.failure].
+  /// The file is prepared and selected, not loaded: the load was refused,
+  /// with the reason in [BackingState.failure], or something played, stopped
+  /// or loaded meanwhile.
   refused,
 }
 
@@ -65,14 +67,24 @@ class BackingPlayer {
 
   // ---- the prepared list ----
 
+  /// Copies the file at [path] into the backing player's store as [name].
+  /// Throws a [BackingFailure].
+  Future<BackingAsset> importFile(String path, {required String name}) =>
+      _repository.store.import(path, name: name);
+
   /// Adds [asset] to the end of the prepared list; already prepared, it
-  /// stays where it is. Selects it.
-  Future<void> addToPrepared(BackingAsset asset) async {
+  /// stays where it is. Selects it, unless [select] is false.
+  Future<void> addToPrepared(BackingAsset asset, {bool select = true}) async {
     final item = BackingItem(digest: asset.digest, name: asset.name);
     final prepared = _state.prepared.any((i) => i.digest == asset.digest)
         ? _state.prepared
         : [..._state.prepared, item];
-    _emit(_state.copyWith(prepared: prepared, selected: asset.digest));
+    _emit(
+      _state.copyWith(
+        prepared: prepared,
+        selected: select ? asset.digest : null,
+      ),
+    );
     await _refreshMissing();
     await _restage();
   }
@@ -136,7 +148,7 @@ class BackingPlayer {
       if (_repository.state.playing) {
         _repository.pause();
       } else {
-        _repository.play();
+        await _repository.play();
       }
       return;
     }
@@ -152,6 +164,9 @@ class BackingPlayer {
   /// Seeks the loaded file, playing or paused as it was.
   void seek(Duration position) => _repository.seek(position);
 
+  /// Moves the loaded file by [offset], playing or paused as it was.
+  void seekBy(Duration offset) => _repository.seekBy(offset);
+
   /// Clear backing: unloads; the prepared list stays. The confirmation is
   /// the surface's.
   void clear() {
@@ -159,31 +174,49 @@ class BackingPlayer {
     _emit(_state.copyWith(clearLoaded: true));
   }
 
-  /// Use as backing: prepares [asset] and loads it, stopped. While another
-  /// file plays it does nothing until called again with [confirmed].
+  /// Use as backing: prepares [asset] and loads it, stopped. While a file
+  /// plays it does nothing, unless that file is [replacing], the one the
+  /// performer agreed to stop. A file that begins to play before the load is
+  /// done goes on, still selected.
   Future<UseAsBackingOutcome> useAsBacking(
     BackingAsset asset, {
-    bool confirmed = false,
+    String? replacing,
   }) async {
-    final other =
-        _repository.state.playing && _state.loaded?.digest != asset.digest;
-    if (other && !confirmed) return UseAsBackingOutcome.needsConfirm;
-    await addToPrepared(asset);
+    bool free() {
+      final player = _repository.state;
+      return !player.playing ||
+          (replacing != null && player.loaded == replacing);
+    }
+
+    if (!free()) return UseAsBackingOutcome.needsConfirm;
+    await addToPrepared(asset, select: false);
+    if (!free()) return UseAsBackingOutcome.needsConfirm;
+    select(asset.digest);
     final ok = await _load(
       BackingItem(digest: asset.digest, name: asset.name),
       play: false,
+      stillWanted: free,
     );
     return ok ? UseAsBackingOutcome.loaded : UseAsBackingOutcome.refused;
   }
 
-  Future<bool> _load(BackingItem item, {required bool play}) async {
+  Future<bool> _load(
+    BackingItem item, {
+    required bool play,
+    bool Function()? stillWanted,
+  }) async {
     // The staged Next belongs to the outgoing file: release it before the
     // decode, so at most the loaded file and the new one are resident.
     if (_repository.state.staged != null || _staging != null) {
       _staging = null;
       await _repository.stageNext(null);
     }
-    final ok = await _repository.load(item.digest, play: play, name: item.name);
+    final ok = await _repository.load(
+      item.digest,
+      play: play,
+      name: item.name,
+      stillWanted: stillWanted,
+    );
     if (ok) _emit(_state.copyWith(loaded: item));
     await _restage();
     return ok;

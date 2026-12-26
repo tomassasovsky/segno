@@ -7,6 +7,7 @@ import 'package:segno/common/board_parts.dart';
 import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -18,6 +19,7 @@ import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -72,6 +74,19 @@ Future<void> editExpressionValue(
   if (!context.mounted) return;
   switch (request) {
     case PedalControlRequest.change:
+      if (controlEffectRemoved(
+        context.read<ControlCubit>().state.rig,
+        mapping.target,
+      )) {
+        await chooseAnotherControl(
+          context,
+          current: current,
+          button: 0,
+          control: control,
+          onChanged: onChanged,
+        );
+        return;
+      }
       final target = await pickExpressionValue(
         context,
         title: context.l10n.extAddValue,
@@ -102,6 +117,34 @@ Future<void> editExpressionValue(
       onChanged(control.removedFrom(current(), button: 0));
     case null:
   }
+}
+
+/// Asks what [control], whose effect was removed, drives instead on the
+/// switch [button] of the jack in [current], or on its expression pedal. Its
+/// range, or its values and when they apply, stay as they were.
+Future<void> chooseAnotherControl(
+  BuildContext context, {
+  required ExternalJackSetup Function() current,
+  required int button,
+  required PedalControl control,
+  required ValueChanged<ExternalJackSetup> onChanged,
+}) async {
+  final target = await pickReplacement(
+    context,
+    replacing: control.target,
+    taken: {
+      for (final other in PedalControl.of(current(), button: button))
+        if (other.target != control.target) other.target,
+    },
+  );
+  if (target == null || !context.mounted) return;
+  final jack = current();
+  final kept = PedalControl.of(
+    jack,
+    button: button,
+  ).any((other) => other.target == control.target);
+  if (!kept) return;
+  onChanged(control.repointedIn(jack, target, button: button));
 }
 
 /// Asks for one more value for the expression pedal in [current].
@@ -1025,6 +1068,7 @@ class _ExpressionSetRow extends StatelessWidget {
     final l10n = context.l10n;
     final labels = PedalControlLabels.watch(context, PedalSweep(mapping));
     final target = mapping.target;
+    final fadeUnit = watchFadeUnit(context);
     return BoardTappable(
       semanticLabel: labels.full,
       onTap: onTap,
@@ -1059,11 +1103,25 @@ class _ExpressionSetRow extends StatelessWidget {
             ),
             BoardCapsTag(l10n.extHeelTag, size: 20),
             const SizedBox(width: 22),
-            _SetValue(controlValueReadout(l10n, target, mapping.heel)),
+            _SetValue(
+              controlValueReadout(
+                l10n,
+                target,
+                mapping.heel,
+                fadeUnit: fadeUnit,
+              ),
+            ),
             const SizedBox(width: 22),
             BoardCapsTag(l10n.extToeTag, size: 20),
             const SizedBox(width: 22),
-            _SetValue(controlValueReadout(l10n, target, mapping.toe)),
+            _SetValue(
+              controlValueReadout(
+                l10n,
+                target,
+                mapping.toe,
+                fadeUnit: fadeUnit,
+              ),
+            ),
             const SizedBox(width: 22),
             BoardGlyphView(
               glyph: BoardGlyph.chevron,

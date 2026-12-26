@@ -13,6 +13,7 @@ import 'package:segno/control/view/pedal_setup/external_control_target_list.dart
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/playback_endpoint_choice.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -93,7 +94,9 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
     return SystemSheet(
       key: const Key('pedal_control_dialog'),
       width: _width,
-      title: l10n.actionScoped(labels.destination, labels.name),
+      title: labels.effectRemoved
+          ? labels.destination
+          : l10n.actionScoped(labels.destination, labels.name),
       actions: [
         SystemButton(
           key: const Key('external_remove_control'),
@@ -116,7 +119,9 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
       ],
       child: !labels.available
           ? _RuleLabel(
-              l10n.expressionUnavailableNote,
+              labels.effectRemoved
+                  ? l10n.bindingEffectRemoved
+                  : l10n.expressionUnavailableNote,
               color: context.surface.warning,
             )
           : switch (_control) {
@@ -441,6 +446,7 @@ class _ValueControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
+    final fadeUnit = watchFadeUnit(context);
     return SizedBox(
       width: _width,
       child: Column(
@@ -462,7 +468,7 @@ class _ValueControl extends StatelessWidget {
                   ),
                 ),
                 AppText(
-                  controlValueReadout(l10n, target, value),
+                  controlValueReadout(l10n, target, value, fadeUnit: fadeUnit),
                   key: Key('${id}_label'),
                   style: TextStyle(
                     color: surface.textSecondary,
@@ -497,8 +503,12 @@ class _ValueControl extends StatelessWidget {
               width: _width,
               trackHeight: 48,
               semanticLabel: '$control $name',
-              semanticValueBuilder: (normalized) =>
-                  controlValueReadout(l10n, target, normalized),
+              semanticValueBuilder: (normalized) => controlValueReadout(
+                l10n,
+                target,
+                normalized,
+                fadeUnit: fadeUnit,
+              ),
               enabled: enabled,
               max: max,
               keyboardStep: switch (target) {

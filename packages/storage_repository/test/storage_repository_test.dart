@@ -157,10 +157,13 @@ void main() {
       expect(b.purpose, WritePurpose.export);
       expect(a.isHeld, isTrue);
 
+      expect(repo.transferBesidesRecording, isTrue);
+      b.release();
+      expect(repo.transferInFlight, isTrue);
+      expect(repo.transferBesidesRecording, isFalse);
       a
         ..release()
         ..release();
-      b.release();
       expect(repo.leases, isEmpty);
       expect(repo.transferInFlight, isFalse);
       expect(a.isHeld, isFalse);
@@ -213,6 +216,15 @@ void main() {
       refused(5, const StorageFailure.volumeLost(5));
       refused(6, const StorageFailure.unsupported());
       expect(repo.leases, isEmpty);
+
+      // A restore only reads: a read-only volume serves it.
+      final reading = repo.acquire(
+        const StorageDestination.removable(1),
+        WritePurpose.restore,
+      );
+      expect(repo.transferInFlight, isTrue);
+      reading.release();
+      expect(repo.transferInFlight, isFalse);
     });
 
     test('a pulled drive completes every lease on it with volumeLost; a later '

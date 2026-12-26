@@ -235,6 +235,25 @@ void main() {
   );
 
   test(
+    'two monitor levels are one write, and none when one is refused',
+    () async {
+      expect(
+        (await coordinator.setMonitorVolumes({0: .3, 1: .3})).isOk,
+        isTrue,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(persistence.candidates.single.monitorLevels[0], .3);
+      expect(persistence.candidates.single.monitorLevels[1], .3);
+      expect(
+        (await coordinator.setMonitorVolumes({0: .5, 1: 2})).isOk,
+        isFalse,
+      );
+      expect(persistence.candidates, hasLength(1));
+      expect(repository.monitorVolume(0), .3);
+    },
+  );
+
+  test(
     'monitor Held is live while save retains linear Released gain',
     () async {
       const target = MonitorVolumeTarget(0);
@@ -353,6 +372,27 @@ void main() {
       expect(repository.mixSettingsSnapshot.trackLevels[0] ?? 1, 1);
     },
   );
+
+  test('a pair whose effects do not fit on both inputs is not linked, and '
+      'nothing is saved (SEG-256)', () async {
+    // Fits on one input, not on two.
+    final chain = [
+      for (var i = 0; i < 24; i++) BuiltInEffect(type: TrackEffectType.ampCab),
+    ];
+    final budget = fxBudgetNs(48000, period: 128);
+    while (fxChainCostNs(chain) > budget) {
+      chain.removeLast();
+    }
+    expect(2 * fxChainCostNs(chain), greaterThan(budget));
+    repository.setMonitorEffects(input: 0, effects: chain);
+    final result = await coordinator.setInputPair(input: 0, paired: true);
+    expect(result.status, MixSettingsStatus.rejected);
+    expect(result.engineResult, EngineResult.capacity);
+    expect(repository.inputSetup.pairs, isEmpty);
+    expect(persistence.candidates, isEmpty);
+    expect(repository.state.fxHeld, isEmpty);
+    expect(repository.monitorEffects(0), hasLength(chain.length));
+  });
 
   test('unrelated pair topology preserves queued track owner', () async {
     persistence.writeGate = Completer<void>();

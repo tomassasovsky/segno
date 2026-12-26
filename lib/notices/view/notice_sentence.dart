@@ -21,6 +21,7 @@ class NoticeSentence extends StatelessWidget {
     required this.title,
     required this.titleStyle,
     this.body,
+    this.shortBody,
     this.bodyStyle,
     this.source,
     this.sourceStyle,
@@ -40,6 +41,9 @@ class NoticeSentence extends StatelessWidget {
 
   /// The detail, shown when it fits.
   final String? body;
+
+  /// The detail said instead where [body] does not fit on one line.
+  final String? shortBody;
 
   /// The detail's style.
   final TextStyle? bodyStyle;
@@ -77,7 +81,6 @@ class NoticeSentence extends StatelessWidget {
   Widget build(BuildContext context) {
     final gap = context.spacing.lg * scale;
     final source = this.source;
-    final body = this.body;
     return LayoutBuilder(
       builder: (context, constraints) {
         double width(String text, TextStyle? style) =>
@@ -87,13 +90,16 @@ class NoticeSentence extends StatelessWidget {
             ? 0.0
             : math.min(width(source, sourceStyle), constraints.maxWidth / 3) +
                   gap;
-        final bodyWidth = body == null
-            ? 0.0
-            : math.max(width(body, bodyStyle), bodyMinWidth ?? 0);
-        final oneLine =
+        bool fitsOneLine(String? body) =>
             lead +
                 width(title, titleStyle) +
-                (body == null ? 0 : gap + bodyWidth) <=
+                (body == null
+                    ? 0
+                    : gap +
+                          math.max(
+                            width(body, bodyStyle),
+                            bodyMinWidth ?? 0,
+                          )) <=
             constraints.maxWidth;
         // Spaced for reading over several lines, and the gaps as spaces:
         // a wrapped paragraph has no room for a fixed gap at a line start.
@@ -101,24 +107,24 @@ class NoticeSentence extends StatelessWidget {
           height: _wrappedLineHeight,
           fontSize: wrappedFontSize,
         );
-        TextSpan sentence({required bool withBody}) => TextSpan(
+        TextSpan sentence(String? body) => TextSpan(
           children: [
             if (source != null)
               TextSpan(text: '$source  ', style: spaced(sourceStyle)),
             TextSpan(text: title, style: spaced(titleStyle)),
-            if (body != null && withBody)
+            if (body != null)
               TextSpan(text: '  $body', style: spaced(bodyStyle)),
           ],
         );
-        // Whether the sentence, with its body or without, holds in
-        // [maxLines]. With no cap every sentence does.
-        bool holds({required bool withBody}) {
+        // Whether the sentence with [body] holds in [maxLines]. With no cap
+        // every sentence does.
+        bool holds(String? body) {
           final lines = maxLines;
           if (lines == null) return true;
           final painter = TextPainter(
             text: TextSpan(
               style: DefaultTextStyle.of(context).style,
-              children: [sentence(withBody: withBody)],
+              children: [sentence(body)],
             ),
             textDirection: Directionality.of(context),
             textScaler: MediaQuery.textScalerOf(context),
@@ -129,14 +135,17 @@ class NoticeSentence extends StatelessWidget {
           return !exceeds;
         }
 
+        final full = this.body;
+        final body = shortBody == null || fitsOneLine(full) ? full : shortBody;
+        final oneLine = fitsOneLine(body);
         // Past the line cap the body gives way first, whole, as it does on
         // one line; only a title longer than the cap is cut.
-        final wrapsWithBody = wraps && !oneLine && holds(withBody: true);
+        final wrapsWithBody = wraps && !oneLine && holds(body);
         final titleOneLine =
             lead + width(title, titleStyle) <= constraints.maxWidth;
         if (wrapsWithBody || (wraps && !oneLine && !titleOneLine)) {
           return AppText.rich(
-            sentence(withBody: wrapsWithBody),
+            sentence(wrapsWithBody ? body : null),
             key: const Key('notice_sentence_wrapped'),
             maxLines: maxLines,
             overflow: maxLines == null ? null : TextOverflow.ellipsis,

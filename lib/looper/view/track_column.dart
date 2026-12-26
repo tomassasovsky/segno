@@ -8,17 +8,20 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_hold_card.dart' show FootSwap;
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -52,6 +55,9 @@ enum QueueTiming {
 
   /// Sound start: the arm fires on signal at the recording input.
   sound,
+
+  /// The other device's MIDI clock, or its Start.
+  clock,
 }
 
 /// What a queued (pending) action will do when its boundary comes.
@@ -86,20 +92,30 @@ QueueAction queueActionOf(Track track, {required bool recDub}) {
 ///
 /// Sound start fires on signal; a Song or Band handoff and an overdub's
 /// punch-out fire only at the loop top (the engine holds those to the
-/// primary's cycle and the layer boundary, never a subdivision); a grid arm
-/// follows the division.
-QueueTiming queueTimingOf(Track track, GridDivision division) {
+/// primary's cycle and the layer boundary, never a subdivision), as does a
+/// first take that [startsAtLoopTop]; any other grid arm follows the
+/// division.
+QueueTiming queueTimingOf(
+  Track track,
+  GridDivision division, {
+  bool startsAtLoopTop = false,
+}) {
   switch (track.pendingTrigger) {
     case ArmTrigger.sound:
       return QueueTiming.sound;
     // A Song or Band Record waits for the sounding section's end (#1323).
     case ArmTrigger.handoff:
       return QueueTiming.loopStart;
+    case ArmTrigger.clock:
+      return QueueTiming.clock;
     case ArmTrigger.grid:
     case null:
       break;
   }
-  if (track.state == TrackState.overdubbing) return QueueTiming.loopStart;
+  if (track.state == TrackState.overdubbing ||
+      (startsAtLoopTop && track.state == TrackState.empty)) {
+    return QueueTiming.loopStart;
+  }
   return switch (division) {
     GridDivision.off => QueueTiming.loopStart,
     GridDivision.bar => QueueTiming.bar,
@@ -163,6 +179,7 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
+    this.startsAtLoopTop = false,
     this.pedalVerb,
     this.clearFill,
     super.key,
@@ -216,6 +233,10 @@ class TrackColumn extends StatelessWidget {
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
 
+  /// Whether a first take armed here waits for the loop's top whatever
+  /// Record timing says ([LooperState.takeStartsAtLoopTop]).
+  final bool startsAtLoopTop;
+
   /// What the track's pedal does next, when it is not "select" (`Main`: "A
   /// track pedal shows its action on the column only when it is not select"):
   /// in Mute, and in a Song or Band.
@@ -262,15 +283,29 @@ class TrackColumn extends StatelessWidget {
     };
     final fx = track.effects.isEmpty
         ? FxChip.absent
-        : track.chainEnabled
+        : watchFxChainOn(
+            context,
+            FxAddress(stage: FxStage.track, index: track.channel),
+          )
         ? FxChip.active
         : FxChip.bypassed;
+    final transpose = track.hasContent && track.transpose.stored != 0
+        ? (
+            semitones: track.transpose.stored,
+            status: transposeStatusOf(
+              track,
+              bypassed: context.select<LooperBloc, bool>(
+                (bloc) => bloc.state.transposeBypass,
+              ),
+            ),
+          )
+        : null;
     final queued = track.pending || songQueued;
     final queueAction = track.pending
         ? queueActionOf(track, recDub: recDub)
         : QueueAction.play;
     final queueTiming = track.pending
-        ? queueTimingOf(track, quantizeDiv)
+        ? queueTimingOf(track, quantizeDiv, startsAtLoopTop: startsAtLoopTop)
         : QueueTiming.loopStart;
     final recording = looper.meterColor(
       LooperMeterState.recording,
@@ -299,18 +334,26 @@ class TrackColumn extends StatelessWidget {
         beats: beats,
         selected: selected,
       ),
-      TrackView.waves => TrackWaveBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
+      TrackView.waves => ReverseMarked(
+        reversed: track.reversed,
+        child: TrackWaveBody(
+          track: track,
+          state: meterState,
+          colour: colour,
+          bars: bars,
+        ),
       ),
-      TrackView.rings => TrackRingBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
-        beats: beats,
+      TrackView.rings => ReverseMarked(
+        reversed: track.reversed,
+        child: Center(
+          child: TrackRingBody(
+            track: track,
+            state: meterState,
+            colour: colour,
+            bars: bars,
+            beats: beats,
+          ),
+        ),
       ),
     };
 
@@ -386,6 +429,7 @@ class TrackColumn extends StatelessWidget {
                               ].join(', '),
                               _ => l10n.a11yTrackTileCustom(name, stateWord),
                             },
+                            if (track.reversed) l10n.footReverseOn,
                             if (meterState != LooperMeterState.empty)
                               l10n.a11yStageTrackMeta(
                                 track.channel + 1,
@@ -395,6 +439,11 @@ class TrackColumn extends StatelessWidget {
                                   beats: beats,
                                 ).spoken,
                                 l10n.stageLayersFigure(track.layers),
+                              ),
+                            if (transpose != null)
+                              l10n.a11yTransposeMarker(
+                                transpose.status.name,
+                                transposeFigure(transpose.semitones),
                               ),
                           ].join(', '),
                           selected: selected,
@@ -415,7 +464,26 @@ class TrackColumn extends StatelessWidget {
                           child: TrackNotice(
                             channel: track.channel,
                             yields: queued,
-                            child: body,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                body,
+                                // In the loop's corner, not the header: a
+                                // section's word chip leaves no room there.
+                                if (transpose != null)
+                                  Positioned(
+                                    left: gap,
+                                    bottom: gap,
+                                    child: TransposeChip(
+                                      key: Key(
+                                        'tracks_transpose_${track.channel}',
+                                      ),
+                                      semitones: transpose.semitones,
+                                      status: transpose.status,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -476,6 +544,7 @@ String queueTimingLabel(AppLocalizations l10n, QueueTiming timing) =>
       QueueTiming.eighth => l10n.stageQueueEighth,
       QueueTiming.sixteenth => l10n.stageQueueSixteenth,
       QueueTiming.sound => l10n.stageQueueSound,
+      QueueTiming.clock => l10n.stageClockWaiting,
     };
 
 /// The column's ground, edge and selection ring by state (the boards'
@@ -894,6 +963,77 @@ class _FxTouch extends StatelessWidget {
   }
 }
 
+/// The Transpose chip (#1179), `+2 st` in the FX chip's look: lit while the
+/// pitch is heard and dimmed while Transpose is bypassed, as FX is. While the
+/// render is on its way `…` stands for the unit, and a pitch the engine gave
+/// up on reads in the warning colour. It lies over the loop, so it is filled.
+/// The column's own name speaks for it.
+class TransposeChip extends StatelessWidget {
+  /// Creates a [TransposeChip].
+  const new({required this.semitones, required this.status, super.key});
+
+  /// The track's stored pitch.
+  final int semitones;
+
+  /// What is heard of it.
+  final TransposeStatus status;
+
+  /// The widest figure's (`−12 st`), so a step moves nothing.
+  static const double width = 88;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.stagePalette;
+    final (edge, ink) = switch (status) {
+      TransposeStatus.sounding => (palette.chipEdge, palette.inkSoft),
+      TransposeStatus.pending => (palette.line, palette.inkSoft),
+      TransposeStatus.bypassed => (palette.line, palette.empty),
+      TransposeStatus.refused => (
+        context.surface.warning,
+        context.surface.warning,
+      ),
+    };
+    final style = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
+      color: ink,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
+      height: 1,
+    );
+    return ExcludeSemantics(
+      child: Container(
+        width: width,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.well,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: edge, width: 2),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 4,
+            children: [
+              AppText(transposeFigure(semitones), maxLines: 1, style: style),
+              AppText(
+                status == TransposeStatus.pending
+                    ? '…'
+                    : context.l10n.footTransposeUnit,
+                maxLines: 1,
+                style: style.copyWith(fontSize: 16),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed
 /// while it is bypassed. [_FxTouch] speaks for it.
 class _FxChip extends StatelessWidget {
@@ -1016,37 +1156,40 @@ class TrackMeterBody extends StatelessWidget {
             layers: track.layers,
           ),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: ColoredBox(
-              color: context.stagePalette.well,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // The one part of the column a level tick redraws: the bar
-                  // follows this channel's peak itself (#646/#654/#832).
-                  TrackPeakMeter(
-                    channel: track.channel,
-                    color: gradient.top,
-                    bottomColor: gradient.bottom,
-                    hasContent: track.hasContent,
-                    // A stopped track's well is empty on the board
-                    // (`TrackMeter`: no level while stopped), so the level
-                    // falls with the engine's instead of holding.
-                    frozen: false,
-                    clipColor: looper.recordColor,
-                    source: source,
-                    scale: stageMeterFill,
-                  ),
-                  const MeterMarks(),
-                  if (empty && source == MeterSource.playback)
-                    _EmptyHint(text: l10n.stageTrackEmpty),
-                  if (state == LooperMeterState.stopped)
-                    _StoppedMark(
-                      key: Key('tracks_stopped_${track.channel}'),
-                      text: l10n.stageTrackStopped,
+          child: ReverseMarked(
+            reversed: track.reversed,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: ColoredBox(
+                color: context.stagePalette.well,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // The one part of the column a level tick redraws: the bar
+                    // follows this channel's peak itself (#646/#654/#832).
+                    TrackPeakMeter(
+                      channel: track.channel,
+                      color: gradient.top,
+                      bottomColor: gradient.bottom,
+                      hasContent: track.hasContent,
+                      // A stopped track's well is empty on the board
+                      // (`TrackMeter`: no level while stopped), so the level
+                      // falls with the engine's instead of holding.
+                      frozen: false,
+                      clipColor: looper.recordColor,
+                      source: source,
+                      scale: stageMeterFill,
                     ),
-                ],
+                    const MeterMarks(),
+                    if (empty && source == MeterSource.playback)
+                      _EmptyHint(text: l10n.stageTrackEmpty),
+                    if (state == LooperMeterState.stopped)
+                      _StoppedMark(
+                        key: Key('tracks_stopped_${track.channel}'),
+                        text: l10n.stageTrackStopped,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1500,27 +1643,35 @@ class _QueuedWhen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final grid = context.select<LooperBloc, (int, int, int, int, bool)>((bloc) {
+    if (timing == QueueTiming.clock) {
+      // With the clock there, what is left to come is the device's Play.
+      final synced = context.select<LooperBloc, bool>(
+        (bloc) => bloc.state.transport.clock.state == ClockState.synced,
+      );
+      return builder(
+        synced ? l10n.stageQueueClockPlay : l10n.stageClockWaiting,
+      );
+    }
+    final grid = context.select<LooperBloc, (int, int, int, bool)>((bloc) {
       final transport = bloc.state.transport;
       return (
         transport.tsNum,
         transport.currentBeat,
         transport.loopBeats,
-        transport.primaryTrack,
         transport.tempoBpm > 0 && transport.hasLoop,
       );
     });
-    final (tsNum, beat, loopBeats, primary, counting) = grid;
+    final (tsNum, beat, loopBeats, counting) = grid;
     final fallback = queueTimingLabel(l10n, timing);
     if (!counting) return builder(fallback);
     switch (timing) {
       case QueueTiming.bar when tsNum > 0:
         return builder(l10n.stageQueueStartsIn(tsNum - beat));
-      case QueueTiming.loopStart when loopBeats > 0 && primary >= 0:
+      case QueueTiming.loopStart when loopBeats > 0:
         return LivePlayhead<int>(
-          key: ValueKey((primary, loopBeats)),
+          key: ValueKey(loopBeats),
           select: (playhead) =>
-              math.max(1, ((1 - playhead.track(primary)) * loopBeats).ceil()),
+              math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
           builder: (context, left) => builder(l10n.stageQueueStartsIn(left)),
         );
       case _:

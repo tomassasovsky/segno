@@ -35,6 +35,15 @@ class _MockLooperRepository extends Mock implements LooperRepository;
 /// once it is set, so a Save can be drawn while it is in flight.
 class _HeldStore extends FakeKeyValueStore {
   Completer<void>? saving;
+  bool refuseHoldTime = false;
+
+  @override
+  Future<void> setInt(String key, int value) async {
+    if (refuseHoldTime && key == 'pedal.long_press_ms') {
+      throw Exception('storage unavailable');
+    }
+    await super.setInt(key, value);
+  }
 
   @override
   Future<void> setString(String key, String value) async {
@@ -265,6 +274,12 @@ void main() {
     await shot(tester, 'mode');
   }, skip: !rendersScreenshots);
 
+  testWidgets('MODE, Spanish', (tester) async {
+    await pump(tester, locale: const Locale('es'));
+    await tapCap(tester, 'mode');
+    await shot(tester, 'mode_es');
+  }, skip: !rendersScreenshots);
+
   testWidgets('BANK, its note', (tester) async {
     await pump(tester);
     await tapCap(tester, 'bank');
@@ -307,6 +322,22 @@ void main() {
     await shot(tester, 'saving');
     saving.complete();
     await tester.pumpAndSettle();
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Hold time, a new one chosen', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_hold_time_long')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'hold_time');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Hold time, not saved', (tester) async {
+    await pump(tester, heldStore: _HeldStore()..refuseHoldTime = true);
+    await tester.tap(find.byKey(const Key('pedal_setup_hold_time_long')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_save')));
+    await tester.pumpAndSettle();
+    await shot(tester, 'hold_time_failed');
   }, skip: !rendersScreenshots);
 
   testWidgets('a track pedal, Spanish', (tester) async {

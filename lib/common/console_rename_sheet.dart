@@ -10,11 +10,9 @@ import 'package:segno/theme/theme.dart';
 /// Asks for a new name, starting from [current]; resolves to the trimmed name,
 /// or null if it was cancelled.
 ///
-/// The console has **one keyboard**, and it is built into this sheet — the
-/// same reason `showNetworkPasswordSheet` holds its own. The app-wide
-/// keyboard host is driven by *field focus*, so a dialog holding a real
-/// `TextField` would summon a second keyboard panel underneath a dialog that
-/// is itself trying to centre in what is left of the screen.
+/// The keyboard is built into this sheet, as it is into
+/// `showNetworkPasswordSheet`: the console has no input method, so a
+/// [TextField] on it cannot be typed into.
 ///
 /// Every console rename comes through here — the stage's
 /// `showRenameTrackDialog` included, which the pen draws with this keyboard
@@ -24,8 +22,7 @@ import 'package:segno/theme/theme.dart';
 /// Built for track names, generalised the moment a second thing needed naming.
 /// The parameters are exactly what the two callers actually differ on —
 /// [title], the [subtitle] that says WHICH thing this is, the announced
-/// [fieldLabel], and [allowEmpty]. [routeSettings] is an optional name so a
-/// host can pop this sheet without also popping whatever sits underneath.
+/// [fieldLabel], and [allowEmpty].
 Future<String?> showConsoleRenameSheet(
   BuildContext context, {
   required String title,
@@ -36,13 +33,9 @@ Future<String?> showConsoleRenameSheet(
   String? actionLabel,
   bool capsLock = false,
   bool allowEmpty = false,
-  bool useRootNavigator = false,
-  RouteSettings? routeSettings,
   Future<String?> Function(String name)? onSave,
 }) => showKeyboardPanel<String>(
   context,
-  useRootNavigator: useRootNavigator,
-  routeSettings: routeSettings,
   builder: (_) => _ConsoleRenameSheet(
     title: title,
     subtitle: subtitle,
@@ -185,7 +178,6 @@ class _ConsoleRenameSheetState extends State<_ConsoleRenameSheet> {
         noteKey: error == null ? null : const Key('console_rename_error'),
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.text,
-          showNumberRow: true,
           capsLock: widget.capsLock,
           doneLabel: widget.actionLabel ?? l10n.save,
           onKey: _type,

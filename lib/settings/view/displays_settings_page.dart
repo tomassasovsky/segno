@@ -807,34 +807,73 @@ class _SensorLink extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    excludeSemantics: true,
-    child: SetupFocusable(
-      key: const Key('displays_console_leds'),
-      onActivate: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: SetupText.rowValue(context)),
-          const SizedBox(width: 8),
-          SetupGlyphIcon(
-            SetupGlyph.chevron,
-            size: 26,
-            stroke: 2.6,
-            color: context.setupPalette.dim,
+  Widget build(BuildContext context) {
+    final title = SetupText.blockTitle(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: SetupFocusable(
+        key: const Key('displays_console_leds'),
+        onActivate: onTap,
+        // As tall as the title's line, so the link is level with it.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(context)
+                .scale(title.fontSize! * title.height!)
+                .roundToDouble(),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: SetupText.rowValue(context)),
+              const SizedBox(width: 8),
+              SetupGlyphIcon(
+                SetupGlyph.chevron,
+                size: 26,
+                stroke: 2.6,
+                color: context.setupPalette.dim,
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Touch calibration, one row per screen. A screen that is unplugged, or a
 /// console that cannot calibrate, shows its row faded and without a way in.
-class _TouchBlock extends StatelessWidget {
+///
+/// How the last calibration ended stands under its row's name, until another
+/// starts or the page closes.
+class _TouchBlock extends StatefulWidget {
   const new();
+
+  @override
+  State<_TouchBlock> createState() => _TouchBlockState();
+}
+
+class _TouchBlockState extends State<_TouchBlock> {
+  ({TouchScreen screen, TouchCalibrationResult result})? _last;
+
+  Future<void> _calibrate(TouchScreen screen) async {
+    setState(() => _last = null);
+    final result = await Navigator.push(
+      context,
+      TouchCalibrationPage.route(screen),
+    );
+    if (!mounted || result == null) return;
+    setState(() => _last = (screen: screen, result: result));
+  }
+
+  String _sub(AppLocalizations l10n, TouchScreen screen) => switch (_last) {
+    (screen: final last, :final result) when last == screen => switch (result) {
+      .kept => l10n.setupDisplaysCalibrationKept,
+      .timedOut => l10n.setupDisplaysCalibrationTimedOut,
+    },
+    _ => l10n.setupDisplaysCalibrateHelp,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -843,7 +882,7 @@ class _TouchBlock extends StatelessWidget {
     final supported = context.watch<TouchCalibrationSupportCubit>().state;
     VoidCallback? calibrate(DisplayRole role, TouchScreen screen) =>
         supported && !unplugged.contains(role)
-        ? () => Navigator.push(context, TouchCalibrationPage.route(screen))
+        ? () => unawaited(_calibrate(screen))
         : null;
     final readout = calibrate(DisplayRole.track, TouchScreen.readout);
     final stage = calibrate(DisplayRole.main, TouchScreen.main);
@@ -856,7 +895,7 @@ class _TouchBlock extends StatelessWidget {
           child: SetupLinkRow(
             key: const Key('displays_calibrate_track'),
             label: l10n.setupDisplaysCalibrateReadout,
-            sub: l10n.setupDisplaysCalibrateHelp,
+            sub: _sub(l10n, TouchScreen.readout),
             onTap: readout,
           ),
         ),
@@ -865,7 +904,7 @@ class _TouchBlock extends StatelessWidget {
           child: SetupLinkRow(
             key: const Key('displays_calibrate_main'),
             label: l10n.setupDisplaysCalibrateStage,
-            sub: l10n.setupDisplaysCalibrateHelp,
+            sub: _sub(l10n, TouchScreen.main),
             last: true,
             onTap: stage,
           ),

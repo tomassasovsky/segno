@@ -2,15 +2,21 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/free_drives_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
+import 'package:storage_repository/storage_repository.dart';
 
 /// Setup > Updates, the SetupUpdates board: This version on the left (the
 /// state's mark, the version, one sentence, and the state's actions), and on
@@ -63,6 +69,11 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
   /// focus whenever the state changes.
   final FocusNode _next = FocusNode(debugLabel: 'UpdatesNext');
 
+  /// The node of Install from USB, the action while a USB update runs. Its
+  /// own, so the button keeps the focus when the player comes back from that
+  /// page with a run going.
+  final FocusNode _usb = FocusNode(debugLabel: 'UpdatesUsb');
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +99,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
   bool get _restartIsQuiet {
     final rig = currentPowerSnapshot(context);
     return !rig.takeInFlight &&
+        !rig.recording &&
+        !rig.recordingEnding &&
         (rig.currentSessionName != null || !rig.sessionHasContent) &&
         !context.read<LooperBloc>().state.isPlaying &&
         !context.read<BackingCubit>().state.backing.player.playing;
@@ -115,15 +128,39 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
   void dispose() {
     _restart.dispose();
     _next.dispose();
+    _usb.dispose();
     super.dispose();
   }
 
   /// Moves the encoder to the current state's action once it is built.
   void _focusNext() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _next.context == null || !_next.canRequestFocus) return;
-      _next.requestFocus();
+      if (!mounted) return;
+      final next = context.read<UsbUpdateCubit>().state.runs ? _usb : _next;
+      if (next.context == null || !next.canRequestFocus) return;
+      // Not from under a sheet: the encoder would press the page behind it.
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      next.requestFocus();
     });
+  }
+
+  /// Switches the channel. Experimental asks first, since its builds may be
+  /// unstable; going back to Stable does not.
+  Future<void> _setChannel({required bool experimental}) async {
+    final cubit = context.read<UpdateCubit>();
+    if (experimental) {
+      if (cubit.state.channel == 'experimental') return;
+      final l10n = context.l10n;
+      final confirmed = await showConfirmSheet(
+        context,
+        sheetKey: const Key('updates_experimental_ask'),
+        title: l10n.setupExperimentalAskTitle,
+        body: l10n.setupExperimentalAskBody,
+        confirmLabel: l10n.setupExperimentalAskConfirm,
+      );
+      if (!confirmed) return;
+    }
+    await cubit.setExperimentalChannel(value: experimental);
   }
 
   @override
@@ -138,6 +175,7 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
           listenWhen: (previous, current) =>
               previous.phase != current.phase ||
               previous.failure != current.failure ||
+              previous.usbInstalling != current.usbInstalling ||
               previous.raucInstalling != current.raucInstalling,
           listener: (_, _) => _focusNext(),
         ),
@@ -160,12 +198,19 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: _ThisVersion(
-                state: state,
-                cubit: cubit,
-                next: _next,
-                restart: _counting ? _restart : null,
-                onCancelRestart: _stopRestart,
+              child: BlocProvider(
+                create: (context) => FreeDrivesCubit(
+                  storage: context.read<StorageRepository>(),
+                  guards: context.read<GuardRegistry>(),
+                ),
+                child: _ThisVersion(
+                  state: state,
+                  cubit: cubit,
+                  next: _next,
+                  usbNode: _usb,
+                  restart: _counting ? _restart : null,
+                  onCancelRestart: _stopRestart,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -226,8 +271,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage>
                                   onChanged: state.installInFlight
                                       ? null
                                       : (experimental) => unawaited(
-                                          cubit.setExperimentalChannel(
-                                            value: experimental,
+                                          _setChannel(
+                                            experimental: experimental,
                                           ),
                                         ),
                                 ),
@@ -279,6 +324,7 @@ class _ThisVersion extends StatelessWidget {
     required this.state,
     required this.cubit,
     required this.next,
+    required this.usbNode,
     required this.restart,
     required this.onCancelRestart,
   });
@@ -286,6 +332,7 @@ class _ThisVersion extends StatelessWidget {
   final UpdateState state;
   final UpdateCubit cubit;
   final FocusNode next;
+  final FocusNode usbNode;
 
   /// The countdown to the restart, from 1 to 0; null when none runs.
   final Animation<double>? restart;
@@ -294,6 +341,11 @@ class _ThisVersion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final drive = state.stagedDrive;
+    final driveFree =
+        drive != null && context.watch<FreeDrivesCubit>().state.contains(drive);
+    final usb = context.watch<UsbUpdateCubit>().state;
+    final usbRuns = usb.runs;
     final offered = state.available;
     final offeredVersion = offered == null ? null : '${offered.version}';
     final megabytes = (offered?.size ?? 0) > 0
@@ -306,6 +358,8 @@ class _ThisVersion extends StatelessWidget {
         state.phase == UpdatePhase.checking ||
         state.phase == UpdatePhase.downloading ||
         installing;
+    // Past the download RAUC is writing the slot, which cannot be stopped.
+    final preparing = state.progress >= kUpdateInstallStartsAt;
     // The check is the state's action whenever the state has none of its own.
     final checkIsNext = switch (state.phase) {
       UpdatePhase.idle || UpdatePhase.upToDate || UpdatePhase.checking => true,
@@ -324,13 +378,31 @@ class _ThisVersion extends StatelessWidget {
       List<Widget> actions,
     ) = !state.supported
         ? (null, null, null, l10n.updatesUnsupportedBanner, <Widget>[])
+        // A USB run goes on when the player leaves Install from USB, which
+        // is where it is cancelled.
+        : usbRuns
+        ? (
+            _Mark.download,
+            switch (usb.phase) {
+              UsbUpdatePhase.copying => l10n.updatesUsbCopying,
+              UsbUpdatePhase.waiting => l10n.updatesPanelPaused,
+              _ => l10n.updatesPanelPreparing,
+            },
+            _meta(l10n, usb.chosen?.version?.toString(), null),
+            switch (usb.phase) {
+              UsbUpdatePhase.copying => null,
+              UsbUpdatePhase.waiting => l10n.updatesUsbWaiting,
+              _ => l10n.updatesPagePreparing,
+            },
+            <Widget>[],
+          )
         // RAUC is writing an install whose helper is gone (an app restart
         // mid-install, #1507): whatever the phase says, the install runs,
         // and it cannot be cancelled.
         : state.raucInstalling
         ? (
             _Mark.download,
-            l10n.updatesPanelInstalling,
+            l10n.updatesPanelPreparing,
             _meta(l10n, state.interrupted?.toString(), null),
             l10n.updatesPageRaucInstalling,
             <Widget>[],
@@ -374,12 +446,13 @@ class _ThisVersion extends StatelessWidget {
             ),
             UpdatePhase.downloading => (
               _Mark.download,
-              l10n.updatesPanelDownloading,
+              preparing
+                  ? l10n.updatesPanelPreparing
+                  : l10n.updatesPanelDownloading,
               _meta(l10n, offeredVersion, megabytes),
-              null,
+              preparing ? l10n.updatesPagePreparing : null,
               [
-                // Only while downloading: RAUC's slot write cannot be stopped.
-                if (state.progress < kUpdateInstallStartsAt)
+                if (!preparing)
                   SetupButton(
                     key: const Key('updates_cancel'),
                     focusNode: next,
@@ -392,7 +465,10 @@ class _ThisVersion extends StatelessWidget {
               _Mark.download,
               l10n.updatesPanelReady,
               _meta(l10n, offeredVersion, null),
-              l10n.updatesRestartBusySubtitle,
+              driveFree
+                  ? '${l10n.updatesUsbRemoveDrive} '
+                        '${l10n.updatesRestartBusySubtitle}'
+                  : l10n.updatesRestartBusySubtitle,
               [
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -514,6 +590,16 @@ class _ThisVersion extends StatelessWidget {
               onTap: () => unawaited(cubit.dismissRollback()),
             ),
           ),
+        if (usb.phase == UsbUpdatePhase.failed)
+          InlineNotice(
+            key: const Key('updates_usb_failed_notice'),
+            message: usbUpdateFailure(l10n, usb),
+            action: SetupButton(
+              key: const Key('updates_usb_failed_dismiss'),
+              label: l10n.updatesPageDismiss,
+              onTap: context.read<UsbUpdateCubit>().back,
+            ),
+          ),
         Expanded(
           child: Center(
             child: SingleChildScrollView(
@@ -575,9 +661,14 @@ class _ThisVersion extends StatelessWidget {
                       ),
                     ),
                   if (state.supported &&
-                      state.phase == UpdatePhase.downloading) ...[
+                      (usbRuns
+                          ? usb.phase == UsbUpdatePhase.installing
+                          : state.phase == UpdatePhase.downloading)) ...[
                     const SizedBox(height: 24),
-                    _ProgressBar(progress: state.progress),
+                    _ProgressBar(
+                      label: title ?? '',
+                      progress: usbRuns ? usb.progress : state.progress,
+                    ),
                   ],
                   _Collapse(
                     axis: Axis.vertical,
@@ -594,37 +685,36 @@ class _ThisVersion extends StatelessWidget {
                     // One helper at a time: while a USB package is copied
                     // or installed, or RAUC is still writing an earlier
                     // run's install, the online flow's actions hold off.
-                    IgnorePointer(
-                      ignoring: installing,
-                      child: ExcludeFocus(
-                        excluding: installing,
-                        child: Opacity(
-                          opacity: state.usbInstalling ? 0.4 : 1,
-                          child: Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              ...actions,
-                              SetupButton(
-                                key: const Key('updates_check'),
-                                focusNode: checkIsNext ? next : null,
-                                label: l10n.setupCheckNow,
-                                onTap: busy
-                                    ? null
-                                    : () => unawaited(cubit.check()),
-                              ),
-                              SetupButton(
-                                key: const Key('updates_load_usb'),
-                                label: l10n.setupInstallFromUsb,
-                                onTap: busy
-                                    ? null
-                                    : () => unawaited(openUsbUpdate()),
-                              ),
-                            ],
+                    // Install from USB opens during its own run: Cancel is
+                    // there.
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final action in [
+                          ...actions,
+                          SetupButton(
+                            key: const Key('updates_check'),
+                            focusNode: checkIsNext ? next : null,
+                            label: l10n.setupCheckNow,
+                            onTap: busy ? null : () => unawaited(cubit.check()),
                           ),
+                        ])
+                          _HeldOff(
+                            held: installing,
+                            dimmed: state.usbInstalling,
+                            child: action,
+                          ),
+                        SetupButton(
+                          key: const Key('updates_load_usb'),
+                          focusNode: usbNode,
+                          label: l10n.setupInstallFromUsb,
+                          onTap: busy && !state.usbInstalling
+                              ? null
+                              : () => unawaited(openUsbUpdate()),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ],
@@ -642,6 +732,25 @@ class _ThisVersion extends StatelessWidget {
         ? l10n.updatesPageVersion(version)
         : l10n.updatesPageVersionSize(version, mb);
   }
+}
+
+/// An online action that takes no press or focus while [held], and is drawn
+/// dimmed while [dimmed].
+class _HeldOff extends StatelessWidget {
+  const new({required this.held, required this.dimmed, required this.child});
+
+  final bool held;
+  final bool dimmed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: held,
+    child: ExcludeFocus(
+      excluding: held,
+      child: Opacity(opacity: dimmed ? 0.4 : 1, child: child),
+    ),
+  );
 }
 
 /// What This version's mark says.
@@ -774,17 +883,19 @@ class _Track extends StatelessWidget {
   );
 }
 
-/// The download's real progress: a track, its fill, and the percentage.
+/// The update's real progress: a track, its fill, and the percentage.
+/// [label] says which stage it measures.
 class _ProgressBar extends StatelessWidget {
-  const new({required this.progress});
+  const new({required this.label, required this.progress});
 
+  final String label;
   final double progress;
 
   @override
   Widget build(BuildContext context) {
     final percent = context.l10n.updatesPagePercent((progress * 100).round());
     return Semantics(
-      label: context.l10n.updatesPanelDownloading,
+      label: label,
       value: percent,
       excludeSemantics: true,
       child: Row(

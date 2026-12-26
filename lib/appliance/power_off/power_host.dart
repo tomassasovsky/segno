@@ -3,20 +3,18 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:session_repository/session_repository.dart';
 
 /// What the power gate needs to know about the rig right now, read from the
 /// app-wide owners above [context]. A transfer in flight is not here:
@@ -25,6 +23,7 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
   looper: context.read<LooperBloc>().state,
   recorder: context.read<PerformanceRecorderCubit>().state,
   session: context.read<SessionCubit>().state,
+  take: _maybeRead<PerformanceRepository>(context)?.lastTake,
   backing: _maybeRead<BackingCubit>(context)?.state.backing,
   updateInFlight:
       _maybeRead<UpdateCubit>(context)?.state.installInFlight ?? false,
@@ -42,40 +41,74 @@ PowerSnapshot powerSnapshotOf({
   required PerformanceRecorderState recorder,
   required SessionState session,
   required BackingState? backing,
+  String? take,
   bool updateInFlight = false,
 }) {
+  // An unknown backing (no player mounted) counts as content: the save is
+  // kept rather than a setup dropped unseen.
+  final hasContent =
+      looper.hasContent ||
+      backing == null ||
+      backing.prepared.isNotEmpty ||
+      backing.loaded != null;
   return PowerSnapshot(
+    recording: recorder is PerformanceRecorderArmed,
+    recordingEnding:
+        recorder is PerformanceRecorderFinalizing ||
+        recorder is PerformanceRecorderRendering,
+    take: take,
     takeInFlight:
         looper.tracks.any(
           (track) => track.isCapturing || track.pending || track.layerInFlight,
         ) ||
         looper.transport.countingIn ||
-        recorder is PerformanceRecorderArmed ||
-        recorder is PerformanceRecorderFinalizing ||
-        recorder is PerformanceRecorderRendering ||
         (recorder is PerformanceRecorderIdle && recorder.recovering),
     updateInFlight: updateInFlight,
     currentSessionName: session.currentSessionName,
-    // An unknown backing (no player mounted) counts as content: the save
-    // is kept rather than a setup dropped unseen.
-    sessionHasContent:
-        looper.hasContent ||
-        backing == null ||
-        backing.prepared.isNotEmpty ||
-        backing.loaded != null,
+    automaticName: session.nextAutomaticName,
+    sessionHasContent: hasContent,
+    // A named session is written even when it is empty, so one that is not on
+    // disk yet is unsaved whatever it holds.
+    unsaved: session.currentSessionSaved
+        ? session.unsavedChanges
+        : hasContent || session.currentSessionName != null,
+    savedBefore: session.currentSessionSaved,
   );
 }
 
-/// Saves the open named session through [SessionCubit], throwing when the
-/// save did not land so the power flow stays on.
+/// Saves the open session through [SessionCubit], an unnamed one under the
+/// next automatic name, throwing when the save did not land so the power
+/// flow stays on. A rig that no longer holds all the open session's audio is
+/// saved as a session of its own (SEG-138). The power flow is told the name
+/// it was written under.
 Future<void> Function() saveOpenSession(BuildContext context) {
   final session = context.read<SessionCubit>();
+  final power = context.read<PowerCubit>();
   return () async {
-    await session.save();
+    await session.saveKeepingAudio();
     if (session.state.status == SessionStatus.failure) {
       throw Exception(session.state.errorMessage ?? 'save failed');
     }
+    if (session.state.currentSessionName case final name?) {
+      power.sessionSavedAs(name);
+    }
   };
+}
+
+/// Finishes the performance being recorded now, or the last one if it has
+/// ended, through [PerformanceRecorderCubit], for a commit that chose to.
+PowerRecording finishOpenRecording(BuildContext context) {
+  final recorder = context.read<PerformanceRecorderCubit>();
+  final performance = context.read<PerformanceRepository>();
+  final take = performance.lastTake!;
+  return PowerRecording(
+    take: take,
+    finish: () async {
+      await recorder.finishTake(take);
+      return performance.stoppedEarlyAt(take);
+    },
+    deliver: (onProgress) => recorder.takeDelivered(onProgress: onProgress),
+  );
 }
 
 /// Restarts through the one guarded path (save first, unless the session is
@@ -99,7 +132,17 @@ String? _stagedUpdate(BuildContext context) {
   return update == null ? null : stagedUpdateVersion(update);
 }
 
-/// Listens for the rear power button, shows Power options, and runs Save As.
+/// The online install the mounted update owner is running. Null for a USB
+/// install, whose progress its own page holds, and for one that an earlier
+/// run started, which reports none.
+UpdateInstall? _updateInstall(BuildContext context) {
+  final update = _maybeRead<UpdateCubit>(context)?.state;
+  final version = update?.available?.version;
+  if (update?.phase != UpdatePhase.downloading || version == null) return null;
+  return (version: '$version', percent: (update!.progress * 100).round());
+}
+
+/// Listens for the rear power button and shows Power options.
 ///
 /// Mounted under LooperPage so it can read SessionCubit and the app-wide
 /// [LooperBloc]. [PowerCubit] and [PowerInputsCubit], whose presses it
@@ -118,7 +161,6 @@ class PowerHost extends StatefulWidget {
 
 class _PowerHostState extends State<PowerHost> {
   bool _dialogOpen = false;
-  bool _saveAsOpen = false;
 
   /// Counts the dialogs opened and the host's own pops of them, so a dialog
   /// the host closed does not read its closing as Cancel.
@@ -129,56 +171,90 @@ class _PowerHostState extends State<PowerHost> {
   Widget build(BuildContext context) {
     final cubit = _maybeRead<PowerCubit>(context);
     if (cubit == null) return widget.child;
-    final power = BlocListener<PowerCubit, PowerState>(
-      listenWhen: (previous, current) => previous.phase != current.phase,
-      listener: _onPhase,
-      child: widget.child,
-    );
-    if (_maybeRead<PowerInputsCubit>(context) == null) return power;
     return MultiBlocListener(
       listeners: [
-        // A short press of the rear power button opens Power options.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.powerKeyPresses != current.powerKeyPresses,
-          listener: (context, _) => cubit.press(_snapshot()),
+        BlocListener<PowerCubit, PowerState>(
+          listenWhen: (previous, current) => previous.phase != current.phase,
+          listener: _onPhase,
         ),
-        // A pedal press dismisses them.
-        BlocListener<PowerInputsCubit, PowerInputsState>(
-          listenWhen: (previous, current) =>
-              previous.pedalPresses != current.pedalPresses,
-          listener: (context, _) => cubit.dismiss(),
-        ),
+        if (_maybeRead<UpdateCubit>(context) != null)
+          // The refusal that waits for an install ends with it (SEG-182).
+          BlocListener<UpdateCubit, UpdateState>(
+            listenWhen: (previous, current) =>
+                previous.installInFlight && !current.installInFlight,
+            listener: (_, _) => unawaited(_leaveUpdateRefusal()),
+          ),
+        if (_maybeRead<PowerInputsCubit>(context) != null) ...[
+          // A short press of the rear power button opens Power options.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.powerKeyPresses != current.powerKeyPresses,
+            listener: (context, _) => cubit.press(_snapshot()),
+          ),
+          // A pedal press dismisses them.
+          BlocListener<PowerInputsCubit, PowerInputsState>(
+            listenWhen: (previous, current) =>
+                previous.pedalPresses != current.pedalPresses,
+            listener: (context, _) => cubit.dismiss(),
+          ),
+        ],
       ],
-      child: power,
+      child: widget.child,
     );
   }
 
-  /// Pops the Save As sheet and the dialog (by route name) so two maybePops
-  /// in one frame cannot both hit the sheet and leave the dialog up.
+  /// Turns an open update refusal into Power options once no install runs.
+  /// RAUC is asked first, and followed while it writes: it can outlive the
+  /// install the app knew of, or be one the app never knew of (#1498).
+  Future<void> _leaveUpdateRefusal() async {
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.refusal != PowerRefusal.update) return;
+    await context.read<UpdateCubit>().recheckRaucInstall();
+    if (!mounted) return;
+    await _readSession();
+    if (mounted) cubit.updateEnded(_snapshot());
+  }
+
+  /// Pops the dialog by route name, with whatever is on top of it.
   void _dismissPowerRoutes() {
     _dialogTicket++;
     _dialogOpen = false;
-    _saveAsOpen = false;
     if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).popUntil((route) {
-      final name = route.settings.name;
-      return name != powerDialogRoute && name != powerSaveAsRoute;
-    });
+    Navigator.of(
+      context,
+      rootNavigator: true,
+    ).popUntil((route) => route.settings.name != powerDialogRoute);
   }
 
   void _onPhase(BuildContext context, PowerState state) {
+    _watch?.cancel();
     switch (state.phase) {
       case PowerPhase.refuse:
+        unawaited(_openDialog());
+        // The installer refused, not the app's record: nothing the listener
+        // follows will end.
+        if (state.refusal == PowerRefusal.update &&
+            _maybeRead<UpdateCubit>(context)?.state.installInFlight == false) {
+          unawaited(_leaveUpdateRefusal());
+        }
       case PowerPhase.options:
+        _watch = Timer.periodic(_watchEvery, (_) => _checkSession());
+        unawaited(_openOptions());
+      case PowerPhase.confirmRecording:
+        // For the name an unnamed session is saved under.
+        unawaited(_readSession());
+        unawaited(_openDialog());
+      // Asked in the open panel.
+      case PowerPhase.confirmDiscard:
+        break;
+      case PowerPhase.recordingStopped:
+      case PowerPhase.resetFailed:
         unawaited(_openDialog());
       case PowerPhase.saveFailed:
         // Internal's space is read on occasions only, so the panel asks for
         // a reading now: it says when Internal is nearly full (SEG-174).
         unawaited(context.read<StorageCubit>().refresh());
         unawaited(_openDialog());
-      case PowerPhase.saveAs:
-        unawaited(_openSaveAs());
       // The panel goes as the save starts: a fast save shows no face at all
       // (#1553), and the panel must not linger over it as if nothing had
       // been chosen.
@@ -187,6 +263,56 @@ class _PowerHostState extends State<PowerHost> {
       case PowerPhase.goodbye:
         _dismissPowerRoutes();
     }
+  }
+
+  Future<void> _openOptions() async {
+    // Turned from the refusal, which read the session before it did.
+    if (_dialogOpen) return;
+    await _readSession();
+    if (!mounted) return;
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.phase != PowerPhase.options) return;
+    final closed = _openDialog();
+    cubit.optionsShown();
+    await closed;
+  }
+
+  /// Reads what Power options say of the session before they show: the
+  /// catalog, which gives an unnamed session its next name and tells whether a
+  /// named one is on disk, and then whether that one has changes to lose.
+  /// Neither may show wrong first and change. A listing that fails or takes
+  /// long holds nothing up: the last one then stands.
+  Future<void> _readSession() async {
+    final session = context.read<SessionCubit>();
+    try {
+      await session.refreshSessions().timeout(_readLimit);
+    } on Object {
+      // The last listing stands.
+    }
+    _checkSession();
+  }
+
+  static const Duration _readLimit = Duration(seconds: 1);
+
+  /// Looks for changes to lose in a named session.
+  void _checkSession() {
+    if (!mounted) return;
+    final session = context.read<SessionCubit>();
+    if (session.state.currentSessionName == null) return;
+    session.checkUnsavedChanges();
+  }
+
+  /// Looks again while Power options are up, so Shut down without saving
+  /// comes with whatever changes under them: a take that ends, a tempo from
+  /// MIDI.
+  Timer? _watch;
+
+  static const Duration _watchEvery = Duration(milliseconds: 500);
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
   }
 
   Future<void> _openDialog() async {
@@ -198,10 +324,14 @@ class _PowerHostState extends State<PowerHost> {
       context,
       snapshot: _snapshot,
       save: saveOpenSession(context),
-      stagedUpdate: _stagedUpdate(context),
+      recording: () => finishOpenRecording(context),
+      stagedUpdate: () => _stagedUpdate(context),
+      updateInstall: () => _updateInstall(context),
       changes: [
         context.read<LooperBloc>().stream,
+        context.read<SessionCubit>().stream,
         ?_maybeRead<BackingCubit>(context)?.stream,
+        ?_maybeRead<UpdateCubit>(context)?.stream,
       ],
     );
     // The host popped it (the save started, idle, goodbye), or opened
@@ -211,67 +341,6 @@ class _PowerHostState extends State<PowerHost> {
     _dialogOpen = false;
     // Scrim / system back.
     cubit.dismiss();
-  }
-
-  Future<void> _openSaveAs() async {
-    if (_saveAsOpen || !mounted) return;
-    _saveAsOpen = true;
-    final cubit = context.read<PowerCubit>();
-    try {
-      while (mounted && cubit.state.phase == PowerPhase.saveAs) {
-        final l10n = context.l10n;
-        final session = context.read<SessionCubit>();
-        // A name that cannot be used is said in the sheet, under the field,
-        // and the sheet stays open for another.
-        final raw = await showConsoleRenameSheet(
-          context,
-          title: l10n.sessionNewTitle,
-          subtitle: l10n.sessionNameHint,
-          current: '',
-          fieldLabel: l10n.sessionNewTitle,
-          useRootNavigator: true,
-          routeSettings: const RouteSettings(name: powerSaveAsRoute),
-          onSave: (name) async {
-            final slug = sessionSlug(name);
-            if (slug == null) return l10n.sessionNameInvalid;
-            if (session.state.sessions.any((s) => s.name == slug)) {
-              return l10n.sessionNameDuplicate(slug);
-            }
-            return null;
-          },
-        );
-        if (!mounted) return;
-        if (cubit.state.phase != PowerPhase.saveAs) return;
-        // Sheet has returned — do not maybePop an unrelated root route.
-        if (raw == null) {
-          _saveAsOpen = false;
-          cubit.dismiss();
-          return;
-        }
-        final slug = sessionSlug(raw);
-        if (slug == null) continue;
-        _saveAsOpen = false;
-        cubit.commitSaveAs(
-          _snapshot(),
-          name: slug,
-          save: () async {
-            // A Retry after the Save As already landed saves that session
-            // again instead of claiming the same name twice.
-            if (session.state.currentSessionName == slug) {
-              await session.save();
-            } else {
-              await session.saveAs(raw);
-            }
-            if (session.state.status == SessionStatus.failure) {
-              throw Exception(session.state.errorMessage ?? 'save failed');
-            }
-          },
-        );
-        return;
-      }
-    } finally {
-      _saveAsOpen = false;
-    }
   }
 }
 

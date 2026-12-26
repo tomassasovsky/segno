@@ -39,6 +39,8 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -48,10 +50,13 @@ import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -66,13 +71,15 @@ import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
-import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+import 'foot_alignment.dart';
+
+class _MockTempoSettings extends Mock implements TempoSettings;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -147,7 +154,6 @@ void main() {
   late PerformanceRepository performance;
   late FakeAudioEngine performanceEngine;
   // The free room an assigned Record performance sees; null is unknown.
-  int? freeBytes;
   late PerformanceRecorderCubit performanceRecorder;
   late BackingCubit backing;
   late BackingMixCubit backingMix;
@@ -156,6 +162,7 @@ void main() {
   late TempoCubit tempo;
   late RecordTimingCubit recordTiming;
   late PedalRepository pedalRepo;
+  late FadeSettings ownedFade;
   // The pedal link the band's Mute chip reads; none unless a test connects it.
   late PedalCubit pedalStatus;
   // The top bar's CPU readout; hidden unless a test gives it a figure.
@@ -197,7 +204,7 @@ void main() {
         clickModeReady: true,
       ),
     );
-    when(() => tempo.setTempo(any())).thenAnswer((_) async {});
+    when(() => tempo.setTempo(any())).thenAnswer((_) async => EngineResult.ok);
     when(() => tempo.setCountInBars(any())).thenAnswer((_) async {});
     when(() => tempo.setClickMode(any())).thenAnswer((_) async {});
     tracks = TracksCubit(settings: settings);
@@ -276,7 +283,6 @@ void main() {
     );
     addTearDown(pedalRepo.dispose);
     performanceEngine = FakeAudioEngine();
-    freeBytes = null;
     performance = PerformanceRepository(
       bootId: () => '',
       storageIo: NativeStorageIo.new,
@@ -287,7 +293,12 @@ void main() {
     fxPersistence = FxChainPersistence(looper: repository);
     mixSettings = testMixSettings(repository, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
-    final ownedFade = testFadeSettings();
+    ownedFade = testFadeSettings();
+    final tempoSettings = _MockTempoSettings();
+    when(() => tempoSettings.state).thenReturn(
+      const TempoState(clickModeReady: true, recordStartReady: true),
+    );
+    when(() => tempoSettings.stream).thenAnswer((_) => const Stream.empty());
     control = ControlCubit(
       sessions: SessionControls(),
       log: silentLog,
@@ -298,7 +309,7 @@ void main() {
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
-      freeSpaceBytes: (_) async => freeBytes,
+      tempo: tempoSettings,
       ownedValues: OwnedValuePort(
         looper: repository,
         clickVolume: FakeClickVolumeControl(),
@@ -325,7 +336,8 @@ void main() {
     backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
-    when(performanceRecorder.toggleArm).thenAnswer((_) async {});
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: true, announced: false));
   });
 
   /// Sets the live levels the meters read: the starting levels for a pump,
@@ -377,6 +389,7 @@ void main() {
           create: (_) =>
               FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
+        BlocProvider<ControlCubit>.value(value: control),
         // The edit panel over the stage, which openFx opens.
         BlocProvider(create: (_) => StageEditCubit()),
         BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
@@ -417,7 +430,6 @@ void main() {
                 BlocProvider<LooperBloc>.value(value: bloc),
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
-                BlocProvider<ControlCubit>.value(value: control),
                 BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
@@ -452,6 +464,9 @@ void main() {
                 // audio setup cubit (#453).
                 BlocProvider<AudioSetupCubit>.value(value: audioSetup),
                 BlocProvider<TempoCubit>.value(value: tempo),
+                BlocProvider<FadeDurationsCubit>(
+                  create: (_) => FadeDurationsCubit(settings: ownedFade),
+                ),
                 BlocProvider<RecordTimingCubit>.value(value: recordTiming),
                 BlocProvider<TunerCubit>(
                   create: (_) => TunerCubit(
@@ -541,6 +556,89 @@ void main() {
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
   });
+
+  // Pedals that do in a foot mode what they do in Tracks have no card there:
+  // Rec/Play, Stop, Mode and Bank, and Undo in FX and Multiply.
+  bool keepsItsJob(InteractionMode mode, PedalButton button) =>
+      switch (button) {
+        PedalButton.recPlay ||
+        PedalButton.stop ||
+        PedalButton.mode ||
+        PedalButton.bank => true,
+        PedalButton.undo =>
+          mode == InteractionMode.fx || mode == InteractionMode.multiply,
+        _ => false,
+      };
+  for (final mode in InteractionMode.values.where(
+    (mode) => !mode.isPlateState && mode != InteractionMode.backing,
+  )) {
+    for (final (rig, state) in [
+      (
+        'empty',
+        LooperState(
+          status: const EngineStatus(isConnected: true, devicePresent: true),
+          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
+        ),
+      ),
+      (
+        'recorded',
+        LooperState(
+          status: const EngineStatus(
+            sampleRate: 48000,
+            inputChannels: 2,
+            isConnected: true,
+            devicePresent: true,
+          ),
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              undoDepth: 1,
+              peelDepth: 1,
+              effects: [BuiltInEffect(type: TrackEffectType.delay)],
+            ),
+            const Track(
+              channel: 1,
+              state: TrackState.overdubbing,
+              lengthFrames: 48000,
+            ),
+            for (var i = 2; i < 8; i++) Track(channel: i),
+          ],
+        ),
+      ),
+    ]) {
+      testWidgets('a pedal has a light in ${mode.name} exactly while its card '
+          'can be pressed ($rig)', (tester) async {
+        when(() => repository.setTunerInput(input: any(named: 'input')))
+            .thenReturn(EngineResult.ok);
+        when(() => repository.setTunerMute(any())).thenReturn(EngineResult.ok);
+        seed(state);
+        control.setMode(mode);
+        await pump(tester);
+        pedalLink.hello();
+        await tester.pump(const Duration(milliseconds: 400));
+        final cards = {
+          for (final card in tester.widgetList<FootPedalTarget>(
+            find.byType(FootPedalTarget),
+          ))
+            card.pedal.button: card.pedal.enabled,
+        };
+        final frame = pedalLink.lastFrame!;
+        expect(
+          {
+            for (final button in PedalButton.values)
+              if (frame.isLit(button) &&
+                  (cards.containsKey(button) || !keepsItsJob(mode, button)))
+                button.name,
+          },
+          {
+            for (final MapEntry(:key, :value) in cards.entries)
+              if (value) key.name,
+          },
+        );
+      });
+    }
+  }
 
   testWidgets('Foot Mixer replaces the track run, and Mode leaves it', (
     tester,
@@ -1064,6 +1162,53 @@ void main() {
       expect(edits.state.open, isFalse);
     });
 
+    testWidgets('the idle close waits while a ? bubble is open (SEG-290)', (
+      tester,
+    ) async {
+      final edits = await open(tester);
+      edits
+        ..open(const FxDestination.liveInput(0))
+        ..showTab(StageEditTab.mix);
+      await settle(tester);
+      await settle(tester);
+      final l10n = tester.element(find.byKey(const Key('edit_panel'))).l10n;
+      final bubble = find.byKey(const Key('explain_bubble'));
+      await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 20));
+      expect(edits.state.open, isTrue);
+      expect(bubble, findsOneWidget);
+
+      await tester.tapAt(const Offset(960, 20));
+      await settle(tester);
+      expect(bubble, findsNothing);
+      await tester.pump(const Duration(seconds: 7));
+      expect(edits.state.open, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('a ? bubble that goes with its tab gives the idle close back '
+        '(SEG-290)', (tester) async {
+      final edits = await open(tester);
+      edits
+        ..open(const FxDestination.liveInput(0))
+        ..showTab(StageEditTab.mix);
+      await settle(tester);
+      await settle(tester);
+      final l10n = tester.element(find.byKey(const Key('edit_panel'))).l10n;
+      await tester.tap(find.byKey(Key('explain_${l10n.soundHearLive}')));
+      await settle(tester);
+      expect(find.byKey(const Key('explain_bubble')), findsOneWidget);
+      edits.showTab(StageEditTab.effects);
+      await settle(tester);
+      expect(find.byKey(const Key('explain_bubble')), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
     testWidgets('the idle close waits while the add sheet is open', (
       tester,
     ) async {
@@ -1116,7 +1261,11 @@ void main() {
       bool chainOn = true,
       List<Lane> lanes = const [Lane(inputChannel: 0)],
       List<TrackEffect>? effects,
+      Set<FxAddress> held = const {},
     }) => LooperState(
+      fxHeld: held,
+      fxHoldNotice: held.toList(),
+      status: const EngineStatus(inputChannels: 2),
       tracks: [
         const Track(state: TrackState.playing, lengthFrames: 1000),
         Track(
@@ -1308,18 +1457,128 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
-      final edits = await openOn(
-        tester,
-        rig(),
-        destination: const FxDestination.allTracks(),
-      );
-      expect(find.text('All tracks'), findsWidgets);
-      expect(find.text('Effects on all eight together'), findsOneWidget);
-      expect(find.text('Effects on'), findsNothing);
-      edits.dismiss();
-      await settle(tester);
-    });
+    for (final (what, destination) in [
+      ('an input', const FxDestination.liveInput(0)),
+      ('a track', const FxDestination.recordedTrack(1)),
+      ('a take', FxDestination.recordedTrack(1, part: FxTrackPart.part(1))),
+    ]) {
+      testWidgets('the chain of $what held off for room reads off, and its '
+          'switch asks for on without storing off', (tester) async {
+        final address = destination.address!;
+        when(repository.allMonitors)
+            .thenReturn({0: InputMonitor(input: 0, effects: chain)});
+        when(() => repository.monitorEffects(0)).thenReturn(chain);
+        when(() => repository.monitorChainEnabled(0)).thenReturn(true);
+        when(() => repository.laneEffects(1, 1)).thenReturn(chain);
+        when(() => repository.laneChainEnabled(1, 1)).thenReturn(true);
+        when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+        final edits = await openOn(
+          tester,
+          rig(
+            lanes: [
+              const Lane(inputChannel: 0),
+              Lane(inputChannel: 1, effects: chain),
+            ],
+            held: {address},
+          ),
+          destination: destination,
+        );
+        when(() => repository.fxChainHeld(address)).thenReturn(true);
+        tester
+            .element(find.byType(TracksView))
+            .read<MonitorCubit>()
+            .projectFromRepository();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('fx_chain_no_room')), findsOneWidget);
+        expect(find.text('No processing left'), findsOneWidget);
+        expect(find.text('Remove an effect'), findsOneWidget);
+        expect(find.text('Push to turn the chain on'), findsNothing);
+        expect(find.textContaining('plays dry'), findsNothing);
+        expect(find.text('Chain off'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('fx_chain_switch')));
+        await tester.pump();
+        // Refused for room, so the switch the player left on stays on. The
+        // panel says why, so the band does not.
+        expect(find.byKey(const Key('notice_bar_text')), findsNothing);
+        verifyNever(
+          () => repository.setMonitorChainEnabled(
+            input: any(named: 'input'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => repository.setTrackChainEnabled(
+            channel: any(named: 'channel'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        verifyNever(
+          () => repository.setLaneChainEnabled(
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+            enabled: any(named: 'enabled'),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 7));
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
+
+    for (final (what, others, said) in [
+      (
+        'the band leaves out that effects are off while the panel is open on '
+            'the one chain that is',
+        <FxAddress>{},
+        false,
+      ),
+      (
+        'the band says effects are off while the panel speaks for only one '
+            'of them',
+        {const FxAddress(stage: FxStage.allTracks)},
+        true,
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        const track = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(any())).thenReturn(false);
+        final edits = await openOn(tester, rig(held: {track, ...others}));
+        notices.raise(
+          Notice(
+            id: AppNoticeId.fxHeld,
+            tone: NoticeTone.warning,
+            title: (l10n) => l10n.fxHeldTitle,
+          ),
+        );
+        addTearDown(() => notices.clear(AppNoticeId.fxHeld));
+        await settle(tester);
+        expect(find.text('Effects off'), said ? findsOneWidget : findsNothing);
+        edits.dismiss();
+        await settle(tester);
+        expect(find.text('Effects off'), findsOneWidget);
+      });
+    }
+
+    for (final (what, chainOn, fits) in [
+      ('there is room for again', true, true),
+      ('the player switched off', false, false),
+    ]) {
+      testWidgets('a held chain $what does not ask for another effect to be '
+          'turned off', (tester) async {
+        const address = FxAddress(stage: FxStage.track, index: 1);
+        when(() => repository.fxHeldChainFits(address)).thenReturn(fits);
+        final edits = await openOn(
+          tester,
+          rig(chainOn: chainOn, held: {address}),
+        );
+        expect(find.textContaining('plays dry'), findsOneWidget);
+        expect(find.byKey(const Key('fx_chain_no_room')), findsNothing);
+        expect(find.text('Chain off'), findsOneWidget);
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
 
     Future<void> openRackMenu(WidgetTester tester) async {
       // The name itself: the line beside it is not the pill.
@@ -1334,6 +1593,116 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('fx_rack_options')), findsOneWidget);
     }
+
+    // What a chain costs in these tests: 100 for each effect that is on, and
+    // more the higher its settings.
+    int cost(Map<FxAddress, List<TrackEffect>> chains) => [
+      for (final fx in chains.values.expand((chain) => chain))
+        if (fx is BuiltInEffect && fx.enabled && !(fx.rack?.bypassed ?? false))
+          100 + (fx.params.fold<double>(0, (a, b) => a + b) * 100).round(),
+    ].fold(0, (a, b) => a + b);
+
+    final offDrive = BuiltInEffect(
+      type: TrackEffectType.drive,
+      slotId: 'd1',
+      enabled: false,
+    );
+    final lowDrive = BuiltInEffect(type: TrackEffectType.drive, slotId: 'd1');
+    for (final (what, effects, said, act) in [
+      (
+        'adding an effect',
+        chain,
+        'No processing left to add this',
+        (WidgetTester tester, VoidCallback fill) async {
+          tester
+              .element(find.byType(TracksView))
+              .read<StageEditCubit>()
+              .startAdding();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tap(find.byKey(const Key('fx_add_singles')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          // The sheet weighed it when it opened; the room went after that.
+          fill();
+          await tester.tap(
+            find.byKey(const ValueKey(('fx_add_single', 'drive'))),
+          );
+        },
+      ),
+      (
+        'switching an effect on',
+        [offDrive],
+        'No processing left to turn this on',
+        (WidgetTester tester, VoidCallback fill) async {
+          fill();
+          Actions.invoke(
+            FocusManager.instance.primaryFocus!.context!,
+            const StageEncoderPressIntent(),
+          );
+        },
+      ),
+      (
+        'switching a rack on',
+        [
+          for (final fx in chain.take(2).cast<BuiltInEffect>())
+            fx.copyWith(rack: rack.copyWith(bypassed: true)),
+        ],
+        'No processing left to turn this on',
+        (WidgetTester tester, VoidCallback fill) async {
+          await openRackMenu(tester);
+          fill();
+          await tester.tap(find.byKey(const Key('fx_rack_option_on')));
+        },
+      ),
+      (
+        'turning a setting up',
+        [
+          lowDrive.copyWith(params: [for (final _ in lowDrive.params) 0]),
+        ],
+        'No processing left for this setting',
+        (WidgetTester tester, VoidCallback fill) {
+          fill();
+          return doubleTap(tester, 0);
+        },
+      ),
+    ]) {
+      testWidgets('$what with no room says so', (tester) async {
+        final edits = await openOn(tester, rig(effects: effects));
+        when(
+          () => repository.fxGrowthNs(
+            any(),
+            chainSwitches: any(named: 'chainSwitches'),
+          ),
+        ).thenAnswer(
+          (call) => cost(
+            call.positionalArguments.first as Map<FxAddress, List<TrackEffect>>,
+          ),
+        );
+        await act(tester, () {
+          when(() => repository.fxRoomNs).thenReturn(0);
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(said), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        edits.dismiss();
+        await settle(tester);
+      });
+    }
+
+    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(),
+        destination: const FxDestination.allTracks(),
+      );
+      expect(find.text('All tracks'), findsWidgets);
+      expect(find.text('Effects on all eight together'), findsOneWidget);
+      expect(find.text('Effects on'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
 
     testWidgets("a rack's menu switches it, and names its rows "
         '(FxRackOptions)', (tester) async {
@@ -1947,6 +2316,40 @@ void main() {
     });
   });
 
+  testWidgets('a refused Tempo pedal says why, and a refused Clear tempo that '
+      'it was not cleared', (tester) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(isConnected: true, devicePresent: true),
+        tracks: [Track()],
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tempoFollow: TempoFollowState.busy,
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.tempo);
+    await tester.pump();
+    control.activateFootTempoPedal(PedalButton.undo);
+    await tester.pump();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final why = l10n.readoutPanelBusy;
+    var notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.tempoRefused);
+    expect(notice.title(l10n), why);
+
+    control.activateFootTempoPedal(PedalButton.clear, hold: true);
+    await tester.pump();
+    notice = notices.state.message!.notice;
+    expect(notice.id, AppNoticeId.tempoClearRefused);
+    expect(notice.title(l10n), l10n.loopTempoClearRefused);
+    expect(notice.body!(l10n), why);
+    notices.clear(AppNoticeId.tempoClearRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   for (final activation in [
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.space,
@@ -1959,14 +2362,8 @@ void main() {
         control.setMode(InteractionMode.mixer);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
-        Focus.of(
-          tester.element(
-            find.descendant(
-              of: find.byKey(const Key('foot_pedal_mode')),
-              matching: find.byType(AnimatedOpacity),
-            ),
-          ),
-        ).requestFocus();
+        Focus.of(tester.element(find.byKey(const Key('foot_cell_mode'))))
+            .requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(activation);
         await tester.pump();
@@ -2183,6 +2580,77 @@ void main() {
         expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
       });
     }
+
+    testWidgets('a tap leaves a mode entered from Mute for Mute', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.peel);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_foot_mode')));
+      await tester.pumpAndSettle();
+      expect(control.state.mode, InteractionMode.mute);
+    });
+  });
+
+  testWidgets('a keyboard Undo in Peel brings back the peeled layer, not the '
+      "selected track's own edit (SEG-157)", (tester) async {
+    seed(
+      const LooperState(
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 48000),
+          Track(
+            channel: 1,
+            state: TrackState.playing,
+            lengthFrames: 48000,
+            historySeq: 7,
+          ),
+        ],
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.peel);
+    await tester.pump();
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    }
+
+    when(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verifyNever(
+      () => repository.undo(
+        channel: any(named: 'channel'),
+        restoresClear: any(named: 'restoresClear'),
+      ),
+    );
+    control.emit(
+      control.state.copyWith(footPeeled: const [(channel: 1, seq: 7)]),
+    );
+    await undo();
+    verifyNever(() => bloc.add(const LooperUndoPressed(0)));
+    verify(() => repository.undo(channel: 1, restoresClear: false)).called(1);
+
+    // Redo goes through the controls too, which see what it peels again.
+    when(() => repository.redo(channel: any(named: 'channel')))
+        .thenReturn(EngineResult.ok);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    verifyNever(() => bloc.add(const LooperRedoPressed(0)));
+    verify(() => repository.redo()).called(1);
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
@@ -2348,57 +2816,50 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  for (final lowDisk in [false, true]) {
-    testWidgets('an assigned Record performance the rig refuses says why '
-        '(lowDisk: $lowDisk)', (tester) async {
-      tester.view
-        ..physicalSize = const Size(1920, 1080)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      seed(const LooperState(tracks: [Track()]));
-      if (lowDisk) {
-        freeBytes = 1;
-      } else {
-        performanceEngine.perfArmResult = le.EngineResult.invalid;
-      }
-      pedalLink.hello();
-      await tester.runAsync(
-        () => control.setPedalSetup(
-          const PedalSetup().withCustom(
-            PedalButton.stop,
-            bank: 0,
-            pair: const ControlGesturePair(
-              press: CommandAction(ControlCommand.recordPerformance),
-            ),
+  testWidgets('an assigned Record performance refused without a reason of '
+      "the recorder's own names the action", (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    seed(const LooperState(tracks: [Track()]));
+    when(performanceRecorder.toggleArm)
+        .thenAnswer((_) async => (accepted: false, announced: false));
+    final toggles = answerPerformanceToggles(control, performanceRecorder);
+    addTearDown(() => unawaited(toggles.cancel()));
+    pedalLink.hello();
+    await tester.runAsync(
+      () => control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.stop,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: CommandAction(ControlCommand.recordPerformance),
           ),
         ),
-      );
-      await pump(tester);
-      control.setMode(InteractionMode.custom);
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        pedalLink.press(PedalButton.stop, down: true);
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        pedalLink.press(PedalButton.stop, down: false);
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await tester.pumpAndSettle();
-      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(
-        said.titles,
-        contains(
-          lowDisk
-              ? l10n.perfLowDiskBlocked
-              : l10n.assignedActionRefused(l10n.actionRecordPerformance),
-        ),
-      );
-      expect(control.state.assignedActionFailure, 1);
-      expect(performanceEngine.perfArmCalls, lowDisk ? 0 : 1);
-      notices.clear(AppNoticeId.assignedActionRefused);
-      await tester.pump(const Duration(seconds: 10));
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.custom);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      pedalLink.press(PedalButton.stop, down: true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      pedalLink.press(PedalButton.stop, down: false);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     });
-  }
+    await tester.pumpAndSettle();
+    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(
+      said.titles,
+      contains(l10n.assignedActionRefused(l10n.actionRecordPerformance)),
+    );
+    expect(control.state.assignedActionFailure, 1);
+    verify(performanceRecorder.toggleArm).called(1);
+    notices.clear(AppNoticeId.assignedActionRefused);
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('a refused assignment is named in its notice', (tester) async {
     tester.view
@@ -2758,6 +3219,68 @@ void main() {
       verify(() => tempo.setTempo(85)).called(1);
     });
 
+    testWidgets('half and double build on a step before it reads back', (
+      tester,
+    ) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.tap(key('stage_tempo_half'));
+      verify(() => tempo.setTempo(42.5)).called(1);
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(41.5)).called(1);
+      await tester.tap(key('stage_tempo_double'));
+      verify(() => tempo.setTempo(83)).called(1);
+    });
+
+    testWidgets('a tempo refused with no reason says it did not change', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.invalid);
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      await tester.tap(key('stage_tempo_plus'));
+      await tester.pump();
+      expect(
+        tester.widget<AppText>(key('stage_tempo_note')).data,
+        'Tempo not changed',
+      );
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a tempo too slow for the loops is refused on the line', (
+      tester,
+    ) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.capacity);
+      seed(
+        const LooperState(
+          transport: manual,
+          tracks: [Track()],
+          tempoFollow: TempoFollowState.retimes,
+        ),
+      );
+      await pump(tester);
+      await open(tester);
+      final size = tester.getSize(key('stage_tempo_panel'));
+
+      await tester.tap(key('stage_tempo_half'));
+      await tester.pump();
+      const why = 'Too slow: the loops would be too long.';
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, why);
+      expect(tester.getSize(key('stage_tempo_panel')), size);
+      // A refused step does not count towards the next.
+      await tester.tap(key('stage_tempo_minus'));
+      await tester.pump();
+      await tester.tap(key('stage_tempo_minus'));
+      verify(() => tempo.setTempo(83)).called(2);
+      await tester.pump(const Duration(seconds: 7));
+      expect(tester.widget<AppText>(key('stage_tempo_note')).data, isNot(why));
+    });
+
     testWidgets('a step whose result never arrives stops standing in after '
         'a second', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));
@@ -2846,7 +3369,7 @@ void main() {
         tester.widget<StagePanelTap>(key('stage_click_rec')).selected,
         isTrue,
       );
-      for (final name in ['Off', 'Recording', 'First take', 'Always']) {
+      for (final name in ['Off', 'Recording', 'First loop', 'Always']) {
         expect(
           find.descendant(
             of: key('stage_tempo_panel'),
@@ -2898,6 +3421,7 @@ void main() {
           'stage_tempo_tap',
           'stage_tempo_half',
           'stage_tempo_double',
+          'stage_tempo_clear',
         ]) {
           expect(button(tester, control).onTap, isNull);
         }
@@ -2919,22 +3443,50 @@ void main() {
       });
     }
 
-    testWidgets('a tempo a MIDI clock sets is locked', (tester) async {
-      seed(
-        const LooperState(
-          transport: TransportState(
-            tempoBpm: 84,
-            tempoSource: TempoSource.external,
+    for (final (name, transport, up, down) in [
+      ('no tempo yet', const TransportState(), 121.0, 120.0),
+      ('a tempo nothing used', manual, 85.0, 84.0),
+    ]) {
+      testWidgets('over loops recorded with no tempo, with $name, minus, plus '
+          'and Tap tempo work', (tester) async {
+        seed(
+          LooperState(
+            transport: transport,
+            tracks: const [Track(state: TrackState.playing, lengthFrames: 100)],
           ),
-          tracks: [Track()],
-        ),
-      );
-      await pump(tester);
-      await open(tester);
+        );
+        await pump(tester);
+        await open(tester);
 
-      expect(button(tester, 'stage_tempo_plus').onTap, isNull);
-      await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
-      verifyNever(() => tempo.setTempo(any()));
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(up)).called(1);
+        await tester.tap(key('stage_tempo_minus'));
+        verify(() => tempo.setTempo(down)).called(1);
+        await tester.tap(key('stage_tempo_tap'));
+        verify(() => tempo.tapTempo()).called(1);
+        expect(find.text('Locked: the loops have no bar grid.'), findsNothing);
+      });
+    }
+
+    testWidgets('a tempo a MIDI clock sets is locked, also before the clock '
+        'arrives', (tester) async {
+      for (final transport in const [
+        TransportState(tempoBpm: 84, tempoSource: TempoSource.external),
+        TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+          clock: ClockStatus(state: ClockState.waiting),
+        ),
+      ]) {
+        seed(LooperState(transport: transport, tracks: const [Track()]));
+        await pump(tester);
+        await open(tester);
+
+        expect(button(tester, 'stage_tempo_plus').onTap, isNull);
+        await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
+        verifyNever(() => tempo.setTempo(any()));
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('while recorded loops follow, the tempo stays live under '
@@ -3102,7 +3654,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
+
+      // The tempo panel opened from elsewhere replaces the backing's.
+      StageTempoPanelHost.show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_backing_panel'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
     });
+
+    for (final (name, open, panel) in [
+      ('tempo', openTempoPanel, 'stage_tempo_panel'),
+      ('backing', openBackingPanel, 'stage_backing_panel'),
+    ]) {
+      testWidgets('the $name panel opens over Speed, on its band', (
+        tester,
+      ) async {
+        control.setMode(InteractionMode.speed);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        open();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(control.state.mode, InteractionMode.speed);
+        expect(key(panel), findsOneWidget);
+      });
+    }
 
     testWidgets('a second tap on the tempo closes it, with its motion, and '
         'it opens and closes again after (SEG-232)', (tester) async {
@@ -3155,6 +3732,39 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(pushed, isEmpty);
+    });
+
+    testWidgets('a push or Escape with a ? bubble open closes only the bubble '
+        '(SEG-290)', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      final l10n = tester.element(key('stage_tempo_panel')).l10n;
+      Future<void> push() async => Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const StageEncoderPressIntent(),
+      );
+
+      for (final close in [
+        push,
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      ]) {
+        await tester.tap(key('explain_${l10n.loopTempoHearClick}'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(key('explain_bubble'), findsOneWidget);
+        await close();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+        expect(key('explain_bubble'), findsNothing);
+        expect(key('stage_tempo_panel'), findsOneWidget);
+      }
+      // The next push is the panel's again: nothing is chosen, so it closes.
+      await push();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(key('stage_tempo_panel'), findsNothing);
     });
 
     testWidgets('Escape closes it', (tester) async {
@@ -3265,6 +3875,40 @@ void main() {
     verifyNever(() => bloc.add(const LooperRecordPressed(1)));
     expect(control.state.cursor, 1);
   });
+
+  for (final (bypassed, spoken) in [
+    (false, 'Transposed +2 semitones'),
+    (true, 'Transpose +2 semitones, bypassed'),
+  ]) {
+    testWidgets("a transposed track wears its pitch in its loop's corner and "
+        'says so (bypassed: $bypassed)', (tester) async {
+      seed(
+        LooperState(
+          transposeBypass: bypassed,
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              transpose: (stored: 2, effective: bypassed ? 0 : 2),
+            ),
+            const Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 48000,
+            ),
+          ],
+        ),
+      );
+      await pump(tester);
+      final tile = find.byKey(const Key('tracks_tile_0'));
+      expect(
+        tester.getRect(find.byKey(const Key('tracks_transpose_0'))).bottomLeft,
+        tester.getRect(tile).bottomLeft + const Offset(12, -12),
+      );
+      expect(find.byKey(const Key('tracks_transpose_1')), findsNothing);
+      expect(tester.getSemantics(tile).label, contains(spoken));
+    });
+  }
 
   group('the FX chip', () {
     final rig = LooperState(
@@ -3398,6 +4042,53 @@ void main() {
     verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     verifyNever(() => bloc.add(const LooperMuteToggled(1)));
     expect(control.state.cursor, 1); // the digit still selects
+  });
+
+  testWidgets('a number key on a chain held off for room is refused with '
+      'why', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    control.setMode(InteractionMode.fx);
+    seed(
+      LooperState(
+        tracks: const [Track(), Track(channel: 1)],
+        fxHeld: {address},
+      ),
+    );
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(said.titles, contains('No processing left to turn this on'));
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
+    verifyNever(
+      () => repository.setTrackChainEnabled(channel: 1, enabled: false),
+    );
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a chain switch refused for room says so outside FX mode, where '
+      'a MIDI toggle can ask for it', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
+    await pump(tester);
+    expect(control.state.mode, isNot(InteractionMode.fx));
+    control.toggleTrackChain(1);
+    await tester.pump();
+    expect(said.titles, contains('No processing left to turn this on'));
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('a number key runs its track switch binding in FX mode, bank '
@@ -3800,8 +4491,7 @@ void main() {
     });
 
     testWidgets('names the beats left to the loop start', (tester) async {
-      when(() => repository.playhead)
-          .thenReturn(const Playhead(tracks: [0.75]));
+      when(() => repository.playhead).thenReturn(const Playhead(loop: 0.75));
       seed(counting(quantize: GridDivision.off));
       await pump(tester);
       expect(find.text('starts in 2 beats'), findsOneWidget);
@@ -3987,6 +4677,33 @@ void main() {
       expect(find.text('Next bar'), findsNothing);
     });
 
+    testWidgets('a Record waiting for the MIDI clock says so, and then waits '
+        'for its Play', (tester) async {
+      for (final (state, words) in const [
+        (ClockState.waiting, 'Waiting for clock'),
+        (ClockState.lost, 'Waiting for clock'),
+        (ClockState.synced, 'Waiting for Play'),
+      ]) {
+        seed(
+          LooperState(
+            transport: TransportState(clock: ClockStatus(state: state)),
+            tracks: const [
+              Track(pending: true, pendingTrigger: ArmTrigger.clock),
+            ],
+          ),
+        );
+        await pump(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tracks_queued_0')),
+            matching: find.text(words),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets("an overdub's punch-out reads Play at the loop start, whatever "
         'the grid', (tester) async {
       seed(
@@ -4161,7 +4878,7 @@ void main() {
 
     expect(find.text('GUITAR'), findsOneWidget);
     expect(find.text('TRACK 1'), findsNothing);
-    expect(await settings.loadTrackName(0), 'GUITAR');
+    expect(await settings.loadTrackNames(), {0: 'GUITAR'});
   });
 
   group('mute-mode visuals', () {
@@ -4375,6 +5092,46 @@ void main() {
       expect(run.top, greaterThan(bar.bottom));
     });
 
+    testWidgets("the band says what another device's clock does, and keeps its "
+        'width', (tester) async {
+      Finder clock() => find.byKey(const Key('stage_band_clock'));
+      var width = 0.0;
+      for (final (state, words) in const [
+        (ClockState.internal, null),
+        (ClockState.waiting, 'Waiting for clock'),
+        (ClockState.synced, 'Sets the tempo'),
+        (ClockState.lost, 'Clock lost'),
+      ]) {
+        seed(
+          LooperState(
+            transport: TransportState(
+              tempoBpm: 84,
+              clock: ClockStatus(state: state),
+            ),
+            tracks: const [Track()],
+          ),
+        );
+        await pump(tester);
+        await tester.pumpAndSettle();
+        if (words == null) {
+          expect(clock(), findsNothing);
+        } else {
+          expect(
+            tester
+                .widget<AppText>(
+                  find.byKey(const Key('stage_band_clock_state')),
+                )
+                .data,
+            words,
+          );
+          final now = tester.getSize(clock()).width;
+          expect(now, width == 0 ? now : width);
+          width = now;
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('the band shows no Loop speed at 1x', (tester) async {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
@@ -4397,6 +5154,15 @@ void main() {
       );
       final mode = tester.getRect(find.byKey(const Key('stage_band_mode')));
       expect(tester.getRect(marker).right, lessThan(mode.left));
+      // Both blocks have two lines, on the same two baselines.
+      expectLevel(tester, [
+        find.descendant(of: marker, matching: find.text('2×')),
+        find.byKey(const Key('stage_band_mode_name')),
+      ]);
+      expectLevel(tester, [
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        find.byKey(const Key('stage_band_start_rule')),
+      ]);
     });
 
     testWidgets('the band reads the tempo, the loop mode and its start rule', (
@@ -4619,6 +5385,22 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
     }
+
+    testWidgets("a scaled band keeps a message's line on its edge (SEG-274)", (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester, size: const Size(1024, 600));
+      notices.show(Notice(id: 'saved', title: (_) => 'Saved'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final band = tester.getRect(find.byKey(const Key('stage_top_bar')));
+      final line = tester.getRect(
+        find.byKey(const Key('notice_bar_time_left')),
+      );
+      expect(line.bottom, moreOrLessEquals(band.bottom, epsilon: 0.5));
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
@@ -4954,6 +5736,40 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
     }
+
+    testWidgets('a take saved by a second try during a shutdown is not said '
+        'to be unsaved once Segno stays on (SEG-275)', (tester) async {
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: const PerformanceRecorderFinalizing(),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      Future<void> become(PerformanceRecorderState state) async {
+        states.add(state);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      const notSaved = PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      );
+      notices.setHeld(held: true);
+      await become(notSaved);
+      await become(const PerformanceRecorderFinalizing());
+      await become(const PerformanceRecorderRendering(percent: 10));
+      notices.setHeld(held: false);
+      await tester.pump();
+      expect(notices.state.message, isNull);
+
+      // A second try that fails too says so.
+      await become(notSaved);
+      expect(notices.state.message, isNotNull);
+      await tester.pump(const Duration(seconds: 30));
+    });
 
     testWidgets('a saved take says so in the band, with its length, its '
         'tracks and the way to the Library; nothing opens (SEG-232)', (
@@ -5460,6 +6276,93 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    for (final (name, size, message) in const [
+      ('a message', Size(1920, 1080), true),
+      ('a narrow window', Size(1280, 800), false),
+    ]) {
+      testWidgets('beside $name the recording warnings are one mark, clear '
+          'of the timer (SEG-145)', (tester) async {
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        const take = PerformanceRecorderArmed(
+          elapsed: Duration(seconds: 4),
+          overrun: false,
+        );
+        whenListen(performanceRecorder, states.stream, initialState: take);
+        seed(const LooperState(tracks: [Track()]));
+        if (!message) {
+          backing = stageBacking(
+            const BackingCubitState(
+              backing: BackingState(
+                loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              ),
+            ),
+          );
+        }
+        Future<void> settle() async {
+          for (var frame = 0; frame < 60; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+
+        await pump(tester, size: size);
+        if (message) {
+          notices.raise(
+            Notice(
+              id: 'lost',
+              tone: NoticeTone.critical,
+              title: (_) => 'Audio device lost, and a long explanation of it',
+            ),
+          );
+        }
+        await settle();
+        final timer = find.byKey(const Key('stage_rec_timer'));
+        final words = find.byType(StageNoticeMessage);
+        states.add(
+          const PerformanceRecorderArmed(
+            elapsed: Duration(seconds: 4),
+            overrun: true,
+            lowDiskWarning: true,
+          ),
+        );
+        await settle();
+        expect(find.semantics.byLabel('Low space, Dropouts'), findsOne);
+        expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
+        // No smaller than a message's own mark, with the band's gap between
+        // it and the timer.
+        final mark = tester.getRect(
+          find.descendant(
+            of: find.byType(StageRecWarnings),
+            matching: find.byType(StageGlyphView),
+          ),
+        );
+        final scale = StageTopBar.rowScale(size.width);
+        expect(mark.width, greaterThanOrEqualTo(30 * scale));
+        expect(
+          mark.left - tester.getRect(timer).right,
+          greaterThanOrEqualTo(StageBandStatus.gap * scale - 0.01),
+        );
+        if (message) {
+          // The timer gives up its word, so the message keeps its room.
+          expect(find.text('REC'), findsNothing);
+          expect(find.text('00:04'), findsOneWidget);
+        }
+        final messageBefore = tester.getRect(words);
+
+        if (message) {
+          notices.clear('lost');
+          // The message keeps its room while it fades.
+          for (var frame = 0; frame < 6; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(tester.getRect(words), messageBefore);
+          }
+          await settle();
+          expect(find.byKey(const Key('stage_rec_low_space')), findsOneWidget);
+          expect(find.byKey(const Key('stage_rec_dropouts')), findsOneWidget);
+        }
+      });
+    }
+
     testWidgets('a stop that fails and leaves the take recording says so '
         '(#1639)', (tester) async {
       whenListen(
@@ -5801,6 +6704,29 @@ void main() {
         expect(notices.state.message, isNull);
         await tester.pump(const Duration(seconds: 10));
       });
+    });
+
+    testWidgets('one refused while a session opens says why (SEG-294)', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          tracks: [Track(state: TrackState.playing, lengthFrames: 48000)],
+        ),
+      );
+      await pump(tester);
+      fxPersistence.reserveSessionLoad();
+
+      control.clearAll();
+      await tester.pump();
+
+      expect(
+        said.titles,
+        contains('A session is opening. Try again when it has opened.'),
+      );
+      verifyNever(() => repository.clearAll(any()));
+      notices.clear(AppNoticeId.assignedActionRefused);
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('an empty-rig clear-all shows no toast', (tester) async {
@@ -6298,6 +7224,32 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('^Unmute ')), findsOneWidget);
       await tester.tap(find.byKey(const Key('tracks_mute_0')));
       verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
+    });
+
+    testWidgets('a track that plays in reverse wears REV, and its tile says '
+        'so (SEG-143)', (tester) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              reversed: true,
+            ),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.text('REV'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_column_0')),
+          matching: find.byType(ReverseMark),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel(RegExp('Reverse')), findsOneWidget);
     });
 
     testWidgets('a Song names the pedal action on a column that is not '

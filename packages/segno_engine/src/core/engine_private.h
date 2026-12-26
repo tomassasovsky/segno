@@ -20,6 +20,7 @@
  * relying on it arriving transitively via lockfree_ring.h. <string.h> backs the
  * memcpy-based float<->bits helpers below. */
 #include <math.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -29,7 +30,8 @@
 #include "engine_fx_lx_slicer.h" /* le_lx_slicer (the Looper X's Slicer) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring (retired-layer persistence) */
 #include "le_device_backend.h" /* le_device_backend (the device-backend seam) */
-#include "le_midi_clock.h"     /* le_midi_clock_gen (C1 24-PPQN clock-send emitter) */
+#include "le_clock_send.h"     /* le_clock_anchor, le_clock_out (#1228 Part 6) */
+#include "le_midi_out_port.h"  /* le_midi_out_port */
 #include "le_midi_port.h"      /* le_midi_port (the native MIDI input sink, #1228) */
 
 /* What le_midi_ports_drain hands its consumers, in ring order (#1228). */
@@ -52,27 +54,16 @@ typedef enum le_midi_dispatch_kind {
                                 * / LE_MAX_MONITORED_INPUTS / LE_FX_MAX /
                                 * LE_FX_PARAMS / LE_VIZ_POINTS */
 #include "instrument_devices.h" /* LE_INST_DEVICE_COUNT */
+#include "instrument_fx.h"      /* le_fx_slot */
 #include "miniaudio.h"         /* ma_device, ma_context, ma_device_id */
 #include "perf_log_ring.h"     /* le_perf_log_ring (performance event log) */
+#include "tempo_grid.h"        /* le_grid_frames_per_bar (le_retime_length) */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define LE_RING_CAPACITY 256u
-
-/* MIDI clock output ring (C1, D15): audio-thread producer, drained by
- * whichever consumer forwards the bytes to le_midi_out_send (a native test's
- * direct le_ring_pop today; a future Dart poll loop, mirroring the existing
- * loop-top-pulse architecture, once a destination port is wired). Reuses
- * le_ring/le_command wholesale rather than inventing a byte-sized ring — one
- * command-sized slot per raw status byte (in `.code`) is negligible waste for
- * a control-rate consumer, and it means this ring needs no new push/pop
- * implementation to review. Capacity generously covers even a multi-bar test
- * run between drains: at the fastest supported tempo (300 BPM) one PPQN tick
- * is ~8.3 ms of audio, so 24 * 300 / 60 ≈ 120 ticks/s — comfortably inside a
- * few seconds of undrained backlog. */
-#define LE_MIDI_CLOCK_RING_CAPACITY 1024u
 
 /* Performance event log (part 3): the largest burst one callback logs is a
  * take start or a Bounce that publishes every lane's chain (SEG-199): each
@@ -657,6 +648,9 @@ typedef struct le_live {
   float gate[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK];
   float ord[LE_MAX_MONITORED_INPUTS][LE_FX_BLOCK]; /* left on the input's
                                                     * ordinary path */
+  /* What the capture's log last said (LE_PLOG_LIVE_TRACK): -1 for none. */
+  int32_t logged_track;
+  uint64_t logged_inputs;
 } le_live;
 
 /* One worker's telemetry, written by that worker only (le_fx_workers_
@@ -1570,6 +1564,48 @@ static inline le_hist_entry le_hist_layer(int32_t slot) {
 /* le_track::park's flag (#1782); its low LE_MAX_LANES bits are lanes. */
 #define LE_PARK_ARMED 0x80000000u
 
+/* le_track::pending_trigger and LE_CMD_ARM's: the take waits for the external
+ * clock (#1228 Part 5). */
+#define LE_ARM_CLOCK 2
+
+/* The Sync fold (SEG-200): what is still to do to bring a take the
+ * phase-locked head wrote past its length into that length, as a fixed
+ * multiple's write head would have wrapped it, and to lay what was played past
+ * the length over its start as an overdub (SEG-276). It runs in bounded runs
+ * (le_fold_step), in the order playback and the dub's write head reach the
+ * destinations.
+ *   left      destination positions still to visit (0: no fold);
+ *   q         the next destination position, in [0, len);
+ *   len       the take's length L;
+ *   src0      the take's first frame's index (record_start - offset);
+ *   kept      how many of the take's frames L keeps (<= L);
+ *   wrap      the write head's own wrap (a fixed multiple's), 0 for none;
+ *   slot      the live slot it moves within;
+ *   shadow    the slot that gets the take alone, the overdub's undo layer
+ *             (-1: none);
+ *   extra     how many frames were played past L and are kept (0: none);
+ *   from      the first of them the overdub holds: the ones before it lie in
+ *             the take, where the latency offset left its start unwritten;
+ *   fade      frames of the overdub's fade in, and out unless `on`;
+ *   on        a dub goes on from the overdub's end, so that is not faded;
+ *   seam      frames of the take's head that its continuation fades into
+ *             (#728), 0 for none. */
+typedef struct le_fold {
+  int32_t left;
+  int32_t q;
+  int32_t len;
+  int32_t src0;
+  int32_t kept;
+  int32_t wrap;
+  int32_t slot;
+  int32_t shadow;
+  int32_t extra;
+  int32_t from;
+  int32_t fade;
+  int32_t on;
+  int32_t seam;
+} le_fold;
+
 typedef struct le_track {
   _Atomic uint32_t a_gain_bits; /* independent whole-track playback gain */
   le_fade fade; /* callback-owned; never changes saved Mixer gain */
@@ -1696,6 +1732,10 @@ typedef struct le_track {
   int32_t dub_len;   /* pass length (track len), latched at session start */
   int32_t dub_offset; /* record offset latched for the whole dub session, so a
                        * mid-dub offset change cannot tear the trajectory */
+  int32_t dub_base; /* the loop the pass's write head wraps at (trk_len in
+                     * mix_tracks_frame), latched with the start point: a tempo
+                     * change may give the shared clock another length while the
+                     * drain still walks */
   int32_t dub_start_vpos; /* trajectory point (base-loop position + segment) */
   int32_t dub_start_vseg; /* of the pass's first backed-up write */
   int32_t dub_vpos; /* drain cursor: the NEXT position to complete, walking */
@@ -1929,21 +1969,47 @@ typedef struct le_track {
   _Atomic uint32_t a_audio_rev;
   /* The content key Transpose's source renders key on (#1179 Part 3a review,
    * M1). It follows a_audio_rev (le_audio_rev_bump stores the new revision)
-   * except at an Undo, Redo or Peel swap, which re-points a_live at a slot
-   * whose PCM has not changed since it last sounded: the swap restores that
+   * except where the PCM has not changed: a swap to a slot that sounded
+   * before (Undo, Redo, Peel, a length edit's or a Bounce's) restores that
    * slot's own key (a_slot_key), so a render made for it is current again
-   * and Undo is cache-hot. Keys come from the monotonic revision, so a key
-   * names one content: a slot's key is recorded only where its PCM is known
-   * (swapped out of live; a first pass's pre-image at retire) and cleared
-   * whenever the slot is handed out for new PCM (track_select_slot, session
-   * import), so a stale key can never name other audio. */
+   * and Undo is cache-hot; and a settled take that is cleared or undone to
+   * empty keeps its key, so it comes back under it. Keys come from the
+   * monotonic revision, or from made_keys for an image that never sounded
+   * settled, so a key names one content: a slot's key is recorded only where
+   * its PCM is known (swapped out of live; a first pass's pre-image at
+   * retire; an image on a stack, by le_engine_export_image_keys) and cleared
+   * whenever the slot is handed out for new PCM (track_acquire_slot, session
+   * import), so a stale key can never name other audio. A session save tells
+   * by these keys whether the images it saved before are still held
+   * (SEG-138), so a wrong key there loses a recording. */
   _Atomic uint32_t a_src_key;
   _Atomic uint32_t a_slot_key[LE_POOL_SLOTS];
+  /* Control-side: how many keys le_engine_export_image_keys has made. They
+   * count in the top half of the range, clear of every revision. */
+  uint32_t made_keys;
+  /* The keys a take had before its own ending was added to it: its seam fold,
+   * or its effects' tail (le_audio_rev_bump_finished). Written by the audio
+   * thread as a ring, [finished_next] the next entry, and read by
+   * le_engine_export_image_keys, so a session saved before the ending landed
+   * still finds the take. An entry lost from the ring only makes it unknown. */
+  struct {
+    _Atomic uint32_t a_key;
+    _Atomic uint32_t a_was;
+  } finished[LE_POOL_SLOTS];
+  uint32_t finished_next;
   /* Audio-side: the key of the content a fresh overdub session's first pass
    * backs up (its pre-pass image), filed on that pass's shadow at retire;
    * 0 once a later pass of the session runs (its pre-image never sounded
    * settled, so no render can name it). */
   uint32_t pass_key;
+  /* Whether the material in a slot has used the tempo (SEG-278): a take or
+   * an overdub pass recorded while one was set. Per slot, so an Undo, a Redo
+   * or a Clear Undo brings the answer back with its material. The callback
+   * writes it where it fills a slot; le_track_timed reads the live one. */
+  _Atomic int32_t a_slot_timed[LE_POOL_SLOTS];
+  /* Audio-side: the same answer for the content the pass in progress backs
+   * up, filed on its shadow at retire (le_file_pass_key). */
+  int32_t pass_timed;
 
   _Atomic int32_t a_state;
   _Atomic int32_t a_undo_depth; /* published PEELABLE layer count — see
@@ -1994,8 +2060,10 @@ typedef struct le_track {
   int32_t pending_record; /* audio-thread-local: a deferred record is armed. */
   int32_t pending_trigger; /* what fires the pending record: 0 = next base-loop
                             * top (quantize), 1 = input level threshold
-                            * (sound-activated auto-record), 3 = the Song/Band
-                            * handoff (#1323). */
+                            * (sound-activated auto-record), 2 = the external
+                            * clock (LE_ARM_CLOCK, #1228 Part 5), 3 = the
+                            * Song/Band handoff (#1323). */
+  uint32_t arm_seq;        /* the order it was armed in (le_engine.arm_seq) */
   int32_t record_pos; /* audio-thread-local shared write head, driving every
                        * active lane. Defining track: linear frame count. New
                        * track over a master: the absolute phase (segment*base +
@@ -2072,29 +2140,24 @@ typedef struct le_track {
   int32_t seam_capture;
   int32_t seam_len;
 
-  /* The Sync fold (SEG-200), audio-thread-owned. A Sync take with a primary
-   * gets the length its played duration rounds to, and the part of it the
-   * phase-locked head wrote past that length moves into the length, as a
-   * fixed multiple's write head would have wrapped it. The move runs in
-   * bounded runs per block (le_fold_step), in the order playback and the
-   * dub's write head reach the destinations, and holds a_layer_in_flight
-   * until it is done, so nothing reads or edits the half-moved slot.
-   *   fold_left   destination positions still to visit (0: no fold);
-   *   fold_q      the next destination position, in [0, fold_len);
-   *   fold_len    the take's length L;
-   *   fold_src0   the take's first frame's index (record_start - offset);
-   *   fold_kept   how many of the take's frames L keeps (<= L);
-   *   fold_wrap   the write head's own wrap (a fixed multiple's), 0 for none;
-   *   fold_slot   the live slot it moves within;
-   *   fold_owns_flight  the fold set a_layer_in_flight, not a dub session. */
-  int32_t fold_left;
-  int32_t fold_q;
-  int32_t fold_len;
-  int32_t fold_src0;
-  int32_t fold_kept;
-  int32_t fold_wrap;
-  int32_t fold_slot;
+  /* The Sync fold (SEG-200, SEG-276), audio-thread-owned: see le_fold. It
+   * holds a_layer_in_flight until it is done, so nothing reads or edits the
+   * half-moved slot. fold_owns_flight: the fold set that flag, not a dub
+   * session. */
+  le_fold fold;
   int32_t fold_owns_flight;
+  /* Frames of the running dub session's first pass that the fold laid down:
+   * the part of the take past its length (SEG-276). The fold fills that
+   * pass's whole shadow, so the pass never drains. 0 for a session without. */
+  int32_t dub_fold;
+  /* Frames a quantized finish that rounds back cut from the running capture:
+   * the heads are that far past record_pos when it finalizes. */
+  int32_t capture_cut;
+  /* The fold a Clear or an Undo stopped with the take it moves (SEG-267),
+   * and the shadow it fills. Written by the audio thread before the command's
+   * acknowledgement; the control thread finishes it before it files the way
+   * back (le_fold_finish_held). */
+  le_fold held_fold;
 
   /* Audio-thread-owned shadow of a_state as of the previous frame that ran
    * mix_tracks_frame, used ONLY to spot the edge out of sounding (slice 3e).
@@ -2133,7 +2196,7 @@ typedef struct le_track {
    * e->clock (seg_base's `k` multiples), so this stays untouched at its
    * zero-initialized value for the engine's whole lifetime in those modes.
    * free_iteration mirrors e->loop_iteration (a free-running wrap count) for
-   * the same reason e->loop_iteration exists: Band's non-primary sections
+   * the same reason e->loop_iteration exists: Band's sections
    * (B3b) instead reuse Sync's primary/multiple-division machinery, so this
    * field's only two consumers remain Free and Song. */
   le_loop_clock free_clock;
@@ -2344,7 +2407,8 @@ typedef struct le_perf_capture {
    * id here (0 = no image: staging refused, or the slot was written by a path
    * without one). The callback reads the live slot's entry at the frame it
    * first mixes that slot and logs it, so the fact names exactly the PCM that
-   * became audible. Relaxed stores paired with the release publish of a_live
+   * became audible. The callback zeroes the live slot's entry when an overdub
+   * starts to write it (SEG-50). Relaxed stores paired with the release publish of a_live
    * (le_track_publish_live) and the callback's acquire load of lane 0's
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
@@ -2702,8 +2766,8 @@ enum {
                              * frames c */
   LE_HEARD_REC_COPY,        /* le_dub_stop_tail's copy: live slot -> shadow
                              * slot2, from a, k frames b, len c */
-  LE_HEARD_REC_MOVE,        /* the Sync fold's run (le_fold_step): slot,
-                             * from a to b, frames c */
+  LE_HEARD_REC_FOLD,        /* the Sync fold's run (le_fold_step): slot,
+                             * shadow slot2, from b on, frames c */
 };
 
 typedef struct le_heard_rec {
@@ -2827,6 +2891,66 @@ typedef struct le_track_bridge {
   int32_t on, turn;
   le_bridge lane[LE_MAX_LANES];
 } le_track_bridge;
+
+/* One MIDI output of the scheduler (#1228 Part 6), under le_clock_send.lock. */
+typedef struct le_clock_send_slot {
+  le_midi_out_port* out; /* NULL when nothing is attached */
+  le_clock_out_config config; /* kept while nothing is attached */
+  int32_t thru;               /* repeats its own device's input; kept too */
+  int32_t thru_port;          /* the input port it last repeated, and... */
+  uint16_t thru_notes;        /* ...the channels of the notes and controls */
+  le_clock_out place;
+  int32_t relay_started; /* 1 + the source port whose Start or Continue was
+                          * passed on, 0 after its Stop */
+} le_clock_send_slot;
+
+/* Clock send (#1228 Part 6, engine_clock_send.c): what the audio thread
+ * publishes, and the scheduler thread that is the only writer of every
+ * attached output. */
+typedef struct le_clock_send {
+  /* 1 while an attached output has Clock on. The audio thread and the MIDI
+   * input threads do nothing for this feature while it is 0. */
+  _Atomic int32_t a_on;
+
+  /* Audio thread: the clock as of the last block. */
+  int32_t armed;     /* a_on, as this block found it */
+  int32_t active;
+  uint64_t frame;    /* the block's first frame (frame_clock)... */
+  double block_ns;   /* ...and its filtered time */
+  le_clock_time time;
+  uint32_t epoch;
+  int64_t first_tick;
+  double ticks;      /* at the end of the last block */
+  double tick_frames;
+  double lap;        /* ticks in the loop, 0 with no grid */
+  double origin;     /* the count is the loop's phase + origin + whole laps */
+  int64_t pos;       /* the loop's position, frames */
+
+  /* The published anchor: a seqlock over relaxed atomics (doubles as bits).
+   * Written by the audio thread, or by configure while none runs. */
+  _Atomic uint32_t a_seq;
+  _Atomic uint32_t a_active;
+  _Atomic uint32_t a_epoch;
+  _Atomic int32_t a_ticks_per_bar;
+  _Atomic int64_t a_first_tick;
+  _Atomic uint64_t a_ticks_bits;
+  _Atomic uint64_t a_t_ns_bits;
+  _Atomic uint64_t a_ns_per_tick_bits;
+
+  /* The scheduler sleeps on this word; whoever has news for it bumps it. */
+  _Atomic uint32_t a_wake;
+  _Atomic int32_t a_quit;
+  _Atomic uint32_t a_late_ticks;
+  int32_t running; /* the thread exists; control thread */
+  int32_t rt;      /* it runs at SCHED_FIFO; set before it starts */
+  pthread_t thread;
+
+  /* Between the scheduler and the control thread; never the audio thread. */
+  pthread_mutex_t lock;
+  le_clock_send_slot slots[LE_MAX_MIDI_OUTS];
+  char input_device[LE_MAX_MIDI_PORTS][LE_MIDI_DEVICE_CHARS];
+  uint32_t thru_begun; /* the last number given to a port's a_thru */
+} le_clock_send;
 
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
@@ -2979,6 +3103,8 @@ struct le_engine {
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */
   uint64_t inst_clock;
+  /* SEG-109: the effects each slot's bus passes (instrument_fx.h) */
+  le_fx_slot inst_fx[LE_MAX_INSTRUMENTS];
   /* audio thread: whether this block's buses hold this block's audio (0 for
    * a block larger than the scratch, whose instrument sources then read
    * silence) */
@@ -3334,13 +3460,13 @@ struct le_engine {
    * Meaningful only in Sync/Band; see le_sync_quantize_active below. */
   _Atomic int32_t a_primary_track;
 
-  /* MIDI clock send (Phase C, D15, published as le_snapshot.clock_send). A
-   * SETTING, seeded once in le_engine_create and persisting across configure
-   * exactly like a_looper_mode/a_primary_track above. Default 0 so an
-   * untouched engine emits no clock bytes. Gates le_midi_clock_advance
-   * (called at the end of le_engine_process) alongside the looper mode and
-   * the Internal source — see le_clock_send_gate_open, engine_process.c. */
-  _Atomic int32_t a_clock_send;
+  /* Band's rhythm tracks (SEG-203, published as le_snapshot.rhythm_mask): bit
+   * c marks track c as one that always plays; every other track is a section,
+   * one at a time (le_section). A SETTING: seeded once in le_engine_create
+   * (track 1) and kept across configure. The control thread writes it and the
+   * callback reads it, with no command between them, because it touches no
+   * take and starts or stops nothing. */
+  _Atomic uint32_t a_rhythm_mask;
 
   _Atomic int32_t a_record_offset; /* latency compensation in frames */
 
@@ -3486,19 +3612,6 @@ struct le_engine {
   le_ring evt_ring;
   le_command evt_storage[LE_RING_CAPACITY];
 
-  /* MIDI clock output ring (C1, D15; see LE_MIDI_CLOCK_RING_CAPACITY above).
-   * Audio-thread producer: le_engine_process appends one entry per emitted
-   * byte (le_midi_clock_advance's output), `.code` holding the raw status
-   * byte (LE_MIDI_CLOCK_TICK/_START/_STOP). No consumer is wired in this part
-   * — see le_midi_clock.h's header doc — so this simply accumulates until
-   * something pops it (a native test today). */
-  le_ring midi_clock_ring;
-  le_command midi_clock_ring_storage[LE_MIDI_CLOCK_RING_CAPACITY];
-  /* Bumped when the ring above is full and a clock byte is dropped — same
-   * "not surfaced via le_snapshot yet" rationale as a_perf_log_overruns; add a
-   * snapshot field once a real consumer needs to observe this. */
-  _Atomic uint32_t a_midi_clock_overruns;
-
   /* Configuration. */
   int sample_rate;
   int in_channels;  /* hardware capture channels */
@@ -3546,6 +3659,7 @@ struct le_engine {
   int32_t click_free_frame; /* frames into the current free-run beat */
   int32_t click_free_fpb;   /* frames per beat, refreshed at each beat */
   int32_t click_free_beat;  /* 0..ts_num-1 within the free-run bar */
+  int32_t click_free_lead;  /* frames the next free-run began before now */
 
   /* Audio-thread-local backing voices (#1200). `backing_cur` is the loaded
    * buffer and owns it; `backing_fade` is an outgoing sound fading out over
@@ -3578,26 +3692,22 @@ struct le_engine {
   int32_t launch_order[LE_MAX_TRACKS];
   int32_t launch_count;
   int launch_committing;
-  /* 1 while a start fires after its frame was mixed: a grid-armed fire on the
-   * transport step and the count-in downbeat. Such a take captures from the
-   * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
+  /* 1 while a start or a take's end fires after its frame was mixed: a
+   * grid-armed fire on the transport step, the count-in downbeat, and an end
+   * the record head reaches. A start captures from the NEXT frame, so
+   * handle_record stamps its RECORD_START one frame later; an ended take is
+   * heard from the next frame (finalize_master's lock position). */
   int fire_after_mix;
+  /* 1 while the transport step runs: the record heads have counted the frame
+   * it is for (finalize_new_track's lead). */
+  int frame_counted;
   uint32_t launch_stopped_mask; /* canceled Play stays stopped during unpark */
   /* One following command drain may cancel only these newly launched actions.
    * An ordinary stopped/playback track has no grace; its older audio survives. */
   int32_t launch_grace[LE_MAX_TRACKS];
 
-  /* MIDI clock send (C1, D15): audio-thread-local generator state driving
-   * le_midi_clock_advance once per block (engine_process.c, the very end of
-   * le_engine_process — after the per-frame loop, since the emitter runs at
-   * BLOCK granularity like the tap-tempo frame clock above, not per-sample).
-   * Reset per session (le_engine_configure) via le_midi_clock_reset, exactly
-   * like the click/count-in running state above — its SETTING twin
-   * (a_clock_send) is seeded once in le_engine_create and persists. */
-  le_midi_clock_gen midi_clock;
-
-  /* MIDI clock sync (#1228 Part 2). The source is a SETTING like the send
-   * switch: applied by LE_CMD_SET_CLOCK_SYNC, persisting across configure.
+  /* MIDI clock sync (#1228 Part 2). The source is a SETTING:
+   * applied by LE_CMD_SET_CLOCK_SYNC, persisting across configure.
    * Audio-thread owned: the follower, the applied vector, and the pulse
    * count at the last tempo write. The end of the source port's binding
    * reaches the follower as the drain's REBOUND, a loss while Synced. */
@@ -3606,6 +3716,7 @@ struct le_engine {
   int32_t clock_follow_transport;
   int32_t clock_loss_policy;
   uint64_t clock_tempo_pulses;
+  int32_t clock_tempo_due; /* Synced, and no tempo written since */
   /* Phase lock (#1228 Part 3a, D4): the shared clock follows the master's
    * pulses through crystal drift by slips at the loop top, never by
    * resampling. The anchor pairs a song frame of the shared clock (laps
@@ -3640,6 +3751,31 @@ struct le_engine {
   int32_t clock_tempo_held;
   uint32_t clock_slips;      /* slips applied since the source was selected */
   int64_t clock_slip_total;  /* their frames, signed */
+  /* Follow Play/Stop (#1228 Part 4, D9; engine_clock_transport.inc). A Start
+   * or Continue waits for its downbeat, the first pulse after it, then for
+   * the captures it ended to close; the loops land where they would be had
+   * they started on the downbeat. Audio-thread owned. */
+  int32_t clock_action;      /* the byte (0xFA, 0xFB) before its downbeat, 0 */
+  int32_t clock_launch;      /* the byte after it, until the loops start, 0 */
+  uint64_t clock_bar_ns;     /* the downbeat pulse's time... */
+  int64_t clock_bar_k;       /* ...and its index in clock_follow.pulses, kept
+                              * right by clock_follow.mark */
+  int32_t clock_wait;        /* 1 from the byte until the loops start (or no
+                              * pulse has come): takes begun now begin then */
+  uint64_t clock_wait_ns;    /* when the byte was drained */
+  uint32_t clock_resume;     /* the tracks a Stop stopped, for Continue; while
+                              * any is set the stopped rig keeps its place */
+  uint32_t arm_seq;          /* arms made so far, to tell the newest */
+  int32_t take_whole;        /* not its player ends this take: keep it all */
+  /* What a Continue adds to the place kept: from the Stop to the pulse the
+   * master goes on with, or the output's latency after a Song Position.
+   * clock_hold_k is that pulse's index until the first is known, else -1. */
+  double clock_hold_lead;
+  int64_t clock_hold_k;
+  uint32_t clock_takes;      /* defining takes a Start began, still recording */
+  /* From a frame leaving the callback to the output: the negotiated playback
+   * buffer, at the engine's rate. Set as the device opens; 0 without one. */
+  int32_t output_latency_frames;
   /* The time base the follower measures pulses against: le_now_ns, or a
    * test clock (le_engine_set_now_fn_for_test). Read only while an external
    * source is selected. */
@@ -3658,6 +3794,9 @@ struct le_engine {
   _Atomic uint32_t a_clock_losses;
   _Atomic int32_t a_clock_tempo_held;
   _Atomic uint32_t a_clock_detaches;
+  _Atomic uint32_t a_clock_resume_mask;
+  _Atomic uint32_t a_clock_spp_refused;
+  _Atomic uint32_t a_tap_tempo_refusals; /* le_snapshot.tap_tempo_refusals */
   /* Control thread: accepted le_engine_set_clock_sync calls, and the source
    * the latest one asked for (the tempo setters refuse against it before the
    * callback has applied it). */
@@ -3681,6 +3820,9 @@ struct le_engine {
   _Atomic uint32_t a_midi_in_stale;
   _Atomic uint32_t a_midi_in_overflows;
   _Atomic uint32_t a_midi_in_lost;
+
+  /* Clock send (#1228 Part 6). */
+  le_clock_send clock_send;
 
   /* Quantized recording (control-thread-owned). When `quantize` is set, a record
    * press over an existing master arms `armed[ch]` (and does the one-time prep
@@ -4006,6 +4148,9 @@ struct le_engine {
   int32_t heard_input[LE_MAX_TRACKS][LE_MAX_LANES];
   /* Dropped records over the engine's life (le_heard_log), for tests. */
   _Atomic uint32_t a_heard_dropped;
+  /* Sync and Band takes whose part past the kept length was dropped because
+   * no layer could be had for it (SEG-276). */
+  _Atomic uint32_t a_take_extra_dropped;
   /* Lanes holding an image in any slot (le_heard.a_slots > 0), so a block
    * where none does skips le_heard_block_begin's walk. */
   _Atomic int32_t a_heard_lanes;
@@ -4204,6 +4349,74 @@ static inline void le_audio_rev_bump(le_track* t) {
   atomic_store_explicit(&t->a_src_key, rev, memory_order_release);
 }
 
+/* Bumps the revision for a change that leaves the live slot's PCM as it is
+ * and gives the content its key [key] back; 0 names it afresh (a_src_key). */
+static inline void le_audio_rev_bump_keyed(le_track* t, uint32_t key) {
+  le_audio_rev_bump(t);
+  if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+}
+
+/* Bumps the revision for the live take's own ending: the PCM changes, so its
+ * renders are stale and it gets a new key, but it is still the same take, and
+ * the key it had is kept beside the new one (finished). Audio thread. The
+ * control thread may have swapped another image live meanwhile; then the
+ * exchange fails, or it stores that image's key over this one. */
+static inline void le_audio_rev_bump_finished(le_track* t) {
+  uint32_t was = atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+  const uint32_t rev =
+      atomic_fetch_add_explicit(&t->a_audio_rev, 1u, memory_order_release) +
+      1u;
+  const uint32_t i = t->finished_next++ % LE_POOL_SLOTS;
+  atomic_store_explicit(&t->finished[i].a_key, 0u, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_was, was, memory_order_release);
+  atomic_store_explicit(&t->finished[i].a_key, rev, memory_order_release);
+  (void)atomic_compare_exchange_strong_explicit(
+      &t->a_src_key, &was, rev, memory_order_acq_rel, memory_order_relaxed);
+}
+
+/* The key image [key] had before its own endings were added (finished). */
+static inline uint32_t le_track_unfinished_key(le_track* t, uint32_t key) {
+  for (int32_t i = 0; i < LE_POOL_SLOTS; ++i) {
+    if (atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+        key) {
+      continue;
+    }
+    const uint32_t was =
+        atomic_load_explicit(&t->finished[i].a_was, memory_order_acquire);
+    if (was == 0u ||
+        atomic_load_explicit(&t->finished[i].a_key, memory_order_acquire) !=
+            key) {
+      return key;
+    }
+    key = was;
+    i = -1; /* a tail after a seam fold: keys only go back, so this ends */
+  }
+  return key;
+}
+
+/* The key of a take that has settled, or 0 while anything still writes it. */
+static inline uint32_t le_track_settled_key(le_track* t) {
+  const int32_t st = load_i32(&t->a_state);
+  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+      load_i32(&t->a_layer_in_flight) || t->seam_capture > 0 ||
+      t->xfade_capture > 0) {
+    return 0u;
+  }
+  return atomic_load_explicit(&t->a_src_key, memory_order_acquire);
+}
+
+/* Files the key of the content a finished pass backed up on its shadow [s]
+ * (#1179, a_src_key): the first pass of a session holds the pre-session
+ * content, whose key is known; a later pass holds content that never sounded
+ * settled, so its slot is given none and comes back live under a fresh key. */
+static inline void le_file_pass_key(le_track* t, int32_t s) {
+  if (s < 0 || s >= LE_POOL_SLOTS) return;
+  atomic_store_explicit(&t->a_slot_key[s], t->pass_key, memory_order_relaxed);
+  t->pass_key = 0;
+  /* ...and whether that content used the tempo (SEG-278). */
+  store_i32(&t->a_slot_timed[s], t->pass_timed);
+}
+
 /* Forgets every slot's content key (session import: the slots are refilled
  * with PCM no key names). */
 static inline void le_track_forget_slot_keys(le_track* t) {
@@ -4319,9 +4532,9 @@ static inline int32_t le_effective_multiple(const le_engine* e) {
  *     division track as primary would make every downstream formula treat
  *     its fractional length as if it were a full base loop, corrupting
  *     the math for every dependent track. Checked here — the one gate both
- *     threads consult — rather than at crown time (le_engine_crown_primary
- *     stays unconditional per D18: the crown is a persistent designation,
- *     settable before content even exists), matching this file's existing
+ *     threads consult — rather than at crown time (the crown is a
+ *     persistent designation, settable before content even exists; crowning
+ *     a recorded track makes it one base loop, le_crown_apply), matching this file's existing
  *     "recompute live, don't trust the setter" discipline (see
  *     le_effective_multiple, le_looper_mode_switch_blocked). A track crowned while
  *     holding a divisor simply reads as "not yet established" — the same
@@ -4349,11 +4562,72 @@ static inline int le_sync_quantize_active(le_engine* e, int32_t ch) {
   return load_i32(&pt->a_multiple) == 1;
 }
 
-/* Whether [ch] is a Band section (#1323): a non-primary track under an
- * established primary, the tracks that play one at a time. */
+/* Adversarial-review BUG 4 fix: whether channel [ch] IS the crowned primary
+ * in Sync/Band mode — regardless of whether it is currently "established"
+ * (le_sync_quantize_active deliberately excludes ch == primary from its
+ * own gate). Used by finalize_new_track to force the primary's OWN
+ * re-record to exactly one base loop instead of the ordinary auto-round-up
+ * whenever it lands here (e->clock.length > 0 already — i.e. this is NOT
+ * the primary's first-ever defining take, which goes through
+ * finalize_master instead and is untouched by this).
+ *
+ * Concretely: clearing the primary while a dependent Sync track survives
+ * keeps e->clock alive (handle_clear only resets it when EVERY track is
+ * empty) — a_primary_track itself also survives, per D18. Re-recording the
+ * primary then hits finalize_new_track (e->clock.length is nonzero), and
+ * without this check it would auto-round like any other track — landing
+ * a_multiple at 2 or 4 if the new take doesn't match the old base exactly,
+ * silently "un-establishing" the primary (le_sync_quantize_active's
+ * a_multiple == 1 check would start failing) for every FUTURE Sync/Band
+ * recording, with zero user-visible signal. D18: the primary is a
+ * deliberate, persistent designation — its re-record must always
+ * re-establish as exactly one base loop. e->clock.length itself is
+ * deliberately left UNTOUCHED (unlike a true fresh defining recording,
+ * finalize_master): a sibling may already be phase-locked to it, so the take
+ * ends by itself after one base loop (le_sync_auto_full), as a fixed x1 does,
+ * rather than ever changing the shared base a sibling depends on.
+ * A useful side effect: this also closes the "someone else recorded
+ * first, defining e->clock, before the primary's own first take"
+ * mis-ordering le_sync_quantize_active's doc used to flag as a documented
+ * limitation — the primary now always lands at multiple == 1 there too. */
+static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
+  return load_i32(&e->a_primary_track) == ch;
+}
+
+/* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the
+ * lane's capacity holds: a clamp never makes a x3, which no Sync length
+ * allows (SEG-200). */
+static inline int32_t le_sync_multiple_at_most(int32_t k, int32_t max_loop_frames,
+                                        int32_t base) {
+  const int32_t maxk = max_loop_frames / base;
+  if (maxk >= 1 && k > maxk) k = maxk;
+  if (k >= 4) return 4;
+  if (k >= 2) return 2;
+  return 1;
+}
+
+/* Whether [ch] is a Band section (#1323): a track not marked rhythm
+ * (SEG-203). It does not matter which take times the rig: a section can. */
 static inline int le_band_section(le_engine* e, int32_t ch) {
   return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_BAND &&
-         le_sync_quantize_active(e, ch);
+         !(atomic_load_explicit(&e->a_rhythm_mask, memory_order_relaxed) &
+           (1u << ch));
+}
+
+/* Whether a first take on [ch] over a running loop waits for the loop's top:
+ * one that is fitted to the timing track, and any Band section, also once
+ * the timing track is cleared. */
+static inline int le_take_starts_at_top(le_engine* e, int32_t ch) {
+  return le_sync_quantize_active(e, ch) || le_band_section(e, ch);
+}
+
+/* Whether [ch] is a section, the tracks that play one at a time: any Song
+ * track, or a Band section. */
+static inline int le_section(le_engine* e, int32_t ch) {
+  return load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG ||
+         le_band_section(e, ch);
 }
 
 /* float/double <-> atomic-bits helpers. The published metering/gain fields are
@@ -4639,6 +4913,84 @@ static inline int le_mode_take_fits(int32_t mode, int32_t base,
   return (int64_t)base * lap % base_lap == 0;
 }
 
+/* Whether the audio track [t] plays has used the tempo (a_slot_timed). */
+static inline int le_track_timed(le_track* t) {
+  const int32_t s = load_i32(&t->lanes[0].a_live);
+  return s >= 0 && s < LE_POOL_SLOTS && load_i32(&t->a_slot_timed[s]);
+}
+
+/* Whether what is recorded holds the tempo (D6, SEG-278): some track has
+ * content, and there is a beat grid, or a tempo that a recorded take or pass
+ * used, or that a capture or an armed Record is about to. Loops recorded
+ * before any tempo was set hold nothing, nor does a take that waits for the
+ * external clock (#1228 Part 5): that clock sets the tempo until the take
+ * begins. The callback's le_tempo_locked adds the count-in; control reads it
+ * for the snapshot and for Clear tempo. */
+static inline int le_tempo_held(le_engine* e) {
+  const int tempo = load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE;
+  int content = 0, used = load_i32(&e->a_loop_beats) > 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (tempo && load_i32(&t->a_pending) &&
+        load_i32(&t->a_pending_trigger) != LE_ARM_CLOCK) {
+      used = 1;
+    }
+    const int32_t st = load_i32(&t->a_state);
+    if (st == LE_TRACK_EMPTY) continue;
+    content = 1;
+    if (tempo && (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
+                  le_track_timed(t))) {
+      used = 1;
+    }
+  }
+  return content && used;
+}
+
+/* What a song-tempo change does now (#1179 Part 4a), from the published
+ * state: the callback's le_tempo_follow_open, which also waits out a punch
+ * tail or a seam deferral this view cannot see (engine_snapshot.c). */
+int32_t le_tempo_follow_now(le_engine* e);
+
+/* The shared clock's length retimed from [len] to [bpm], or 0 when it would
+ * leave 1..max_loop_frames. [ref_bpm] and [ref_len] are
+ * the recorded reference; near it [bpm] becomes the recorded tempo. Reads
+ * only published state otherwise, so either thread may ask. */
+static inline int32_t le_retime_length(le_engine* e, float* bpm,
+                                       float ref_bpm, int32_t ref_len,
+                                       int32_t len) {
+  if (ref_len <= 0 || !(ref_bpm > 0.0f)) {
+    ref_bpm = load_f32(&e->a_tempo_bpm_bits);
+    ref_len = len;
+  }
+  /* Plan 4.2 (4a M2): the new length is the bar count at the new tempo,
+   * round(bars x frames_per_bar), so an external clock (#1228) finds the
+   * loop on its bars. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
+   * rounded display value, a tap pair, a MIDI tempo; 4a M1) the song
+   * returns to the recorded tempo and length exactly, every take on its
+   * span again. */
+  const float off = *bpm > ref_bpm ? *bpm - ref_bpm : ref_bpm - *bpm;
+  int64_t to;
+  if (off < LE_TEMPO_SNAP_BPM) {
+    *bpm = ref_bpm;
+    to = ref_len;
+  } else {
+    int32_t num = load_i32(&e->a_ts_num);
+    if (num <= 0) num = 4;
+    const le_tempo_grid g = {*bpm, num, load_i32(&e->a_ts_den),
+                             e->sample_rate > 0 ? e->sample_rate : 48000};
+    to = llround((double)load_i32(&e->a_loop_bars) * le_grid_frames_per_bar(&g));
+  }
+  int32_t whole = 1;
+  for (int c = 0; c < e->track_count; ++c) {
+    const int32_t n = load_i32(&e->tracks[c].a_sync_divisor);
+    if (load_i32(&e->tracks[c].a_state) != LE_TRACK_EMPTY && n > whole) {
+      whole = n;
+    }
+  }
+  to = (to + whole - 1) / whole * whole;
+  return to < 1 || to > e->max_loop_frames ? 0 : (int32_t)to;
+}
+
 /* Comparisons reject non-finite values without accepting a partial pair. */
 static inline int le_restored_tempo_valid(float bpm, int32_t source) {
   if (source == LE_TEMPO_SOURCE_NONE) return bpm == 0.0f;
@@ -4696,6 +5048,7 @@ static inline void le_clock_lock_reset(le_engine* e) {
   le_clock_time_reset(&e->clock_time);
   le_clock_lock_drop(e);
   atomic_store_explicit(&e->a_clock_detaches, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_clock_spp_refused, 0u, memory_order_relaxed);
   e->clock_slips = 0;
   e->clock_slip_total = 0;
 }

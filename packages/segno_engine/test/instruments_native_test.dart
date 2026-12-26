@@ -183,6 +183,76 @@ void main() {
     );
   });
 
+  test('a slot plays through its effects, and takes their defaults', () {
+    final engine = configured();
+    final effects = [
+      for (final effect in InstrumentEffect.values)
+        InstrumentEffectValues(effect, engine.instrumentEffectDefaults(effect)),
+    ];
+    expect(effects.every((e) => e.isComplete), isTrue);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: effects),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: effects[0]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 1, index: 0, values: effects[0]),
+      EngineResult.invalid,
+    );
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: short),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffectParams(
+        slot: 0,
+        index: 0,
+        values: InstrumentEffectValues(
+          InstrumentEffect.reverb,
+          engine.instrumentEffectDefaults(InstrumentEffect.reverb),
+        ),
+      ),
+      EngineResult.invalid,
+      reason: 'the slot holds another effect there',
+    );
+    // One of them takes a sound.
+    EngineResult playing(InstrumentEffect effect, {int channels = 2}) =>
+        engine.setInstrumentEffects(
+          slot: 0,
+          effects: [
+            effects[0],
+            InstrumentEffectValues(
+              effect,
+              engine.instrumentEffectDefaults(effect),
+              sound: InstrumentEffectSound(
+                samples: Float32List(24)..[0] = 1,
+                channels: channels,
+                sampleRate: 48000,
+              ),
+            ),
+          ],
+        );
+    expect(playing(InstrumentEffect.hybridReverb), EngineResult.ok);
+    expect(
+      playing(InstrumentEffect.hybridReverb, channels: 3),
+      EngineResult.invalid,
+    );
+    expect(playing(InstrumentEffect.reverb), EngineResult.invalid);
+    engine.pump(frames: 256);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const []),
+      EngineResult.ok,
+    );
+  });
+
   test('every device gives one default per parameter, and takes '
       'them back', () {
     final engine = configured();
@@ -388,6 +458,13 @@ void main() {
     expect(engine.attachMidiInput(handle, port: 3), EngineResult.ok);
     engine.pump(frames: 0);
     expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    // A reconfigure keeps it: attaching it again would be a rebind, which
+    // ends the MIDI clock it carries.
+    final rebinds = engine.snapshot().midiInput.rebinds;
+    expect(engine.start(const EngineConfig()), EngineResult.ok);
+    engine.pump(frames: 0);
+    expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    expect(engine.snapshot().midiInput.rebinds, rebinds);
     expect(engine.attachMidiInput(handle, port: 8), EngineResult.invalid);
     expect(engine.detachMidiInput(3), EngineResult.ok);
     engine.pump(frames: 0);

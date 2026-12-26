@@ -21,6 +21,7 @@ class EditTileData {
     required this.value,
     required this.fraction,
     this.off = false,
+    this.choice,
   });
 
   /// The tile's name.
@@ -35,6 +36,9 @@ class EditTileData {
 
   /// Whether the value means off: it reads grey.
   final bool off;
+
+  /// What the value counts in, a choice beside it, or null.
+  final Widget? choice;
 }
 
 /// A line of text that shrinks to fit its room, down to [least] of its size,
@@ -200,7 +204,7 @@ class _EditTileState extends State<_EditTile> {
   @override
   Widget build(BuildContext context) {
     final _EditTile(:tile, :focused, :onTap) = widget;
-    return Listener(
+    final body = Listener(
       onPointerDown: (event) {
         if (_taps.pressed(event)) widget.onReset();
       },
@@ -275,6 +279,27 @@ class _EditTileState extends State<_EditTile> {
           ),
         ),
       ),
+    );
+    final choice = tile.choice;
+    if (choice == null) return body;
+    // Over the tile and not in it: a touch on the choice is not one on the
+    // tile, and a screen reader finds both.
+    return Stack(
+      children: [
+        Positioned.fill(child: body),
+        Positioned(
+          // Between the value, which stays on the other tiles' line, and the
+          // bar; the middle of the tile stays its own to tap.
+          left: 20,
+          right: 20,
+          bottom: 26,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: choice,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -512,6 +537,7 @@ class EditOptionRow extends StatelessWidget {
   /// Creates an [EditOptionRow].
   const new({
     required this.label,
+    this.note,
     this.trailing,
     this.onTap,
     this.last = false,
@@ -521,6 +547,9 @@ class EditOptionRow extends StatelessWidget {
 
   /// The row's words.
   final String label;
+
+  /// A line under the words, or null.
+  final String? note;
 
   /// Whether the row deletes or removes something: its words are red, in
   /// the surface's rec colour.
@@ -553,17 +582,33 @@ class EditOptionRow extends StatelessWidget {
         spacing: 16,
         children: [
           Expanded(
-            child: AppText(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: destructive
-                    ? context.surface.rec
-                    : context.stagePalette.ink,
-                fontSize: 26,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppText(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: destructive
+                        ? context.surface.rec
+                        : context.stagePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (note case final note?)
+                  AppText(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 20,
+                    ),
+                  ),
+              ],
             ),
           ),
           ?trailing,

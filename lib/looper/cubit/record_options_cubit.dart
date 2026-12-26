@@ -37,6 +37,10 @@ class RecordOptionsCubit({required RecordSettings settings})
 
   Future<void> setRecDub({required bool value}) =>
       _settings.setRecDub(value: value);
+
+  /// Marks [channel] as a Band rhythm track, or as a section.
+  Future<void> setRhythmTrack(int channel, {required bool rhythm}) =>
+      _settings.setRhythmTrack(channel, rhythm: rhythm);
   Future<void> setDefaultLengthBars(int bars) => _setLength(null, bars);
 
   /// Measures what switching to each looper mode would do right now, into

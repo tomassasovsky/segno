@@ -15,9 +15,9 @@ runs the encoder and the ring. segno runs the behavior machine.
 | Footswitches | GP2–GP11 | REC/PLAY (GP2), STOP (GP3), UNDO (GP4), MODE (GP5), TRACK1–4 (GP6–GP9), CLEAR (GP10), BANK (GP11). Internal pull-up, active low, 8 ms stable-edge debounce. Firmware 2.9 reads MODE on GP5 again, which is where the built v3 board wires SW_MODE. Firmware 2.4 had moved that read to GP12 after one Pico's GP5 died (#1388) |
 | Ring link | GP13 / GP14 | J6 pins 3/4: PIO UART to the ring carrier's XIAO RP2350, 115200 — GP13 drives, GP14 listens. R11/R12 pull both lines up to the Pico's own 3V3, so the link idles high while the Pi is off. Private protocol: `firmware/libraries/SegnoRing/src/ring_link.h` |
 | Indicator data | GP18 | via 74AHCT125 → J24 (`PILLS`) pin 2, **80** GRB WS2812 pixels, eight per pill, sent with PIO/DMA |
-| CTRL1 / CTRL2 tip | GP26 / GP27 | ADC0 / ADC1: a footswitch at the rails, an expression pedal's wiper between them. The first press on a jack the board has not yet classified is held 200 ms (a plug sliding in drags the tip low the same way); once the jack is known to hold a footswitch, edges are debounced at 8 ms and sent at once |
-| CTRL1 / CTRL2 ring | GP20 / GP21 | Each jack's ring through 4.7 kΩ (R19/R20). The B switch of a two-switch pedal (a BOSS FS-6's A&B jack) reports as `CTRL n · footswitch B`; its first press on a jack the board has not yet seen a switch on is held 200 ms, so a plug brushing the contact cannot fake it |
-| CTRL1 / CTRL2 present | GP19 / GP22 | The Neutrik NJ6FD-V's ring-normal contact through 4.7 kΩ (R21/R22): high only while the jack is empty, **present = low** against the internal pull-down. Read through `console_presence.h`, which keeps the pad's input buffer off between samples (RP2350-E9). An empty jack reports CTRL kind `NONE` and is classified afresh on the next plug |
+| CTRL1 / CTRL2 tip | GP27 / GP26 | ADC1 / ADC0. The console's rear jacks are wired to the opposite headers, CTRL 1 to J21 and CTRL 2 to J20, so firmware 2.13 swapped the two jacks' pins (SEG-301). Each tip is a footswitch at the rails, an expression pedal's wiper between them. The first press on a jack the board has not yet classified is held 200 ms (a plug sliding in drags the tip low the same way); once the jack is known to hold a footswitch, edges are debounced at 8 ms and sent at once |
+| CTRL1 / CTRL2 ring | GP21 / GP20 | Each jack's ring through 4.7 kΩ (R20/R19). The B switch of a two-switch pedal (a BOSS FS-6's A&B jack) reports as `CTRL n · footswitch B`; its first press on a jack the board has not yet seen a switch on is held 200 ms, so a plug brushing the contact cannot fake it |
+| CTRL1 / CTRL2 present | GP22 / GP19 | The Neutrik NJ6FD-V's ring-normal contact through 4.7 kΩ (R22/R21): high only while the jack is empty, **present = low** against the internal pull-down. Read through `console_presence.h`, which keeps the pad's input buffer off between samples (RP2350-E9). An empty jack reports CTRL kind `NONE` and is classified afresh on the next plug |
 | SMPS mode | GP23 | Driven high: PWM mode, less ADC ripple |
 | Light sensor | GP28 / GP15 | J22 pin 5 (SDA) and pin 4 (SCL), optional: a VEML7700 on an Adafruit 4162 breakout, powered from J22 pin 1 (+3V3) and pin 6 (GND) (SEG-134). See [Light sensor and LED level](#light-sensor-and-led-level) |
 | PD trigger I2C | GP0 / GP1 | J23: I2C0, 100 kHz, to the STUSB4500 on the SparkFun PD board (its own pull-ups). Provisioned and renegotiated at boot, read once a second: see [PD trigger](#pd-trigger-firmware-23) |
@@ -89,7 +89,7 @@ console's and reports what was negotiated:
   (not read, matches, written, write failed) and the live contract from the
   chip's RDO and negotiated-voltage register.
 
-- **Then, at 20 V, it takes the rest of the offer** (firmware 2.13, SEG-136).
+- **Then, at 20 V, it takes the rest of the offer** (firmware 2.14, SEG-136).
   The chip reads its NVM only at power-up, so a contract from before the
   profile (the shipped 20 V / 1 A, or PDO2's 3 A) stays until the trigger
   loses power. `pd_trigger_renegotiate` does not wait for that: when the
@@ -105,7 +105,7 @@ console's and reports what was negotiated:
   PDOs from NVM at every power-up, so a soft reset on every boot could
   restart the console in a loop behind a source that answers with a hard
   reset. A mismatch contract is left alone. A board provisioned by firmware
-  2.3 to 2.12 with a short contract still needs one power cycle.
+  2.3 to 2.13 with a short contract still needs one power cycle.
 
 A source that answers the soft reset with a hard reset drops VBUS, and the
 console restarts once; the chip then powers up on the new NVM and takes the
@@ -390,7 +390,7 @@ without the app, watch the hellos arrive:
 
 ```sh
 stty -F /dev/ttyAMA3 115200 raw -echo
-od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0d 03 (HELLO, protocol 12, fw 2.13), once a second
+od -An -tx1 -w7 -v /dev/ttyAMA3    # a5 03 03 0c 02 0e 00 (HELLO, protocol 12, fw 2.14), once a second
 ```
 
 ## Bring-up record

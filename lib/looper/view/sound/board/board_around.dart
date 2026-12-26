@@ -15,6 +15,8 @@ import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_through.dart';
+import 'package:segno/looper/view/sound/board/board_trails.dart';
 
 /// The inputs an empty [track] will record, each stereo pair once. Watched.
 List<int> watchTrackSources(BuildContext context, int track) =>
@@ -62,6 +64,9 @@ class BoardAround extends StatelessWidget {
     required this.shown,
     required this.onSource,
     required this.onOutputs,
+    required this.onThrough,
+    required this.trails,
+    required this.onTrails,
     required this.onOpen,
     required this.onScroll,
     super.key,
@@ -109,6 +114,15 @@ class BoardAround extends StatelessWidget {
   /// Opens the outputs.
   final VoidCallback onOutputs;
 
+  /// Opens Monitor through track.
+  final VoidCallback onThrough;
+
+  /// Whether the echoes of a track's pedals ring out, or null with none.
+  final BoardTrails? trails;
+
+  /// Opens Trails.
+  final VoidCallback onTrails;
+
   /// Told which input of the box was tapped.
   final ValueChanged<int> onOpen;
 
@@ -135,17 +149,21 @@ class BoardAround extends StatelessWidget {
           ];
     final outputs = switch (playing) {
       null =>
-        spot.destination.isAllTracks ? null : watchSpotName(context, spot),
-      [] => l10n.boardNotPlaying,
-      [final one] => one,
-      [final one, final two] => '$one + $two',
-      _ => l10n.boardOutputs(playing.length),
+        spot.destination.isAllTracks
+            ? const <String>[]
+            : [watchSpotName(context, spot)],
+      [] => [l10n.boardNotPlaying],
+      [_] || [_, _] => playing,
+      _ => [l10n.boardOutputs(playing.length)],
     };
     final names = [
       for (final each in inputs) watchInputName(context, each.input),
     ];
     final glyphs = [
       for (final each in inputs) watchInputGlyph(context, each.input),
+    ];
+    final notes = [
+      for (final each in inputs) watchInputNote(context, each.input),
     ];
     final others = [
       for (final (i, name) in names.indexed)
@@ -157,6 +175,7 @@ class BoardAround extends StatelessWidget {
           BoardShape.line when inputs.isNotEmpty => BoardSource(
             glyphs: [watchInputGlyph(context, inputs.first.input)],
             label: names.first,
+            note: watchInputNote(context, inputs.first.input),
             top: 400,
           ),
           BoardShape.line => _Source(spot: spot, empty: empty, onTap: onSource),
@@ -168,6 +187,7 @@ class BoardAround extends StatelessWidget {
                   BoardSource(
                     glyphs: [glyphs[i]],
                     label: name,
+                    note: notes[i],
                     top: motion.value('source$i', or: plan.sourceAt(i)) - 56,
                     small: true,
                   ),
@@ -226,6 +246,8 @@ class BoardAround extends StatelessWidget {
           key: ValueKey(spot),
           spot: spot,
           top: input == null ? 300 : 150,
+          // An input's cable splits on the left of the words.
+          width: input == null ? 360 : 236,
           shown: shown,
           onLevel: (level) => edits.setLevel(spot, level),
           onLevelKept: (before) => edits.keepLevel(spot, before, at: here),
@@ -238,6 +260,19 @@ class BoardAround extends StatelessWidget {
             onChanged: (channel, {required on}) =>
                 edits.setRecords(channel, input, on: on),
           ),
+        if (spot.destination.kind == FxDestinationKind.recordedTrack &&
+            !spot.destination.isAllTracks) ...[
+          BoardThroughLine(
+            channel: spot.destination.index,
+            refused: edits.throughRefused == spot.destination.index,
+            onTap: onThrough,
+          ),
+          BoardTrailsLine(
+            key: ValueKey(('board_trails_line', spot)),
+            trails: trails,
+            onTap: onTrails,
+          ),
+        ],
         if (plan.shape == BoardShape.box)
           BoardLoomLabel(
             text: others.length == 1

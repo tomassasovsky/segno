@@ -10,8 +10,10 @@ export 'package:audio_values/audio_values.dart'
         HistoryEntry,
         HistoryKind,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory,
         TrackState;
@@ -31,6 +33,7 @@ export 'src/models/audio_config.dart'
         kWarmUpBufferFrames;
 export 'src/models/bounce.dart';
 export 'src/models/callback_window.dart';
+export 'src/models/clock_sync.dart';
 export 'src/models/engine_reopened.dart';
 export 'src/models/engine_status.dart';
 // The stage-addressed FX model (FX v3 part 3a): the four-stage address + its
@@ -52,7 +55,6 @@ export 'src/models/fx_chain_group.dart' hide fxRackEdges;
 export 'src/models/fx_cost.dart';
 export 'src/models/fx_module_build.dart';
 export 'src/models/fx_preset_additions.dart';
-export 'src/models/fx_rack_level.dart';
 export 'src/models/fx_reach.dart';
 export 'src/models/fx_slot_ids.dart'
     show SlotIds, withFreshSlotIds, withMintedSlotIds;

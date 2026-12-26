@@ -81,6 +81,17 @@ class FootSpeedProjection extends Equatable {
     ),
   };
 
+  /// Whether a press or a hold of [button] does something now: the screen's
+  /// card and the pedal's light both read it. Rec/Play and Stop do their
+  /// looper jobs here (`usablePedals`).
+  bool usable(PedalButton button) => switch (pedalRoles[button]!.press) {
+    FootSpeedAction.setFactor => recorded,
+    FootSpeedAction.none => false,
+    FootSpeedAction.recordPlay ||
+    FootSpeedAction.stop ||
+    FootSpeedAction.exit => true,
+  };
+
   @override
   List<Object?> get props => [speed, recorded, busy];
 }
@@ -114,14 +125,4 @@ String speedFactorLabel(SpeedFactor factor) => switch (factor) {
   SpeedFactor.twice => '2×',
   SpeedFactor.fourfold => '4×',
   SpeedFactor.eightfold => '8×',
-};
-
-/// How long the loop lasts at [factor], against its recorded length: `2×`
-/// at half speed, `1/8` at eight times (pen 15/02, 15/03).
-String speedDurationLabel(SpeedFactor factor) => switch (factor) {
-  SpeedFactor.half => '2×',
-  SpeedFactor.normal => '1×',
-  SpeedFactor.twice => '1/2',
-  SpeedFactor.fourfold => '1/4',
-  SpeedFactor.eightfold => '1/8',
 };

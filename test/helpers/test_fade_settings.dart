@@ -12,12 +12,14 @@ import 'test_log.dart';
 FadeSettings testFadeSettings({
   SettingsRepository? settings,
   LooperRepository? repository,
+  bool Function()? blocked,
+  bool Function()? sessionBlocked,
 }) => FadeSettings(
   log: silentLog,
   repository:
       repository ??
       LooperRepository(engine: FakeAudioEngine(), ticker: const Stream.empty()),
   settings: settings ?? SettingsRepository(store: FakeKeyValueStore()),
-  blocked: () => false,
-  sessionBlocked: () => false,
+  blocked: blocked ?? () => false,
+  sessionBlocked: sessionBlocked ?? () => false,
 );
