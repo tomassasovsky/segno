@@ -27,6 +27,7 @@ List<AudioSettingChange> audioSettingChanges(
   String interface(AudioDraft side) =>
       pinnedAudioInterface(
         audioInterfacesOf(
+          l10n,
           state,
           playbackId: side.playbackDeviceId,
           captureId: side.captureDeviceId,

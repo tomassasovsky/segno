@@ -29,8 +29,8 @@ class AudioRecoveryCubit({
 }) extends Cubit<AudioRecoveryState> {
   /// Creates an [AudioRecoveryCubit].
   ///
-  /// [recoveryConfig] is the pinned config a boot auto-start could not open
-  /// (null when the engine started, on first run, or for the system default) —
+  /// [recoveryConfig] is the saved config a boot auto-start could not open
+  /// (null when the engine started and on first run) —
   /// the cubit is inert when it is null or carries no pinned device.
   /// [_ticker] drives the enumeration polling (a periodic timer when
   /// omitted); [_interval] is that timer's period.

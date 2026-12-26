@@ -189,9 +189,10 @@ class App extends StatefulWidget {
   /// [PedalCubit], which disposes it.
   final PedalRepository pedalRepository;
 
-  /// The pinned audio config a boot auto-start could not open, handed to the
-  /// [AudioRecoveryCubit] so the engine auto-starts when that device reappears.
-  /// `null` (the default) when the engine started or there is no pinned device.
+  /// The saved audio config a boot auto-start could not open, handed to the
+  /// [AudioRecoveryCubit] so the engine auto-starts when its pinned device
+  /// reappears, and to the [AudioSetupCubit], whose page shows it meanwhile.
+  /// `null` (the default) when the engine started or nothing is saved.
   final EngineConfig? audioRecoveryConfig;
 
   /// The shared settings repository (persists latency calibration + config).
@@ -942,6 +943,7 @@ class _AppState extends State<App> {
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
+              unopenedConfig: widget.audioRecoveryConfig,
               guards: widget.guards,
               backing: widget.backingRepository,
             ),

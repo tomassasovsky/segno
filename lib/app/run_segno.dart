@@ -325,8 +325,9 @@ Future<void> runSegno(
   // Auto-start the engine and lands directly on the looper (no first-run gate).
   // The mock flavor opens a deterministic default config; the native flavor
   // auto-starts from the saved config or a first-run default.
-  // The pinned config a boot auto-start couldn't open (interface unplugged at
-  // boot); the audio-recovery cubit auto-starts when it reappears.
+  // The saved config a boot auto-start couldn't open (interface unplugged at
+  // boot): Setup shows it, and the audio-recovery cubit auto-starts when the
+  // pinned interface reappears.
   EngineConfig? audioRecoveryConfig;
   if (startConfig != null) {
     looper.startEngine(startConfig);

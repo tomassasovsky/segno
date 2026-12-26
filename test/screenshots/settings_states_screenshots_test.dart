@@ -1214,6 +1214,40 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The console started with its saved interface unplugged.
+  for (final locale in AppLocalizations.supportedLocales) {
+    final name = 'settings_device_unplugged_start_${locale.languageCode}';
+    testWidgets('Device page, $name (SEG-315)', (tester) async {
+      await size(tester);
+      final rig = controlProviders(
+        tester,
+        looperState: const LooperState(tracks: [Track()]),
+        status: const EngineStatus(),
+      );
+      rig.audio.emit(
+        rig.audio.state.copyWith(
+          devices: const [],
+          playbackDeviceId: ':2,0',
+          captureDeviceId: ':2,0',
+          sampleRate: 44100,
+          bufferFrames: 256,
+          maxLoopMinutes: 5,
+        ),
+      );
+      await pumpPage(
+        tester,
+        page: const DevicePage(),
+        control: rig,
+        locale: locale,
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('Device page, a draft waiting on Apply (pen 28/01)', (
     tester,
   ) async {

@@ -60,8 +60,9 @@ class AudioInterface {
 }
 
 /// The host's devices, paired by name, plus the pinned one ([playbackId],
-/// [captureId]) it is no longer reporting.
+/// [captureId]) it is not reporting.
 List<AudioInterface> audioInterfacesOf(
+  AppLocalizations l10n,
   AudioSetupState state, {
   required String playbackId,
   required String captureId,
@@ -110,13 +111,14 @@ List<AudioInterface> audioInterfacesOf(
     devices.add(
       AudioInterface(
         // The last name it answered to, when it is the running pin: a drafted
-        // interface that left never had that name.
+        // interface that left never had that name, nor has one that was not
+        // plugged in since the start. An id says nothing to the player.
         name:
             state.connectivityDeviceName.isNotEmpty &&
                 playbackId == state.playbackDeviceId &&
                 captureId == state.captureDeviceId
             ? state.connectivityDeviceName
-            : (playbackId.isNotEmpty ? playbackId : captureId),
+            : l10n.audioDeviceFallbackName,
         playbackId: playbackId,
         captureId: captureId,
         absent: true,

@@ -30,6 +30,11 @@ class AudioSetupCubit({
   required final GuardRegistry _guards,
   required final BackingRepository _backing,
 
+  /// The saved config the start could not open, or null when it opened.
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  final EngineConfig? _unopenedConfig,
+
   /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
   ///
   /// A non-positive interval means DO NOT re-enumerate periodically at all.
@@ -1312,7 +1317,11 @@ class AudioSetupCubit({
     bool hydrateConfig = false,
   }) {
     final engineStatus = looper.status;
-    final lastConfig = _repository.lastEngineConfig;
+    // What was opened last, or what the start could not open. The repository
+    // knows no config before the first start that worked, so without the
+    // latter a start with the interface unplugged would leave the defaults
+    // here, and the next Apply would save them (SEG-315).
+    final lastConfig = _repository.lastEngineConfig ?? _unopenedConfig;
 
     // The sample-rate / buffer selectors reflect the user's *requested* values,
     // not what the engine negotiated. On hydrate we resolve from the saved
