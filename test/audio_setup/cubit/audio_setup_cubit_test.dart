@@ -175,6 +175,78 @@ void main() {
       expect(looked, isEmpty);
     });
 
+    group('with one interface to play and another to record', () {
+      const input = 'Babyface Pro';
+      late Set<int> onSharedPort;
+
+      setUp(() {
+        when(() => repository.lastEngineConfig).thenReturn(
+          const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':3,0'),
+        );
+        when(repository.devices).thenReturn(const [
+          AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+          AudioDevice(id: ':3,0', name: input, isDefault: false, isInput: true),
+        ]);
+      });
+
+      AudioSetupCubit console() {
+        final cubit = buildCubit(
+          cardSharesTouchController: (card) {
+            looked.add(card);
+            return onSharedPort.contains(card);
+          },
+        );
+        addTearDown(cubit.close);
+        return cubit;
+      }
+
+      for (final (ports, named) in [
+        (<int>{}, ''),
+        ({2}, name),
+        ({3}, input),
+        ({2, 3}, name),
+      ]) {
+        test('names "$named" with cards $ports on the shared port', () {
+          onSharedPort = ports;
+          expect(console().state.sharedPortDevice, named);
+        });
+      }
+
+      test('looks at each once', () async {
+        onSharedPort = {3};
+        console();
+        await tick(open);
+        await tick(open);
+        expect(looked, [2, 3]);
+      });
+
+      test('names the one that records once the other is moved', () async {
+        onSharedPort = {2, 3};
+        final cubit = console();
+        await tick(unplugged);
+        onSharedPort = {3};
+        await tick(open);
+        expect(cubit.state.sharedPortDevice, input);
+      });
+
+      test('looks again, dismissed or not, when only the one that records '
+          'is changed', () async {
+        onSharedPort = {3, 4};
+        when(repository.devices).thenReturn(const [
+          AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+          AudioDevice(id: ':3,0', name: input, isDefault: false, isInput: true),
+          AudioDevice(id: ':4,0', name: 'MiC', isDefault: false, isInput: true),
+        ]);
+        final cubit = console()..dismissSharedPort();
+        expect(cubit.state.sharedPortDevice, input);
+        cubit
+          ..editDevice(playbackDeviceId: ':2,0', captureDeviceId: ':4,0')
+          ..applyDraft();
+        expect(cubit.state.sharedPortDevice, 'MiC');
+        expect(cubit.state.sharedPortDismissed, isFalse);
+      });
+    });
+
     test('clears when unplugged and stays clear once moved', () async {
       final cubit = console();
       await tick(unplugged);

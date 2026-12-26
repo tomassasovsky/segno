@@ -11,7 +11,8 @@ import 'dart:io';
 /// way: some interfaces have one inside.
 ///
 /// False for a card that is not on USB, with no touch screen on USB, and
-/// when anything cannot be read under [sysfs].
+/// when the card or the list of inputs cannot be read under [sysfs]. An input
+/// that cannot be read is passed over: it may have gone since it was listed.
 bool soundCardSharesTouchController(int card, {String sysfs = '/sys'}) {
   try {
     final controller = _usbController(
@@ -21,9 +22,7 @@ bool soundCardSharesTouchController(int card, {String sysfs = '/sys'}) {
     return Directory('$sysfs/class/input')
         .listSync()
         .where((entry) => _inputName.hasMatch(entry.path))
-        .map((entry) => Directory(entry.path))
-        .where(_isTouchScreen)
-        .any((input) => _usbController(input) == controller);
+        .any((entry) => _isTouchScreenOn(controller, Directory(entry.path)));
   } on FileSystemException {
     return false;
   }
@@ -41,6 +40,16 @@ String? _usbController(Directory device) {
   final path = device.resolveSymbolicLinksSync();
   final hub = _rootHub.firstMatch(path);
   return hub == null ? null : path.substring(0, hub.start);
+}
+
+/// Whether [input] is a touch screen on [controller]. False when it cannot be
+/// read.
+bool _isTouchScreenOn(String controller, Directory input) {
+  try {
+    return _isTouchScreen(input) && _usbController(input) == controller;
+  } on FileSystemException {
+    return false;
+  }
 }
 
 /// Whether [input] is touched where it shows: the kernel's

@@ -109,7 +109,7 @@ class AudioSetupCubit({
 
   /// The open interface whose USB port was last looked at, and whether audio
   /// was still starting then; null while no interface is open.
-  ({String id, bool starting})? _portChecked;
+  ({String playback, String capture, bool starting})? _portChecked;
 
   String get _lastPresentDeviceName => _lastPresent.$2;
 
@@ -761,16 +761,19 @@ class AudioSetupCubit({
   /// Without a catalog entry, the name it last had while present, and only
   /// then the engine's. [devices] is the catalog to read: a fresh one when
   /// the interface has just appeared, whose entry the picker's last scan
-  /// may not hold.
+  /// may not hold. [pin] names that one of the two instead.
   String _interfaceName(
     String engineName, {
     AudioSetupState? pins,
     List<AudioDevice>? devices,
+    String? pin,
   }) {
     final config = pins ?? state;
-    final id = config.playbackDeviceId.isNotEmpty
-        ? config.playbackDeviceId
-        : config.captureDeviceId;
+    final id =
+        pin ??
+        (config.playbackDeviceId.isNotEmpty
+            ? config.playbackDeviceId
+            : config.captureDeviceId);
     for (final device in devices ?? state.devices) {
       if (id.isNotEmpty && device.id == id && device.name.isNotEmpty) {
         return device.name;
@@ -1108,10 +1111,12 @@ class AudioSetupCubit({
     );
   }
 
-  /// Looks at the USB port of the interface that is open (SEG-302): once when
-  /// it opens, and once more when audio has started, as the touch screens may
-  /// come up after the interface at boot. Moving the interface unplugs it,
-  /// which ends the message and any dismissal.
+  /// Looks at the USB port of the interface that is open (SEG-302), or of
+  /// both when one plays and another records: once when they open, and once
+  /// more when audio has started, as the touch screens may come up after the
+  /// interface at boot. Moving either unplugs it, which ends the message and
+  /// any dismissal. With both on the shared port the message names the one
+  /// that plays, then the other once that is moved.
   void _checkUsbPort(EngineStatus status) {
     final shares = _cardSharesTouchController;
     if (shares == null) return;
@@ -1120,17 +1125,29 @@ class AudioSetupCubit({
       emit(state.copyWith(sharedPortDevice: '', sharedPortDismissed: false));
       return;
     }
-    final id = state.playbackDeviceId.isNotEmpty
-        ? state.playbackDeviceId
-        : state.captureDeviceId;
-    final now = (id: id, starting: status.starting);
+    final playback = state.playbackDeviceId;
+    final capture = state.captureDeviceId;
+    final now = (
+      playback: playback,
+      capture: capture,
+      starting: status.starting,
+    );
     final before = _portChecked;
     if (now == before) return;
     _portChecked = now;
-    final card = _alsaCard(id);
-    final shared = card != null && shares(card);
-    final name = shared ? _interfaceName(status.deviceName) : '';
-    if (shared && state.sharedPortDevice != name) {
+    final shared = {playback, capture}.where((id) {
+      final card = _alsaCard(id);
+      return card != null && shares(card);
+    }).firstOrNull;
+    final listed = state.devices.any((device) => device.id == shared);
+    final name = shared == null
+        ? ''
+        : _interfaceName(
+            status.deviceName,
+            pin: shared,
+            devices: listed ? null : _repository.devices(),
+          );
+    if (shared != null && state.sharedPortDevice != name) {
       _log.warn(
         'audio interface: $name shares its USB controller with a touch screen',
       );
@@ -1138,7 +1155,10 @@ class AudioSetupCubit({
     emit(
       state.copyWith(
         sharedPortDevice: name,
-        sharedPortDismissed: state.sharedPortDismissed && before?.id == id,
+        sharedPortDismissed:
+            state.sharedPortDismissed &&
+            before?.playback == playback &&
+            before?.capture == capture,
       ),
     );
   }

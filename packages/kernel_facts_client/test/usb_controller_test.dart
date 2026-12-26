@@ -114,6 +114,18 @@ void main() {
       expect(shares(), isFalse);
     });
 
+    test('passes over an input that cannot be read, wherever it is '
+        'listed', () {
+      card(2, '$b/1-2/1-2.1/1-2.1:1.0');
+      // Listed, but gone by the time they are read: on both sides of the
+      // touch screens, as the list has no set order.
+      for (final index in [1, 2, 8, 9]) {
+        link('input', 'input$index', '$b/1-3/input/input$index');
+      }
+      touchScreens(b);
+      expect(shares(), isTrue);
+    });
+
     test('is false where there is no sysfs', () {
       expect(
         soundCardSharesTouchController(2, sysfs: '${sys.path}/missing'),
