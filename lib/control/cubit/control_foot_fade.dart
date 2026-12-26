@@ -52,6 +52,8 @@ extension _FootFadeControl on ControlCubit {
         unawaited(stepFootFadeTime(1));
       case FootFadeAction.resetTime:
         unawaited(resetFootFadeTime());
+      case FootFadeAction.switchUnit:
+        unawaited(switchFootFadeUnit());
       case FootFadeAction.nextBank:
         browseBank(1 - state.activeBank);
       case FootFadeAction.selectDefault:

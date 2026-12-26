@@ -145,6 +145,8 @@ SessionSettings settingsFromLooper(
     trackMonitorThrough: looper.allMonitorThrough(),
     defaultFadeDurationMs: fade.defaultMs,
     trackFadeDurationOverrides: fade.overrides,
+    defaultFadePasses: fade.defaultPasses,
+    trackFadePassOverrides: fade.passOverrides,
     defaultLengthPresetBars: recordLength.defaultBars,
     trackRecordTimingOverrides: recordTiming.trackOverrides,
     trackOverdubDecayOverrides: decay.trackOverrides,

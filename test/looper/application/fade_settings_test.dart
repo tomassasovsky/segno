@@ -48,6 +48,9 @@ class _Store extends FakeKeyValueStore {
   }
 }
 
+/// A console in Seconds, with no time changed yet.
+const _inSeconds = '{"unit":"seconds","defaultMs":4000,"overrides":{}}';
+
 void main() {
   group(FadeSettings, () {
     late _Store store;
@@ -56,7 +59,7 @@ void main() {
     late bool blocked;
     const key = 'looper.fade_durations';
     setUp(() async {
-      store = _Store();
+      store = _Store()..values[key] = _inSeconds;
       blocked = false;
       repository = LooperRepository(
         engine: FakeAudioEngine(),
@@ -86,12 +89,15 @@ void main() {
       () async {
         await owner.setOverride(0, 4000);
         await owner.setDefault(8000);
-        expect(owner.confirmed.effectiveMs(0), 4000);
-        expect(owner.confirmed.effectiveMs(1), 8000);
+        expect(owner.confirmed.valueOf(0), 4000);
+        expect(owner.confirmed.valueOf(1), 8000);
         await owner.setOverride(0, null);
         await owner.setOverride(7, 30000);
         await owner.setDefault(4000);
-        expect(owner.confirmed, FadeDurations(overrides: const {7: 30000}));
+        expect(
+          owner.confirmed,
+          FadeDurations(unit: FadeUnit.seconds, overrides: const {7: 30000}),
+        );
         expect(
           FadeDurations.fromJson(jsonDecode(store.values[key]! as String)),
           owner.confirmed,
@@ -102,11 +108,14 @@ void main() {
       },
     );
 
-    for (final old in [null, '{ "overrides": {"0":4000}, "defaultMs":4000 }']) {
+    for (final old in [
+      _inSeconds,
+      '{ "overrides": {"0":4000}, "defaultMs":4000, "unit": "seconds" }',
+    ]) {
       for (final discard in [false, true]) {
         test('restores exact $old after '
             '${discard ? 'mismatch' : 'write then throw'}', () async {
-          if (old != null) store.values[key] = old;
+          store.values[key] = old;
           store
             ..throwAfterWrite = !discard
             ..discardWrite = discard;
@@ -133,7 +142,7 @@ void main() {
         expect(await owner.recover(), isFalse);
         store.refuseRepair = false;
         expect(await owner.recover(), isTrue);
-        expect(store.values.containsKey(key), isFalse);
+        expect(store.values[key], _inSeconds);
         expect(owner.confirmed.defaultMs, 4000);
       },
     );
@@ -159,7 +168,11 @@ void main() {
         await later;
         expect(
           captured,
-          FadeDurations(defaultMs: 6000, overrides: const {0: 6000}),
+          FadeDurations(
+            unit: FadeUnit.seconds,
+            defaultMs: 6000,
+            overrides: const {0: 6000},
+          ),
         );
         expect(owner.confirmed.defaultMs, 8000);
       },
@@ -167,11 +180,13 @@ void main() {
 
     test('a Session install outside Session exclusion is refused', () async {
       await expectLater(
-        owner.installSession(FadeDurations(defaultMs: 12000)),
+        owner.installSession(
+          FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+        ),
         throwsStateError,
       );
-      expect(owner.confirmed, FadeDurations.defaults);
-      expect(store.values.containsKey(key), isFalse);
+      expect(owner.confirmed, FadeDurations(unit: FadeUnit.seconds));
+      expect(store.values[key], _inSeconds);
     });
 
     test(
@@ -185,7 +200,9 @@ void main() {
         expect(await owner.recover(), isFalse);
         store.refuseRepair = false;
         await owner.owner.runExclusive(
-          () => owner.installSession(FadeDurations(defaultMs: 12000)),
+          () => owner.installSession(
+            FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+          ),
         );
         expect(owner.needsRecovery, isFalse);
         expect(owner.confirmed.defaultMs, 12000);
@@ -216,7 +233,7 @@ void main() {
         expect(writeError, isNull);
         // Close superseded the write it waited for; storage was restored.
         expect(owner.confirmed.defaultMs, 4000);
-        expect(store.values.containsKey(key), isFalse);
+        expect(store.values[key], _inSeconds);
       },
     );
 
@@ -263,14 +280,15 @@ void main() {
       // As every owner: a write still in flight at close is superseded and
       // its storage rolled back, so nothing half-applied stays behind.
       expect(owner.confirmed.defaultMs, 4000);
-      expect(store.values.containsKey(key), isFalse);
+      expect(store.values[key], _inSeconds);
     });
 
     test(
       'startup queued during a canceled Session still restores local setup',
       () async {
         await owner.close();
-        store.values[key] = '{"defaultMs":8000,"overrides":{}}';
+        store.values[key] =
+            '{"unit":"seconds","defaultMs":8000,"overrides":{}}';
         owner = FadeSettings(
           log: silentLog,
           repository: repository,
@@ -301,7 +319,7 @@ void main() {
         milliseconds,
         lifetime: lifetime ?? owner.lifetime,
         revision: revision ?? owner.revision(channel),
-        releasedMilliseconds: released,
+        released: released,
       );
 
       test('a held value is live while only Released is stored', () async {
@@ -340,14 +358,14 @@ void main() {
         expect(owner.confirmed.overrides, isEmpty);
         expect(await write(2, 12000, released: 8000), isTrue);
         expect(owner.live.overrides, {2: 12000});
-        expect(owner.live.effectiveMs(3), 8000);
+        expect(owner.live.valueOf(3), 8000);
         // Released equal to Default is still Custom, not inheritance.
         expect(stored().overrides, {2: 8000});
       });
 
       test('the next gesture steps from the live held value', () async {
         expect(await write(1, 10000, released: 4000), isTrue);
-        await owner.step(deltaMs: 500, channel: 1);
+        await owner.step(steps: 1, channel: 1);
         expect(owner.live.overrides, {1: 10500});
         expect(stored().overrides, {1: 10500});
       });
@@ -355,22 +373,30 @@ void main() {
       test(
         'an ordinary edit supersedes older intent at its address only',
         () async {
-          final changes = <({int? channel, int? milliseconds})>[];
-          final sub = owner.ordinaryChanges.listen(changes.add);
+          final changes = <(int?, num?, bool)>[];
+          final sub = owner.ordinaryChanges.listen(
+            (change) => changes.add((
+              change.channel,
+              change.channel == null
+                  ? change.durations.valueOf(null)
+                  : change.durations.customOf(change.channel!),
+              change.superseded,
+            )),
+          );
           final defaultRevision = owner.revision(null);
           final trackRevision = owner.revision(0);
           expect(await write(null, 10000, released: 4000), isTrue);
           // Equal to the stored value, but it replaces the held live value.
           await owner.setDefault(4000);
           expect(owner.live.defaultMs, 4000);
-          expect(changes, [(channel: null, milliseconds: 4000)]);
+          expect(changes, [(null, 4000, false)]);
           expect(owner.revision(null), defaultRevision + 1);
           expect(owner.revision(0), trackRevision);
           expect(await write(null, 20000, revision: defaultRevision), isFalse);
           expect(owner.live.defaultMs, 4000);
           expect(await write(0, 20000, revision: trackRevision), isTrue);
           await owner.setOverride(0, null);
-          expect(changes.last, (channel: 0, milliseconds: null));
+          expect(changes.last, (0, null, false));
           expect(owner.live.overrides, isEmpty);
           expect(stored().overrides, isEmpty);
           await sub.cancel();
@@ -389,7 +415,9 @@ void main() {
             const SessionRig(),
             clearPollInterval: Duration.zero,
           );
-          await owner.installSession(FadeDurations(defaultMs: 12000));
+          await owner.installSession(
+            FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
+          );
         });
         expect(await queued, isFalse);
         expect(owner.lifetime, isNot(lifetime));
@@ -397,7 +425,7 @@ void main() {
         expect(owner.live.defaultMs, 12000);
         expect(
           FadeDurations.fromJson(jsonDecode(store.values[key]! as String)),
-          FadeDurations(defaultMs: 12000),
+          FadeDurations(unit: FadeUnit.seconds, defaultMs: 12000),
         );
       });
 
@@ -430,13 +458,151 @@ void main() {
           );
           expect(await write(null, 30500), isFalse);
           expect(await write(8, 8000), isFalse);
-          expect(store.values.containsKey(key), isFalse);
-          expect(owner.live, FadeDurations.defaults);
+          expect(store.values[key], _inSeconds);
+          expect(owner.live, FadeDurations(unit: FadeUnit.seconds));
           expect(await write(null, 8000), isTrue);
           expect(owner.needsRecovery, isFalse);
           expect(owner.live.defaultMs, 8000);
         },
       );
+    });
+
+    group('Loops and Seconds (SEG-192)', () {
+      FadeSettings reopened() => FadeSettings(
+        log: silentLog,
+        repository: repository,
+        settings: SettingsRepository(store: store),
+        blocked: () => false,
+        sessionBlocked: () => false,
+      );
+
+      test('a new console counts in Loops, one pass', () async {
+        await owner.close();
+        store.values.remove(key);
+        owner = reopened();
+        await owner.load();
+        expect(owner.live.unit, FadeUnit.loops);
+        expect(owner.live.valueOf(0), 1);
+      });
+
+      test('the unit is there after a restart', () async {
+        for (final unit in [FadeUnit.loops, FadeUnit.seconds]) {
+          await owner.setUnit(unit);
+          await owner.close();
+          owner = reopened();
+          await owner.load();
+          expect(owner.live.unit, unit);
+        }
+      });
+
+      test('each unit keeps its own times through a switch', () async {
+        await owner.setDefault(6000);
+        await owner.setOverride(2, 9000);
+        await owner.setUnit(FadeUnit.loops);
+        expect((owner.live.valueOf(null), owner.live.customOf(2)), (1, null));
+        await owner.setDefault(2);
+        await owner.setOverride(5, 0.25);
+        await owner.setUnit(FadeUnit.seconds);
+        expect(owner.live.valueOf(null), 6000);
+        expect((owner.live.customOf(2), owner.live.customOf(5)), (9000, null));
+        await owner.setUnit(FadeUnit.loops);
+        expect(owner.live.valueOf(null), 2);
+        expect((owner.live.customOf(2), owner.live.customOf(5)), (null, 0.25));
+        await owner.resetDefault();
+        expect(owner.live.valueOf(null), 1);
+        expect(owner.live.defaultMs, 6000);
+      });
+
+      test('a quick tap back to the unit before it wins', () async {
+        // Tapped back while the first is being written.
+        store.gate = Completer<void>();
+        final away = owner.setUnit(FadeUnit.loops);
+        await store.entered.future;
+        final back = owner.setUnit(FadeUnit.seconds);
+        store.gate!.complete();
+        await Future.wait([away, back]);
+        expect(owner.live.unit, FadeUnit.seconds);
+        expect(owner.confirmed.unit, FadeUnit.seconds);
+
+        // Tapped back before the first has begun.
+        await Future.wait([
+          owner.setUnit(FadeUnit.loops),
+          owner.setUnit(FadeUnit.seconds),
+        ]);
+        expect(owner.live.unit, FadeUnit.seconds);
+      });
+
+      test('the unit already in use writes nothing and lets go of '
+          'nothing', () async {
+        final revision = owner.revision(null);
+        final stored = store.values[key];
+        await owner.setUnit(FadeUnit.seconds);
+        expect(owner.revision(null), revision);
+        expect(store.values[key], stored);
+      });
+
+      test('Loops steps through its six times and stops at the ends', () async {
+        await owner.setUnit(FadeUnit.loops);
+        final seen = <num>[];
+        for (var i = 0; i < 5; i++) {
+          await owner.step(steps: 1, channel: 3);
+          seen.add(owner.live.valueOf(3));
+        }
+        for (var i = 0; i < 6; i++) {
+          await owner.step(steps: -1, channel: 3);
+          seen.add(owner.live.valueOf(3));
+        }
+        expect(seen, [2, 4, 8, 8, 8, 4, 2, 1, 0.5, 0.25, 0.25]);
+        await expectLater(owner.setDefault(3), throwsFormatException);
+      });
+
+      test('a session brings its times and leaves the unit', () async {
+        await owner.owner.runExclusive(
+          () => owner.installSession(
+            FadeDurations(
+              defaultMs: 12000,
+              defaultPasses: 4,
+              passOverrides: const {1: 0.5},
+            ),
+          ),
+        );
+        expect(owner.live.unit, FadeUnit.seconds);
+        expect(owner.live.valueOf(null), 12000);
+        await owner.setUnit(FadeUnit.loops);
+        expect((owner.live.valueOf(null), owner.live.valueOf(1)), (4, 0.5));
+      });
+
+      test('a switch lets go of a time a controller holds', () async {
+        final revision = owner.revision(null);
+        final lifetime = owner.lifetime;
+        Future<bool> write(num value, {num? released}) =>
+            owner.setControllerDuration(
+              null,
+              value,
+              lifetime: lifetime,
+              revision: revision,
+              released: released,
+            );
+        expect(await write(10000, released: 2000), isTrue);
+        final changes = <(int?, num)>[];
+        final sub = owner.ordinaryChanges.listen((change) {
+          expect(change.superseded, isTrue);
+          changes.add((
+            change.channel,
+            change.durations.valueOf(change.channel),
+          ));
+        });
+        await owner.setUnit(FadeUnit.loops);
+        expect(changes, [
+          (null, 1),
+          for (var channel = 0; channel < 8; channel++) (channel, 1),
+        ]);
+        // The release was meant for the other unit.
+        expect(await write(2000), isFalse);
+        await owner.setUnit(FadeUnit.seconds);
+        expect(owner.live.defaultMs, 2000);
+        await sub.cancel();
+      });
     });
 
     test(

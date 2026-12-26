@@ -610,11 +610,17 @@ extension MidiControlEditing on ControlCubit {
     _ => false,
   };
 
+  /// The unit Fade times are in now. While they need recovery none can be
+  /// written, so which one it says does not matter.
+  FadeUnit get _fadeUnit =>
+      (_footFadeActions.durations ?? FadeDurations.defaults).unit;
+
   double _midiStep(String key) {
     final target = ControlValueTarget.tryParse(key);
     // Master uses the hardware encoder's established 1/64 normalized step.
     if (target is MasterGainTarget) return ControlCubit._encoderStep;
     if (target is MixValueTarget) return target.relativeStep;
+    if (target is FadeValueTarget) return target.relativeStepIn(_fadeUnit);
     if (target is OwnedValueTarget) return target.relativeStep;
     if (target is FxParamTarget) {
       final param = _midiSteppedParam(target);
@@ -1070,6 +1076,7 @@ extension MidiControlEditing on ControlCubit {
   /// the value at that point of the parameter's shown range, snapped to its
   /// positions (_bindingToChain).
   double _coerceMidiValue(ControlValueTarget target, double value) {
+    if (target is FadeValueTarget) return target.coerceIn(value, _fadeUnit);
     if (target is OwnedValueTarget) return target.coerce(value);
     var clamped = value.clamp(0.0, 1.0);
     if (target is FxParamTarget) {

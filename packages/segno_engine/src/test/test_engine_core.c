@@ -42216,6 +42216,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
 #include "test_engine_take_extra.h"
+#include "test_engine_punch_out.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -42246,6 +42247,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_wavetable.h"
 #include "test_engine_sampler.h"
 #include "test_engine_impulse.h"
+#include "test_engine_instrument_fx.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
@@ -42388,6 +42390,7 @@ int main(void) {
   SHARD(run_wavetable_tests);
   SHARD(run_sampler_tests);
   SHARD(run_impulse_tests);
+  SHARD(run_instrument_fx_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42437,6 +42440,7 @@ int main(void) {
   SHARD(test_fade_clear_superseded_retirement);
   SHARD(test_fade_samples);
   SHARD(test_fade_retrigger_and_stopped);
+  SHARD(test_fade_any_length);
   SHARD(test_fade_images_and_receipts);
   SHARD(test_fade_independent_tracks_and_capture);
   SHARD(test_fade_lane_cache_and_tails);
@@ -43303,6 +43307,7 @@ int main(void) {
   SHARD(test_sync_late_take_folds_into_a_half);
   SHARD(test_sync_long_fold_stays_ahead_of_playback);
   SHARD(run_take_extra_tests);
+  SHARD(run_punch_out_tests);
   SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_auto_take_ends_where_it_fits);
   SHARD(test_sync_take_without_its_primary_keeps_its_end);

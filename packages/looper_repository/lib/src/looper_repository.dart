@@ -2898,6 +2898,18 @@ class LooperRepository {
     );
   }
 
+  /// How long one pass of track [channel]'s own loop takes as it plays now:
+  /// its Speed and the tempo it follows are counted (SEG-192). Null for an
+  /// empty track or a stopped engine.
+  double? passSeconds(int channel) {
+    final snapshot = _engine.snapshot();
+    if (channel < 0 || channel >= snapshot.tracks.length) return null;
+    final track = snapshot.tracks[channel];
+    final framesPerSecond = track.headRate * snapshot.sampleRate;
+    if (track.lengthFrames <= 0 || framesPerSecond <= 0) return null;
+    return track.lengthFrames / framesPerSecond;
+  }
+
   /// Completes with the exact callback outcome, never queue acceptance alone.
   Future<EngineResult> toggleFade({
     required int channel,

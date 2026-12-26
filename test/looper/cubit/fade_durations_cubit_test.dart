@@ -50,9 +50,15 @@ void main() {
     build: () => FadeDurationsCubit(settings: settings),
     act: (cubit) async {
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
       await settings.setDefault(2500);
     },
-    expect: () => [_durations(4000), _durations(2500)],
+    expect: () => [
+      FadeDurations.defaults,
+      FadeDurations(unit: FadeUnit.seconds),
+      _durations(2500),
+    ],
     verify: (cubit) => expect(cubit.state, same(settings.live)),
   );
 
@@ -61,13 +67,15 @@ void main() {
     build: () => FadeDurationsCubit(settings: settings),
     act: (cubit) async {
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
       await settings.setOverride(2, 9000);
-      expect(cubit.state!.effectiveMs(2), 9000);
+      expect(cubit.state!.valueOf(2), 9000);
       cubit.reset(2);
       await pumpEventQueue();
     },
     verify: (cubit) {
-      expect(cubit.state!.effectiveMs(2), 4000);
+      expect(cubit.state!.valueOf(2), 4000);
       expect(cubit.state!.overrides, isEmpty);
     },
   );
@@ -88,7 +96,7 @@ void main() {
       act: (cubit) async {
         await owing.load();
         store.refuse = true;
-        await expectLater(owing.setDefault(8000), throwsStateError);
+        await expectLater(owing.setDefault(8), throwsStateError);
         expect(owing.needsRecovery, isTrue);
         store.refuse = false;
         expect(await owing.recover(), isTrue);
@@ -98,12 +106,73 @@ void main() {
     );
   });
 
+  group('an edit that is refused', () {
+    late _FailingStore store;
+    late FadeSettings refusing;
+    var locked = false;
+    var inSession = false;
+
+    setUp(() {
+      locked = inSession = false;
+      store = _FailingStore();
+      refusing = testFadeSettings(
+        settings: SettingsRepository(store: store),
+        blocked: () => locked,
+        sessionBlocked: () => inSession,
+      );
+    });
+    tearDown(() => refusing.close());
+
+    final edits = <String, void Function(FadeDurationsCubit)>{
+      'the unit': (cubit) => cubit.setUnit(FadeUnit.seconds),
+      'a step': (cubit) => cubit.step(1, 1),
+      'a reset': (cubit) => cubit.reset(1),
+    };
+    for (final MapEntry(key: name, value: edit) in edits.entries) {
+      for (final (why, lock) in [
+        ('takes are locked', () => locked = true),
+        ('a session is changing', () => inSession = true),
+      ]) {
+        blocTest<FadeDurationsCubit, FadeDurations?>(
+          '$name does nothing while $why',
+          build: () => FadeDurationsCubit(settings: refusing),
+          act: (cubit) async {
+            await refusing.load();
+            await refusing.setOverride(1, 2);
+            lock();
+            edit(cubit);
+            await pumpEventQueue();
+          },
+          verify: (_) =>
+              expect(refusing.live, FadeDurations(passOverrides: const {1: 2})),
+        );
+      }
+
+      // An error nobody catches restarts the app.
+      blocTest<FadeDurationsCubit, FadeDurations?>(
+        '$name reports a write that fails on the cubit',
+        build: () => FadeDurationsCubit(settings: refusing),
+        act: (cubit) async {
+          await refusing.load();
+          await refusing.setOverride(1, 2);
+          store.refuse = true;
+          edit(cubit);
+          await pumpEventQueue();
+          store.refuse = false;
+        },
+        errors: () => [isStateError],
+      );
+    }
+  });
+
   blocTest<FadeDurationsCubit, FadeDurations?>(
     'stops following the owner when closed',
     build: () => FadeDurationsCubit(settings: settings),
     act: (cubit) async {
       await cubit.close();
       await settings.load();
+      cubit.setUnit(FadeUnit.seconds);
+      await pumpEventQueue();
     },
     expect: () => <FadeDurations?>[],
     verify: (cubit) => expect(cubit.state, isNull),

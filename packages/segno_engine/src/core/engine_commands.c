@@ -3887,7 +3887,7 @@ static int le_fade_image_valid(const le_fade_image* v) {
       isfinite(v->target) && v->target >= 0 && v->target <= 1 &&
       isfinite(v->full_travel_seconds) &&
       ((v->full_travel_seconds == 0 && v->amount == v->target) ||
-       (v->full_travel_seconds >= 0.5f && v->full_travel_seconds <= 30));
+       v->full_travel_seconds >= LE_FADE_MIN_SECONDS);
 }
 
 /* Reserves a receipt slot, writes it into the command through `slot_in_cmd`,
@@ -4587,7 +4587,7 @@ int32_t le_engine_toggle_fade(le_engine* e, int32_t channel, float seconds,
                               uint64_t* request) {
   if (request) *request = 0;
   if (!e || channel < 0 || channel >= e->track_count ||
-      !isfinite(seconds) || seconds < 0.5f || seconds > 30) return LE_ERR_INVALID;
+      !isfinite(seconds) || seconds < LE_FADE_MIN_SECONDS) return LE_ERR_INVALID;
   const le_fade_image image = {1, 1, seconds, e->fade_lifetime,
       atomic_load_explicit(&e->tracks[channel].a_fade_generation, memory_order_seq_cst)};
   return le_fade_admit(e, channel, image, 0, request);
