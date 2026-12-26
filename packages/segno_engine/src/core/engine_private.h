@@ -4328,6 +4328,21 @@ struct le_engine {
   struct le_rate_table* rate_tables;
   struct le_own_image* own_retired;
   uint32_t own_next_id;
+  /* When a pool slot may be freed (SEG-300, le_block_over in engine_core.h),
+   * at the end so no field the mixer reads moves. Control raises a_block_ticket
+   * when it takes a slot from the callback. A block reads it as it begins and
+   * stores what it read in a_block_ticket_done as it ends, so once that reaches
+   * a ticket, every block that may have begun with the slot is over. */
+  _Atomic uint64_t a_block_ticket;
+  _Atomic uint64_t a_block_ticket_done;
+  /* Control only from here on (engine_memory.h). The ticket of the last time
+   * the slot was taken from the callback, 0 for never. */
+  uint64_t slot_ticket[LE_MAX_TRACKS][LE_POOL_SLOTS];
+  uint64_t empty_ticket[LE_MAX_TRACKS]; /* the track was seen EMPTY; 0: not */
+  int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
+  int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
+  uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
+  uint64_t steps_dropped; /* for the tests and bench_memory_full */
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

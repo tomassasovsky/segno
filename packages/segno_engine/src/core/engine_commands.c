@@ -38,6 +38,7 @@
 #include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
 #include "engine_private.h"
 #include "engine_internal.h"
+#include "engine_memory.h"   /* le_mem_make_room, le_mem_look (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring_push (retired-layer persistence) */
 #include "segno_engine_api.h"
@@ -112,7 +113,7 @@ void le_stamp_history(le_track* t) {
   }
 }
 
-static void le_publish_undo_depth(le_track* t) {
+void le_publish_undo_depth(le_track* t) {
   le_stamp_history(t);
   /* A frozen take's restore point is still to be filed: the layers kept
    * beneath it are not peelable yet (the track reads EMPTY), and the restore
@@ -544,6 +545,16 @@ static void le_prefault_shadow(le_engine* e, int32_t channel, int slot,
   }
 }
 
+/* Whether lane [l] of [ch] has all of its standbys for [want] frames already. */
+static int le_standby_kept(le_engine* e, int32_t ch, int32_t l, int32_t want) {
+  const le_lane_spares* sp = &e->spares[ch][l];
+  const le_heard* h = &e->heard[ch][l];
+  const int heard =
+      le_heard_has(e, ch, l, load_i32(&e->tracks[ch].lanes[l].a_live));
+  return sp->standby != NULL && sp->standby_cap == want &&
+         (!heard || (h->standby[0] != NULL && h->standby_cap == want));
+}
+
 /* Standby shadows, within LE_STANDBY_BUDGET_BYTES. A standby is the shadow
  * the next punch-in on its track arms at once, faulted in and locked while
  * the track plays. Locked memory nobody may use is the cost, so a standby is
@@ -554,7 +565,10 @@ static void le_prefault_shadow(le_engine* e, int32_t channel, int slot,
  * one left over from a longer loop (Divide, an undone Multiply) is released
  * and made again at the new size. A punch-in on any other track takes the
  * fresh-buffer path (le_prefault_shadow). Imported sessions have no captures
- * and keep none. */
+ * and keep none.
+ *
+ * A standby only saves a press some work, so it takes what is free and no
+ * step goes for it (SEG-300). */
 static void le_keep_standbys(le_engine* e) {
   int order[LE_MAX_TRACKS];
   int n = 0;
@@ -569,6 +583,8 @@ static void le_keep_standbys(le_engine* e) {
     order[j] = c;
   }
   size_t used = 0;
+  int64_t left = 0; /* le_mem_free, read once a standby is to be made */
+  int left_known = 0;
   for (int i = 0; i < n; ++i) {
     const int32_t ch = order[i];
     le_track* t = &e->tracks[ch];
@@ -582,10 +598,19 @@ static void le_keep_standbys(le_engine* e) {
     /* A lane whose take has a heard image (#1713) keeps its planes'
      * standbys too, at three times the bytes. */
     size_t need = 0;
+    int64_t fresh = 0;
     for (int32_t l = 0; l < lanes; ++l) {
-      need += le_heard_standby_bytes(e, ch, l, want);
+      const size_t bytes = le_heard_standby_bytes(e, ch, l, want);
+      need += bytes;
+      if (!le_standby_kept(e, ch, l, want)) fresh += (int64_t)bytes;
     }
-    const int keep = has_take && used + need <= LE_STANDBY_BUDGET_BYTES;
+    int keep = has_take && used + need <= LE_STANDBY_BUDGET_BYTES;
+    if (keep && fresh > 0) {
+      if (!left_known) left = le_mem_free(e);
+      left_known = 1;
+      keep = left >= fresh;
+      if (keep) left -= fresh;
+    }
     if (keep) used += need;
     for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
       le_lane_spares* sp = &e->spares[ch][l];
@@ -634,9 +659,7 @@ static void le_keep_zero_spares(le_engine* e) {
   }
 }
 
-/* A zeroed, cap-sized buffer for lane [ln]'s live slot: its zero spare when
- * there is one, else a fresh mapping. NULL on failure. */
-static float* le_lane_take_zeroed_cap(le_engine* e, le_lane* ln) {
+float* le_lane_take_zeroed_cap(le_engine* e, le_lane* ln) {
   le_lane_spares* sp = le_lane_spares_of(e, ln);
   if (sp->zero_spare != NULL && sp->zero_spare_cap == e->max_loop_frames) {
     float* p = sp->zero_spare;
@@ -700,6 +723,59 @@ static void le_release_removed_lanes(le_engine* e) {
   }
 }
 
+/* The bytes a new undo layer of [frames] frames takes on [ch], less what pool
+ * slot [slot] holds already (-1: count it all) and, with [standby], what the
+ * track's standbys do (le_lane_take_standby). */
+static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
+                               int32_t frames, int standby) {
+  const le_track* t = &e->tracks[ch];
+  int64_t bytes = 0;
+  for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+    const le_lane* ln = &t->lanes[l];
+    const le_lane_spares* sp = &e->spares[ch][l];
+    const le_heard* h = &e->heard[ch][l];
+    const int64_t clean = (int64_t)frames * (int64_t)sizeof(float);
+    const int64_t heard = (int64_t)le_heard_standby_bytes(e, ch, l, frames) -
+                          clean; /* 0 for a take without effects */
+    const int there = slot >= 0 && ln->pool[slot] != NULL &&
+                      ln->pool_cap[slot] >= frames;
+    if (!there && !(standby && sp->standby != NULL &&
+                    sp->standby_cap >= frames &&
+                    atomic_load_explicit(&sp->a_standby_ready,
+                                         memory_order_acquire))) {
+      bytes += clean;
+    }
+    if (!(there && le_heard_has(e, ch, l, slot)) &&
+        !(standby && h->standby[0] != NULL && h->standby_cap == frames &&
+          atomic_load_explicit(&h->a_standby_ready[0], memory_order_acquire) &&
+          atomic_load_explicit(&h->a_standby_ready[1], memory_order_acquire))) {
+      bytes += heard;
+    }
+  }
+  return bytes;
+}
+
+/* Whether [n] new undo layers of [frames] frames fit on [ch], making room for
+ * them if they do not (SEG-300). [redo_count] is how much of the Redo stack
+ * still holds its slots. With [immediate] the first of them is the one a new
+ * overdub starts on: it takes the standbys, and alone it may cost the newest
+ * step. Call it before a slot is chosen: making room may free the very buffer
+ * the next slot holds, so then it asks for all of it. */
+static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
+                          int redo_count, int immediate) {
+  le_track* t = &e->tracks[ch];
+  int evict;
+  const int slot = track_select_slot(t, t->undo_count, redo_count,
+                                     t->outstanding_count, &evict);
+  if (slot < 0) return 1; /* no slot to be had: the caller finds that out */
+  const int64_t whole = le_shadow_bytes(e, ch, -1, frames, 0);
+  const int64_t need =
+      le_shadow_bytes(e, ch, slot, frames, immediate) + (n - 1) * whole;
+  return need == 0 || le_mem_free(e) >= need ||
+         le_mem_make_room(e, ch, n * whole,
+                          immediate && n == 1 ? LE_MEM_OVERDUB : LE_MEM_LAP);
+}
+
 /* Tops the track's posted shadow slots up to `target` (control thread):
  * acquires a free pool slot, lazily allocates its buffer on every active lane,
  * and posts it via LE_CMD_DUB_SHADOW. Push-then-mutate: the slot only becomes
@@ -727,10 +803,16 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
   const int recording = le_effective_state(t) == LE_TRACK_RECORDING;
   if (target > LE_DUB_SHADOWS) target = LE_DUB_SHADOWS;
   while (t->outstanding_count < target) {
-    const int slot = track_acquire_slot(engine, channel);
-    if (slot < 0) return; /* pool exhausted beyond eviction: skip boundaries */
     /* The shadow a punch-in arms at once comes from the standby. */
     const int immediate = !running && !recording && t->outstanding_count == 0;
+    /* No memory for it: this lap joins the step before it. A pre-arm of a take
+     * whose length is not known yet does not ask. */
+    if (le_track_settled_len(t) > 0 &&
+        !le_shadow_room(engine, channel, want, 1, t->redo_count, immediate)) {
+      return;
+    }
+    const int slot = track_acquire_slot(engine, channel);
+    if (slot < 0) return; /* pool exhausted beyond eviction: skip boundaries */
     int ok = 1;
     uint32_t standby_mask = 0;
     for (int32_t l = 0; l < lanes; ++l) {
@@ -893,7 +975,7 @@ static void le_peel_apply(le_engine* engine, le_track* t, int idx,
  * mutations that can only shrink the ways back (redo invalidation, restore-
  * point drops, the plain clear); per-lane granularity comes from the SET side
  * (only writing lanes ever latch), not from here. */
-static void le_track_drop_recoverable_if_dead(le_track* t) {
+void le_track_drop_recoverable_if_dead(le_track* t) {
   if (load_i32(&t->lanes[0].a_len) > 0) return;
   if (t->undo_count > 0 || t->redo_count > 0) return;
   /* A frozen take's restore point is still to be filed (LE_EVT_CLEAR_FROZEN):
@@ -1402,6 +1484,7 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
     le_stage_layer(engine, ch, 0, evt->evt.slot, evt->evt.generation,
                    evt->evt.frames, 0, evt->evt.frame);
   }
+  le_slot_released(engine, ch, evt->evt.slot); /* SEG-300 */
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -1569,7 +1652,6 @@ static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
                                  int retempo, le_length_fit* fit);
 static void le_take_snap_collect(le_engine* e);
 static void le_take_snap_prune(le_engine* e);
-static void le_bounce_groups_settle(le_engine* e); /* #1202 */
 
 /* Forgets the arms the callback has fired or dropped: with every command
  * applied, `armed` without a published pending is one of those. A newer wait
@@ -1599,6 +1681,7 @@ void le_engine_drain_events(le_engine* engine) {
   le_bounce_groups_settle(engine);
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
+  le_mem_look(engine); /* SEG-300 */
   le_keep_standbys(engine);
   le_keep_zero_spares(engine);
   /* Queued undo taps apply once their track's flight flag clears. The audio
@@ -1992,6 +2075,8 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
    * itself rewrite pool slots whose content an earlier admission may have
    * staged; the next slot this track makes live is a fresh take. */
   le_forget_slot_images(engine, channel);
+  engine->empty_ticket[channel] = 0; /* SEG-300: the buffer is in use again */
+  engine->empty_clean[channel] = 0;
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     /* A fresh capture can grow to the recording cap, but undo may have left a
@@ -2180,11 +2265,22 @@ static int le_prepare_live_buffers(le_engine* e, int32_t channel,
 static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   le_track* t = &e->tracks[channel];
   const int posted = le_punch_in_shadows(e, t); /* the spare: see there */
-  const int missing =
+  int missing =
       t->outstanding_count < posted ? posted - t->outstanding_count : 0;
   if (!le_record_capacity(e, (size_t)missing + 1)) return 0;
   const int lanes = le_lanes_active(t);
   const int want = le_layer_slot_frames(e, le_track_settled_len(t));
+  /* A layer of its own it has to have, besides the one of the pass before that
+   * is still [going] out. Without memory for the spare it starts without one,
+   * and the next drain asks again. Its Redo steps count as gone: the overdub
+   * ends them (SEG-300). */
+  const int going = t->outstanding_count > 0 &&
+                    atomic_load_explicit(&t->a_layer_in_flight,
+                                         memory_order_acquire);
+  while (missing > 0 && !le_shadow_room(e, channel, want, missing, 0,
+                                        t->outstanding_count == going)) {
+    if (--missing + t->outstanding_count <= going) return 0;
+  }
   unsigned char used[LE_POOL_SLOTS] = {0};
   used[load_i32(&t->lanes[0].a_live)] = 2;
   for (int i = 0; i < t->outstanding_count; ++i)
@@ -4680,6 +4776,7 @@ static void le_length_collect(le_engine* e, le_track* t) {
   }
   t->outstanding_count = 0;
   const le_hist_entry f = t->length_file;
+  le_slot_released(e, (int32_t)(t - e->tracks), f.slot); /* SEG-300 */
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
     le_lane_shrink_slot(e, &t->lanes[l], f.slot, le_layer_slot_frames(e, f.len));
     le_heard_shrink(e, (int32_t)(t - e->tracks), l, f.slot,
@@ -7490,6 +7587,7 @@ void le_bounce_collect(le_engine* engine) {
       le_hist_entry prev = b->prev;
       prev.kind = LE_HIST_BOUNCE;
       prev.group_id = b->target.group_id;
+      le_slot_released(engine, ch, prev.slot); /* SEG-300 */
       le_bounce_file(&engine->tracks[ch], b->op, prev,
                      b->target.state == LE_TRACK_EMPTY);
       for (int32_t c = 0; c < engine->track_count; ++c) {
@@ -7589,7 +7687,7 @@ static int le_group_entry_lives(le_engine* engine, const le_hist_entry* h,
  * On the redo side it is retired on every track (plan 5.4, M8), with whatever
  * could only be reached through it: a new edit on one member drops that
  * member's Redo, and a Redo of the rest would repeat half a Bounce. */
-static void le_bounce_groups_settle(le_engine* engine) {
+void le_bounce_groups_settle(le_engine* engine) {
   if (engine->bounce_next_group == 0) return; /* no Bounce was ever made */
   for (int32_t c = 0; c < engine->track_count; ++c) {
     le_track* t = &engine->tracks[c];

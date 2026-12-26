@@ -145,6 +145,13 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
  * be reading it: it is freed later (le_own_collect). */
 void le_own_drop(le_engine* e, int32_t ch, int32_t slot);
 
+/* The same for a caller that knows no block reads the slot any more: the
+ * memory is given back now (engine_memory.h). */
+void le_own_free(le_engine* e, int32_t ch, int32_t slot);
+
+/* The bytes of audio the image of a slot holds, 0 when there is none. */
+int64_t le_own_bytes(const le_engine* e, int32_t ch, int32_t slot);
+
 /* Takes back the heard image le_own_attach gave lane [l] in a slot, as the
  * lane, silent there and read by no block yet, joins the track again. A no-op
  * for a slot without an image. */
