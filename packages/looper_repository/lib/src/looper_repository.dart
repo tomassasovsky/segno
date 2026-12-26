@@ -999,7 +999,14 @@ class LooperRepository {
   );
 
   /// Validates a detached candidate before durable storage is touched.
-  EngineResult validateMixSettings(MixSettingsSnapshot value) {
+  ///
+  /// An edit may not leave a track recording one input of a pair. With
+  /// [restoring] (a saved setup coming back) that is accepted: the pair and
+  /// the track's inputs were saved apart, and neither may be lost.
+  EngineResult validateMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
     if (!value.isValid) return EngineResult.invalid;
     for (var channel = 0; channel < 8; channel++) {
       final count = value.laneCounts[channel] ?? 1;
@@ -1013,13 +1020,14 @@ class LooperRepository {
       if (sourceChanged && recordingInputsLocked(channel)) {
         return EngineResult.invalid;
       }
+      if (restoring) continue;
+      final live = mixSettingsSnapshot;
       for (final lower in value.inputSetup.pairs.keys) {
-        if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
-        final selected = {
-          for (var lane = 0; lane < count; lane++)
-            value.laneInputs[(channel, lane)] ?? lane,
-        };
-        if (selected.contains(lower) != selected.contains(lower + 1)) {
+        // A track may hold one side already, as a restored setup left it.
+        final side = value.loneSideOf(channel, lower);
+        if (side != null &&
+            !(_inputSetup.pairs.containsKey(lower) &&
+                live.loneSideOf(channel, lower) == side)) {
           return EngineResult.invalid;
         }
       }
@@ -1039,8 +1047,12 @@ class LooperRepository {
 
   /// Publishes all live controls in one bounded native command. Recorded
   /// source images are retained from the current confirmed repository.
-  EngineResult applyMixSettings(MixSettingsSnapshot value) {
-    final valid = validateMixSettings(value);
+  /// [restoring] is [validateMixSettings]'s.
+  EngineResult applyMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
+    final valid = validateMixSettings(value, restoring: restoring);
     if (!valid.isOk) return _mixFailure(valid);
     return _requestMix(_mixIntentOf(value));
   }
@@ -1190,6 +1202,23 @@ class LooperRepository {
       ..addAll(value.counts);
     changedMonitors.forEach(_monitorChanged);
     if (!_mixChanges.isClosed) _mixChanges.add(null);
+  }
+
+  /// Has the right input of each pair in [lefts] heard live as the left one is
+  /// ([monitorsInPairs]), apart from its level, which goes with the mix
+  /// ([MixSettingsSnapshot.withPairLevels]).
+  void hearAsPairs(Iterable<int> lefts) {
+    final own = allMonitors();
+    final paired = monitorsInPairs(own, lefts);
+    for (final left in lefts) {
+      final heard = paired[left + 1];
+      if (heard == null || heard == own[left + 1]) continue;
+      // Silence before enabling; unmute only after the destination is ready.
+      if (heard.muted) setMonitorMute(input: heard.input, muted: true);
+      setMonitorOutput(input: heard.input, mask: heard.outputMask);
+      setMonitorInputMode(input: heard.input, mode: heard.mode);
+      if (!heard.muted) setMonitorMute(input: heard.input, muted: false);
+    }
   }
 
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
@@ -6567,7 +6596,8 @@ class LooperRepository {
       // not just its chain but its enable / routing / mix too, or an input
       // enabled under session A would keep monitoring under session B (the F2
       // leftover class). Reset to the disabled defaults, then apply the rig's.
-      final definedMonitors = {for (final m in rig.monitors) m.input};
+      final monitors = rig.monitorsFor(restoredMix.input);
+      final definedMonitors = {for (final m in monitors) m.input};
       // Snapshot the configured inputs before the reset loop mutates the maps.
       // Resetting a monitor already at the disabled default is a no-op, so the
       // default-omitting `allMonitors()` covers every input that needs
@@ -6587,7 +6617,7 @@ class LooperRepository {
           ),
         );
       }
-      for (final monitor in rig.monitors) {
+      for (final monitor in monitors) {
         // Silence before enabling; unmute only after the destination is ready.
         if (monitor.muted) {
           _requireSessionSetting(

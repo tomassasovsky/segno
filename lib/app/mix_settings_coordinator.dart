@@ -1,12 +1,31 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:meta/meta.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/logging/log_sink.dart';
 
+/// What the console keeps for one audio interface: its input trims, pans and
+/// pairs, its output mix, and the outputs switched off.
+typedef InterfaceSetup = ({
+  InputSetup inputs,
+  OutputSetup outputs,
+  Set<int> disabledOutputs,
+});
+
 /// One atomic durable mix value, with exact rollback of the previous value.
 abstract interface class MixSettingsPersistence {
+  /// Reads what is saved for [device]; the defaults when nothing is.
+  Future<InterfaceSetup> loadInterface(String device);
+
+  /// Saves whether an output of [device] is on, apart from the mix value.
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  });
+
   /// Reads the opaque previous durable value, including absence.
   Future<String?> read(String device);
 
@@ -93,13 +112,17 @@ typedef _Edit = MixSettingsSnapshot? Function(MixSettingsSnapshot);
 
 /// Constant-size composition of saturated physical gain steps.
 class _GainEdit {
-  new(this.target, {this.absolute, int direction = 0})
+  new(this.target, {this.absolute, this.pair = false, int direction = 0})
     : high = target.$1 == _Control.trackLevel ? 40 : 20 {
     if (direction != 0) step(direction);
   }
 
   final _Target target;
   final double? absolute;
+
+  /// Whether a live input's level is also that of the other one of the pair
+  /// it is in when this is applied.
+  final bool pair;
   int net = 0;
   int low = 0;
   int high;
@@ -147,7 +170,12 @@ class _GainEdit {
     return target.$1 == _Control.trackLevel
         ? value.copyWith(trackLevels: {...value.trackLevels, target.$2: gain})
         : value.copyWith(
-            monitorLevels: {...value.monitorLevels, target.$2: gain},
+            monitorLevels: {
+              ...value.monitorLevels,
+              for (final input
+                  in pair ? value.inputSetup.membersOf(target.$2) : [target.$2])
+                input: gain,
+            },
           );
   }
 }
@@ -160,6 +188,39 @@ typedef _KeptValue = ({double value, double? low, bool claimed});
 
 bool _sameMap<K, V>(Map<K, V> a, Map<K, V> b) =>
     a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+/// Whose the live input and output settings are.
+@immutable
+sealed class _LiveSetup {
+  const new();
+}
+
+/// The setup of the interface [device]; the console's before the first one
+/// opens. A stopped or lost interface keeps it.
+class _OwnSetup extends _LiveSetup {
+  const new(this.device);
+
+  final String device;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _OwnSetup && other.device == device;
+
+  @override
+  int get hashCode => device.hashCode;
+}
+
+/// No interface's: one was being loaded, and it did not finish. [failure]
+/// says why, in the engine lifetime and interface [failedIn]. A load that a
+/// take keeps from linking or unlinking pairs waits for the inputs
+/// [recording] instead.
+class _NoSetup extends _LiveSetup {
+  const new({this.failure, this.failedIn, this.recording = const {}});
+
+  final MixSettingsOutcome? failure;
+  final (int, String)? failedIn;
+  final Set<int> recording;
+}
 
 /// Serializes live edits with durable storage and callback confirmation.
 ///
@@ -176,12 +237,15 @@ class MixSettingsCoordinator {
     required this._device,
     required this._log,
   }) : _repository = repository {
+    // What plays now is the setup of the interface that is already open.
+    _setup = _OwnSetup(_device());
     _syncControllerTopology();
     _topologySub = repository.looperState.listen((_) {
       if (_owedReported && !_repository.mixRecoveryRequired) {
         _owedReported = false;
       }
       _syncControllerTopology();
+      _followInterface();
     });
     _owedSub = repository.mixSettingsFailures.listen((_) => _reportOwed());
     repository.onMixAdopted = _adoptMix;
@@ -232,7 +296,7 @@ class MixSettingsCoordinator {
     final device = _device();
     if (device.isEmpty) return _applied;
     try {
-      await _persistence.write(device, durableSnapshot);
+      await _write(device, durableSnapshot);
       _savedAdoption = adoption;
       return _applied;
     } on Object catch (error) {
@@ -251,12 +315,7 @@ class MixSettingsCoordinator {
   /// no edit of ours to report it; this surfaces it with the Retry notice.
   void _reportOwed() {
     if (_closed || _owedReported || !_repository.mixRecoveryRequired) return;
-    _report(
-      const MixSettingsOutcome(
-        MixSettingsStatus.recoveryRequired,
-        engineResult: EngineResult.notReady,
-      ),
-    );
+    _report(_owed);
   }
 
   final LooperRepository _repository;
@@ -284,6 +343,225 @@ class MixSettingsCoordinator {
   bool _closed = false;
   MixSettingsOutcome? _recovery;
 
+  /// Whose the live input and output settings are.
+  late _LiveSetup _setup;
+
+  /// The mix as it was when the live setup was last an interface's own.
+  MixSettingsSnapshot? _left;
+
+  /// Whether the live input and output settings are the open interface's own,
+  /// or with none open, the last one's. Only then are they stored
+  /// ([_write]), edited ([_ofInterface]) or saved in a session; the rest of
+  /// the mix always is.
+  bool get interfaceKnown => switch (_setup) {
+    _OwnSetup(:final device) => _device().isEmpty || device == _device(),
+    _NoSetup() => false,
+  };
+
+  /// Whether the open interface's own setup has yet to be loaded.
+  bool get _interfaceDue => _device().isNotEmpty && !interfaceKnown;
+
+  /// Whether to load the open interface's setup now: not while a mix is owed,
+  /// which would refuse it ([recover] loads it), not during the take it waits
+  /// for, and not again in an engine lifetime it failed in until something is
+  /// edited ([_retryLoad]).
+  bool get _loadDue =>
+      _interfaceDue &&
+      !recoveryRequired &&
+      switch (_setup) {
+        _NoSetup(:final failedIn?) =>
+          _retry || failedIn != (_repository.mixGeneration, _device()),
+        _NoSetup(:final recording) => !recording.any(
+          _repository.sourceCapturing,
+        ),
+        _ => true,
+      };
+
+  /// Whether an edit asked for a load that failed to be tried again.
+  bool _retry = false;
+
+  void _retryLoad() => _retry = _setup is _NoSetup;
+
+  /// The failed load already reported, which an edit it refuses does not
+  /// report again.
+  MixSettingsOutcome? _reportedLoad;
+
+  /// What refuses an edit of an interface whose setup is not loaded.
+  MixSettingsOutcome get _notLoaded => recoveryRequired
+      ? _recovery ?? _owed
+      : switch (_setup) {
+          _NoSetup(:final failure?) => failure,
+          _ => _superseded,
+        };
+
+  /// Whether [target] is part of an interface's setup. An instrument's pan is
+  /// the console's.
+  static bool _ofInterface(_Target target) => switch (target.$1) {
+    _Control.inputPan => target.$2 < kInstrumentSourceBase,
+    _Control.trim ||
+    _Control.pair ||
+    _Control.balance ||
+    _Control.outputLevel ||
+    _Control.outputMute ||
+    _Control.outputMono ||
+    _Control.outputBalance => true,
+    _ => false,
+  };
+
+  /// Stores [candidate], with its input and output settings only when they
+  /// are [device]'s own.
+  Future<void> _write(String device, MixSettingsSnapshot candidate) =>
+      _persistence.write(interfaceKnown ? device : '', candidate);
+
+  /// Told when an interface's setup was loaded, with the mix as it was when
+  /// the live setup was last an interface's own.
+  void Function(MixSettingsSnapshot? left)? onInterfaceLoaded;
+
+  /// Says that a session put input and output settings live that are not
+  /// stored for any interface: the next one that opens loads its own.
+  void interfaceReplaced() {
+    _setup = const _NoSetup();
+    _left = null;
+  }
+
+  /// Loads the setup of an interface that opened while running. A running
+  /// drain looks for one itself, and an exclusive action does as it ends.
+  void _followInterface() {
+    if (_closed || !_loadDue || _exclusiveCount > 0 || _draining != null) {
+      return;
+    }
+    unawaited(_startDrain());
+  }
+
+  /// Replaces the live input and output settings with what is saved for the
+  /// open interface, or with the defaults when nothing is. Does nothing when
+  /// they are that interface's already.
+  ///
+  /// Start-up calls this inside [runExclusive]. Everything else goes through
+  /// it on its own: every edit and every exclusive action loads first.
+  Future<MixSettingsOutcome> loadInterface() async {
+    if (!_interfaceDue) return _applied;
+    if (recoveryRequired) return _recovery ?? _owed;
+    final lifetime = (_repository.mixGeneration, _device());
+    if (_setup is _OwnSetup) _left = durableSnapshot;
+    _retry = false;
+    // From here the live setup may be either interface's, or an owed one.
+    _setup = const _NoSetup();
+    final (result, recording) = await _loadInterface(lifetime.$1, lifetime.$2);
+    _setup = result.isOk
+        ? _OwnSetup(lifetime.$2)
+        : result.status == MixSettingsStatus.recoveryRequired
+        ? const _NoSetup()
+        : recording.isNotEmpty
+        ? _NoSetup(failure: result, recording: recording)
+        : _NoSetup(failure: result, failedIn: lifetime);
+    if (result.isOk) onInterfaceLoaded?.call(_left);
+    return result;
+  }
+
+  /// The outcome, and the inputs of the take the load has to wait for.
+  Future<(MixSettingsOutcome, Set<int>)> _loadInterface(
+    int generation,
+    String device,
+  ) async {
+    final InterfaceSetup saved;
+    try {
+      saved = await _persistence.loadInterface(device);
+    } on Object catch (error) {
+      return (
+        MixSettingsOutcome(MixSettingsStatus.storageFailed, error: error),
+        const <int>{},
+      );
+    }
+    // The start's own replay may still be on its way.
+    if (!_repository.mixSettingsSettled) await _repository.settleMixSettings();
+    if (!_current(generation, device)) return (_superseded, const <int>{});
+    final live = _repository.mixSettingsSnapshot;
+    final before = live.inputSetup.pairs.keys.toSet();
+    final after = saved.inputs.pairs.keys.toSet();
+    final recording = {
+      for (final left in before.union(after))
+        if (before.contains(left) != after.contains(left))
+          for (final input in [left, left + 1])
+            if (_repository.sourceCapturing(input)) input,
+    };
+    if (recording.isNotEmpty) return (_waitsForTake, recording);
+    final admitted = _repository.applyMixSettings(
+      live
+          .copyWith(
+            inputSetup: saved.inputs.withInstrumentPansOf(live.inputSetup),
+            outputSetup: saved.outputs,
+          )
+          .withPairLevels(after),
+      restoring: true,
+    );
+    final settled = admitted.isOk
+        ? await _repository.settleMixSettings()
+        : admitted;
+    if (!_current(generation, device)) return (_superseded, const <int>{});
+    if (!settled.isOk) {
+      return (
+        MixSettingsOutcome(
+          _repository.mixRecoveryRequired
+              ? MixSettingsStatus.recoveryRequired
+              : MixSettingsStatus.rejected,
+          engineResult: settled,
+        ),
+        const <int>{},
+      );
+    }
+    _repository.hearAsPairs(after);
+    for (var output = 0; output < kMaxOutputs; output++) {
+      final enabled = !saved.disabledOutputs.contains(output);
+      if (_repository.outputEnabled(output) == enabled) continue;
+      _repository.setOutputEnabled(output: output, enabled: enabled);
+    }
+    return (_applied, const <int>{});
+  }
+
+  /// Switches an output of the open interface on or off and saves it for that
+  /// interface, once its own setup is loaded.
+  Future<MixSettingsOutcome> setOutputEnabled({
+    required int output,
+    required bool enabled,
+  }) async {
+    final generation = _repository.mixGeneration;
+    final device = _device();
+    if (_interfaceDue) {
+      _retryLoad();
+      while (_exclusiveCount > 0) {
+        await _exclusiveTail;
+      }
+      await _startDrain();
+      if (!_current(generation, device)) return _report(_superseded);
+      if (_interfaceDue) return _report(_notLoaded);
+    }
+    final result = _repository.setOutputEnabled(
+      output: output,
+      enabled: enabled,
+    );
+    if (device.isEmpty) return _applied;
+    try {
+      await _persistence.saveOutputEnabled(
+        device,
+        output: output,
+        enabled: enabled,
+      );
+    } on Object catch (error) {
+      return _report(
+        MixSettingsOutcome(MixSettingsStatus.storageFailed, error: error),
+      );
+    }
+    return result.isOk
+        ? _applied
+        : _report(
+            MixSettingsOutcome(
+              MixSettingsStatus.rejected,
+              engineResult: result,
+            ),
+          );
+  }
+
   /// Whether ordinary edits may enter the shared restore/publication boundary.
   bool get acceptingEdits =>
       !_closed && _exclusiveCount == 0 && _recovery == null;
@@ -294,7 +572,8 @@ class MixSettingsCoordinator {
       _recovery != null || _repository.mixRecoveryRequired;
 
   /// Whether every edit has landed: none is on its way, waits for a Bounce or
-  /// needs recovery, so [durableSnapshot] is the mix the player set.
+  /// needs recovery, so [durableSnapshot] is the mix the player set, its
+  /// input and output settings only when [interfaceKnown].
   bool get settled =>
       _repository.mixSettingsSettled &&
       !recoveryRequired &&
@@ -396,6 +675,7 @@ class MixSettingsCoordinator {
     final origins = controllerOrigins(values.keys);
     final normalized = Map<MixValueTarget, double>.unmodifiable(values);
     final lows = Map<MixValueTarget, double>.unmodifiable(releasedValues);
+    _retryLoad();
     return _exclusive(waitForBounce: false, () async {
       if (_closed ||
           !controllerOriginsCurrent(origins) ||
@@ -435,6 +715,18 @@ class MixSettingsCoordinator {
     String device, {
     required bool Function() current,
   }) async {
+    if (_interfaceDue &&
+        values.keys.any(
+          (target) => switch (target) {
+            InputPanTarget() ||
+            PairBalanceTarget() ||
+            OutputLevelTarget() ||
+            OutputBalanceTarget() => true,
+            _ => false,
+          },
+        )) {
+      return _notLoaded;
+    }
     MixSettingsOutcome result;
     do {
       if (!current()) {
@@ -666,6 +958,19 @@ class MixSettingsCoordinator {
   }
 
   static const _applied = MixSettingsOutcome(MixSettingsStatus.applied);
+  static const _superseded = MixSettingsOutcome(MixSettingsStatus.superseded);
+
+  /// The engine has not confirmed the last mix.
+  static const _owed = MixSettingsOutcome(
+    MixSettingsStatus.recoveryRequired,
+    engineResult: EngineResult.notReady,
+  );
+
+  /// The interface's setup changes a pair a take is recording.
+  static const _waitsForTake = MixSettingsOutcome(
+    MixSettingsStatus.rejected,
+    engineResult: EngineResult.notReady,
+  );
 
   /// A Bounce changed the mix after the candidate was built from it, or is on
   /// its way to: nothing was applied, and the edit is built again.
@@ -682,7 +987,11 @@ class MixSettingsCoordinator {
         _repository.mixRecoveryRequired) {
       _owedReported = true;
     }
-    if (!result.isOk && !_failures.isClosed) _failures.add(result);
+    if (!result.isOk &&
+        !_failures.isClosed &&
+        !identical(result, _reportedLoad)) {
+      _failures.add(result);
+    }
     return result;
   }
 
@@ -717,6 +1026,7 @@ class MixSettingsCoordinator {
       _queuedGeneration = generation;
       _queuedDevice = device;
     }
+    _retryLoad();
     _requeueWaiting();
     // The newest of a controller and an ordinary edit counts.
     if (_kept.isNotEmpty) _ordinaryTargets([target]).forEach(_kept.remove);
@@ -789,111 +1099,153 @@ class MixSettingsCoordinator {
     return true;
   }
 
-  Future<MixSettingsOutcome> _startDrain() =>
-      _draining ??= _drain().whenComplete(() => _draining = null);
+  Future<MixSettingsOutcome> _startDrain() {
+    if (_draining case final draining?) return draining;
+    _drainOpen = true;
+    final draining = _drain();
+    if (_drainOpen) _draining = draining;
+    return draining;
+  }
+
+  /// Whether the drain still takes edits. It closes as its loop ends, so an
+  /// edit made right then starts the next one instead of joining this one.
+  bool _drainOpen = false;
 
   bool _current(int generation, String device) =>
       generation == _repository.mixGeneration && device == _device();
 
   Future<MixSettingsOutcome> _drain() async {
-    var outcome = _applied;
-    // One try each: a write that failed is tried again by the next edit or
-    // [flush].
-    var tried = 0;
-    bool saves() => _savedAdoption != _adoptions && tried != _adoptions;
-    while (_pending.isNotEmpty || saves()) {
-      if (saves()) {
-        tried = _adoptions;
-        final saved = _report(await _saveAdoption());
-        if (!saved.isOk) outcome = saved;
-        continue;
-      }
-      _requeueWaiting();
-      // Temporary audibility never joins a durable write that can fail.
-      // Keep each contiguous group ordered within this same publication owner.
-      final temporary = _temporaryControl(_pending.keys.first.$1);
-      final targets = _pending.keys
-          .takeWhile((key) => _temporaryControl(key.$1) == temporary)
-          .toList();
-      final edits = [for (final target in targets) _pending.remove(target)!];
-      final generation = _queuedGeneration!;
-      final device = _queuedDevice!;
-      MixSettingsOutcome result;
-      MixSettingsSnapshot? panRequest;
-      var ordinary = <MixValueTarget>{};
-      do {
-        final settled = _repository.mixSettingsSettled
-            ? EngineResult.ok
-            : await _repository.settleMixSettings();
-        if (!_current(generation, device)) {
-          result = const MixSettingsOutcome(MixSettingsStatus.superseded);
-        } else if (!settled.isOk) {
-          result = MixSettingsOutcome(
-            MixSettingsStatus.rejected,
-            engineResult: settled,
-          );
-        } else {
-          MixSettingsSnapshot? candidate = _repository.mixSettingsSnapshot;
-          final ordinaryEdits = <_Target>[];
-          for (var index = 0; index < edits.length;) {
-            final edit = edits[index];
-            final next = edit.apply(candidate!);
-            if (_waitsItsTurn(edit, candidate, next)) {
-              _waiting[targets.removeAt(index)] = edits.removeAt(index);
-              _watchBounce();
-              continue;
-            }
-            if (edit.gain?.moves(candidate) ?? true) {
-              ordinaryEdits.add(targets[index]);
-            }
-            candidate = next;
-            if (candidate == null) break;
-            index++;
+    try {
+      var outcome = _applied;
+      // One try each: a write that failed is tried again by the next edit or
+      // [flush].
+      var tried = 0;
+      bool saves() => _savedAdoption != _adoptions && tried != _adoptions;
+      bool loads() => (!_closed || _pending.isNotEmpty) && _loadDue;
+      while (loads() || _pending.isNotEmpty || saves()) {
+        // First, and again whenever another interface opens meanwhile.
+        if (loads()) {
+          final again = switch (_setup) {
+            _NoSetup(:final failedIn?) =>
+              failedIn == (_repository.mixGeneration, _device()),
+            _ => false,
+          };
+          final loaded = await loadInterface();
+          // Another interface opened: the next turn loads that one. One that
+          // waits for a take has not failed, and one that failed before is
+          // reported again only by an edit it refuses.
+          if (!loaded.isOk &&
+              loaded.status != MixSettingsStatus.superseded &&
+              !identical(loaded, _waitsForTake) &&
+              !again) {
+            _report(loaded);
+            _reportedLoad = loaded;
           }
-          if (candidate != null) {
-            panRequest = candidate;
-            ordinary = _ordinaryTargets(ordinaryEdits);
+          continue;
+        }
+        if (saves()) {
+          tried = _adoptions;
+          final saved = _report(await _saveAdoption());
+          if (!saved.isOk) outcome = saved;
+          continue;
+        }
+        _requeueWaiting();
+        // An edit of a setup that is not loaded would be one of whatever
+        // plays. The others go on.
+        if (_interfaceDue && _pending.keys.any(_ofInterface)) {
+          _pending.removeWhere((target, _) => _ofInterface(target));
+          outcome = _report(_notLoaded);
+          continue;
+        }
+        // Temporary audibility never joins a durable write that can fail.
+        // Keep each contiguous group ordered within this publication owner.
+        final temporary = _temporaryControl(_pending.keys.first.$1);
+        final targets = _pending.keys
+            .takeWhile((key) => _temporaryControl(key.$1) == temporary)
+            .toList();
+        final edits = [for (final target in targets) _pending.remove(target)!];
+        final generation = _queuedGeneration!;
+        final device = _queuedDevice!;
+        MixSettingsOutcome result;
+        MixSettingsSnapshot? panRequest;
+        var ordinary = <MixValueTarget>{};
+        do {
+          final settled = _repository.mixSettingsSettled
+              ? EngineResult.ok
+              : await _repository.settleMixSettings();
+          if (!_current(generation, device)) {
+            result = const MixSettingsOutcome(MixSettingsStatus.superseded);
+          } else if (!settled.isOk) {
+            result = MixSettingsOutcome(
+              MixSettingsStatus.rejected,
+              engineResult: settled,
+            );
+          } else {
+            MixSettingsSnapshot? candidate = _repository.mixSettingsSnapshot;
+            final ordinaryEdits = <_Target>[];
+            for (var index = 0; index < edits.length;) {
+              final edit = edits[index];
+              final next = edit.apply(candidate!);
+              if (_waitsItsTurn(edit, candidate, next)) {
+                _waiting[targets.removeAt(index)] = edits.removeAt(index);
+                _watchBounce();
+                continue;
+              }
+              if (edit.gain?.moves(candidate) ?? true) {
+                ordinaryEdits.add(targets[index]);
+              }
+              candidate = next;
+              if (candidate == null) break;
+              index++;
+            }
+            if (candidate != null) {
+              panRequest = candidate;
+              ordinary = _ordinaryTargets(ordinaryEdits);
+            }
+            result = candidate == null
+                ? const MixSettingsOutcome(
+                    MixSettingsStatus.rejected,
+                    engineResult: EngineResult.invalid,
+                  )
+                : ordinaryEdits.isEmpty
+                ? _applied
+                : await _commit(
+                    candidate,
+                    generation,
+                    device,
+                    releasedProjection: {..._releasedValues}
+                      ..removeWhere((target, _) => ordinary.contains(target)),
+                  );
           }
-          result = candidate == null
-              ? const MixSettingsOutcome(
-                  MixSettingsStatus.rejected,
-                  engineResult: EngineResult.invalid,
-                )
-              : ordinaryEdits.isEmpty
-              ? _applied
-              : await _commit(
-                  candidate,
-                  generation,
-                  device,
-                  releasedProjection: {..._releasedValues}
-                    ..removeWhere((target, _) => ordinary.contains(target)),
-                );
+        } while (identical(result, _stale));
+        if (result.isOk) {
+          final confirmed = _repository.mixSettingsSnapshot;
+          _syncControllerTopology();
+          if (ordinary.isNotEmpty) {
+            onOrdinaryValues?.call({
+              for (final target in ordinary)
+                target: _readValue(confirmed, target),
+            });
+          }
         }
-      } while (identical(result, _stale));
-      if (result.isOk) {
-        final confirmed = _repository.mixSettingsSnapshot;
-        _syncControllerTopology();
-        if (ordinary.isNotEmpty) {
-          onOrdinaryValues?.call({
-            for (final target in ordinary)
-              target: _readValue(confirmed, target),
-          });
+        final panTargets = targets
+            .where(
+              (target) =>
+                  target.$1 == _Control.pan || target.$1 == _Control.inputPan,
+            )
+            .toList(growable: false);
+        if (panTargets.isNotEmpty) {
+          _logPanDiagnostic(panTargets, result, requested: panRequest);
         }
+        _report(result);
+        if (!result.isOk) outcome = result;
+        if (_recovery != null) _pending.clear();
       }
-      final panTargets = targets
-          .where(
-            (target) =>
-                target.$1 == _Control.pan || target.$1 == _Control.inputPan,
-          )
-          .toList(growable: false);
-      if (panTargets.isNotEmpty) {
-        _logPanDiagnostic(panTargets, result, requested: panRequest);
-      }
-      _report(result);
-      if (!result.isOk) outcome = result;
-      if (_recovery != null) _pending.clear();
+      return outcome;
+    } finally {
+      _drainOpen = false;
+      _draining = null;
     }
-    return outcome;
   }
 
   void _logPanDiagnostic(
@@ -956,12 +1308,7 @@ class MixSettingsCoordinator {
     // Storage holds the owed vector, which Retry and the next start land. A
     // new candidate written now would leave storage and the engine apart, so
     // it is refused, as the owners refuse writes while a value is owed.
-    if (_repository.mixRecoveryRequired) {
-      return const MixSettingsOutcome(
-        MixSettingsStatus.recoveryRequired,
-        engineResult: EngineResult.notReady,
-      );
-    }
+    if (_repository.mixRecoveryRequired) return _owed;
     final durableCurrent = priorDurable ?? durableSnapshot;
     final nextReleased =
         Map<MixValueTarget, double>.of(releasedProjection ?? _releasedValues)
@@ -1021,7 +1368,7 @@ class MixSettingsCoordinator {
       }
       // No audio or confirmed state changes before this atomic durable write.
       try {
-        await _persistence.write(device, durableCandidate);
+        await _write(device, durableCandidate);
       } on Object catch (error) {
         return await _rollback(
           device,
@@ -1124,7 +1471,8 @@ class MixSettingsCoordinator {
   /// some of them wait for. Fails only while
   /// storage does not hold the value a start replays (a failed rollback): an
   /// owed vector or a refused edit leaves storage and the next start in
-  /// agreement, as for every settings owner.
+  /// agreement, as for every settings owner. An interface's setup that could
+  /// not be loaded fails nothing here: [interfaceKnown] says so.
   Future<MixSettingsOutcome> flush() async {
     final result = await _flushEdits();
     // An exclusive action starts after them, and may ask from inside.
@@ -1136,7 +1484,10 @@ class MixSettingsCoordinator {
 
   Future<MixSettingsOutcome> _flushEdits() async {
     if (_draining case final draining?) await draining;
-    if (_savedAdoption != _adoptions) await _startDrain();
+    // Closing leaves an interface that just opened as it is.
+    if (_savedAdoption != _adoptions || (!_closed && _loadDue)) {
+      await _startDrain();
+    }
     return _recovery ?? _applied;
   }
 
@@ -1163,11 +1514,14 @@ class MixSettingsCoordinator {
       }
       return await runZoned(action, zoneValues: {this: true});
     });
+    void ended() {
+      _exclusiveCount--;
+      _followInterface();
+    }
+
     _exclusiveTail = result.then<void>(
-      (_) => _exclusiveCount--,
-      onError: (Object _, StackTrace _) {
-        _exclusiveCount--;
-      },
+      (_) => ended(),
+      onError: (Object _, StackTrace _) => ended(),
     );
     return result;
   }
@@ -1190,7 +1544,12 @@ class MixSettingsCoordinator {
       }
     }
     final checkpoint = _recoveryCheckpoint;
-    if (checkpoint == null) return _applied;
+    if (checkpoint == null) {
+      // The interface's setup waited for this. The drain that follows loads
+      // it and reports that on its own.
+      _retryLoad();
+      return _applied;
+    }
     try {
       await _persistence.restore(checkpoint.$1, checkpoint.$2);
       _repository.clearMixRecoveryStartBlock();
@@ -1452,8 +1811,11 @@ class MixSettingsCoordinator {
   }) => setMonitorVolumes({input: volume});
 
   /// Sets the live level of each input of [volumes], all in one transaction or
-  /// none of them.
-  Future<MixSettingsOutcome> setMonitorVolumes(Map<int, double> volumes) {
+  /// none of them. With [pairs], an input in a pair sets both of it.
+  Future<MixSettingsOutcome> setMonitorVolumes(
+    Map<int, double> volumes, {
+    bool pairs = false,
+  }) {
     if (volumes.isEmpty) return Future.syncValue(_applied);
     for (final MapEntry(key: input, value: volume) in volumes.entries) {
       if (!_source(input) || !volume.isFinite || volume < 0 || volume > 1) {
@@ -1463,7 +1825,11 @@ class MixSettingsCoordinator {
     // Only the last one starts the work, with all of them queued.
     late Future<MixSettingsOutcome> result;
     for (final (i, MapEntry(:key, :value)) in volumes.entries.indexed) {
-      final gain = _GainEdit((_Control.monitor, key, 0), absolute: value);
+      final gain = _GainEdit(
+        (_Control.monitor, key, 0),
+        absolute: value,
+        pair: pairs,
+      );
       result = _submit(
         gain.target,
         gain.call,

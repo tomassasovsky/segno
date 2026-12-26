@@ -94,6 +94,30 @@ void main() {
     });
   });
 
+  test('neither fingerprint holds the input and output settings, which the '
+      'caller compares', () {
+    final repository = SessionRepository(
+      engine: FakeSessionEngine(),
+      guards: GuardRegistry(),
+      syncDirectory: (_) {},
+    );
+    const settings = SessionSettings(
+      inputSetup: SessionInputSetup(trimDb: {0: 6}, pan: {0: 0.5}),
+      outputSetup: SessionOutputSetup(level: {0: 0.5}),
+    );
+    expect(
+      repository.fingerprint(settings: settings),
+      repository.fingerprint(settings: const SessionSettings()),
+    );
+    expect(
+      repository.editsFingerprint(settings: settings, stopMuted: const {}),
+      repository.editsFingerprint(
+        settings: const SessionSettings(),
+        stopMuted: const {},
+      ),
+    );
+  });
+
   group('editsFingerprint', () {
     late FakeSessionEngine engine;
     late SessionRepository repository;
@@ -108,13 +132,11 @@ void main() {
       );
     });
 
-    String edits({
-      SessionInputSetup inputSetup = const SessionInputSetup(),
-      Set<(int, int)> stopMuted = const {},
-    }) => repository.editsFingerprint(
-      settings: SessionSettings(inputSetup: inputSetup),
-      stopMuted: stopMuted,
-    );
+    String edits({Set<(int, int)> stopMuted = const {}}) =>
+        repository.editsFingerprint(
+          settings: const SessionSettings(),
+          stopMuted: stopMuted,
+        );
 
     test("reads a lane muted by Stop as not muted, and the player's mute as "
         'an edit', () {
@@ -122,22 +144,6 @@ void main() {
       engine.setLaneMute(muted: true);
       expect(edits(stopMuted: {(0, 0)}), before);
       expect(edits(), isNot(before));
-    });
-
-    test('leaves out the input trims and pairs, and keeps the pans', () {
-      final before = edits();
-      expect(
-        edits(inputSetup: const SessionInputSetup(trimDb: {0: 6})),
-        before,
-      );
-      expect(
-        edits(inputSetup: const SessionInputSetup(pairs: {0: 0.5})),
-        before,
-      );
-      expect(
-        edits(inputSetup: const SessionInputSetup(pan: {0: 0.5})),
-        isNot(before),
-      );
     });
   });
 

@@ -227,6 +227,36 @@ void main() {
   });
 
   group('confirmed mix transactions', () {
+    test('a track a restored pair left with one side takes other edits; an '
+        'edit may not split a pair itself', () async {
+      final repo = start();
+      final paired = repo.mixSettingsSnapshot.copyWith(
+        inputSetup: InputSetup(pairs: const {0: 0}),
+      );
+      expect(repo.applyMixSettings(paired, restoring: true), EngineResult.ok);
+      await repo.settleMixSettings();
+      final split = repo.mixSettingsSnapshot;
+      expect(split.loneSideOf(0, 0), 0);
+
+      final another = split.copyWith(
+        laneCounts: {...split.laneCounts, 0: 2},
+        laneInputs: {...split.laneInputs, (0, 1): 3},
+      );
+      expect(repo.validateMixSettings(another), EngineResult.ok);
+      // Only the other side is new.
+      final swapped = split.copyWith(
+        laneInputs: {...split.laneInputs, (0, 0): 1},
+      );
+      expect(repo.validateMixSettings(swapped), EngineResult.invalid);
+      final whole = split.copyWith(
+        laneCounts: {...split.laneCounts, 0: 2},
+        laneInputs: {...split.laneInputs, (0, 1): 1},
+      );
+      expect(repo.applyMixSettings(whole), EngineResult.ok);
+      await repo.settleMixSettings();
+      expect(repo.validateMixSettings(split), EngineResult.invalid);
+    });
+
     test(
       'second refusal does not poison accepted pair or its settlement',
       () async {

@@ -70,10 +70,37 @@ class MixSettingsSnapshot extends Equatable {
             (track.channel, lane.lane): lane.volume,
       },
       monitorLevels: {
-        for (final monitor in rig.monitors) monitor.input: monitor.volume,
+        for (final monitor in rig.monitorsFor(rig.inputSetup))
+          monitor.input: monitor.volume,
       },
     );
   }
+
+  /// The input of the pair [left] that [channel] records without the other
+  /// one. Null when it records both or neither.
+  int? loneSideOf(int channel, int left) {
+    final inputs = {
+      for (var lane = 0; lane < (laneCounts[channel] ?? 1); lane++)
+        laneInputs[(channel, lane)] ?? lane,
+    };
+    return switch ((inputs.contains(left), inputs.contains(left + 1))) {
+      (true, false) => left,
+      (false, true) => left + 1,
+      _ => null,
+    };
+  }
+
+  /// This mix with the right input of each pair in [lefts] at the live level of
+  /// the left one, as `monitorsInPairs` has it.
+  MixSettingsSnapshot withPairLevels(Iterable<int> lefts) => copyWith(
+    monitorLevels: {
+      ...monitorLevels,
+      for (final left in lefts)
+        if (monitorLevels.containsKey(left) ||
+            monitorLevels.containsKey(left + 1))
+          left + 1: monitorLevels[left] ?? 1,
+    },
+  );
 
   /// Independent whole-track gains, including tracks without audio.
   final Map<int, double> trackLevels;
