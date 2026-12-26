@@ -146,6 +146,9 @@ class _TempoControlsState extends State<_TempoControls> {
   String Function(AppLocalizations l10n)? _refused;
   Timer? _refusedTimer;
 
+  /// How many changes were refused; a new one ends a held step.
+  int _refusals = 0;
+
   /// How long a refusal stays, as a warning in the band does.
   static const Duration _refusedFor = Duration(seconds: 6);
 
@@ -180,6 +183,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final result = await context.read<TempoCubit>().setTempo(bpm);
     if (!mounted || result.isOk) return;
     _steps.reset();
+    setState(() => _refusals++);
     _setRefused(tempoRefusalReason(result));
   }
 
@@ -247,6 +251,7 @@ class _TempoControlsState extends State<_TempoControls> {
               faster: false,
               width: 84,
               height: 96,
+              refusal: _refusals,
               onStep: _step,
             ),
             Expanded(
@@ -329,6 +334,7 @@ class _TempoControlsState extends State<_TempoControls> {
               faster: true,
               width: 84,
               height: 96,
+              refusal: _refusals,
               onStep: _step,
             ),
           ],

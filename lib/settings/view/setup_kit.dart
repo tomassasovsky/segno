@@ -1595,7 +1595,8 @@ class SetupSlider extends StatefulWidget {
     this.semanticLabel,
     this.labelOf,
     this.onDoubleTap,
-    this.jumpsOnTap = true,
+    this.onStep,
+    this.jumpsToTouch = true,
     super.key,
   });
 
@@ -1636,9 +1637,15 @@ class SetupSlider extends StatefulWidget {
   /// trim to zero); null for a slider with no such place.
   final VoidCallback? onDoubleTap;
 
-  /// Whether a tap on the track moves it there. False for a value a stray
-  /// touch must not change: then only a drag, or a step, moves it.
-  final bool jumpsOnTap;
+  /// Takes one encoder or screen reader step, 1 up or -1 down, in place of
+  /// [onChanged] and [onChangeEnd], for a value that is stepped by more than
+  /// this slider; null to move by [step].
+  final ValueChanged<int>? onStep;
+
+  /// Whether it goes to where the finger is. False for a value a stray touch
+  /// must not change: then a tap does nothing, and a drag moves it by the
+  /// distance dragged.
+  final bool jumpsToTouch;
 
   @override
   State<SetupSlider> createState() => _SetupSliderState();
@@ -1647,6 +1654,9 @@ class SetupSlider extends StatefulWidget {
 class _SetupSliderState extends State<SetupSlider> {
   /// Whether a drag has started and not yet ended.
   bool _dragging = false;
+
+  /// The value and the finger's place when the drag started.
+  ({double value, double at}) _dragFrom = (value: 0, at: 0);
 
   @override
   void dispose() {
@@ -1670,9 +1680,15 @@ class _SetupSliderState extends State<SetupSlider> {
     final low = widget.low;
     final high = widget.high;
     final stepped = onChanged == null ? null : labelOf;
-    void step(double by) {
-      set(value + by);
-      onChangeEnd?.call((value + by).clamp(0, 1));
+    void step(int by) {
+      final onStep = widget.onStep;
+      if (onStep != null) {
+        if (onChanged != null) onStep(by);
+        return;
+      }
+      final to = value + by * widget.step;
+      set(to);
+      onChangeEnd?.call(to.clamp(0, 1));
     }
 
     return Semantics(
@@ -1686,8 +1702,8 @@ class _SetupSliderState extends State<SetupSlider> {
       decreasedValue: stepped == null
           ? null
           : stepped((value - widget.step).clamp(0, 1)),
-      onIncrease: stepped == null ? null : () => step(widget.step),
-      onDecrease: stepped == null ? null : () => step(-widget.step),
+      onIncrease: stepped == null ? null : () => step(1),
+      onDecrease: stepped == null ? null : () => step(-1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1702,11 +1718,11 @@ class _SetupSliderState extends State<SetupSlider> {
                       return KeyEventResult.ignored;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      step(-widget.step);
+                      step(-1);
                       return KeyEventResult.handled;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      step(widget.step);
+                      step(1);
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -1716,10 +1732,15 @@ class _SetupSliderState extends State<SetupSlider> {
                   child: Builder(
                     builder: (context) {
                       double at(Offset local) => local.dx / context.size!.width;
+                      void dragTo(Offset local) => set(
+                        widget.jumpsToTouch
+                            ? at(local)
+                            : _dragFrom.value + at(local) - _dragFrom.at,
+                      );
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onDoubleTap: onChanged == null ? null : onDoubleTap,
-                        onTapUp: widget.jumpsOnTap
+                        onTapUp: widget.jumpsToTouch
                             ? (details) {
                                 set(at(details.localPosition));
                                 onChangeEnd?.call(
@@ -1729,10 +1750,16 @@ class _SetupSliderState extends State<SetupSlider> {
                             : null,
                         onHorizontalDragStart: (details) {
                           _dragging = true;
-                          set(at(details.localPosition));
+                          _dragFrom = (
+                            value: value,
+                            at: at(details.localPosition),
+                          );
+                          if (widget.jumpsToTouch) {
+                            dragTo(details.localPosition);
+                          }
                         },
                         onHorizontalDragUpdate: (details) =>
-                            set(at(details.localPosition)),
+                            dragTo(details.localPosition),
                         onHorizontalDragEnd: (_) {
                           _dragging = false;
                           if (onChanged == null) {

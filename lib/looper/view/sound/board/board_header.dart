@@ -15,11 +15,15 @@ class BoardButton extends StatelessWidget {
     this.glyphSize = 36,
     this.picture = false,
     this.on = false,
+    this.semanticLabel,
     super.key,
   });
 
   /// What it says, or what a picture alone is called.
   final String label;
+
+  /// What a screen reader calls it, or null for [label].
+  final String? semanticLabel;
 
   /// Its picture.
   final BoardGlyph? glyph;
@@ -43,7 +47,7 @@ class BoardButton extends StatelessWidget {
         ? context.soundBoardPalette.onInk
         : context.soundBoardPalette.label;
     return BoardTap(
-      semanticLabel: label,
+      semanticLabel: semanticLabel ?? label,
       selected: on ? true : null,
       borderRadius: 40,
       color: on
@@ -88,6 +92,7 @@ class BoardHeader extends StatelessWidget {
     required this.onBack,
     required this.onUndo,
     this.sound,
+    this.solo,
     this.effects,
     this.onLevels,
     super.key,
@@ -106,6 +111,10 @@ class BoardHeader extends StatelessWidget {
   /// to the next. Null where there is none to choose.
   final BoardSoundPill? sound;
 
+  /// Plays the track alone, and whether it does. Null where there is no single
+  /// track to play.
+  final ({bool on, String label, VoidCallback onTap})? solo;
+
   /// Switches all the effects, and whether they are off. Null with no
   /// effects.
   final ({bool off, VoidCallback onTap})? effects;
@@ -116,6 +125,7 @@ class BoardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final solo = this.solo;
     final effects = this.effects;
     final onUndo = this.onUndo;
     final onLevels = this.onLevels;
@@ -176,6 +186,15 @@ class BoardHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (solo != null)
+              BoardButton(
+                key: const Key('board_solo'),
+                label: l10n.mixerSolo,
+                semanticLabel: solo.label,
+                glyph: BoardGlyph.phones,
+                on: solo.on,
+                onTap: solo.onTap,
+              ),
             if (effects != null)
               BoardButton(
                 key: const Key('board_effects'),

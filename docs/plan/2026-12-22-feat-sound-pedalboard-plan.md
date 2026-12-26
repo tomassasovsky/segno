@@ -70,8 +70,10 @@ Each part leaves the console working and removes what it replaces.
    Removes `SoundMap` and the page's use of the edit panel.
 3. **p3, several inputs.** The two-row board, the inputs box and the labels.
 4. **p4, what SEG-246 lists.** Note or Time, Hear only this, which footswitch
-   drives a pedal, and the input's Auto state. Where the effect is recorded
-   (Pre or Post) is drawn on the prototype before it is built.
+   drives a pedal, and the input's Auto state. Pre and Post are replaced by
+   Trails, one setting for the whole board of a track: On lets the echoes ring
+   out after Stop, Off cuts them. A pedal that joins the board takes the
+   board's setting. A live input has no such setting.
 
 p2 and p3 merge together if p2 alone would leave a track of several inputs
 without its inputs' effects.

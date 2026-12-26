@@ -143,5 +143,42 @@ void main() {
       await tester.pump();
       expect(calls, isEmpty);
     });
+
+    testWidgets('without jumpsToTouch a tap does nothing and a drag moves it '
+        'by its distance', (tester) async {
+      final values = <double>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.neon,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                child: SetupSlider(
+                  value: 0.5,
+                  label: 'half',
+                  jumpsToTouch: false,
+                  onChanged: values.add,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final box = tester.getRect(find.byType(SetupSliderTrack));
+      final near = Offset(box.left + 20, box.center.dy);
+      await tester.tapAt(near);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(values, isEmpty);
+
+      final finger = await tester.startGesture(near);
+      await finger.moveBy(const Offset(30, 0));
+      await tester.pump();
+      values.clear();
+      await finger.moveBy(Offset(box.width / 10, 0));
+      await tester.pump();
+      expect(values.last, closeTo(0.6 + 30 / box.width, 0.001));
+      await finger.up();
+    });
   });
 }

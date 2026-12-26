@@ -2067,6 +2067,7 @@ void main() {
       await tester.ensureVisible(slider);
       await tester.pump();
       final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(30, 0));
       await drag.moveBy(const Offset(200, 0));
       await tester.pump();
       expect(shown().label, isNot('124 BPM'));
@@ -2609,7 +2610,8 @@ void main() {
       final drag = await tester.startGesture(
         Offset(box.left + 100, box.top + 20),
       );
-      await drag.moveBy(const Offset(200, 0));
+      await drag.moveBy(const Offset(30, 0));
+      await drag.moveBy(const Offset(170, 0));
       await tester.pump();
       verifyNever(() => repository.setTempo(any()));
       await drag.up();
@@ -2646,6 +2648,135 @@ void main() {
         () => repository.setTempo(any()),
         () => repository.setTempo(any()),
       ]);
+    });
+
+    const exact = LooperState(
+      tracks: [Track()],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 124.5,
+        tempoSource: TempoSource.manual,
+      ),
+    );
+
+    for (final control in [
+      'loop_tempo_clear',
+      'loop_tempo_tap',
+      'loop_tempo_entry',
+    ]) {
+      testWidgets('a step just after $control does not go on from the steps '
+          'before it (SEG-146)', (tester) async {
+        when(repository.clearTempo).thenReturn(EngineResult.ok);
+        await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+        final plus = find.byKey(const Key('loop_tempo_plus'));
+        await tapIn(tester, plus);
+        await tester.pump();
+        verify(() => repository.setTempo(125.5)).called(1);
+        // Without scrolling between the presses, which would outlast the
+        // time a step stands in for the engine's tempo.
+        final button = find.byKey(Key(control));
+        if (control == 'loop_tempo_entry') {
+          tester.widget<SetupFocusable>(button).onActivate!();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await type(tester, '90');
+          await set(tester);
+        } else {
+          tester.widget<SetupButton>(button).onTap!();
+          await tester.pump();
+        }
+        clearInteractions(repository);
+        tester
+            .widget<StagePanelButton>(
+              find.descendant(
+                of: plus,
+                matching: find.byType(StagePanelButton),
+              ),
+            )
+            .onTap!();
+        await tester.pump();
+        verify(() => repository.setTempo(125.5)).called(1);
+        await tester.pump(const Duration(seconds: 2));
+      });
+    }
+
+    testWidgets('an encoder or screen reader step keeps the hundredths and '
+        'counts with the buttons (SEG-146)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+      final track = find.descendant(
+        of: find.byKey(const Key('loop_tempo_slider')),
+        matching: find.byType(SetupSliderTrack),
+      );
+      await tester.ensureVisible(track);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(track)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      verify(() => repository.setTempo(125.5)).called(1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      verify(() => repository.setTempo(126.5)).called(1);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      verify(() => repository.setTempo(123.5)).called(1);
+
+      final node = find.semantics.byPredicate((node) {
+        final data = node.getSemanticsData();
+        return data.increasedValue.startsWith('125.5') &&
+            data.decreasedValue.startsWith('123.5');
+      });
+      expect(node, findsOne);
+      await tester.pump(const Duration(seconds: 2));
+      tester.semantics.increase(node);
+      await tester.pump();
+      verify(() => repository.setTempo(125.5)).called(1);
+      semantics.dispose();
+    });
+
+    testWidgets('holding minus at a tempo the engine refuses asks once '
+        '(SEG-146)', (tester) async {
+      when(() => repository.setTempo(any())).thenReturn(EngineResult.capacity);
+      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+      final minus = find.byKey(const Key('loop_tempo_minus'));
+      await tester.ensureVisible(minus);
+      await tester.pumpAndSettle();
+      clearInteractions(repository);
+      final hold = await tester.startGesture(tester.getCenter(minus));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await hold.up();
+      await tester.pump();
+      verify(() => repository.setTempo(any())).called(1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a drag that starts away from the value moves it by the '
+        'distance dragged (SEG-146)', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+      final track = find.descendant(
+        of: find.byKey(const Key('loop_tempo_slider')),
+        matching: find.byType(SetupSliderTrack),
+      );
+      await tester.ensureVisible(track);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(track);
+      final perBpm = box.width / 270;
+      final drag = await tester.startGesture(
+        Offset(box.right - 40, box.center.dy),
+      );
+      await drag.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(-10 * perBpm, 0));
+      await tester.pump();
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      final set =
+          verify(() => repository.setTempo(captureAny())).captured.single
+              as double;
+      expect(set, inInclusiveRange(107, 116));
     });
   });
 

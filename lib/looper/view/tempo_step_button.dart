@@ -18,6 +18,7 @@ class TempoStepButton extends StatelessWidget {
     required this.onStep,
     required this.width,
     required this.height,
+    required this.refusal,
     super.key,
   });
 
@@ -33,6 +34,9 @@ class TempoStepButton extends StatelessWidget {
   /// Its height.
   final double height;
 
+  /// Changes when a step is refused, which ends the hold in progress.
+  final Object refusal;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -44,6 +48,7 @@ class TempoStepButton extends StatelessWidget {
     });
     return HoldToRepeat(
       onStep: live ? () => onStep(faster ? 1 : -1) : null,
+      refusal: refusal,
       builder: (context, onTap) => StagePanelButton(
         label: faster ? '+' : '−',
         semanticLabel: faster ? l10n.stageTempoFaster : l10n.stageTempoSlower,

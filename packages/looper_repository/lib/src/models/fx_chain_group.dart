@@ -722,40 +722,14 @@ Map<int, FxChannels> fxGroupChannelWrites(
   return writes;
 }
 
-/// Returns [chain] with every entry of the group spanning `[start, end)` moved
-/// to [placement], landing at the END of that stage.
-///
-/// A rack moves as one thing: the accepted switch is a property of the
-/// instance, not of a module inside it, so leaving half a rack behind would
-/// split it across the loop player.
-///
-/// To the stage's END, in the accepted design's own words, rather than staying
-/// where it stood: reorder is what arranges a stage, and a switch that dropped
-/// an instance into the middle of the other stage would be reordering it too.
-/// Identity, channels and parameters ride along untouched.
-List<TrackEffect> fxSetGroupPlacement(
+/// Returns [chain] with every entry at [placement], in the order they stand:
+/// the whole chain rings out after Stop, or none of it does.
+List<TrackEffect> fxSetPlacement(
   List<TrackEffect> chain,
-  int start,
-  int end,
   FxPlacement placement,
-) {
-  if (start < 0 || end > chain.length || start >= end) return chain;
-  final moved = [
-    for (var i = start; i < end; i++) _withPlacement(chain[i], placement),
-  ];
-  final rest = [...chain.sublist(0, start), ...chain.sublist(end)];
-  final same = [
-    for (final fx in rest)
-      if (fx.placement == placement) fx,
-  ];
-  final other = [
-    for (final fx in rest)
-      if (fx.placement != placement) fx,
-  ];
-  return placement == FxPlacement.pre
-      ? [...same, ...moved, ...other]
-      : [...other, ...same, ...moved];
-}
+) => chain.every((fx) => fx.placement == placement)
+    ? chain
+    : [for (final fx in chain) _withPlacement(fx, placement)];
 
 TrackEffect _withEnabled(TrackEffect fx, {required bool enabled}) =>
     switch (fx) {
