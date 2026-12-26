@@ -40,6 +40,7 @@ jobs:
       pedal_link: ${{ github.event_name != 'pull_request' || steps.filter.outputs.pedal_link == 'true' }}
       firmware: ${{ github.event_name != 'pull_request' || steps.filter.outputs.firmware == 'true' }}
       deploy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deploy == 'true' }}
+      companion: ${{ github.event_name != 'pull_request' || steps.filter.outputs.companion == 'true' }}
     steps:
       - uses: dorny/paths-filter@v4
         if: github.event_name == 'pull_request'
@@ -77,6 +78,13 @@ jobs:
               - 'firmware/**'
               - 'packages/segno_engine/src/**'
               - 'packages/appliance_client/lib/src/appliance_env.dart'
+            # The companion app. It shares some of packages/ with the console,
+            # and which ones is in its pubspecs, so any of them runs it.
+            companion:
+              - '.github/workflows/main.yaml'
+              - 'apps/companion/**'
+              - 'packages/**'
+              - 'tool/run_companion_tests.sh'
 
   semantic-pull-request:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/semantic_pull_request.yml@v2
@@ -87,13 +95,15 @@ jobs:
   # suite in app-tests below. The directory lists glob every package's lib/, test/ and
   # hook/ too, so `dart format --set-exit-if-changed`, `flutter analyze` and
   # `bloc lint` gate the packages as well as the root app, and they follow
-  # packages/* as packages are added or removed. The scans:
+  # packages/* as packages are added or removed. apps/companion and its own
+  # packages are in the same lists. The scans:
   #   - no app code, and no package the app runs, may start a program through
   #     dart:io (#1367): Process.run and Process.start fork the app, which
   #     stalls the audio thread, and a dart:io child running beside
   #     spawn_process takes the exit status of its children;
-  #   - no method, function or getter in lib/ or packages/*/lib may return a
-  #     widget (#1697): UI is built from widget classes;
+  #   - no method, function or getter in lib/ or packages/*/lib, the console's
+  #     or the companion app's, may return a widget (#1697): UI is built from
+  #     widget classes;
   #   - a change to a board's firmware raises that board's FW_MAJOR.FW_MINOR
   #     (#1969): the boot flashers flash a board only when its version differs
   #     from the image's. On a pull request it compares the merge commit with
@@ -122,10 +132,18 @@ jobs:
           dart pub global activate very_good_cli 1.5.0
           very_good packages get --recursive
       - name: Check formatting
-        run: dart format --set-exit-if-changed lib test packages/*/lib packages/*/test packages/*/hook
+        run: |
+          # The companion app may have no packages.
+          shopt -s nullglob
+          dart format --set-exit-if-changed lib test packages/*/lib packages/*/test packages/*/hook \
+            apps/companion/lib apps/companion/test apps/companion/packages/*/lib apps/companion/packages/*/test
       - name: Analyze
         if: ${{ !cancelled() }}
-        run: flutter analyze lib test packages/*/lib packages/*/test packages/*/hook
+        run: |
+          # The companion app may have no packages.
+          shopt -s nullglob
+          flutter analyze lib test packages/*/lib packages/*/test packages/*/hook \
+            apps/companion/lib apps/companion/test apps/companion/packages/*/lib apps/companion/packages/*/test
       - name: Bloc lint
         if: ${{ !cancelled() }}
         run: |
@@ -211,6 +229,103 @@ jobs:
           very_good packages get --recursive
       - name: Run the package suites against their coverage floors
         run: bash tool/run_package_tests.sh
+
+  # The companion app (apps/companion) and its own packages: their suites,
+  # and the PNGs of its screenshot suites as the `companion-screenshots`
+  # artifact. The analyze job formats, analyzes and lints them. The ALSA
+  # headers are left out on purpose: the engine does not build for phones, and
+  # without them a dependency that reaches it fails here.
+  companion:
+    needs: changes
+    if: needs.changes.outputs.companion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.x"
+          channel: stable
+          cache: true
+      - name: Resolve the app's and its packages' dependencies
+        working-directory: apps/companion
+        run: |
+          dart pub global activate very_good_cli 1.5.0
+          very_good packages get --recursive
+      - name: The app does not depend on the engine
+        working-directory: apps/companion
+        run: |
+          deps=$(dart pub deps --style=list)
+          if grep segno_engine <<<"$deps"; then
+            echo "::error::apps/companion depends on segno_engine"
+            exit 1
+          fi
+      - name: Run the app's tests against the coverage floor
+        if: ${{ !cancelled() }}
+        working-directory: apps/companion
+        run: >
+          very_good test -j 4 --optimization --coverage --min-coverage 90
+          --exclude-coverage "**/*.g.dart **/bootstrap.dart **/main_*.dart"
+          --report-on lib --show-uncovered
+          --test-randomize-ordering-seed random
+      - name: Run its packages' suites against their coverage floors
+        if: ${{ !cancelled() }}
+        run: bash tool/run_companion_tests.sh
+      - name: Render the screenshot suites
+        id: render
+        if: ${{ !cancelled() }}
+        working-directory: apps/companion
+        run: flutter test --tags screenshots --update-goldens test/screenshots
+      - name: Upload the screenshots
+        if: always() && steps.render.outcome != 'skipped'
+        uses: actions/upload-artifact@v7
+        with:
+          name: companion-screenshots
+          path: apps/companion/test/screenshots/goldens/
+          if-no-files-found: error
+
+  # The companion app for an Android device, as the `companion-apk` artifact.
+  # It is signed with the committed public test key, so that one run's app
+  # installs over another's and keeps its data
+  # (apps/companion/android/public-test-key/README.md).
+  companion-apk:
+    needs: changes
+    if: needs.changes.outputs.companion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.x"
+          channel: stable
+          cache: true
+      - name: Build the APK
+        working-directory: apps/companion
+        run: flutter build apk --release --flavor production -t lib/main_production.dart
+      - name: The APK is signed with the committed key
+        working-directory: apps/companion
+        shell: bash
+        run: |
+          key=$(keytool -exportcert -alias public-test-key \
+            -keystore android/public-test-key/public-test-key.p12 \
+            -storepass public-test-key | sha256sum | cut -d ' ' -f 1)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          certs=$("$apksigner" verify --print-certs \
+            build/app/outputs/flutter-apk/app-production-release.apk)
+          echo "$certs"
+          grep -q "SHA-256 digest: $key" <<<"$certs"
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: companion-apk
+          path: apps/companion/build/app/outputs/flutter-apk/app-production-release.apk
+          if-no-files-found: error
+
   # The design side of a UI change. The job renders the screenshot suites on
   # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer to
   # look at. No goldens are committed, so no pixels are compared here, but a

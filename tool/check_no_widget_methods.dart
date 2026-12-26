@@ -7,13 +7,14 @@
 // cannot be const, and has no element of its own, so it is not allowed.
 //
 // Checked: every method, top-level function, getter and local function
-// declaration in lib/ and packages/*/lib whose declared or inferred return
-// type is a widget: Widget and its subtypes (PreferredSizeWidget, Container,
-// a type parameter bounded by Widget), nullable or not, a Future, FutureOr,
-// Stream, List or other Iterable of one, and a record with one among its
-// fields. A declaration that returns `dynamic` (which is what Dart types one
-// written without a return type), `Object` or `Object?` is judged by the
-// types of the expressions it returns.
+// declaration in lib/ and packages/*/lib, the console app's and the companion
+// app's (apps/companion), whose declared or inferred return type is a widget:
+// Widget and its subtypes (PreferredSizeWidget, Container, a type parameter
+// bounded by Widget), nullable or not, a Future, FutureOr, Stream, List or
+// other Iterable of one, and a record with one among its fields. A declaration
+// that returns `dynamic` (which is what Dart types one written without a
+// return type), `Object` or `Object?` is judged by the types of the
+// expressions it returns.
 //
 // Not checked: a method that overrides a member declared outside this
 // repository (State.build, StatelessWidget.build, SliverChildDelegate.build
@@ -21,7 +22,8 @@
 // callbacks), constructors, generated code (*.g.dart, *.freezed.dart,
 // lib/l10n/gen/, generated/ directories such as ffigen's) and tests.
 //
-// Usage: dart run tool/check_no_widget_methods.dart (after flutter pub get)
+// Usage: dart run tool/check_no_widget_methods.dart (after flutter pub get
+// here and in apps/companion)
 
 import 'dart:io';
 
@@ -35,8 +37,8 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/file_system/file_system.dart' show ResourceProvider;
 // The public AnalysisContextCollection cannot take a package config, and the
-// packages under packages/ are resolved through the app's, so they need no
-// `pub get` of their own.
+// packages under an app's packages/ are resolved through the app's, so they
+// need no `pub get` of their own.
 import 'package:analyzer/src/dart/analysis/analysis_context_collection.dart';
 import 'package:path/path.dart' as p;
 
@@ -51,7 +53,7 @@ class WidgetMethod {
     required this.type,
   });
 
-  /// The file, relative to the repository root, with `/` separators.
+  /// The file, relative to the app's root, with `/` separators.
   final String path;
 
   /// The 1-based line of the declaration's name.
@@ -68,17 +70,23 @@ class WidgetMethod {
   String toString() => '$path:$line: $scope returns $type';
 }
 
-/// The directories checked under [root]: lib/ and every packages/*/lib.
+/// The apps checked, relative to the repository root. Each is resolved
+/// through its own package config.
+const apps = ['.', 'apps/companion'];
+
+/// The directories checked under an app's [root]: lib/ and every
+/// packages/*/lib. An app may have no packages/.
 List<String> checkedDirectories(String root) => [
   p.join(root, 'lib'),
-  for (final package in Directory(
-    p.join(root, 'packages'),
-  ).listSync()..sort((a, b) => a.path.compareTo(b.path)))
-    if (Directory(p.join(package.path, 'lib')).existsSync())
-      p.join(package.path, 'lib'),
+  if (Directory(p.join(root, 'packages')) case final packages
+      when packages.existsSync())
+    for (final package
+        in packages.listSync()..sort((a, b) => a.path.compareTo(b.path)))
+      if (Directory(p.join(package.path, 'lib')).existsSync())
+        p.join(package.path, 'lib'),
 ];
 
-/// Whether [path], relative to the repository root, is generated code,
+/// Whether [path], relative to the app's root, is generated code,
 /// which the check skips.
 bool isGenerated(String path) {
   final posix = p.split(path);
@@ -89,7 +97,7 @@ bool isGenerated(String path) {
 }
 
 /// Finds every widget-returning declaration in the checked directories of
-/// the repository at [root] (or in [files] when given), resolved through its
+/// the app at [root] (or in [files] when given), resolved through its
 /// package config.
 ///
 /// [resourceProvider] and [sdkPath] are for tests, which analyze fixtures
@@ -162,7 +170,7 @@ Future<InterfaceType> _widgetType(AnalysisContext context) async {
   if (library is! LibraryElementResult) {
     throw StateError(
       'cannot resolve $_frameworkUri for ${context.contextRoot.root.path}; '
-      'run `flutter pub get` at the repository root first',
+      'run `flutter pub get` there first',
     );
   }
   final widget = library.element.getClass('Widget');
@@ -329,7 +337,13 @@ Future<void> main() async {
   final root = p.normalize(
     p.join(p.dirname(Platform.script.toFilePath()), '..'),
   );
-  final found = await findWidgetMethods(root: root);
+  final found = [
+    for (final app in apps)
+      for (final method in await findWidgetMethods(
+        root: p.normalize(p.join(root, app)),
+      ))
+        if (app == '.') '$method' else '$app/$method',
+  ];
   if (found.isEmpty) {
     stdout.writeln('No widget-returning methods.');
     return;

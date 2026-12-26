@@ -293,6 +293,19 @@ void main() {
     });
   });
 
+  group('checkedDirectories', () {
+    test('lists lib and the lib of each package an app has', () {
+      final app = Directory.systemTemp.createTempSync('widget_methods');
+      addTearDown(() => app.deleteSync(recursive: true));
+      final lib = p.join(app.path, 'lib');
+      expect(checkedDirectories(app.path), [lib]);
+
+      final package = p.join(app.path, 'packages', 'a', 'lib');
+      Directory(package).createSync(recursive: true);
+      expect(checkedDirectories(app.path), [lib, package]);
+    });
+  });
+
   group('isGenerated', () {
     test('matches generated code', () {
       expect(isGenerated('lib/a.g.dart'), isTrue);

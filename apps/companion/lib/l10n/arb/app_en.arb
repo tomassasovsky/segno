@@ -1,0 +1,46 @@
+{
+    "@@locale": "en",
+    "@@app": "App",
+    "appTitle": "Segno",
+    "@appTitle": {
+        "description": "The app's name, in the system's list of open apps"
+    },
+    "tabsLabel": "Pages",
+    "@tabsLabel": {
+        "description": "Read by a screen reader for the row of tabs as a whole"
+    },
+    "tabMix": "Mix",
+    "@tabMix": {
+        "description": "Tab: the levels of the tracks"
+    },
+    "tabSounds": "Sounds",
+    "@tabSounds": {
+        "description": "Tab: the pedals of each track and input"
+    },
+    "tabBeat": "Beat",
+    "@tabBeat": {
+        "description": "Tab: the drum pads"
+    },
+    "tabWords": "Words",
+    "@tabWords": {
+        "description": "Tab: the words of the song"
+    },
+    "tabSongs": "Songs",
+    "@tabSongs": {
+        "description": "Tab: the songs and their order in the set"
+    },
+    "tabTakes": "Takes",
+    "@tabTakes": {
+        "description": "Tab: the recorded takes"
+    },
+    "@@connect": "Connect",
+    "connectTitle": "Connect to Segno",
+    "@connectTitle": {
+        "description": "Title of the page that finds and pairs a console"
+    },
+    "@@edit": "Edit",
+    "editTitle": "Edit",
+    "@editTitle": {
+        "description": "Title of the page that edits a take"
+    }
+}

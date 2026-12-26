@@ -1,0 +1,16 @@
+{
+    "@@locale": "es",
+    "@@app": "App",
+    "appTitle": "Segno",
+    "tabsLabel": "Páginas",
+    "tabMix": "Mezcla",
+    "tabSounds": "Sonidos",
+    "tabBeat": "Ritmo",
+    "tabWords": "Letra",
+    "tabSongs": "Canciones",
+    "tabTakes": "Tomas",
+    "@@connect": "Connect",
+    "connectTitle": "Conectar con Segno",
+    "@@edit": "Edit",
+    "editTitle": "Editar"
+}
