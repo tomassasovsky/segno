@@ -1254,6 +1254,128 @@
             }
         }
     },
+    "songsYourSet": "Your set",
+    "@songsYourSet": {
+        "description": "The name of the set until the player gives it one"
+    },
+    "songsUnnamed": "Song",
+    "@songsUnnamed": {
+        "description": "The name of a song whose name was left empty"
+    },
+    "songsUnnamedPart": "Part",
+    "@songsUnnamedPart": {
+        "description": "The name of a part whose name was left empty"
+    },
+    "songsTrack": "Track {number}",
+    "@songsTrack": {
+        "description": "The name of a track while the console does not say it",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "songsFirstTitle": "Plan your set",
+    "@songsFirstTitle": {
+        "description": "Title before there is a song"
+    },
+    "songsFirstText": "A song has parts. For each part you choose the tracks that play in it and write its words. Make the first one: it works without Segno.",
+    "@songsFirstText": {
+        "description": "Before there is a song: what to do"
+    },
+    "songsWhere": "Songs are kept on this device. Their order here doesn’t change the list of sessions on Segno.",
+    "@songsWhere": {
+        "description": "Under the list of songs"
+    },
+    "songsNotHere": "Not on this Segno",
+    "@songsNotHere": {
+        "description": "Under the name of the session that a song belongs to, when the console does not have it"
+    },
+    "songsSession": "Session on Segno",
+    "@songsSession": {
+        "description": "Under the name of the session that a song belongs to"
+    },
+    "songsSessionChoose": "Choose a session",
+    "@songsSessionChoose": {
+        "description": "Button: chooses the session on the console that a song belongs to"
+    },
+    "songsSessionTitle": "Session for {song}",
+    "@songsSessionTitle": {
+        "description": "Title of the dialog with the sessions of the console",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsSessionText": "Its loops, sounds and levels are in a session on Segno. Going to this song on another page opens it.",
+    "@songsSessionText": {
+        "description": "In the dialog with the sessions of the console"
+    },
+    "songsSessionNone": "No session",
+    "@songsSessionNone": {
+        "description": "In the dialog with the sessions: the song belongs to none"
+    },
+    "songsSessionOff": "Connect to Segno to see its sessions.",
+    "@songsSessionOff": {
+        "description": "In the dialog with the sessions, while the console did not say them"
+    },
+    "songsSessionEmpty": "Segno has no saved sessions yet.",
+    "@songsSessionEmpty": {
+        "description": "In the dialog with the sessions, when the console has none"
+    },
+    "songsRemove": "Remove {song}",
+    "@songsRemove": {
+        "description": "Read by a screen reader for the button that takes a song out of the set or deletes it",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsRemoveTitle": "Remove {song}?",
+    "@songsRemoveTitle": {
+        "description": "Title of the question before a song goes",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsRemoveSet": "Out of the set, it stays on this device. Deleted, its parts and words go too.",
+    "@songsRemoveSet": {
+        "description": "Question before a song of the set goes"
+    },
+    "songsRemoveOther": "Its parts and words go too.",
+    "@songsRemoveOther": {
+        "description": "Question before a song that is not in the set goes"
+    },
+    "songsTakeOut": "Take out of the set",
+    "@songsTakeOut": {
+        "description": "Button: the song stays, but not in the set"
+    },
+    "songsDelete": "Delete",
+    "@songsDelete": {
+        "description": "Button: deletes the song"
+    },
+    "songsTakenOut": "{song} is out of the set",
+    "@songsTakenOut": {
+        "description": "Toast after a song was taken out of the set",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
+    "songsDeleted": "{song} deleted",
+    "@songsDeleted": {
+        "description": "Toast after a song was deleted",
+        "placeholders": {
+            "song": {
+                "type": "String"
+            }
+        }
+    },
     "@@takes": "Takes",
     "takesKept": "Kept",
     "@takesKept": {
