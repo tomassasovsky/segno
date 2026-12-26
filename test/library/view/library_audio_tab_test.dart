@@ -13,6 +13,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
@@ -166,6 +167,8 @@ void main() {
     StorageCubit? storageCubit,
     BackingPlayer? backing,
     ValueNotifier<String?>? recording,
+    // Over an empty stage, for openLibrary to push the page on.
+    bool stage = false,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(looper, looperStates, initialState: const LooperState());
@@ -200,12 +203,18 @@ void main() {
               value: storageCubit ?? mockStorageCubit(),
             ),
           ],
-          child: LibraryPage(recording: recording),
+          child: stage
+              ? Navigator(
+                  key: segnoNavigatorKey,
+                  onGenerateRoute: (_) =>
+                      MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+                )
+              : LibraryPage(recording: recording),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    if (recording == null) await press(tester, 'library_tab_audio');
+    if (recording == null && !stage) await press(tester, 'library_tab_audio');
   }
 
   Finder row(String key) => find.byKey(Key('library_audio_row_$key'));
@@ -1052,5 +1061,21 @@ void main() {
         expect(find.text(text(l10n)), findsNothing);
       });
     }
+
+    testWidgets('the page opened while the last one closes takes the take', (
+      tester,
+    ) async {
+      addTearDown(resetSegnoNavigatorForTest);
+      await openAudio(tester, stage: true);
+      unawaited(openLibrary());
+      await tester.pumpAndSettle();
+      segnoNavigatorKey.currentState!.pop();
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.byType(LibraryPage), findsOneWidget);
+
+      unawaited(openLibrary(recording: single.path));
+      await tester.pumpAndSettle();
+      expect(inCard(find.text('Evening loop')), findsOneWidget);
+    });
   });
 }

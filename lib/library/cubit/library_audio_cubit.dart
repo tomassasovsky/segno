@@ -63,6 +63,10 @@ class LibraryAudioCubit({
 
   int _renames = 0;
   int _selectRequest = 0;
+
+  /// The recording asked for ([showRecording]) and not yet found in its list,
+  /// by its directory: a list that does not read keeps it for the next read.
+  String? _requested;
   int _previewRequest = 0;
   Timer? _previewTimer;
   bool _previewSeenPlaying = false;
@@ -86,8 +90,10 @@ class LibraryAudioCubit({
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
   /// stays as it was, so the running item keeps its progress and `Cancel`.
+  /// A recording asked for before the read is shown once its list has read.
   Future<void> load() async {
     final renames = _renames;
+    final requested = _requested;
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
     final saved = await _readSaved();
@@ -125,6 +131,9 @@ class LibraryAudioCubit({
         clearSelection: !keep,
       ),
     );
+    if (requested != null && requested == _requested && recordings != null) {
+      await _showRequested(requested);
+    }
   }
 
   /// The finished recordings, or null when they do not read.
@@ -169,6 +178,8 @@ class LibraryAudioCubit({
   /// Shows [folder]'s list.
   void openFolder(LibraryAudioFolder folder) {
     if (folder == state.folder) return;
+    _requested = null;
+    _selectRequest++;
     stopPreview();
     emit(
       state.copyWith(
@@ -199,32 +210,44 @@ class LibraryAudioCubit({
     stopPreview();
     // Selected afresh, so the list scrolls to it even if it was selected.
     emit(state.copyWith(query: '', clearSelection: true));
-    final request = ++_selectRequest;
+    _selectRequest++;
+    _requested = path;
     await load();
-    if (isClosed || request != _selectRequest || state.loadFailed) return;
+  }
+
+  Future<void> _showRequested(String path) async {
+    _requested = null;
     final item = state.recordings.where((i) => i.key == path).firstOrNull;
     if (item != null) return await select(item);
+    final request = ++_selectRequest;
     final unlisted = await _whyUnlisted(path);
     if (isClosed || request != _selectRequest) return;
     emit(state.copyWith(unlisted: unlisted));
   }
 
   Future<LibraryUnlisted> _whyUnlisted(String path) async {
-    final manifest = _performance.readManifest(path);
-    final drive = _storage.current
-        .where((v) => v.mountPoint != null)
-        .where((v) => path.startsWith('${v.mountPoint}/'))
-        .firstOrNull;
-    if (drive != null && manifest != null) {
-      return LibraryRecordingOnDrive(drive.label);
+    if (path.startsWith('${await _performance.exportsRoot()}/')) {
+      final manifest = _performance.readManifest(path);
+      return manifest != null && !manifest.finalized
+          ? const LibraryRecordingSaving()
+          : const LibraryRecordingGone();
     }
-    if (drive == null &&
-        !path.startsWith('${await _performance.exportsRoot()}/')) {
-      return const LibraryRecordingDriveGone();
+    // A drive plugged in again can be mounted somewhere else, so the take is
+    // looked for by its name on each one.
+    final name = path.split('/').last;
+    final drives = [
+      for (final drive in _storage.current)
+        if (drive.mountPoint case final mount?) (mount, drive.label),
+    ];
+    for (final (mount, label) in drives) {
+      final here = '$mount/${AudioExportFolders.performances}/$name';
+      if (_performance.readManifest(here) != null) {
+        return LibraryRecordingOnDrive(label);
+      }
     }
-    return manifest != null && !manifest.finalized
-        ? const LibraryRecordingSaving()
-        : const LibraryRecordingGone();
+    return drives.any((drive) => path.startsWith('${drive.$1}/'))
+        ? const LibraryRecordingGone()
+        : const LibraryRecordingDriveGone();
   }
 
   /// Whether the last copy failed and the selected item has said so: moving
@@ -236,6 +259,7 @@ class LibraryAudioCubit({
 
   /// Selects [item] and reads its waveform.
   Future<void> select(LibraryAudioItem item) async {
+    _requested = null;
     final request = ++_selectRequest;
     if (state.preview?.key != item.key) stopPreview();
     emit(

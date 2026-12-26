@@ -1722,4 +1722,80 @@ void main() {
       },
     );
   });
+
+  group('showRecording (SEG-142)', () {
+    PerformanceManifest manifest() =>
+        const PerformanceManifest(slug: 'take', finalized: true, native: {});
+
+    setUp(() {
+      when(performance.exportsRoot).thenAnswer((_) async => exports);
+      when(() => performance.readManifest(any())).thenReturn(null);
+    });
+
+    test('finds a take on its drive, mounted somewhere else since', () async {
+      when(
+        () => performance.readManifest(
+          '${temp.path}/usb/Segno/Performances/take',
+        ),
+      ).thenReturn(manifest());
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.showRecording('/media/1-SEGNO_USB/Segno/Performances/take');
+      expect(cubit.state.unlisted, const LibraryRecordingOnDrive('USB'));
+    });
+
+    test('says a drive is not connected when no drive has the take', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.showRecording('/media/1-SEGNO_USB/Segno/Performances/take');
+      expect(cubit.state.unlisted, const LibraryRecordingDriveGone());
+    });
+
+    test('a folder opened while it looks drops the request', () async {
+      final root = Completer<String>();
+      when(performance.exportsRoot).thenAnswer((_) => root.future);
+      final cubit = build();
+      addTearDown(cubit.close);
+      final showing = cubit.showRecording('$exports/gone');
+      await pumpEventQueue();
+      cubit.openFolder(LibraryAudioFolder.saved);
+      root.complete(exports);
+      await showing;
+      expect(cubit.state.folder, LibraryAudioFolder.saved);
+      expect(cubit.state.unlisted, isNull);
+    });
+
+    test('a folder opened while the list loads drops the request', () async {
+      final captures = Completer<List<CaptureSummary>>();
+      when(performance.listCaptures).thenAnswer((_) => captures.future);
+      final cubit = build();
+      addTearDown(cubit.close);
+      final showing = cubit.showRecording('$exports/gone');
+      await pumpEventQueue();
+      cubit.openFolder(LibraryAudioFolder.saved);
+      captures.complete([]);
+      await showing;
+      expect(cubit.state.folder, LibraryAudioFolder.saved);
+      expect(cubit.state.unlisted, isNull);
+    });
+
+    test('Try again after a list that did not read shows the take', () async {
+      final wanted = take('Evening loop');
+      when(performance.listCaptures).thenThrow(const FileSystemException());
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.showRecording(wanted.path);
+      expect(cubit.state.loadFailed, isTrue);
+      expect(cubit.state.unlisted, isNull);
+
+      when(performance.listCaptures).thenAnswer((_) async => [wanted]);
+      await cubit.load();
+      expect(cubit.state.selectedKey, wanted.path);
+
+      // Shown once: a later read does not bring it back.
+      cubit.openFolder(LibraryAudioFolder.saved);
+      await cubit.load();
+      expect(cubit.state.selectedKey, isNull);
+    });
+  });
 }
