@@ -60,7 +60,7 @@ typedef struct spectral_time {
   int32_t asleep, cell; /* waits for a sound, and the frames into a cell */
   int32_t still;        /* frames both sounds have been quiet for */
   float input, dry, wet, delay_dry, delay_wet, feedback;
-  float squash[2], squash_down, squash_up;
+  fx_ceiling ceiling;
   /* the freezer */
   spt_fade fade[VOICES];
   int32_t voice; /* the one that follows the sound */
@@ -176,8 +176,7 @@ static float spt_kept(const spectral_time* d, int32_t p) {
     const float w = place >= 0.5f ? (place - 0.5f) * 2.0f : place * -2.0f + 1.0f;
     return copysignf(le_powf(w, e) * is->hi, place - 0.5f);
   }
-  const float range = is->hi - is->lo;
-  return is->lo + range * le_powf(le_powf((v - is->lo) / range, 1.0f / e), e);
+  return fx_curve_param(v, is->lo, is->hi, e);
 }
 
 /* Whole notes. */
@@ -210,19 +209,12 @@ static int32_t spt_latency(int32_t rate, const float* v) {
   return n + n / 4;
 }
 
-/* Half way both sound at -3 dB. */
-static void spt_mix(float mix, float* dry, float* wet) {
-  const float s = fx_clamp(0.5f + 0.5f * fx_sin((2.0f * mix - 1.0f) * 1.5707964f), 0.0f, 1.0f);
-  *dry = fx_clamp(fx_sin((1.0f - s) * 1.5707964f), 0.0f, 1.0f);
-  *wet = fx_clamp(fx_sin(s * 1.5707964f), 0.0f, 1.0f);
-}
-
 static void spt_levels(spectral_time* d) {
   const float* v = d->v.now;
   d->input = v[LE_IFX_SPT_INPUT];
   d->feedback = v[LE_IFX_SPT_FEEDBACK];
-  spt_mix(v[LE_IFX_SPT_DRY_WET], &d->dry, &d->wet);
-  spt_mix(v[LE_IFX_SPT_DELAY_DRY_WET], &d->delay_dry, &d->delay_wet);
+  fx_even_mix(v[LE_IFX_SPT_DRY_WET], &d->dry, &d->wet);
+  fx_even_mix(v[LE_IFX_SPT_DELAY_DRY_WET], &d->delay_dry, &d->delay_wet);
 }
 
 /* ---- numbers with two parts ---- */
@@ -687,10 +679,8 @@ static void spt_run(spectral_time* d, float* left, float* right, int32_t frames)
       d->in[k][at] = *x[k] * d->input;
       const float wet = d->out[k][at];
       d->out[k][at] = 0.0f;
-      const float db = 6.0206f * fx_log2(fmaxf(fabsf(wet), 1.0e-6f));
-      const float to = -0.999999f * fmaxf(db, 0.0f);
-      d->squash[k] += (to < d->squash[k] ? d->squash_down : d->squash_up) * (to - d->squash[k]);
-      *x[k] = d->dry * d->late[(dry_at - late) & dry_ring][k] + d->wet * wet * fx_db(d->squash[k]);
+      *x[k] = d->dry * d->late[(dry_at - late) & dry_ring][k] +
+              d->wet * fx_ceiling_run(&d->ceiling, k, wet);
       peak = fmaxf(peak, fabsf(*x[k]));
     }
     d->still = peak < TINY ? d->still + 1 : 0;
@@ -752,7 +742,7 @@ static void spt_wake(spectral_time* d) {
   memset(d->late, 0, sizeof(d->late[0]) * 2 * (size_t)d->n);
   d->at = d->dry_at = d->into = d->cell;
   d->bin = d->started = d->still = d->asleep = 0;
-  d->squash[0] = d->squash[1] = 0.0f;
+  d->ceiling.db[0] = d->ceiling.db[1] = 0.0f;
   d->phase = 0.0;
   d->phase_before = 0.0f;
   d->first = 1;
@@ -788,8 +778,7 @@ static void spt_init(void* p, int32_t sample_rate, const float* v) {
   (void)spt_place(d, sample_rate);
   d->rate = (float)sample_rate;
   d->tempo = 120.0f;
-  d->squash_down = -le_expm1f(-1.0f / (d->rate * 0.001f));
-  d->squash_up = -le_expm1f(-1.0f / (d->rate * 0.25f));
+  fx_ceiling_init(&d->ceiling, d->rate);
   /* four of them over any moment add up to 1, once going in and once out */
   for (int32_t i = 0; i < LE_FFT_MAX_N; ++i) {
     const double turn = 6.283185307179586 * (double)i / (double)LE_FFT_MAX_N;
@@ -799,10 +788,7 @@ static void spt_init(void* p, int32_t sample_rate, const float* v) {
   uint32_t a = 259574157u, b = 206162559u;
   const int32_t bins = spt_longest(sample_rate) / 2;
   for (int32_t i = 0; i < bins; ++i) {
-    const uint32_t t = a ^ a << 10;
-    a = b;
-    b = t >> 13 ^ b >> 10 ^ b ^ t;
-    d->spray[i] = (float)(b >> 9) * 0x1p-23f;
+    d->spray[i] = fx_shifted_random(&a, &b);
     d->log[i] = 0.6931472f * fx_log2((float)(i + 1));
   }
   fx_song_init(&d->song, sample_rate);

@@ -5154,6 +5154,8 @@ const int LE_INST_FX_SATURATOR = 2;
 
 const int LE_INST_FX_SHIFTER = 22;
 
+const int LE_INST_FX_SPECTRAL_RESONATOR = 41;
+
 const int LE_INST_FX_SPECTRAL_TIME = 36;
 
 const int LE_INST_FX_TUBE = 28;
@@ -11502,6 +11504,105 @@ enum le_ifx_shifter_param {
     35 => LE_IFX_SHF_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_shifter_param: $value'),
   };
+}
+
+/// LE_INST_FX_SPECTRAL_RESONATOR's parameters: each one's range, then its
+/// default.
+enum le_ifx_spectral_resonator_param {
+  LE_IFX_SRS_ON(0),
+
+  /// tuned by notes, of which none come, 0
+  LE_IFX_SRS_NOTES(1),
+
+  /// with NOTES, heard only while one is held, 0
+  LE_IFX_SRS_POLY(2),
+
+  /// the same without POLY, 0
+  LE_IFX_SRS_GATE(3),
+
+  /// 2, 4, 8 or 16, 1..4; 3
+  LE_IFX_SRS_VOICES(4),
+
+  /// tuned by NOTE, 0
+  LE_IFX_SRS_BY_NOTE(5),
+
+  /// 8.2..2000 Hz, 110
+  LE_IFX_SRS_FREQUENCY(6),
+
+  /// 0..96, 45
+  LE_IFX_SRS_NOTE(7),
+
+  /// of the sound against the sines, -48..48 semitones, 0
+  LE_IFX_SRS_SHIFT(8),
+
+  /// between the harmonics, -1..1, 0
+  LE_IFX_SRS_STRETCH(9),
+
+  /// 0.001..20 s, 0.222
+  LE_IFX_SRS_DECAY(10),
+
+  /// 0..1, 0
+  LE_IFX_SRS_HIGH_DAMP(11),
+
+  /// 0..1, 0
+  LE_IFX_SRS_LOW_DAMP(12),
+
+  /// none, chorus, wander or granular, 0..3; 0
+  LE_IFX_SRS_MODE(13),
+
+  /// 0..1, 0.1
+  LE_IFX_SRS_RATE(14),
+
+  /// how far MODE moves it, 0..4 semitones, 0
+  LE_IFX_SRS_PITCH(15),
+
+  /// 1..256, 256
+  LE_IFX_SRS_HARMONICS(16),
+
+  /// 1, 2, 4 or 8 sines a harmonic, 0..3; 0
+  LE_IFX_SRS_UNISON(17),
+
+  /// between them, 0..1 semitones, 0.1
+  LE_IFX_SRS_UNISON_AMOUNT(18),
+
+  /// -24..24 dB, 0
+  LE_IFX_SRS_INPUT(19),
+
+  /// 0..1, 1
+  LE_IFX_SRS_DRY_WET(20),
+  LE_IFX_SRS_PARAMS(21);
+
+  final int value;
+  const le_ifx_spectral_resonator_param(this.value);
+
+  static le_ifx_spectral_resonator_param fromValue(int value) =>
+      switch (value) {
+        0 => LE_IFX_SRS_ON,
+        1 => LE_IFX_SRS_NOTES,
+        2 => LE_IFX_SRS_POLY,
+        3 => LE_IFX_SRS_GATE,
+        4 => LE_IFX_SRS_VOICES,
+        5 => LE_IFX_SRS_BY_NOTE,
+        6 => LE_IFX_SRS_FREQUENCY,
+        7 => LE_IFX_SRS_NOTE,
+        8 => LE_IFX_SRS_SHIFT,
+        9 => LE_IFX_SRS_STRETCH,
+        10 => LE_IFX_SRS_DECAY,
+        11 => LE_IFX_SRS_HIGH_DAMP,
+        12 => LE_IFX_SRS_LOW_DAMP,
+        13 => LE_IFX_SRS_MODE,
+        14 => LE_IFX_SRS_RATE,
+        15 => LE_IFX_SRS_PITCH,
+        16 => LE_IFX_SRS_HARMONICS,
+        17 => LE_IFX_SRS_UNISON,
+        18 => LE_IFX_SRS_UNISON_AMOUNT,
+        19 => LE_IFX_SRS_INPUT,
+        20 => LE_IFX_SRS_DRY_WET,
+        21 => LE_IFX_SRS_PARAMS,
+        _ => throw ArgumentError(
+          'Unknown value for le_ifx_spectral_resonator_param: $value',
+        ),
+      };
 }
 
 /// LE_INST_FX_SPECTRAL_TIME's parameters: each one's range, then its
