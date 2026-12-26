@@ -79,6 +79,7 @@ add_library(segno_engine SHARED
   core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
   core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
+  core/instrument_rack.c     # several instruments side by side (SEG-109)
   core/instrument_fx_auto_filter.c
   core/instrument_fx_auto_pan.c
   core/instrument_fx_channel_eq.c

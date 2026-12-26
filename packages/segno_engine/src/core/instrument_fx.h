@@ -56,6 +56,27 @@ const le_inst_fx* le_inst_fx_find(int32_t id);
 
 typedef struct le_fx_strip le_fx_strip;
 
+/* The most frames le_fx_strip_run takes at once. */
+#define LE_FX_STRIP_FRAMES 256
+
+/* A strip by itself, as a rack's chain holds one: le_fx_slot_set's arguments
+ * and results, the strip in `out`. Off the audio thread. */
+int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
+                        const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out);
+
+/* Whether any of its effects keeps sound to play later (a delay). */
+int le_fx_strip_keeps(const le_fx_strip* s);
+
+/* Off the audio thread; NULL is nothing. */
+void le_fx_strip_free(le_fx_strip* s);
+
+/* Audio thread. At most LE_FX_STRIP_FRAMES frames through the strip, in
+ * place. `bpm` <= 0: no tempo. */
+void le_fx_strip_run(le_fx_strip* s, float* left, float* right, int32_t frames, float bpm);
+
+/* Audio thread. As le_fx_slot_cut; NULL is nothing. */
+void le_fx_strip_cut(le_fx_strip* s);
+
 /* What the engine keeps per slot. Zeroed, it plays no effects. */
 typedef struct le_fx_slot {
   /* control thread: the strip last handed over (NULL: none), whose

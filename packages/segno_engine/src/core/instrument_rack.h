@@ -1,0 +1,96 @@
+/*
+ * instrument_rack.h — a rack of instruments side by side (SEG-109,
+ * LE_INST_DEVICE_RACK): chains, each an instrument with its own effects,
+ * that play the notes in their zones; pads, which answer one key each; and
+ * return chains the others send to. A chain's instrument may be a rack.
+ *
+ * To its slot a rack is a device like the others, so it takes the slot's
+ * notes, pedals and voice limit; it gives each chain's instrument its own.
+ * What it holds is built whole off the audio thread
+ * (le_rack_begin .. le_rack_commit), and the audio thread takes it at its
+ * next block. What it lets go fades out and goes back on a list the next
+ * call from the other side frees.
+ */
+#ifndef SEGNO_INSTRUMENT_RACK_H
+#define SEGNO_INSTRUMENT_RACK_H
+
+#include <stdatomic.h>
+#include <stdint.h>
+
+#include "instrument_devices.h"
+#include "segno_engine_api.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct le_rack_set le_rack_set;
+
+#define LE_RACK_SUSTAIN_MAX 16
+
+typedef struct le_rack {
+  int32_t sample_rate;
+  /* setting thread */
+  le_rack_set* building;
+  _Atomic(le_rack_set*) pending; /* setting -> audio: to take */
+  _Atomic(le_rack_set*) retired; /* audio -> setting: a list, to free */
+  /* audio thread */
+  le_rack_set* live;
+  le_rack_set* leaving; /* a list, each fading out */
+  uint64_t* clock;      /* the engine's count of note starts */
+  int32_t voice_limit;
+  float tempo;          /* 0: none yet */
+  /* the pedals, which a set taken later starts with */
+  float expression[3];
+  uint32_t sustain[LE_RACK_SUSTAIN_MAX];
+  int32_t sustain_n;
+  uint32_t stolen;      /* by the sets let go */
+} le_rack;
+
+/* ---- the setting thread ---- */
+
+/* Starts a new set, dropping one begun and not committed. All return LE_OK,
+ * LE_ERR_INVALID or LE_ERR_CAPACITY, and le_rack_add_chain a chain's number;
+ * a call that fails leaves the set as it was. */
+int32_t le_rack_begin(le_rack* r);
+int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* values);
+int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, int32_t count,
+                            const float* values, const le_inst_fx_sound* sounds);
+/* The instance of `device` chain `chain` of the set being built plays, or
+ * NULL: its samples and tables are handed to it as to a slot's. */
+void* le_rack_chain_device(le_rack* r, int32_t chain, int32_t device);
+/* The audio thread takes the set at its next block; one with no chains plays
+ * nothing. */
+int32_t le_rack_commit(le_rack* r);
+
+/* No callback running: frees everything it holds. */
+void le_rack_free_sets(le_rack* r);
+
+/* ---- the device's functions (instrument_devices.c) ---- */
+
+float le_rack_default(int32_t p);
+float le_rack_clamp(int32_t p, float v);
+int32_t le_rack_init(le_rack* r, int32_t sample_rate);
+void le_rack_set_values(le_rack* r, const float* values);
+int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, int32_t velocity, int chord);
+void le_rack_note_off(le_rack* r, uint32_t origin);
+int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on);
+void le_rack_expression(le_rack* r, int32_t kind, float value);
+void le_rack_release_matching(le_rack* r, uint32_t mask, uint32_t value);
+int32_t le_rack_held(const le_rack* r, uint32_t origin);
+void le_rack_cut(le_rack* r);
+void le_rack_set_voice_limit(le_rack* r, int32_t limit);
+void le_rack_share_clock(le_rack* r, uint64_t* clock);
+uint64_t le_rack_oldest(const le_rack* r, int released);
+int32_t le_rack_fade_oldest(le_rack* r, int released);
+void le_rack_set_tempo(le_rack* r, float bpm);
+void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
+int32_t le_rack_active(const le_rack* r);
+int32_t le_rack_fading(const le_rack* r);
+uint32_t le_rack_stolen(const le_rack* r);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SEGNO_INSTRUMENT_RACK_H */

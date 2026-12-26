@@ -1,0 +1,275 @@
+/* SEG-109: several instruments side by side (instrument_rack.c): a rack
+ * driven directly, then a slot of the engine playing one. Included from
+ * test_engine_core.c after test_engine_instrument_fx.h. */
+
+#include "instrument_rack.h"
+
+enum { RCK_SR = 48000, RCK_N = 4800 };
+static le_rack g_rck;
+static uint64_t g_rck_clock;
+static float g_rck_l[RCK_N], g_rck_r[RCK_N];
+
+static void rck_begin(void) {
+  if (g_rck.sample_rate == 0) {
+    CHECK(le_rack_init(&g_rck, RCK_SR) == 0);
+    le_rack_share_clock(&g_rck, &g_rck_clock);
+  }
+  CHECK(le_rack_begin(&g_rck) == LE_OK);
+}
+
+/* A chain of Collision, whose note is a short knock. */
+static le_inst_chain rck_chain(int32_t rack) { return ins_chain(rack, LE_INST_DEVICE_COLLISION); }
+
+static int32_t rck_add(const le_inst_chain* c) {
+  const int32_t at = le_rack_add_chain(&g_rck, c, NULL);
+  CHECK(at >= 0);
+  return at;
+}
+
+/* A chain's volume, hard left or right with `pan`. */
+static void rck_mixer(int32_t chain, float volume, float pan) {
+  const int32_t fx = LE_INST_FX_MIXER;
+  const float v[LE_IFX_MIXER_PARAMS] = {1.0f, volume, pan};
+  CHECK(le_rack_set_effects(&g_rck, chain, &fx, 1, v, NULL) == LE_OK);
+}
+
+/* The instrument of chain `i` of the set committed last. */
+static void* g_rck_device[4];
+static void* rck_device(int32_t i) { return g_rck_device[i]; }
+
+/* Commits and takes the set. */
+static void rck_play(void) {
+  for (int32_t i = 0; i < 4; ++i) {
+    g_rck_device[i] = le_rack_chain_device(&g_rck, i, LE_INST_DEVICE_COLLISION);
+  }
+  CHECK(le_rack_commit(&g_rck) == LE_OK);
+  le_rack_set_values(&g_rck, NULL);
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, 480); /* the one before has left */
+}
+
+/* The peak of the next RCK_N frames on the left and the right. */
+static void rck_peaks(float* l, float* r) {
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
+  *l = drift_peak(g_rck_l, RCK_N);
+  *r = drift_peak(g_rck_r, RCK_N);
+}
+
+static void rck_end(void) {
+  le_rack_free_sets(&g_rck);
+  memset(&g_rck, 0, sizeof(g_rck));
+}
+
+/* Two chains side by side: each plays only the notes in its keys and
+ * velocities, through its own effects, and a note's end reaches both. */
+static void test_rack_chains_play_their_zones(void) {
+  printf("test_rack_chains_play_their_zones\n");
+  float l, r;
+  rck_begin();
+  le_inst_chain low = rck_chain(-1), high = rck_chain(-1);
+  low.key = (le_inst_range){0, 59, 0, 59};
+  high.key = (le_inst_range){48, 127, 48, 127};
+  high.velocity = (le_inst_range){64, 127, 64, 127};
+  rck_mixer(rck_add(&low), 1.0f, -1.0f);
+  rck_mixer(rck_add(&high), 1.0f, 1.0f);
+  rck_play();
+  CHECK(le_rack_active(&g_rck) == 0);
+  CHECK(le_rack_note_on(&g_rck, 1, 40, 100, 0) == 0);
+  CHECK(le_rack_active(&g_rck) == 1);
+  rck_peaks(&l, &r);
+  CHECK(l > 1e-3f && r < 1e-6f);
+  CHECK(le_rack_held(&g_rck, 1) && !le_rack_held(&g_rck, 2));
+  /* a strike of the same origin on another chain's key ends the first */
+  CHECK(le_rack_note_on(&g_rck, 1, 72, 100, 0) == 0);
+  rck_peaks(&l, &r);
+  CHECK(r > 1e-3f);
+  le_rack_cut(&g_rck);
+  rck_peaks(&l, &r);
+  rck_peaks(&l, &r);
+  CHECK(l == 0.0f && r == 0.0f);
+  /* both play a key in both, only the first a soft one */
+  CHECK(le_rack_note_on(&g_rck, 2, 50, 100, 0) == 0);
+  CHECK(le_rack_active(&g_rck) == 2);
+  le_rack_note_off(&g_rck, 2);
+  CHECK(!le_rack_held(&g_rck, 2));
+  le_rack_cut(&g_rck);
+  rck_peaks(&l, &r);
+  CHECK(le_rack_note_on(&g_rck, 3, 50, 63, 0) == 0);
+  CHECK(le_rack_active(&g_rck) == 1);
+  rck_end();
+}
+
+/* The pads of a drum rack: each answers one key and plays its own note, and
+ * silences the others of its group. */
+static void test_rack_pads_and_choke(void) {
+  printf("test_rack_pads_and_choke\n");
+  float l, r;
+  rck_begin();
+  const int32_t group = le_rack_add_chain(
+      &g_rck, &(le_inst_chain){.rack = -1, .device = LE_INST_DEVICE_RACK, .pad_note = -1,
+                               .key = {0, 127, 0, 127}, .velocity = {0, 127, 0, 127},
+                               .out = -1}, NULL);
+  CHECK(group == 0);
+  for (int32_t i = 0; i < 3; ++i) {
+    le_inst_chain pad = rck_chain(group);
+    pad.pad_note = 36 + i;
+    pad.play_note = 60;
+    pad.choke = i < 2 ? 1 : 0;
+    rck_mixer(rck_add(&pad), 1.0f, i == 0 ? -1.0f : 1.0f);
+  }
+  rck_play();
+  le_rack_note_on(&g_rck, 1, 35, 100, 0);
+  CHECK(le_rack_active(&g_rck) == 0);
+  le_rack_note_on(&g_rck, 1, 36, 100, 0);
+  le_rack_note_on(&g_rck, 2, 38, 100, 0);
+  rck_peaks(&l, &r);
+  CHECK(l > 1e-3f && r > 1e-3f);
+  CHECK(le_rack_active(&g_rck) == 2);
+  /* the second pad ends the first, not the third */
+  le_rack_note_on(&g_rck, 3, 37, 100, 0);
+  rck_peaks(&l, &r);
+  rck_peaks(&l, &r);
+  CHECK(l < 1e-6f && r > 1e-4f);
+  CHECK(!le_rack_held(&g_rck, 1) && le_rack_held(&g_rck, 2) && le_rack_held(&g_rck, 3));
+  /* a pad holds one note, whoever strikes it, and one silenced keeps the
+   * pedals */
+  le_rack_sustain(&g_rck, 9, 1);
+  le_rack_note_on(&g_rck, 4, 36, 100, 0);
+  le_rack_note_on(&g_rck, 5, 37, 100, 0);
+  le_rack_note_on(&g_rck, 6, 37, 100, 0);
+  CHECK(!le_rack_held(&g_rck, 5) && le_rack_held(&g_rck, 6));
+  for (int32_t i = 1; i < 4; ++i) CHECK(((le_collision*)rck_device(i))->sustain_n == 1);
+  rck_end();
+}
+
+/* The left peak of a note on one chain, hard left, that sends its three
+ * returns `sends` and plays into `out`; the returns' volumes are 1, 0.5 and
+ * 1, and the last plays into the first and sends the second half. */
+static float rck_with_returns(const float* sends, int32_t out) {
+  float l, r;
+  rck_begin();
+  le_inst_chain c = rck_chain(-1);
+  memcpy(c.send, sends, 3 * sizeof(float));
+  c.out = out;
+  rck_mixer(rck_add(&c), 1.0f, -1.0f);
+  le_inst_chain ret = {.rack = -1, .is_return = 1, .out = -1};
+  rck_add(&ret);
+  rck_mixer(rck_add(&ret), 0.5f, 0.0f);
+  ret.out = 0;
+  ret.send[1] = 0.5f;
+  rck_add(&ret);
+  rck_play();
+  le_rack_note_on(&g_rck, 1, 60, 100, 0);
+  rck_peaks(&l, &r);
+  CHECK(r < 1e-6f);
+  rck_end();
+  return l;
+}
+
+/* A chain is heard through its rack's returns, by what it sends each and by
+ * playing into one, and so is a return through another. */
+static void test_rack_returns(void) {
+  printf("test_rack_returns\n");
+  const float none[3] = {0}, first[3] = {0.5f, 0.0f, 0.0f}, second[3] = {0.0f, 0.5f, 0.0f},
+              last[3] = {0.0f, 0.0f, 1.0f};
+  const float dry = rck_with_returns(none, -1);
+  CHECK(dry > 1e-3f);
+  CHECK(fabsf(rck_with_returns(first, -1) - 1.5f * dry) < 1e-3f * dry);
+  CHECK(fabsf(rck_with_returns(second, -1) - 1.25f * dry) < 1e-3f * dry);
+  CHECK(fabsf(rck_with_returns(none, 1) - 0.5f * dry) < 1e-3f * dry);
+  CHECK(fabsf(rck_with_returns(last, -1) - 2.25f * dry) < 1e-3f * dry);
+}
+
+/* A rack's chains share the pedals and the voice budget; a set handed over
+ * while one plays takes its place without a jump, and an idle chain sleeps. */
+static void test_rack_shares_and_changes(void) {
+  printf("test_rack_shares_and_changes\n");
+  float l, r;
+  rck_begin();
+  const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  rck_add(&c);
+  rck_add(&c);
+  rck_play();
+  CHECK(le_rack_sustain(&g_rck, 9, 1) == 0 && (g_rck.sustain_n > 0));
+  le_rack_note_on(&g_rck, 1, 60, 100, 0);
+  le_rack_note_off(&g_rck, 1);
+  CHECK(le_rack_active(&g_rck) == 2 && !le_rack_held(&g_rck, 1));
+  CHECK(le_rack_oldest(&g_rck, 1) != UINT64_MAX);
+  CHECK(le_rack_fade_oldest(&g_rck, 1) == 1);
+  CHECK(le_rack_fading(&g_rck) == 1);
+  le_rack_sustain(&g_rck, 9, 0);
+  CHECK(!(g_rck.sustain_n > 0));
+  le_rack_note_on(&g_rck, 2, 60, 100, 0);
+  rck_peaks(&l, &r);
+  const float before = g_rck_l[RCK_N - 1];
+  /* one with no chains */
+  CHECK(le_rack_begin(&g_rck) == LE_OK && le_rack_commit(&g_rck) == LE_OK);
+  CHECK(le_rack_fading(&g_rck) > 0); /* the engine renders it, to let it go */
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
+  CHECK(fabsf(g_rck_l[0] - before) < 0.1f);
+  CHECK(g_rck_l[240] == 0.0f && g_rck.leaving == NULL);
+  CHECK(le_rack_fading(&g_rck) == 0 && le_rack_active(&g_rck) == 0);
+  CHECK(atomic_load(&g_rck.retired) != NULL);
+  CHECK(le_rack_begin(&g_rck) == LE_OK && atomic_load(&g_rck.retired) == NULL);
+  rck_end();
+}
+
+/* What a rack refuses, and what the engine hands it. */
+static void test_engine_rack(void) {
+  printf("test_engine_rack\n");
+  static float l[RCK_N], r[RCK_N];
+  le_engine* e = ins_engine(INS_SR);
+  le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  CHECK(le_engine_begin_instrument_rack(e, LE_MAX_INSTRUMENTS) == LE_ERR_INVALID);
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == LE_ERR_INVALID); /* none begun */
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_add_rack_chain(e, 0, NULL, NULL) == LE_ERR_INVALID);
+  c.rack = 0;
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == LE_ERR_INVALID); /* inside none */
+  c = ins_chain(-1, LE_INST_DEVICE_NONE);
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == LE_ERR_INVALID);
+  c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  c.key.fade_lo = 100;
+  c.key.fade_hi = 90;
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == LE_ERR_INVALID);
+  c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  float v[LE_DRIFT_PARAMS];
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, v, LE_DRIFT_PARAMS) == LE_OK);
+  v[3] = NAN;
+  CHECK(le_engine_add_rack_chain(e, 0, &c, v) == LE_ERR_INVALID);
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == 0);
+  /* samples go to the chain that plays them, and to no other */
+  c = ins_chain(-1, LE_INST_DEVICE_SAMPLER);
+  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == 1);
+  CHECK(le_engine_begin_instrument_samples(e, 0, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_begin_instrument_samples(e, 0, 2) == LE_ERR_INVALID);
+  CHECK(le_engine_begin_instrument_samples(e, 0, 1) == LE_OK);
+  CHECK(le_engine_commit_instrument_samples(e, 0, 1) == LE_OK);
+  CHECK(le_engine_set_rack_chain_effects(e, 0, 2, NULL, 0, NULL, NULL) == LE_ERR_INVALID);
+  const int32_t fx = LE_INST_FX_MIXER;
+  CHECK(le_engine_set_rack_chain_effects(e, 0, 0, &fx, 1, NULL, NULL) == LE_OK);
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
+  drift_run(e, RCK_N, 64, 0, l, r);
+  CHECK(drift_peak(l, RCK_N) > 1e-3f);
+  /* another device: the rack's note fades, and a rack handed over then lets
+   * the first go all the same */
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+  drift_run(e, RCK_N, 64, 0, l, r);
+  CHECK(drift_peak(l + RCK_N / 2, RCK_N / 2) == 0.0f);
+  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  drift_run(e, RCK_N, 64, 0, l, r);
+  const le_rack* rack = (const le_rack*)le_instruments_device(e, LE_INST_DEVICE_RACK, 0);
+  CHECK(rack->leaving == NULL && atomic_load(&rack->retired) != NULL);
+  le_engine_destroy(e);
+}
+
+static void run_instrument_rack_tests(void) {
+  test_rack_chains_play_their_zones();
+  test_rack_pads_and_choke();
+  test_rack_returns();
+  test_rack_shares_and_changes();
+  test_engine_rack();
+}
