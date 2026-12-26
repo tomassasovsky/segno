@@ -74,12 +74,16 @@ class ScriptedTakes extends Mock implements TakesRepository {
 
   void hear(Duration? position) => _positions.add(position);
 
+  /// What a [picture] waits for.
+  Future<void> Function() onPeaks = () async {};
+
   @override
   Future<Uint8List?> peaks(
     String takeId, {
     required ConsoleAccess? access,
   }) async {
     calls.add('peaks $takeId');
+    await onPeaks();
     return picture;
   }
 

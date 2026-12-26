@@ -190,11 +190,6 @@ class ListeningCubit extends Cubit<ListeningState> {
     _askedDuring = (wait,);
     final access = _console.access;
     _isAsking = true;
-    if (state.picture == null) {
-      final picture = await _takes.peaks(_takeId, access: access);
-      if (isClosed) return;
-      emit(state._with(picture: picture));
-    }
     if (!_isHere && access != null && wait != PictureWait.console) {
       final bytes = await _takes.bytesOf(
         _takeId,
@@ -203,6 +198,12 @@ class ListeningCubit extends Cubit<ListeningState> {
       );
       if (isClosed) return;
       emit(state._with(bytes: bytes));
+    }
+    // Last: the console may read the whole take for it first.
+    if (state.picture == null) {
+      final picture = await _takes.peaks(_takeId, access: access);
+      if (isClosed) return;
+      emit(state._with(picture: picture));
     }
     _isAsking = false;
     if (_hasAll) return;

@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:companion/edit/checks/check_button.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/cubit/playhead_cubit.dart';
+import 'package:companion/edit/edit_places.dart';
 import 'package:companion/edit/edit_text.dart';
+import 'package:companion/edit/send/send_button.dart';
 import 'package:companion/edit/view/edit_page.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -23,6 +26,9 @@ class const EditHeader({
   /// Room for all of it in one row.
   static const double _oneRow = 600;
 
+  /// Room for words beside the pictures.
+  static const double _words = 1100;
+
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
@@ -36,6 +42,7 @@ class const EditHeader({
               children: [
                 EditBack(),
                 Expanded(child: _Name()),
+                CheckButton(hasWords: false),
                 _UndoRedo(),
               ],
             ),
@@ -51,6 +58,9 @@ class const EditHeader({
         ),
       );
     }
+    final hasWords =
+        MediaQuery.widthOf(context) >
+        MediaQuery.textScalerOf(context).scale(_words);
     final isMix = context.select<EditCubit, bool>(
       (cubit) => (cubit.state as EditReady).layout == EditLayout.mix,
     );
@@ -62,11 +72,23 @@ class const EditHeader({
         spacing: scale(8),
         children: [
           const EditBack(),
-          const Expanded(flex: 3, child: _Name()),
-          const _Layouts(),
-          if (context.isWide) const Spacer(),
+          Expanded(
+            child: Row(
+              spacing: scale(8),
+              children: [
+                Flexible(
+                  // All the room there is, before it is cut short.
+                  fit: context.isWide ? FlexFit.loose : FlexFit.tight,
+                  child: const _Name(),
+                ),
+                CheckButton(hasWords: hasWords),
+                const _Layouts(),
+              ],
+            ),
+          ),
           if (context.isWide && !isMix) _Zoom(onOut: onZoomOut, onIn: onZoomIn),
           const _UndoRedo(),
+          if (context.isWide) SendButton(hasWords: hasWords),
           const _Loop(),
           const _PlayOrStop(),
         ],
@@ -86,12 +108,7 @@ class const _Name() extends StatelessWidget {
     });
     // Whole seconds, so it is built once in each.
     final at = context.select<PlayheadCubit, String>((playhead) {
-      final column = playhead.state.clamp(0, edit.columns.length).toDouble();
-      final index = column.floor();
-      final into = index == edit.columns.length
-          ? 0
-          : ((column - index) * edit.columns[index].length).round();
-      return framesText(edit, edit.startOf(index) + into);
+      return framesText(edit, edit.frameAt(playhead.state));
     });
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: scale(8)),

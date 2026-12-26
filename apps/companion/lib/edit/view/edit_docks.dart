@@ -1,5 +1,6 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:companion/common/level_text.dart';
+import 'package:companion/edit/checks/check_dock.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/edit_text.dart';
 import 'package:companion/edit/grid/track_rows.dart';
@@ -33,18 +34,7 @@ class const EditDocks({super.key}) extends StatelessWidget {
           SquarePick() => SquareDock(ready: ready, pick: pick),
           PartPick(:final column) => PartDock(edit: edit, column: column),
           TrackPick(:final track) => TrackDock(edit: edit, track: track),
-          null when ready.hasLoops => EditDock(
-            title: l10n.editWholeSong,
-            canClose: false,
-            beside: Text(
-              // Letters say nothing until the player knows what they stand for.
-              edit.columns.every((column) => column.name.length < 2)
-                  ? l10n.editHintParts
-                  : l10n.editHintSquares,
-              style: context.type.label.copyWith(color: context.colors.sub),
-            ),
-            child: const SizedBox.shrink(),
-          ),
+          null when ready.hasLoops => CheckDock(ready: ready),
           null => EditDock(
             title: l10n.takesBalance,
             canClose: false,

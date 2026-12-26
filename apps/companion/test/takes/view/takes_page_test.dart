@@ -2,6 +2,8 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/takes/takes.dart';
+import 'package:companion/takes/view/edited_wave.dart';
+import 'package:companion/takes/view/trim_end.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
@@ -699,6 +701,142 @@ void main() {
         await open(tester);
         expect(find.text(_l10n.takesSendOff), findsOneWidget);
         expect(tester.widget<CompanionButton>(send()).onPressed, isNull);
+        await close(tester);
+      });
+    });
+
+    group('a take with an edit', () {
+      // Without its first ten seconds.
+      final edit = asPlayed(drawnFiles()).cutPart(0);
+
+      setUp(() {
+        edits.edit = edit;
+        takes.keep([
+          localTake(
+            'a',
+            files: TakeFiles.everyTrack,
+            balance: const TakeBalance(tracks: {0: .5}),
+          ),
+        ]);
+      });
+
+      Future<void> open(WidgetTester tester) async {
+        await pumpPage(tester);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      LevelFader drums(WidgetTester tester) =>
+          tester.widget(find.byType(LevelFader).first);
+
+      testWidgets('shows the edit, or the take as it was played', (
+        tester,
+      ) async {
+        await open(tester);
+        expect(find.text('0:00 of 2:00'), findsOneWidget);
+        expect(find.text(_l10n.takesNeverChanged), findsOneWidget);
+        expect(find.byType(TrimEnd), findsNothing);
+        expect(drums(tester).text, '0.0 dB');
+
+        await tester.tap(find.text(_l10n.takesAsPlayed));
+        await tester.pump();
+        expect(find.text('0:00 of 2:10'), findsOneWidget);
+        expect(find.text(_l10n.takesNeverChanged), findsNothing);
+        expect(find.byType(TrimEnd), findsNWidgets(2));
+        expect(drums(tester).text, '−6.0 dB');
+        await close(tester);
+      });
+
+      testWidgets('plays what shows, and only one of them', (tester) async {
+        await open(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        edits.heardAt(4.5);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('0:45 of 2:00'), findsOneWidget);
+
+        await tester.tap(find.text(_l10n.takesAsPlayed));
+        await tester.pump();
+        expect(button('Listen'), findsOneWidget);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        expect(takes.calls.last, 'listen a 0');
+        await tester.tap(find.text(_l10n.takesEdited).last);
+        await tester.pump();
+        expect(takes.calls.last, 'pause');
+        expect(find.text('0:45 of 2:00'), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('plays from where the picture is tapped', (tester) async {
+        await open(tester);
+        await tester.tap(find.byType(EditedWave));
+        await tester.pump();
+        expect(edits.played.single.from, closeTo(6, .01));
+        await close(tester);
+      });
+
+      testWidgets('changes how loud a track of the edit is', (tester) async {
+        await open(tester);
+        await tester.drag(find.byType(LevelFader).first, const Offset(0, 60));
+        await tester.pump();
+        final EditTrack(:level) = edits.saved.single.tracks.first;
+        expect(level, lessThan(1));
+        // The take as it was played stays.
+        expect(takes.balanceOf('a').tracks, {0: .5});
+        await close(tester);
+      });
+
+      testWidgets('sends what shows', (tester) async {
+        await open(tester);
+        Finder send() => find.widgetWithText(CompanionButton, 'Send').last;
+        Future<void> press() async {
+          await tester.tap(send());
+          await tester.pump();
+          await tester.pump();
+        }
+
+        await press();
+        expect(find.text(_l10n.takesSendEdited('2:00')), findsOneWidget);
+        await press();
+        expect(edits.written.single.edit, edit);
+        expect(
+          edits.written.single.name,
+          _l10n.takesEditedName('Paper Lanterns'),
+        );
+        await tester.tap(find.bySemanticsLabel(_l10n.close));
+        await tester.pump();
+
+        await tester.tap(find.text(_l10n.takesAsPlayed));
+        await tester.pump();
+        await press();
+        expect(find.text(_l10n.takesSendOnlyBalanced('2:10')), findsOneWidget);
+        await press();
+        expect(edits.written.last.name, 'Paper Lanterns');
+        await close(tester);
+      });
+
+      testWidgets('stops when another tab shows, and has what was changed '
+          'after that', (tester) async {
+        await open(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        await pumpPage(tester, isShown: false);
+        expect(edits.stops, 1);
+
+        edits.edit = edit.cutPart(0);
+        await pumpPage(tester);
+        await tester.pump();
+        expect(find.text('0:00 of 1:40'), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('says that the edit cannot be read', (tester) async {
+        edits.isUnreadable = true;
+        await open(tester);
+        expect(find.text(_l10n.editUnread), findsOneWidget);
+        expect(find.text(_l10n.takesAsPlayed), findsNothing);
         await close(tester);
       });
     });

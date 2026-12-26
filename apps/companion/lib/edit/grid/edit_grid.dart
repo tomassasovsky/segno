@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:companion/edit/beat/beat_dialog.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/cubit/playhead_cubit.dart';
 import 'package:companion/edit/edit_text.dart';
@@ -33,7 +35,7 @@ class const EditGrid({
   );
 }
 
-/// How the loops are read.
+/// How the loops are read. It opens what changes that.
 class const _Tempo() extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -44,40 +46,35 @@ class const _Tempo() extends StatelessWidget {
       final edit = (cubit.state as EditReady).edit;
       return (edit.bpm!.round(), '${edit.beats}/${edit.beatUnit}');
     });
-    return Semantics(
-      container: true,
+    return CompanionTap(
+      onTap: () => unawaited(showBeatDialog(context)),
       label: l10n.editBeatLabel(bpm, signature),
-      excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.colors.card,
-          borderRadius: BorderRadius.circular(scale(10)),
-        ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: scale(wide ? 12 : 6)),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.tempo(bpm),
-                  style: context.type.button.copyWith(
-                    height: 1.15,
-                    fontSize: scale(wide ? 15 : 13),
-                  ),
+      radius: scale(10),
+      ground: context.colors.card,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: scale(wide ? 12 : 6)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.tempo(bpm),
+                style: context.type.button.copyWith(
+                  height: 1.15,
+                  fontSize: scale(wide ? 15 : 13),
                 ),
-                Text(
-                  signature,
-                  style: context.type.caption.copyWith(
-                    height: 1.25,
-                    color: context.colors.dim,
-                  ),
+              ),
+              Text(
+                signature,
+                style: context.type.caption.copyWith(
+                  height: 1.25,
+                  color: context.colors.dim,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

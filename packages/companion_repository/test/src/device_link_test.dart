@@ -667,7 +667,8 @@ void main() {
       });
     });
 
-    test('draws a track again that was gone', () {
+    test('says that a track that is gone has no loop, and draws it '
+        'again', () {
       inFakeTime((rig) {
         rig.start();
         rig.console.waves[0] = wave(0, [1]);
@@ -676,7 +677,7 @@ void main() {
         rig.console.state.remove(StateKeys.track(0));
         rig.console.change();
         rig.wait(400);
-        link.take();
+        expect(link.take().whereType<Wave>().last, wave(0, []));
         rig.console.change({StateKeys.track(0): track('Drums')});
         rig.wait(400);
         expect(link.got.whereType<Wave>(), [

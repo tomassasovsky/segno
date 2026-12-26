@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:takes_repository/takes_repository.dart';
 
+import '../../playing/scripted_console.dart';
 import '../drawn_edit.dart';
 import '../scripted_edits.dart';
 
@@ -287,6 +288,153 @@ void main() {
           cubit.tapSquare((column: 2, track: guitar));
         },
         verify: (cubit) => expect(ready(cubit).scope, EditScope.here),
+      );
+    });
+
+    group('look', () {
+      blocTest<EditCubit, EditState>(
+        'shows what is to check, and goes back to where the player was',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare((column: 1, track: drums))
+            ..setScope(EditScope.everywhere)
+            ..tapBar(2)
+            ..look();
+          expect(ready(cubit).pick, isNull);
+          cubit.look();
+        },
+        verify: (cubit) {
+          expect(
+            ready(cubit).pick,
+            const SquarePick((column: 1, track: drums), bar: 2),
+          );
+          expect(ready(cubit).scope, EditScope.everywhere);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'comes from the mix and goes back to it',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..show(EditLayout.mix)
+            ..look();
+          expect(ready(cubit).layout, EditLayout.loops);
+          cubit.look();
+        },
+        verify: (cubit) => expect(ready(cubit).layout, EditLayout.mix),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'finds a part again that moved, and not one that is gone',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapPart(1)
+            ..look()
+            ..change((edit) => edit.movePart(1, later: true))
+            ..look();
+          expect(ready(cubit).pick, const PartPick(3));
+          cubit
+            ..look()
+            ..change((edit) => edit.cutPart(3))
+            ..look();
+        },
+        verify: (cubit) => expect(ready(cubit).pick, isNull),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'has nowhere to go back to after the player let go',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapTrack(bass)
+            ..look()
+            ..tapTrack(keys)
+            ..letGo()
+            ..look();
+        },
+        verify: (cubit) => expect(ready(cubit).pick, isNull),
+      );
+    });
+
+    group('tapBeat', () {
+      blocTest<EditCubit, EditState>(
+        'reads the loops as the player taps',
+        build: () {
+          final scripted = ScriptedConsole();
+          console = scripted;
+          return build();
+        },
+        act: (cubit) async {
+          await open(cubit);
+          final clock = (console as ScriptedConsole).clock;
+          // 48 BPM: a time round of ten seconds has two bars then.
+          for (var tap = 0; tap < 4; tap++) {
+            clock.now = tap * 1250000;
+            cubit.tapBeat();
+          }
+        },
+        verify: (cubit) {
+          expect(edits.saved, hasLength(1));
+          expect(ready(cubit).edit.bars, 2);
+          expect(ready(cubit).edit.bpm, 48);
+        },
+      );
+    });
+
+    group('playWithClick', () {
+      blocTest<EditCubit, EditState>(
+        'plays one time round over and over with a click, also after a change',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.playWithClick(3);
+          cubit.change((edit) => edit.readAs(bars: 2));
+        },
+        verify: (cubit) {
+          const loop = EditLoop(from: 3, to: 4);
+          final (edit: _, :from, loop: played, :click) = edits.played.single;
+          expect((from, played, click), (3, loop, true));
+          expect(edits.changed.single.loop, loop);
+          expect(edits.changed.single.click, isTrue);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'has no click any more once it was stopped',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.playWithClick(3);
+          await cubit.stop();
+          expect(ready(cubit).clicked, isNull);
+          await cubit.play(from: 0);
+        },
+        verify: (cubit) {
+          expect(edits.played.last.click, isFalse);
+          expect(edits.played.last.loop, isNull);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when a file is missing',
+        setUp: () => edits.isMissingFile = true,
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.playWithClick(3);
+        },
+        verify: (cubit) {
+          expect(ready(cubit).notice?.kind, EditNoticeKind.noFile);
+          expect(ready(cubit).clicked, isNull);
+          expect(ready(cubit).isPlaying, isFalse);
+        },
       );
     });
 

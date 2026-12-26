@@ -38,6 +38,9 @@ final class const EditReady({
   final bool isPlaying = false,
   final bool isLooping = false,
 
+  /// The column that plays over and over with a click on each beat.
+  final int? clicked,
+
   /// The pictures of the tracks, as they are drawn one after the other.
   final Map<EditPictureKey, TrackPicture> pictures = const {},
 
@@ -55,6 +58,9 @@ final class const EditReady({
 
   /// What is played over and over: what is picked, or else all of it.
   EditLoop? get loop {
+    if (clicked case final column?) {
+      return EditLoop(from: column, to: column + 1);
+    }
     if (!isLooping) return null;
     switch (pick) {
       case SquarePick(square: (:final column, track: _)):
@@ -82,8 +88,8 @@ final class const EditReady({
     return pictureOf(square)?.isSilentIn(from, from + column.length) ?? false;
   }
 
-  /// This state with other values. A [held], [pick] or [fetch] that gives null
-  /// takes it away.
+  /// This state with other values. A [held], [pick], [clicked] or [fetch] that
+  /// gives null takes it away.
   EditReady copyWith({
     EditHistory? history,
     TakeEdit? Function()? held,
@@ -92,6 +98,7 @@ final class const EditReady({
     EditScope? scope,
     bool? isPlaying,
     bool? isLooping,
+    int? Function()? clicked,
     Map<EditPictureKey, TrackPicture>? pictures,
     DryFetch? Function()? fetch,
     EditNotice? notice,
@@ -104,6 +111,7 @@ final class const EditReady({
     scope: scope ?? this.scope,
     isPlaying: isPlaying ?? this.isPlaying,
     isLooping: isLooping ?? this.isLooping,
+    clicked: clicked == null ? this.clicked : clicked(),
     pictures: pictures ?? this.pictures,
     fetch: fetch == null ? this.fetch : fetch(),
     notice: notice ?? this.notice,
@@ -119,6 +127,7 @@ final class const EditReady({
     scope,
     isPlaying,
     isLooping,
+    clicked,
     pictures,
     fetch,
     notice,

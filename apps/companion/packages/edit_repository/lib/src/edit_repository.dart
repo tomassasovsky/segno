@@ -43,6 +43,7 @@ class EditRepository {
   /// then, so the next time there is none.
   Future<TakeEdit?> open(EditSource source) async {
     final document = _documentOf(source.takeId);
+    await _written();
     try {
       final json = await _documents.read(document);
       return json == null ? null : editFromJson(json, source: source);
@@ -64,6 +65,7 @@ class EditRepository {
 
   /// Whether the take [takeId] has a saved edit.
   Future<bool> hasEdit(String takeId) async {
+    await _written();
     try {
       return await _documents.read(_documentOf(takeId)) != null;
     } on DocumentStoreException {
@@ -78,6 +80,16 @@ class EditRepository {
   Future<void> save(TakeEdit edit) {
     _unsaved[edit.source.takeId] = edit;
     return _saving ??= _save().whenComplete(() => _saving = null);
+  }
+
+  /// Waits for what is being saved: else it would be the edit before the last
+  /// change that is read.
+  Future<void> _written() async {
+    try {
+      await _saving;
+    } on EditDocumentException {
+      // Whoever saved it hears that.
+    }
   }
 
   Future<void> _save() async {

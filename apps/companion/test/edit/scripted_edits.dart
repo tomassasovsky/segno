@@ -27,8 +27,9 @@ class ScriptedEdits extends Fake implements EditRepository {
   bool isMissingFile = false;
 
   final List<TakeEdit> saved = [];
-  final List<({TakeEdit edit, double from, EditLoop? loop})> played = [];
-  final List<({TakeEdit edit, EditLoop? loop})> changed = [];
+  final List<({TakeEdit edit, double from, EditLoop? loop, bool click})>
+  played = [];
+  final List<({TakeEdit edit, EditLoop? loop, bool click})> changed = [];
   int stops = 0;
 
   final StreamController<double?> _column = StreamController.broadcast(
@@ -78,7 +79,7 @@ class ScriptedEdits extends Fake implements EditRepository {
     bool click = false,
   }) async {
     _open(edit);
-    played.add((edit: edit, from: fromColumn, loop: loop));
+    played.add((edit: edit, from: fromColumn, loop: loop, click: click));
   }
 
   @override
@@ -88,7 +89,7 @@ class ScriptedEdits extends Fake implements EditRepository {
     bool click = false,
   }) async {
     _open(edit);
-    changed.add((edit: edit, loop: loop));
+    changed.add((edit: edit, loop: loop, click: click));
   }
 
   @override
@@ -152,6 +153,15 @@ class ScriptedTakes extends Fake implements TakesRepository {
     asked.add(channel);
     downloads(TakeDownload(takeId: takeId, files: null, bytes: 0, total: 100));
   }
+
+  /// What was handed over to other apps.
+  final List<String> shared = [];
+
+  @override
+  Future<String> sendFolder() async => '/send';
+
+  @override
+  Future<void> share(List<String> paths) async => shared.addAll(paths);
 
   @override
   Future<void> stopDownload() async {

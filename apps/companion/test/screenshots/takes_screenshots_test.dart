@@ -7,7 +7,9 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/connect/connect.dart';
+import 'package:companion/takes/cubit/edited_cubit.dart';
 import 'package:companion/takes/takes.dart';
+import 'package:companion/takes/view/take_detail.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
@@ -244,6 +246,69 @@ void main() {
   }
 
   shows('tracks', hasTracks, sizes: _sizes);
+
+  // An edit of it with the names and the levels of the drawing.
+  Future<void> edits(
+    WidgetTester tester,
+    TakesConsole _,
+    WritingEdits edits,
+  ) async {
+    var edit = asPlayed(drawnFiles());
+    for (final (part, name) in [
+      (0, 'Intro'),
+      (1, 'Verse'),
+      (3, 'Chorus'),
+      (9, 'Bridge'),
+      (12, 'Outro'),
+    ]) {
+      edit = edit.namePart(part, name);
+    }
+    for (final (track, level) in [
+      1.16,
+      .85,
+      .9,
+      .77,
+      .52,
+      .56,
+      .39,
+      .77,
+    ].indexed) {
+      edit = edit.mixTrack(track, level: level);
+    }
+    edits.edit = edit.fadePart(12, EditFade.fadeOut);
+    // It is there once the page is back in front.
+    await tester
+        .element(find.byType(TakeDetailView))
+        .read<EditedCubit>()
+        .refresh();
+    await tester.pumpAndSettle();
+  }
+
+  shows('edited', hasTracks, act: edits, sizes: _sizes);
+  shows(
+    'edited-spanish',
+    hasTracks,
+    act: edits,
+    locale: const Locale('es'),
+    sizes: const [Size(768, 1024), Size(390, 844)],
+  );
+  shows(
+    'edited-as-played',
+    hasTracks,
+    act: (tester, console, it) async {
+      await edits(tester, console, it);
+      await tester.tap(find.text('As played'));
+    },
+  );
+  shows(
+    'send-edited',
+    hasTracks,
+    act: (tester, console, it) async {
+      await edits(tester, console, it);
+      await press(tester, 'Send');
+    },
+    sizes: _sizes,
+  );
   shows(
     'tracks-spanish',
     hasTracks,

@@ -284,6 +284,21 @@ void main() {
         );
       });
 
+      test('does not hold the size up while the console makes it', () {
+        late Completer<void> made;
+        takes
+          ..picture = Uint8List(kPeakCount)
+          ..onPeaks = () => (made = Completer()).future;
+        run((time, cubit) {
+          expect(cubit.state.picture, isNull);
+          expect(cubit.state.bytes, 92000000);
+
+          made.complete();
+          time.flushMicrotasks();
+          expect(cubit.state.picture, isNotNull);
+        });
+      });
+
       for (final (wait, start, end) in [
         (
           PictureWait.playing,

@@ -1741,6 +1741,19 @@
     "@takesSendNoMenu": {
         "description": "After the share sheet could not be shown"
     },
+    "takesSendSilent": "Every track is muted, so there is nothing to send",
+    "@takesSendSilent": {
+        "description": "After Send, for an edit in which no track is heard"
+    },
+    "takesEditedName": "{name} edit",
+    "@takesEditedName": {
+        "description": "What the files of an edited take are called, beside those of the take as it was played",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "@@edit": "Edit",
     "editTitle": "Edit",
     "@editTitle": {

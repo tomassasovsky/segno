@@ -105,7 +105,7 @@ class WritingEdits extends ScriptedEdits {
   bool isLeft = false;
 
   @override
-  Future<bool> hasEdit(String takeId) async => false;
+  Future<bool> hasEdit(String takeId) async => edit != null;
 
   @override
   Stream<Mixdown> render(

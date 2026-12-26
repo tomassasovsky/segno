@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:companion/edit/checks/edit_checks.dart';
 import 'package:companion/edit/edit.dart';
 import 'package:console_link_client/console_link_client.dart';
 import 'package:console_repository/console_repository.dart';
@@ -11,8 +14,55 @@ import 'package:mocktail/mocktail.dart';
 import 'package:share_client/testing.dart';
 import 'package:take_player_client/testing.dart';
 import 'package:takes_repository/takes_repository.dart';
+import 'package:wav_codec/wav_codec.dart';
 
 class _MockConsoleRepository extends Mock implements ConsoleRepository;
+
+/// What [player] has to play while [cubit] plays [edit] to its end: the voices
+/// that it is given, added up with their levels and at their places.
+Future<List<double>> _playedBy(
+  FakeTakePlayer player,
+  EditCubit cubit,
+  TakeEdit edit,
+) async {
+  final rate = edit.sampleRate;
+  int frameOf(Duration time) =>
+      (time.inMicroseconds * rate / Duration.microsecondsPerSecond).round();
+  await cubit.play(from: 0);
+  // It forgets its voices at the end.
+  for (var frame = 0; frame < edit.length - 200; frame += rate ~/ 10) {
+    player.moveTo(
+      Duration(microseconds: frame * Duration.microsecondsPerSecond ~/ rate),
+    );
+  }
+  final played = List<double>.filled(edit.length * 2, 0);
+  final files = <String, WavData>{};
+  for (final (:source, :plan) in player.voices) {
+    final WavData(:samples, :channels) = files[source.path] ??=
+        WavCodec.decodeFloat32(File(source.path).readAsBytesSync());
+    final far = math.cos(plan.pan.abs() * math.pi / 2);
+    final run = EditRun(
+      at: frameOf(plan.at),
+      from: frameOf(plan.from),
+      length: frameOf(plan.length),
+      levels: [
+        for (final level in plan.levels)
+          (at: frameOf(level.at), gain: level.gain),
+      ],
+    );
+    for (var frame = 0; frame < run.length; frame++) {
+      final gain = run.gainAt(frame);
+      // The voice that starts the clock is silent.
+      if (gain == 0) continue;
+      final from = (run.from + frame) * channels;
+      final at = (run.at + frame) * 2;
+      played[at] += samples[from] * gain * (plan.pan > 0 ? far : 1);
+      played[at + 1] +=
+          samples[from + channels - 1] * gain * (plan.pan < 0 ? far : 1);
+    }
+  }
+  return played;
+}
 
 /// The editor over a take of the pretend console, with its files on the disk
 /// and only the player pretended.
@@ -88,6 +138,54 @@ void main() {
       await Future<void>(() {});
 
       expect(player.voices, isNotEmpty);
+      await cubit.close();
+    });
+
+    test('moving the bar lines changes nothing in what is written, and what is '
+        'written is what played', () async {
+      final cubit = await open();
+      final edits = EditRepository(documents: documents, player: player);
+      cubit
+        ..change(
+          (edit) => edit
+              .fade((column: 1, track: 0), EditScope.here, EditFade.fadeOut)
+              .mixTrack(0, late: 500, pan: -.4)
+              .mixTrack(1, level: .5, pan: .7)
+              .playPartTwice(1),
+        )
+        ..change(fadeEnd);
+      final edit = ready(cubit).edit;
+
+      Future<String> write(TakeEdit edit, String name) async =>
+          (await edits
+                  .render(
+                    edit,
+                    to: folder.path,
+                    name: name,
+                    kind: MixdownKind.song,
+                  )
+                  .last)
+              .files
+              .single;
+      final written = File(await write(edit, 'Song')).readAsBytesSync();
+      final reread = edit.readAs(bars: 7, beats: 5);
+      expect(reread.bpm, isNot(edit.bpm));
+      expect(File(await write(reread, 'Again')).readAsBytesSync(), written);
+
+      final played = await _playedBy(player, cubit, edit);
+      final data = ByteData.sublistView(written);
+      expect(written.length, 44 + played.length * 3);
+      var worst = 0.0;
+      for (final (index, sample) in played.indexed) {
+        final at = 44 + index * 3;
+        final heard =
+            (written[at] | written[at + 1] << 8 | data.getInt8(at + 2) << 16) /
+            (1 << 23);
+        worst = math.max(worst, (heard - sample).abs());
+      }
+      // The last bit of 16.
+      expect(worst, lessThan(1 / (1 << 15)));
+      expect(played.fold<double>(0, math.max), greaterThan(.01));
       await cubit.close();
     });
 

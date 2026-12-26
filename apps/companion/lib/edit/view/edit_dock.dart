@@ -59,7 +59,10 @@ class const EditDock({
               spacing: scale(wide ? 12 : 8),
               children: [
                 ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: scale(52)),
+                  // As high as a button only where there can be one.
+                  constraints: BoxConstraints(
+                    minHeight: canClose ? scale(52) : 0,
+                  ),
                   child: Row(
                     spacing: scale(wide ? 12 : 4),
                     children: [

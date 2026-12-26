@@ -75,6 +75,9 @@ void main() {
       expect(item.seconds, closeTo(.2, .15));
       expect(item.bytes, first.bytes);
       expect(item.stems, StemsStatus.ready);
+      // Without its zone the time means another moment on another device.
+      expect(item.at!.isUtc, isTrue);
+      expect(item.at!.isAtSameMomentAs(first.startedAt!), isTrue);
 
       final renamed = await rig.performance.renameCapture(first, 'Rehearsal');
       expect((await listed(['Rehearsal'])).items.single.id, first.takeId);

@@ -1,4 +1,5 @@
 import 'package:companion/takes/cubit/send_cubit.dart';
+import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_client/testing.dart';
@@ -22,7 +23,7 @@ void main() {
       screen = FakeScreenClient();
     });
 
-    Future<SendCubit> open() async {
+    Future<SendCubit> open({TakeEdit? edit}) async {
       final cubit = SendCubit(
         takeId: 'a',
         name: 'Paper Lanterns',
@@ -31,6 +32,7 @@ void main() {
         takes: takes,
         edits: edits,
         screen: ScreenRepository(screen: screen),
+        edit: edit,
       );
       addTearDown(cubit.close);
       await pumpEventQueue();
@@ -88,6 +90,58 @@ void main() {
       expect(edits.written.single.kind, MixdownKind.everyTrack);
       expect(edits.written.single.edit.tracks, hasLength(8));
     });
+
+    group('an edit', () {
+      final edit = asPlayed(drawnFiles()).cutPart(0);
+
+      test('is written as it is, whatever was changed in Takes', () async {
+        takes.keep([
+          localTake(
+            'a',
+            files: TakeFiles.everyTrack,
+            trim: const TakeStretch(from: 0, to: 48000),
+          ),
+        ]);
+        final cubit = await open(edit: edit);
+        await send(cubit);
+        expect(edits.written.single.edit, edit);
+        await send(cubit, MixdownKind.everyTrack);
+        expect(edits.written, hasLength(1));
+      });
+
+      for (final kind in MixdownKind.values) {
+        test('without a track that is heard is not written as ${kind.name}, '
+            'and it says so', () async {
+          var muted = edit;
+          for (var track = 0; track < edit.tracks.length; track++) {
+            muted = muted.mixTrack(track, muted: true);
+          }
+          final cubit = await open(edit: muted);
+          await send(cubit, kind);
+          expect(edits.written, isEmpty);
+          expect(cubit.state.trouble, SendTrouble.silent);
+          expect(cubit.state.isBusy, isFalse);
+        });
+      }
+    });
+
+    test(
+      'knows whether the console is there, and keeps what it said',
+      () async {
+        takes
+          ..keep([localTake('a')])
+          ..noMenu = const ShareException();
+        final cubit = await open();
+        expect(cubit.state.isThere, isTrue);
+        await send(cubit);
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await pumpEventQueue();
+        console.link(ConsoleLinkStatus.lost);
+        await pumpEventQueue();
+        expect(cubit.state.isThere, isFalse);
+        expect(cubit.state.trouble, SendTrouble.noMenu);
+      },
+    );
 
     group('a take that is only on the console', () {
       test('comes first, and is sent then', () async {

@@ -28,8 +28,11 @@ The app asks a console who it is before it says the token: every console is
 flutter test
 ```
 
-The tests run in fake time against `test/helpers/scripted_console.dart`. They may
-use the console's own packages too, to put both ends of the link together.
+The tests run in fake time against `test/helpers/scripted_console.dart`.
+
+Those in `test/end_to_end/` run in real time and use the console's own packages:
+the real client and server talk over sockets, through a network that a test can
+cut and stall. Only what the console plays is scripted.
 
 ## License
 
