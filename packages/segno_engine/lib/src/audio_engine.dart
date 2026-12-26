@@ -1564,8 +1564,9 @@ abstract interface class SessionIo {
   /// It stays the image held whatever Undo, Clear, an overdub or a new take do
   /// to the track. An Undo or Redo step can still be given up when memory runs
   /// short; the loop itself is gone only when a Clear cuts off an overdub over
-  /// it. Every hold is given back with [releaseHold]. For a settled track;
-  /// throws a [StateError] when there is no such image.
+  /// it. Every hold is given back with [releaseHold]. For a settled track:
+  /// throws a [HeldImageGone] when an overdub starts just now, and a
+  /// [StateError] when there is no such image.
   int holdImage(int channel, int ordinal);
 
   /// Reads lane [lane] of the image [hold] keeps, from frame [offset], into

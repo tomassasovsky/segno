@@ -1458,6 +1458,7 @@ class NativeAudioEngine implements AudioEngine {
     _checkAlive();
     final hold = le_engine_hold_image(_engine, channel, ordinal);
     if (hold > 0) return hold;
+    if (hold == le_result.LE_ERR_NOT_READY.value) throw const HeldImageGone();
     throw StateError(
       'layer $ordinal of track $channel cannot be held: '
       '${EngineResult.fromCode(hold).name}',

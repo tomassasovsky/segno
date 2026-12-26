@@ -191,16 +191,24 @@ void le_undo_remove(le_track* t, int32_t at, int32_t n) {
  *
  * PEEL entries (#1164) are evictable like LAYERs: losing one
  * costs a recovery step, never audio the track plays. A redo-side PEEL marker
- * names slot -1, which the `used` scan never matches, so it pins nothing. */
-static int track_select_slot(le_track* t, int undo_count, int redo_count,
-                             int outstanding_count, int* evict) {
+ * names slot -1, which the `used` scan never matches, so it pins nothing.
+ *
+ * What a save reads (engine_hold.h) is spared while another index is free.
+ * With none, the save loses a step before the player does: first one only the
+ * save still has, then the oldest of all. Whoever takes the slot says so with
+ * le_hold_lose. The image that was the loop is never taken from it. */
+static int track_select_slot(const le_engine* e, int32_t ch, int undo_count,
+                             int redo_count, int outstanding_count,
+                             int* evict) {
+  le_track* t = (le_track*)&e->tracks[ch];
+  int only_held = -1;
   *evict = -1;
   const int live = load_i32(&t->lanes[0].a_live);
   /* A Bounce in flight (#1202) names two slots no stack holds yet: the image
    * it installs and the live slot it files as history. */
   const le_bounce_bundle* b = t->bounce_inflight;
   for (int i = 0; i < LE_POOL_SLOTS; ++i) {
-    if (i == live || t->held[i] != 0) continue;
+    if (i == live) continue;
     if (b != NULL && (i == b->target.slot || i == b->out_slot)) continue;
     int used = 0;
     for (int k = 0; k < undo_count && !used; ++k) {
@@ -212,13 +220,18 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) return i;
+    if (used) continue;
+    if (t->held[i] == 0) return i;
+    if (only_held < 0 && !le_hold_keeps(e, ch, i)) only_held = i;
   }
-  for (int e = 0; e < undo_count; ++e) {
-    if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
-    if (t->held[t->undo_stack[e].slot] != 0) continue; /* a save reads it */
-    *evict = e;
-    return t->undo_stack[e].slot;
+  if (only_held >= 0) return only_held;
+  for (int k = 0; k < undo_count; ++k) {
+    if (t->undo_stack[k].kind == LE_HIST_CLEAR ||
+        le_hold_keeps(e, ch, t->undo_stack[k].slot)) {
+      continue;
+    }
+    *evict = k;
+    return t->undo_stack[k].slot;
   }
   return -1;
 }
@@ -232,7 +245,7 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
 static int track_acquire_slot(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
   int evict;
-  const int slot = track_select_slot(t, t->undo_count, t->redo_count,
+  const int slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
                                      t->outstanding_count, &evict);
   if (evict >= 0) {
     le_undo_remove(t, evict, 1);
@@ -240,6 +253,7 @@ static int track_acquire_slot(le_engine* e, int32_t ch) {
   }
   /* Handed out for new PCM: no key names it any more (a_src_key). */
   if (slot >= 0) {
+    le_hold_lose(e, ch, slot);
     atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     le_own_drop(e, ch, slot);
   }
@@ -784,7 +798,7 @@ static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
                           int redo_count, int immediate) {
   le_track* t = &e->tracks[ch];
   int evict;
-  const int slot = track_select_slot(t, t->undo_count, redo_count,
+  const int slot = track_select_slot(e, ch, t->undo_count, redo_count,
                                      t->outstanding_count, &evict);
   if (slot < 0) return 1; /* no slot to be had: the caller finds that out */
   const int64_t whole = le_shadow_bytes(e, ch, -1, frames, 0);
@@ -2203,7 +2217,8 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
   /* Live and outstanding slots are excluded; history is not — the same
    * selection le_record_impl previewed before admitting this preparation. */
   int evict;
-  const int shadow = track_select_slot(t, 0, 0, t->outstanding_count, &evict);
+  const int shadow =
+      track_select_slot(e, channel, 0, 0, t->outstanding_count, &evict);
   if (shadow < 0) return -1;
   const int slots[2] = {live, shadow};
   const int lanes = le_lanes_active(t);
@@ -2225,6 +2240,7 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
       if (!allocated[n][l]) goto refused;
     }
   }
+  le_hold_lose(e, channel, shadow);
   for (int n = 0; n < 2; ++n) {
     le_own_drop(e, channel, slots[n]);
     for (int l = 0; l < lanes; ++l) {
@@ -2302,14 +2318,16 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
                                         t->outstanding_count == going)) {
     if (--missing + t->outstanding_count <= going) return 0;
   }
+  /* 1: a step has it, 2: it cannot be had, 3: only a save still reads it
+   * (track_select_slot has the order). */
   unsigned char used[LE_POOL_SLOTS] = {0};
   for (int i = 0; i < LE_POOL_SLOTS; ++i)
-    if (t->held[i] != 0) used[i] = 2; /* a save reads it (engine_hold.h) */
+    if (t->held[i] != 0) used[i] = le_hold_keeps(e, channel, i) ? 2 : 3;
   used[load_i32(&t->lanes[0].a_live)] = 2;
   for (int i = 0; i < t->outstanding_count; ++i)
     used[t->outstanding_slots[i]] = 2;
   for (int i = 0; i < t->undo_count; ++i)
-    if (!used[t->undo_stack[i].slot]) used[t->undo_stack[i].slot] = 1;
+    if (used[t->undo_stack[i].slot] != 2) used[t->undo_stack[i].slot] = 1;
   /* Redo slots are available at successful punch-in, but their original
    * contents remain untouched if preparation fails. Prefer these/free slots
    * to evicting undo. Select an oldest layer only when the pool is full. */
@@ -2319,6 +2337,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     int slot = -1;
     for (int i = 0; i < LE_POOL_SLOTS; ++i)
       if (!used[i]) { slot = i; break; }
+    for (int i = 0; i < LE_POOL_SLOTS && slot < 0; ++i)
+      if (used[i] == 3) slot = i;
     if (slot < 0) {
       for (int i = 0; i < t->undo_count; ++i) {
         const le_hist_entry entry = t->undo_stack[i];
@@ -2348,6 +2368,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
       le_undo_remove(t, i, 1);
       break;
     }
+    le_hold_lose(e, channel, slot);
     /* What the pass writes at once: the first, or the one after the layer
      * that is still on its way out. */
     const int immediate =
@@ -3046,7 +3067,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       int evict;
       if (image) {
         /* le_prepare_image_capture: live + outstanding excluded, history not. */
-        shadow = track_select_slot(t, 0, 0, t->outstanding_count, &evict);
+        shadow = track_select_slot(engine, channel, 0, 0,
+                                   t->outstanding_count, &evict);
       } else if (!sound_arm && !quantized_arm && !handoff_arm) {
         /* le_post_dub_shadows after RECORD: redo and outstanding are gone by
          * then (le_begin_empty_capture); the undo stack survives unless the
@@ -3058,7 +3080,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
                     t->clear_restore_pending || le_history_is_cleared(t)
                 ? 0
                 : t->undo_count;
-        shadow = track_select_slot(t, history, 0, 0, &evict);
+        shadow = track_select_slot(engine, channel, history, 0, 0, &evict);
         shadow_frames = le_layer_slot_frames(engine, le_track_settled_len(t));
       }
     }
@@ -4515,7 +4537,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
   /* Allocate every lane's buffer before the selection may evict the oldest
    * evictable entry, so an out-of-memory refusal changes nothing. */
   int evict;
-  const int32_t slot = track_select_slot(t, t->undo_count, t->redo_count,
+  const int32_t slot = track_select_slot(e, channel, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return LE_ERR_CAPACITY;
   const int32_t want = le_layer_slot_frames(e, len);
@@ -4664,7 +4686,7 @@ static void le_take_snap_collect(le_engine* e) {
     if (n > 0 && le_heard_has(e, ch, l, live) && !(heard & (1u << l))) return;
   }
   int evict;
-  const int32_t slot = track_select_slot(t, t->undo_count, t->redo_count,
+  const int32_t slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return;
   const int32_t want = le_layer_slot_frames(e, P);

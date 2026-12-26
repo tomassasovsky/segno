@@ -158,7 +158,7 @@ class FakePerformanceEngine
   /// Marks track [channel] as mid-capture (no stable PCM), ensuring it has
   /// [lanes] active lanes, by putting the whole track in [state] — either
   /// [TrackState.overdubbing] (the default) or [TrackState.recording]. The
-  /// fake's `_captureSettledLanes`-equivalent rule treats both identically,
+  /// fake's `_writeSettledLoops`-equivalent rule treats both identically,
   /// matching the production repository.
   void markCapturing(
     int channel, {

@@ -676,7 +676,7 @@ void main() {
         final effect = BuiltInEffect(type: TrackEffectType.drive);
         expect(
           await repo.arm(
-            chains: PerformanceChains(
+            chains: () => PerformanceChains(
               laneChains: [
                 PerformanceLaneChain(
                   channel: 0,
@@ -934,7 +934,7 @@ void main() {
         final chain = BuiltInEffect(type: TrackEffectType.delay);
 
         await repo.arm(
-          chains: PerformanceChains(
+          chains: () => PerformanceChains(
             laneChains: [
               PerformanceLaneChain(
                 channel: 0,
@@ -1001,7 +1001,7 @@ void main() {
         );
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 0,
@@ -1085,7 +1085,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        names: const PerformanceNames(
+        names: () => const PerformanceNames(
           tracks: {0: ' Rhythm ', 1: '  '},
           inputs: {1: 'Vocal', 0: ''},
         ),
@@ -1116,7 +1116,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 1,
@@ -2056,6 +2056,26 @@ void main() {
           1: engine.trackAudioRev(1),
         });
         expect(engine.holdsLeft, 0);
+      });
+
+      test('the chains and names are those the capture starts with', () async {
+        var name = 'before';
+        var limiter = true;
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..onRead = () {
+            name = 'after';
+            limiter = false;
+          };
+
+        await repo.arm(
+          chains: () => PerformanceChains(limiterEnabled: limiter),
+          names: () => PerformanceNames(tracks: {0: name}),
+        );
+
+        final arm = armOf(repo.armedDirectory!);
+        expect(arm.tracks.single.name, 'after');
+        expect(arm.limiterEnabled, isFalse);
       });
 
       test('a track punched in is left to the capture', () async {

@@ -14,7 +14,8 @@
  * An image kept at the rate it was recorded at (SEG-288, engine_own_rate.h)
  * never changes, so a hold keeps a reference to it and needs none of this.
  *
- * A held step still gives way when memory runs short; its hold is then lost. An
+ * A held step still gives way when memory runs short, or when a track has no
+ * other slot left for a new layer; its hold is then lost. An
  * image that was the loop when it was taken never does. It is lost only when a
  * Clear cuts off an overdub over it: the layer that was to have it is dropped
  * half filled, as without a hold.
@@ -61,7 +62,7 @@ void le_hold_moved(le_engine* e, int32_t ch, int32_t slot);
 /* Whether [slot] of [ch] holds an image that must stay until it is read. */
 int le_hold_keeps(const le_engine* e, int32_t ch, int32_t slot);
 
-/* [slot] of [ch] is given up for memory: its holds are lost. */
+/* [slot] of [ch] is given up, for memory or for new PCM: its holds are lost. */
 void le_hold_lose(le_engine* e, int32_t ch, int32_t slot);
 
 /* Frees the steps only holds still have. Returns whether there were any. */

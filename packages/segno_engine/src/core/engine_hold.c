@@ -136,6 +136,14 @@ static struct le_hold* le_hold_of(le_engine* e, int32_t id) {
   return NULL;
 }
 
+/* The image asked for has another key by now, or none yet: an overdub starts or
+ * ends at this moment. With the device stopped nothing does. */
+static int32_t le_hold_changed(const le_engine* e) {
+  return atomic_load_explicit(&e->a_running, memory_order_acquire)
+             ? LE_ERR_NOT_READY
+             : LE_ERR_INVALID;
+}
+
 int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
                              int32_t ordinal) {
   if (engine == NULL || channel < 0 || channel >= engine->track_count ||
@@ -147,7 +155,8 @@ int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
   const int32_t n =
       le_engine_export_image_keys(engine, channel, keys, LE_POOL_SLOTS);
   if (n < 0) return n;
-  if (ordinal >= n || keys[ordinal] == 0u) return LE_ERR_INVALID;
+  if (ordinal >= n) return LE_ERR_INVALID;
+  if (keys[ordinal] == 0u) return le_hold_changed(engine);
   const int32_t len =
       le_engine_export_layer(engine, channel, 0, ordinal, NULL, 0);
   if (len < 0) return len;
@@ -184,7 +193,7 @@ int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
       le_hold_place(engine, h, s);
     }
   }
-  if (h->slot < 0) return LE_ERR_INVALID;
+  if (h->slot < 0) return le_hold_changed(engine);
   h->loop = h->slot == load_i32(&t->lanes[0].a_live);
   h->image = le_own_at(engine, channel, h->slot);
   if (h->image != NULL) le_own_retain(h->image);

@@ -2163,8 +2163,11 @@ class SessionRepository {
       if (captureStillValid?.call() == false) {
         throw StateError('session changed before save capture');
       }
-      final captured = _capture(savedSettings);
+      // The tracks with a loop to save.
+      final channels = <int>{};
+      _Capture? captured;
       try {
+        captured = _capture(savedSettings, channels);
         return await _saveHeld(
           directory,
           captured,
@@ -2174,33 +2177,35 @@ class SessionRepository {
           keepAudio: keepAudio,
         );
       } on HeldImageGone {
-        // A Clear cut off an overdub over a loop still to be written, so the
-        // loop is nowhere any more. What the rig holds now is saved instead,
-        // as a Save pressed after the Clear does.
+        // An overdub started as the loops were captured. Or a Clear cut off
+        // an overdub over a loop still to be written, so the loop is nowhere
+        // any more: what the rig holds now is saved instead, as a Save pressed
+        // after the Clear does.
         if (attempt == _captureAttempts) rethrow;
       } finally {
-        captured.holds.forEach(_engine.releaseHold);
+        captured?.holds.forEach(_engine.releaseHold);
       }
-      await _awaitCapturesEnded(captured, captureStillValid);
+      await _awaitCapturesEnded(channels, captureStillValid);
     }
   }
 
   /// How many times a save starts again before it fails.
   static const int _captureAttempts = 10;
 
-  /// Waits until no track of [captured] records or overdubs: a save leaves out
-  /// a track that does, and [captured] had it. Ends once [stillValid] says no.
+  static bool _isCapturing(TrackSnapshot track) =>
+      track.state == engine.TrackState.recording ||
+      track.state == engine.TrackState.overdubbing;
+
+  /// Waits until none of the tracks [channels] records or overdubs: a save
+  /// leaves out a track that does, and these had a loop when it was asked for.
+  /// Ends once [stillValid] says no.
   Future<void> _awaitCapturesEnded(
-    _Capture captured,
+    Set<int> channels,
     bool Function()? stillValid,
   ) async {
     bool capturing() {
       final tracks = _engine.snapshot().tracks;
-      return captured.tracks.any(
-        (track) =>
-            tracks[track.channel].state == engine.TrackState.recording ||
-            tracks[track.channel].state == engine.TrackState.overdubbing,
-      );
+      return channels.any((channel) => _isCapturing(tracks[channel]));
     }
 
     while (capturing() && stillValid?.call() != false) {
@@ -3548,18 +3553,29 @@ class SessionRepository {
   /// No audio is copied: every image is held ([AudioEngine.holdImage]), for
   /// the save to read while the player plays on. The caller releases the
   /// [_Capture.holds]; none is left when this throws.
-  _Capture _capture(SessionSettings settings) {
+  ///
+  /// The tracks with a loop to save are added to [channels] first, also when
+  /// this throws.
+  _Capture _capture(SessionSettings settings, Set<int> channels) {
+    final snapshot = _engine.snapshot();
+    channels.addAll([
+      for (final (channel, track) in snapshot.tracks.indexed)
+        if (!_isCapturing(track) && track.lengthFrames > 0) channel,
+    ]);
     final holds = <int>[];
     try {
-      return _captureHeld(settings, holds);
+      return _captureHeld(snapshot, settings, holds);
     } on Object {
       holds.forEach(_engine.releaseHold);
       rethrow;
     }
   }
 
-  _Capture _captureHeld(SessionSettings settings, List<int> holds) {
-    final snapshot = _engine.snapshot();
+  _Capture _captureHeld(
+    EngineSnapshot snapshot,
+    SessionSettings settings,
+    List<int> holds,
+  ) {
     final recordings = <_Recording>[];
     final playsHeard = <(int, int)>{};
     final tracks = <SessionTrack>[];

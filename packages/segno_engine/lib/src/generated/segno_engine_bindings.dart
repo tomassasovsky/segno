@@ -1256,8 +1256,8 @@ external int le_engine_history_mode_gate(
 /// short; the image that was the loop when it was held never is. It is gone only
 /// when a Clear ends an overdub over it before the overdub's layer was whole:
 /// then nobody has it any more. An image held twice has one id, released twice.
-/// Release every hold with le_engine_hold_release. For a settled track. Control
-/// thread.
+/// Release every hold with le_engine_hold_release. For a settled track:
+/// LE_ERR_NOT_READY when an overdub starts just now. Control thread.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_hold_image(
   ffi.Pointer<le_engine> engine,

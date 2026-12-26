@@ -4921,8 +4921,8 @@ LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
  * short; the image that was the loop when it was held never is. It is gone only
  * when a Clear ends an overdub over it before the overdub's layer was whole:
  * then nobody has it any more. An image held twice has one id, released twice.
- * Release every hold with le_engine_hold_release. For a settled track. Control
- * thread. */
+ * Release every hold with le_engine_hold_release. For a settled track:
+ * LE_ERR_NOT_READY when an overdub starts just now. Control thread. */
 LE_EXPORT int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
                                        int32_t ordinal);
 

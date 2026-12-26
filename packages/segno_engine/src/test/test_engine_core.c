@@ -27338,7 +27338,7 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
 
   /* Export both settled lanes for the disarm snapshot — bit-identical to
    * the engine's own buffers, exactly what performance_repository's real
-   * _captureSettledLanes does at disarm. Track 1's image is loop-position-
+   * _writeSettledLoops does at disarm. Track 1's image is loop-position-
    * indexed against the running master: [0, 0.3, 0.3, 0]. */
   float lane0[8] = {0};
   float lane1[8] = {0};
@@ -28249,7 +28249,7 @@ static void run_perf_render_golden_master_parity(int follow,
 
   /* Export the settled lane for the disarm-snapshot's pcmRef — bit-identical
    * to what the engine actually holds, exactly what performance_repository's
-   * real _captureSettledLanes does at disarm. */
+   * real _writeSettledLoops does at disarm. */
   float exported[8];
   const int32_t exported_n = le_engine_export_track_lane(e, 0, 0, exported, 8);
   CHECK(exported_n == loop_len);
