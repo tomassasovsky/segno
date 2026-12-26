@@ -12,17 +12,21 @@ issue: SEG-288
 A session with audio saved at one sample rate is refused on a device running at
 another (`SessionSampleRateMismatch`). This plan makes it open.
 
-The session is not converted when it opens. The engine keeps every recording
-exactly as it was recorded and converts it while it plays. The audio always runs
-at the device's rate, and new takes and overdubs are recorded at it.
+The session opens as it was recorded, and the engine converts a loop while it
+plays. In the background it then makes a converted copy of each loop that plays,
+as long as there is room, and plays that instead. The audio always runs at the
+device's rate, and new takes and overdubs are recorded at it.
 
 What follows from that:
 
-- **It fits in memory.** The loops take what they took when the session was
-  saved, whatever the device's rate. A session made on the console fits on the
-  console.
+- **It fits in memory.** A session needs what it took when it was saved,
+  whatever the device's rate. A session made on the console fits on the console.
+  The copies are extra and only use what is free.
 - **There is nothing to answer or read, and no added wait.** No conversion runs
   first, so there is no progress, question or notice.
+- **It adds processor load only until the copies are made.** A loop that plays
+  from its copy costs what any other loop does. Every other session costs what
+  it costs today.
 - **The recordings never change.** The files on the drive are not rewritten.
   Opened again at its first rate, the session plays its original samples.
 
@@ -34,10 +38,19 @@ the app, and nothing has run on the console yet.
 
 ### Rejected
 
-Converting the session while it opens. From 44.1 to 96 kHz the audio grows 2.2
-times, so a large session may not fit. The owner rejected every way around that
-on 2026-12-25: a message, running the device at the session's rate, a lower rate
-for what does not fit, and keeping loops or Undo layers on the drive.
+**Converting the whole session as it opens.** It is the simplest way, and going
+through the audio in chunks keeps the conversion itself small. The result is
+still 2.2 times larger from 44.1 to 96 kHz. On the console (8 GB, about 6 GB of
+it for loops) that stops fitting at about 3 GB as saved. A take recorded with
+effects holds three buffers per input, and every lap of an overdub adds a layer
+to Undo, so 3 GB is about an hour and a half of overdubbing on one input. The
+owner rejected every way around that on 2026-12-25: a message, running the
+device at the session's rate, a lower rate for what does not fit, and keeping
+loops or Undo layers on the drive.
+
+**Converting only while a loop plays, without copies.** It always fits, but
+every session pays for it with processor time as long as it plays, and at 96 kHz
+the effects need that time.
 
 ## What the player sees
 
@@ -69,8 +82,14 @@ exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 - One table per recorded rate, made on the control thread when a session opens.
 - The coefficients are worked out once per track and frame, and used for all its
   inputs.
+- Between two frames (half speed, a changed tempo) it follows a straight line,
+  as the engine does for every loop.
 - An image at the device's rate, of the loop's length, is read by today's code.
-  A session at the device's rate plays exactly as it does now.
+- The filter is compiled into two more copies of the mixer, as
+  `engine_mix_heard.c` and `engine_mix_jobs.c` are today. A block takes one only
+  while a track plays through the filter. Every other block runs today's mixer,
+  so a session at the device's rate plays exactly as it does now and costs the
+  same.
 
 ### Overdub, Undo and Redo
 
@@ -91,18 +110,44 @@ The control thread allocates and clears the list of filled pieces together with
 the pass's buffer. The fill stays inside the part of the buffer that
 `engine_prefault.h` has made ready.
 
+### The copy a loop plays from
+
+The filter costs processor time for as long as the loop plays, so it is only the
+start. When a track's live image is at another rate, a background worker
+converts it whole, with the same filter, into a free buffer.
+
+- The worker needs no lock and no snapshot, because an original is never
+  written. Its buffer is not reused until the worker is done.
+- The finished copy is swapped in at the start of a block, as Undo swaps images
+  today. The swap fails if anything else has become live or a pass has started.
+  The copy holds the samples the filter gives, so nothing is heard.
+- The loop is then an ordinary one at the device's rate. Playing, overdubbing,
+  the renders and the crossfades run today's code.
+- The original stays behind the copy. Undo, Redo, Clear and Save name the
+  original, not the copy. The layer a pass leaves holds what the original holds
+  when both have the same content key, and then the original is filed in its
+  place.
+- Every track gets a copy after an Open, and so does a track whose Undo or Redo
+  makes an original live. Undo layers get none: they do not play, and they are
+  most of a large session.
+- A copy is made only while 512 MB would stay free (`LE_MEM_RESERVE_BYTES`, the
+  rule for decoding a backing track). When less than that is free later, copies
+  are dropped first and their loops play through the filter again. They are not
+  made again before 1 GB is free.
+
 ### Everything else that reads a loop
 
-One function, `le_slot_read`, returns any range of an image at the device's
-rate, whatever its own rate. Everything outside the mixer uses it:
+A loop may have no copy yet, or no room for one. So one function,
+`le_slot_read`, returns any range of an image at the device's rate, whatever its
+own rate. Everything outside the mixer uses it:
 
 | Where | What |
 |---|---|
 | `engine_commands.c` | layer staging, length edits, the take kept at a punch-in, Bounce |
-| `engine_cache.c` | the copy a print is made from, the assembly of a whole track |
+| `engine_cache.c` | the audio a print is made from, the assembly of a whole track |
 | `engine_render.c`, `perf_render.c` | the renders |
 | `engine_heard.c`, `engine_heard_tail.c` | a heard image made from a take, its tail |
-| `engine_process.c` | the crossfades between a loop and its copies |
+| `engine_process.c` | the crossfades between a loop and its prints |
 | `engine_session.c` | the export of a track as it plays |
 
 A length edit or a Bounce of such a loop writes its result at the device's rate.
@@ -110,14 +155,15 @@ The waveform is drawn from what plays, so it does not change.
 
 ### Transposed and tempo-changed tracks
 
-These play from copies made in the background, kept within 192 MB
-(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the copies would be larger. One
+These play from prints, rendered in the background and kept within 192 MB
+(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the prints would be larger. One
 that no longer fitted would leave its track at the recorded pitch, with a
 message.
 
-So a copy is made and kept at the loop's own rate and read through the filter.
-It takes the memory it took before. The renderer already takes its rate and
-lengths from the job (`le_cache_render_source`).
+So a print is made from the original, kept at the loop's own rate and read
+through the filter. It takes the memory it took before. The renderer already
+takes its rate and lengths from the job (`le_cache_render_source`). These tracks
+keep the filter's cost while they are transposed or away from their tempo.
 
 ### Lengths
 
@@ -161,7 +207,8 @@ rate, and gives such a recording the length it stands for. An older Segno then
 says the session is from a newer version, instead of reading it wrongly. A
 session of schema 29 needs no change beyond the number.
 
-An unchanged recording keeps its file in the next save, as today.
+An unchanged recording keeps its file in the next save, as today. A loop that
+plays from its copy is saved as its original.
 
 ### Memory
 
@@ -173,8 +220,8 @@ recording before it writes the first. So:
 1. **One session at a time.** The files are checked first, without keeping their
    audio. The outgoing session is saved, cleared and its buffers freed. Then the
    new one is loaded.
-2. **No copies.** Each recording is read from its file in blocks straight into
-   the engine's buffer.
+2. **Straight into the engine.** Each recording is read from its file in blocks
+   into the engine's own buffer.
 3. **A save holds one recording at a time.**
 
 The engine without loops takes 100 MB at 44.1 kHz and 102 MB at 96 kHz.
@@ -186,50 +233,64 @@ the device's rate and one with it at its own. Everything they played and
 exported was compared. The files and the figures are in the owner's notes,
 `segno/2026-12-25-loop-rate-trial/`.
 
-- Playing, Reverse, double speed, overdubs over several passes, every Undo and
-  Redo and every exported layer match to 116 dB below the signal or better, for
-  every pair of 44.1, 48 and 96 kHz and for 88.2 kHz recordings.
+- Playing, Reverse, half and double speed, overdubs over several passes, every
+  Undo and Redo and every exported layer match to 116 dB below the signal or
+  better, for every pair of 44.1, 48 and 96 kHz and for 88.2 kHz recordings.
+- The same holds while copies are swapped in and dropped at random moments of
+  playing, 9,000 times.
 - After undoing everything the original is back, sample for sample.
-- 320 runs of random Record, Undo, Redo, Stop and Play presses match, but for
-  two, where today's engine is the one that loses something. One loses an Undo
-  step when Record is pressed again before the last pass has finished. The other
-  is a separate fault: Stop during an overdub, Record within about 11 ms, then
-  Undo does not bring the loop back.
-- The engine's own core tests pass with the prototype in place.
+- 320 runs of random Record, Undo, Redo, Stop and Play presses match, with and
+  without copies, but for one. Today's engine is wrong there: Stop during an
+  overdub, Record within about 11 ms, then Undo does not bring the loop back.
+  That is being fixed on its own.
+- Without copies a second run differs. Today's engine drops an Undo step when
+  Record is pressed again before the last pass has finished, and a loop at its
+  own rate keeps it.
+- The engine's own core tests pass with the prototype in place, and the address
+  and undefined-behaviour sanitizers report nothing.
 - The filter's worst error is 99 dB below a tone at 19 kHz.
 
 Not covered: Transpose and tempo-changed tracks, prints, length edits, Bounce,
-the performance capture, loops shorter than the filter, and the session files.
+the performance capture, loops shorter than the filter, the session files, and
+the worker as a thread of its own (the trial made each copy between two blocks).
 
 ## Cost
 
-The conversion takes processor time while such loops play. Measured on a Mac
-(M4 Pro), the whole audio callback, for a 44.1 kHz session on a device at
-96 kHz, in points of one core:
+Measured on a Mac (M4 Pro): the whole audio callback, for a 44.1 kHz session on
+a device at 96 kHz, in percent of one core.
 
-| Tracks and inputs | On average | In the most expensive block |
-|---|---|---|
-| 8 tracks, 1 input, dry | +1 | +2 |
-| 8 tracks, 1 input, recorded with effects | +2 | +4 |
-| 8 tracks, 2 inputs, recorded with effects | +4 | +7 |
-| 8 tracks, 8 inputs, dry | +4 | +10 |
-| 8 tracks, 8 inputs, recorded with effects | +14 | +14 to +30 |
+| Tracks and inputs | At the device's rate | From copies | Through the filter |
+|---|---|---|---|
+| 8 tracks, 1 input, dry | 3.2 | 3.2 | 5.1 |
+| 8 tracks, 1 input, recorded with effects | 4.5 | 4.5 | 7.1 |
+| 8 tracks, 2 inputs, recorded with effects | 6.1 | 6.3 | 10.1 |
+| 8 tracks, 8 inputs, dry | 9.5 | 9.5 | 14.9 |
+| 8 tracks, 8 inputs, recorded with effects | 16.9 | 17.2 | 30.6 |
 
-At 48 kHz it is about half. The most expensive block includes a Record press.
+At 48 kHz the filter adds about half as much.
+
+**Every other session costs what it costs today**, within 0.1 point. The first
+prototype cost them all up to 0.9 points, because the mixer checked each track
+in each frame. The two copies of the mixer removed that.
+
+**The filter's cost lasts until the copies are made.** For eight 30 second loops
+the worker needs 0.3 to 1.1 seconds of one core of this Mac, and 4.1 seconds in
+the last row. Only a session that leaves no room for copies, and transposed or
+tempo-changed tracks, keep paying it. The most expensive single block through
+the filter, a Record press included, was 2 to 10 points above today's, and up to
+30 in the last row.
 
 **The console is not measured.** Where its figures can be compared with this
 Mac's, it takes 1.2 to 2.6 times as long for the engine's own work, and up to
-6.8 times for some effects. At 2.6 times the first four rows add 3 to 10 % of
-its audio core on average. Part 0 measures it before anything is built.
+6.8 times for some effects. At 2.6 times, the filter adds 5 to 14 % of its audio
+core in the first four rows, and the copies take 1 to 3 seconds.
 
-If it is too high, there are cheaper steps, in this order:
+If the filter costs too much there, there are cheaper steps, in this order:
 
 1. The level meter of a track that plays its recorded effects uses today's
    simple read. That saves a third on those tracks.
 2. 24 frames to each side: still 97 dB up to 19 kHz, a fifth cheaper.
 3. 16 frames to each side: about half the cost. Only sound above 18 kHz suffers.
-
-A loop stops costing anything extra once an overdub has replaced it.
 
 ## Parts
 
@@ -242,32 +303,37 @@ With the owner's go-ahead, because Segno stops for a few minutes: build the
 trial's cost programs for the console, as the engine's `bench_*` tools are, and
 run them there at 48 and 96 kHz, with 32 and 64 frame blocks.
 
-The bar: 8 tracks with 2 inputs each, recorded with effects, at 96 kHz and 64
-frames, add at most 20 % of a block at the 99th percentile, a Record press
-included. Missing it even with the steps above brings the plan back to the
-owner.
+The bar, for a session with no room for copies: 8 tracks with 2 inputs each,
+recorded with effects, at 96 kHz and 64 frames, add at most 20 % of a block at
+the 99th percentile, a Record press included. Missing it even with the steps
+above brings the plan back to the owner. The same run with copies should add
+nothing, as on the Mac.
 
 ### Part 1: the engine
 
-Three stacked pull requests:
+Four stacked pull requests:
 
-- **p1** The read, an image's own rate, the import of one, and `le_slot_read`
-  everywhere in the table above.
+- **p1** The read and its two copies of the mixer, an image's own rate, the
+  import of one, and `le_slot_read` everywhere in the table above.
 - **p2** Overdub, Undo, Redo and Clear on such an image.
-- **p3** Copies for Transpose and tempo at the loop's own rate.
+- **p3** The copy a loop plays from: the worker, the swap, what the history and
+  the save name, and the memory rule.
+- **p4** Prints for Transpose and tempo at the loop's own rate.
 
 Tests (native):
 
 - The trial's comparison and its random presses, with Clear, Undo Clear, Peel,
-  length edits, Bounce, Speed and Reverse added.
+  length edits, Bounce, Speed and Reverse added, each with and without copies
+  coming and going.
+- With no memory free, no copy is made and everything works through the filter.
 - Loops shorter than the filter, down to one frame.
-- Transposed and tempo-changed tracks at each pair of rates. With the copies at
+- Transposed and tempo-changed tracks at each pair of rates. With the prints at
   the cap at 44.1 kHz, none is refused at 96 kHz.
 - A session at the device's rate gives the same output as before, bit for bit.
 - A stop, a configure and a destroy during a fill, with the address and thread
   sanitizers.
 
-### Part 2: Open without copies
+### Part 2: Open straight into the engine
 
 - **The loader**, in three steps. Reserve, on the control thread: the checks
   `le_engine_import_layer` makes, and the buffers. Fill, on a worker: read the
@@ -291,8 +357,8 @@ buffer is allocated.
   silence takes its own rate (`_trackWithout`).
 - `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
   go.
-- The effects' budget (`fxBudgetNs`) leaves out what the conversion takes,
-  charged as Part 0 measured it.
+- The effects' budget (`fxBudgetNs`) leaves out what the filter takes, as Part 0
+  measured it, for tracks that will have no copy.
 - The mixdown is summed from the tracks as they play, at the device's rate.
 
 Tests:
@@ -324,9 +390,10 @@ overdubs, Undo and Clear during it.
 - **Effects.** They cost more at a higher rate. A take recorded with effects
   plays its recorded sound and costs nothing. Effects added later, and those on
   live inputs, can need more than the processor has. Today's rule then switches
-  off what does not fit and names it. This plan does not change that rule. The
-  conversion takes some of the same room: by the estimate, up to a sixth of it
-  for 8 tracks with one input each, recorded with effects, at 96 kHz.
+  off what does not fit and names it. This plan does not change that rule. A
+  session with no room for copies leaves the effects less: by the estimate, up
+  to a sixth less for 8 tracks with one input each, recorded with effects, at
+  96 kHz.
 - **Recording more.** A new take at 96 kHz needs 2.2 times the memory of one at
   44.1 kHz. What happens when the RAM is full does not change.
 - **A session made on a computer with more memory** can be too large for the
@@ -348,7 +415,10 @@ overdubs, Undo and Clear during it.
       the time it takes at its own rate.
 - [ ] The audio runs at the device's rate throughout.
 - [ ] The loops of an opened session take the memory they took when it was
-      saved.
+      saved, and copies only what is free.
+- [ ] On the console, once the copies are made, 8 tracks from a 44.1 kHz session
+      cost the audio core what they cost recorded at 96 kHz.
+- [ ] A session at the device's rate costs the audio core what it costs today.
 - [ ] On the console, a session that nearly fills the RAM, recorded at 44.1 kHz,
       opens at 96 kHz while another large session is loaded.
 - [ ] Undo, Redo, heard takes, half-length tracks, transposed tracks and
