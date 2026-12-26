@@ -2542,11 +2542,8 @@ static void le_dub_copy(le_engine* e, le_track* t, int32_t from, int32_t to,
   const int32_t live0 = load_i32(&t->lanes[0].a_live);
   /* Of a loop at a rate of its own, what is not made here stays missing there
    * (SEG-288). */
-  if (!le_own_before_copy(e, (int32_t)(t - e->tracks), lanes,
-                          from >= 0 ? from : live0, to >= 0 ? to : live0, at,
-                          n)) {
-    return;
-  }
+  le_own_before_copy(e, (int32_t)(t - e->tracks), lanes,
+                     from >= 0 ? from : live0, to >= 0 ? to : live0, at, n);
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane* ln = &t->lanes[l];
     const int32_t live = load_i32(&ln->a_live);

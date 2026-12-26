@@ -133,9 +133,10 @@ struct le_own_slot {
   /* One of its references. NULL in a layer the callback has been given to
    * fill until a chunk arrives there with a piece missing. */
   struct le_own_image* _Atomic img;
-  /* Alone: lanes whose heard image is their clean take, both sides. A dry take
-   * le_engine_heard_attach gave one (le_own_attach). */
-  _Atomic uint32_t a_dry_heard;
+  /* Alone: lanes whose heard image is their clean take, both sides: what
+   * le_engine_heard_attach gave a dry take, in buffers a filed layer needs no
+   * more (le_own_filed). */
+  uint32_t dry_heard;
   /* Behind buffers: which pieces they hold, a byte for each of [chunks]
    * chunks. NULL: alone. Set and cleared while the callback cannot name the
    * slot. */
@@ -202,11 +203,11 @@ int le_own_shadow(le_engine* e, int32_t ch, int32_t slot, int32_t frames);
 void le_own_filed(le_engine* e, int32_t ch, int32_t slot);
 
 /* Lets go of the image behind every slot of [ch] whose buffers hold all of its
- * pieces by now. Not while a pass writes one or a layer of it is in flight,
- * which may still be put back (le_dub_revert), nor while a heard image is on its
- * way to it: the caller sees to those. Nothing while a layer that needs an image
- * is still to be filed: it is not counted yet (a_own_images), and an Undo could
- * make it live in a block that began with none. */
+ * pieces by now. Not while a heard image is on its way to it, which copies the
+ * pieces made meanwhile: the caller sees to that. Nothing while a layer that
+ * needs an image is still to be filed: the callback may put it back
+ * (le_dub_revert), it is not counted yet (a_own_images), and an Undo could make
+ * it live in a block that began with none. */
 void le_own_settle(le_engine* e, int32_t ch);
 
 /* Makes image [ordinal] of an EMPTY track hold [src] at its own rate:
@@ -230,9 +231,9 @@ void le_own_drop(le_engine* e, int32_t ch, int32_t slot);
 int le_own_attaching(le_engine* e, int32_t ch, int32_t slot, int32_t l,
                      float* const plane[LE_HEARD_PLANES]);
 
-/* Takes back the heard image le_own_attach gave lane [l] in a slot, as the
- * lane, silent there and read by no block yet, joins the track again. A no-op
- * for a slot that is not an image alone. */
+/* Takes back the heard image lane [l] has in an image alone that was recorded
+ * without one, as the lane, silent there and read by no block yet, joins the
+ * track again. A no-op for any other slot. */
 void le_own_detach(le_engine* e, int32_t ch, int32_t slot, int32_t l);
 
 /* Frees what was dropped once no block can be reading it any more, or all of it
@@ -298,10 +299,7 @@ static inline int le_own_alone(const le_engine* e, int32_t ch, int32_t slot) {
 /* Whether lane [l] of an image alone has a heard image. */
 static inline int le_own_heard(const struct le_own_slot* own, int32_t l) {
   return le_own_image_of(own)->plane[0][l] != NULL ||
-         ((atomic_load_explicit(&((struct le_own_slot*)own)->a_dry_heard,
-                                memory_order_relaxed) >>
-           l) &
-          1u);
+         ((own->dry_heard >> l) & 1u);
 }
 
 /* Side [p] of the heard image of a lane that has one, NULL when that is
@@ -351,13 +349,9 @@ static inline int32_t le_slot_read_cost(const le_engine* e, int32_t ch,
 
 /* ---- audio thread ---- */
 
-/* The callback's half of le_engine_heard_attach: lane [l]'s heard image in
- * [slot] is its clean take from here on. Returns 0 where the slot is not an
- * image alone, or the lane has a heard one already. */
-int le_own_attach(le_engine* e, int32_t ch, int32_t slot, int32_t l);
-
-/* The same for a slot with buffers, as lane [l] gets [plane], which control has
- * copied its clean take into: the pieces made since. */
+/* The callback's half of le_engine_heard_attach: lane [l] gets [plane], which
+ * control has copied its clean take in [slot] into, and here the pieces made
+ * since. */
 void le_own_attached(le_engine* e, int32_t ch, int32_t slot, int32_t l,
                      float* const plane[LE_HEARD_PLANES]);
 
@@ -371,10 +365,9 @@ int32_t le_own_fill(le_engine* e, int32_t ch, int32_t slot, int32_t lanes,
 /* Before the chunks (LE_DUB_CHUNK) that the [n] frames from [at] on are, whole
  * ones, are copied on [lanes] lanes from slot [from] to slot [to], one of them
  * the live one and the other a layer of it: from here on [to] holds the pieces
- * of them [from] does. Returns 0 when that is none: there is nothing to
- * copy. Two slots like any other: 1. */
-int le_own_before_copy(le_engine* e, int32_t ch, int32_t lanes, int32_t from,
-                       int32_t to, int32_t at, int32_t n);
+ * of them [from] does. Nothing for two slots like any other. */
+void le_own_before_copy(le_engine* e, int32_t ch, int32_t lanes, int32_t from,
+                        int32_t to, int32_t at, int32_t n);
 
 /* Device frame [p] of [view], with the coefficients in or put into rows[0]. A
  * frame past the image is silent. */

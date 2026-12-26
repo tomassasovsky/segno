@@ -42251,8 +42251,10 @@ int main(void) {
   SHARD(test_own_rate_overdubs_heard);
   SHARD(test_own_rate_overdubs_as_jobs);
   SHARD(test_own_rate_overdub_long_loop);
+  SHARD(test_own_rate_layer_counts_first);
   SHARD(test_own_rate_overdub_without_marks);
   SHARD(test_own_rate_overdub_effects_tail);
+  SHARD(test_own_rate_overdub_page_faults);
   SHARD(test_own_rate_lanes);
   SHARD(test_own_rate_lanes_during_an_import);
   SHARD(test_own_rate_overtaken_press);

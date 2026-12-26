@@ -108,22 +108,29 @@ exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 
 ### Overdub, Undo and Redo
 
-An image at another rate is never written. When a pass starts on one:
+An image at another rate is never written. A pass writes buffers at the device's
+rate, as it does on every loop:
 
-1. The pass's new buffer, at the device's rate, becomes the live image at once.
-   The original becomes the pass's Undo image. It is complete from the start.
-2. The new buffer is filled from the original in pieces of 32 frames. A write
-   fills its own piece first. The rest is filled a little in every block.
-3. A read of a piece that is not filled yet takes it from the original, through
-   the filter.
+1. An image gets those buffers when it becomes the one its track plays: at an
+   Open, an Undo or a Redo. Nothing has touched them, so they take no memory
+   yet, and the loop plays from the image through the filter. A press of Record
+   makes their memory ready, as it does for the Undo layers.
+2. They are filled from the image in pieces of 32 frames, each one just before
+   it is first written. A list says which pieces are filled. A read takes those
+   from the buffers and the rest from the image.
+3. The layer a pass leaves for Undo is copied in chunks, as today, with the list:
+   a piece that is not filled here is not filled there, and the layer keeps the
+   image too. So the layer of the first pass has no piece filled. Its buffers are
+   freed, and it is the original again.
+4. When all of its pieces are filled, a live image or a layer lets go of the
+   original and is like any other.
 
-Nothing waits for the fill, so Record and Undo answer as fast as today. A pass
-fills what it writes, so the fill is done within one lap. A pass that wrote
-nothing puts the original back.
+Nothing waits for a conversion, so Record and Undo answer as fast as today, and
+a pass costs the filter only for the pieces it writes first. The effects that
+ring on after a pass fill what they reach in the same way.
 
-The control thread allocates and clears the list of filled pieces together with
-the pass's buffer. The fill stays inside the part of the buffer that
-`engine_prefault.h` has made ready.
+The control thread allocates the buffers and the list. When it cannot have the
+memory for them, the loop plays on and Record is refused, as on a reversed loop.
 
 ### The copy a loop plays from
 

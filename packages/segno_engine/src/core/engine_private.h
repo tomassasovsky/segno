@@ -2754,8 +2754,7 @@ typedef struct le_heard {
    * is still live and holds no image (it is the only writer of that slot's
    * entries then), and reports through a_attach_done (release) and
    * a_attach_ok. Control owns attach[] until the report and frees it on a
-   * refusal. [attach_slot] is -1 while none is in flight; [attach] stays NULL
-   * for a take kept at its own rate, which needs no planes (SEG-288). */
+   * refusal. [attach_slot] is -1 while none is in flight. */
   float* attach[LE_HEARD_PLANES];
   int32_t attach_slot;
   uint32_t attach_posted;
@@ -4273,7 +4272,9 @@ struct le_engine {
    * a_own_images: how many slots in the engine have one. The callback reads it
    * as a block starts and mixes the block with a copy that reads them while
    * there are any: an Undo inside the block may make any of them live, but a
-   * new one waits for a command, so for a later block.
+   * new one waits for a command, so for a later block. An undo layer counts
+   * once it is filed, before the live slot it was copied from lets go of the
+   * image (le_own_settle), so the count is never 0 between the two.
    * own_rows: LE_OWN_ROWS coefficient rows per track, the callback's, made
    * with the first image. The rest is control's: how many slots of a track
    * have an image, the coefficient tables, what was dropped and is not freed
