@@ -247,6 +247,11 @@ static void test_track_waits_against_the_callback(void) {
   for (int i = 0; i < 9600; ++i) pcm[i] = (float)(i % 100) * 0.001f;
   g_engine = le_engine_create();
   CHECK(le_engine_configure(g_engine, 48000, 2, 2, 48000) == LE_OK);
+  /* Sync takes a track of two loops, and its primary stops the others. */
+  float out[RACE_BLOCK * 2];
+  float in[RACE_BLOCK * 2] = {0};
+  CHECK(le_engine_set_looper_mode(g_engine, LE_LOOPER_MODE_SYNC) == LE_OK);
+  le_engine_process(g_engine, out, in, RACE_BLOCK);
   for (int c = 0; c < 3; ++c) {
     CHECK(le_engine_import_track(g_engine, c, pcm, 4800 * (c % 2 + 1)) ==
           LE_OK);
