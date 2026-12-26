@@ -38,6 +38,7 @@
 #include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
 #include "engine_private.h"
 #include "engine_internal.h"
+#include "engine_hold.h"     /* le_hold_moved: what a save reads (SEG-300) */
 #include "engine_memory.h"   /* le_mem_make_room, le_mem_look (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring_push (retired-layer persistence) */
@@ -209,7 +210,7 @@ static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
    * it installs and the live slot it files as history. */
   const le_bounce_bundle* b = t->bounce_inflight;
   for (int i = 0; i < LE_POOL_SLOTS; ++i) {
-    if (i == live) continue;
+    if (i == live || t->held[i] != 0) continue;
     if (b != NULL && (i == b->target.slot || i == b->out_slot)) continue;
     int used = 0;
     for (int k = 0; k < undo_count && !used; ++k) {
@@ -228,6 +229,7 @@ static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
     if (h->kind == LE_HIST_CLEAR || !le_block_over(engine, ticket[h->slot])) {
       continue;
     }
+    if (t->held[h->slot] != 0) continue; /* a save reads it */
     *evict = e;
     return h->slot;
   }
@@ -1613,6 +1615,7 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
                    evt->evt.frames, 0, evt->evt.frame);
   }
   le_slot_released(engine, ch, evt->evt.slot); /* SEG-300 */
+  le_hold_moved(engine, ch, evt->evt.slot);
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -2221,7 +2224,8 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
      * zeroed cap-sized one right after this, so regrowing it here would map
      * a second buffer on the press only to retire it. */
     if (!zeroing_follows && ln->pool[live] != NULL &&
-        ln->pool_cap[live] < engine->max_loop_frames) {
+        (ln->pool_cap[live] < engine->max_loop_frames ||
+         t->held[live] != 0)) { /* a save still reads the old take */
       float* fresh = le_lane_take_zeroed_cap(engine, ln);
       if (fresh != NULL) { /* the old one is retired: see le_retire_buffer */
         float* old = ln->pool[live];
@@ -2325,7 +2329,9 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
     for (int l = 0; l < lanes; ++l) {
       const le_lane* ln = &t->lanes[l];
       const int slot = slots[n];
-      if (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames) continue;
+      if (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames &&
+          !(n == 0 && t->held[slot] != 0)) /* a save still reads it */
+        continue;
       /* The live slot gets the lane's zero spare (an untouched mapping
        * made on an earlier drain), so the press maps nothing for it. It has
        * no buffer at all where a take at a rate of its own (SEG-288) is or
@@ -2417,6 +2423,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   for (int i = 0; i < LE_POOL_SLOTS; ++i) {
     /* This block may still play it: not free yet, as in track_select_slot. */
     if (!le_block_over(e, e->slot_ticket[channel][i])) used[i] = 2;
+    if (t->held[i] != 0) used[i] = 2; /* a save reads it (engine_hold.h) */
   }
   used[load_i32(&t->lanes[0].a_live)] = 2;
   for (int i = 0; i < t->outstanding_count; ++i)
@@ -2954,7 +2961,8 @@ static int le_capture_prep_touches_pcm(const le_engine* e, le_track* t, int zero
     const le_lane* ln = &t->lanes[l];
     const int live = load_i32(&t->lanes[l].a_live);
     if (ln->pool[live] != NULL &&
-        (zero || ln->pool_cap[live] < e->max_loop_frames)) return 1;
+        (zero || ln->pool_cap[live] < e->max_loop_frames ||
+         t->held[live] != 0)) return 1;
 
     if (shadow >= 0 && ln->pool[shadow] != NULL &&
         ln->pool_cap[shadow] < shadow_frames) return 1;

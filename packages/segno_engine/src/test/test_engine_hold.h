@@ -1,0 +1,202 @@
+/* Images a save reads while the player plays on (engine_hold.h, SEG-300).
+ * Included by test_engine_core.c after test_engine_memory.h, whose engines it
+ * uses. */
+#include "engine_hold.h"
+
+#define HOLD_MAX 24
+#define HOLD_BLOCK 512
+
+typedef struct hold_ref {
+  int32_t id;
+  int32_t ch;
+  int32_t len;
+  int loop;
+  int emptied; /* the track was, since: only then may the loop be gone */
+  uint32_t stamp;
+  uint32_t rev; /* the track's, when it was copied */
+  float* pcm[3]; /* the clean image, and the heard one's sides */
+} hold_ref;
+
+/* Whether the track can be captured by a save now. */
+static int hold_settled(mem_pair* p, int32_t ch) {
+  le_engine* e = p->b;
+  le_engine_drain_events(p->a);
+  le_engine_drain_events(e);
+  return le_track_settled_key(&e->tracks[ch]) != 0u &&
+         load_i32(&e->tracks[ch].lanes[0].a_len) > 0 &&
+         e->commands_posted <= atomic_load_explicit(&e->a_commands_published,
+                                                    memory_order_acquire);
+}
+
+/* The image as the engine has it now, whole. */
+static int hold_copy(le_engine* e, hold_ref* r) {
+  static float clean[MEM_CAP], heard[2 * MEM_CAP];
+  uint32_t a = 0, b = 0;
+  const int32_t n = le_engine_hold_read(e, r->id, 0, 0, 0, MEM_CAP, clean, &a);
+  const int32_t h = le_engine_hold_read(e, r->id, 0, 1, 0, MEM_CAP, heard, &b);
+  if (n <= 0 || h < 0) return 0;
+  r->len = n;
+  r->stamp = a;
+  r->rev = le_engine_track_audio_rev(e, r->ch);
+  for (int p = 0; p < 3; ++p) {
+    free(r->pcm[p]);
+    r->pcm[p] = NULL;
+    if (p > 0 && h == 0) continue;
+    r->pcm[p] = (float*)malloc((size_t)n * sizeof(float));
+    for (int32_t f = 0; f < n; ++f) {
+      r->pcm[p][f] = p == 0 ? clean[f] : heard[2 * f + p - 1];
+    }
+  }
+  return 1;
+}
+
+static void hold_release(le_engine* e, hold_ref* r) {
+  CHECK(le_engine_hold_release(e, r->id) == LE_OK);
+  for (int p = 0; p < 3; ++p) free(r->pcm[p]);
+  *r = (hold_ref){0};
+}
+
+/* Reads a block anywhere in [r] and compares it with what was held. */
+static int32_t hold_check(mem_pair* p, hold_ref* r) {
+  float buf[2 * HOLD_BLOCK];
+  uint32_t stamp = 0;
+  const int heard = r->pcm[1] != NULL && mem_rand(p) % 2u;
+  const int32_t at = (int32_t)(mem_rand(p) % (uint32_t)r->len);
+  const int32_t n = le_engine_hold_read(p->b, r->id, 0, heard, at, HOLD_BLOCK,
+                                        buf, &stamp);
+  if (n < 0) {
+    if (n == LE_ERR_NOT_FOUND && r->loop && !r->emptied) {
+      mem_fail(p, "a held loop is gone", r->ch, __LINE__);
+    } else if (n != LE_ERR_NOT_FOUND && n != LE_ERR_NOT_READY) {
+      mem_fail(p, "a held image cannot be read", r->ch, __LINE__);
+    }
+    return n;
+  }
+  /* While the effects' tail is being added, or once an ending was, what was
+   * read before is read again. */
+  if (stamp != r->stamp ||
+      (heard && (atomic_load(&p->b->heard_tail[r->ch]) != NULL ||
+                 le_engine_track_audio_rev(p->b, r->ch) != r->rev))) {
+    (void)hold_copy(p->b, r);
+    return n;
+  }
+  for (int32_t f = 0; f < n; ++f) {
+    const int same = heard ? buf[2 * f] == r->pcm[1][at + f] &&
+                                 buf[2 * f + 1] == r->pcm[2][at + f]
+                           : buf[f] == r->pcm[0][at + f];
+    if (!same) {
+      mem_fail(p, "a held image changed", r->ch, __LINE__);
+      break;
+    }
+  }
+  return n;
+}
+
+/* Any presses at all, in two engines: one's images are held and read all the
+ * while, and it plays and steps back exactly as the other. */
+static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
+  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC,
+                                  LE_LOOPER_MODE_FREE, LE_LOOPER_MODE_SONG,
+                                  LE_LOOPER_MODE_BAND};
+  const int heard = (seed & 1u) != 0;
+  mem_pair p = mem_open(modes[seed % 5u], heard, seed);
+  hold_ref refs[HOLD_MAX] = {{0}};
+  for (int i = 0; i < 120 && !p.failed; ++i) {
+    mem_random_op(&p, heard);
+    for (int k = 0; k < HOLD_MAX; ++k) {
+      if (le_effective_state(&p.b->tracks[refs[k].ch]) == LE_TRACK_EMPTY) {
+        refs[k].emptied = 1;
+      }
+    }
+    mem_end_way_back(&p);
+    mem_run(&p, 1 + (int)(mem_rand(&p) % 900u), 64);
+    const int32_t ch = (int32_t)(mem_rand(&p) % 3u);
+    if (mem_rand(&p) % 4u == 0 && hold_settled(&p, ch)) {
+      const int32_t live = p.b->tracks[ch].undo_count;
+      for (int k = 0; k < HOLD_MAX; ++k) {
+        if (refs[k].id != 0) continue;
+        const int32_t o = mem_rand(&p) % 2u ? live
+                              : (int32_t)(mem_rand(&p) % (uint32_t)(live + 1));
+        const int32_t id = le_engine_hold_image(p.b, ch, o);
+        if (id <= 0) break;
+        refs[k] = (hold_ref){.id = id, .ch = ch};
+        /* An ordinal is the live one only without a Bounce beneath it. */
+        for (int32_t j = 0; j < p.b->hold_cap; ++j) {
+          if (p.b->holds[j].id == id) refs[k].loop = p.b->holds[j].loop;
+        }
+        if (!hold_copy(p.b, &refs[k])) hold_release(p.b, &refs[k]);
+        break;
+      }
+    }
+    for (int k = 0; k < HOLD_MAX; ++k) {
+      if (refs[k].id == 0) continue;
+      const int32_t n = hold_check(&p, &refs[k]);
+      *reads += n > 0;
+      *lost += n == LE_ERR_NOT_FOUND;
+      if (n == LE_ERR_NOT_FOUND || mem_rand(&p) % 24u == 0) {
+        hold_release(p.b, &refs[k]);
+      }
+    }
+    mem_check(&p);
+  }
+  if (p.failed) printf("  seed %u\n", seed);
+  for (int k = 0; k < HOLD_MAX; ++k) {
+    if (refs[k].id != 0) hold_release(p.b, &refs[k]);
+  }
+  CHECK(p.b->hold_live == 0);
+  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      CHECK(p.b->tracks[c].held[s] == 0);
+    }
+  }
+  mem_close(&p);
+}
+
+static void test_hold_random_presses(void) {
+  printf("test_hold_random_presses\n");
+  int64_t reads = 0, lost = 0;
+  for (uint32_t seed = 1; seed <= 20; ++seed) {
+    hold_random_presses(seed, &reads, &lost);
+  }
+  CHECK(reads > 1000);
+  CHECK(lost > 0); /* steps that gave way */
+}
+
+/* A Clear and a new take while the loop is being saved: the old one is read to
+ * its end, also in Multi, where the first take keeps the track's buffer. */
+static void test_hold_survives_clear_and_a_new_take(void) {
+  printf("test_hold_survives_clear_and_a_new_take\n");
+  le_engine* e = mem_rig(1 << 30, 4 * MEM_LOOP, 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .25f, MEM_LOOP, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+  const int32_t id = le_engine_hold_image(e, 0, 0);
+  CHECK(id > 0);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .5f, MEM_LOOP, NULL);
+  float buf[HOLD_BLOCK];
+  uint32_t stamp = 0;
+  for (int32_t at = 4096; at < MEM_LOOP - 4096; at += HOLD_BLOCK) {
+    CHECK(le_engine_hold_read(e, id, 0, 0, at, HOLD_BLOCK, buf, &stamp) ==
+          HOLD_BLOCK);
+    CHECK(fabsf(buf[0] - .25f) < 1e-5f);
+  }
+  /* Memory runs out: the held loop stays. */
+  g_mem_budget = 0;
+  (void)le_mem_make_room(e, -1, 0, LE_MEM_LOOK);
+  CHECK(le_engine_hold_read(e, id, 0, 0, 8192, HOLD_BLOCK, buf, &stamp) ==
+        HOLD_BLOCK);
+  CHECK(le_engine_hold_release(e, id) == LE_OK);
+  CHECK(le_engine_hold_read(e, id, 0, 0, 0, 1, buf, &stamp) == LE_ERR_INVALID);
+  CHECK(le_engine_hold_release(e, id) == LE_ERR_INVALID);
+  mem_rig_close(e);
+}
+
+static void run_hold_tests(void) {
+  test_hold_survives_clear_and_a_new_take();
+  test_hold_random_presses();
+  le_test_mem_available_hook = test_mem_unknown;
+}
