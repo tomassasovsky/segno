@@ -422,6 +422,39 @@ void main() {
     }
   });
 
+  test('encoder detents that arrive while a step is written are written '
+      'together, each time on its own (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      final written = <FadeDurations>[];
+      final edits = rig.fade.ordinaryChanges.listen(
+        (change) => written.add(change.durations),
+      );
+      for (var i = 0; i < 6; i++) {
+        rig.control.encoderTurned(1);
+      }
+      // Another time, selected meanwhile, takes the detents after it.
+      rig.control.selectFootFadeTrackTime(0);
+      for (var i = 0; i < 4; i++) {
+        rig.control.encoderTurned(-1);
+      }
+      await _pump();
+      expect(written, [
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 4500),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 7000),
+        FadeDurations(
+          unit: FadeUnit.seconds,
+          defaultMs: 7000,
+          overrides: const {0: 5000},
+        ),
+      ]);
+      expect(await rig.stored(), written.last);
+      await edits.cancel();
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('in Loops an encoder detent steps the passes (SEG-170)', () async {
     final rig = await enter(unit: FadeUnit.loops);
     try {

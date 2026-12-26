@@ -1523,6 +1523,13 @@ class ControlCubit({
   Duration get _longPress => state.holdThreshold;
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
+  // Encoder detents in Fade waiting for the step being written.
+  final _fadeTurns = <({FootFadeSelection target, int steps})>[];
+  bool _fadeTurning = false;
+
+  // Whether an encoder turn of the A4 reference is being stored.
+  bool _tunerTurning = false;
+
   final FootFadeActions _footFadeActions = FootFadeActions(
     repository: looper,
     settings: fadeSettings,
@@ -3721,6 +3728,31 @@ class ControlCubit({
     await _footFadeTimeEdit(() => fade.step(state.footFade, steps));
   }
 
+  /// Steps the selected duration for an encoder turn. Detents that arrive
+  /// while a step is being written are added up and written as one, for the
+  /// same time and the same way round.
+  Future<void> _turnFootFadeTime(int delta) async {
+    if (!_fadeEditable) return;
+    final target = state.footFade;
+    final last = _fadeTurns.lastOrNull;
+    if (last != null &&
+        last.target == target &&
+        last.steps.sign == delta.sign) {
+      _fadeTurns.last = (target: target, steps: last.steps + delta);
+    } else {
+      _fadeTurns.add((target: target, steps: delta));
+    }
+    if (_fadeTurning) return;
+    _fadeTurning = true;
+    while (_fadeTurns.isNotEmpty) {
+      final turn = _fadeTurns.removeAt(0);
+      await _footFadeTimeEdit(
+        () => _footFadeActions.step(turn.target, turn.steps),
+      );
+    }
+    _fadeTurning = false;
+  }
+
   /// A track inherits Default again; Default returns to one pass, or
   /// four seconds.
   Future<void> resetFootFadeTime() async {
@@ -3821,7 +3853,7 @@ class ControlCubit({
       return;
     }
     if (state.mode == InteractionMode.fade) {
-      unawaited(stepFootFadeTime(delta));
+      unawaited(_turnFootFadeTime(delta));
       return;
     }
     if (state.mode == InteractionMode.tuner) {

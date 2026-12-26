@@ -298,6 +298,34 @@ void main() {
     }
   });
 
+  test('a fast encoder turn that cannot be stored goes back to the stored '
+      'reference with one notice (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(2);
+      await _pump();
+      expect(rig.store.values['tuner.reference_hz'], 442);
+      rig.store.failKey = 'tuner.reference_hz';
+      for (var i = 0; i < 5; i++) {
+        rig.control.encoderTurned(1);
+      }
+      expect(rig.tuner.live.referenceHz, 447);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 442);
+      expect(rig.refusals, [FootTunerRefusal.saveFailed]);
+      // The next turn is stored again, and says nothing.
+      rig.store.failKey = null;
+      rig.control
+        ..encoderTurned(1)
+        ..encoderTurned(1);
+      await _pump();
+      expect(rig.store.values['tuner.reference_hz'], 444);
+      expect(rig.refusals, hasLength(1));
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('Bank pages through the inputs, tunes each page first input and '
       'wraps', () async {
     final rig = await enter(inputs: 6);
