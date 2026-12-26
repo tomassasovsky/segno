@@ -2732,6 +2732,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  void perfNoteLoop(int channel, int rev) {
+    _checkAlive();
+    le_perf_note_loop(_engine, channel, rev);
+  }
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     _checkAlive();
     final dirPtr = target.captureDir.toNativeUtf8();

@@ -1804,6 +1804,13 @@ abstract interface class EnginePerformanceCapture {
   /// (re)start because a (re)start does not clear it.
   EngineResult setPerfFollowOutput({required bool follow});
 
+  /// Says that the bundle has track [channel]'s loop as it was at the content
+  /// revision [rev] ([SessionIo.trackAudioRev], read before the loop was).
+  /// Said right before [perfArm] or [perfDisarm] for each loop written with
+  /// its snapshot: any other loop, and one that changed since, has its image
+  /// staged by the capture itself.
+  void perfNoteLoop(int channel, int rev);
+
   /// Disarms performance-recording capture: signals the audio thread to stop
   /// writing, waits for a quiescent handshake to confirm it has (never a
   /// use-after-free / audio-thread free), then stops and joins the drain

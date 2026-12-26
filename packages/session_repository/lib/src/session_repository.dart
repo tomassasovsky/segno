@@ -28,7 +28,7 @@ import 'package:segno_engine/segno_engine.dart'
         TrackState;
 import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:session_repository/src/engine_contract.dart';
-import 'package:session_repository/src/loop_file.dart';
+import 'package:session_repository/src/mixdown_file.dart';
 import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_audio_repair.dart';
@@ -2616,7 +2616,21 @@ class SessionRepository {
     // empty mix leaves none: a re-save of an emptied rig must not keep audio
     // the session no longer holds.
     if (mixFrames > 0) {
-      await _writeMixdown(path, kept, identities, mixFrames, rate);
+      await writeMixdown(
+        mixdown.path,
+        [
+          for (final (recording, gain) in _mixed(kept))
+            (
+              path: '$path/${_audioFileOf(identities[recording.place]!)}',
+              frames: recording.image.frames,
+              channels: recording.image.channels,
+              gain: gain,
+            ),
+        ],
+        frames: mixFrames,
+        sampleRate: rate,
+      );
+      debugOnSaveWrite?.call(mixdown.path);
     }
     if (previous != null) {
       _carryForeignFiles(from: previous, to: Directory(path));
@@ -2668,7 +2682,7 @@ class SessionRepository {
     final part = File('$path/$audioFolder/.part');
     final String digest;
     try {
-      digest = await _writeWav(
+      digest = await WavCodec.writeFloat32(
         part,
         fill,
         frames: frames,
@@ -2690,32 +2704,6 @@ class SessionRepository {
     part.renameSync('$path/$file');
     debugOnSaveWrite?.call('$path/$file');
     return (file, digest);
-  }
-
-  /// Writes the WAV [file], flushed to the device: its header, then the
-  /// samples, which [fill] writes. Returns what [fill] does.
-  static Future<T> _writeWav<T>(
-    File file,
-    Future<T> Function(RandomAccessFile to) fill, {
-    required int frames,
-    required int channels,
-    required int sampleRate,
-  }) async {
-    final to = await file.open(mode: FileMode.write);
-    try {
-      await to.writeFrom(
-        WavCodec.float32Header(
-          dataBytes: frames * channels * Float32List.bytesPerElement,
-          sampleRate: sampleRate,
-          channels: channels,
-        ),
-      );
-      final result = await fill(to);
-      await to.flush();
-      return result;
-    } finally {
-      await to.close();
-    }
   }
 
   /// Copies into the staged bundle [to] every file of the previous bundle
@@ -3900,53 +3888,6 @@ class SessionRepository {
       if (period > cap) return lengths.reduce(math.max);
     }
     return period;
-  }
-
-  /// Writes the mixdown of [captured], [frames] long, into the bundle at
-  /// [path], from the recordings written there ([identities], by place).
-  Future<void> _writeMixdown(
-    String path,
-    _Capture captured,
-    Map<String, SessionAudioIdentity> identities,
-    int frames,
-    int sampleRate,
-  ) async {
-    final loops = <(LoopFile, double)>[];
-    try {
-      for (final (recording, volume) in _mixed(captured)) {
-        final identity = identities[recording.place]!;
-        loops.add((
-          await LoopFile.open(
-            '$path/${_audioFileOf(identity)}',
-            frames: identity.frames,
-            channels: identity.channels,
-          ),
-          volume,
-        ));
-      }
-      await _writeWav(
-        File('$path/$mixdownName'),
-        (to) async {
-          for (var at = 0; at < frames; at += HeldImage.blockSamples) {
-            final mix = Float32List(
-              math.min(HeldImage.blockSamples, frames - at),
-            );
-            for (final (loop, volume) in loops) {
-              await loop.addTo(mix, at, volume);
-            }
-            await to.writeFrom(Uint8List.sublistView(mix));
-          }
-        },
-        frames: frames,
-        channels: 1,
-        sampleRate: sampleRate,
-      );
-    } finally {
-      for (final (loop, _) in loops) {
-        await loop.close();
-      }
-    }
-    debugOnSaveWrite?.call('$path/$mixdownName');
   }
 
   /// Waits for queued commands to publish their reports and for no track to

@@ -88,48 +88,65 @@ class HeldImage {
   /// [to] throws.
   Future<String> read(StorageIo io, {RandomAccessFile? to}) async {
     final start = await to?.position() ?? 0;
-    final block = Float32List(blockSamples);
-    final blockFrames = blockSamples ~/ channels;
     var digest = io.beginDigest();
     try {
-      int? stamp;
-      var at = 0;
-      while (at < frames) {
-        switch (_engine.readHeldImage(
-          hold,
-          lane,
-          heard: heard,
-          offset: at,
-          into: Float32List.sublistView(
-            block,
-            0,
-            (frames - at < blockFrames ? frames - at : blockFrames) * channels,
-          ),
-        )) {
-          case HeldGone():
-            throw const HeldImageGone();
-          case HeldBusy():
-            await Future<void>.delayed(_busyInterval);
-          case HeldFrames(frames: 0):
-            throw const HeldImageGone();
-          case HeldFrames(stamp: final now) when stamp != null && now != stamp:
-            digest.dispose();
-            digest = io.beginDigest();
-            stamp = null;
-            at = 0;
-            await to?.setPosition(start);
-          case HeldFrames(frames: final read, stamp: final now):
-            stamp = now;
-            at += read;
-            final bytes = Uint8List.sublistView(block, 0, read * channels);
-            digest.add(bytes);
-            await to?.writeFrom(bytes);
-            await Future<void>.delayed(Duration.zero);
-        }
-      }
+      await _blocks(
+        (bytes) async {
+          digest.add(bytes);
+          await to?.writeFrom(bytes);
+        },
+        again: () async {
+          digest.dispose();
+          digest = io.beginDigest();
+          await to?.setPosition(start);
+        },
+      );
       return digest.finish();
     } finally {
       digest.dispose();
+    }
+  }
+
+  /// Writes the samples to [to], as [read] does.
+  Future<void> writeTo(RandomAccessFile to) async {
+    final start = await to.position();
+    await _blocks(to.writeFrom, again: () => to.setPosition(start));
+  }
+
+  /// Hands the image to [each] block by block, and calls [again] before it
+  /// starts over because the content changed.
+  Future<void> _blocks(
+    Future<void> Function(Uint8List bytes) each, {
+    required Future<void> Function() again,
+  }) async {
+    final block = Float32List(blockSamples);
+    final blockFrames = blockSamples ~/ channels;
+    int? stamp;
+    var at = 0;
+    while (at < frames) {
+      final left = frames - at;
+      final count = left < blockFrames ? left : blockFrames;
+      switch (_engine.readHeldImage(
+        hold,
+        lane,
+        heard: heard,
+        offset: at,
+        into: Float32List.sublistView(block, 0, count * channels),
+      )) {
+        case HeldGone() || HeldFrames(frames: 0):
+          throw const HeldImageGone();
+        case HeldBusy():
+          await Future<void>.delayed(_busyInterval);
+        case HeldFrames(stamp: final now) when stamp != null && now != stamp:
+          stamp = null;
+          at = 0;
+          await again();
+        case HeldFrames(frames: final read, stamp: final now):
+          stamp = now;
+          at += read;
+          await each(Uint8List.sublistView(block, 0, read * channels));
+          await Future<void>.delayed(Duration.zero);
+      }
     }
   }
 }

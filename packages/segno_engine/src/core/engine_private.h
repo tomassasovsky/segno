@@ -2449,9 +2449,9 @@ typedef struct le_perf_capture {
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
   /* The live slot and content revision each track had when the bundle last
-   * got its image: exported for the arm snapshot, or staged before it was
-   * replaced (SEG-50, le_stage_played_image). exported_*: the same at the
-   * track's last export, for whichever caller, which is how the arm and the
+   * got its image: written with the arm snapshot, or staged before it was
+   * replaced (SEG-50, le_stage_played_image). exported_*: what
+   * le_perf_note_loop last said the bundle has, which is how the arm and the
    * disarm know what their snapshot holds. Control thread only. */
   int32_t played_slot[LE_MAX_TRACKS];
   uint32_t played_rev[LE_MAX_TRACKS];

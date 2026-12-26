@@ -4589,6 +4589,14 @@ typedef enum le_perf_stop_reason {
  * left a stale drain session still live). */
 LE_EXPORT int32_t le_perf_arm(le_engine* engine, const le_perf_target* target);
 
+/* Says that the bundle has track `channel`'s loop as it was at content revision
+ * `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
+ * le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
+ * other loop, and one that changed since, has its image staged by the capture
+ * itself. LE_ERR_INVALID for an out-of-range channel. Control thread. */
+LE_EXPORT int32_t le_perf_note_loop(le_engine* engine, int32_t channel,
+                                    uint32_t rev);
+
 /* Disarms performance-recording capture: tells the audio thread to stop
  * writing, waits for a published-quiescent handshake to confirm it has (so
  * there is never a use-after-free or an audio-thread free) — mirroring the

@@ -487,7 +487,7 @@ static void test_history_staging_refusal_fails_stem_keeps_undo(void) {
     CHECK(fabsf(output[swap_at] - (a[swap_at] + b[swap_at])) < 1e-6f);
     CHECK(atomic_load(&e->a_perf_layer_overruns) == 1);
     atomic_store(&gate.release, 1);
-    export_settled_tracks_for_test(e);
+    note_settled_tracks_for_test(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     le_perf_log_entry facts[4];
@@ -540,7 +540,7 @@ static void test_history_missing_image_and_manifest_full(void) {
     at = history_process(e, live, at, 3, 1);
     CHECK(le_engine_redo(e, 0) == LE_OK); /* image 2: dropped when full */
     at = history_process(e, live, at, 3, 1);
-    export_settled_tracks_for_test(e);
+    note_settled_tracks_for_test(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     le_perf_log_entry facts[4];

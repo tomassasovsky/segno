@@ -1874,6 +1874,9 @@ class FakeAudioEngine
   bool? _frozenPerfOutputMuted;
 
   @override
+  void perfNoteLoop(int channel, int rev) {}
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     final captureDir = target.captureDir;
     lastPerfTarget = target;

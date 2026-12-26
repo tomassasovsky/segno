@@ -2118,6 +2118,9 @@ class MockAudioEngine
   PerfTarget? lastPerfTarget;
 
   @override
+  void perfNoteLoop(int channel, int rev) {}
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     final captureDir = target.captureDir;
     if (captureDir.isEmpty) return EngineResult.invalid;

@@ -59,14 +59,8 @@ int32_t le_engine_export_track_lane(le_engine* engine, int32_t channel,
   if (n > max_frames) n = max_frames;
   if (n <= 0) return 0;
   const int live = load_i32(&ln->a_live);
-  const uint32_t rev = atomic_load_explicit(
-      &engine->tracks[channel].a_audio_rev, memory_order_acquire);
   if (!le_slot_read(engine, channel, lane, live, LE_SLOT_CLEAN, 0, n, out, 1)) {
     return 0;
-  }
-  if (lane == 0 && n == load_i32(&ln->a_len)) {
-    engine->perf.exported_slot[channel] = live;
-    engine->perf.exported_rev[channel] = rev;
   }
   return n;
 }

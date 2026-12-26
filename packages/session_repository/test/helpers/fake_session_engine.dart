@@ -1210,6 +1210,9 @@ class FakeSessionEngine
   EngineResult setOutputEnabled({required int output, required bool enabled}) =>
       EngineResult.ok;
   @override
+  void perfNoteLoop(int channel, int rev) {}
+
+  @override
   EngineResult perfArm(PerfTarget target) => EngineResult.ok;
   @override
   EngineResult perfDisarm() => EngineResult.ok;

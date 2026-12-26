@@ -11456,9 +11456,10 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
-/* The exports performance_repository makes of every settled track for the arm
- * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
-static void export_settled_tracks_for_test(le_engine* e) {
+/* What performance_repository says of every settled track, whose loop it has
+ * written with the arm or disarm snapshot, before le_perf_arm and
+ * le_perf_disarm. */
+static void note_settled_tracks_for_test(le_engine* e) {
   if (e == NULL) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -11468,9 +11469,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
         load_i32(&t->a_layer_in_flight) || len <= 0) {
       continue;
     }
-    float* pcm = malloc((size_t)len * sizeof(float));
-    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
-    free(pcm);
+    CHECK(le_perf_note_loop(e, c, le_engine_track_audio_rev(e, c)) == LE_OK);
   }
 }
 
@@ -11479,7 +11478,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;
@@ -15819,7 +15818,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15910,7 +15909,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -16174,7 +16173,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];

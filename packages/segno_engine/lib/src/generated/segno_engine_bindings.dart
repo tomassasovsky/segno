@@ -4325,6 +4325,18 @@ external int le_perf_arm(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_perf_disarm(ffi.Pointer<le_engine> engine);
 
+/// Says that the bundle has track `channel`'s loop as it was at content revision
+/// `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
+/// le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
+/// other loop, and one that changed since, has its image staged by the capture
+/// itself. LE_ERR_INVALID for an out-of-range channel. Control thread.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Uint32)>()
+external int le_perf_note_loop(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int rev,
+);
+
 /// Starts an offline render of the finalized capture at `capture_dir`: spawns
 /// a worker thread that writes `stems/dry/track<channel>-lane<lane>.wav` +
 /// `stems/wet/track<channel>-lane<lane>.wav` under `capture_dir` for every

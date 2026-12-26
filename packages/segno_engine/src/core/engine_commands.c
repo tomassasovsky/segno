@@ -7208,6 +7208,16 @@ static void le_perf_log_callback_telemetry(le_engine* engine, int stalled) {
           stalled ? 1 : 0, tel.budget_us, armed_buf, session_buf);
 }
 
+int32_t le_perf_note_loop(le_engine* engine, int32_t channel, uint32_t rev) {
+  if (engine == NULL || channel < 0 || channel >= engine->track_count) {
+    return LE_ERR_INVALID;
+  }
+  engine->perf.exported_slot[channel] =
+      load_i32(&engine->tracks[channel].lanes[0].a_live);
+  engine->perf.exported_rev[channel] = rev;
+  return LE_OK;
+}
+
 int32_t le_perf_disarm(le_engine* engine) {
   if (engine == NULL) return LE_ERR_INVALID;
   if (!atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) &&
