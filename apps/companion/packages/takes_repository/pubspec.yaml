@@ -14,6 +14,8 @@ dependencies:
     path: ../../../../packages/companion_protocol
   console_link_client:
     path: ../console_link_client
+  daw_export:
+    path: ../../../../packages/daw_export
   document_store_client:
     path: ../document_store_client
   equatable: ^3.0.0

@@ -1,7 +1,7 @@
 # screen_repository
 
-Repository that keeps the screen on while anyone needs it. `ScreenRepository` is
-a stub so far.
+Repository that keeps the screen on while anyone needs it: each owner calls
+`hold` and `release`, and the last one that lets go gives it back to the system.
 
 ## Testing
 

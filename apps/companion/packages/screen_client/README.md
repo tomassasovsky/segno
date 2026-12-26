@@ -1,6 +1,7 @@
 # screen_client
 
-Data client that keeps the screen on. The real one does not work yet.
+Data client that keeps the screen on, over wakelock_plus. A system that refuses
+is no error: the screen then goes off as it always does.
 
 `package:screen_client/testing.dart` has a fake that remembers what it was told.
 

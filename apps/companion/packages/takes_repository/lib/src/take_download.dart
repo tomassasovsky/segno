@@ -21,7 +21,7 @@ class TakeDownload extends Equatable {
   /// How much is here.
   final int bytes;
 
-  /// How much there is.
+  /// How much there is, or 0 until the console said it.
   final int total;
 
   /// Why nothing comes at the moment, or null while it does.
