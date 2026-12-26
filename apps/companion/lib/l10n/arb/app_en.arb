@@ -552,6 +552,87 @@
     "@playingTapLabel": {
         "description": "Read by a screen reader for the button to tap the tempo on"
     },
+    "playingNoSong": "No song",
+    "@playingNoSong": {
+        "description": "Where the song's name is, when there are none"
+    },
+    "playingOpen": "Open {session}",
+    "@playingOpen": {
+        "description": "Button: opens the session that the song belongs to",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "playingOtherOpen": "Segno has {session} open",
+    "@playingOtherOpen": {
+        "description": "Under the song's name, when Segno has another session open than the song's",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "playingRecording": "Segno is recording",
+    "@playingRecording": {
+        "description": "Why Stop cannot be used: the first loop is not finished"
+    },
+    "playingLoading": "Segno is opening a session",
+    "@playingLoading": {
+        "description": "Why Play cannot be used"
+    },
+    "playingNoSound": "Segno has no sound right now",
+    "@playingNoSound": {
+        "description": "Why Play cannot be used: the audio does not run"
+    },
+    "playingNothing": "No loops to play",
+    "@playingNothing": {
+        "description": "Why Play cannot be used"
+    },
+    "playingTempoLoops": "Set by the loops",
+    "@playingTempoLoops": {
+        "description": "Under the tempo, when the loops do not let it change"
+    },
+    "playingTempoOther": "Set by another device",
+    "@playingTempoOther": {
+        "description": "Under the tempo, when another device sends the beat"
+    },
+    "playingNoTempo": "No tempo",
+    "@playingNoTempo": {
+        "description": "What a screen reader says for the tempo when there is none"
+    },
+    "playingAskTitle": "Open {session}?",
+    "@playingAskTitle": {
+        "description": "Title of the question before a session opens",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "playingAskRecording": "Segno is recording. Opening {session} ends this recording.",
+    "@playingAskRecording": {
+        "description": "Question before a session opens",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "playingAskMusic": "Opening {session} stops the music.",
+    "@playingAskMusic": {
+        "description": "Question before a session opens",
+        "placeholders": {
+            "session": {
+                "type": "String"
+            }
+        }
+    },
+    "playingAskOpen": "Open",
+    "@playingAskOpen": {
+        "description": "Button: opens the session all the same"
+    },
     "@@mix": "Mix",
     "mixRecordsHere": "{inputs} records here",
     "@mixRecordsHere": {
