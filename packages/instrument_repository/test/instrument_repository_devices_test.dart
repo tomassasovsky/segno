@@ -104,6 +104,13 @@ void main() {
     },
   );
 
+  test('a sound under another name plays the same', () {
+    final sound = driftSound();
+    final named = sound.named('Another');
+    expect(named.presetName, 'Another');
+    expect(named.named(sound.presetName), sound);
+  });
+
   test('several parameters drafted together are sent together', () async {
     final sound = driftSound();
     repository.apply(copyOf(sound));

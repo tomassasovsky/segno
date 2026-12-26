@@ -109,15 +109,27 @@ final class AbletonSound extends Sound {
   /// The returns a rack's chains send to and play into, in their order.
   final List<AbletonReturn> returns;
 
+  /// This sound under the name [presetName].
+  AbletonSound named(String presetName) =>
+      _with(presetName: presetName, values: values);
+
   /// This sound with parameter [name] at [value].
   AbletonSound withValue(String name, double value) =>
       withValues({name: value});
 
   /// This sound with the parameters [changed] names at its values.
-  AbletonSound withValues(Map<String, double> changed) => AbletonSound(
-    device: device,
+  AbletonSound withValues(Map<String, double> changed) => _with(
     presetName: presetName,
     values: Map.unmodifiable({...values, ...changed}),
+  );
+
+  AbletonSound _with({
+    required String presetName,
+    required Map<String, double> values,
+  }) => AbletonSound(
+    device: device,
+    presetName: presetName,
+    values: values,
     wavetables: wavetables,
     zones: zones,
     effects: effects,
