@@ -34,6 +34,19 @@ void main() {
       },
     );
 
+    test('fadeTo posts the end and the time, and returns the callback '
+        'outcome', () async {
+      expect(
+        await repository.fadeTo(channel: 2, fadeIn: false, seconds: 1.5),
+        EngineResult.ok,
+      );
+      expect(engine.editCalls.single, (
+        kind: 'fadeTo',
+        channel: 2,
+        value: (false, 1.5),
+      ));
+    });
+
     test(
       'toggleReverse returns the callback refusal, not the admission',
       () async {

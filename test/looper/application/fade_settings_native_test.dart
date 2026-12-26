@@ -222,6 +222,16 @@ void main() {
         ]),
         [0, 0],
       );
+      // The audio thread answers nothing for longer than a fade waits: the
+      // next stomp still leaves both tracks at one level, whatever was queued.
+      await Future.wait([
+        actions.toggle(0),
+        actions.toggleTogether([0, 1]),
+      ]);
+      final targets = await after([
+        actions.toggleTogether([0, 1]),
+      ]);
+      expect(targets.toSet(), hasLength(1));
     });
 
     test('in Loops a fade lasts passes of the track as it plays when it '

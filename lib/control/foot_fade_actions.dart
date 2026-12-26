@@ -55,33 +55,53 @@ class FootFadeActions {
   /// that length: a later change of Speed or tempo does not move it. Refuses
   /// an empty track or unconfirmed settings. Shared by the Fade surface and
   /// assigned Fade actions.
-  Future<EngineResult> toggle(int channel) =>
-      _inTurn(() => [channel])
-          .then((results) => results.firstOrNull ?? EngineResult.invalid);
+  Future<EngineResult> toggle(int channel) => _inTurn(
+    () => [
+      _fade(
+        channel,
+        (seconds) => repository.toggleFade(channel: channel, seconds: seconds),
+      ),
+    ],
+  ).then((results) => results.firstOrNull ?? EngineResult.invalid);
 
   /// Fades [channels] so they all end at the same level, and returns the
-  /// engine's answer for each one it toggled. While any recorded one is up or
-  /// fading in, those fade out and the rest stay; once all are out or fading
-  /// out, all fade in. Empty tracks are left out.
+  /// engine's answer for each. While any recorded one is up or fading in, all
+  /// go to silence; once all are out or fading out, all go to full level.
+  /// Every track is told the end it goes to, so one already there stays, and
+  /// an answer that comes late cannot turn a track the wrong way. Empty tracks
+  /// and tracks still on their first take are left out.
   Future<List<EngineResult>> toggleTogether(List<int> channels) => _inTurn(() {
     final recorded = [
       for (final track in repository.state.tracks)
-        if (channels.contains(track.channel) && track.hasContent) track,
+        if (channels.contains(track.channel) &&
+            track.hasContent &&
+            track.state != TrackState.recording)
+          track,
     ];
-    final up = recorded.where((track) => track.fade.target > 0);
-    return [for (final track in up.isEmpty ? recorded : up) track.channel];
+    final fadeIn = !recorded.any((track) => track.fade.target > 0);
+    return [
+      for (final track in recorded)
+        _fade(
+          track.channel,
+          (seconds) => repository.fadeTo(
+            channel: track.channel,
+            fadeIn: fadeIn,
+            seconds: seconds,
+          ),
+        ),
+    ];
   });
 
-  /// Toggles the tracks [targets] names, once the engine has answered every
-  /// earlier fade. The engine only turns a track's fade around, and an answer
-  /// comes after the new direction is published, so [targets] always reads the
-  /// direction it is about to turn. A fade that waited past its session or its
-  /// engine start is dropped.
-  Future<List<EngineResult>> _inTurn(List<int> Function() targets) {
+  /// Starts [fades] once the engine has answered every earlier one, so that
+  /// they read the directions those left. A fade that waited past its session
+  /// or its engine start is dropped.
+  Future<List<EngineResult>> _inTurn(
+    List<Future<EngineResult>> Function() fades,
+  ) {
     final generation = repository.mixGeneration;
     Future<List<EngineResult>> run() => repository.mixGeneration != generation
         ? Future.syncValue(const [])
-        : Future.wait([for (final channel in targets()) _toggle(channel)]);
+        : Future.wait(fades());
     final before = _running;
     final results = before == null ? run() : before.then((_) => run());
     late final Future<void> done;
@@ -92,7 +112,11 @@ class FootFadeActions {
     return results;
   }
 
-  Future<EngineResult> _toggle(int channel) {
+  /// Runs [start] with the seconds a fade of [channel] lasts now.
+  Future<EngineResult> _fade(
+    int channel,
+    Future<EngineResult> Function(double seconds) start,
+  ) {
     final durations = this.durations;
     final track = repository.state.tracks
         .where((track) => track.channel == channel)
@@ -111,7 +135,7 @@ class FootFadeActions {
         // The engine's shortest fade, for a pass of a few milliseconds.
         seconds = max(0.01, time * pass);
     }
-    return repository.toggleFade(channel: channel, seconds: seconds);
+    return start(seconds);
   }
 
   /// One step shorter (-1) or longer (1); see [FadeSettings.step].

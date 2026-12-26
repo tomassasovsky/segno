@@ -298,6 +298,13 @@ class FakeAudioEngine
   int _fadeRequest = 0;
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => _admitEdit('fadeTo', channel, (fadeIn, seconds));
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,

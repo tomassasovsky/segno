@@ -7320,10 +7320,15 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           image->generation == t->fade_generation &&
           t->fade_generation != UINT64_MAX &&
           load_i32(&t->lanes[0].a_len) > 0 &&
-          (cmd->fade.install || load_i32(&t->a_state) != LE_TRACK_EMPTY);
-      if (accepted) {
-        if (cmd->fade.install) {
+          (cmd->fade.op == LE_FADE_INSTALL || load_i32(&t->a_state) != LE_TRACK_EMPTY);
+      /* Already there, or on its way: it keeps the time it has. */
+      const int same = cmd->fade.op == LE_FADE_TO &&
+          t->fade.target == image->target;
+      if (accepted && !same) {
+        if (cmd->fade.op == LE_FADE_INSTALL) {
           t->fade.amount = image->amount;
+          t->fade.target = image->target;
+        } else if (cmd->fade.op == LE_FADE_TO) {
           t->fade.target = image->target;
         } else {
           t->fade.target = t->fade.target == 0 ? 1 : 0;

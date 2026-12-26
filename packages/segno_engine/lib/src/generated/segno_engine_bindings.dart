@@ -952,6 +952,23 @@ external int le_engine_export_track_lane_heard(
   int max_frames,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_engine_fade_to(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int in$,
+  double seconds,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
 /// Publishes a track reconstructed by le_engine_import_layer with its history
 /// (#1164, #1168): `count` entries in le_engine_export_history order
 /// (`kinds[i]`, `skipped[i]`, `starts[i]`), the first `undo_count` of them on
@@ -3675,9 +3692,14 @@ external int le_engine_timing_track_gate(
 );
 
 /// Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
-/// the opposite target on the callback, with a 0.5..30 second full traversal.
+/// the opposite target on the callback, with a full traversal of [seconds]:
+/// finite, at least 0.01 and as long as asked, so a fade over several passes
+/// of a long loop is never cut short.
+/// Fade to moves the track to full level ([in] nonzero) or to silence. A track
+/// already there or on its way is left as it is, its time included, and the
+/// request succeeds, so a late or repeated one does no harm.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
-/// Both use bounded receipt storage and leave the image unchanged on refusal.
+/// All use bounded receipt storage and leave the image unchanged on refusal.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
