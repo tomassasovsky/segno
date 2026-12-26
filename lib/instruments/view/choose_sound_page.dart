@@ -618,6 +618,7 @@ String? abletonUnplayableText(
   null => null,
   PresetUnplayable.deviceNotSupported =>
     l10n.instrumentsAbletonDeviceNotSupported,
+  PresetUnplayable.rackNotSupported => l10n.instrumentsAbletonRackNotSupported,
   PresetUnplayable.partNotSupported => l10n.instrumentsAbletonPartNotSupported,
   PresetUnplayable.valuesUnreadable => l10n.instrumentsAbletonPresetUnreadable,
 };

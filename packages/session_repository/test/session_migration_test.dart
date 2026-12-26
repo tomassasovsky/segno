@@ -934,8 +934,29 @@ void main() {
       expect(bundle.session.trackFadePassOverrides, isEmpty);
     });
 
+    test(
+      "schema 28 opens with its device's sound as saved (SEG-109)",
+      () async {
+        final dir = copyFixture('v28_fade_passes');
+        final original = manifestOf(dir);
+        final (:bundle, :conversion) = await repo().open(dir);
+        expect(conversion!.fromVersion, 28);
+        expect(conversion.manifest, {
+          ...original,
+          'version': Session.formatVersion,
+        });
+        expect(conversion.notes, isEmpty);
+        final sound =
+            bundle.session.instruments.definitions[2].sound
+                as SessionAbletonSound;
+        expect(sound.wavetables, isEmpty);
+        expect(sound.zones, isEmpty);
+        expect(sound.effects, isEmpty);
+      },
+    );
+
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v28_fade_passes');
+      final dir = copyFixture('v29_rack_sound');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1014,6 +1035,19 @@ void main() {
             'Filter_Frequency': 640,
             'Envelope1_Release': 0.25,
           },
+          wavetables: ['Wavetables/Test/Ramp.wav'],
+          zones: [
+            SessionSampleZone(
+              place: 'Samples/Test/Click.wav',
+              values: {'RootKey': 60},
+            ),
+          ],
+          effects: [
+            SessionSoundEffect(
+              device: 'Saturator',
+              values: {'On': 1, 'PreDrive': 6},
+            ),
+          ],
         ),
       );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
@@ -1072,7 +1106,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v28_fade_passes'));
+        final manifest = manifestOf(copyFixture('v29_rack_sound'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
