@@ -182,10 +182,17 @@ class TakesRepository {
   Future<void> setKept(String takeId, {required bool kept}) =>
       _store.change(takeId, (record) => record.copyWith(kept: kept));
 
-  /// The path of an own folder for the files that are made of a take to
-  /// [share], which is made when it is not there.
-  Future<String> sendFolder(String takeId) =>
-      _documents.folder('send-${TakeStore.safe(takeId)}');
+  /// The path of the folder for the files that are made of a take to [share].
+  /// It is empty: what was sent before is only a copy, and takes room.
+  ///
+  /// Throws: a [FileSystemException] when the folder cannot be emptied.
+  Future<String> sendFolder() async {
+    final path = await _documents.folder('send');
+    await for (final entry in Directory(path).list()) {
+      await entry.delete(recursive: true);
+    }
+    return path;
+  }
 
   /// Hands the files at [paths] to another app.
   ///

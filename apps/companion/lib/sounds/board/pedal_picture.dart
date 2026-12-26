@@ -36,7 +36,7 @@ class _PedalSwitchState extends State<PedalSwitch> {
     final PedalSwitch(:name, :face, :isOn, :onTap) = widget;
     final isStill = context.isStill;
     final picture = face == null
-        ? _PlainPedal(name: name, isOn: isOn)
+        ? PlainPedal(name: name, isOn: isOn)
         : FxStompPedal(face: face);
     return Listener(
       onPointerDown: (_) => _press(down: true),
@@ -64,9 +64,13 @@ class _PedalSwitchState extends State<PedalSwitch> {
   }
 }
 
-/// A pedal that nobody drew: a hosted plugin.
-class const _PlainPedal({required final String name, required final bool isOn})
-    extends StatelessWidget {
+/// A pedal that nobody drew: a hosted plugin, or one that is newer than this
+/// app.
+class const PlainPedal({
+  required final String name,
+  required final bool isOn,
+  super.key,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;

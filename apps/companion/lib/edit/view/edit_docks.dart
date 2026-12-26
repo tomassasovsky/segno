@@ -4,7 +4,9 @@ import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/edit_text.dart';
 import 'package:companion/edit/grid/track_rows.dart';
 import 'package:companion/edit/grid/trim.dart';
+import 'package:companion/edit/part/part_dock.dart';
 import 'package:companion/edit/square/square_dock.dart';
+import 'package:companion/edit/track/track_dock.dart';
 import 'package:companion/edit/view/edit_dock.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -29,14 +31,8 @@ class const EditDocks({super.key}) extends StatelessWidget {
           _Fetching(fetch: fetch, name: edit.tracks[fetch.track].name),
         switch (pick) {
           SquarePick() => SquareDock(ready: ready, pick: pick),
-          PartPick(:final column) => EditDock(
-            title: partText(l10n, edit.partAt(column)),
-            child: const SizedBox.shrink(),
-          ),
-          TrackPick(:final track) => EditDock(
-            title: edit.tracks[track].name,
-            child: const SizedBox.shrink(),
-          ),
+          PartPick(:final column) => PartDock(edit: edit, column: column),
+          TrackPick(:final track) => TrackDock(edit: edit, track: track),
           null when ready.hasLoops => EditDock(
             title: l10n.editWholeSong,
             canClose: false,

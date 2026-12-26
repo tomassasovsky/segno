@@ -157,11 +157,13 @@ class const _Board({
                         label: l10n.soundsEveryKnob(pedal.name),
                         radius: context.spacing.pill,
                         child: Center(
-                          child: Text(
-                            l10n.soundsAllKnobs,
-                            maxLines: 1,
-                            style: context.type.small.copyWith(
-                              color: context.colors.dim,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              l10n.soundsAllKnobs,
+                              style: context.type.small.copyWith(
+                                color: context.colors.dim,
+                              ),
                             ),
                           ),
                         ),

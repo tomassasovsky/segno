@@ -298,6 +298,97 @@ void main() {
       );
     });
 
+    group('a dialog', () {
+      blocTest<SoundsCubit, SoundsState>(
+        'has the shelf once the console says it',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          expect(cubit.state.shelf, isNull);
+          console.shelf();
+          await heard();
+        },
+        verify: (cubit) => expect(cubit.state.shelf, SoundsConsole.shelfInfo),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'adds a pedal after the last one',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit.addPedal('Overdrive');
+        },
+        verify: (_) => expect(console.sent, const [
+          AddPedal(chain: 'input:0', index: 2, look: 'Overdrive'),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'adds a pedal to the chain at the end of the cable, and counts only '
+        'the pedals there',
+        setUp: () => console.board('track:0', [
+          const BoardRun(
+            chains: ['input:0', 'track:0'],
+            pedals: [SoundsConsole.reverb, SoundsConsole.plugin],
+          ),
+        ]),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(0))
+            ..addPedal('Overdrive');
+        },
+        verify: (_) => expect(console.sent, const [
+          AddPedal(chain: 'track:0', index: 1, look: 'Overdrive'),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'adds a pedal for all inputs of a track with several',
+        setUp: () => console.twoCables(shared: []),
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(0))
+            ..addPedal('Overdrive');
+        },
+        verify: (_) => expect(console.sent, const [
+          AddPedal(chain: 'track:0', index: 0, look: 'Overdrive'),
+        ]),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'adds nothing to a board the console did not say yet',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..choose(const BoardPlace.track(5))
+            ..addPedal('Overdrive');
+        },
+        verify: (_) => expect(console.sent, isEmpty),
+      );
+
+      blocTest<SoundsCubit, SoundsState>(
+        'takes a pedal off its own chain, and loads a sound or none',
+        build: build,
+        act: (cubit) async {
+          await heard();
+          cubit
+            ..removePedal(SoundsConsole.delay)
+            ..loadSound('vocal-double')
+            ..loadSound(null);
+        },
+        verify: (_) => expect(console.sent, const [
+          RemovePedal(chain: 'input:0', slot: 'd'),
+          LoadSound(spot: 'input:0', sound: 'vocal-double'),
+          LoadSound(spot: 'input:0', sound: null),
+        ]),
+      );
+    });
+
     test('lets go of everything when it closes', () async {
       final cubit = build();
       await heard();

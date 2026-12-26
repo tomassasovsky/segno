@@ -177,6 +177,7 @@ class FxStompSpec {
   /// Creates an [FxStompSpec].
   const new({
     required this.face,
+    required this.knobs,
     required this.name,
     required this.base,
     required this.font,
@@ -199,6 +200,10 @@ class FxStompSpec {
 
   /// The enclosure kind.
   final FxStompFaceKind face;
+
+  /// How many knobs the pedal has when it is new, for a picture where nothing
+  /// says which controls there are.
+  final int knobs;
 
   /// The name printed on the pedal.
   ///
@@ -295,6 +300,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // treadle
   'Overdrive': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 2,
     name: 'Overdrive',
     base: Color(0xFF1B1C1F),
     font: 'Shrikhand',
@@ -307,6 +313,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Distortion': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 2,
     name: 'DIST',
     base: Color(0xFF3C5FC4),
     font: 'Bungee',
@@ -318,6 +325,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Chorus': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 3,
     name: 'Chorus',
     base: Color(0xFF3FBF7C),
     font: 'Pacifico',
@@ -328,6 +336,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Modulation': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 4,
     name: 'MOD',
     base: Color(0xFF6A3FD0),
     font: 'Audiowide',
@@ -341,6 +350,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Delay': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 4,
     name: 'DELAY',
     base: Color(0xFF1FB8C2),
     font: 'Righteous',
@@ -351,6 +361,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Dub delay': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 4,
     name: 'DUB',
     base: Color(0xFFD5838F),
     base2: Color(0xFF2C7A3E),
@@ -364,6 +375,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Spring reverb': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 2,
     name: 'Spring',
     base: Color(0xFF132A44),
     font: 'Rye',
@@ -376,6 +388,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'High-pass gate': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 2,
     name: 'GATE',
     base: Color(0xFFF5F3F0),
     font: 'Bebas Neue',
@@ -386,6 +399,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Harmonizer': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 4,
     name: 'Harmony',
     base: Color(0xFFBFE6DF),
     font: 'Lobster',
@@ -398,6 +412,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Tremolo': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 2,
     name: 'Tremolo',
     base: Color(0xFF7A1F2B),
     font: 'Lobster',
@@ -411,6 +426,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Echo': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 3,
     name: 'ECHO',
     base: Color(0xFF2F5A47),
     font: 'Bungee',
@@ -423,6 +439,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Smart tune': FxStompSpec(
     face: FxStompFaceKind.treadle,
+    knobs: 4,
     name: 'TUNE',
     base: Color(0xFFDFE2E3),
     font: 'Space Mono',
@@ -436,6 +453,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // dial
   'Volume': FxStompSpec(
     face: FxStompFaceKind.dial,
+    knobs: 1,
     name: 'VOLUME',
     base: Color(0xFFF3EAD6),
     base2: Color(0xFFCDBF9F),
@@ -450,6 +468,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // box
   'Reverb': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 4,
     name: 'REVERB',
     base: Color(0xFF2F6F86),
     font: 'Monoton',
@@ -460,6 +479,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Ambience': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 3,
     name: 'Ambience',
     base: Color(0xFF0A0F3A),
     font: 'Audiowide',
@@ -470,6 +490,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Dub reverb': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 2,
     name: 'DUB VERB',
     base: Color(0xFFB0120F),
     font: 'Shrikhand',
@@ -481,6 +502,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Amp': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 5,
     name: 'Amp',
     base: Color(0xFFE3A73C),
     font: 'Fascinate',
@@ -492,6 +514,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Octaver': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 4,
     name: 'OCTAVES',
     base: Color(0xFF2B1A4A),
     font: 'Righteous',
@@ -502,6 +525,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Slicer': FxStompSpec(
     face: FxStompFaceKind.box,
+    knobs: 3,
     name: 'SLICER',
     base: Color(0xFFEFE8D6),
     font: 'Bebas Neue',
@@ -512,6 +536,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // window
   'Pitch shift': FxStompSpec(
     face: FxStompFaceKind.window,
+    knobs: 2,
     name: 'PITCH',
     base: Color(0xFF3FB6D6),
     panel: Color(0xFFF6B2CF),
@@ -522,6 +547,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Pumper': FxStompSpec(
     face: FxStompFaceKind.window,
+    knobs: 2,
     name: 'PUMPER',
     base: Color(0xFF0A2A78),
     panel: Color(0xFFF5A52E),
@@ -533,6 +559,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Transient': FxStompSpec(
     face: FxStompFaceKind.window,
+    knobs: 3,
     name: 'TRANSIENT',
     base: Color(0xFF1F2226),
     panel: Color(0xFF7BC46C),
@@ -544,6 +571,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Doubler': FxStompSpec(
     face: FxStompFaceKind.window,
+    knobs: 2,
     name: 'Doubler',
     base: Color(0xFFD2D3D6),
     panel: Color(0xFFEAA6D0),
@@ -556,6 +584,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // module
   'Compressor': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 5,
     name: 'COMP',
     base: Color(0xFF0D1D33),
     font: 'Bebas Neue',
@@ -567,6 +596,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Four-band EQ': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 6,
     name: 'EQ',
     base: Color(0xFF1B1C1F),
     font: 'Bebas Neue',
@@ -579,6 +609,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Parametric EQ': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 5,
     name: 'PARA EQ',
     base: Color(0xFFB5B4B5),
     font: 'Bebas Neue',
@@ -589,6 +620,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Low-pass filter': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 4,
     name: 'LPF',
     base: Color(0xFFC9C8C9),
     font: 'Bebas Neue',
@@ -600,6 +632,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Vinyl': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 4,
     name: 'VINYL',
     base: Color(0xFF122238),
     font: 'Lobster',
@@ -611,6 +644,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Degrade': FxStompSpec(
     face: FxStompFaceKind.module,
+    knobs: 3,
     name: 'DEGRADE',
     base: Color(0xFF8A3F0C),
     font: 'Press Start 2P',
@@ -622,6 +656,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   // rocker
   'Wah': FxStompSpec(
     face: FxStompFaceKind.rocker,
+    knobs: 0,
     name: 'Wah',
     base: Color(0xFF141517),
     font: 'Shrikhand',
@@ -630,6 +665,7 @@ const Map<String, FxStompSpec> kFxStompSpecs = {
   ),
   'Whammy': FxStompSpec(
     face: FxStompFaceKind.rocker,
+    knobs: 0,
     name: 'WHAM',
     base: Color(0xFFA3171C),
     font: 'Bungee',

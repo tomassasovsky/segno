@@ -83,12 +83,17 @@ void main() {
       await tester.tap(find.text(Tryout.l10n.tabTakes));
       await app.go(tester);
 
-      await tester.tap(find.text(Tryout.l10n.takesDownload));
       final edit = find.widgetWithText(CompanionButton, Tryout.l10n.takesEdit);
-      await app.waitFor(tester, edit);
       await tester.tap(edit);
+      // Its size comes first.
+      await app.waitFor(tester, find.textContaining(' MB'));
       await app.go(tester);
-      expect(find.byType(EditPage), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(CompanionButton, Tryout.l10n.takesDownload).last,
+      );
+      await app.waitFor(tester, find.byType(EditPage));
+      await app.go(tester);
+      expect(find.text(Tryout.l10n.takesDownloadTitle), findsNothing);
       await app.waitFor(tester, find.text(Tryout.l10n.editTrackLoop));
 
       // Edit covers the tabs, and what gives their text its style.

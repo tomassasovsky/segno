@@ -197,7 +197,7 @@ class EditCubit extends Cubit<EditState> {
       ready.copyWith(
         history: history,
         held: () => null,
-        pick: () => _stillIn(edit, ready.pick),
+        pick: () => _stillIn(edit, ready.pick, before: ready.edit),
       ),
     );
     unawaited(_save(edit));
@@ -205,8 +205,13 @@ class EditCubit extends Cubit<EditState> {
     unawaited(_draw());
   }
 
-  /// [pick] in [edit], or null when what it is of is not in there.
-  static EditPick? _stillIn(TakeEdit edit, EditPick? pick) {
+  /// What was picked in [before] as it is in [edit], or null when it is not in
+  /// there.
+  static EditPick? _stillIn(
+    TakeEdit edit,
+    EditPick? pick, {
+    required TakeEdit before,
+  }) {
     final columns = edit.columns;
     switch (pick) {
       case SquarePick(:final square, :final bar):
@@ -217,8 +222,10 @@ class EditCubit extends Cubit<EditState> {
             bar < edit.barsIn(square);
         return SquarePick(square, bar: hasBar ? bar : null);
       case PartPick(:final column):
-        if (column >= columns.length) return null;
-        return PartPick(edit.partAt(column).from);
+        // It can be at another place now.
+        final part = before.columns[column].part;
+        final from = columns.indexWhere((column) => column.part == part);
+        return from < 0 ? null : PartPick(from);
       case TrackPick() || null:
         return pick;
     }
@@ -387,6 +394,14 @@ class EditCubit extends Cubit<EditState> {
   void _pick(EditReady ready, EditPick? pick, {EditScope? scope}) {
     emit(ready.copyWith(pick: () => pick, scope: scope));
     if (ready.isLooping) _playOn();
+  }
+
+  /// Shows the take as [layout]. Nothing is picked in the other one.
+  void show(EditLayout layout) {
+    release();
+    if (state case final EditReady ready when ready.layout != layout) {
+      _pick(ready.copyWith(layout: layout), null);
+    }
   }
 
   void setScope(EditScope scope) =>

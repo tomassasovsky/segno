@@ -62,6 +62,17 @@ String takeFacts(AppLocalizations l10n, Take take, {required DateTime now}) => [
   lengthText(l10n, take.heardLength),
 ].join(', ');
 
+/// What is in the song when [take] is sent.
+String songText(AppLocalizations l10n, Take take) {
+  final length = timeText(take.heardLength);
+  return switch ((take.isTrimmed, take.isBalanced)) {
+    (true, true) => l10n.takesSendTrimmed(length),
+    (true, false) => l10n.takesSendOnlyTrimmed(length),
+    (false, true) => l10n.takesSendOnlyBalanced(length),
+    (false, false) => length,
+  };
+}
+
 /// The one thing to know of [take] in the list, or null when it is just there.
 String? takeStatus(
   AppLocalizations l10n,

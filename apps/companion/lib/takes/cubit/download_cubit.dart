@@ -1,19 +1,28 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:takes_repository/takes_repository.dart';
 
 part 'download_state.dart';
 
-/// The download that goes on whatever page is open. It gives it the console's
-/// new access when a link comes back.
+/// The downloads that go on whatever page is open. It gives them the console's
+/// new access when a link comes back, and goes on with the tracks of a take
+/// that another download came before.
 class DownloadCubit extends Cubit<DownloadState> {
   new({required this._console, required this._takes})
     : _isOnline = _console.state.link == ConsoleLinkStatus.online,
       super(const DownloadState()) {
     _hearing = [
+      // Before the downloads: one that ends has its take here already.
+      _takes.local.listen((local) {
+        _whole = {
+          for (final take in local)
+            if (take.folder?.files == TakeFiles.everyTrack) take.id,
+        };
+      }),
       _takes.download.listen(_heard),
       _console.states.listen(_linked),
     ];
@@ -28,37 +37,81 @@ class DownloadCubit extends Cubit<DownloadState> {
   late final List<StreamSubscription<void>> _hearing;
   bool _isOnline;
   Timer? _retry;
+  Set<String> _whole = const {};
 
-  /// Gets every track of a take in place of what comes now, to edit it. It
-  /// keeps the [name] and the time [at] it has now.
-  Future<void> getTracks(
-    String takeId, {
-    required String name,
-    required DateTime? at,
-  }) async {
+  /// The takes whose tracks are to come and are not here yet. The repository
+  /// gets one take at a time and forgets the one before, so this does not. The
+  /// last one is the next.
+  final List<String> _wanted = [];
+
+  /// Gets every track of a take in place of what comes now, which goes on after
+  /// it. The console has to be there.
+  Future<void> getTracks(String takeId) async {
     final access = _console.access;
-    if (access == null || !_isOnline) return;
+    final item = _itemOf(takeId);
+    if (access == null || item == null || !_isOnline) return;
     await _takes.get(
       takeId,
       access: access,
       files: TakeFiles.everyTrack,
-      name: name,
-      at: at,
+      name: item.name,
+      at: item.at,
     );
   }
+
+  /// Does not get the tracks of a take any more. What came stays, for the next
+  /// time.
+  Future<void> stop(String takeId) async {
+    _wanted.remove(takeId);
+    if (state.of(takeId) != null) return await _takes.stopDownload();
+    emit(DownloadState(download: state.download, next: _next));
+  }
+
+  TakeItem? _itemOf(String takeId) => _console
+      .value<TakesInfo>(StateKeys.takes)
+      ?.items
+      .where((item) => item.id == takeId)
+      .firstOrNull;
+
+  List<String> get _next => [
+    for (final id in _wanted)
+      if (id != _current) id,
+  ];
+
+  String? _current;
 
   void _heard(TakeDownload? download) {
     _retry?.cancel();
     if (download?.halt == DownloadHalt.console && _isOnline) {
       _retry = Timer(_again, _resume);
     }
-    emit(DownloadState(download: download));
+    final before = state.download;
+    final hadTracks = before?.files == TakeFiles.everyTrack;
+    _current = download?.takeId;
+    if (download?.files == TakeFiles.everyTrack) {
+      _wanted.remove(_current);
+      if (download?.halt != DownloadHalt.gone) _wanted.add(_current!);
+    } else if (download == null && hadTracks) {
+      _wanted.remove(before!.takeId);
+    }
+    emit(
+      DownloadState(
+        download: download,
+        next: _next,
+        finished:
+            download == null && hadTracks && _whole.contains(before!.takeId)
+            ? before.takeId
+            : null,
+      ),
+    );
+    if (download == null) _goOn();
   }
 
   void _linked(ConsoleState console) {
     final wasOnline = _isOnline;
     _isOnline = console.link == ConsoleLinkStatus.online;
     if (!_isOnline || wasOnline) return;
+    if (state.download == null) return _goOn();
     switch (state.download?.halt) {
       // There may be room by now.
       case DownloadHalt.console || DownloadHalt.space:
@@ -75,6 +128,13 @@ class DownloadCubit extends Cubit<DownloadState> {
     if (_console.access case final access? when _isOnline) {
       unawaited(_takes.resume(access));
     }
+  }
+
+  /// Gets the tracks that another download came before.
+  void _goOn() {
+    // One that the console deleted meanwhile never comes.
+    if (_isOnline) _wanted.removeWhere((id) => _itemOf(id) == null);
+    if (_wanted.lastOrNull case final takeId?) unawaited(getTracks(takeId));
   }
 
   @override

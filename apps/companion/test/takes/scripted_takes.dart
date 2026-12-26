@@ -124,6 +124,52 @@ class ScriptedTakes extends Mock implements TakesRepository {
     _plays = true;
   }
 
+  /// The path of each file that was shared, and what sharing fails with.
+  final List<String> shared = [];
+  ShareException? noMenu;
+
+  @override
+  Future<void> setTrim(String takeId, TakeStretch stretch) async {
+    calls.add('setTrim $takeId ${stretch.from} ${stretch.to}');
+    if (_plays) hear(null);
+    _plays = false;
+    _change(takeId, trim: stretch);
+  }
+
+  @override
+  Future<void> setBalance(String takeId, TakeBalance balance) async {
+    calls.add('setBalance $takeId');
+    _change(takeId, balance: balance);
+  }
+
+  TakeBalance balanceOf(String takeId) =>
+      _local.firstWhere((take) => take.id == takeId).balance;
+
+  void _change(String takeId, {TakeStretch? trim, TakeBalance? balance}) {
+    keep([
+      for (final take in _local)
+        if (take.id == takeId)
+          LocalTake(
+            id: take.id,
+            folder: take.folder,
+            trim: trim ?? take.trim,
+            balance: balance ?? take.balance,
+            kept: take.kept,
+          )
+        else
+          take,
+    ]);
+  }
+
+  @override
+  Future<String> sendFolder() async => '/send';
+
+  @override
+  Future<void> share(List<String> paths) async {
+    if (noMenu case final exception?) throw exception;
+    shared.addAll(paths);
+  }
+
   @override
   Future<void> setKept(String takeId, {required bool kept}) async =>
       calls.add('setKept $takeId $kept');

@@ -2,6 +2,7 @@
 library;
 
 import 'package:companion/app/app.dart';
+import 'package:companion/edit/edit.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,9 +63,25 @@ void main() {
         await app.go(tester);
         await show('take');
       }
-      await tester.tap(find.text(l10n.takesDownload));
       final edit = find.widgetWithText(CompanionButton, l10n.takesEdit);
-      await app.waitFor(tester, edit);
+      await tester.tap(edit);
+      await app.waitFor(tester, find.textContaining(' MB'));
+      await app.go(tester);
+      await show('take-download');
+      await tester.tap(
+        find.widgetWithText(CompanionButton, l10n.takesDownload).last,
+      );
+      await app.waitFor(tester, find.byType(EditPage));
+      await app.go(tester);
+      await tester.tap(find.bySemanticsLabel(l10n.takesBack));
+      await app.go(tester);
+      // The tracks in their colours.
+      await app.waitFor(
+        tester,
+        find.byWidgetPredicate(
+          (widget) => widget is StackedWave && widget.cuts.isNotEmpty,
+        ),
+      );
       await app.go(tester);
       await show('take-here');
       await tester.tap(edit);

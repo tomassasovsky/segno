@@ -68,7 +68,7 @@ class const SongRow({
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: context.type.small.copyWith(
-                              color: isOpen ? _onInkDim : colors.dim,
+                              color: isOpen ? colors.onInkDim : colors.dim,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
@@ -86,7 +86,7 @@ class const SongRow({
             width: scale(46),
             height: scale(76),
             child: DefaultTextStyle.merge(
-              style: TextStyle(color: isOpen ? _onInkDim : colors.dim),
+              style: TextStyle(color: isOpen ? colors.onInkDim : colors.dim),
               child: trailing,
             ),
           ),
@@ -95,9 +95,6 @@ class const SongRow({
     );
   }
 }
-
-/// Second rank on the white ground of the open song.
-const Color _onInkDim = Color(0xFF6B6B75);
 
 /// Moves a song in the set: dragged, with the arrow keys, or step by step with
 /// a screen reader.

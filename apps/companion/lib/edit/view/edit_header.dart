@@ -43,6 +43,7 @@ class const EditHeader({
               spacing: scale(6),
               children: const [
                 _Loop(),
+                _Layouts(),
                 Expanded(child: _PlayOrStop()),
               ],
             ),
@@ -50,6 +51,9 @@ class const EditHeader({
         ),
       );
     }
+    final isMix = context.select<EditCubit, bool>(
+      (cubit) => (cubit.state as EditReady).layout == EditLayout.mix,
+    );
     return Padding(
       padding: context.isWide
           ? EdgeInsets.only(top: scale(14), bottom: scale(12))
@@ -58,8 +62,10 @@ class const EditHeader({
         spacing: scale(8),
         children: [
           const EditBack(),
-          const Expanded(child: _Name()),
-          if (context.isWide) _Zoom(onOut: onZoomOut, onIn: onZoomIn),
+          const Expanded(flex: 3, child: _Name()),
+          const _Layouts(),
+          if (context.isWide) const Spacer(),
+          if (context.isWide && !isMix) _Zoom(onOut: onZoomOut, onIn: onZoomIn),
           const _UndoRedo(),
           const _Loop(),
           const _PlayOrStop(),
@@ -115,6 +121,33 @@ class const _Name() extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The loops or the levels. A take without loops has its levels under it.
+class const _Layouts() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final (hasLoops, layout) = context.select<EditCubit, (bool, EditLayout)>((
+      cubit,
+    ) {
+      final ready = cubit.state as EditReady;
+      return (ready.hasLoops, ready.layout);
+    });
+    if (!hasLoops) return const SizedBox.shrink();
+    return ConstrainedBox(
+      // Large words get smaller before they push the others out.
+      constraints: BoxConstraints(maxWidth: context.scale(190)),
+      child: CompanionSegmented<EditLayout>(
+        segments: {
+          EditLayout.loops: l10n.editLoops,
+          EditLayout.mix: l10n.editMix,
+        },
+        selected: layout,
+        onSelected: context.read<EditCubit>().show,
       ),
     );
   }

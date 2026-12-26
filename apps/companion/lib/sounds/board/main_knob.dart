@@ -23,7 +23,6 @@ class const MainKnob({
       final settings = cubit.state.settingsOf(pedal);
       return (settings?.values[control.index], settings?.on ?? false);
     });
-    final choices = control.choices;
     return Opacity(
       opacity: isOn ? 1 : .45,
       child: LevelSlider(
@@ -32,13 +31,9 @@ class const MainKnob({
         semanticLabel: context.l10n.soundsKnobOf(control.label, pedal.name),
         color: color,
         value: value?.setting ?? control.rest,
-        text: value == null
-            ? '–'
-            : control.textAt(value.setting, text: value.text),
-        textAt: choices == null
-            ? null
-            : (setting) => control.textAt(setting, text: ''),
-        steps: choices == null || choices.length < 2 ? null : choices.length,
+        text: control.textOf(value),
+        textAt: control.words,
+        steps: control.steps,
         resetValue: control.rest,
         onChanged: value == null
             ? null

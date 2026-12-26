@@ -1,18 +1,40 @@
 part of 'download_cubit.dart';
 
-/// The take that comes to this device, if one does.
-class const DownloadState({final TakeDownload? download}) extends Equatable {
+/// The takes that come to this device.
+class const DownloadState({
+  /// The one that comes now, or that waits to go on.
+  final TakeDownload? download,
+
+  /// The ids of the takes whose tracks come after it.
+  final List<String> next = const [],
+
+  /// The take whose tracks were all here just now.
+  final String? finished,
+}) extends Equatable {
   /// The download of the take [takeId], or null when none runs or waits.
   TakeDownload? of(String takeId) =>
       download?.takeId == takeId ? download : null;
 
   /// Whether the take [takeId] comes, now or once the console lets it.
-  bool isComing(String takeId) => switch (of(takeId)) {
-    TakeDownload(:final halt) =>
-      halt != DownloadHalt.space && halt != DownloadHalt.gone,
-    null => false,
+  bool isComing(String takeId) =>
+      next.contains(takeId) ||
+      switch (of(takeId)) {
+        TakeDownload(:final halt) =>
+          halt != DownloadHalt.space && halt != DownloadHalt.gone,
+        null => false,
+      };
+
+  /// The download of every track of the take [takeId], or null when none runs
+  /// or waits.
+  TakeDownload? tracksOf(String takeId) => switch (of(takeId)) {
+    final download? when download.files == TakeFiles.everyTrack => download,
+    _ => null,
   };
 
+  /// Whether every track of the take [takeId] comes.
+  bool areComing(String takeId) =>
+      isComing(takeId) && (next.contains(takeId) || tracksOf(takeId) != null);
+
   @override
-  List<Object?> get props => [download];
+  List<Object?> get props => [download, next, finished];
 }

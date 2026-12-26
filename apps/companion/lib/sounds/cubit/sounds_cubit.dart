@@ -21,6 +21,11 @@ class SoundsCubit extends Cubit<SoundsState> {
       _console.watchValue<TransportInfo>(StateKeys.transport),
       (transport) => _isPlaying = transport?.playing ?? false,
     );
+    _hear(
+      _hearing,
+      _console.watchValue<ShelfInfo>(StateKeys.shelf),
+      (shelf) => _shelf = shelf,
+    );
     _show();
   }
 
@@ -45,6 +50,7 @@ class SoundsCubit extends Cubit<SoundsState> {
   KnobsInfo? _knobs;
   int? _pickedInput;
   bool _isPlaying = false;
+  ShelfInfo? _shelf;
 
   void _hear<T>(
     List<StreamSubscription<void>> among,
@@ -125,6 +131,7 @@ class SoundsCubit extends Cubit<SoundsState> {
         knobs: _knobs,
         pickedInput: _pickedInput,
         isPlaying: _isPlaying,
+        shelf: _shelf,
       ),
     );
   }
@@ -246,6 +253,37 @@ class SoundsCubit extends Cubit<SoundsState> {
         SetPedalOn(chain: pedal.chain, slot: pedal.slot, on: !settings.on),
       ),
     );
+  }
+
+  /// Puts a new pedal at the end of the board: on the cable that all inputs of
+  /// a track share, when it has several. [look] is that of its choice.
+  void addPedal(String look) {
+    final end = _board?.runs.lastOrNull;
+    final chain = end?.chains.lastOrNull;
+    if (end == null || chain == null) return;
+    unawaited(
+      _console.send(
+        AddPedal(
+          chain: chain,
+          // The cable can run through the chain of an input first.
+          index: end.pedals.where((pedal) => pedal.chain == chain).length,
+          look: look,
+        ),
+      ),
+    );
+  }
+
+  /// Takes [pedal] off the board.
+  void removePedal(PedalInfo pedal) => unawaited(
+    _console.send(RemovePedal(chain: pedal.chain, slot: pedal.slot)),
+  );
+
+  /// Puts the pedals of the ready sound with the id [sound] in place of all on
+  /// the board, or none when it is null.
+  void loadSound(String? sound) {
+    final spot = _spot;
+    if (spot == null) return;
+    unawaited(_console.send(LoadSound(spot: spot.text, sound: sound)));
   }
 
   /// Switches every pedal of the board off, or on again when none is on.

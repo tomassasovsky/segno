@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:edit_repository/edit_repository.dart';
 import 'package:takes_repository/takes_repository.dart';
 
@@ -58,6 +60,7 @@ const _looped = 6;
 
 /// The indexes of some tracks of [drawnEdit].
 const drums = 0;
+const bass = 1;
 const guitar = 2;
 const keys = 3;
 const voice = 6;
@@ -113,6 +116,21 @@ TakeEdit drawnEdit({bool named = true}) {
         ),
     ],
   );
+}
+
+/// [drawnEdit] with the levels, places and timing of the drawing.
+TakeEdit drawnMix() {
+  const levels = [1.3, -1.4, -.9, -2.3, -5.6, -5.0, -8.2, -2.3];
+  const pans = [0.0, 0.0, -.32, .32, .44, 0.0, 0.0, -.2];
+  var edit = drawnEdit().mixTrack(bass, late: 72 * rate ~/ 1000);
+  for (final (track, level) in levels.indexed) {
+    edit = edit.mixTrack(
+      track,
+      level: math.pow(10, level / 20).toDouble(),
+      pan: pans[track],
+    );
+  }
+  return edit;
 }
 
 /// A take of two inputs without a loop.

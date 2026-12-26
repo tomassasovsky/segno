@@ -30,6 +30,7 @@ final class const EditReady({
 
   /// What a finger has made of it that is still down. It is no step yet.
   final TakeEdit? held,
+  final EditLayout layout = EditLayout.loops,
   final EditPick? pick,
 
   /// How far a change of the picked square goes.
@@ -86,6 +87,7 @@ final class const EditReady({
   EditReady copyWith({
     EditHistory? history,
     TakeEdit? Function()? held,
+    EditLayout? layout,
     EditPick? Function()? pick,
     EditScope? scope,
     bool? isPlaying,
@@ -97,6 +99,7 @@ final class const EditReady({
     name: name,
     history: history ?? this.history,
     held: held == null ? this.held : held(),
+    layout: layout ?? this.layout,
     pick: pick == null ? this.pick : pick(),
     scope: scope ?? this.scope,
     isPlaying: isPlaying ?? this.isPlaying,
@@ -111,6 +114,7 @@ final class const EditReady({
     name,
     history,
     held,
+    layout,
     pick,
     scope,
     isPlaying,
@@ -119,6 +123,15 @@ final class const EditReady({
     fetch,
     notice,
   ];
+}
+
+/// How the take is shown.
+enum EditLayout {
+  /// As squares, with a dock for what is picked.
+  loops,
+
+  /// As the levels of its tracks.
+  mix,
 }
 
 /// Which recording of a track: as it was heard, or without its pedals.

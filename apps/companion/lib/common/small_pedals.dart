@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/widgets.dart';
@@ -49,11 +47,7 @@ class const SmallPedal({
 }) extends StatelessWidget {
   /// The console says only which pedals there are, not where their knobs are:
   /// too small to read, but a pedal without any is none.
-  static const List<FxStompKnob> _knobs = [
-    FxStompKnob(label: '', setting: .35),
-    FxStompKnob(label: '', setting: .6),
-    FxStompKnob(label: '', setting: .45),
-  ];
+  static const List<double> _settings = [.35, .6, .45, .7, .5, .3];
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +56,10 @@ class const SmallPedal({
     return FxStompPedal(
       face: FxStompFace(
         spec: spec,
-        knobs: _knobs.sublist(0, math.min(_knobs.length, spec.face.maxKnobs)),
+        knobs: [
+          for (final setting in _settings.take(spec.knobs))
+            FxStompKnob(label: '', setting: setting),
+        ],
         led: on ? FxStompLed.on : FxStompLed.off,
         live: false,
       ),

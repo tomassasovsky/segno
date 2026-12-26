@@ -154,10 +154,6 @@ void main() {
         final path = (await folder())!.path;
         expect(File(path).parent.path, documents.root);
         expect(path, endsWith('take-_2e__2e__2f_a_2f__f1_'));
-        expect(
-          await takes.sendFolder('../a'),
-          '${documents.root}/send-_2e__2e__2f_a',
-        );
       });
 
       test('says how far it is', () async {

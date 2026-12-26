@@ -16,6 +16,9 @@ class const EditDock({
   /// Beside the title, or under it on a phone.
   final Widget? beside,
 
+  /// Whether [beside] is small enough to stay beside the title on a phone.
+  final bool isBesideSmall = false,
+
   /// Whether there is something to let go of.
   final bool canClose = true,
   super.key,
@@ -58,7 +61,7 @@ class const EditDock({
                 ConstrainedBox(
                   constraints: BoxConstraints(minHeight: scale(52)),
                   child: Row(
-                    spacing: scale(12),
+                    spacing: scale(wide ? 12 : 4),
                     children: [
                       if (wide)
                         Flexible(
@@ -75,6 +78,14 @@ class const EditDock({
                             alignment: Alignment.centerLeft,
                             child: beside,
                           ),
+                        )
+                      else if (isBesideSmall)
+                        ConstrainedBox(
+                          // Something of the title stays with large text.
+                          constraints: BoxConstraints(
+                            maxWidth: size.width * .6,
+                          ),
+                          child: beside,
                         ),
                       if (canClose)
                         CompanionButton.icon(
@@ -85,7 +96,7 @@ class const EditDock({
                     ],
                   ),
                 ),
-                if (!wide) ?beside,
+                if (!wide && !isBesideSmall) ?beside,
                 child,
               ],
             ),
@@ -93,6 +104,38 @@ class const EditDock({
         ),
       ),
     );
+  }
+}
+
+/// Buttons that go on in the next line, or to the side on a phone.
+class const DockButtons({
+  required final List<Widget> children,
+
+  /// How high each is, when that is more than a button is by itself.
+  final double minHeight = 0,
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final gap = context.scale(context.isWide ? 8 : 6);
+    final buttons = [
+      for (final child in children)
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: child,
+        ),
+    ];
+    return context.isWide
+        ? Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: buttons,
+          )
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: gap, children: buttons),
+          );
   }
 }
 

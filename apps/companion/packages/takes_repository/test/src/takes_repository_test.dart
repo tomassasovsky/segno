@@ -286,13 +286,21 @@ void main() {
     });
 
     test('hands files to the share sheet', () async {
-      final folder = await takes.sendFolder('take-1');
+      final folder = await takes.sendFolder();
       await takes.share(['$folder/song.wav']);
 
-      expect(Directory(folder).existsSync(), isTrue);
       expect(sheet.shared, [
         ['$folder/song.wav'],
       ]);
+    });
+
+    test('keeps no copy of what was sent before', () async {
+      final folder = await takes.sendFolder();
+      File('$folder/song.wav').writeAsStringSync('mix');
+      File('$folder/tracks/1.wav').createSync(recursive: true);
+
+      expect(await takes.sendFolder(), folder);
+      expect(Directory(folder).listSync(), isEmpty);
     });
   });
 }

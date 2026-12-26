@@ -5,6 +5,7 @@ import 'package:companion/takes/takes.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
+import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:takes_repository/takes_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../drawn_files.dart';
 import '../scripted_takes.dart';
 
 class _MockLinkCubit extends MockCubit<LinkState> implements LinkCubit;
@@ -26,8 +28,10 @@ void main() {
   group(TakesPage, () {
     late TakesConsole console;
     late ScriptedTakes takes;
+    late WritingEdits edits;
 
     setUp(() {
+      edits = WritingEdits(take: drawnFiles(), pictureOf: drawnPicture);
       console = TakesConsole([
         item('a', name: 'Paper Lanterns', at: DateTime.now()),
         item('b', name: 'Night Bus'),
@@ -46,7 +50,11 @@ void main() {
       when(() => link.state).thenReturn(const LinkState());
       await tester.pumpApp(
         locale: locale,
-        repositories: TestRepositories(console: console, takes: takes),
+        repositories: TestRepositories(
+          console: console,
+          takes: takes,
+          edits: edits,
+        ),
         MultiBlocProvider(
           providers: [
             BlocProvider<LinkCubit>.value(value: link),
@@ -67,6 +75,14 @@ void main() {
 
     Finder button(String label) =>
         find.widgetWithText(CompanionPlayButton, label);
+
+    bool isEnabled(WidgetTester tester, String label) =>
+        tester
+            .widget<CompanionButton>(
+              find.widgetWithText(CompanionButton, label),
+            )
+            .onPressed !=
+        null;
 
     group('on a wide screen', () {
       testWidgets('shows the newest take beside the list, and another after a '
@@ -242,52 +258,11 @@ void main() {
         });
       }
 
-      testWidgets('gets every track, and is not asked for them twice', (
-        tester,
-      ) async {
-        takes.keep([localTake('a')]);
+      testWidgets('says that the console has no tracks of it', (tester) async {
+        console.list([item('a', stems: StemsStatus.none)]);
         await pumpPage(tester);
-        expect(find.text(_l10n.takesDownloadText), findsOneWidget);
-        await tester.tap(find.text('Download'));
-        expect(takes.calls.last, 'get a everyTrack Paper Lanterns');
-
-        takes.come(comingTake('a', files: TakeFiles.everyTrack));
-        await tester.pump();
-        await tester.pump();
-        expect(find.text(_l10n.takesDownloadText), findsNothing);
-        expect(
-          tester
-              .widget<CompanionButton>(
-                find.widgetWithText(CompanionButton, 'Download'),
-              )
-              .onPressed,
-          isNull,
-        );
-        await close(tester);
-      });
-
-      testWidgets('has no tracks to get while they are made or without the '
-          'console', (tester) async {
-        bool canGet() =>
-            tester
-                .widget<CompanionButton>(
-                  find.widgetWithText(CompanionButton, 'Download'),
-                )
-                .onPressed !=
-            null;
-
-        await pumpPage(tester);
-        expect(canGet(), isTrue);
-        console.list([item('a', stems: StemsStatus.coming)]);
-        await tester.pump();
-        await tester.pump();
-        expect(canGet(), isFalse);
-        console
-          ..list([item('a')])
-          ..link(ConsoleLinkStatus.lost);
-        await tester.pump();
-        await tester.pump();
-        expect(canGet(), isFalse);
+        expect(find.text(_l10n.takesNoTracks), findsOneWidget);
+        expect(isEnabled(tester, 'Edit'), isFalse);
         await close(tester);
       });
 
@@ -297,6 +272,8 @@ void main() {
         console.list([item('a', stems: StemsStatus.coming)]);
         await pumpPage(tester);
         expect(find.text(_l10n.takesComing), findsOneWidget);
+        expect(isEnabled(tester, 'Edit'), isFalse);
+        expect(find.text(_l10n.takesBalance), findsNothing);
         expect(button('Listen'), findsOneWidget);
         await close(tester);
       });
@@ -369,7 +346,9 @@ void main() {
           ]),
       );
 
-      Finder wave() => find.byType(CompanionDrag);
+      Finder wave() => find.byWidgetPredicate(
+        (widget) => widget is CompanionDrag && widget.label == _l10n.takesPlace,
+      );
 
       testWidgets('plays from where it is tapped, in the trim', (tester) async {
         await pumpPage(tester);
@@ -439,6 +418,291 @@ void main() {
       });
     });
 
+    group('the download dialog', () {
+      Future<void> open(WidgetTester tester) async {
+        await pumpPage(tester);
+        await tester.tap(find.text('Edit'));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      testWidgets('says how much comes, and then how far it is', (
+        tester,
+      ) async {
+        await open(tester);
+        expect(find.text(_l10n.takesDownloadTitle), findsOneWidget);
+        expect(find.text('92 MB'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(CompanionButton, 'Download').last);
+        expect(takes.calls.last, 'get a everyTrack Paper Lanterns');
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('12 MB of 92 MB'), findsWidgets);
+        expect(find.text(_l10n.takesKeepOpen), findsOneWidget);
+
+        await tester.tap(find.text('Stop'));
+        await tester.pump();
+        await tester.pump();
+        expect(takes.calls, contains('stopDownload'));
+        expect(find.text(_l10n.takesKeepOpen), findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('does not start before the size is known', (tester) async {
+        takes.bytes = null;
+        await open(tester);
+        expect(
+          tester
+              .widget<CompanionButton>(
+                find.widgetWithText(CompanionButton, 'Download').last,
+              )
+              .onPressed,
+          isNull,
+        );
+        await close(tester);
+      });
+
+      testWidgets('asks for the console when it is off', (tester) async {
+        console.link(ConsoleLinkStatus.lost);
+        await open(tester);
+        expect(find.text(_l10n.takesDownloadOff), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('waits after another recording, and can be left', (
+        tester,
+      ) async {
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await open(tester);
+        takes.come(comingTake('b'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(_l10n.takesDownloadQueued), findsOneWidget);
+        await tester.tap(find.text('Stop'));
+        await tester.pump();
+        expect(find.text(_l10n.takesDownloadQueued), findsNothing);
+        expect(takes.calls, isNot(contains('stopDownload')));
+        await close(tester);
+      });
+
+      testWidgets('closed before, a message says that the tracks are here', (
+        tester,
+      ) async {
+        await open(tester);
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await tester.pump();
+        await tester.tap(find.bySemanticsLabel(_l10n.close));
+        await tester.pump();
+        takes
+          ..keep([localTake('a', files: TakeFiles.everyTrack)])
+          ..come(null);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(_l10n.takesDownloadDone), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 1));
+        await close(tester);
+      });
+    });
+
+    group('the ends', () {
+      setUp(() => takes.keep([localTake('a')]));
+
+      testWidgets('trim the take under a finger that begins beside the '
+          'picture', (tester) async {
+        await pumpPage(tester);
+        expect(
+          find.text('Drag the ends to trim · 0:00 to 2:10', findRichText: true),
+          findsOneWidget,
+        );
+        final picture = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is CompanionDrag && widget.label == _l10n.takesPlace,
+          ),
+        );
+        final finger = await tester.startGesture(
+          picture.centerLeft - const Offset(20, 0),
+        );
+        await finger.moveBy(const Offset(5, 0));
+        await finger.moveBy(Offset(picture.width / 2 - 5, 0));
+        await tester.pump();
+        expect(
+          find.textContaining('to 2:10', findRichText: true),
+          findsOneWidget,
+        );
+        expect(takes.calls, isNot(contains(startsWith('setTrim'))));
+        await finger.up();
+        await tester.pump();
+        await tester.pump();
+        final from = int.parse(
+          takes.calls
+              .firstWhere((call) => call.startsWith('setTrim'))
+              .split(' ')[2],
+        );
+        // Half of 130 s.
+        expect(from / 48000, closeTo(65, 1));
+        await close(tester);
+      });
+
+      testWidgets('move with a screen reader', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpPage(tester);
+        tester.semantics.decrease(find.semantics.byLabel(_l10n.takesEndsAt));
+        await tester.pump();
+        expect(takes.calls.last, startsWith('setTrim a 0'));
+        semantics.dispose();
+        await close(tester);
+      });
+    });
+
+    group('the balance', () {
+      testWidgets('needs every track, and gets them', (tester) async {
+        await pumpPage(tester);
+        expect(find.text(_l10n.takesBalanceNeeds), findsOneWidget);
+        await tester.tap(find.text('Download'));
+        await tester.pump();
+        expect(find.text(_l10n.takesDownloadTitle), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('has a fader for each track, and goes back to how it was', (
+        tester,
+      ) async {
+        takes.keep([localTake('a', files: TakeFiles.everyTrack)]);
+        await pumpPage(tester);
+        expect(find.byType(LevelFader), findsNWidgets(8));
+        expect(isEnabled(tester, 'As it was'), isFalse);
+
+        await tester.drag(
+          find.byType(LevelFader).first,
+          const Offset(0, 60),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        await tester.pump();
+        final moved = takes.balanceOf('a');
+        expect(moved.tracks[0], lessThan(1));
+
+        await tester.tap(find.text('As it was'));
+        await tester.pump();
+        expect(takes.balanceOf('a').isAsPlayed, isTrue);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Undo'));
+        await tester.pump();
+        expect(takes.balanceOf('a'), moved);
+        await tester.pump(const Duration(seconds: 1));
+        await close(tester);
+      });
+
+      testWidgets('a double tap puts one track back', (tester) async {
+        takes.keep([
+          localTake(
+            'a',
+            files: TakeFiles.everyTrack,
+            balance: const TakeBalance(tracks: {0: .25}),
+          ),
+        ]);
+        await pumpPage(tester);
+        final fader = tester.getCenter(find.byType(LevelFader).first);
+        await tester.tapAt(fader);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tapAt(fader);
+        await tester.pump();
+        expect(takes.balanceOf('a').isAsPlayed, isTrue);
+        await close(tester);
+      });
+
+      testWidgets('says that the files cannot be read', (tester) async {
+        edits = WritingEdits();
+        takes.keep([localTake('a', files: TakeFiles.everyTrack)]);
+        await pumpPage(tester);
+        expect(find.text(_l10n.takesUnreadable), findsOneWidget);
+        await close(tester);
+      });
+    });
+
+    group('Send', () {
+      Future<void> open(WidgetTester tester) async {
+        await pumpPage(tester);
+        await tester.tap(find.text('Send'));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+      }
+
+      Finder send() => find.widgetWithText(CompanionButton, 'Send').last;
+
+      testWidgets('writes what is chosen, says how far it is, and closes when '
+          'the share menu is gone', (tester) async {
+        takes.keep([
+          localTake(
+            'a',
+            files: TakeFiles.everyTrack,
+            trim: const TakeStretch(from: 0, to: 48000 * 100),
+            balance: const TakeBalance(tracks: {0: .5}),
+          ),
+        ]);
+        await open(tester);
+        expect(find.text('Send Paper Lanterns'), findsOneWidget);
+        expect(find.text('1:40, trimmed, with your balance'), findsOneWidget);
+        await tester.tap(find.text(_l10n.takesSendTracks));
+        await tester.pump();
+        await tester.tap(send());
+        await tester.pump();
+        expect(edits.written.single.kind, MixdownKind.everyTrack);
+
+        edits.writing!.add(const Mixdown(progress: .25));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Getting it ready: 25%'), findsOneWidget);
+
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await tester.pump();
+        await tester.pump();
+        expect(takes.shared, ['/x.wav']);
+        expect(find.text('Send Paper Lanterns'), findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('cannot give every track of a take that is only on the '
+          'console, and says what comes first', (tester) async {
+        await open(tester);
+        expect(
+          find.text('Sending first brings 92 MB to this device'),
+          findsOneWidget,
+        );
+        expect(find.text(_l10n.takesSendNeedsTracks), findsOneWidget);
+        await tester.tap(find.text(_l10n.takesSendTracks), warnIfMissed: false);
+        await tester.pump();
+        await tester.tap(send());
+        expect(takes.calls.last, 'get a mix Paper Lanterns');
+        await close(tester);
+      });
+
+      testWidgets('says why it did not work', (tester) async {
+        takes.keep([localTake('a')]);
+        await open(tester);
+        await tester.tap(send());
+        await tester.pump();
+        edits.writing!.addError(const MixdownException('/x.wav'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(_l10n.takesSendNoRoom), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('asks for the console when it is off', (tester) async {
+        console.link(ConsoleLinkStatus.lost);
+        await open(tester);
+        expect(find.text(_l10n.takesSendOff), findsOneWidget);
+        expect(tester.widget<CompanionButton>(send()).onPressed, isNull);
+        await close(tester);
+      });
+    });
+
     group('at a text size of 1.3', () {
       // The harness's own font is wider than any.
       setUpAll(loadScreenshotFonts);
@@ -463,6 +727,61 @@ void main() {
               await tester.pump();
               expect(clippedTexts(tester), isEmpty);
             }
+            await close(tester);
+          });
+
+          testWidgets('clips no track nor dialog in ${locale.languageCode} at '
+              '${size.width.toInt()}', (tester) async {
+            final l10n = lookupAppLocalizations(locale);
+            tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            takes.keep([
+              localTake(
+                'a',
+                files: TakeFiles.everyTrack,
+                trim: const TakeStretch(from: 0, to: 48000 * 100),
+                balance: const TakeBalance(tracks: {0: .5}),
+              ),
+            ]);
+            await pumpPage(
+              tester,
+              // All of the faders are on the screen.
+              size: Size(size.width, 1300),
+              locale: locale,
+            );
+            if (size == _phone) {
+              await tester.tap(find.text('Paper Lanterns'));
+              await tester.pump();
+              await tester.pump();
+            }
+            expect(find.byType(LevelFader), findsWidgets);
+            expect(clippedTexts(tester), isEmpty);
+            await tester.tap(find.text(l10n.takesSend));
+            await tester.pump();
+            await tester.pump();
+            expect(find.byType(CompanionDialog), findsOneWidget);
+            expect(clippedTexts(tester), isEmpty);
+            await close(tester);
+
+            takes.keep([]);
+            await pumpPage(
+              tester,
+              // All of the faders are on the screen.
+              size: Size(size.width, 1300),
+              locale: locale,
+            );
+            if (size == _phone) {
+              await tester.tap(find.text('Paper Lanterns'));
+              await tester.pump();
+              await tester.pump();
+            }
+            await tester.tap(find.text(l10n.takesEdit));
+            await tester.pump();
+            await tester.pump();
+            expect(find.byType(CompanionDialog), findsOneWidget);
+            expect(clippedTexts(tester), isEmpty);
             await close(tester);
           });
         }

@@ -20,6 +20,9 @@ class CompanionColors extends ThemeExtension<CompanionColors> {
   /// Text on [ink] and on a track's colour.
   final Color onInk = const Color(0xFF111111);
 
+  /// Captions on what is chosen.
+  final Color onInkDim = const Color(0xFF6B6B75);
+
   /// The ground of a dock, a dialog and a row of segments.
   final Color card = const Color(0xFF17171C);
 

@@ -19,6 +19,10 @@ class const SoundsState({
 
   /// Whether the music plays.
   final bool isPlaying = false,
+
+  /// The pedals and the sounds to choose from. Null until the console says
+  /// them.
+  final ShelfInfo? shelf,
 }) extends Equatable {
   /// The chosen input, or null when a track is chosen.
   InputInfo? get input => switch (spot) {
@@ -82,6 +86,14 @@ class const SoundsState({
       if (input != shownInput) ?inputs[input]?.name,
   ];
 
+  /// The pedal [slot] as the board has it now, on whichever cable, or null when
+  /// it is not there.
+  PedalInfo? pedalIn(String slot) => [
+    for (final run in board?.runs ?? const <BoardRun>[])
+      for (final pedal in run.pedals)
+        if (pedal.slot == slot) pedal,
+  ].firstOrNull;
+
   /// Whether this board has pedals, and none is on.
   bool get areEffectsOff {
     final all = knobs?.pedals.values ?? const <PedalSettings>[];
@@ -105,5 +117,6 @@ class const SoundsState({
     knobs,
     pickedInput,
     isPlaying,
+    shelf,
   ];
 }

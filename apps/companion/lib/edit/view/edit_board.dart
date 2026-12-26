@@ -1,13 +1,16 @@
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/grid/edit_grid.dart';
 import 'package:companion/edit/grid/time_ruler.dart';
+import 'package:companion/edit/mix/edit_mix.dart';
+import 'package:companion/edit/mix/part_strip.dart';
 import 'package:companion/edit/view/edit_docks.dart';
 import 'package:companion/edit/view/edit_header.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The header, the take, and a dock for what is picked.
+/// The header, and the take: its loops with a dock for what is picked, or its
+/// levels.
 class const EditBoard({super.key}) extends StatefulWidget {
   @override
   State<EditBoard> createState() => _EditBoardState();
@@ -30,9 +33,12 @@ class _EditBoardState extends State<EditBoard> {
   Widget build(BuildContext context) {
     final scale = context.scale;
     final wide = context.isWide;
-    final hasLoops = context.select<EditCubit, bool>(
-      (cubit) => (cubit.state as EditReady).hasLoops,
-    );
+    final (hasLoops, layout) = context.select<EditCubit, (bool, EditLayout)>((
+      cubit,
+    ) {
+      final ready = cubit.state as EditReady;
+      return (ready.hasLoops, ready.layout);
+    });
     final side = wide ? context.spacing.page : context.spacing.pagePhone;
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 0, side, scale(wide ? 18 : 10)),
@@ -42,11 +48,17 @@ class _EditBoardState extends State<EditBoard> {
             onZoomOut: _zoom > 1 ? () => _zoomBy(1 / _step) : null,
             onZoomIn: _zoom < _maxZoom ? () => _zoomBy(_step) : null,
           ),
-          Expanded(
-            child: hasLoops ? EditGrid(zoom: _zoom) : TimeRuler(zoom: _zoom),
-          ),
-          SizedBox(height: scale(12)),
-          const EditDocks(),
+          if (layout == EditLayout.mix) ...[
+            const PartStrip(),
+            SizedBox(height: scale(wide ? 12 : 8)),
+            const Expanded(child: EditMix()),
+          ] else ...[
+            Expanded(
+              child: hasLoops ? EditGrid(zoom: _zoom) : TimeRuler(zoom: _zoom),
+            ),
+            SizedBox(height: scale(12)),
+            const EditDocks(),
+          ],
         ],
       ),
     );
