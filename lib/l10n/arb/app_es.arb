@@ -597,6 +597,10 @@
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
     },
+    "networkWiredLabel": "Por cable",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
+    },
     "networkUnavailableTitle": "El Wi-Fi no está disponible",
     "@networkUnavailableTitle": {
         "description": "Connection card title on a build without the Wi-Fi helper."
@@ -2073,6 +2077,8 @@
     "powerUnplugToApply": "Desenchufá el cable de alimentación 5 segundos y volvé a enchufarlo",
     "weakChargerToast": "Este cargador ofrece {watts} W",
     "weakChargerBody": "Usá un cargador USB-C de 100 W",
+    "lowPowerTitle": "Energía insuficiente",
+    "lowPowerBody": "Usá el cargador original o quitá USB",
     "consoleLedsTitle": "Luces de la consola",
     "consoleLedsManual": "Fija",
     "consoleLedsAutomatic": "Seguir la luz de la sala",

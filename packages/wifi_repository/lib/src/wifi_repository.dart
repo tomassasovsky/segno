@@ -11,7 +11,7 @@ class WifiRepository {
   /// Whether the helper / radio stack is present.
   bool get isSupported => _client.isSupported;
 
-  /// Current association + addressing.
+  /// Current association + addressing, and the wired link's.
   Future<WifiStatus> status() => _client.status();
 
   /// Nearby networks from a scan.
@@ -42,8 +42,11 @@ class WifiRepository {
   Future<void> changePassword(String ssid, String psk) =>
       _client.changePassword(ssid, psk);
 
-  /// Whether the internet answers over the current link.
+  /// Whether the internet answers over Wi-Fi.
   Future<bool> checkConnectivity() => _client.checkConnectivity();
+
+  /// Whether the internet answers over the wired link.
+  Future<bool> checkWiredConnectivity() => _client.checkWiredConnectivity();
 
   /// Holds the appliance's background reconnect after a WiFi drop while
   /// [hold] is true (see [WifiClient.holdReconnects]).
