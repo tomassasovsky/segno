@@ -45,6 +45,10 @@
     "sessionDuplicate": "Duplicar",
     "sessionDuplicateTitle": "Duplicar como…",
     "sessionUnsaved": "Sin guardar",
+    "sessionEdited": "Editada",
+    "stageSessionMenuLabel": "Guardar o renombrar la sesión",
+    "a11yStageSession": "Sesión: {name}",
+    "a11yStageSessionEdited": "Sesión: {name}, editada",
     "sessionNewTitle": "Guardar como sesión nueva",
     "sessionRenameTitle": "Renombrar sesión",
     "sessionNameHint": "Nombre de la sesión",
@@ -2761,7 +2765,8 @@
     "setupDisplaysCalibrateStage": "Calibrar el escenario",
     "setupDisplaysCalibrationKept": "Calibración guardada",
     "setupDisplaysCalibrationTimedOut": "Se acabó el tiempo. Queda tu calibración anterior.",
-    "setupDisplaysCalibrateHelp": "Si los toques no caen donde apuntas",
+    "setupDisplaysCalibrateUnavailable": "Calibración no disponible",
+    "setupDisplaysCalibrateHelp": "Si los toques se desvían",
     "setupMidiControllers": "Controladores",
     "setupMidiPlugAnother": "Conecta otro para agregarlo",
     "setupMidiListen": "Escuchar MIDI",
@@ -3357,5 +3362,6 @@
     "boardFootswitchTitle": "Interruptor en modo FX",
     "boardFootswitchNone": "Sin interruptor",
     "boardFootswitchClear": "No usar ninguno",
-    "boardFootswitchTurns": "{count, plural, one{{switches} enciende y apaga {pedal}} other{{switches} encienden y apagan {pedal}}}"
+    "boardFootswitchTurns": "{count, plural, one{{switches} enciende y apaga {pedal}} other{{switches} encienden y apagan {pedal}}}",
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} enciende y apaga los efectos de {board}} other{{switches} encienden y apagan los efectos de {board}}}"
 }
