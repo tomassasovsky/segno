@@ -1037,6 +1037,25 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_stop_track_when(
+        _engine,
+        channel,
+        when.code,
+        fadeSeconds,
+        all ? 1 : 0,
+      ),
+    );
+  }
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -1045,9 +1064,13 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     _checkAlive();
-    return EngineResult.fromCode(le_engine_play(_engine, channel));
+    return EngineResult.fromCode(
+      aligned
+          ? le_engine_play_aligned(_engine, channel)
+          : le_engine_play(_engine, channel),
+    );
   }
 
   @override

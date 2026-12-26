@@ -11,7 +11,7 @@ import 'package:segno/looper/model/loop_bars_scaling.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
-import 'package:segno/looper/model/tempo_step.dart' hide tempoFigure;
+import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
@@ -29,14 +29,6 @@ double liveTempoBpm(BuildContext context) {
   );
   final owner = context.select<TempoCubit, double>((cubit) => cubit.state.bpm);
   return engine > 0 ? engine : owner;
-}
-
-/// A tempo as the page writes it: whole, or with the hundredths it has.
-String tempoFigure(double bpm) {
-  final whole = bpm.roundToDouble();
-  return (bpm - whole).abs() < 0.005
-      ? whole.toStringAsFixed(0)
-      : bpm.toStringAsFixed(2);
 }
 
 /// What the Tempo block reads of the engine's tempo lock.
@@ -173,7 +165,8 @@ class LoopTempoBlock extends StatelessWidget {
                     enabled: !lock.tempo,
                     label: l10n.loopTempoEdit,
                     value: bpm > 0
-                        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
+                        ? '${tempoFigure(bpm, exact: true)} '
+                              '${l10n.loopTempoBpmUnit}'
                         : l10n.loopTempoUnset,
                     excludeSemantics: true,
                     child: SetupFocusable(
@@ -184,7 +177,7 @@ class LoopTempoBlock extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: LoopTempoReadout(bpm: bpm),
+                        child: LoopTempoReadout(bpm: bpm, exact: true),
                       ),
                     ),
                   ),
@@ -224,10 +217,13 @@ class LoopTempoBlock extends StatelessWidget {
 /// The tempo in 76 px figures with BPM after it, or "not set".
 class LoopTempoReadout extends StatelessWidget {
   /// Creates a [LoopTempoReadout].
-  const new({required this.bpm, super.key});
+  const new({required this.bpm, this.exact = false, super.key});
 
   /// The tempo, or 0 for none.
   final double bpm;
+
+  /// Whether the hundredths show, where the tempo is changed.
+  final bool exact;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +246,7 @@ class LoopTempoReadout extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          tempoFigure(bpm),
+          tempoFigure(bpm, exact: exact),
           key: const Key('loop_tempo_readout'),
           style: TextStyle(
             fontSize: 76,
@@ -513,7 +509,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
         ? 0.0
         : ((bpm - _min) / (_max - _min)).clamp(0.0, 1.0);
     String words(double bpm) => bpm > 0
-        ? '${tempoFigure(bpm)} ${l10n.loopTempoBpmUnit}'
+        ? '${tempoFigure(bpm, exact: true)} ${l10n.loopTempoBpmUnit}'
         : l10n.loopTempoUnset;
     final note = _tempoNote(context);
     return SetupBlock(

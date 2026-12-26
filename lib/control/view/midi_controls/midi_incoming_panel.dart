@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/midi_edit.dart';
 import 'package:segno/control/binding/midi_labels.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -18,7 +19,7 @@ class MidiIncomingPanel extends StatelessWidget {
   final List<MidiControlEvent> messages;
 
   /// The tempo of the clock the looper follows, or `null` without one.
-  final int? clockBpm;
+  final double? clockBpm;
 
   static const double _rowHeight = 47;
   static const List<double> _strength = [1, 0.78, 0.56, 0.34];
@@ -63,7 +64,7 @@ class MidiIncomingPanel extends StatelessWidget {
                       const SizedBox(width: 16 + 60 + 16),
                       Expanded(
                         child: Text(
-                          l10n.midiComingInTempo(clockBpm),
+                          l10n.midiComingInTempo(tempoFigure(clockBpm)),
                           key: const Key('midi_incoming_clock'),
                           style: TextStyle(
                             fontSize: 20,

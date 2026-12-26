@@ -512,7 +512,7 @@ void main() {
           seeded: true,
           locale: locale,
           transport: const TransportState(
-            tempoBpm: 124,
+            tempoBpm: 128.47,
             tempoSource: TempoSource.external,
             clock: ClockStatus(state: ClockState.synced, bpm: 124),
           ),

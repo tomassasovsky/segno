@@ -212,7 +212,8 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_EQ_THREE, LE_INST_FX_HYBRID, LE_INST_FX_OVERDRIVE,
                                   LE_INST_FX_PEDAL, LE_INST_FX_OLD_CHORUS, LE_INST_FX_AUTO_PAN,
                                   LE_INST_FX_SHIFTER, LE_INST_FX_AUTO_FILTER,
-                                  LE_INST_FX_OLD_AUTO_FILTER};
+                                  LE_INST_FX_OLD_AUTO_FILTER, LE_INST_FX_MULTIBAND,
+                                  LE_INST_FX_GRAIN_DELAY};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -2043,6 +2044,158 @@ static void test_instrument_fx_old_auto_filter(void) {
   for (int step = 0; step < 4; ++step) CHECK(ifx_holds(1000.0f, step * 12000 + 2400, 9600) < 0.2);
 }
 
+/* A setting of all three bands. */
+#define IFX_MBD_EACH(p, x)                                        \
+  {LE_IFX_MBD_BANDS + (p), x},                                    \
+      {LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_PARAMS + (p), x}, {     \
+    LE_IFX_MBD_BANDS + 2 * LE_IFX_MBD_BAND_PARAMS + (p), x        \
+  }
+
+static void test_instrument_fx_multiband(void) {
+  printf("test_instrument_fx_multiband\n");
+  enum {
+    N = 48000,
+    MBD = LE_INST_FX_MULTIBAND,
+    ABOVE = LE_IFX_MBD_BAND_ABOVE_RATIO,
+    BELOW = LE_IFX_MBD_BAND_BELOW_RATIO,
+    UNDER = LE_IFX_MBD_BAND_BELOW,
+    MID = LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_PARAMS,
+    HIGH = MID + LE_IFX_MBD_BAND_PARAMS
+  };
+  static const ifx_setting all[] = {{0, 0}};
+  static const ifx_kind kinds[] = {
+    {{{0, 0}}, {-0.275626f, -0.323109f, -0.677744f, -0.082100f, 0.164513f, 0.082097f}},
+    /* one band and two */
+    {{{LE_IFX_MBD_LOW_ON, 0}},
+     {0.278725f, -0.253629f, -0.297698f, -0.382838f, -0.575717f, 0.382838f}},
+    {{{LE_IFX_MBD_HIGH_ON, 0}},
+     {-0.170564f, -0.257775f, -0.265677f, 0.066864f, 0.599928f, -0.066864f}},
+    {{{LE_IFX_MBD_LOW_ON, 0}, {LE_IFX_MBD_HIGH_ON, 0}},
+     {0.262891f, -0.349240f, -0.040395f, -0.313849f, -0.107696f, 0.313849f}},
+    /* the splits the wrong way round */
+    {{{LE_IFX_MBD_LOW_MID, 3000}, {LE_IFX_MBD_MID_HIGH, 1000}},
+     {0.628441f, 0.306623f, 0.211042f, -0.122063f, -0.632269f, 0.122062f}},
+    {{IFX_MBD_EACH(ABOVE, -0.8f)},
+     {-0.154864f, -0.178581f, -0.315464f, -0.028474f, 0.010177f, 0.028989f}},
+    {{IFX_MBD_EACH(ABOVE, -0.8f), {LE_IFX_MBD_PEAK, 1}},
+     {-0.179692f, -0.207301f, -0.337891f, -0.029388f, 0.000611f, 0.029958f}},
+    {{IFX_MBD_EACH(ABOVE, -0.8f), {LE_IFX_MBD_PEAK, 1}, {LE_IFX_MBD_SOFT_KNEE, 0}},
+     {-0.199280f, -0.230376f, -0.348054f, -0.029390f, -0.009549f, 0.029960f}},
+    {{IFX_MBD_EACH(UNDER, -10), IFX_MBD_EACH(BELOW, 0.5f)},
+     {-0.367696f, -0.425148f, -0.887255f, -0.091791f, 0.142178f, 0.093855f}},
+    {{IFX_MBD_EACH(UNDER, -10), IFX_MBD_EACH(BELOW, -2)},
+     {-0.086453f, -0.103994f, -0.355333f, -0.054807f, 0.169919f, 0.054046f}},
+    {{IFX_MBD_EACH(ABOVE, -0.8f), {LE_IFX_MBD_AMOUNT, 0.5f}, {LE_IFX_MBD_TIME, 0.3f},
+      {MID + LE_IFX_MBD_BAND_GAIN, 6}, {MID + LE_IFX_MBD_BAND_INPUT, 6}, {LE_IFX_MBD_OUTPUT, -3}},
+     {-0.277565f, -0.328217f, -0.560502f, -0.069196f, 0.155231f, 0.071072f}},
+    {{{HIGH + LE_IFX_MBD_BAND_SOLO, 1}},
+     {-0.014557f, -0.000158f, -0.134332f, -0.000025f, -0.134282f, 0.000025f}},
+  };
+  ifx_kinds_are(MBD, all, kinds, sizeof(kinds) / sizeof(kinds[0]));
+  float v[LE_IFX_MBD_PARAMS], then[LE_IFX_MBD_PARAMS];
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)sin(6.283185307179586 * 700.0 * i / 48000.0);
+  }
+  /* a band that is not active leaves its sound as it is */
+  CHECK(le_inst_fx_defaults(MBD, v, LE_IFX_MBD_PARAMS) == LE_OK);
+  v[MID + LE_IFX_MBD_BAND_GAIN] = -20.0f;
+  ifx_run(MBD, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabs(ifx_holds(700.0f, 9600, 9600) - 0.05) < 0.005);
+  v[MID + LE_IFX_MBD_BAND_ACTIVE] = 0.0f;
+  ifx_run(MBD, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabs(ifx_holds(700.0f, 9600, 9600) - 0.5) < 0.02);
+  /* peaks instead of the power, chosen while it plays: the level it follows
+   * carries on, so nothing jumps */
+  CHECK(le_inst_fx_defaults(MBD, v, LE_IFX_MBD_PARAMS) == LE_OK);
+  v[MID + ABOVE] = -1.0f;
+  v[MID + LE_IFX_MBD_BAND_ATTACK] = v[MID + LE_IFX_MBD_BAND_RELEASE] = 5000.0f;
+  v[LE_IFX_MBD_TIME] = 10.0f;
+  memcpy(then, v, sizeof(then));
+  then[LE_IFX_MBD_PEAK] = 1.0f;
+  ifx_run(MBD, v, then, 48000, N, 64, 0.0f, g_ifx_out);
+  const double before = ifx_holds(700.0f, N / 2 - 4800, 4800);
+  CHECK(fabs(ifx_holds(700.0f, N / 2 + 480, 4800) - before) < 0.05 * before);
+}
+
+/* A split or a solo thrown at the crest of a low tone. */
+static void test_instrument_fx_multiband_switches(void) {
+  printf("test_instrument_fx_multiband_switches\n");
+  enum { N = 48000 };
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)cos(6.283185307179586 * 60.0 * i / 48000.0);
+  }
+  static const int32_t throws[] = {LE_IFX_MBD_LOW_ON, LE_IFX_MBD_HIGH_ON,
+                                   LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_SOLO,
+                                   LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_PARAMS + LE_IFX_MBD_BAND_SOLO};
+  for (int k = 0; k < 8; ++k) {
+    float v[LE_IFX_MBD_PARAMS], then[LE_IFX_MBD_PARAMS];
+    CHECK(le_inst_fx_defaults(LE_INST_FX_MULTIBAND, v, LE_IFX_MBD_PARAMS) == LE_OK);
+    memcpy(then, v, sizeof(then));
+    v[throws[k / 2]] = (float)(k % 2);
+    then[throws[k / 2]] = 1.0f - v[throws[k / 2]];
+    ifx_run(LE_INST_FX_MULTIBAND, v, then, 48000, N, 64, 0.0f, g_ifx_out);
+    float step = 0.0f;
+    for (int32_t i = N / 2 - 2; i < N / 2 + 2400; ++i) {
+      step = fmaxf(step, fabsf(g_ifx_out[0][i + 1] - g_ifx_out[0][i]));
+    }
+    CHECK(step < 0.008f);
+  }
+}
+
+static void test_instrument_fx_grain_delay(void) {
+  printf("test_instrument_fx_grain_delay\n");
+  enum { N = 48000, GDL = LE_INST_FX_GRAIN_DELAY };
+  static const ifx_setting all[] = {{LE_IFX_GDL_TIME, 20}, {LE_IFX_GDL_FREQUENCY, 10}, {0, 0}};
+  static const ifx_kind kinds[] = {
+    {{{LE_IFX_GDL_SYNC, 0}},
+     {0.000000f, 0.000000f, 0.456777f, 0.395076f, -0.052259f, -0.395076f}},
+    {{{LE_IFX_GDL_SYNC, 0}, {LE_IFX_GDL_PITCH, 12}},
+     {0.000000f, -0.160418f, -0.157194f, -0.004771f, 0.266394f, -0.034587f}},
+    {{{LE_IFX_GDL_SYNC, 0}, {LE_IFX_GDL_PITCH, -5}, {LE_IFX_GDL_FREQUENCY, 30}},
+     {0.000000f, 0.000000f, -0.071680f, -0.231232f, 0.604023f, 0.173373f}},
+    {{{LE_IFX_GDL_SYNC, 0}, {LE_IFX_GDL_PITCH, 7}, {LE_IFX_GDL_FEEDBACK, 0.7f}},
+     {0.000000f, 0.000000f, -0.040641f, -0.005251f, -0.458700f, 0.263647f}},
+    {{{LE_IFX_GDL_SYNC, 1}, {LE_IFX_GDL_BEATS, 0}, {LE_IFX_GDL_SWING, -0.3f},
+      {LE_IFX_GDL_DRY_WET, 0.5f}},
+     {0.164705f, -0.184776f, -0.125000f, -0.141421f, -0.341523f, 0.141426f}},
+    {{{LE_IFX_GDL_SYNC, 0}, {LE_IFX_GDL_SPRAY, 20}},
+     {0.000000f, 0.000000f, 0.000000f, 0.000000f, -0.182361f, -0.091699f}},
+    {{{LE_IFX_GDL_SYNC, 0}, {LE_IFX_GDL_FREQUENCY, 60}, {LE_IFX_GDL_SPRAY, 5},
+      {LE_IFX_GDL_RANDOM_PITCH, 10}, {LE_IFX_GDL_PITCH, 0.5f}, {LE_IFX_GDL_FEEDBACK, 0.5f}},
+     {0.000000f, 0.000000f, 0.000000f, 0.000000f, 0.500863f, -0.208681f}},
+  };
+  ifx_kinds_are(GDL, all, kinds, sizeof(kinds) / sizeof(kinds[0]));
+  float v[LE_IFX_GDL_PARAMS], then[LE_IFX_GDL_PARAMS];
+  /* a click comes back an eighth late, then on the other side a frame less
+   * than twice as late: the left goes to the right at once */
+  CHECK(le_inst_fx_defaults(GDL, v, LE_IFX_GDL_PARAMS) == LE_OK);
+  v[LE_IFX_GDL_FEEDBACK] = 0.5f;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  ifx_run(GDL, v, NULL, 48000, N, 64, 150.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][9600] - 1.0f) < 2e-3f);
+  CHECK(fabsf(g_ifx_out[1][19200] - 0.5f) < 2e-3f);
+  CHECK(fabsf(g_ifx_out[0][28801] - 0.25f) < 2e-3f);
+  /* an octave up, and back while it plays */
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)sin(6.283185307179586 * 1000.0 * i / 48000.0);
+  }
+  CHECK(le_inst_fx_defaults(GDL, v, LE_IFX_GDL_PARAMS) == LE_OK);
+  v[LE_IFX_GDL_SYNC] = 0.0f;
+  v[LE_IFX_GDL_FREQUENCY] = 10.0f;
+  v[LE_IFX_GDL_TIME] = 100.0f;
+  memcpy(then, v, sizeof(then));
+  v[LE_IFX_GDL_PITCH] = 12.0f;
+  ifx_run(GDL, v, then, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_holds(2000.0f, 9600, 9600) > 0.2 && ifx_holds(1000.0f, 9600, 9600) < 0.02);
+  CHECK(ifx_holds(1000.0f, 36000, 9600) > 0.45 && ifx_holds(2000.0f, 36000, 9600) < 0.01);
+  /* sprayed grains no longer add up to the tone */
+  v[LE_IFX_GDL_PITCH] = 0.0f;
+  v[LE_IFX_GDL_SPRAY] = 100.0f;
+  ifx_run(GDL, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_holds(1000.0f, 24000, 19200) < 0.4);
+}
+
 /* Switches of the Auto Filters' waves, thrown while they play. */
 static void test_instrument_fx_auto_filter_live(void) {
   printf("test_instrument_fx_auto_filter_live\n");
@@ -2112,6 +2265,7 @@ static void test_instrument_fx_off_and_on(void) {
     if (kIfxAll[k] == LE_INST_FX_UTILITY) on[LE_IFX_UTL_GAIN] = 0.5f;
     if (kIfxAll[k] == LE_INST_FX_COMPRESSOR) on[LE_IFX_CMP_THRESHOLD] = 0.01f;
     if (kIfxAll[k] == LE_INST_FX_GLUE) on[LE_IFX_GLU_MAKEUP] = 6.0f;
+    if (kIfxAll[k] == LE_INST_FX_GRAIN_DELAY) on[LE_IFX_GDL_FEEDBACK] = 0.9f;
     if (kIfxAll[k] == LE_INST_FX_AUTO_PAN) on[LE_IFX_APN_AMOUNT] = 1.0f;
     memcpy(off, on, sizeof(off));
     off[0] = 0.0f;
@@ -2412,6 +2566,9 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_auto_filter();
   test_instrument_fx_old_auto_filter();
   test_instrument_fx_auto_filter_live();
+  test_instrument_fx_multiband();
+  test_instrument_fx_multiband_switches();
+  test_instrument_fx_grain_delay();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();

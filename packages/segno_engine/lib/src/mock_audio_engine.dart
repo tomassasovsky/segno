@@ -1079,11 +1079,20 @@ class MockAudioEngine
   EngineResult stopTrack({int channel = 0}) => _requireRunning();
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => _requireRunning();
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       _requireRunning();
 
   @override
-  EngineResult play({int channel = 0}) => _requireRunning();
+  EngineResult play({int channel = 0, bool aligned = false}) =>
+      _requireRunning();
 
   @override
   EngineResult clear({int channel = 0}) => _requireRunning();

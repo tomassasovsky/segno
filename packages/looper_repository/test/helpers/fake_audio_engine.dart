@@ -525,6 +525,18 @@ class FakeAudioEngine
   }
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) {
+    lastChannel = channel;
+    calls.add('stopTrackWhen:${when.name}:$fadeSeconds:$all');
+    return EngineResult.ok;
+  }
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) {
     lastChannel = channel;
     calls.add('spareTail');
@@ -532,9 +544,9 @@ class FakeAudioEngine
   }
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     lastChannel = channel;
-    calls.add('play');
+    calls.add(aligned ? 'playAligned' : 'play');
     return EngineResult.ok;
   }
 
@@ -2668,6 +2680,8 @@ class _LengthTrack extends TrackSnapshot {
         captureFrames: source.captureFrames,
         captureTargetFrames: source.captureTargetFrames,
         captureVizPoints: source.captureVizPoints,
+        wait: source.wait,
+        waitProgress: source.waitProgress,
         pendingTrigger: source.pendingTrigger,
         quantizeOverride: engine.lastQuantize == null
             ? source.quantizeOverride

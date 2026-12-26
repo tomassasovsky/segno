@@ -277,7 +277,13 @@ enum InstrumentEffect {
   autoFilter(LE_INST_FX_AUTO_FILTER),
 
   /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
-  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER);
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER),
+
+  /// Multiband Dynamics (`le_ifx_multiband_param`).
+  multibandDynamics(LE_INST_FX_MULTIBAND),
+
+  /// Grain Delay (`le_ifx_grain_delay_param`).
+  grainDelay(LE_INST_FX_GRAIN_DELAY);
 
   new(this.id);
 
@@ -310,6 +316,8 @@ enum InstrumentEffect {
     shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
     autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
     oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
+    multibandDynamics => le_ifx_multiband_param.LE_IFX_MBD_PARAMS.value,
+    grainDelay => le_ifx_grain_delay_param.LE_IFX_GDL_PARAMS.value,
   };
 }
 

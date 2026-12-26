@@ -510,13 +510,37 @@ class FakeAudioEngine
     return EngineResult.ok;
   }
 
+  /// Every [stopTrackWhen], in order.
+  final List<({int channel, TrackStop when, double fadeSeconds, bool all})>
+  trackStops = [];
+
+  @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) {
+    trackStops.add((
+      channel: channel,
+      when: when,
+      fadeSeconds: fadeSeconds,
+      all: all,
+    ));
+    return EngineResult.ok;
+  }
+
+  /// The channels played with Track start Aligned, in order.
+  final List<int> alignedPlays = [];
+
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       EngineResult.ok;
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     playCalls++;
+    if (aligned) alignedPlays.add(channel);
     return EngineResult.ok;
   }
 
@@ -2344,6 +2368,8 @@ class _LengthTrack extends TrackSnapshot {
          captureFrames: source.captureFrames,
          captureTargetFrames: source.captureTargetFrames,
          captureVizPoints: source.captureVizPoints,
+         wait: source.wait,
+         waitProgress: source.waitProgress,
          pendingTrigger: source.pendingTrigger,
          quantizeOverride: timing == null
              ? source.quantizeOverride
