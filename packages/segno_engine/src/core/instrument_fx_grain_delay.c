@@ -132,19 +132,13 @@ static void gdl_coefficients(grain_delay* d) {
 
 /* ---- the grains ---- */
 
-/* From 0 to 1. */
-static float gdl_random(grain_delay* d) {
-  d->random = (int32_t)((int64_t)d->random * 48271 % 2147483647);
-  return (float)d->random / 2147483648.0f;
-}
-
 /* A grain faster than the sound gets closer to it as it plays. */
 static float gdl_drift(grain_delay* d) {
-  const float by = 2.0f * (gdl_random(d) - 0.5f);
+  const float by = 2.0f * (fx_random(&d->random) - 0.5f);
   return ((1.0f - d->speed) * 1000.0f + d->scatter * by) * d->length;
 }
 
-static float gdl_delay(grain_delay* d) { return gdl_random(d) * d->spray + d->base; }
+static float gdl_delay(grain_delay* d) { return fx_random(&d->random) * d->spray + d->base; }
 
 /* In the order they start. */
 static const int32_t kGdlNext[4] = {0, 2, 1, 3};

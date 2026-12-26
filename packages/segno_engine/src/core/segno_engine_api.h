@@ -7044,6 +7044,10 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_OLD_AUTO_FILTER 24 /* le_ifx_old_auto_filter_param */
 #define LE_INST_FX_MULTIBAND 25 /* le_ifx_multiband_param */
 #define LE_INST_FX_GRAIN_DELAY 26 /* le_ifx_grain_delay_param */
+#define LE_INST_FX_EROSION 27 /* le_ifx_erosion_param */
+#define LE_INST_FX_TUBE 28 /* le_ifx_tube_param */
+#define LE_INST_FX_VINYL 29 /* le_ifx_vinyl_param */
+#define LE_INST_FX_GATE 30 /* le_ifx_gate_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7771,6 +7775,71 @@ typedef enum le_ifx_grain_delay_param {
   LE_IFX_GDL_SWING,        /* of the synced time, -0.333..0.333, 0 */
   LE_IFX_GDL_PARAMS
 } le_ifx_grain_delay_param;
+
+/* LE_INST_FX_EROSION's parameters: each one's range, then its default. */
+typedef enum le_ifx_erosion_param {
+  LE_IFX_ERO_ON = 0,
+  LE_IFX_ERO_MODE, /* 0 noise, 1 one for each side, 2 a sine; 1 */
+  LE_IFX_ERO_FREQUENCY, /* 300..18000 Hz, 5450 */
+  LE_IFX_ERO_AMOUNT, /* 0..200, 0 */
+  LE_IFX_ERO_WIDTH, /* of the noise's band, 0.1..2.5 octaves, 0.3 */
+  LE_IFX_ERO_PARAMS
+} le_ifx_erosion_param;
+
+/* LE_INST_FX_TUBE's parameters: each one's range, then its default. */
+typedef enum le_ifx_tube_param {
+  LE_IFX_TUB_ON = 0,
+  LE_IFX_TUB_DRY_WET, /* 0..1, 1 */
+  LE_IFX_TUB_DRIVE, /* -15..15 dB, 0 */
+  LE_IFX_TUB_OUTPUT, /* -15..15 dB, 0 */
+  LE_IFX_TUB_BIAS, /* 0..1, 0 */
+  LE_IFX_TUB_ENVELOPE, /* how far the level moves the bias, -3..3, 0 */
+  LE_IFX_TUB_ATTACK, /* 1..400 ms, 5 */
+  LE_IFX_TUB_RELEASE, /* 1..1500 ms, 35 */
+  LE_IFX_TUB_TONE, /* -1..1, 0 */
+  LE_IFX_TUB_TYPE, /* three shapes, 0..2; 0 */
+  LE_IFX_TUB_OVERSAMPLE, /* four times, 0 */
+  LE_IFX_TUB_PARAMS
+} le_ifx_tube_param;
+
+/* LE_INST_FX_VINYL's parameters: each one's range, then its default. */
+typedef enum le_ifx_vinyl_param {
+  LE_IFX_VNL_ON = 0,
+  LE_IFX_VNL_PINCH_ON, /* 1 */
+  LE_IFX_VNL_PINCH_FREQUENCY, /* 50..18000 Hz, 7500 */
+  LE_IFX_VNL_PINCH_WIDTH, /* 0.1..3, 3 */
+  LE_IFX_VNL_PINCH, /* 0..1, 0 */
+  LE_IFX_VNL_HARD, /* the pinch squared, not rectified; 0 */
+  LE_IFX_VNL_MONO, /* the pinch on the middle, not the sides; 0 */
+  LE_IFX_VNL_TRACE_ON, /* 1 */
+  LE_IFX_VNL_TRACE_FREQUENCY, /* 50..18000 Hz, 684 */
+  LE_IFX_VNL_TRACE_WIDTH, /* 0.1..3, 0.32 */
+  LE_IFX_VNL_TRACE, /* 0..1, 0 */
+  LE_IFX_VNL_DRIVE, /* of both, 0..1, 1 */
+  LE_IFX_VNL_DENSITY, /* 0..50, 10 */
+  LE_IFX_VNL_CRACKLE, /* 0..1, 0 */
+  LE_IFX_VNL_PARAMS
+} le_ifx_vinyl_param;
+
+/* LE_INST_FX_GATE's parameters: each one's range, then its default. */
+typedef enum le_ifx_gate_param {
+  LE_IFX_GAT_ON = 0,
+  LE_IFX_GAT_THRESHOLD, /* an amplitude, 0..1.995, 0.251 */
+  LE_IFX_GAT_RETURN, /* dB under it at which it closes, 0..24, 3 */
+  LE_IFX_GAT_ATTACK, /* 0.02..150 ms, 3.5 */
+  LE_IFX_GAT_HOLD, /* 1..1500 ms, 10 */
+  LE_IFX_GAT_RELEASE, /* 0.1..3000 ms, 15 */
+  LE_IFX_GAT_FLOOR, /* while closed, -75..0 dB, -40; -75 is silence */
+  LE_IFX_GAT_FLIP, /* turns the sound down while it is over; 0 */
+  LE_IFX_GAT_LOOKAHEAD, /* 0, 1.5 or 10 ms, 0..2; 1 */
+  LE_IFX_GAT_LISTEN, /* the detector's sound in its place, 0 */
+  LE_IFX_GAT_EQ_ON, /* the detector hears through a filter, 0 */
+  LE_IFX_GAT_EQ_MODE, /* low shelf, bell, high shelf, low, band or high-pass, 0..5; 5 */
+  LE_IFX_GAT_EQ_FREQ, /* 30..15000 Hz, 80 */
+  LE_IFX_GAT_EQ_Q, /* 0.1..12, 0.707 */
+  LE_IFX_GAT_EQ_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_GAT_PARAMS
+} le_ifx_gate_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96
