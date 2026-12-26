@@ -37,6 +37,7 @@ class _Flaky extends TestFxCatalogue {
 }
 
 void main() {
+  const track = FxDestination.recordedTrack(2);
   tearDown(resetSegnoNavigatorForTest);
 
   late _Flaky repository;
@@ -93,14 +94,22 @@ void main() {
       expect(find.byType(SoundPage), findsNothing);
     });
 
-    /// Opens a page over the stage, holding a draft when [changed].
-    Future<void> openPage(WidgetTester tester, {required bool changed}) async {
+    /// Opens a page over the stage, holding a draft when [changed]. Its Save
+    /// leaves it, unless it [stays].
+    Future<void> openPage(
+      WidgetTester tester, {
+      required bool changed,
+      String name = 'page',
+      bool stays = false,
+    }) async {
       segnoNavigatorKey.currentState!.push(
         MaterialPageRoute<void>(
-          builder: (_) => LeaveGuard(
+          builder: (context) => LeaveGuard(
             changed: changed,
-            onSave: () {},
-            child: const Text('page'),
+            onSave: () {
+              if (!stays) Navigator.of(context).pop();
+            },
+            child: Text(name),
           ),
         ),
       );
@@ -113,7 +122,7 @@ void main() {
       await openPage(tester, changed: false);
 
       unawaited(openSound());
-      unawaited(openFx(destination: const FxDestination.recordedTrack(2)));
+      unawaited(openFx(destination: track));
       await tester.pumpAndSettle();
       expect(find.text('page'), findsOneWidget);
       expect(message(), isNull);
@@ -124,49 +133,114 @@ void main() {
       notices.clear(AppNoticeId.fxCatalogue);
     });
 
-    testWidgets('a page opened while the effects load stays', (tester) async {
-      await pump(tester);
-      final read = repository.held = Completer<void>();
-      unawaited(openSound());
-      await openPage(tester, changed: true);
+    for (final broken in [true, false]) {
+      testWidgets('a request the player has moved on from is dropped, '
+          '${broken ? 'failed' : 'read'}', (tester) async {
+        await pump(tester);
+        repository.broken = broken;
+        final read = repository.held = Completer<void>();
+        await openPage(tester, changed: false);
+        unawaited(openSound());
+        unawaited(openFx(destination: track));
+        await openPage(tester, changed: true, name: 'next');
 
-      read.complete();
-      await tester.pumpAndSettle();
-      expect(find.text('page'), findsOneWidget);
-      expect(find.byKey(const Key('leave_sheet')), findsNothing);
-    });
+        read.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('next'), findsOneWidget);
+        expect(find.byKey(const Key('leave_sheet')), findsNothing);
+        expect(find.byType(SoundPage), findsNothing);
+        segnoNavigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.text('page'), findsOneWidget);
+        segnoNavigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(edits.state.open, isFalse);
+        expect(message(), isNull);
+      });
+    }
 
-    testWidgets('effects that load ask before a page with changes closes', (
+    testWidgets('a view inside a page the player moved to is left alone', (
       tester,
     ) async {
       await pump(tester);
       repository.broken = false;
-      const track = FxDestination.recordedTrack(2);
-      await openPage(tester, changed: true);
-
+      final read = repository.held = Completer<void>();
       unawaited(openFx(destination: track));
+      // As MIDI controls does: Back inside the page leaves the view.
+      final view = ValueNotifier('channel');
+      addTearDown(view.dispose);
+      segnoNavigatorKey.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (_, _) => view.value = 'editor',
+            child: const Text('midi'),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('leave_sheet')), findsOneWidget);
-      expect(edits.state.open, isFalse);
 
-      await tester.tap(find.byKey(const Key('leave_cancel')));
+      read.complete();
       await tester.pumpAndSettle();
-      expect(find.text('page'), findsOneWidget);
+      expect(find.text('midi'), findsOneWidget);
+      expect(view.value, 'channel');
       expect(edits.state.open, isFalse);
+    });
 
-      await openPage(tester, changed: false);
-      unawaited(openFx(destination: track));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('leave_discard')));
-      await tester.pumpAndSettle();
-      expect(find.text('stage'), findsOneWidget);
+    group('a page with changes asks before the effects open', () {
+      Future<void> ask(WidgetTester tester, {bool stays = false}) async {
+        await pump(tester);
+        repository.broken = false;
+        await openPage(tester, changed: false, name: 'below');
+        await openPage(tester, changed: true, stays: stays);
+        unawaited(openFx(destination: track));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('leave_sheet')), findsOneWidget);
+        expect(edits.state.open, isFalse);
+      }
+
+      Future<void> answer(WidgetTester tester, String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      for (final key in ['leave_save', 'leave_discard']) {
+        testWidgets('$key leaves and opens them', (tester) async {
+          await ask(tester);
+          await answer(tester, key);
+          expect(find.text('stage'), findsOneWidget);
+          expect(edits.state.destination, track);
+        });
+      }
+
+      testWidgets('Cancel closes nothing and drops the request', (
+        tester,
+      ) async {
+        await ask(tester);
+        await answer(tester, 'leave_cancel');
+        expect(find.text('page'), findsOneWidget);
+        segnoNavigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.text('below'), findsOneWidget);
+        expect(edits.state.open, isFalse);
+      });
+
+      testWidgets('a Save that keeps the page drops it once the player goes '
+          'elsewhere', (tester) async {
+        await ask(tester, stays: true);
+        await answer(tester, 'leave_save');
+        expect(find.text('page'), findsOneWidget);
+        await openPage(tester, changed: false, name: 'next');
+        segnoNavigatorKey.currentState!.popUntil((route) => route.isFirst);
+        await tester.pumpAndSettle();
+        expect(edits.state.open, isFalse);
+      });
     });
 
     testWidgets('Try again opens the effects asked for once they load', (
       tester,
     ) async {
       await pump(tester);
-      const track = FxDestination.recordedTrack(2);
       unawaited(openFx(destination: track, add: true));
       await tester.pumpAndSettle();
       expect(edits.state, const StageEditState());
