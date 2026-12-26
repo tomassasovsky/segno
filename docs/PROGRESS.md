@@ -637,6 +637,21 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Simpler plays warped samples at the song's tempo (SEG-109)
+
+- A warped sample follows the song's tempo, from its warp markers. Beats plays
+  it in segments, from one onset to the next or over a grid of beats, each at
+  the note's pitch, with its repeat (off, forward, back and forth) and its
+  envelope. Re-Pitch reads it at the tempo's speed, whatever the key.
+- The onsets are those the preset stores, or those in the analysis file kept
+  beside the sample. With neither, a segment lasts a quarter beat.
+- Tones, Texture, Complex and Complex Pro do not play, nor does a warped sample
+  played backward, so such a preset does not either.
+- Of the 90 drum racks Live 12 Suite installs, 71 play, up from 60.
+- A session keeps the warp among the zone's settings, so its schema is
+  unchanged.
+- Not yet checked against Live's renders.
+
 ## December 2026 Effects side by side after an instrument (SEG-109)
 
 - A rack plays when its sound goes through effect chains side by side, after its
@@ -954,8 +969,8 @@ rules follow the Looper X.
   their targets, the Time target included.
 - The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
   Sampler adds the Selector and a Modulation tab listed by source.
-- A preset that slices or warps its sample, or has more than 128 zones,
-  does not play yet. A zone whose sample Internal does not hold is left
+- A preset that slices its sample, or has more than 128 zones, does not
+  play yet. A zone whose sample Internal does not hold is left
   out, and sent again once a scan copies that sample in.
 - Checked against Live's renders of 42 cases: most match to -60 dB or
   better. Those left are presets whose free-running LFO starts at a

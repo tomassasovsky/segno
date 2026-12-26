@@ -631,7 +631,9 @@ envelope):
   and samples it plays, by their places in Live's Core Library (`wavetables`,
   `zones`), and the effects of the rack it was read from (`effects`, SEG-109).
   Each is left out when the sound has none. An older bundle never held them,
-  so its sound opens without.
+  so its sound opens without. A zone whose sample is warped keeps its warp
+  among its `values`, by the names the preset gives them
+  (`SampleWarpProperties/…`).
 - **v30** — That sound keeps the chains of a rack that plays several sounds
   side by side, a drum rack's pads among them (`chains`: each its own `sound`,
   its `pad` as `[note, plays, choke]` or its `keys` and `velocities` as
