@@ -4945,6 +4945,8 @@ const int LE_INST_EVENT_CAPACITY = 256;
 
 const int LE_INST_FX_CHANNEL_EQ = 5;
 
+const int LE_INST_FX_CHORUS = 6;
+
 const int LE_INST_FX_DELAY = 3;
 
 const int LE_INST_FX_MAX = 24;
@@ -7544,6 +7546,73 @@ enum le_ifx_channel_eq_param {
     _ => throw ArgumentError(
       'Unknown value for le_ifx_channel_eq_param: $value',
     ),
+  };
+}
+
+/// LE_INST_FX_CHORUS's parameters: each one's range, then its default.
+enum le_ifx_chorus_param {
+  LE_IFX_CHO_ON(0),
+
+  /// 0 Chorus, 1 Ensemble, 2 Vibrato; 0
+  LE_IFX_CHO_MODE(1),
+
+  /// Vibrato's, a sine to a triangle, 0..1, 0
+  LE_IFX_CHO_SHAPE(2),
+
+  /// 0.1..15 Hz, 0.9
+  LE_IFX_CHO_RATE(3),
+
+  /// 0..1, 0.5
+  LE_IFX_CHO_AMOUNT(4),
+
+  /// not in Vibrato, 0..0.99, 0
+  LE_IFX_CHO_FEEDBACK(5),
+
+  /// the feedback's sign, 0
+  LE_IFX_CHO_INVERT(6),
+
+  /// Vibrato's right side, 0..180 degrees, 0
+  LE_IFX_CHO_OFFSET(7),
+
+  /// 0
+  LE_IFX_CHO_LOW_CUT(8),
+
+  /// 20..2000 Hz, 50
+  LE_IFX_CHO_LOW_CUT_FREQ(9),
+
+  /// not in Vibrato, 0..2, 1
+  LE_IFX_CHO_WIDTH(10),
+
+  /// 0..1, 0
+  LE_IFX_CHO_WARMTH(11),
+
+  /// the wet sound's gain, 0..2, 1
+  LE_IFX_CHO_OUTPUT(12),
+
+  /// not in Vibrato, 0..1, 0.5
+  LE_IFX_CHO_DRY_WET(13),
+  LE_IFX_CHO_PARAMS(14);
+
+  final int value;
+  const le_ifx_chorus_param(this.value);
+
+  static le_ifx_chorus_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CHO_ON,
+    1 => LE_IFX_CHO_MODE,
+    2 => LE_IFX_CHO_SHAPE,
+    3 => LE_IFX_CHO_RATE,
+    4 => LE_IFX_CHO_AMOUNT,
+    5 => LE_IFX_CHO_FEEDBACK,
+    6 => LE_IFX_CHO_INVERT,
+    7 => LE_IFX_CHO_OFFSET,
+    8 => LE_IFX_CHO_LOW_CUT,
+    9 => LE_IFX_CHO_LOW_CUT_FREQ,
+    10 => LE_IFX_CHO_WIDTH,
+    11 => LE_IFX_CHO_WARMTH,
+    12 => LE_IFX_CHO_OUTPUT,
+    13 => LE_IFX_CHO_DRY_WET,
+    14 => LE_IFX_CHO_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_chorus_param: $value'),
   };
 }
 

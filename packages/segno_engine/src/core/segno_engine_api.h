@@ -6953,6 +6953,7 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_DELAY 3     /* le_ifx_delay_param */
 #define LE_INST_FX_REVERB 4    /* le_ifx_reverb_param */
 #define LE_INST_FX_CHANNEL_EQ 5 /* le_ifx_channel_eq_param */
+#define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7075,6 +7076,25 @@ typedef enum le_ifx_channel_eq_param {
   LE_IFX_CEQ_GAIN,     /* 0.25..4, 1 */
   LE_IFX_CEQ_PARAMS
 } le_ifx_channel_eq_param;
+
+/* LE_INST_FX_CHORUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_chorus_param {
+  LE_IFX_CHO_ON = 0,
+  LE_IFX_CHO_MODE,         /* 0 Chorus, 1 Ensemble, 2 Vibrato; 0 */
+  LE_IFX_CHO_SHAPE,        /* Vibrato's, a sine to a triangle, 0..1, 0 */
+  LE_IFX_CHO_RATE,         /* 0.1..15 Hz, 0.9 */
+  LE_IFX_CHO_AMOUNT,       /* 0..1, 0.5 */
+  LE_IFX_CHO_FEEDBACK,     /* not in Vibrato, 0..0.99, 0 */
+  LE_IFX_CHO_INVERT,       /* the feedback's sign, 0 */
+  LE_IFX_CHO_OFFSET,       /* Vibrato's right side, 0..180 degrees, 0 */
+  LE_IFX_CHO_LOW_CUT,      /* 0 */
+  LE_IFX_CHO_LOW_CUT_FREQ, /* 20..2000 Hz, 50 */
+  LE_IFX_CHO_WIDTH,        /* not in Vibrato, 0..2, 1 */
+  LE_IFX_CHO_WARMTH,       /* 0..1, 0 */
+  LE_IFX_CHO_OUTPUT,       /* the wet sound's gain, 0..2, 1 */
+  LE_IFX_CHO_DRY_WET,      /* not in Vibrato, 0..1, 0.5 */
+  LE_IFX_CHO_PARAMS
+} le_ifx_chorus_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 48

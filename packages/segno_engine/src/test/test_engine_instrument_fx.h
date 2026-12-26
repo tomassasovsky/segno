@@ -203,7 +203,7 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
 }
 
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
-                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ};
+                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -271,6 +271,11 @@ static void test_instrument_fx_blocks(void) {
         v[LE_IFX_CEQ_LOW_CUT] = then[LE_IFX_CEQ_LOW_CUT] = 1.0f;
         then[LE_IFX_CEQ_HIGH] = 0.2f;
         then[LE_IFX_CEQ_MID_FREQ] = 400.0f;
+        break;
+      case LE_INST_FX_CHORUS:
+        v[LE_IFX_CHO_FEEDBACK] = then[LE_IFX_CHO_FEEDBACK] = 0.8f;
+        then[LE_IFX_CHO_AMOUNT] = 1.0f;
+        then[LE_IFX_CHO_MODE] = 1.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -407,6 +412,53 @@ static void test_instrument_fx_channel_eq(void) {
   CHECK(ifx_ceq_level(v, 18000.0f) < -20.0);
 }
 
+static void test_instrument_fx_chorus(void) {
+  printf("test_instrument_fx_chorus\n");
+  enum { N = 24000 };
+  float v[LE_IFX_CHO_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_CHORUS, v, LE_IFX_CHO_PARAMS) == LE_OK);
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  /* Vibrato is all wet, and at no depth one frame late */
+  v[LE_IFX_CHO_MODE] = 2.0f;
+  v[LE_IFX_CHO_AMOUNT] = v[LE_IFX_CHO_DRY_WET] = 0.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(g_ifx_out[0][0] == 0.0f && fabsf(g_ifx_out[0][1] - 1.0f) < 1e-6f);
+  /* Ensemble's voices are 13.6 ms late, the mono sound at a quarter */
+  v[LE_IFX_CHO_MODE] = 1.0f;
+  v[LE_IFX_CHO_DRY_WET] = 1.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][653] + g_ifx_out[0][652] - 0.5f) < 0.05f);
+  CHECK(fabsf(g_ifx_out[0][653] - g_ifx_out[1][653]) < 1e-6f);
+  CHECK(ifx_energy(g_ifx_out, 0, 640) < 1e-9);
+  /* feedback repeats it, its sign turned round with Invert */
+  v[LE_IFX_CHO_FEEDBACK] = 0.9f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  v[LE_IFX_CHO_INVERT] = 1.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref);
+  CHECK(g_ifx_out[0][1306] > 0.05f && g_ifx_ref[0][1306] < -0.05f);
+  /* fully dry it passes the sound */
+  ifx_burst(N);
+  v[LE_IFX_CHO_DRY_WET] = 0.0f;
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  int same = 1;
+  for (int32_t i = 0; i < N; ++i) same &= fabsf(g_ifx_out[0][i] - g_ifx_in[0][i]) < 1e-5f;
+  CHECK(same);
+  /* silence in, silence out, warm or not; and a sound after a rest plays as
+   * the first did, the oscillator from its start */
+  v[LE_IFX_CHO_FEEDBACK] = 0.0f;
+  v[LE_IFX_CHO_AMOUNT] = v[LE_IFX_CHO_DRY_WET] = v[LE_IFX_CHO_WARMTH] = 1.0f;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < 500; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.3f * sinf((float)i * 0.1f + 0.5f);
+    g_ifx_in[0][i + 18000] = g_ifx_in[1][i + 18000] = g_ifx_in[0][i];
+  }
+  ifx_run(LE_INST_FX_CHORUS, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 0, 3000) > 1.0);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_out[0] + 18000, sizeof(float) * 3000) == 0);
+  CHECK(g_ifx_out[0][17999] == 0.0f);
+}
+
 static void test_instrument_fx_reverb(void) {
   printf("test_instrument_fx_reverb\n");
   enum { N = 48000 };
@@ -539,4 +591,5 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_delay();
   test_instrument_fx_reverb();
   test_instrument_fx_channel_eq();
+  test_instrument_fx_chorus();
 }

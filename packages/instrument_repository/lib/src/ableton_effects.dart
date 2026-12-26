@@ -151,6 +151,25 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'Gain',
     ],
   ),
+  'Chorus2': AbletonEffectTable(
+    engine: InstrumentEffect.chorus,
+    parameters: [
+      'On',
+      'Mode',
+      'Shaping',
+      'Rate',
+      'Amount',
+      'Feedback',
+      'InvertFeedback',
+      'VibratoOffset',
+      'HighpassEnabled',
+      'HighpassFrequency',
+      'Width',
+      'Warmth',
+      'OutputGain',
+      'DryWet',
+    ],
+  ),
 };
 
 /// [effects] as the engine takes them, or null when they are more than a
