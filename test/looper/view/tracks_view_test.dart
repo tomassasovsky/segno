@@ -4677,6 +4677,38 @@ void main() {
       expect(find.text('Loop start'), findsOneWidget);
     });
 
+    testWidgets('the cue of a track that waits to start takes the place of its '
+        'stopped mark (SEG-201)', (tester) async {
+      const stopped = Track(
+        channel: 1,
+        state: TrackState.stopped,
+        lengthFrames: 1000,
+      );
+      const playing = Track(state: TrackState.playing, lengthFrames: 1000);
+      seed(const LooperState(tracks: [playing, stopped]));
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_stopped_1')), findsOneWidget);
+      expect(find.byKey(const Key('tracks_queued_1')), findsNothing);
+
+      seed(
+        const LooperState(
+          tracks: [
+            playing,
+            Track(
+              channel: 1,
+              state: TrackState.stopped,
+              lengthFrames: 1000,
+              wait: TrackWait.start,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_stopped_1')), findsNothing);
+      expect(find.byKey(const Key('tracks_queued_1')), findsOneWidget);
+    });
+
     testWidgets('outside Song the engine queue shows no cue', (tester) async {
       seed(
         const LooperState(

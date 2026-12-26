@@ -352,6 +352,7 @@ class TrackColumn extends StatelessWidget {
         bars: bars,
         beats: beats,
         selected: selected,
+        queued: queued,
       ),
       TrackView.waves => ReverseMarked(
         reversed: track.reversed,
@@ -1112,6 +1113,7 @@ class TrackMeterBody extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.selected,
+    required this.queued,
     super.key,
   });
 
@@ -1132,6 +1134,10 @@ class TrackMeterBody extends StatelessWidget {
 
   /// Whether the track is selected, so an empty one shows its input.
   final bool selected;
+
+  /// Whether an action waits on the track: its cue takes the place of the
+  /// stopped mark.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -1206,7 +1212,7 @@ class TrackMeterBody extends StatelessWidget {
                     const MeterMarks(),
                     if (empty && source == MeterSource.playback)
                       _EmptyHint(text: l10n.stageTrackEmpty),
-                    if (state == LooperMeterState.stopped)
+                    if (state == LooperMeterState.stopped && !queued)
                       _StoppedMark(
                         key: Key('tracks_stopped_${track.channel}'),
                         text: l10n.stageTrackStopped,

@@ -879,10 +879,7 @@ void main() {
           trackOverrides: const {1: PitchMode.followsSpeed},
         ),
       );
-      await tester.drag(
-        find.byKey(const Key('loop_length_auto')),
-        const Offset(0, -700),
-      );
+      await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
@@ -902,10 +899,7 @@ void main() {
         trackOverrides: const {1: false},
       ),
     );
-    await tester.drag(
-      find.byKey(const Key('loop_length_auto')),
-      const Offset(0, -700),
-    );
+    await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('loop_scope_track_1')));
     await tester.pumpAndSettle();
