@@ -157,20 +157,40 @@ void main() {
         });
       });
 
-      test('Cancel puts the old names back (SEG-152)', () async {
+      test(
+        'Cancel no longer drops it: it is stored and shown (SEG-152)',
+        () async {
+          final cubit = TracksCubit(settings: slow);
+          addTearDown(cubit.close);
+          final results = <TrackRenameResult>[];
+          final rename = cubit.rename(0, 'Bass', onResult: results.add);
+          await pumpEventQueue();
+          cubit.cancelRename();
+          write.complete();
+          await rename;
+          expect(results, [TrackRenameResult.saved]);
+          expect(cubit.state.given, {0: 'Bass'});
+          expect(written, [
+            {0: 'Bass'},
+          ]);
+        },
+      );
+
+      test('a save of every name waits for it and writes the new name '
+          '(SEG-152)', () async {
         final cubit = TracksCubit(settings: slow);
         addTearDown(cubit.close);
-        final results = <TrackRenameResult>[];
-        final rename = cubit.rename(0, 'Bass', onResult: results.add);
+        final rename = cubit.rename(0, 'Bass');
         await pumpEventQueue();
-        cubit.cancelRename();
+        final save = cubit.save();
+        await pumpEventQueue();
+        expect(written, hasLength(1));
         write.complete();
         await rename;
-        expect(results, [TrackRenameResult.dropped]);
-        expect(cubit.state.given, {0: 'Vox'});
+        await save;
         expect(written, [
           {0: 'Bass'},
-          {0: 'Vox'},
+          {0: 'Bass'},
         ]);
       });
 
