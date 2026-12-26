@@ -634,6 +634,36 @@ void main() {
     expectCard(tester, PedalButton.track2, 'Distortion', 'On');
   });
 
+  test("a track's effects are those its take brought and its own", () {
+    final brought = BuiltInEffect(type: TrackEffectType.drive);
+    final own = BuiltInEffect(type: TrackEffectType.reverb);
+    FootFxPedal read({required bool lane, required bool track}) =>
+        projectFootFx(
+          const ControlState(mode: InteractionMode.fx),
+          LooperState(
+            tracks: [
+              Track(
+                state: TrackState.playing,
+                lengthFrames: 48000,
+                effects: [own],
+                chainEnabled: track,
+                lanes: [
+                  Lane(
+                    lengthFrames: 48000,
+                    effects: [brought],
+                    chainEnabled: lane,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          chainAt: (_) => null,
+        )[PedalButton.track1];
+    expect(read(lane: true, track: true).effects, [brought, own]);
+    expect(read(lane: true, track: false).press!.reading!.on, isTrue);
+    expect(read(lane: false, track: false).press!.reading!.on, isFalse);
+  });
+
   test('the projection reads the published switch values', () {
     final pedals = projectFootFx(
       ControlState(

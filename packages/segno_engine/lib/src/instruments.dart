@@ -200,6 +200,104 @@ const int kMaxInstrumentRemaps = LE_INST_MAX_REMAPS;
 /// Notes one remap plays, mirroring the native `LE_INST_REMAP_NOTES`.
 const int kMaxRemapNotes = LE_INST_REMAP_NOTES;
 
+/// The most effects one instrument slot takes (`LE_INST_FX_MAX`).
+const int kInstrumentEffectsMax = LE_INST_FX_MAX;
+
+/// An effect an instrument slot plays through (SEG-109). Mirrors the native
+/// `LE_INST_FX_*` ids; [params] is the effect's parameter count, its native
+/// `le_ifx_<effect>_param` order being the order its values go in, On first.
+enum InstrumentEffect {
+  /// A chain's volume and pan (`le_ifx_mixer_param`).
+  mixer(LE_INST_FX_MIXER),
+
+  /// Saturator (`le_ifx_saturator_param`).
+  saturator(LE_INST_FX_SATURATOR),
+
+  /// Delay (`le_ifx_delay_param`).
+  delay(LE_INST_FX_DELAY),
+
+  /// Reverb (`le_ifx_reverb_param`).
+  reverb(LE_INST_FX_REVERB),
+
+  /// Channel EQ (`le_ifx_channel_eq_param`).
+  channelEq(LE_INST_FX_CHANNEL_EQ),
+
+  /// Chorus-Ensemble (`le_ifx_chorus_param`).
+  chorus(LE_INST_FX_CHORUS),
+
+  /// Phaser-Flanger (`le_ifx_phaser_param`).
+  phaser(LE_INST_FX_PHASER),
+
+  /// Limiter (`le_ifx_limiter_param`).
+  limiter(LE_INST_FX_LIMITER),
+
+  /// EQ Eight (`le_ifx_eq_eight_param`).
+  eqEight(LE_INST_FX_EQ_EIGHT),
+
+  /// Utility (`le_ifx_utility_param`).
+  utility(LE_INST_FX_UTILITY),
+
+  /// Compressor (`le_ifx_compressor_param`).
+  compressor(LE_INST_FX_COMPRESSOR),
+
+  /// Drum Buss (`le_ifx_drum_buss_param`).
+  drumBuss(LE_INST_FX_DRUM_BUSS),
+
+  /// Echo (`le_ifx_echo_param`).
+  echo(LE_INST_FX_ECHO),
+
+  /// Redux (`le_ifx_redux_param`).
+  redux(LE_INST_FX_REDUX),
+
+  /// Glue Compressor (`le_ifx_glue_param`).
+  glueCompressor(LE_INST_FX_GLUE),
+
+  /// EQ Three (`le_ifx_eq_three_param`).
+  eqThree(LE_INST_FX_EQ_THREE);
+
+  new(this.id);
+
+  /// The native effect id.
+  final int id;
+
+  /// How many parameters the effect takes.
+  int get params => switch (this) {
+    mixer => le_ifx_mixer_param.LE_IFX_MIXER_PARAMS.value,
+    saturator => le_ifx_saturator_param.LE_IFX_SAT_PARAMS.value,
+    delay => le_ifx_delay_param.LE_IFX_DELAY_PARAMS.value,
+    reverb => le_ifx_reverb_param.LE_IFX_REVERB_PARAMS.value,
+    channelEq => le_ifx_channel_eq_param.LE_IFX_CEQ_PARAMS.value,
+    chorus => le_ifx_chorus_param.LE_IFX_CHO_PARAMS.value,
+    phaser => le_ifx_phaser_param.LE_IFX_PHA_PARAMS.value,
+    limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
+    eqEight => le_ifx_eq_eight_param.LE_IFX_EQ8_PARAMS.value,
+    utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
+    compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
+    drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
+    echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
+    redux => le_ifx_redux_param.LE_IFX_RDX_PARAMS.value,
+    glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
+    eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
+  };
+}
+
+/// An effect and the value of each of its parameters.
+@immutable
+final class InstrumentEffectValues {
+  /// [effect] with [values].
+  const new(this.effect, this.values);
+
+  /// The effect.
+  final InstrumentEffect effect;
+
+  /// Its parameters, in its native order, On first.
+  final List<double> values;
+
+  /// Whether [values] is one number for each of the effect's parameters.
+  bool get isComplete =>
+      values.length == effect.params && !values.any((v) => v.isNaN);
+}
+
 /// A device an instrument slot plays instead of a patch (SEG-109): a
 /// synthesizer with its own parameters, rendered in stereo. Mirrors the
 /// native `LE_INST_DEVICE_*` ids; [params] is the device's parameter count,

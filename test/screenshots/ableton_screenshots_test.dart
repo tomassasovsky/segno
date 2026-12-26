@@ -213,6 +213,19 @@ void main() {
     await shoot(tester, 'presets');
   }, skip: !rendersScreenshots);
 
+  testWidgets('1c Instrument racks, Glass Room picked', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await listPresets(tester, [
+      ...penLibrary().where((p) => p.device != 'InstrumentGroupDevice'),
+      ...rackPresets,
+    ]);
+    await openAbleton(tester);
+    await tapKey(tester, 'ableton_device_InstrumentGroupDevice');
+    await tapKey(tester, 'ableton_folder_Pads');
+    await tapKey(tester, 'ableton_preset_/presets/Pads/Glass Room.adg');
+    await shoot(tester, 'racks');
+  }, skip: !rendersScreenshots);
+
   testWidgets('3b Instruments, a Tension instrument', (tester) async {
     await tester.runAsync(() async {
       await rig.settings.addAbletonPreset(

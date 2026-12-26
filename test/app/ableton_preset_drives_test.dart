@@ -88,6 +88,7 @@ void main() {
       filesRead,
       wavetablesInto,
       samplesInto,
+      keepsRack,
     }) async {
       if (root.path == drive.path) {
         atDrive.complete();
@@ -131,6 +132,7 @@ void main() {
         filesRead,
         wavetablesInto,
         samplesInto,
+        keepsRack,
       }) async {
         final found = await PresetLibrary.scan(
           root,
