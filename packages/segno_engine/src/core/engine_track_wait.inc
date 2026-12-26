@@ -119,9 +119,7 @@ static void le_stop_land_one(le_engine* e, int32_t ch, uint64_t frame) {
   le_consume_pending_mutes(e, t, LE_TRACK_STOPPED, 1, frame);
 }
 
-/* Lands the stop on [ch] and on the tracks that stop with it. What stops
- * while the rest plays on stays stopped when the rig later starts again
- * (le_unpark_stopped); a stop of everything leaves nothing behind. */
+/* Lands the stop on [ch] and on the tracks that stop with it. */
 static void le_stop_land(le_engine* e, int32_t ch, int all, uint64_t frame) {
   uint32_t stopped = 0u;
   for (int32_t c = 0; c < e->track_count; ++c) {
@@ -132,9 +130,21 @@ static void le_stop_land(le_engine* e, int32_t ch, int all, uint64_t frame) {
     stopped |= 1u << c;
     le_stop_land_one(e, c, frame);
   }
-  if (all || le_transport_held(e)) return;
+  if (!all) e->stops_landed |= stopped;
+}
+
+/* Once every stop of a frame has landed: what stopped while the rest plays
+ * on stays stopped when the rig later starts again (le_unpark_stopped).
+ * Stops that together leave the rig still leave nothing behind. */
+static void le_stops_settle(le_engine* e) {
+  const uint32_t stopped = e->stops_landed;
+  e->stops_landed = 0u;
+  if (le_transport_held(e)) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (stopped & (1u << c)) e->wait[c].alone = 1;
+    if ((stopped & (1u << c)) &&
+        load_i32(&e->tracks[c].a_state) == LE_TRACK_STOPPED) {
+      e->wait[c].alone = 1;
+    }
   }
 }
 
@@ -142,6 +152,13 @@ static void le_stop_fade_begin(le_engine* e, int32_t ch, float seconds,
                                uint64_t frame) {
   le_track* t = &e->tracks[ch];
   le_track_wait* w = &e->wait[ch];
+  if (load_i32(&t->a_state) == LE_TRACK_OVERDUBBING) {
+    /* The pass ends here: a fade-out never fades what is still written. */
+    le_dub_stop_tail(e, t);
+    store_i32(&t->a_state, LE_TRACK_PLAYING);
+    le_consume_pending_mutes(e, t, LE_TRACK_PLAYING, 1, frame);
+  }
+  if (t->pending_record) le_handoff_disarm(e, ch); /* nor starts one */
   if (!w->fade_kept) {
     /* A Fade still under way comes back where it was going. */
     w->keep = (le_fade){t->fade.target, t->fade.target, t->fade.seconds};
@@ -153,6 +170,23 @@ static void le_stop_fade_begin(le_engine* e, int32_t ch, float seconds,
   le_fade_log(e, ch, frame);
 }
 
+/* The highest Fade level among the running tracks that stop with [ch], itself
+ * included; with [all], every running track. */
+static double le_stop_fade_level(le_engine* e, int32_t ch, int all) {
+  double most = 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const le_track_wait* w = &e->wait[c];
+    if (c != ch && !all &&
+        (w->kind == LE_WAIT_NONE || w->kind == LE_WAIT_START ||
+         w->lead != ch)) {
+      continue;
+    }
+    if (!le_state_sounds(load_i32(&e->tracks[c].a_state))) continue;
+    if (e->tracks[c].fade.amount > most) most = e->tracks[c].fade.amount;
+  }
+  return most;
+}
+
 /* Starts the stop of [ch], which is not waiting for the grid any more. With
  * [all], every running track stops with it. */
 static void le_stop_begin(le_engine* e, int32_t ch, int32_t when, int all,
@@ -161,10 +195,12 @@ static void le_stop_begin(le_engine* e, int32_t ch, int32_t when, int all,
   const int32_t st = load_i32(&t->a_state);
   const le_loop_clock* clock =
       e->clock.length > 0 ? &e->clock : &t->free_clock;
+  const double level =
+      when == LE_STOP_FADE ? le_stop_fade_level(e, ch, all) : 0;
   if (st == LE_TRACK_RECORDING ||
       (when == LE_STOP_END && clock->length <= 0) ||
       (when == LE_STOP_FADE &&
-       (!(seconds >= LE_FADE_MIN_SECONDS) || !(t->fade.amount > 0)))) {
+       (!(seconds >= LE_FADE_MIN_SECONDS) || !(level > 0)))) {
     when = LE_STOP_NOW;
   }
   for (int32_t c = 0; all && c < e->track_count; ++c) {
@@ -172,10 +208,11 @@ static void le_stop_begin(le_engine* e, int32_t ch, int32_t when, int all,
     if (e->wait[c].kind == LE_WAIT_START) le_wait_drop(e, c);
     if (c == ch || (!le_state_sounds(s) && s != LE_TRACK_RECORDING)) continue;
     e->wait[c].lead = ch;
-    if (e->wait[c].kind == LE_WAIT_NONE) le_wait_set(e, c, LE_WAIT_WITH);
-    if (when == LE_STOP_FADE && s == LE_TRACK_PLAYING) {
-      le_stop_fade_begin(e, c, seconds, frame);
+    const int fades = when == LE_STOP_FADE && le_state_sounds(s);
+    if (e->wait[c].kind == LE_WAIT_NONE || fades) {
+      le_wait_set(e, c, LE_WAIT_WITH);
     }
+    if (fades) le_stop_fade_begin(e, c, seconds, frame);
   }
   e->wait[ch].lead = ch;
   e->wait[ch].all = all;
@@ -184,16 +221,10 @@ static void le_stop_begin(le_engine* e, int32_t ch, int32_t when, int all,
     return;
   }
   if (when == LE_STOP_FADE) {
-    if (st == LE_TRACK_OVERDUBBING) {
-      /* The pass ends here: a fade-out never fades what is still written. */
-      le_dub_stop_tail(e, t);
-      store_i32(&t->a_state, LE_TRACK_PLAYING);
-      le_consume_pending_mutes(e, t, LE_TRACK_PLAYING, 1, frame);
-    }
     le_stop_fade_begin(e, ch, seconds, frame);
     le_wait_set(e, ch, LE_WAIT_FADE);
     e->wait[ch].total = (int64_t)ceil(
-        t->fade.amount * seconds *
+        level * seconds *
         (e->sample_rate > 0 ? e->sample_rate : 48000));
     return;
   }
@@ -206,8 +237,12 @@ static void le_stop_track(le_engine* e, const le_command* cmd,
                           uint64_t frame) {
   const int32_t ch = cmd->stop_track.channel;
   if (!valid_channel(e, ch)) return;
-  if (le_cancel_count_in(e, frame)) return;
   le_track* t = &e->tracks[ch];
+  /* The control side forgets the arm of a track it stops without the grid
+   * (le_engine_stop_track_when), so it goes here whatever else the press
+   * does. */
+  if (!cmd->stop_track.grid && t->pending_record) le_handoff_disarm(e, ch);
+  if (le_cancel_count_in(e, frame)) return;
   if (e->wait[ch].kind == LE_WAIT_START) {
     le_wait_drop(e, ch);
     return;
@@ -261,12 +296,30 @@ static void le_stop_grid_fire(le_engine* e, int32_t ch, uint64_t frame) {
   e->fire_after_mix = 0;
 }
 
+/* How long after the loop's top a Play still counts as on it: a press a
+ * little behind the beat, and the later Plays of one press that starts
+ * several tracks from a stopped rig, whose first set the loop going. */
+#define LE_START_LATE_MS 30
+
+/* The frames since the loop's top while a Play still counts as on it; 0 on
+ * the top itself, and -1 past that. */
+static int32_t le_start_late(le_engine* e) {
+  if (e->launch_committing || e->clock.length <= 0) return 0;
+  int32_t most = e->clock.length / 16;
+  const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  if (most > rate / 1000 * LE_START_LATE_MS) {
+    most = rate / 1000 * LE_START_LATE_MS;
+  }
+  return e->clock.position <= most ? e->clock.position : -1;
+}
+
 /* A Play on stopped track [ch] that starts on the loop's next top. Returns 0
- * when it starts now instead: the rig is held at the top, or no loop is
- * shared (Free and Song). */
+ * when it starts now instead: the rig is held at the top, the top has only
+ * just passed, or no loop is shared (Free and Song). */
 static int le_start_wait(le_engine* e, int32_t ch) {
   if (!e->wait[ch].from_top || e->launch_committing || e->clock.length <= 0 ||
-      load_i32(&e->tracks[ch].lanes[0].a_len) <= 0 || le_transport_held(e)) {
+      load_i32(&e->tracks[ch].lanes[0].a_len) <= 0 || le_transport_held(e) ||
+      le_start_late(e) >= 0) {
     return 0;
   }
   if (le_section(e, ch)) {
@@ -310,11 +363,13 @@ static void le_stop_wait_edge(le_engine* e, int32_t ch, uint64_t frame) {
   }
 }
 
-/* A stop of [ch] whose fade-out reached silence. A section asked to follow it
+/* A stop of [ch] whose fade-out reached silence, on every track that stops
+ * with it. A section asked to follow it
  * need not wait for a pass nobody hears: Song starts it now, and Band on the
  * loop's top, or now if nothing else runs the loop. */
 static void le_stop_wait_faded(le_engine* e, int32_t ch, uint64_t frame) {
-  if (e->wait[ch].kind != LE_WAIT_FADE || e->tracks[ch].fade.amount > 0) {
+  if (e->wait[ch].kind != LE_WAIT_FADE ||
+      le_stop_fade_level(e, ch, 0) > 0) {
     return;
   }
   const int all = e->wait[ch].all;

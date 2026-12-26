@@ -71,6 +71,7 @@ static inline void le_song_cancel(le_engine* e) {
 static inline void le_waits_reset(le_engine* e) {
   e->waits = 0u;
   e->start_waits = 0u;
+  e->stops_landed = 0u;
   for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
     le_track_wait* w = &e->wait[c];
     if (w->fade_kept) e->tracks[c].fade = w->keep;

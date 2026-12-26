@@ -4253,6 +4253,7 @@ struct le_engine {
    * wait, start_waits for those whose Play waits: the shared clock runs on to
    * the top for them. Callback-owned but for a_wait. */
   uint32_t waits, start_waits;
+  uint32_t stops_landed; /* stopped on their own since le_stops_settle */
   le_track_wait wait[LE_MAX_TRACKS];
 };
 

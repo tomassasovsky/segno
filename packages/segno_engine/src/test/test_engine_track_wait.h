@@ -107,13 +107,14 @@ static void test_track_start_aligned_transforms(void) {
   CHECK(tw_read(e, 1) == 2 * TW_BASE - 1);
   /* Reversed while it waits: it starts at the other end. */
   CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+  tw_run(e, 10);
   CHECK(le_engine_play_aligned(e, 1) == LE_OK);
   tw_run(e, 10);
   CHECK(le_engine_toggle_reverse(e, 1, &id) == LE_OK);
   CHECK(le_engine_set_speed(e, 1, 2, &id) == LE_OK);
   tw_run(e, 10);
   CHECK(tw_snap(e, 1).transport_wait == LE_TRACK_WAIT_START);
-  tw_run(e, 79);
+  tw_run(e, 69);
   CHECK(tw_state(e, 1) == LE_TRACK_PLAYING);
   CHECK(tw_read(e, 1) == 0);
   tw_run(e, 9);
@@ -687,14 +688,240 @@ static void test_track_wait_edits(void) {
   }
 }
 
+/* A Play just behind the top still counts as on it, as if it had started
+ * there. So one press that starts several tracks starts them together, a
+ * track stopped on its own included. */
+static void test_track_start_just_late(void) {
+  printf("test_track_start_just_late\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE, 2 * TW_BASE};
+  le_engine* e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 3);
+  tw_run(e, 130);
+  CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+  tw_run(e, 5);
+  CHECK(le_engine_stop_track_when(e, 0, LE_STOP_NOW, 0, 0) == LE_OK);
+  tw_run(e, 5);
+  CHECK(le_engine_play_aligned(e, 0) == LE_OK);
+  CHECK(le_engine_play_aligned(e, 1) == LE_OK); /* the same callback */
+  drain(e);
+  CHECK(tw_state(e, 1) == LE_TRACK_PLAYING);
+  CHECK(tw_state(e, 2) == LE_TRACK_PLAYING);
+  CHECK(tw_read(e, 1) == 0);
+  /* A callback later, reading as if it had started at the top. */
+  CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+  tw_run(e, TW_BASE - 1 + 4);
+  CHECK(e->clock.position == 4);
+  CHECK(le_engine_play_aligned(e, 1) == LE_OK);
+  CHECK(tw_read(e, 1) == e->trk_play_pos[0]);
+  CHECK(e->trk_play_pos[1] >= 4 && e->trk_play_pos[1] <= 5);
+  /* Any later waits. */
+  CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+  tw_run(e, 5);
+  CHECK(le_engine_play_aligned(e, 1) == LE_OK);
+  tw_run(e, 1);
+  CHECK(tw_snap(e, 1).transport_wait == LE_TRACK_WAIT_START);
+  le_engine_destroy(e);
+}
+
+/* A fade-out lasts until the loudest track that stops is silent, and one that
+ * Once ends first takes the others along. The capture of a track that goes
+ * along ends as the fade begins. */
+static void test_track_stop_fade_group(void) {
+  printf("test_track_stop_fade_group\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE, 4 * TW_BASE};
+  const int F = 4800;
+  uint64_t id;
+  /* The primary is faded out already; the others are heard. */
+  le_engine* e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 3);
+  CHECK(le_engine_toggle_fade(e, 0, 0.01f, &id) == LE_OK);
+  tw_run(e, 600);
+  CHECK(e->tracks[0].fade.amount == 0);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  tw_run(e, 10);
+  CHECK(tw_state(e, 2) == LE_TRACK_OVERDUBBING);
+  CHECK(le_engine_stop_track_when(e, 0, LE_STOP_FADE, 0.1f, 0) == LE_OK);
+  tw_run(e, F / 2);
+  for (int c = 0; c < 3; ++c) {
+    CHECK(tw_state(e, c) == LE_TRACK_PLAYING);
+    CHECK(tw_snap(e, c).transport_wait == LE_TRACK_WAIT_FADE);
+    const float p = tw_snap(e, c).transport_wait_progress;
+    CHECK(p > 0.45f && p < 0.55f);
+  }
+  CHECK(fabs(e->tracks[1].fade.amount - 0.5) < 0.01);
+  CHECK(fabs(e->tracks[2].fade.amount - 0.5) < 0.01);
+  tw_run(e, F / 2 + 1);
+  for (int c = 0; c < 3; ++c) CHECK(tw_state(e, c) == LE_TRACK_STOPPED);
+  le_engine_destroy(e);
+
+  /* Once ends the primary's pass long before the fade is over. */
+  e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 3);
+  tw_run(e, 230);
+  CHECK(le_engine_set_one_shot(e, 0, 1) == LE_OK);
+  CHECK(le_engine_stop_track_when(e, 0, LE_STOP_FADE, 0.1f, 0) == LE_OK);
+  tw_run(e, 171);
+  for (int c = 0; c < 3; ++c) {
+    CHECK(tw_state(e, c) == LE_TRACK_STOPPED);
+    CHECK(!e->wait[c].alone);
+  }
+  CHECK(e->waits == 0u);
+  tw_run(e, 1200);
+  for (int c = 0; c < 3; ++c) CHECK(e->tracks[c].fade.amount == 1.0);
+  le_engine_destroy(e);
+}
+
+/* A Fade press takes over a fade-out, and nothing else: a stop waiting for
+ * the pass, or for the capture, to end goes on waiting. */
+static void test_track_stop_fade_press(void) {
+  printf("test_track_stop_fade_press\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE};
+  uint64_t id;
+  for (int grid = 0; grid < 2; ++grid) {
+    le_engine* e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 2);
+    if (grid) {
+      tw_quantize(e);
+      CHECK(le_engine_record(e, 1) == LE_OK);
+      tw_run(e, 110);
+      CHECK(tw_state(e, 1) == LE_TRACK_OVERDUBBING);
+    } else {
+      tw_run(e, 110);
+    }
+    CHECK(le_engine_stop_track_when(e, 1, grid ? LE_STOP_NOW : LE_STOP_END, 0,
+                                    0) == LE_OK);
+    tw_run(e, 10);
+    CHECK(le_engine_toggle_fade(e, 1, 1.0f, &id) == LE_OK);
+    tw_run(e, 10);
+    CHECK(e->waits == 2u);
+    CHECK(e->tracks[1].fade.target == 0);
+    tw_run(e, 200);
+    CHECK(tw_state(e, 1) == LE_TRACK_STOPPED);
+    CHECK(tw_state(e, 0) == LE_TRACK_PLAYING);
+    le_engine_destroy(e);
+  }
+}
+
+/* Stop on a track armed to record forgets the arm on both sides, so the next
+ * Record arms and the one after it cancels. */
+static void test_track_stop_armed(void) {
+  printf("test_track_stop_armed\n");
+  const int32_t lens[] = {TW_BASE, TW_BASE};
+  for (int empty = 0; empty < 2; ++empty) {
+    const int ch = empty ? 2 : 1;
+    le_engine* e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 2);
+    tw_quantize(e);
+    if (!empty) CHECK(le_engine_stop_track(e, ch) == LE_OK);
+    tw_run(e, 10);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    tw_run(e, 10);
+    CHECK(tw_snap(e, ch).pending);
+    CHECK(le_engine_stop_track_when(e, ch, LE_STOP_NOW, 0, 0) == LE_OK);
+    tw_run(e, 10);
+    CHECK(!tw_snap(e, ch).pending);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    tw_run(e, 10);
+    CHECK(tw_snap(e, ch).pending);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    tw_run(e, 10);
+    CHECK(!tw_snap(e, ch).pending);
+    tw_run(e, TW_BASE);
+    CHECK(tw_state(e, ch) == (empty ? LE_TRACK_EMPTY : LE_TRACK_STOPPED));
+    le_engine_destroy(e);
+  }
+}
+
+/* A Play on a section waiting to stop keeps it, whatever was asked to follow
+ * it. */
+static void test_track_stop_kept_section(void) {
+  printf("test_track_stop_kept_section\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE, TW_BASE};
+  for (int song = 0; song < 2; ++song) {
+    const int from = song ? 0 : 1, to = song ? 1 : 2;
+    le_engine* e = tw_engine(
+        song ? LE_LOOPER_MODE_SONG : LE_LOOPER_MODE_BAND, lens, 3);
+    for (int c = 0; c < 3; ++c) CHECK(le_engine_stop_track(e, c) == LE_OK);
+    drain(e);
+    if (!song) CHECK(le_engine_play(e, 0) == LE_OK);
+    CHECK(le_engine_play(e, from) == LE_OK);
+    tw_run(e, 30);
+    CHECK(tw_state(e, from) == LE_TRACK_PLAYING);
+    CHECK(le_engine_stop_track_when(e, from, LE_STOP_END, 0, 0) == LE_OK);
+    drain(e);
+    CHECK(le_engine_play(e, to) == LE_OK);
+    drain(e);
+    CHECK(e->song_target == to);
+    CHECK(le_engine_play(e, from) == LE_OK);
+    drain(e);
+    CHECK(e->song_target < 0 && e->waits == 0u);
+    tw_run(e, 4 * TW_BASE);
+    CHECK(tw_state(e, from) == LE_TRACK_PLAYING);
+    CHECK(tw_state(e, to) == LE_TRACK_STOPPED);
+    le_engine_destroy(e);
+  }
+}
+
+/* Tracks that stop on one top stop together, whatever their order: when they
+ * leave the rig still, a later Play brings them all back. */
+static void test_track_stop_same_top(void) {
+  printf("test_track_stop_same_top\n");
+  const int32_t lens[] = {TW_BASE, TW_BASE, TW_BASE};
+  for (int rest = 0; rest < 2; ++rest) { /* whether track 2 plays on */
+    le_engine* e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 3);
+    tw_run(e, 10);
+    for (int c = 0; c < 3 - rest; ++c) {
+      CHECK(le_engine_stop_track_when(e, c, LE_STOP_END, 0, 0) == LE_OK);
+    }
+    tw_run(e, 100);
+    for (int c = 0; c < 3 - rest; ++c) {
+      CHECK(tw_state(e, c) == LE_TRACK_STOPPED);
+      CHECK(e->wait[c].alone == rest);
+    }
+    if (rest) CHECK(le_engine_stop_track(e, 2) == LE_OK);
+    tw_run(e, 10);
+    CHECK(le_engine_play(e, 2) == LE_OK);
+    tw_run(e, 1);
+    CHECK(tw_state(e, 2) == LE_TRACK_PLAYING);
+    for (int c = 0; c < 2; ++c) {
+      CHECK(tw_state(e, c) == (rest ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+    }
+    le_engine_destroy(e);
+  }
+}
+
+/* The Rec-mode Stop calls a waiting start off, plain and with its park. */
+static void test_track_start_rec_stop(void) {
+  printf("test_track_start_rec_stop\n");
+  const int32_t lens[] = {TW_BASE, TW_BASE};
+  for (int park = 0; park < 2; ++park) {
+    le_engine* e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 2);
+    tw_run(e, 10);
+    CHECK(le_engine_stop_track_when(e, 1, LE_STOP_NOW, 0, 0) == LE_OK);
+    CHECK(le_engine_play_aligned(e, 1) == LE_OK);
+    tw_run(e, 10);
+    CHECK(e->start_waits == 2u);
+    CHECK((park ? le_engine_stop_record_park(e, 1, 0)
+                : le_engine_stop_record_control(e, 1)) == LE_OK);
+    tw_run(e, 1);
+    CHECK(e->waits == 0u && e->start_waits == 0u);
+    tw_run(e, 2 * TW_BASE);
+    CHECK(tw_state(e, 1) == LE_TRACK_STOPPED);
+    CHECK(tw_state(e, 0) == LE_TRACK_PLAYING);
+    le_engine_destroy(e);
+  }
+}
+
 static void run_track_wait_tests(void) {
   test_track_start_aligned();
   test_track_start_aligned_transforms();
   test_track_start_called_off();
   test_track_start_keeps_the_clock();
   test_track_start_aligned_held();
+  test_track_start_just_late();
+  test_track_start_rec_stop();
   test_track_stop_end();
   test_track_stop_fade();
+  test_track_stop_fade_group();
+  test_track_stop_fade_press();
+  test_track_stop_armed();
+  test_track_stop_kept_section();
+  test_track_stop_same_top();
   test_track_stop_primary();
   test_track_stop_captures();
   test_track_wait_sections();

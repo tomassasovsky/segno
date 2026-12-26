@@ -261,18 +261,19 @@ static void le_render_freeze_apply(le_engine* e, const le_command* cmd) {
  * relaunch starts at the read lap's start in the track's direction (0
  * forward, len - 1 reversed) by re-origining from the current clock position
  * — the same origin rule in every mode, so Free/Song no longer rewinds its
- * private clock (nothing else observed that rewind). */
-static void le_restart_top(le_engine* e, le_track* t) {
+ * private clock (nothing else observed that rewind). The audio reads as if
+ * it had started [late] frames ago. */
+static void le_restart_top(le_engine* e, le_track* t, int32_t late) {
   le_reset_track_playback(t);
   int32_t len;
   const int64_t pos = le_track_song_position(e, t, &len);
   if (len <= 0) return;
   t->head.origin = le_head_origin(&t->head, t->head.reversed ? len - 1 : 0,
-                                  pos, len);
+                                  pos - late, len);
 }
 
 static void le_restart_once(le_engine* e, le_track* t) {
-  if (t->once_ended) le_restart_top(e, t);
+  if (t->once_ended) le_restart_top(e, t, 0);
 }
 
 /* Stores lane [l]'s mute, and the gate the mixer reads with it: every
@@ -4466,6 +4467,7 @@ static void handle_cut_sound(le_engine* e, uint64_t frame) {
 }
 
 static void le_play_now(le_engine* e, int32_t ch, uint64_t frame);
+static int32_t le_start_late(le_engine* e);
 
 static void handle_play(le_engine* e, int32_t ch, uint64_t frame) {
   if (!valid_channel(e, ch)) return;
@@ -4487,7 +4489,8 @@ static void le_play_now(le_engine* e, int32_t ch, uint64_t frame) {
   const int was_held = le_transport_held(e);
   const int top = e->wait[ch].from_top;
   if (top) {
-    le_restart_top(e, t);
+    const int32_t late = le_start_late(e);
+    le_restart_top(e, t, late > 0 ? late : 0);
     if (!le_head_is_identity(&t->head)) le_track_disengage_prints(t);
   } else {
     le_restart_once(e, t);
@@ -4507,7 +4510,7 @@ static void le_play_now(le_engine* e, int32_t ch, uint64_t frame) {
     if (!(stopped & (1u << c)) || load_i32(&o->a_state) != LE_TRACK_PLAYING) {
       continue;
     }
-    le_restart_top(e, o);
+    le_restart_top(e, o, 0);
     if (!le_head_is_identity(&o->head)) le_track_disengage_prints(o);
   }
 }
@@ -6757,6 +6760,9 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       const int cancelled = le_cancel_count_in(e, frame);
       if (cancelled && !park) break;
       le_track* t = &e->tracks[cmd->arg_i];
+      if (e->wait[cmd->arg_i].kind == LE_WAIT_START) {
+        le_wait_drop(e, cmd->arg_i);
+      }
       const int state = load_i32(&t->a_state);
       /* The park: a playing loop, or an overdub that ends at once, parks
        * now. An overdub whose end waits for the grid keeps its arm (a second
@@ -6947,8 +6953,13 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_PLAY: {
       const int32_t ch = cmd->arg_i;
       if (!valid_channel(e, ch)) break;
-      /* A Play on a track whose start or stop waits calls that off. */
-      if (le_wait_call_off(e, ch, frame)) break;
+      /* A Play on a track whose start or stop waits calls that off, with the
+       * section asked to follow the one that was stopping. */
+      const int starting = e->wait[ch].kind == LE_WAIT_START;
+      if (le_wait_call_off(e, ch, frame)) {
+        if (!starting && ch == e->song_source) le_handoff_drop(e);
+        break;
+      }
       e->wait[ch].from_top = cmd->arg_f != 0.0f;
       if (le_section(e, ch)) {
         /* Logs what it starts, when it starts it (a waiting request has
@@ -7370,11 +7381,14 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           (cmd->fade.install || load_i32(&t->a_state) != LE_TRACK_EMPTY);
       if (accepted) {
         /* The Fade is the player's: a stop that was fading the track out is
-         * called off, and the Fade moves from where it is. */
+         * called off, and the Fade moves from where it is. A stop that waits
+         * for the pass or the capture to end keeps waiting. */
         le_track_wait* w = &e->wait[cmd->fade.channel];
-        le_stop_wait_cancel(e, cmd->fade.channel, frame);
-        if (w->fade_kept) t->fade.target = w->keep.target;
-        w->fade_kept = 0;
+        if (w->fade_kept) {
+          le_stop_wait_cancel(e, cmd->fade.channel, frame);
+          t->fade.target = w->keep.target;
+          w->fade_kept = 0;
+        }
         if (cmd->fade.install) {
           t->fade.amount = image->amount;
           t->fade.target = image->target;
@@ -9241,6 +9255,16 @@ static void le_one_shot_stop(le_engine* e, le_track* t, int32_t ch,
   le_consume_pending_mutes(e, t, LE_TRACK_STOPPED, 1, frame);
 }
 
+/* Once ends [ch]'s pass. A stop that was fading it out, or waiting for its
+ * capture's end, is over with it, for every track it takes along. */
+static void le_once_ends(le_engine* e, le_track* t, int32_t ch,
+                         uint64_t frame) {
+  le_one_shot_stop(e, t, ch, frame);
+  if (e->wait[ch].kind == LE_WAIT_FADE || e->wait[ch].kind == LE_WAIT_GRID) {
+    le_stop_land(e, ch, e->wait[ch].all, frame);
+  }
+}
+
 /* Free/Song mode (B2b, broadened to SONG by B4): advances track [ch]'s own
  * clock by one frame, mirroring le_loop_clock_tick's per-master-clock shape
  * but scoped to a single track — ticks (and bumps the track's own wrap
@@ -9288,7 +9312,7 @@ static inline void advance_track_clock_frame(le_engine* e, int32_t ch,
    * its clock still took the frame it sounded, but it must not stop twice. */
   if (load_i32(&t->a_one_shot) && load_i32(&t->a_state) != LE_TRACK_STOPPED &&
       le_track_lap_edge(e, t)) {
-    le_one_shot_stop(e, t, ch, frame);
+    le_once_ends(e, t, ch, frame);
   }
 }
 
@@ -9334,7 +9358,7 @@ static inline void le_shared_clock_one_shots(le_engine* e, int tc,
     if (le_track_lap_edge(e, tr) &&
         (tr->once_current_pass ||
          tr->sounding_frames >= (double)len - 0.5)) { /* summed rates */
-      le_one_shot_stop(e, tr, t, frame);
+      le_once_ends(e, tr, t, frame);
     }
   }
 }
@@ -9584,6 +9608,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
   for (int32_t c = 0; e->waits != e->start_waits && c < tc; ++c) {
     le_stop_wait_faded(e, c, frame);
   }
+  if (e->stops_landed != 0u) le_stops_settle(e);
   e->frame_counted = 0;
 }
 
