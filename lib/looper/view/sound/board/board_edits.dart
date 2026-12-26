@@ -120,6 +120,9 @@ class BoardEdits extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Adds a step for a change made elsewhere to what the board shows.
+  void keepStep(FutureOr<bool> Function() back) => _push(back);
+
   @override
   void dispose() {
     _gone = true;
@@ -151,10 +154,74 @@ class BoardEdits extends ChangeNotifier {
   Future<bool> _restore(FxAddress address, FxEditResult edit) async =>
       _say(await _fx.restoreChain(address, edit.before!, after: edit.after!));
 
+  /// The chains of the single track [channel]: its inputs', then its own.
+  List<FxDestination> _homesOf(int channel) => [
+    for (final each in boardInputs(
+      _looper.state.tracks
+          .where((track) => track.channel == channel)
+          .firstOrNull,
+    ))
+      each.destination,
+    FxDestination.recordedTrack(channel),
+  ];
+
+  /// Where a pedal new to [home] goes when it is the first of its chain: with
+  /// the others on its board, or null where they do not agree or it is not a
+  /// track's.
+  FxPlacement? _placementOn(FxDestination home) {
+    if (home.kind != FxDestinationKind.recordedTrack || home.isAllTracks) {
+      return null;
+    }
+    return switch (BoardTrails.of([
+      for (final each in _homesOf(home.index)) ..._entriesAt(each.address!),
+    ])) {
+      BoardTrails.on => FxPlacement.post,
+      BoardTrails.off => FxPlacement.pre,
+      BoardTrails.mixed || null => null,
+    };
+  }
+
+  /// Lets the echoes of every pedal of track [channel] ring out after Stop, or
+  /// ends them there, as one step.
+  Future<void> setTrails(int channel, {required bool on}) async {
+    final at = here;
+    final done = <(FxAddress, FxEditResult)>[];
+    Future<bool> back() async {
+      var all = true;
+      for (final (address, edit) in done.reversed) {
+        all = await _restore(address, edit) && all;
+      }
+      return all;
+    }
+
+    for (final home in _homesOf(channel)) {
+      final address = home.address!;
+      if (_entriesAt(address).isEmpty) continue;
+      final result = await _fx.setPlacement(
+        address,
+        on ? FxPlacement.post : FxPlacement.pre,
+      );
+      _say(result, FxEditAction.setting);
+      if (result.committed && result.before != null) {
+        done.add((address, result));
+      } else if (result.status != FxEditStatus.unchanged) {
+        // One setting for the whole board: what did change goes back.
+        await back();
+        return;
+      }
+    }
+    if (done.isNotEmpty) _push(back, at: at);
+  }
+
   /// Puts [choice] into [slot].
   Future<FxEditResult> insert(BoardSlot slot, FxLibraryChoice choice) => _chain(
     slot.destination.address!,
-    _fx.insertChoice(slot.destination, choice, at: slot.at),
+    _fx.insertChoice(
+      slot.destination,
+      choice,
+      at: slot.at,
+      placement: _placementOn(slot.destination),
+    ),
   );
 
   /// Puts [choice] where [slotId] is.
@@ -169,8 +236,10 @@ class BoardEdits extends ChangeNotifier {
       _chain(home.address!, _fx.removeEntry(home.address!, slotId));
 
   /// Puts a copy of [entry] at the end of [home].
-  Future<FxEditResult> copy(FxDestination home, TrackEffect entry) =>
-      _chain(home.address!, _fx.copyEntry(home, entry));
+  Future<FxEditResult> copy(FxDestination home, TrackEffect entry) => _chain(
+    home.address!,
+    _fx.copyEntry(home, entry, placement: _placementOn(home)),
+  );
 
   /// Moves [slotId] from [home] to [slot], in the same chain or another, and
   /// answers its slot id there, or null when it did not move.
@@ -192,6 +261,7 @@ class BoardEdits extends ChangeNotifier {
       slotId,
       slot.destination,
       at: slot.at,
+      placement: _placementOn(slot.destination),
     );
     _say(into);
     if (out != null && !out.committed) _say(out);
@@ -205,7 +275,10 @@ class BoardEdits extends ChangeNotifier {
 
   /// Makes [choice] all of [home].
   Future<FxEditResult> load(FxDestination home, FxLibraryChoice choice) =>
-      _chain(home.address!, _fx.replaceSound(home, choice));
+      _chain(
+        home.address!,
+        _fx.replaceSound(home, choice, placement: _placementOn(home)),
+      );
 
   /// Calls [home] what it was just saved as.
   Future<void> named(FxDestination home, String name, {String? art}) async =>

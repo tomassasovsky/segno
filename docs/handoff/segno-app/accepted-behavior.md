@@ -133,8 +133,10 @@ Sources:
    completion. Start is Pedal or Sound; Sound requires arming then a signal from
    a chosen recording source. No selected source yields a repair reason rather
    than an invented input. Count-in and Sound arming are mutually exclusive.
-4. Keep Tempo, time signature, click behavior and count-in together. Tempo has
-   whole-BPM and 0.01-BPM adjustment. Count-in is Off/1/2/4 bars, counts in captures
+4. Keep Tempo, time signature, click behavior and count-in together. Tempo
+   moves by 1 BPM (minus and plus, which repeat while held; a slider
+   that changes it only when dragged, by the distance dragged; the encoder), and an exact tempo to
+   0.01 BPM is typed on the keypad the number opens. Count-in is Off/1/2/4 bars, counts in captures
    only (a stopped Play starts at once, and joins a take's count-in already
    running), is shared for a simultaneous launch from stopped, and is canceled
    by Stop. Adding while music

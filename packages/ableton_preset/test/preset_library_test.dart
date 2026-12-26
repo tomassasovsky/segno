@@ -76,6 +76,25 @@ void main() {
     expect(entry.name, 'Kit');
   });
 
+  test('keeps what a rack holds when keepsRack says so', () async {
+    String rack(String device) => rackElement(
+      device,
+      chains: [
+        rackChain([chainDevice('Drift', driftParameters())]),
+      ],
+    );
+    write('A.adg', gzipped(document(rack('InstrumentGroupDevice'))));
+    write('B.adg', gzipped(document(rack('DrumGroupDevice'))));
+    final [kept, named] = (await PresetLibrary.scan(
+      root,
+      keepsRack: (rack) => rack.device == 'InstrumentGroupDevice',
+    )).entries;
+    expect(kept.preset!.rack!.chains.single.devices.single.device, 'Drift');
+    expect(named.preset!.rack, isNull);
+    expect(named.device, 'DrumGroupDevice');
+    expect(named.name, 'B');
+  });
+
   test('lists a file it cannot read as unreadable, with the reason', () async {
     final bytes = drift();
     write('Cut.adv', bytes.sublist(0, bytes.length ~/ 2));
@@ -318,6 +337,82 @@ void main() {
       expect(keptAt('Samples/Kit/Kick.wav.asd').readAsBytesSync(), [6, 73]);
       expect(keptAt('Samples/S.aif').readAsBytesSync(), [2]);
       expect(keptAt('Samples/S.aif.asd').existsSync(), isFalse);
+    });
+
+    test("copies the files of a Hybrid Reverb's response", () async {
+      String slot(String name, String place) =>
+          '''
+<$name><Value><SampleRef><FileRef><RelativePath Value="$place" />
+</FileRef></SampleRef></Value></$name>''';
+      write(
+        'Presets/Rack.adg',
+        gzipped(
+          document(
+            rackElement(
+              'InstrumentGroupDevice',
+              chains: [
+                rackChain([
+                  chainDevice('Hybrid', [
+                    '<ImpulseResponseHandler>',
+                    slot('SampleSlot', 'Samples/Hall L.wav'),
+                    slot('SampleSlotTrueStereo', 'Samples/Hall R.wav'),
+                    '</ImpulseResponseHandler>',
+                  ]),
+                ]),
+              ],
+            ),
+          ),
+        ),
+      );
+      write('Builtin/Samples/Hall L.wav', const [1]);
+      write('Builtin/Samples/Hall R.wav', const [2]);
+      await PresetLibrary.scan(
+        root,
+        samplesInto: LiveSamples(kept),
+        keepsRack: (_) => true,
+      );
+      expect(keptAt('Samples/Hall L.wav').readAsBytesSync(), [1]);
+      expect(keptAt('Samples/Hall R.wav').readAsBytesSync(), [2]);
+    });
+
+    test('copies the samples the devices of a kept rack name', () async {
+      String simpler(String place) => chainDevice('OriginalSimpler', [
+        samplerPlayer([samplePart(place)]),
+      ]);
+      write(
+        'Presets/Rack.adg',
+        gzipped(
+          document(
+            rackElement(
+              'InstrumentGroupDevice',
+              chains: [
+                rackChain([
+                  rackElement(
+                    'InstrumentGroupDevice',
+                    chains: [
+                      rackChain([simpler('Samples/A.wav')]),
+                    ],
+                  ),
+                ]),
+              ],
+              returns: [
+                rackChain([simpler('Samples/B.wav')]),
+              ],
+            ),
+          ),
+        ),
+      );
+      write('Samples/A.wav', const [1]);
+      write('Samples/B.wav', const [2]);
+      await PresetLibrary.scan(root, samplesInto: LiveSamples(kept));
+      expect(kept.listSync(), isEmpty);
+      await PresetLibrary.scan(
+        root,
+        samplesInto: LiveSamples(kept),
+        keepsRack: (_) => true,
+      );
+      expect(keptAt('Samples/A.wav').readAsBytesSync(), [1]);
+      expect(keptAt('Samples/B.wav').readAsBytesSync(), [2]);
     });
 
     test('skips a sample no folder holds', () async {

@@ -3281,6 +3281,27 @@ void main() {
       expect(tester.widget<AppText>(key('stage_tempo_note')).data, isNot(why));
     });
 
+    testWidgets('holding minus at a tempo the engine refuses asks once '
+        '(SEG-146)', (tester) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.capacity);
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_tempo_minus')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await hold.up();
+      await tester.pump();
+      verify(() => tempo.setTempo(any())).called(1);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
     testWidgets('a step whose result never arrives stops standing in after '
         'a second', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));

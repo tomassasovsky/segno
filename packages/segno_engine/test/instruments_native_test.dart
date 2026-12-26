@@ -223,6 +223,29 @@ void main() {
       EngineResult.invalid,
       reason: 'the slot holds another effect there',
     );
+    // One of them takes a sound.
+    EngineResult playing(InstrumentEffect effect, {int channels = 2}) =>
+        engine.setInstrumentEffects(
+          slot: 0,
+          effects: [
+            effects[0],
+            InstrumentEffectValues(
+              effect,
+              engine.instrumentEffectDefaults(effect),
+              sound: InstrumentEffectSound(
+                samples: Float32List(24)..[0] = 1,
+                channels: channels,
+                sampleRate: 48000,
+              ),
+            ),
+          ],
+        );
+    expect(playing(InstrumentEffect.hybridReverb), EngineResult.ok);
+    expect(
+      playing(InstrumentEffect.hybridReverb, channels: 3),
+      EngineResult.invalid,
+    );
+    expect(playing(InstrumentEffect.reverb), EngineResult.invalid);
     engine.pump(frames: 256);
     expect(
       engine.setInstrumentEffects(slot: 0, effects: const []),

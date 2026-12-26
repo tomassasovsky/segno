@@ -243,6 +243,7 @@ class DestinationHarness {
     bool largeText = false,
     bool isConsole = false,
     Locale? locale,
+    bool effectsFailed = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -400,6 +401,10 @@ class DestinationHarness {
             BlocProvider.value(value: leds),
             BlocProvider.value(value: readoutViews),
             BlocProvider.value(value: facts),
+            BlocProvider(
+              create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+              lazy: false,
+            ),
             ...extraProviders(),
           ],
           // The app's notice centre, so a page's messages can be read here
