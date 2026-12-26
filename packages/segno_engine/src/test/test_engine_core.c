@@ -42308,6 +42308,7 @@ int main(void) {
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_pitch_step_during_a_print);
   SHARD(test_own_rate_tempo);
   SHARD(test_own_rate_render_and_bounce);
   SHARD(test_own_rate_performance_capture);

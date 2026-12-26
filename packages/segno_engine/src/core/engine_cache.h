@@ -44,12 +44,12 @@ extern "C" {
  * summed over every lane (or channel, for a whole-track print's mixed
  * assembly) of every COPYING job: 2 MiB of floats, well under a millisecond
  * of copying on the console, which bounds the UI-poll drain path's
- * per-call cost. The jobs of tracks that sound take it first. An 8 s lap at
- * 48 kHz stages in the tick that enqueues it, so a tempo change's stretch
- * render reaches the worker at once; the pitch bridge plays until it lands
- * (#1675), and a chunk of 48000 frames per job and tick kept it on for a
- * tick per second of loop (133 ms for that lap). Tests derive their
- * lengths from it. */
+ * per-call cost. Tracks that sound take it first, their pitch and tempo
+ * renders before their prints. An 8 s lap at 48 kHz stages in the tick that
+ * enqueues it, so a tempo change's stretch render reaches the worker at
+ * once; the pitch bridge plays until it lands (#1675), and a chunk of 48000
+ * frames per job and tick kept it on for a tick per second of loop (133 ms
+ * for that lap). Tests derive their lengths from it. */
 #define LE_CACHE_COPY_TICK_FRAMES (1 << 19)
 
 /* How a Transpose source is rendered, shared by the cache worker and the
