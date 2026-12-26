@@ -164,6 +164,7 @@ case "\$*" in
         printf '%s' "\$target" > "$work/active"
         ;;
     *"WIFI radio"*) printf 'enabled\n' ;;
+    *"GENERAL.STATE,IP4.ADDRESS device show eth0"*) printf '%s\n' "\${WIRED:-}" ;;
     *"GENERAL.STATE device show"*) printf 'GENERAL.STATE:%s\n' "\${GENERAL_STATE:-30 (disconnected)}" ;;
     *"GENERAL.AUTOCONNECT device show"*) printf '%s\n' "\${DEV_AC:-yes}" ;;
     *) : ;;
@@ -213,7 +214,7 @@ run_with_stdin() {
     printf '%s' "$stdin" | PATH="$work/bin:$PATH" SEGNO_JOURNALCTL="$work/bin/journalctl" \
         SAVED="${SAVED:-}" ACTIVE="${ACTIVE:-}" FAIL_UP="${FAIL_UP:-<none>}" \
         LISTING="${LISTING:-}" PRIOR_AC="${PRIOR_AC:-yes}" \
-        GENERAL_STATE="${GENERAL_STATE:-30 (disconnected)}" \
+        GENERAL_STATE="${GENERAL_STATE:-30 (disconnected)}" WIRED="${WIRED:-}" \
         HIDDEN="${HIDDEN:-no}" LIST="${LIST:-}" SEGNO_JOIN_EVIDENCE_WAIT=0 \
         STORED_PSK="${STORED_PSK:-}" DEV_AC="${DEV_AC:-yes}" GOOD_KEY="${GOOD_KEY:-}" BUSCTL_RC="${BUSCTL_RC:-0}" NO_FILE="${NO_FILE:-}" \
         SEGNO_NM_RUN_DIR="$work/run" SEGNO_SYS_CLASS_NET="$work/sys" PINNED="${PINNED:-wlan0}" \
@@ -646,6 +647,16 @@ check "over Wi-Fi, so a wired link cannot answer for it" yes \
 check "exactly one request" 1 "$(wc -l < "$work/curl-args" | tr -d ' ')"
 teardown
 
+echo "connectivity wired asks over the Ethernet port, so Wi-Fi cannot answer for it"
+setup
+run connectivity wired
+check "answers" '{"internet":true}' "$(cat "$work/stdout")"
+check "over eth0" yes "$(has '--interface eth0' "$work/curl-args")"
+check "exactly one request" 1 "$(wc -l < "$work/curl-args" | tr -d ' ')"
+run connectivity wlan0
+check "anything else is refused" 2 "$rc"
+teardown
+
 echo "no answer is no internet"
 setup
 HTTP_CODE=000 CURL_RC=28 run connectivity
@@ -666,6 +677,8 @@ wired_dev() {
     mkdir -p "$work/sys/$1/device"
     ln -s "../../../../bus/$2" "$work/sys/$1/device/subsystem"
 }
+# The port's carrier as sysfs has it: 1 with a live cable, 0 without.
+carrier() { mkdir -p "$work/sys/eth0"; printf '%s\n' "$1" > "$work/sys/eth0/carrier"; }
 args_line() { grep -n -F -- "$1" "$work/nmcli-args" | head -1 | cut -d: -f1; }
 
 echo "the built-in radio alone is the device"
@@ -778,6 +791,42 @@ SAVED="Studio" STORED_PSK='right-key' PINNED=wlan1 run activate uuid-Studio 20
 check "succeeds" 0 "$rc"
 check "nothing modified on the stored profile" no \
     "$(grep -F 'connection modify uuid uuid-Studio' "$work/nmcli-args" | grep -qF interface-name && echo yes || echo no)"
+teardown
+
+echo "status has no wired connection without a cable"
+setup
+run status
+check "no port at all" yes "$(has '"wired":null}' "$work/stdout")"
+carrier 0
+run status
+check "no carrier" yes "$(has '"wired":null}' "$work/stdout")"
+check "the port is not asked about" no "$(has 'device show eth0' "$work/nmcli-args")"
+teardown
+
+echo "status reads the wired connection while a cable is in"
+setup
+carrier 1
+WIRED="$(printf 'GENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:192.168.1.50/24\nIP4.ADDRESS[2]:10.0.0.9/8')" run status
+check "connected, with its first address" yes \
+    "$(has '"wired":{"connected":true,"connecting":false,"ip":"192.168.1.50"}}' "$work/stdout")"
+check "Wi-Fi is still its own" yes "$(has '"enabled":true,"connected":false' "$work/stdout")"
+WIRED='GENERAL.STATE:70 (connecting (getting IP configuration))' run status
+check "waiting for an address" yes \
+    "$(has '"wired":{"connected":false,"connecting":true,"ip":""}}' "$work/stdout")"
+WIRED='GENERAL.STATE:30 (disconnected)' run status
+check "no connection over it" yes \
+    "$(has '"wired":{"connected":false,"connecting":false,"ip":""}}' "$work/stdout")"
+teardown
+
+echo "status reads the wired connection with Wi-Fi off"
+setup
+carrier 1
+sed 's/printf .enabled.n. ;;/printf "disabled\\n" ;;/' "$work/bin/nmcli" > "$work/bin/nmcli.off"
+mv "$work/bin/nmcli.off" "$work/bin/nmcli"
+chmod +x "$work/bin/nmcli"
+WIRED="$(printf 'GENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:192.168.1.50/24')" run status
+check "Wi-Fi is off" yes "$(has '"enabled":false' "$work/stdout")"
+check "wired is connected" yes "$(has '"wired":{"connected":true' "$work/stdout")"
 teardown
 
 echo "status, scan and connectivity look at the adapter"

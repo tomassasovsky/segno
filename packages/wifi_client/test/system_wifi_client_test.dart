@@ -96,6 +96,17 @@ exit $exitCode
       expect(argsLog.readAsStringSync(), 'connectivity\nconnectivity\n');
     });
 
+    test('checkWiredConnectivity asks over the wired link', () async {
+      helper(stdout: '{"internet":false}');
+      expect(await client.checkWiredConnectivity(), isFalse);
+      helper(stdout: '{"internet":true}');
+      expect(await client.checkWiredConnectivity(), isTrue);
+      expect(
+        argsLog.readAsStringSync(),
+        'connectivity wired\nconnectivity wired\n',
+      );
+    });
+
     for (final stdout in ['', 'not json', '[]']) {
       test('a status that reads "$stdout" throws: it does not say there is no '
           'Wi-Fi', () async {

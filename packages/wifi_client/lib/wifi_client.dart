@@ -8,4 +8,4 @@ export 'src/system_wifi_client.dart'
 export 'src/unsupported_wifi_client.dart' show UnsupportedWifiClient;
 export 'src/wifi_client.dart' show WifiClient;
 export 'src/wifi_exception.dart' show WifiHelperException, WifiJoinError;
-export 'src/wifi_models.dart' show WifiNetwork, WifiStatus;
+export 'src/wifi_models.dart' show WifiNetwork, WifiStatus, WiredStatus;
