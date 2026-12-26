@@ -42,8 +42,11 @@ extern "C" {
 int64_t le_mem_available(void);
 
 /* Whether [bytes] more can be allocated and still leave LE_MEM_RESERVE_BYTES,
- * for a caller that has no engine (the decoder, on its own thread). */
-int le_mem_allows(int64_t bytes);
+ * for a thread that is not the control thread (the decoder, the renderer of a
+ * performance's stems). When they do not fit, it asks the control thread to give
+ * up old steps, and waits for the answer a quarter of a second at most. Never on
+ * the audio thread; on the control thread it only waits in vain. */
+int le_mem_wait(int64_t bytes);
 
 /* Bytes that may still be taken: what is available, less the reserve and what
  * is handed out and not filled yet. Negative when the reserve is being used,
@@ -78,8 +81,14 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who);
 int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
                    le_mem_who who);
 
-/* Four times a second while something records: restores the reserve when
- * anything has used it, the app itself included. From the event drain. */
+/* The same for a copy that is made in the middle of an edit of [ch] and is soon
+ * gone again (what a performance recording keeps): nothing on [ch] goes, nor
+ * the step that Undo or Redo reaches next on any track. */
+int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes);
+
+/* Answers le_mem_wait. Four times a second while something records: restores
+ * the reserve when anything has used it, the app itself included. From the
+ * event drain. */
 void le_mem_look(le_engine* e);
 
 #ifdef __cplusplus

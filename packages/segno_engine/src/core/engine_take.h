@@ -53,6 +53,18 @@ static inline int32_t le_layer_slot_frames(const le_engine* engine, int32_t len)
  * always be undone. */
 int64_t le_take_step_bytes(le_engine* e);
 
+/* Makes room for [bytes] that no take and no edit writes (a sound's samples, an
+ * audio file). The last edit can still be undone. LE_OK, LE_ERR_NOT_READY or
+ * LE_ERR_CAPACITY, as le_mem_ask. */
+int32_t le_take_room(le_engine* e, int64_t bytes);
+
+/* Makes room for an edit of [ch] that writes [bytes] and leaves it a loop of
+ * [len] frames in [buffers] buffers a slot. With [replaces] the loop it had
+ * becomes the edit's Undo step. Returns as le_take_room; before any pool slot is
+ * chosen. */
+int32_t le_take_room_edit(le_engine* e, int32_t ch, int64_t bytes, int32_t len,
+                          int32_t buffers, int replaces);
+
 /* A Record press on an EMPTY [ch] is about to be prepared: makes room for the
  * shortest take worth having and sets its first limit. [over_loop]: another
  * loop gives the length. [may_dub]: it may go on as an overdub. [heard_mask]:
