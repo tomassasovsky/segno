@@ -30,6 +30,7 @@
 #include "engine_core.h"     /* valid_channel, le_track_set_len, le_mask_to_channel */
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_entry_reset */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_live.h"     /* the live input through a track (SEG-125) */
 #include "engine_hot.h"      /* LE_AUDIO_HOT_AT (#1718) */
 #include "engine_prof.h"     /* LE_PROF_MARK, measuring builds only (#1914) */
@@ -3767,9 +3768,13 @@ static void close_active_capture(le_engine* e, int32_t except_ch,
  * dropped the same way (control: LE_ERR_TRANSFORMED); so is one into a
  * transposed track (#1179 Part 3a), and one into a take a retime moved off
  * its span (#1179 Part 4a): the write head lays the clock's frames, the
- * read head plays the take's. */
+ * read head plays the take's. Nothing captures into an image at a rate of its
+ * own (SEG-288), which has no buffers: control replaces it for a new take and
+ * refuses a punch-in, so this drops only a press that an Undo or a Redo to
+ * such a take has overtaken. */
 static int le_capture_refused(le_engine* e, int32_t ch, int32_t initial) {
-  const le_track* t = &e->tracks[ch];
+  le_track* t = &e->tracks[ch];
+  if (le_own_at(e, ch, load_i32(&t->lanes[0].a_live)) != NULL) return 1;
   const int punch_in =
       initial == LE_TRACK_STOPPED || initial == LE_TRACK_PLAYING;
   if (punch_in && t->head.reversed) return 1;
@@ -5465,6 +5470,9 @@ static int le_apply_routing(le_engine* e, const le_mix_settings* mix,
                                : e->max_loop_frames;
       for (int l = le_lanes_active(t); l < mix->lane_count[ch]; ++l) {
         const int live = load_i32(&t->lanes[l].a_live);
+        /* An image at a rate of its own holds every lane (SEG-288); a take
+         * over one makes the lanes' buffers first. */
+        if (le_own_at(e, ch, live) != NULL) continue;
         if (t->lanes[l].pool[live] == NULL ||
             t->lanes[l].pool_cap[live] < need) blocked = 1;
       }
@@ -10763,23 +10771,24 @@ static LE_BRIDGE_NOINLINE float le_mix_bridge_lane(
   le_track* tr = &e->tracks[t];
   const le_wet_entry* se = tr->src_ent[l];
   const le_wet_entry* oe = tr->turn_ent[l];
-  const float* sb = se ? se->pcm : lbuf;
-  const float* ob = oe ? oe->pcm : lbuf;
+  const le_bridge_src sb = le_bridge_buffer(se ? se->pcm : lbuf);
+  const le_bridge_src ob = le_bridge_buffer(oe ? oe->pcm : lbuf);
   const int on = (bridging & LE_BRIDGE_NEW) != 0;
   const int old_on = (bridging & LE_BRIDGE_OLD) != 0;
   const int32_t hop = e->bridge_hop;
   float x = 0.0f, y = 0.0f;
-  le_bridge_frame(&e->bridges[t].lane[l], on, old_on, sb, ob, len, &tr->head,
+  le_bridge_frame(&e->bridges[t].lane[l], on, old_on, &sb, &ob, len, &tr->head,
                   (double)e->speed_numer / (double)e->speed_denom, index, pos,
                   e->fx_clock_base + f, le_bridge_offset(t, l, hop), hop, sr,
                   &x, &y);
   if (!on) {
-    x = le_head_read_scaled(sb, se ? se->out_len : len, len, &tr->head, index);
+    x = le_head_read_scaled(sb.buf, se ? se->out_len : len, len, &tr->head,
+                            index);
   }
   if (turn_index < 0.0) return x;
   if (!old_on) {
-    y = le_head_read_scaled(ob, oe ? oe->out_len : len, len, &tr->prev_head,
-                            turn_index);
+    y = le_head_read_scaled(ob.buf, oe ? oe->out_len : len, len,
+                            &tr->prev_head, turn_index);
   }
   return x * turn_x + y * turn_y;
 }
@@ -10792,13 +10801,29 @@ static LE_BRIDGE_NOINLINE float le_mix_bridge_tail(le_engine* e, int t, int l,
                                                int sr) {
   le_track* tr = &e->tracks[t];
   const le_wet_entry* se = tr->src_ent[l];
+  const le_bridge_src sb = le_bridge_buffer(se ? se->pcm : lbuf);
   const int32_t hop = e->bridge_hop;
   float x = 0.0f, y = 0.0f;
-  le_bridge_frame(&e->bridges[t].lane[l], 1, 0, se ? se->pcm : lbuf, NULL, len,
+  le_bridge_frame(&e->bridges[t].lane[l], 1, 0, &sb, NULL, len,
                   &tr->head, (double)e->speed_numer / (double)e->speed_denom,
                   tail_at, 0, e->fx_clock_base + f, le_bridge_offset(t, l, hop),
                   hop, sr, &x, &y);
   return x;
+}
+
+/* A lane of a track whose live image is at a rate of its own (SEG-288), off
+ * the mixer's path as the bridge is: what the mixer reads of a buffer, at the
+ * same places, through engine_own_rate.c. */
+static LE_BRIDGE_NOINLINE float le_mix_own_lane(
+    le_engine* e, int t, int l, const struct le_own_image* own, int sounding,
+    int32_t plain, double head_i, int32_t src_n, double turn_i, float turn_x,
+    float turn_y, float pg, int tail, int tail_head, int32_t tail_len,
+    double tail_at, float tg, int bridging, int64_t bridge_pos, uint32_t f) {
+  const le_own_frame at = {sounding, plain,    head_i,     src_n,
+                           turn_i,   turn_x,   turn_y,     pg,
+                           tail,     tail_head, tail_len,  tail_at,
+                           tg,       bridging, bridge_pos, e->fx_clock_base + f};
+  return le_own_mix_clean(e, t, l, own, &at);
 }
 
 #ifdef LE_MIX_HEARD_TU
@@ -10874,6 +10899,12 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   le_lane* ln = &tr->lanes[l];
   const float* pl = le_heard_plane(h, 0, live);
   const float* pr = le_heard_plane(h, 1, live);
+  /* An image at a rate of its own (SEG-288) holds its planes itself. */
+  const struct le_own_image* own = NULL;
+  if (pl == NULL) {
+    own = le_own_at(e, t, live);
+    if (own != NULL && !le_own_heard(own, l)) own = NULL;
+  }
   /* The source renders each head reads (#1713 part 2b). One made before the
    * image was (le_src_pick's fallback) cannot play it at the track's pitch,
    * so the lane fades to its clean take there, for the block
@@ -10890,7 +10921,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   const int32_t post_from = chain_live && fx_pre < fx_n ? fx_pre : fx_n;
   float m = h->mix;
   int target = 0;
-  if (pl == NULL) {
+  if (pl == NULL && own == NULL) {
     /* Nothing to fade from: the clean take at once, its chain back through
      * its re-enable ramp if the image was playing. */
     if (m > 0.0f) {
@@ -10959,12 +10990,23 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
                           (uint32_t)(hop - 1))
               : 0;
   const le_bridge* b = &e->bridges[t].lane[l];
+  const le_bridge_src bl = le_bridge_buffer(nl);
+  const le_bridge_src br = le_bridge_buffer(nr);
   float a = 0.0f;
   float c = 0.0f;
+  if (own != NULL) {
+    const le_own_frame at = {sounding, plain,     head_i,   src_n,
+                             turn_i,   turn_x,    turn_y,   pg,
+                             tail,     tail_head, tail_len, tail_at,
+                             tg,       bridging,  0,        clock};
+    a = le_own_mix_heard(e, t, l, own, 0, &at);
+    c = le_own_mix_heard(e, t, l, own, 1, &at);
+    goto pair_read;
+  }
   if (sounding) {
     if (bridging & LE_BRIDGE_NEW) {
-      a = le_bridge_read(b, nl, src_n, phase, hop);
-      c = le_bridge_read(b, nr, src_n, phase, hop);
+      a = le_bridge_read(b, &bl, src_n, phase, hop);
+      c = le_bridge_read(b, &br, src_n, phase, hop);
     } else if (head_i >= 0.0) {
       a = le_head_read_scaled(nl, nlen, src_n, &tr->head, head_i);
       c = le_head_read_scaled(nr, nlen, src_n, &tr->head, head_i);
@@ -10976,8 +11018,10 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       float y0;
       float y1;
       if (bridging & LE_BRIDGE_OLD) {
-        y0 = le_bridge_read(b, ol, src_n, phase, hop);
-        y1 = le_bridge_read(b, orr, src_n, phase, hop);
+        const le_bridge_src b0 = le_bridge_buffer(ol);
+        const le_bridge_src b1 = le_bridge_buffer(orr);
+        y0 = le_bridge_read(b, &b0, src_n, phase, hop);
+        y1 = le_bridge_read(b, &b1, src_n, phase, hop);
       } else {
         y0 = le_head_read_scaled(ol, olen, src_n, &tr->prev_head, turn_i);
         y1 = le_head_read_scaled(orr, olen, src_n, &tr->prev_head, turn_i);
@@ -10992,8 +11036,8 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
     if (e->bridge_any && e->bridges[t].on && !sounding && tail_len <= cap &&
         b->live && b->last_clock == clock) {
       /* The clean take's tail stepped the grains this frame. */
-      a += le_bridge_read(b, nl, tail_len, phase, hop) * tg;
-      c += le_bridge_read(b, nr, tail_len, phase, hop) * tg;
+      a += le_bridge_read(b, &bl, tail_len, phase, hop) * tg;
+      c += le_bridge_read(b, &br, tail_len, phase, hop) * tg;
     } else if (tail_head) {
       if (tail_len <= cap) {
         const int32_t n = se != NULL ? se->out_len : tail_len;
@@ -11008,6 +11052,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       }
     }
   }
+pair_read:;
   const float hv = audible ? vol : 0.0f;
   out.l = a * hv;
   out.r = c * hv;
@@ -11984,16 +12029,27 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         insample = le_instrument_source_mono(e, ic, f);
       }
 
-      /* Real-time null-guard: a lane whose buffer is not yet allocated (the
-       * lazy-alloc window, or a count/alloc mismatch) records and plays nothing
-       * rather than dereferencing a NULL pool. */
       float* lbuf = buf[t][l];
-      if (lbuf == NULL) continue;
-
       float loopsample = 0.0f;
       /* The overdub's written sample, for the waveform (#1955); < 0 while
        * nothing is written. */
       float dub_peak = -1.0f;
+      if (lbuf == NULL) {
+        /* An image at a rate of its own (SEG-288) has no buffers, and is
+         * never written. Without one this is the real-time null-guard: a
+         * lane whose buffer is not yet allocated (the lazy-alloc window, or a
+         * count/alloc mismatch) records and plays nothing rather than
+         * dereferencing a NULL pool. */
+        const struct le_own_image* own = le_own_at(e, t, live_idx[t]);
+        if (own == NULL) continue;
+        loopsample = le_mix_own_lane(
+            e, t, l, own, sounding, seg_base[t] + trk_pos[t], head_idx[t],
+            src_len[t], turn_idx[t], turn_x[t], turn_y[t], pg, tail,
+            tail_head, tail_len, tail_at, tg, bridge_block ? bridging[t] : 0,
+            bridge_block && bridging[t] ? bridge_pos[t] : 0, f);
+        goto lane_read;
+      }
+
       if (st[t] == LE_TRACK_RECORDING) {
         if (rec_w >= 0) lbuf[rec_w] = insample;
       } else if (st[t] == LE_TRACK_OVERDUBBING || st[t] == LE_TRACK_PLAYING) {
@@ -12081,6 +12137,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
        * the defining master's deferred finalize does. Folded (and stopped)
        * after the lane loop. */
       if (seam_w >= 0 && seam_w < cap[t][l]) lbuf[seam_w] = insample;
+    lane_read:;
 
       /* The lane's mono output: its dry loop content at the lane's playback
        * volume while it sounds, silence otherwise, run through the lane's whole

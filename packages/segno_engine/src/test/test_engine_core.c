@@ -14761,7 +14761,7 @@ static void test_perf_checkpoint_on_its_interval(void) {
  * an un-backed gap that cycle 4's hook forces directly (#823). A ring
  * overflow is not driven here: it ends the take (#1198), which
  * test_perf_slow_storage_stops_at_first_drop covers at production geometry.
- * It does NOT cover le_pd_write_staged_layer
+ * It does NOT cover le_pd_drain_layer_staging
  * — that needs a retired overdub layer, and the layer tests below cover
  * that path's own allocation handoff. */
 typedef struct {
@@ -16065,7 +16065,7 @@ static void test_perf_layer_hand_off_ordering_on_write_failure(void) {
   static char json[262144];
   CHECK(read_file_for_test(sidecar_path, json, sizeof(json)) > 0);
   CHECK(strstr(json, "\"stopped_early\": \"disk_full\"") != NULL);
-  /* Never reported: the write failed, so le_pd_write_staged_layer never
+  /* Never reported: the write failed, so le_pd_layer_end never
    * reached the point where it records a manifest entry. */
   CHECK(count_layer_entries_for_test(json) == 0);
 

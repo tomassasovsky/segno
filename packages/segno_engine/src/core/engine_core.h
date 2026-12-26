@@ -186,13 +186,20 @@ static inline int32_t le_peel_depth(const le_track* t) {
 /* The equal-gain head fold every seam gets (#728): morphs head[0, F) from the
  * continuation of the sample that wraps into it, so the wrap is continuous.
  * Linear weights sum to 1, so correlated material passes at unity. Shared by
- * the finalize fold, its dub-shadow twin and the length edits' halves. */
-static inline void le_seam_fold_head(float* head, const float* continuation,
-                                     int32_t F) {
-  for (int32_t i = 0; i < F; ++i) {
-    const float x = (float)i / (float)F; /* 0..1 across the fade */
+ * the finalize fold, its dub-shadow twin and the length edits' halves, which
+ * take it in parts: [n] frames of it from frame [from], over buffers that
+ * start there. */
+static inline void le_seam_fold_part(float* head, const float* continuation,
+                                     int32_t from, int32_t n, int32_t F) {
+  for (int32_t i = 0; i < n; ++i) {
+    const float x = (float)(from + i) / (float)F; /* 0..1 across the fade */
     head[i] = continuation[i] * (1.0f - x) + head[i] * x;
   }
+}
+
+static inline void le_seam_fold_head(float* head, const float* continuation,
+                                     int32_t F) {
+  le_seam_fold_part(head, continuation, 0, F, F);
 }
 
 /* One buffer's share of the content operations a take's ends get, shared by
@@ -609,6 +616,12 @@ int32_t le_resample_offline(const float* in, int32_t in_stride,
                             int32_t in_frames, int32_t in_rate, float* out,
                             int32_t out_stride, int32_t out_frames,
                             int32_t out_rate);
+/* One row of that converter: the weights of the 2 * [half] inputs around an
+ * output that sits [frac] of the way from input half - 1 of them to the next
+ * (0..1), band-limited to [r] (0..1] of the input rate and summing to 1. An
+ * image kept at its own rate is read through the same ones
+ * (engine_own_rate.c). */
+void le_resample_row(double r, int32_t half, double frac, float* row);
 #ifdef LE_NATIVE_TESTS
 /* Overrides the decoder's MemAvailable reading (bytes; -1 = unknown). */
 extern int64_t (*le_test_mem_available_hook)(void);

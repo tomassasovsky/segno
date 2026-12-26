@@ -52,6 +52,12 @@ int le_heard_track_has(const le_engine* e, int32_t ch, int32_t slot);
  * lane; a whole-track print takes its image as the part's material. */
 int le_heard_lane_plays(const le_engine* e, int32_t ch, int32_t l);
 
+/* Counts [d] (+1 or -1) slots of [h] holding an image, and the lanes
+ * holding one in the engine (a_heard_lanes) as [h] gains its first or loses
+ * its last. Either thread (the callback installs an attach). An image kept
+ * at its own rate counts with its planes (engine_own_rate.c). */
+void le_heard_slots_add(le_engine* e, le_heard* h, int32_t d);
+
 /* ---- control thread ---- */
 
 /* How le_heard_match lets go of planes it replaces or drops: at once (the
