@@ -76,6 +76,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 The companion app (SEG-295)
+
+An app for tablets and phones (Android and iOS) that controls the console over
+Wi-Fi. How to install, build and pair it is in `docs/COMPANION.md`; the plan is
+`docs/plan/2026-12-26-feat-companion-app-plan.md`. Nothing has run on a device
+or against a real console yet: the checks to do are in `docs/COMPANION.md`.
+
+- **On the console.** Setup, Network, Phones and tablets has the switch, the
+  code and the paired devices. It is off by default. The server listens on
+  port 7346, takes four devices at a time and sends in plain text. While it is
+  off nothing listens.
+- **The contract.** `companion_protocol` is the only code both sides share. The
+  console's app sends what changed and answers commands
+  (`lib/companion/application/`). `test/fixtures/v1` has one file for each
+  message, and both sides test against them.
+- **The app.** Mix, Sounds, Beat, Words, Songs, Takes, and Edit for a
+  downloaded take. Songs, words and stars live on the device. "Try it without a
+  console" plays the console on the device.
+- **Downloads are paced** at `kDownloadBytesPerSecond` and stop while a take is
+  armed. The number is a guess until it is measured on the console.
+- **Not in this version:** drum patterns and hits on the beat, changing the
+  pedals of a recorded take, part of a take, the USB cable, encryption.
+- **No engine on a phone.** Nothing under `apps/companion/` may depend on
+  `segno_engine`; CI's `companion` job fails when it does. `companion-apk` is
+  the Android app, and `companion-screenshots` the PNGs of its pages.
+
+---
+
 ## December 2026 The Volume pedal (SEG-285)
 
 - A Volume pedal: a plain level of -12 to +12 dB (`LE_FX_VOLUME`, a gain that
@@ -5087,6 +5115,10 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   (sparse, blobless) next to the checkout, at the commit in
   `.github/segno-design.sha`; no check reads it at the moment. Compare the
   PNGs against the approved artifact, when there is one.
+- **The companion app** (`apps/companion`) has its own packages and suites:
+  `bash tool/run_companion_tests.sh` runs its packages', and its own and its
+  screenshots run in `apps/companion`. The commands are in
+  `docs/COMPANION.md`. Its tests build flutter_soloud, which needs clang.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package
@@ -5302,11 +5334,32 @@ packages/
   midi_client/         DATA  — native USB-MIDI device client (ControllerSource) over the FFI seam
   midi_device_repository/ REPO — MIDI device enumeration/selection + hotplug (audio-independent)
   pedal_repository/    REPO  — console pedal-board link (footswitch/encoder in, LED frames out) over UART
+  companion_protocol/  DATA  — the contract between the console and the companion app (pure Dart)
+  companion_server_client/ DATA — the console's HTTP and WebSocket server for phones and tablets
+  companion_repository/ REPO — pairing, and the session of each connected phone or tablet
+  pedal_art/           UI KIT — the effect pedals drawn in code, with their tiles and typefaces
   routing_graph/       UI KIT — reusable routing-graph canvas/wires/cards + theme (Signal, FX editor)
 lib/
   app/        App + MultiRepositoryProvider (looper, controller, settings)
   looper/     LooperBloc + Chewie-2 track grid (home)
   audio_setup/ device/sr/buffer, engine start/stop, latency, loopback note
+  companion/  what the console does for a phone or tablet + the Phones and tablets page
+apps/
+  segno_transfer/  Mac app that downloads performance recordings
+  companion/       app for tablets and phones (docs/COMPANION.md), with its own packages/:
+    companion_ui/          UI KIT — colours, type, buttons, faders and icons
+    console_link_client/   DATA  — the link to a console, and the pretend console
+    discovery_client/      DATA  — finds consoles on the network
+    document_store_client/ DATA  — JSON documents and folders on the device
+    screen_client/         DATA  — keeps the screen on
+    share_client/          DATA  — the system's share sheet
+    take_player_client/    DATA  — plays audio files on one clock (flutter_soloud)
+    token_store_client/    DATA  — the pairing tokens, in the keychain
+    console_repository/    REPO  — finds a console, pairs, keeps the link, mirrors its state
+    edit_repository/       REPO  — the edits of a take, their playback and their files
+    screen_repository/     REPO  — who needs the screen on
+    songs_repository/      REPO  — songs, parts, words and the set, on the device
+    takes_repository/      REPO  — the takes on the device and their downloads
 ```
 
 Strict layering: presentation → bloc → repository → data. The engine's typed
