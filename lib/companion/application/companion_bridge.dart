@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:developer' show Timeline;
+import 'dart:ui' show Locale;
+
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_repository/companion_repository.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
+import 'package:segno/companion/application/beat_area.dart';
+import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/fx_area.dart';
+import 'package:segno/companion/application/mix_area.dart';
+import 'package:segno/companion/application/sessions_area.dart';
+import 'package:segno/companion/application/takes_area.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/instruments/application/instrument_settings.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
+import 'package:segno/logging/log_sink.dart';
+import 'package:segno/looper/application/fx_edits.dart';
+import 'package:segno/looper/application/record_timing_settings.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
+
+/// Shows the running console to the companion app and runs what its players
+/// ask for, through the same owners the console's own screens use.
+///
+/// It reads what those owners say and polls nothing itself. A command never
+/// throws into the app: what breaks is logged and answered `failed`.
+class CompanionBridge implements CompanionConsole {
+  /// Creates a [CompanionBridge] over the app's owners. It closes none of
+  /// them, and has to be closed before them.
+  new({
+    required LooperRepository looper,
+    required MixSettingsCoordinator mix,
+    required SettingsRepository settings,
+    required FxChainPersistence fxPersistence,
+    required FxEdits fxEdits,
+    required FxCatalogueRepository fxCatalogue,
+    required TempoSettings tempo,
+    required RecordTimingSettings timing,
+    required ControlCubit control,
+    required TracksCubit tracks,
+    required InputsCubit inputs,
+    required InstrumentSettings? instruments,
+    required SessionCubit session,
+    required SessionControls sessionControls,
+    required PerformanceRepository performance,
+    required bool Function() takeLocked,
+    required LogSink log,
+  }) : _looper = looper,
+       _performance = performance,
+       _log = log {
+    _fx = FxArea(
+      looper: looper,
+      settings: settings,
+      fxPersistence: fxPersistence,
+      fxEdits: fxEdits,
+      fxCatalogue: fxCatalogue,
+      log: log,
+    );
+    _mix = MixArea(
+      looper: looper,
+      mix: mix,
+      settings: settings,
+      fxPersistence: fxPersistence,
+      tempo: tempo,
+      control: control,
+      tracks: tracks,
+      inputs: inputs,
+      instruments: instruments,
+      performance: performance,
+      takeLocked: takeLocked,
+      looksOf: _fx.looksOf,
+      now: () => Timeline.now,
+      log: log,
+    );
+    _beat = BeatArea(
+      looper: looper,
+      fxPersistence: fxPersistence,
+      tempo: tempo,
+      timing: timing,
+      instruments: instruments,
+      takeLocked: takeLocked,
+      log: log,
+    );
+    _sessions = SessionsArea(
+      looper: looper,
+      performance: performance,
+      fxPersistence: fxPersistence,
+      session: session,
+      sessionControls: sessionControls,
+      takeLocked: takeLocked,
+      log: log,
+    );
+    _takes = TakesArea(performance: performance, log: log);
+  }
+
+  /// How often [changes] speaks at most.
+  static const _frame = Duration(milliseconds: 33);
+
+  /// How long until the app's lock is asked again while Play waits for it.
+  /// Nothing says when it ends.
+  static const _lockCheck = Duration(milliseconds: 250);
+
+  final LooperRepository _looper;
+  final PerformanceRepository _performance;
+  final LogSink _log;
+  late final MixArea _mix;
+  late final FxArea _fx;
+  late final BeatArea _beat;
+  late final SessionsArea _sessions;
+  late final TakesArea _takes;
+  late final List<BridgeArea> _areas = [_mix, _fx, _beat, _sessions, _takes];
+
+  final _changes = StreamController<void>.broadcast();
+  final _subscriptions = <StreamSubscription<void>>[];
+  final _texts = <String, AppLocalizations>{};
+  Timer? _gate;
+  Timer? _lockTimer;
+
+  /// A change arrived while the gate was closed; the gate passes it on.
+  bool _pending = false;
+  bool _started = false;
+  bool _closed = false;
+
+  /// Starts to follow the owners.
+  void start() {
+    if (_started || _closed) return;
+    _started = true;
+    _mix.start();
+    for (final area in _areas) {
+      for (final wake in area.wakes) {
+        _subscriptions.add(wake.listen((_) => _wake()));
+      }
+    }
+  }
+
+  void _wake() {
+    if (_closed) return;
+    if (_gate != null) {
+      _pending = true;
+      return;
+    }
+    _gate = Timer(_frame, () {
+      _gate = null;
+      if (!_pending) return;
+      _pending = false;
+      _wake();
+    });
+    _changes.add(null);
+    if (_mix.playIsLocked) _lockTimer ??= Timer(_lockCheck, _checkLock);
+  }
+
+  void _checkLock() {
+    _lockTimer = null;
+    _wake();
+  }
+
+  @override
+  int get revision => _looper.sessionRevision;
+
+  @override
+  Stream<void> get changes => _changes.stream;
+
+  @override
+  Map<String, StateValue> view({
+    required Set<String> boards,
+    required String language,
+    required bool shelf,
+  }) {
+    final view = <String, StateValue>{};
+    final ask = (
+      boards: boards,
+      l10n: _texts[language] ??= lookupAppLocalizations(Locale(language)),
+      shelf: shelf,
+    );
+    for (final area in _areas) {
+      area.addTo(view, ask);
+    }
+    return view;
+  }
+
+  @override
+  LiveLevels levels() => _mix.levels();
+
+  @override
+  Anchors? anchors() => _mix.anchors();
+
+  @override
+  Wave? wave(int channel) => _mix.wave(channel);
+
+  @override
+  Future<CommandAnswer> run(Command command, {required String deviceId}) async {
+    if (_closed) return const CommandAnswer.refused(CommandReason.notReady);
+    try {
+      return await _run(command, deviceId);
+    } on Object catch (error, stack) {
+      _log.error(
+        'companion command ${command.kind} failed',
+        error: error,
+        stack: stack,
+      );
+      return const CommandAnswer.failed();
+    }
+  }
+
+  Future<CommandAnswer> _run(Command command, String deviceId) =>
+      switch (command) {
+        SetTrackLevel() => _mix.setTrackLevel(command),
+        SetTrackPan() => _mix.setTrackPan(command),
+        SetTrackMute() => _mix.setTrackMute(command),
+        SetInputLevel() => _mix.setInputLevel(command),
+        SetInputPan() => _mix.setInputPan(command),
+        SetInputMute() => _mix.setInputMute(command),
+        SetInputRecords() => _mix.setInputRecords(command),
+        SetTempo() => _mix.setTempo(command),
+        Play() => _mix.play(),
+        Stop() => _mix.stop(),
+        SetSignature() => _beat.setSignature(command),
+        SetClickMode() => _beat.setClickMode(command),
+        SetClickLevel() => _beat.setClickLevel(command),
+        SetRecordTiming() => _beat.setRecordTiming(command),
+        HitPad() => _beat.hitPad(command),
+        AddKit() => _beat.addKit(command),
+        SetKitSound() => _beat.setKitSound(command),
+        SetPedalOn() => _fx.setPedalOn(command, deviceId: deviceId),
+        SetKnob() => _fx.setKnob(command),
+        AddPedal() => _fx.addPedal(command, deviceId: deviceId),
+        RemovePedal() => _fx.removePedal(command, deviceId: deviceId),
+        LoadSound() => _fx.loadSound(command, deviceId: deviceId),
+        SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
+        UndoEdit() => _fx.undoEdit(command, deviceId: deviceId),
+        OpenSession() => _sessions.open(command),
+        UnknownCommand() => Future.syncValue(
+          const CommandAnswer.refused(CommandReason.unsupported),
+        ),
+      };
+
+  @override
+  Future<ServedTake?> takeFiles(String takeId) => _takes.files(takeId);
+
+  @override
+  Future<PeaksReply> takePeaks(String takeId) => _takes.peaks(takeId);
+
+  @override
+  Stream<bool> get takeArmed => _performance.captureStatus
+      .map((status) => status == PerformanceCaptureStatus.armed)
+      .distinct();
+
+  /// Stops following the owners. A command that still waits is refused.
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _gate?.cancel();
+    _lockTimer?.cancel();
+    await Future.wait([
+      for (final subscription in _subscriptions) subscription.cancel(),
+      for (final area in _areas) area.close(),
+    ]);
+    await _changes.close();
+  }
+}
