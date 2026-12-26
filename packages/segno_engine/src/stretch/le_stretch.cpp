@@ -176,6 +176,158 @@ int32_t render_offline(const float* const* in, int32_t in_frames,
   return LE_STRETCH_OK;
 }
 
+/* Crosses from u to v over n frames, every channel with one gain. The two are
+ * versions of the same sound, so they are correlated, and a fixed law swells
+ * (equal-power, in phase) or dips (out of phase) by several dB. The crossfade
+ * is linear, a = 1 - b, scaled so its power is the linear blend of the two
+ * signals' own local powers:
+ *   g^2 (a^2 Puu + b^2 Pvv + 2 a b Puv) = a Puu + b Pvv,
+ * from sliding 2.5 ms sums, so the law follows the pair's correlation as it
+ * moves (r = 1 is plain equal-gain, r = 0 equal-power), capped at +12 dB where
+ * they cancel. The sums run over every channel, so a stereo image keeps its
+ * balance. Deterministic: the offline renderer replays the same arithmetic.
+ * out[] may be u or v itself. */
+void crossfade(const float* const* u, const float* const* v, int32_t channels,
+               int32_t n, int32_t sample_rate, float* const* out) {
+  const int32_t half = std::max(1, sample_rate / 800);
+  std::vector<double> suv((size_t)n + 1), suu((size_t)n + 1),
+      svv((size_t)n + 1);
+  for (int32_t k = 0; k < n; ++k) {
+    /* Accumulated straight onto the running sums, so one channel computes
+     * exactly what the mono render always did (one fused add per sum). */
+    double puv = suv[(size_t)k], puu = suu[(size_t)k], pvv = svv[(size_t)k];
+    for (int32_t ch = 0; ch < channels; ++ch) {
+      const double x = u[ch][(size_t)k];
+      const double y = v[ch][(size_t)k];
+      puv = puv + x * y;
+      puu = puu + x * x;
+      pvv = pvv + y * y;
+    }
+    suv[(size_t)k + 1] = puv;
+    suu[(size_t)k + 1] = puu;
+    svv[(size_t)k + 1] = pvv;
+  }
+  for (int32_t k = 0; k < n; ++k) {
+    const size_t lo = (size_t)std::max(0, k - half);
+    const size_t hi = (size_t)std::min(n, k + half + 1);
+    const double puv = suv[hi] - suv[lo], puu = suu[hi] - suu[lo],
+                 pvv = svv[hi] - svv[lo];
+    const double b = (double)k / (double)n, a = 1.0 - b;
+    const double mix = a * a * puu + b * b * pvv + 2.0 * a * b * puv;
+    const double want = a * puu + b * pvv;
+    const double g = mix * 16.0 > want && mix > 0.0
+                         ? std::sqrt(want / mix)
+                         : want > 0.0 ? 4.0 : 1.0;
+    for (int32_t ch = 0; ch < channels; ++ch) {
+      out[ch][k] =
+          (float)(g * (v[ch][(size_t)k] * b + u[ch][(size_t)k] * a));
+    }
+  }
+}
+
+/* le_stretch_render_map's work: the lap through one stretcher whose ratio
+ * follows the points, then the loop point folded as render_loop_planar does.
+ *
+ * A frame at input time x leaves the stretcher when it has been fed up to
+ * x + input_latency, plus output_latency frames. So by input time q the
+ * output has to have reached heard(q - input_latency): that is what each call
+ * is asked for, and the constant part is skipped. */
+void render_map(const float* const* in, int32_t channels, int32_t frames,
+                int32_t sample_rate, int32_t cyclic, const double* at,
+                const double* heard, int32_t points, int32_t cheaper,
+                uint32_t seed, int32_t fold, float* const* out) {
+  std::unique_ptr<le_stretch> s(
+      create_or_throw(channels, sample_rate, cheaper, seed));
+  const int32_t W = s->st.blockSamples() + s->st.intervalSamples();
+  const int32_t in_lat = s->st.inputLatency();
+  const int32_t out_lat = s->st.outputLatency();
+  fold = cyclic ? std::min(fold, frames / 2) : 0;
+
+  /* Heard time of input frame x. The points repeat every lap when cyclic;
+   * past the ends of a loop played once time runs on unchanged. */
+  const auto heard_at = [&](double x) -> double {
+    double lap = 0.0;
+    if (cyclic) {
+      lap = std::floor((x - at[0]) / frames) * frames;
+      x -= lap;
+    } else if (x <= at[0]) {
+      return heard[0] + (x - at[0]);
+    }
+    const int32_t i =
+        (int32_t)(std::upper_bound(at, at + points, x) - at) - 1;
+    const double x0 = at[i], y0 = heard[i];
+    double x1, y1;
+    if (i + 1 < points) {
+      x1 = at[i + 1];
+      y1 = heard[i + 1];
+    } else if (cyclic) {
+      x1 = at[0] + frames;
+      y1 = heard[0] + frames;
+    } else {
+      x1 = x0 + 1.0;
+      y1 = y0 + 1.0;
+    }
+    return lap + (x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1);
+  };
+
+  const size_t C = (size_t)channels;
+  std::vector<float> in_buf(C * (size_t)std::max(W, kRenderChunk));
+  std::vector<float> out_buf;
+  std::vector<float*> in_ptr(C), out_ptr(C);
+  const auto feed = [&](int64_t k, int32_t n) {
+    for (int32_t c = 0; c < channels; ++c) {
+      float* dst = in_buf.data() + (size_t)c * (in_buf.size() / C);
+      for (int32_t i = 0; i < n; ++i) {
+        int64_t m = k + i;
+        if (cyclic) {
+          m %= frames;
+          if (m < 0) m += frames;
+        }
+        dst[i] = m >= 0 && m < frames ? in[c][m] : 0.0f;
+      }
+      in_ptr[(size_t)c] = dst;
+    }
+  };
+  const size_t span = (size_t)frames + (size_t)fold;
+  std::vector<float> lap(span * C);
+
+  const double base = heard_at(-(double)in_lat);
+  const int64_t need = (int64_t)span; /* heard frames [0, need) are kept */
+  feed(-W, W);
+  const double first = heard_at((double)kRenderChunk - in_lat) - base;
+  s->st.seek(in_ptr.data(), (int)W, kRenderChunk / std::max(first, 1.0));
+  int64_t made = 0;
+  /* Heard time of the next output frame. */
+  const int64_t start = std::llround(base) - out_lat;
+  for (int64_t q = 0; start + made < need; q += kRenderChunk) {
+    const int64_t target =
+        std::llround(heard_at((double)(q + kRenderChunk) - in_lat) - base);
+    const int32_t n = (int32_t)std::max<int64_t>(target - made, 0);
+    if (out_buf.size() < C * (size_t)n) out_buf.resize(C * (size_t)n);
+    for (int32_t c = 0; c < channels; ++c) {
+      out_ptr[(size_t)c] = out_buf.data() + (size_t)c * (size_t)n;
+    }
+    feed(q, kRenderChunk);
+    s->st.process(in_ptr.data(), (int)kRenderChunk, out_ptr.data(), (int)n);
+    for (int32_t i = 0; i < n; ++i) {
+      const int64_t to = start + made + i;
+      if (to < 0 || to >= need) continue;
+      for (int32_t c = 0; c < channels; ++c) {
+        lap[(size_t)c * span + (size_t)to] = out_ptr[(size_t)c][i];
+      }
+    }
+    made += n;
+  }
+  for (int32_t c = 0; c < channels; ++c) {
+    const float* src = lap.data() + (size_t)c * span;
+    std::copy(src, src + frames, out[c]);
+    in_ptr[(size_t)c] = lap.data() + (size_t)c * span + frames;
+  }
+  if (fold > 0) {
+    crossfade(in_ptr.data(), out, channels, fold, sample_rate, out);
+  }
+}
+
 }  // namespace
 
 extern "C" {
@@ -346,52 +498,61 @@ int32_t le_stretch_render_loop_planar(const float* const* in,
       std::copy(outs[ch], outs[ch] + out_frames, out[ch]);
     }
     frames = out_frames; /* the lap's output length, below */
-    /* The head (v, fading in) and the run-out (u, fading out) are renders of
-     * the same input, so they are correlated, and a fixed law swells
-     * (equal-power, in phase) or dips (out of phase) by several dB at the
-     * loop point. The crossfade is linear, a = 1 - b, scaled so its power
-     * is the linear blend of the two signals' own local powers:
-     *   g^2 (a^2 Puu + b^2 Pvv + 2 a b Puv) = a Puu + b Pvv,
-     * from sliding 2.5 ms sums, so the law follows the pair's correlation as
-     * it moves (r = 1 is plain equal-gain, r = 0 equal-power), capped at
-     * +12 dB where they cancel. The sums run over every channel, so all of
-     * them take one gain and a stereo image keeps its balance at the loop
-     * point. Deterministic: the offline renderer replays the same
-     * arithmetic. */
-    const int32_t half = std::max(1, sample_rate / 800);
-    std::vector<double> suv((size_t)fold + 1), suu((size_t)fold + 1),
-        svv((size_t)fold + 1);
-    for (int32_t k = 0; k < fold; ++k) {
-      /* Accumulated straight onto the running sums, so one channel computes
-       * exactly what the mono render always did (one fused add per sum). */
-      double puv = suv[(size_t)k], puu = suu[(size_t)k], pvv = svv[(size_t)k];
-      for (int32_t ch = 0; ch < channels; ++ch) {
-        const double u = outs[ch][(size_t)frames + (size_t)k];
-        const double v = outs[ch][(size_t)k];
-        puv = puv + u * v;
-        puu = puu + u * u;
-        pvv = pvv + v * v;
-      }
-      suv[(size_t)k + 1] = puv;
-      suu[(size_t)k + 1] = puu;
-      svv[(size_t)k + 1] = pvv;
+    const float* tails[LE_STRETCH_MAX_CHANNELS];
+    for (int32_t ch = 0; ch < channels; ++ch) tails[ch] = outs[ch] + frames;
+    crossfade(tails, outs, channels, fold, sample_rate, out);
+    return LE_STRETCH_OK;
+  } catch (...) {
+    return LE_STRETCH_ERR_ALLOC;
+  }
+}
+
+int32_t le_stretch_render_map(const float* const* in, int32_t channels,
+                              int32_t frames, int32_t sample_rate,
+                              int32_t cyclic, const double* at,
+                              const double* heard, int32_t points,
+                              int32_t cheaper, uint32_t seed, int32_t fold,
+                              float* const* out) noexcept {
+  if (in == nullptr || out == nullptr || at == nullptr || heard == nullptr ||
+      channels < 1 || channels > LE_STRETCH_MAX_CHANNELS || frames <= 1 ||
+      points < 1 || fold < 0 || sample_rate <= 0 ||
+      sample_rate > LE_STRETCH_MAX_SAMPLE_RATE) {
+    return LE_STRETCH_ERR_INVALID;
+  }
+  for (int32_t c = 0; c < channels; ++c) {
+    if (in[c] == nullptr || out[c] == nullptr) return LE_STRETCH_ERR_INVALID;
+  }
+  for (int32_t i = 0; i < points; ++i) {
+    if (!std::isfinite(at[i]) || !std::isfinite(heard[i])) {
+      return LE_STRETCH_ERR_INVALID;
     }
-    for (int32_t k = 0; k < fold; ++k) {
-      const size_t lo = (size_t)std::max(0, k - half);
-      const size_t hi = (size_t)std::min(fold, k + half + 1);
-      const double puv = suv[hi] - suv[lo], puu = suu[hi] - suu[lo],
-                   pvv = svv[hi] - svv[lo];
-      const double b = (double)k / (double)fold, a = 1.0 - b;
-      const double mix = a * a * puu + b * b * pvv + 2.0 * a * b * puv;
-      const double want = a * puu + b * pvv;
-      const double g = mix * 16.0 > want && mix > 0.0
-                           ? std::sqrt(want / mix)
-                           : want > 0.0 ? 4.0 : 1.0;
-      for (int32_t ch = 0; ch < channels; ++ch) {
-        out[ch][k] = (float)(g * (outs[ch][(size_t)k] * b +
-                                  outs[ch][(size_t)frames + (size_t)k] * a));
-      }
+    if (i > 0 && (at[i] < at[i - 1] || heard[i] < heard[i - 1])) {
+      return LE_STRETCH_ERR_INVALID;
     }
+  }
+  if (cyclic && (at[points - 1] > at[0] + frames ||
+                 heard[points - 1] > heard[0] + frames)) {
+    return LE_STRETCH_ERR_INVALID;
+  }
+  try {
+    render_map(in, channels, frames, sample_rate, cyclic, at, heard, points,
+               cheaper, seed, fold, out);
+    return LE_STRETCH_OK;
+  } catch (...) {
+    return LE_STRETCH_ERR_ALLOC;
+  }
+}
+
+int32_t le_stretch_crossfade(const float* const* from, const float* const* to,
+                             int32_t channels, int32_t frames,
+                             int32_t sample_rate,
+                             float* const* out) noexcept {
+  if (from == nullptr || to == nullptr || out == nullptr || channels < 1 ||
+      frames < 0 || sample_rate <= 0) {
+    return LE_STRETCH_ERR_INVALID;
+  }
+  try {
+    crossfade(from, to, channels, frames, sample_rate, out);
     return LE_STRETCH_OK;
   } catch (...) {
     return LE_STRETCH_ERR_ALLOC;

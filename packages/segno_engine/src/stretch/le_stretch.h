@@ -145,6 +145,28 @@ int32_t le_stretch_render_loop_planar(const float* const* in,
                                       int32_t fold,
                                       float* const* out) LE_STRETCH_NOEXCEPT;
 
+/* One lap at a ratio that changes inside it, at the same pitch and length
+ * (Quantize, SEG-306): input frame at[i] is heard at heard[i], and time runs
+ * evenly between two points. Both lists rise; when cyclic they repeat every
+ * `frames` and the loop point is crossed over `fold` frames as above, else
+ * time runs on unchanged outside them. The library takes a new ratio once an
+ * interval (40 ms with `cheaper`, 30 ms without), so sharp turns are rounded
+ * off by about that much. Same threading and determinism as render_offline. */
+int32_t le_stretch_render_map(const float* const* in, int32_t channels,
+                              int32_t frames, int32_t sample_rate,
+                              int32_t cyclic, const double* at,
+                              const double* heard, int32_t points,
+                              int32_t cheaper, uint32_t seed, int32_t fold,
+                              float* const* out) LE_STRETCH_NOEXCEPT;
+
+/* Crosses from one version of a sound to another over `frames` frames, holding
+ * the level whether they agree or cancel: the loop point's law. out[] may be
+ * either input. Allocates; never on the audio thread. */
+int32_t le_stretch_crossfade(const float* const* from, const float* const* to,
+                             int32_t channels, int32_t frames,
+                             int32_t sample_rate,
+                             float* const* out) LE_STRETCH_NOEXCEPT;
+
 #ifdef __cplusplus
 }
 #endif

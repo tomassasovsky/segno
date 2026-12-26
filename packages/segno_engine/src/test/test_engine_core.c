@@ -61,6 +61,7 @@
 #include "engine_cache.h" /* LE_CACHE_SETTLE_MS (wet-cache tests) */
 #include "engine_heard.h" /* the heard image (#1713) */
 #include "engine_internal.h"
+#include "engine_quantize.h" /* Quantize (SEG-306) */
 #include "engine_private.h"   /* LE_POOL_SLOTS (per-pass undo pool cap) */
 #include "engine_read_head.h"  /* the fractional read coordinate (#1179) */
 #include "engine_workers.h" /* le_test_trk_jobs_force (#1729) */
@@ -41961,6 +41962,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_stem_staging.h"
 #include "test_engine_read_head.h"
 #include "test_engine_stretch.h"
+#include "test_engine_quantize.h"
 #include "test_engine_reverse.h"
 #include "test_engine_gate_fade.h"
 #include "test_engine_speed.h"
@@ -43336,6 +43338,13 @@ int main(void) {
   SHARD(test_stretch_offline_click_alignment);
   SHARD(test_stretch_offline_cyclic_seam);
   SHARD(test_stretch_loop_fold_holds_level);
+  SHARD(test_quantize_finds_hits);
+  SHARD(test_quantize_plans_moves);
+  SHARD(test_quantize_keeps_a_note_whole);
+  SHARD(test_quantize_moves_stay_apart);
+  SHARD(test_quantize_render_moves_attacks);
+  SHARD(test_quantize_splice_cuts_seldom);
+  SHARD(test_quantize_end_to_end);
 
   if (g_sharded) {
     printf("shard %d of %d: %d of %d entries\n", g_shard_index, g_shard_total,
