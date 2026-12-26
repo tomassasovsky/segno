@@ -6,9 +6,6 @@ import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Captions on the chosen row, which is white.
-const Color _onInkDim = Color(0xFF6B6B75);
-
 /// A take in the list, and its star.
 class const TakeRow({
   required final Take take,
@@ -59,7 +56,7 @@ class const TakeRow({
                     Text(
                       [takeFacts(l10n, take, now: now), ?status].join(' · '),
                       style: context.type.small.copyWith(
-                        color: isSelected ? _onInkDim : colors.dim,
+                        color: isSelected ? colors.onInkDim : colors.dim,
                       ),
                     ),
                   ],
@@ -80,7 +77,7 @@ class const TakeRow({
                 take.isKept ? CompanionIcons.starred : CompanionIcons.star,
                 size: scale(21),
                 color: isSelected
-                    ? _onInkDim
+                    ? colors.onInkDim
                     : take.isKept
                     ? colors.attention
                     : colors.dim,

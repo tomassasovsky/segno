@@ -11,6 +11,7 @@ import 'package:companion/takes/takes.dart';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
+import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:takes_repository/takes_repository.dart';
 
 import '../connect/test_console.dart';
 import '../helpers/helpers.dart';
+import '../takes/drawn_files.dart';
 import '../takes/scripted_takes.dart';
 
 class _MockLinkCubit extends MockCubit<LinkState> implements LinkCubit;
@@ -102,11 +104,17 @@ void main() {
   void shows(
     String name,
     void Function(TakesConsole console, ScriptedTakes takes) script, {
-    Future<void> Function(WidgetTester tester, TakesConsole console)? act,
+    Future<void> Function(
+      WidgetTester tester,
+      TakesConsole console,
+      WritingEdits edits,
+    )?
+    act,
     bool opens = true,
     Locale? locale,
+    List<Size> sizes = const [Size(1194, 834), Size(390, 844)],
   }) {
-    for (final size in const [Size(1194, 834), Size(390, 844)]) {
+    for (final size in sizes) {
       testWidgets('$name at ${at(size)}', (tester) async {
         tester.useScreen(size);
         final console = TakesConsole([
@@ -121,12 +129,17 @@ void main() {
         final takes = ScriptedTakes()
           ..picture = _picture
           ..bytes = 1400000000;
+        final edits = WritingEdits(take: drawnFiles(), pictureOf: drawnPicture);
         script(console, takes);
         final link = _MockLinkCubit();
         when(() => link.state).thenReturn(LinkState(console: console.state));
         await tester.pumpApp(
           locale: locale,
-          repositories: TestRepositories(console: console, takes: takes),
+          repositories: TestRepositories(
+            console: console,
+            takes: takes,
+            edits: edits,
+          ),
           MultiBlocProvider(
             providers: [
               BlocProvider<LinkCubit>.value(value: link),
@@ -142,7 +155,7 @@ void main() {
           await tester.tap(find.text('Rehearsal at home'));
           await tester.pumpAndSettle();
         }
-        await act?.call(tester, console);
+        await act?.call(tester, console, edits);
         await tester.pumpAndSettle();
         await expectLater(
           find.byType(MaterialApp),
@@ -189,7 +202,7 @@ void main() {
   shows(
     'gone',
     (_, _) {},
-    act: (tester, console) async {
+    act: (tester, console, _) async {
       await tester.tap(find.text('Rehearsal at home').first);
       await tester.pump();
       console.list([item('b', name: 'Open mic, Harbour Bar', seconds: 3900)]);
@@ -200,7 +213,82 @@ void main() {
     'none-kept',
     (_, _) {},
     opens: false,
-    act: (tester, _) => tester.tap(find.text('Kept')),
+    act: (tester, _, _) => tester.tap(find.text('Kept')),
+  );
+
+  // Every track of the take is here, as in the drawing.
+  void hasTracks(TakesConsole console, ScriptedTakes takes) {
+    console.list([
+      item('a', name: 'Rehearsal at home', at: DateTime.now()),
+      item('b', name: 'Open mic, Harbour Bar', seconds: 3900),
+    ]);
+    takes.keep([
+      localTake(
+        'a',
+        files: TakeFiles.everyTrack,
+        kept: true,
+        trim: const TakeStretch(from: 48000 * 6, to: 48000 * 118),
+        balance: const TakeBalance(
+          tracks: {0: 1.16, 1: .85, 2: .9, 3: .77, 4: .39, 5: .56},
+          inputs: {0: .4, 3: 1.2},
+        ),
+      ),
+    ]);
+  }
+
+  Future<void> press(WidgetTester tester, String label) async {
+    await tester.tap(find.widgetWithText(CompanionButton, label).last);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+  }
+
+  shows('tracks', hasTracks, sizes: _sizes);
+  shows(
+    'tracks-spanish',
+    hasTracks,
+    locale: const Locale('es'),
+    sizes: const [Size(768, 1024), Size(390, 844)],
+  );
+  shows(
+    'download',
+    (_, _) {},
+    act: (tester, _, _) => press(tester, 'Edit'),
+    sizes: _sizes,
+  );
+  shows(
+    'downloading',
+    (console, takes) => takes.come(
+      comingTake(
+        'a',
+        files: TakeFiles.everyTrack,
+        bytes: 480000000,
+        total: 1400000000,
+      ),
+    ),
+    act: (tester, _, _) => press(tester, 'Edit'),
+  );
+  shows(
+    'download-off',
+    (console, takes) => console.link(ConsoleLinkStatus.lost),
+    act: (tester, _, _) => press(tester, 'Edit'),
+  );
+  shows(
+    'send',
+    hasTracks,
+    act: (tester, _, _) => press(tester, 'Send'),
+    sizes: _sizes,
+  );
+  shows('send-mix', (_, _) {}, act: (tester, _, _) => press(tester, 'Send'));
+  shows(
+    'sending',
+    hasTracks,
+    act: (tester, _, edits) async {
+      await press(tester, 'Send');
+      await press(tester, 'Send');
+      edits.writing!.add(const Mixdown(progress: .4));
+      await tester.pump();
+    },
   );
   shows(
     'spanish',

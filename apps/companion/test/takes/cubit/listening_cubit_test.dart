@@ -55,6 +55,23 @@ void main() {
       time.flushMicrotasks();
     }
 
+    test('begins anew when the take is trimmed', () {
+      takes.keep([localTake('a')]);
+      run((time, cubit) {
+        listen(time, cubit);
+        takes.hear(const Duration(seconds: 47));
+        unawaited(cubit.stop());
+        time.flushMicrotasks();
+        expect(cubit.state.position, const Duration(seconds: 47));
+
+        takes.keep([
+          localTake('a', trim: const TakeStretch(from: 480000, to: 960000)),
+        ]);
+        time.flushMicrotasks();
+        expect(cubit.state.position, Duration.zero);
+      });
+    });
+
     group('listen', () {
       test('plays a take that is here, after an edit has stopped', () {
         takes.keep([localTake('a')]);

@@ -71,6 +71,14 @@ class const Take({
   /// How long it plays.
   Duration get heardLength => (trimEnd ?? length) - trimStart;
 
+  /// Whether some of it is cut off.
+  bool get isTrimmed => heardLength < length;
+
+  /// Whether every track is on this device, or the console can give them.
+  bool get canHaveTracks =>
+      here == TakeFiles.everyTrack ||
+      !isOnlyHere && (stems == null || stems == StemsStatus.ready);
+
   @override
   List<Object?> get props => [
     id,

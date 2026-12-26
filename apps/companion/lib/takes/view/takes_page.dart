@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:companion/app/router/routes.dart';
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion/takes/cubit/download_cubit.dart';
 import 'package:companion/takes/cubit/takes_cubit.dart';
+import 'package:companion/takes/download/download_dialog.dart';
 import 'package:companion/takes/view/take_detail.dart';
 import 'package:companion/takes/view/take_list.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -39,6 +43,34 @@ class _TakesViewState extends State<TakesView> {
     }
   }
 
+  /// The take whose download dialog is open.
+  String? _downloading;
+
+  /// Edits [take]. Its tracks come first when they are not here.
+  Future<void> _edit(Take take) async {
+    if (take.here != TakeFiles.everyTrack) {
+      _downloading = take.id;
+      final isHere = await showDownloadDialog(context, take);
+      _downloading = null;
+      if (!mounted || isHere != true) return;
+    }
+    EditRoute(takeId: take.id).go(context);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocListener<DownloadCubit, DownloadState>(
+        // The dialog says it by opening Edit.
+        listenWhen: (_, state) =>
+            state.finished != null && state.finished != _downloading,
+        listener: (context, _) =>
+            CompanionToasts.of(context).show(context.l10n.takesDownloadDone),
+        child: _TakesPanes(onEdit: _edit),
+      );
+}
+
+class const _TakesPanes({required final ValueChanged<Take> onEdit})
+    extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:open, :first, :isGone) = context
@@ -55,7 +87,11 @@ class _TakesViewState extends State<TakesView> {
         ? null
         : isGone && open != null
         ? TakeGone(take: shown)
-        : TakeDetail(key: ValueKey(shown.id), take: shown);
+        : TakeDetail(
+            key: ValueKey(shown.id),
+            take: shown,
+            onEdit: () => onEdit(shown),
+          );
     if (wide) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

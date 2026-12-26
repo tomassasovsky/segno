@@ -113,6 +113,7 @@ class CompanionButton extends StatelessWidget {
                       style: context.type.button.copyWith(
                         color: color,
                         fontSize: large ? scale(20) : null,
+                        fontWeight: large ? FontWeight.w700 : null,
                       ),
                     ),
                   ),

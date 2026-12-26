@@ -1,0 +1,193 @@
+import 'package:companion/takes/cubit/send_cubit.dart';
+import 'package:edit_repository/edit_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:screen_client/testing.dart';
+import 'package:screen_repository/screen_repository.dart';
+import 'package:takes_repository/takes_repository.dart';
+
+import '../drawn_files.dart';
+import '../scripted_takes.dart';
+
+void main() {
+  group(SendCubit, () {
+    late TakesConsole console;
+    late ScriptedTakes takes;
+    late WritingEdits edits;
+    late FakeScreenClient screen;
+
+    setUp(() {
+      console = TakesConsole([item('a')]);
+      takes = ScriptedTakes()..bytes = 92000000;
+      edits = WritingEdits(take: drawnFiles());
+      screen = FakeScreenClient();
+    });
+
+    Future<SendCubit> open() async {
+      final cubit = SendCubit(
+        takeId: 'a',
+        name: 'Paper Lanterns',
+        at: null,
+        console: console,
+        takes: takes,
+        edits: edits,
+        screen: ScreenRepository(screen: screen),
+      );
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      return cubit;
+    }
+
+    Future<void> send(SendCubit cubit, [MixdownKind? kind]) async {
+      if (kind != null) cubit.choose(kind);
+      await cubit.send();
+      await pumpEventQueue();
+    }
+
+    test('writes the mix as it came out, and hands it over', () async {
+      takes.keep([
+        localTake('a', trim: const TakeStretch(from: 48000, to: 96000)),
+      ]);
+      final cubit = await open();
+      await send(cubit);
+      final (:edit, :to, :name, :kind) = edits.written.single;
+      expect(edit.tracks.single.lanes.single.files, [
+        'master-1.wav',
+        'master-2.wav',
+      ]);
+      expect(edit.length, 48000);
+      expect((to, name, kind), ('/send', 'Paper Lanterns', MixdownKind.song));
+
+      edits.writing!.add(const Mixdown(progress: .4));
+      await pumpEventQueue();
+      expect(cubit.state.step, SendStep.writing);
+      expect(cubit.state.progress, .4);
+
+      edits.writing!.add(const Mixdown(progress: 1, files: ['/send/x.wav']));
+      await pumpEventQueue();
+      expect(takes.shared, ['/send/x.wav']);
+      expect(cubit.state.step, SendStep.done);
+    });
+
+    test('mixes the tracks when their balance was changed', () async {
+      takes.keep([
+        localTake(
+          'a',
+          files: TakeFiles.everyTrack,
+          balance: const TakeBalance(tracks: {1: .5}, inputs: {3: 2}),
+        ),
+      ]);
+      await send(await open());
+      final EditTrack(:level) = edits.written.single.edit.tracks[1];
+      expect(level, .5);
+      expect(edits.written.single.edit.tracks.last.level, 2);
+    });
+
+    test('writes every track also when nobody changed them', () async {
+      takes.keep([localTake('a', files: TakeFiles.everyTrack)]);
+      await send(await open(), MixdownKind.everyTrack);
+      expect(edits.written.single.kind, MixdownKind.everyTrack);
+      expect(edits.written.single.edit.tracks, hasLength(8));
+    });
+
+    group('a take that is only on the console', () {
+      test('comes first, and is sent then', () async {
+        final cubit = await open();
+        expect(cubit.state.bytes, 92000000);
+        await send(cubit);
+        expect(takes.calls, ['get a mix Paper Lanterns']);
+        expect(cubit.state.step, SendStep.fetching);
+
+        takes
+          ..come(comingTake('a'))
+          ..keep([localTake('a')])
+          ..come(null);
+        await pumpEventQueue();
+        expect(cubit.state.step, SendStep.writing);
+        expect(edits.written, hasLength(1));
+      });
+
+      for (final (why, download) in [
+        ('it does not fit', comingTake('a', halt: DownloadHalt.space)),
+        ('the console deleted it', comingTake('a', halt: DownloadHalt.gone)),
+        ('another one comes instead', comingTake('b')),
+      ]) {
+        test('is not waited for any more when $why', () async {
+          final cubit = await open();
+          await send(cubit);
+          takes.come(comingTake('a'));
+          await pumpEventQueue();
+          takes.come(download);
+          await pumpEventQueue();
+          expect(cubit.state.step, SendStep.choosing);
+        });
+      }
+
+      test('does not come when the player changes their mind', () async {
+        final cubit = await open();
+        await send(cubit);
+        takes.come(comingTake('a'));
+        await pumpEventQueue();
+        await cubit.close();
+        expect(takes.calls.last, 'stopDownload');
+      });
+    });
+
+    group('says why it was not sent', () {
+      setUp(() => takes.keep([localTake('a')]));
+
+      test('when the files cannot be read', () async {
+        edits = WritingEdits();
+        final cubit = await open();
+        await send(cubit);
+        expect(cubit.state.trouble, SendTrouble.unreadable);
+        expect(cubit.state.isBusy, isFalse);
+      });
+
+      for (final (error, trouble) in [
+        (const MixdownException('/x.wav'), SendTrouble.noRoom),
+        (const EditSourceException('a'), SendTrouble.unreadable),
+      ]) {
+        test('when writing fails with ${error.runtimeType}', () async {
+          final cubit = await open();
+          await send(cubit);
+          edits.writing!.addError(error);
+          await pumpEventQueue();
+          expect(cubit.state.trouble, trouble);
+        });
+      }
+
+      test('when the share menu does not open, and tries again', () async {
+        takes.noMenu = const ShareException();
+        final cubit = await open();
+        await send(cubit);
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await pumpEventQueue();
+        expect(cubit.state.trouble, SendTrouble.noMenu);
+
+        await send(cubit);
+        expect(cubit.state.trouble, isNull);
+        expect(edits.written, hasLength(2));
+      });
+    });
+
+    test('gives up what is half written when it closes, and lets the screen '
+        'go', () async {
+      takes.keep([localTake('a')]);
+      final cubit = await open();
+      await send(cubit);
+      expect(screen.calls, [true]);
+      await cubit.close();
+      expect(edits.isLeft, isTrue);
+      expect(screen.calls, [true, false]);
+    });
+
+    test('does not start twice, nor change while it is under way', () async {
+      takes.keep([localTake('a', files: TakeFiles.everyTrack)]);
+      final cubit = await open();
+      await send(cubit);
+      await send(cubit, MixdownKind.everyTrack);
+      expect(edits.written, hasLength(1));
+      expect(cubit.state.kind, MixdownKind.song);
+    });
+  });
+}

@@ -44,6 +44,7 @@ class ListeningCubit extends Cubit<ListeningState> {
 
   late final List<StreamSubscription<void>> _hearing;
   bool _isHere = false;
+  TakeStretch? _trim;
   TakeDownload? _download;
 
   // Counts what starts and stops: whoever finds another number was replaced.
@@ -128,7 +129,13 @@ class ListeningCubit extends Cubit<ListeningState> {
   }
 
   void _found(List<LocalTake> local) {
-    _isHere = local.any((take) => take.id == _takeId && take.folder != null);
+    final here = local.where((take) => take.id == _takeId).firstOrNull;
+    _isHere = here?.folder != null;
+    if (here?.trim != _trim) {
+      // Where it was stopped is somewhere else now.
+      _trim = here?.trim;
+      emit(state._with(position: Duration.zero));
+    }
     if (_isHere && state.isAwaited) unawaited(_play(state.position));
   }
 

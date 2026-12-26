@@ -1669,6 +1669,78 @@
     "@takesUnplayable": {
         "description": "After Listen did not work"
     },
+    "takesNoTracks": "Segno has no separate tracks of this take",
+    "@takesNoTracks": {
+        "description": "Under a take that cannot be edited because the console has no stems of it"
+    },
+    "takesUnreadable": "The files of this take could not be read",
+    "@takesUnreadable": {
+        "description": "In place of the balance, or after a take could not be sent"
+    },
+    "takesBalanceNeeds": "To set how loud each track is, this device needs the full recording.",
+    "@takesBalanceNeeds": {
+        "description": "In place of the faders while the tracks are not on this device"
+    },
+    "takesKeepOpen": "Keep the app open",
+    "@takesKeepOpen": {
+        "description": "In the download dialog while the recording comes"
+    },
+    "takesDownloadQueued": "Comes after another recording",
+    "@takesDownloadQueued": {
+        "description": "In the download dialog while another take comes first"
+    },
+    "takesSendOnlyTrimmed": "{length}, trimmed",
+    "@takesSendOnlyTrimmed": {
+        "description": "What is in the song that is sent",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendOnlyBalanced": "{length}, with your balance",
+    "@takesSendOnlyBalanced": {
+        "description": "What is in the song that is sent",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendNeedsTracks": "Needs the full recording. Edit downloads it.",
+    "@takesSendNeedsTracks": {
+        "description": "Under Every track on its own while the tracks are not on this device"
+    },
+    "takesSendBrings": "Sending first brings {size} to this device",
+    "@takesSendBrings": {
+        "description": "In the send dialog of a take that is only on the console",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "takesSendOff": "Segno is off. Switch it on to send this take.",
+    "@takesSendOff": {
+        "description": "In the send dialog of a take that is only on the console"
+    },
+    "takesSendMaking": "Getting it ready: {percent}%",
+    "@takesSendMaking": {
+        "description": "In the send dialog while the files are written",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "takesSendNoRoom": "There was no room for it on this device",
+    "@takesSendNoRoom": {
+        "description": "After the files to send could not be written"
+    },
+    "takesSendNoMenu": "The share menu did not open",
+    "@takesSendNoMenu": {
+        "description": "After the share sheet could not be shown"
+    },
     "@@edit": "Edit",
     "editTitle": "Edit",
     "@editTitle": {

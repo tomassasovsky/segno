@@ -14,7 +14,7 @@ void main() {
     late ScriptedTakes takes;
 
     setUp(() {
-      console = TakesConsole();
+      console = TakesConsole([item('a'), item('b')]);
       takes = ScriptedTakes();
     });
 
@@ -53,12 +53,12 @@ void main() {
 
     test('gets every track of a take, and only from a console that is on', () {
       run((time, cubit) {
-        unawaited(cubit.getTracks('a', name: 'Take a', at: null));
+        unawaited(cubit.getTracks('a'));
         expect(takes.calls, ['get a everyTrack Take a']);
 
         console.link(ConsoleLinkStatus.quiet);
         time.flushMicrotasks();
-        unawaited(cubit.getTracks('b', name: 'Take b', at: null));
+        unawaited(cubit.getTracks('b'));
         expect(takes.calls, hasLength(1));
       });
     });
@@ -108,6 +108,99 @@ void main() {
         time.flushMicrotasks();
         expect(takes.calls, ['stopDownload']);
         expect(cubit.state.download, isNull);
+      });
+    });
+
+    group('the tracks of a take', () {
+      TakeDownload tracks(String id, {DownloadHalt? halt}) =>
+          comingTake(id, files: TakeFiles.everyTrack, halt: halt);
+
+      test('are finished once all of them are here', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          expect(cubit.state.finished, isNull);
+
+          takes
+            ..keep([localTake('a', files: TakeFiles.everyTrack)])
+            ..come(null);
+          time.flushMicrotasks();
+          expect(cubit.state.finished, 'a');
+          expect(takes.calls, isEmpty);
+        });
+      });
+
+      test('are not finished when they are stopped, nor begun again', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          unawaited(cubit.stop('a'));
+          time.flushMicrotasks();
+          expect(cubit.state, const DownloadState());
+          expect(takes.calls, ['stopDownload']);
+        });
+      });
+
+      test('go on after a take that came before them', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(comingTake('b'));
+          time.flushMicrotasks();
+          expect(cubit.state.next, ['a']);
+          expect(cubit.state.isComing('a'), isTrue);
+
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(takes.calls, ['get a everyTrack Take a']);
+        });
+      });
+
+      test('do not go on when they were stopped meanwhile', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(comingTake('b'));
+          time.flushMicrotasks();
+          unawaited(cubit.stop('a'));
+          expect(cubit.state.isComing('a'), isFalse);
+          expect(cubit.state.of('b'), isNotNull);
+
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(takes.calls, isEmpty);
+        });
+      });
+
+      test('go on at the next link when the console went away meanwhile', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(comingTake('b'));
+          console.link(ConsoleLinkStatus.lost);
+          time.flushMicrotasks();
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(takes.calls, isEmpty);
+
+          console.link(ConsoleLinkStatus.online);
+          time.flushMicrotasks();
+          expect(takes.calls, ['get a everyTrack Take a']);
+        });
+      });
+
+      test('do not go on when the console deleted the take', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(comingTake('b'));
+          console.list([item('b')]);
+          time.flushMicrotasks();
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(takes.calls, isEmpty);
+          expect(cubit.state.download, isNull);
+        });
       });
     });
   });
