@@ -25,6 +25,7 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
@@ -66,6 +67,11 @@ class AppRuntime {
     InstrumentRepository? instruments,
   }) : _looper = repository {
     fxPersistence = FxChainPersistence(looper: repository);
+    fxEdits = FxEdits(
+      looper: repository,
+      settings: settings,
+      persistence: fxPersistence,
+    );
     mixPersistence = SettingsMixPersistence(settings);
     tempo = TempoSettings(
       log: AppLog.sink,
@@ -256,6 +262,9 @@ class AppRuntime {
   /// Application-owned FX save queue.
   late final FxChainPersistence fxPersistence;
 
+  /// The one owner of effect edits, borrowed by every page that makes them.
+  late final FxEdits fxEdits;
+
   /// Application transaction owners, borrowed by presentation adapters.
   late final TempoSettings tempo;
   late final PlaybackSettings playback;
@@ -426,6 +435,7 @@ class AppRuntime {
       playback.close,
       tempo.close,
       mix.close,
+      fxEdits.close,
       fxPersistence.close,
     ]) {
       try {

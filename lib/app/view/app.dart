@@ -658,6 +658,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.settings),
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
+        RepositoryProvider.value(value: _runtime.fxEdits),
         RepositoryProvider.value(value: _runtime.sessionSettings),
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),

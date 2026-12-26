@@ -38,6 +38,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
@@ -419,6 +420,13 @@ void main() {
             RepositoryProvider<SettingsRepository>.value(value: settings),
             RepositoryProvider<FadeSettings>.value(value: fade),
             RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
+            RepositoryProvider(
+              create: (_) => FxEdits(
+                looper: repository,
+                settings: settings,
+                persistence: fxPersistence,
+              ),
+            ),
             RepositoryProvider<SessionRepository>.value(
               value: sessionRepository,
             ),

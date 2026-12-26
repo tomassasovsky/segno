@@ -19,16 +19,17 @@ import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
-import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
@@ -437,7 +438,11 @@ class SoundHarness {
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)
         .thenAnswer((_) => const Stream<int>.empty());
-    when(() => repository.monitorEffects(any())).thenReturn(const []);
+    when(() => repository.monitorEffects(any())).thenAnswer(
+      (call) =>
+          repository.allMonitors()[call.positionalArguments.single]?.effects ??
+          const [],
+    );
     when(() => repository.monitorChainEnabled(any())).thenReturn(true);
     when(() => repository.trackEffects(any())).thenReturn(const []);
     when(repository.allTrackChains).thenReturn(const {});
@@ -779,6 +784,13 @@ Future<MonitorCubit> _mountSound(
         RepositoryProvider<SettingsRepository>.value(value: settings),
         RepositoryProvider<FadeSettings>.value(value: fade),
         RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
+        RepositoryProvider(
+          create: (_) => FxEdits(
+            looper: repository,
+            settings: settings,
+            persistence: fxPersistence,
+          ),
+        ),
       ],
       child: MultiBlocProvider(
         providers: [

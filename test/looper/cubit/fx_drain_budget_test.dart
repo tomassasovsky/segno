@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxDraining, FxOwner, MockAudioEngine;
@@ -34,8 +35,11 @@ void main() {
     persistence = FxChainPersistence(looper: looper);
     fx = FxCubit(
       repository: looper,
-      settings: SettingsRepository(store: FakeKeyValueStore()),
-      persistence: persistence,
+      edits: FxEdits(
+        looper: looper,
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+        persistence: persistence,
+      ),
     );
   });
 
