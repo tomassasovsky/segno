@@ -431,9 +431,9 @@ void main() {
         expect(rig.store.values['pedal.setup'], PedalSetup.fresh.encode());
         rig.control.setMode(InteractionMode.custom);
         await _pump();
-        // The default map only acts once or opens modes: nothing is on or
-        // off.
-        expect(rig.control.state.customLit, isEmpty);
+        // The default map acts once or opens modes, but for pedal 2, whose
+        // Hold records the performance: off now.
+        expect(rig.control.state.customLit, {PedalButton.track2: false});
       } finally {
         await rig.close();
       }

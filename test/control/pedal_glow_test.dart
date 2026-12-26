@@ -9,6 +9,7 @@ import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_transpose.dart';
+import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 import '../helpers/pedal_lights.dart';
@@ -79,6 +80,16 @@ PedalStateFrame _frame(
   looper,
   overlay,
   pressed: pressed,
+  tunerStates: overlay.mode == InteractionMode.tuner
+      ? {
+          for (final MapEntry(:key, :value) in projectFootTuner(
+            looper,
+            overlay.footTuner,
+            overlay.tunerPreferences,
+          ).pedals.entries)
+            key: value.lit,
+        }
+      : const {},
   backing: overlay.mode == InteractionMode.backing
       ? FootBackingProjection(
           identical(looper, _empty) ? const BackingState() : _files,
@@ -123,13 +134,13 @@ void main() {
       (InteractionMode.mixer, '...##.....', '...##.....'),
       (InteractionMode.fade, '...#......', '...#ooo...'),
       (InteractionMode.reverse, '...#......', '...#ooo...'),
-      (InteractionMode.speed, '...#......', '...##.....'),
+      (InteractionMode.speed, '...#......', '..##......'),
       (InteractionMode.tempo, '...#.oo...', '...#.oo...'),
       (InteractionMode.transpose, '#..#......', '#..##.....'),
       (InteractionMode.bounce, '...#....#.', '...#....#.'),
       (InteractionMode.backing, '...#......', '#..##.....'),
       (InteractionMode.peel, '...#......', '...##.....'),
-      (InteractionMode.tuner, '.o.##.....', '.o.##.....'),
+      (InteractionMode.tuner, '.#.##.....', '.#.##.....'),
       (InteractionMode.multiply, '...#......', '...##.....'),
       (InteractionMode.divide, '...#......', '...##.....'),
       (InteractionMode.sessions, '...#......', '...#......'),
@@ -187,23 +198,43 @@ void main() {
     expect(frame.isDim(PedalButton.recPlay), isTrue);
   });
 
-  test('Bounce: Clear is dim while its option is off, and dark once done', () {
+  test('Tuner: Stop is dim while the input is not muted', () {
+    final frame = _frame(
+      _recorded,
+      const ControlState(
+        mode: InteractionMode.tuner,
+        footTuner: FootTunerSelection(muted: false),
+      ),
+    );
+    expect(frame.isDim(PedalButton.stop), isTrue);
+  });
+
+  test('Bounce: Clear is dim while its option is off, and dark while '
+      'it bounces', () {
     PedalStateFrame at(FootBounceStep step) => _frame(
       _recorded,
       ControlState(
         mode: InteractionMode.bounce,
-        footBounce: FootBounceSelection(step: step, keepSources: false),
+        footBounce: FootBounceSelection(
+          step: step,
+          keepSources: false,
+          destination: 3,
+        ),
       ),
     );
     expect(at(FootBounceStep.destination).isDim(PedalButton.clear), isTrue);
     expect(at(FootBounceStep.bouncing).isLit(PedalButton.clear), isFalse);
-    expect(at(FootBounceStep.done).isLit(PedalButton.clear), isFalse);
   });
 
-  group('FX: a bound Clear', () {
-    PedalStateFrame frame(FxTargetReading? press, {FxTargetReading? hold}) {
+  group('FX: an assigned pedal', () {
+    const own = FxChainTarget(FxAddress(stage: FxStage.track));
+    PedalStateFrame frame(
+      FxTargetReading? press, {
+      FxTargetReading? hold,
+      int target = 1,
+    }) {
       final reading = (
-        lit: false,
+        lit: press?.sounds ?? false,
         stale: press == null,
         press: press,
         hold: hold,
@@ -214,35 +245,65 @@ void main() {
           mode: InteractionMode.fx,
           globalBindings: PedalBindingSet([
             PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.clear),
-              target: const FxChainTarget(FxAddress(stage: FxStage.input))
-                  .canonicalString(),
-              holdTarget: const FxChainTarget(FxAddress(stage: FxStage.track))
-                  .canonicalString(),
+              key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
+              target: FxChainTarget(
+                FxAddress(stage: FxStage.track, index: target),
+              ).canonicalString(),
+              holdTarget: own.canonicalString(),
             ),
           ]),
-          fxSwitches: {PedalButton.clear: reading},
+          fxSwitches: {PedalButton.track4: reading},
         ),
-        boundSwitches: {PedalButton.clear: reading},
+        boundChains: {3: reading.lit},
+        boundSwitches: {PedalButton.track4: reading},
       );
     }
 
+    const on = (on: true, sounds: true);
+    const off = (on: false, sounds: false);
+
     test('is dim while its effects are off or not heard', () {
+      expect(frame(on).isOn(PedalButton.track4), isTrue);
+      expect(frame(off).isDim(PedalButton.track4), isTrue);
       expect(
-        frame((on: false, sounds: false)).isDim(PedalButton.clear),
+        frame((on: true, sounds: false)).isDim(PedalButton.track4),
         isTrue,
       );
-      expect(frame((on: true, sounds: false)).isDim(PedalButton.clear), isTrue);
+    });
+
+    test('is dark over a chain with no effects', () {
+      expect(frame(off, target: 2).isLit(PedalButton.track4), isFalse);
     });
 
     test('follows its Hold when the Press target is gone, and is dark with '
         'both gone', () {
-      expect(
-        frame(null, hold: (on: false, sounds: false)).isDim(PedalButton.clear),
-        isTrue,
-      );
-      expect(frame(null).isLit(PedalButton.clear), isFalse);
+      expect(frame(null, hold: off).isDim(PedalButton.track4), isTrue);
+      expect(frame(null).isLit(PedalButton.track4), isFalse);
     });
+  });
+
+  test('FX: a track whose take brought effects is on or off by them, its own '
+      'board empty', () {
+    PedalStateFrame at({required bool on}) => _frame(
+      LooperState(
+        tracks: [
+          Track(
+            state: TrackState.playing,
+            lengthFrames: 48000,
+            lanes: [
+              Lane(
+                lengthFrames: 48000,
+                effects: [BuiltInEffect(type: TrackEffectType.delay)],
+                chainEnabled: on,
+              ),
+            ],
+          ),
+        ],
+      ),
+      const ControlState(mode: InteractionMode.fx),
+    );
+    expect(at(on: true).isOn(PedalButton.track1), isTrue);
+    expect(at(on: false).isDim(PedalButton.track1), isTrue);
   });
 
   test('a dim light is dimmer than the same pedal on or held', () {

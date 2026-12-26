@@ -5692,8 +5692,19 @@ class ControlCubit({
         ? null
         : _customActionIsOn(action, _channelsForAction(action), looper);
     // A Press with no on and off, such as Stop, leaves the light to the Hold.
-    final own = isOn(pair.press) ?? isOn(pair.hold);
-    if (own == null) return null;
+    // One that waits for a recording keeps it, dark.
+    final own =
+        isOn(pair.press) ??
+        switch (pair.press) {
+          TrackOperationAction(
+            operation: TrackOperation.mute ||
+                TrackOperation.solo ||
+                TrackOperation.fade ||
+                TrackOperation.reverse,
+          ) =>
+            null,
+          _ => isOn(pair.hold),
+        };
     final last = _customLastActions[key];
     if (last == null ||
         (last.action != pair.press && last.action != pair.hold)) {

@@ -87,6 +87,12 @@ class FootFxTarget extends Equatable {
     _ => null,
   };
 
+  /// Whether it is not heard now: not one that is gone, nor a whole chain
+  /// with nothing in it.
+  bool get isOff =>
+      reading?.sounds == false &&
+      !(target is FxChainTarget && (entries?.isEmpty ?? true));
+
   @override
   List<Object?> get props => [target, entries, reading, momentary];
 }
@@ -138,12 +144,8 @@ class FootFxPedal extends Equatable {
     final press => isOwnChain(press) && effects.isEmpty,
   };
 
-  /// Whether the press or the hold switches something that is not heard now:
-  /// not an empty chain, nor a target that is gone.
-  bool get switchesOff => [
-    if (!emptyChain) press?.reading,
-    hold?.reading,
-  ].nonNulls.any((reading) => !reading.sounds);
+  /// Whether the press or the hold switches something that is off now.
+  bool get switchesOff => (press?.isOff ?? false) || (hold?.isOff ?? false);
 
   @override
   List<Object?> get props => [button, role, press, hold, channel, effects];
