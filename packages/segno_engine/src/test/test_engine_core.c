@@ -143,6 +143,12 @@ static int timing_track_gate(le_engine* e, int channel, int gate) {
 
 static int g_failures = 0;
 
+/* What the suite is told about the machine's free memory: that it is not known.
+ * So how much a machine has never decides whether a step is given up
+ * (engine_memory.h). A test of that sets le_test_mem_available_hook, and sets
+ * it back to this. */
+static int64_t test_mem_unknown(void) { return -1; }
+
 #ifdef LE_NATIVE_TESTS
 static int g_process_after_clear_posted;
 static int g_process_record_image_staged;
@@ -42185,6 +42191,7 @@ static int shard_init(void) {
 
 int main(void) {
   if (shard_init() != 0) return 2;
+  le_test_mem_available_hook = test_mem_unknown;
   /* #1729: the whole suite with every track chain run as a job (a local
    * tool: run with SEGNO_TRK_JOBS_FORCE=1). */
   if (getenv("SEGNO_TRK_JOBS_FORCE")) {

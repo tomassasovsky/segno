@@ -145,6 +145,26 @@ void le_publish_undo_depth(le_track* t) {
   store_i32(&t->a_peel_depth, le_peel_depth(t));
 }
 
+void le_undo_settle_peels(le_track* t) {
+  int32_t run = 0; /* the Peels directly beneath */
+  for (int32_t i = 0; i < t->undo_count; ++i) {
+    le_hist_entry* h = &t->undo_stack[i];
+    if (h->kind != LE_HIST_PEEL) {
+      run = 0;
+      continue;
+    }
+    if (h->skipped > run) h->skipped = run;
+    ++run;
+  }
+}
+
+void le_undo_remove(le_track* t, int32_t at, int32_t n) {
+  t->undo_count -= n;
+  memmove(&t->undo_stack[at], &t->undo_stack[at + n],
+          (size_t)(t->undo_count - at) * sizeof(t->undo_stack[0]));
+  le_undo_settle_peels(t);
+}
+
 /* The pool slot INDEX the next shadow acquisition on [t] selects, given the
  * history it will see: the first index that is neither the (shared) live index
  * nor named by the first `undo_count` / `redo_count` / `outstanding_count`
@@ -213,10 +233,7 @@ static int track_acquire_slot(le_engine* e, int32_t ch) {
   const int slot = track_select_slot(t, t->undo_count, t->redo_count,
                                      t->outstanding_count, &evict);
   if (evict >= 0) {
-    for (int k = evict + 1; k < t->undo_count; ++k) {
-      t->undo_stack[k - 1] = t->undo_stack[k];
-    }
-    t->undo_count--;
+    le_undo_remove(t, evict, 1);
     le_publish_undo_depth(t);
   }
   /* Handed out for new PCM: no key names it any more (a_src_key). */
@@ -917,13 +934,11 @@ static void le_undo_swap(le_engine* engine, le_track* t) {
      * LAYER it consumed is re-inserted `skipped` entries below the PEEL's
      * position — beneath the PEEL entries that sat above it at peel time — so
      * the stack is exactly what it was before that peel and history stays
-     * chronological across repeated peels and later overdubs. Clamped to the
-     * bottom: pool eviction removes the lowest entries first, so the entries
-     * between the insertion point and the PEEL can only have vanished once
-     * nothing lay below them. The redo marker (slot -1) re-peels. */
+     * chronological across repeated peels and later overdubs. PEEL entries
+     * that were given up since do not count any more (le_undo_remove). The
+     * redo marker (slot -1) re-peels. */
     const int p = t->undo_count;
-    int insert = p - top.skipped;
-    if (insert < 0) insert = 0;
+    const int insert = p - top.skipped;
     for (int k = p; k > insert; --k) t->undo_stack[k] = t->undo_stack[k - 1];
     t->undo_stack[insert] = le_hist_layer(live);
     t->undo_stack[insert].seq = top.layer_seq; /* its own place (#1707) */
@@ -2322,9 +2337,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     const int slot = slots[n];
     for (int i = 0; i < t->undo_count; ++i) {
       if (t->undo_stack[i].slot != slot) continue;
-      for (int k = i + 1; k < t->undo_count; ++k)
-        t->undo_stack[k - 1] = t->undo_stack[k];
-      t->undo_count--;
+      le_undo_remove(t, i, 1);
       break;
     }
     /* What the pass writes at once: the first, or the one after the layer
@@ -7525,9 +7538,7 @@ static void le_bounce_file_undo(le_track* t, le_hist_entry e) {
     /* Admission checked room, and every slot on the stack is a pool slot, so
      * this cannot fill; if it ever did, the oldest step goes rather than a
      * write past the stack. */
-    memmove(&t->undo_stack[0], &t->undo_stack[1],
-            (size_t)(LE_POOL_SLOTS - 1) * sizeof(t->undo_stack[0]));
-    t->undo_count = LE_POOL_SLOTS - 1;
+    le_undo_remove(t, 0, 1);
   }
   e.seq = 0; /* a new edit, or a redo of one (#1707) */
   t->undo_stack[t->undo_count++] = e;

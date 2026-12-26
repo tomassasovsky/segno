@@ -140,6 +140,7 @@ if [ "$WANT_RACES" = 1 ]; then
   queue_compile "$OBJ/races_midi.o" $CC $F0 src/midi/midi.c
   queue_compile "$OBJ/races_serial.o" $CC $F0 src/midi/midi_backend_serial.c
   queue_compile "$OBJ/test_fx_recipe_plugins.o" $CC $F1 src/test/test_fx_recipe_plugins.c
+  queue_compile "$OBJ/test_memory_races.o" $CC $F1 src/test/test_memory_races.c
 fi
 if [ "$WANT_CORE" = 1 ]; then
   queue_compile "$OBJ/test_engine_core.o" $CC $F1 src/test/test_engine_core.c
@@ -205,6 +206,10 @@ if [ "$WANT_RACES" = 1 ]; then
   RECIPE_OBJS=""
   for o in $E1; do [ "$o" = "$plugin_stub" ] || RECIPE_OBJS="$RECIPE_OBJS $o"; done
   lnk segno_fx_recipe_tests.exe $F1 "$OBJ/test_fx_recipe_plugins.o" $RECIPE_OBJS \
+    "$STRETCH_OBJ" $ENGINE_LIBS
+  # Undo steps given up for want of memory while the callback runs (SEG-300).
+  # The test says how much memory is free, so it needs the hooks build.
+  lnk segno_memory_race_tests.exe $F1 "$OBJ/test_memory_races.o" $E1 \
     "$STRETCH_OBJ" $ENGINE_LIBS
   # A control thread posting note pairs against a hot-looping drain (#1197);
   # the MIDI input sink against the real engine (#1228 Part 1; of the MIDI
@@ -285,7 +290,7 @@ fi
 # The race binaries run in every configuration (their handshakes are
 # functional properties TSAN cannot check); the TSAN job runs only these.
 if [ "$WANT_RACES" = 1 ]; then
-  for t in fx_workers own_rate instrument midi_sink perf_drain backing \
+  for t in fx_workers own_rate instrument midi_sink perf_drain backing memory \
       fx_recipe; do
     case "$t" in
       fx_recipe) add_test "$t" "$OUT/segno_fx_recipe_tests.exe" ;;

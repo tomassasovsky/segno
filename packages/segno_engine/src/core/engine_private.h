@@ -1483,9 +1483,11 @@ typedef struct {
   float fade_amount; /* stationary amount at the callback Clear boundary */
   int fade_ready;
   int32_t skipped; /* PEEL: how many PEEL entries sat above the LAYER this
-                    * peel consumed. Undo re-inserts that LAYER `skipped`
-                    * entries below the PEEL's position (clamped to the
-                    * bottom), restoring the exact pre-peel stack. */
+                    * peel consumed. On the undo stack they lie directly
+                    * beneath the PEEL; one that is given up is not counted
+                    * any more (le_undo_remove). Undo re-inserts that LAYER
+                    * `skipped` entries below the PEEL's position, restoring
+                    * the exact pre-peel stack. */
   int32_t start; /* LENGTH: the playhead map into `slot`'s image, index
                   * (i - start) mod len for live index i. */
   int32_t retempo; /* LENGTH (SEG-226): applying it keeps the beat count and
