@@ -13029,7 +13029,6 @@ void le_trk_jobs_end(le_engine* e, float* out, int ch_out,
     le_trk_time_bind(&e->all_tracks_fx[k], e, NULL);
   }
   e->trk_jobs_live = 0u;
-  e->heard_i = -1; /* the mixer's frame loop is over (le_heard_op) */
 }
 #endif /* LE_MIX_JOBS_TU && !LE_MIX_OWN_TU */
 
@@ -13848,7 +13847,6 @@ static void le_clock_lock_step(le_engine* e, uint64_t frame) {
 static LE_BRIDGE_NOINLINE void le_heard_block_end(
     le_engine* e, const le_fx_par* par, uint32_t b0, const float* in,
     int ch_in, const float* in_trim, uint32_t excluded, int tc) {
-  e->heard_i = -1;
   le_heard_post(e, par, b0, in, ch_in, in_trim, excluded);
   const uint32_t retired = e->heard_retire_mask;
   e->heard_retire_mask = 0u;
@@ -14490,11 +14488,11 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       le_trk_jobs_end(e, out, ch_out, out_enabled, trk_lpeak, trk_rpeak);
     }
 
+    e->heard_i = -1; /* the mixer's frame loop is over (le_heard_op) */
+
     /* The heard images (#1713), now that the chains' output exists. */
     if (heard_block) {
       le_heard_block_end(e, par, b0, in, ch_in, in_trim, excluded, tc);
-    } else if (mix_other != NULL) {
-      e->heard_i = -1; /* the mixer's frame loop is over (le_heard_op) */
     }
 
     /* The output buses' chains run here, at the frame each one processes:
