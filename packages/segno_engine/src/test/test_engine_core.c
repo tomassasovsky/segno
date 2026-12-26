@@ -39435,6 +39435,86 @@ static void test_whole_track_print_stays_live_on_a_short_loop(void) {
   le_engine_destroy(b);
 }
 
+/* Runs a cached engine and its live twin a block at a time, the scheduler on
+ * every block, until [a] plays track 0's print or three laps have gone.
+ * [diff] receives the largest difference between the two, past the ramp a
+ * chain comes back live with. */
+static int wt_pair_wait_engaged(le_engine* a, le_engine* b, float* diff) {
+  static float oa[2 * 64];
+  static float ob[2 * 64];
+  wt_tick(a); /* registers the key an edit left */
+  wt_pump(a, CACHE_RAMP_SKIP, oa);
+  wt_pump(b, CACHE_RAMP_SKIP, ob);
+  *diff = 0.0f;
+  for (int n = CACHE_RAMP_SKIP; n < 3 * WT_LOOP; n += 64) {
+    const int engaged = wt_tick(a).engaged;
+    wt_pump(a, 64, oa);
+    wt_pump(b, 64, ob);
+    *diff = fmaxf(*diff, cache_max_diff(oa, ob, 2 * 64, 0));
+    if (engaged) return 1; /* the block just compared came from the print */
+  }
+  return 0;
+}
+
+/* Taking a part's last effect off withdraws the part's print (SEG-310). The
+ * track's print takes an empty part from its recording, and only while no
+ * print is published for it: the old one, left standing, was refused on every
+ * tick and the track's chain ran live for good. Putting the effect back uses
+ * the print the part kept. */
+static void test_whole_track_prints_after_a_part_loses_its_effect(void) {
+  printf("test_whole_track_prints_after_a_part_loses_its_effect\n");
+  le_engine* a = wt_engine_two_parts(0.8f, LE_CACHE_DEFAULT_CAP_BYTES);
+  le_engine* b = wt_engine_two_parts(0.8f, 0);
+  le_engine* both[2] = {a, b};
+  for (int k = 0; k < 2; ++k) {
+    for (int l = 0; l < 2; ++l) {
+      CHECK(le_engine_set_lane_fx(both[k], 0, l, 0, LE_FX_DRIVE) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(both[k], 0, l, 1, 1) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(both[k], 0, l, 0, 0, 0.0f) == LE_OK);
+      CHECK(le_engine_set_lane_fx_param(both[k], 0, l, 0, 1, 1.0f) == LE_OK);
+    }
+    CHECK(le_engine_set_track_fx(both[k], 0, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_track_fx_count(both[k], 0, 1, 1) == LE_OK); /* Pre */
+    CHECK(le_engine_set_track_fx_param(both[k], 0, 0, 0, 0.0f) == LE_OK);
+    CHECK(le_engine_set_track_fx_param(both[k], 0, 0, 1, 1.0f) == LE_OK);
+    drain(both[k]);
+  }
+  float diff;
+  CHECK(wt_pair_wait_engaged(a, b, &diff));
+  CHECK(diff <= CACHE_TOL);
+  le_track* tr = &a->tracks[0];
+  le_wet_entry* const kept =
+      atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire);
+  CHECK(kept != NULL);
+  const int32_t renders = cache_renders(a, 0, 1);
+
+  /* The effect comes off part 1. */
+  for (int k = 0; k < 2; ++k) {
+    CHECK(le_engine_set_lane_fx_count(both[k], 0, 1, 0, 0) == LE_OK);
+    drain(both[k]);
+  }
+  const int again = wt_pair_wait_engaged(a, b, &diff);
+  CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
+        NULL);
+  CHECK(atomic_load_explicit(&tr->lanes[0].a_wet, memory_order_acquire) !=
+        NULL);
+  CHECK(again);
+  CHECK(diff <= CACHE_TOL);
+
+  /* And goes back on. */
+  for (int k = 0; k < 2; ++k) {
+    CHECK(le_engine_set_lane_fx_count(both[k], 0, 1, 1, 1) == LE_OK);
+    drain(both[k]);
+  }
+  CHECK(wt_pair_wait_engaged(a, b, &diff));
+  CHECK(diff <= CACHE_TOL);
+  CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
+        kept);
+  CHECK(cache_renders(a, 0, 1) == renders);
+  le_engine_destroy(a);
+  le_engine_destroy(b);
+}
+
 /* The loop-top step a print makes when its chain went in part way through
  * a lap (#1620). Twins as in the parity sweep, but the loop is a 220 Hz sine
  * (a constant hides a modulated read), the chain (one slot of [type], at
@@ -43277,6 +43357,7 @@ int main(void) {
   SHARD(test_a_pre_channel_edit_drops_the_print);
   SHARD(test_cache_cached_matches_live_every_builtin);
   SHARD(test_whole_track_print_stays_live_on_a_short_loop);
+  SHARD(test_whole_track_prints_after_a_part_loses_its_effect);
   SHARD(test_cache_midlap_edit_steps);
   SHARD(test_cache_clock_lfo_prints_only_lap_locked);
   SHARD(test_cache_pitch_kinds_play_live);
