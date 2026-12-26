@@ -16,6 +16,10 @@ const Duration _connectLimit = Duration(seconds: 3);
 const Duration _answerLimit = Duration(seconds: 5);
 const Duration _bytesLimit = Duration(seconds: 10);
 
+/// How long a console may take for the picture of a take: it reads the whole
+/// recording for it, which can be more than a gigabyte.
+const Duration _pictureLimit = Duration(seconds: 30);
+
 /// The [ConsoleLinkClient] of a real console, over `dart:io`.
 class SocketConsoleLinkClient implements ConsoleLinkClient {
   /// Creates a [SocketConsoleLinkClient].
@@ -92,11 +96,12 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
 
   @override
   Future<Uint8List> takePeaks(ConsoleAccess access, String takeId) async {
-    final peaks = await _ask(access.address, [
-      'takes',
-      takeId,
-      'peaks',
-    ], access: access);
+    final peaks = await _ask(
+      access.address,
+      ['takes', takeId, 'peaks'],
+      access: access,
+      limit: _pictureLimit,
+    );
     return peaks.length == kPeakCount ? peaks : throw const BadReply();
   }
 
@@ -181,16 +186,18 @@ class SocketConsoleLinkClient implements ConsoleLinkClient {
     }
   }
 
-  /// Asks for [path], or posts [body] to it, and gives the bytes of the answer.
+  /// Asks for [path], or posts [body] to it, and gives the bytes of the answer,
+  /// which has to begin within [limit].
   Future<Uint8List> _ask(
     ConsoleAddress address,
     List<String> path, {
     ConsoleAccess? access,
     PairAsk? body,
+    Duration limit = _answerLimit,
   }) => _orNoConsole(() async {
     final request = await _request(address, path, access: access, body: body);
     try {
-      final response = await request.close().timeout(_answerLimit);
+      final response = await request.close().timeout(limit);
       final reply = await _bodyOf(response);
       return response.statusCode == HttpStatus.ok
           ? reply

@@ -70,7 +70,8 @@ class TakesArea extends BridgeArea {
       TakeItem(
         id: capture.takeId,
         name: capture.name,
-        at: capture.startedAt,
+        // The device may be in another time zone, or set to one.
+        at: capture.startedAt?.toUtc(),
         seconds:
             capture.duration.inMicroseconds / Duration.microsecondsPerSecond,
         stems: capture.stemsReady

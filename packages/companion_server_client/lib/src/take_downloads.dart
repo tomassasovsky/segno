@@ -99,8 +99,9 @@ class TakeDownloads {
     String deviceId,
     HttpResponse response,
   ) async* {
-    final file = await File(served.path).open();
+    RandomAccessFile? file;
     try {
+      file = await File(served.path).open();
       if (await file.length() != served.bytes) {
         throw const FileSystemException('The file changed');
       }
@@ -114,8 +115,15 @@ class TakeDownloads {
         left -= chunk.length;
         yield chunk;
       }
+    } on Object catch (error, stackTrace) {
+      // Not thrown: when the device is gone, nobody listens to this stream any
+      // more, and the error would be one that the console did not catch.
+      if (_running[deviceId] == response) {
+        _running.remove(deviceId);
+        _onError(error, stackTrace);
+      }
     } finally {
-      await file.close();
+      await file?.close();
     }
   }
 

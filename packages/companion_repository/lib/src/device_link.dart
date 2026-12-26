@@ -358,10 +358,11 @@ class DeviceLink {
 
   Iterable<Wave> _newWaves() sync* {
     final channels = _sent.keys.map(StateKeys.channelOf).nonNulls.toSet();
-    _sentWaves.removeWhere((channel, _) => !channels.contains(channel));
-    for (final channel in channels) {
+    for (final channel in {..._sentWaves.keys, ...channels}) {
+      // A track that is gone has none either, and the device must hear it.
       final wave =
-          _console.wave(channel) ?? Wave(channel: channel, peaks: Uint8List(0));
+          (channels.contains(channel) ? _console.wave(channel) : null) ??
+          Wave(channel: channel, peaks: Uint8List(0));
       if (wave == _sentWaves[channel]) continue;
       yield _sentWaves[channel] = wave;
     }

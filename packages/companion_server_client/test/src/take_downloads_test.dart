@@ -10,6 +10,57 @@ import 'package:test/test.dart';
 
 import '../helpers/helpers.dart';
 
+class _BreakingFile implements File {
+  new(this.path, this._handle);
+
+  @override
+  final String path;
+  final _BreakingHandle _handle;
+
+  @override
+  Directory get parent => Directory(path).parent;
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = .read}) async => _handle;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Gives one chunk, and then an error once [breaks] is done.
+class _BreakingHandle implements RandomAccessFile {
+  new(this._length);
+
+  final int _length;
+  final Completer<void> isRead = Completer();
+  final Completer<void> breaks = Completer();
+  final Completer<void> isClosed = Completer();
+  bool _isStarted = false;
+
+  @override
+  Future<int> length() async => _length;
+
+  @override
+  Future<RandomAccessFile> setPosition(int position) async => this;
+
+  @override
+  Future<Uint8List> read(int count) async {
+    if (!_isStarted) {
+      _isStarted = true;
+      return Uint8List(count);
+    }
+    isRead.complete();
+    await breaks.future;
+    throw const FileSystemException('The disk is gone');
+  }
+
+  @override
+  Future<void> close() async => isClosed.complete();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   group(TakeDownloads, () {
     const name = 'stems/wet/track_1.wav';
@@ -245,6 +296,54 @@ void main() {
         clock.elapsedMicroseconds / Duration.microsecondsPerSecond,
         greaterThan(bytes / kDownloadBytesPerSecond),
       );
+    });
+
+    group('keeps to itself that a file breaks', () {
+      late _BreakingHandle handle;
+      late RawClient client;
+
+      setUp(() async {
+        const count = 1024 * 1024;
+        serve(count);
+        handle = _BreakingHandle(count);
+        await server.close();
+        server = await IOOverrides.runZoned(
+          () =>
+              HttpCompanionServerClient(log: log.add)
+                  .bind(port: 0, requests: requests),
+          createFile: (path) => _BreakingFile(path, handle),
+        );
+        client = (await stall())..resumeReading();
+        await handle.isRead.future;
+      });
+
+      /// Breaks the file, and lets an error that nobody caught end the test.
+      Future<void> breakIt() async {
+        handle.breaks.complete();
+        await handle.isClosed.future;
+        await pumpEventQueue();
+      }
+
+      test('when the device waits for it', () async {
+        await breakIt();
+        await client.ended;
+        expect(log, hasLength(1));
+      });
+
+      test('when the device is gone', () async {
+        client.socket.destroy();
+        // Until the server sees it.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await breakIt();
+        expect(log, hasLength(1));
+      });
+
+      test('when a take has stopped the download', () async {
+        requests.pauseDownloads(paused: true);
+        await client.ended;
+        await breakIt();
+        expect(log, isEmpty);
+      });
     });
 
     group('while downloads are paused', () {
