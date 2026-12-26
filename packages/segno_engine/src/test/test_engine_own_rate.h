@@ -884,6 +884,29 @@ static void test_own_rate_lanes(void) {
     own_run(&p, one.len);
   }
 
+  static float pcm[3000];
+  for (int i = 0; i < 3000; ++i) pcm[i] = own_audio(9, 0, 0, i, 3000);
+  for (uint32_t press = 0; press < 6; press += 5) {
+    /* An import that stops after the first lane leaves the second without a
+     * buffer. A take recorded over it has both. */
+    own_load(&p, 0, &t);
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_clear(e, 0));
+    own_run(&p, t.len);
+    OWN_OK(&p, le_engine_set_lane_input(e, 0, 1, 0));
+    const int32_t live = load_i32(&p.own->tracks[0].lanes[0].a_live);
+    OWN_OK(&p, le_engine_import_layer(e, 0, 0, live, pcm, 3000));
+    CHECK(p.own->tracks[0].lanes[1].pool[live] == NULL);
+    OWN_OK(&p, own_record(e, 0, press));
+    (void)own_run_at(&p, 3000, 0.3f, 1, __LINE__);
+    OWN_OK(&p, own_record(e, 0, press));
+    own_run_loud(&p, 7000);
+    own_same_state(&p);
+    own_same_images(&p, 0);
+    OWN_OK(&p, le_engine_clear(e, 0));
+    own_run(&p, t.len);
+  }
+
   own_load(&p, 0, &t);
   own_commit(&p, 0);
   OWN_OK(&p, le_engine_play(e, 0));
@@ -892,8 +915,6 @@ static void test_own_rate_lanes(void) {
   own_run_loud(&p, t.len);
   OWN_OK(&p, le_engine_clear(e, 0));
   own_run(&p, t.len);
-  static float pcm[3000];
-  for (int i = 0; i < 3000; ++i) pcm[i] = own_audio(9, 0, 0, i, 3000);
   OWN_OK(&p, le_engine_import_track(e, 0, pcm, 3000));
   OWN_OK(&p, le_engine_import_track_lane(e, 0, 1, pcm, 3000));
   own_commit(&p, 0);

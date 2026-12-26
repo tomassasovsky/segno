@@ -22267,19 +22267,14 @@ static void test_lane_phase_lock_matches_baseline(void) {
 }
 
 /* Real-time null-guard: when the active lane count claims more lanes than are
- * allocated (the lazy-alloc window, forced here), the audio thread plays/records
- * the allocated lanes and leaves the unallocated ones silent — never
- * dereferencing a NULL pool. */
+ * allocated (forced here, after the press, which gives every active lane its
+ * buffer), the audio thread plays/records the allocated lanes and leaves the
+ * unallocated ones silent — never dereferencing a NULL pool. */
 static void test_lane_null_guard(void) {
   printf("test_lane_null_guard\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 2, 2, 1000);
   float out[2 * LOOP_N];
-
-  /* Force three lanes without allocating lanes 1 and 2. */
-  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
 
   /* Record and play with a hot bus on every input: lane 0 (allocated) captures
    * input 0; lanes 1 and 2 (NULL buffers) record/play nothing, no crash. */
@@ -22289,6 +22284,10 @@ static void test_lane_null_guard(void) {
     in[i * 2 + 1] = 1.0f;
   }
   le_engine_record(e, 0);
+  /* Force three lanes without allocating lanes 1 and 2. */
+  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
   le_engine_process(e, out, in, LOOP_N);
   le_engine_record(e, 0); /* finalize -> PLAYING */
   drain(e);
