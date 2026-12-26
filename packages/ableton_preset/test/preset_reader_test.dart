@@ -289,6 +289,40 @@ void main() {
       expect(rack.chains.single.padNote, 36);
       expect(rack.chains.single.zone['ChokeGroup'], const StoredValue('1'));
       expect(rack.returns.single.devices.single.device, 'Reverb');
+      expect(rack.chains.single.output, isNull);
+      expect(rack.chains.single.returnOutput, isNull);
+      expect(rack.chains.single.sends, isEmpty);
+    });
+
+    test('reads where a chain plays, and what it sends the returns it is '
+        'connected to', () {
+      String send(Object gain, {required bool on}) =>
+          '<AudioBranchSendInfo Id="0">${manual('Send', gain)}'
+          '${leaf('EnabledByUser', on)}</AudioBranchSendInfo>';
+      RackChain chain(String target) => _decode(
+        document(
+          rackElement(
+            'DrumGroupDevice',
+            chains: [
+              rackChain(
+                const [],
+                mixer: [
+                  '<SendInfos>${send(0.5, on: true)}${send(1, on: false)}'
+                      '</SendInfos>',
+                  '<RoutingHelper><Routable>${leaf('Target', target)}'
+                      '</Routable></RoutingHelper>',
+                ],
+              ),
+            ],
+          ),
+        ),
+      ).rack!.chains.single;
+      const second = 'AudioOut/RELATIVE/DeviceIn.PARENT.R1,ChainIn';
+      expect(chain(second).sends, [0.5, null]);
+      expect(chain(second).output, second);
+      expect(chain(second).returnOutput, 1);
+      expect(chain('AudioOut/None').output, 'AudioOut/None');
+      expect(chain('AudioOut/None').returnOutput, isNull);
     });
 
     test('names a chain device it cannot read by its preset, and takes a '

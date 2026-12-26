@@ -142,8 +142,8 @@ static void test_engine_wavetable_slot_matches_offline(void) {
   for (int b = 0; b < 5; ++b) {
     le_engine* e = ins_engine(INS_SR);
     drift_run(e, 640, 64, 0, NULL, NULL);
-    CHECK(le_engine_set_instrument_wavetable(e, 0, 0, g_wt_frames, 2) == LE_OK);
-    CHECK(le_engine_set_instrument_wavetable(e, 0, 1, g_wt_frames, 2) == LE_OK);
+    CHECK(le_engine_set_instrument_wavetable(e, 0, -1, 0, g_wt_frames, 2) == LE_OK);
+    CHECK(le_engine_set_instrument_wavetable(e, 0, -1, 1, g_wt_frames, 2) == LE_OK);
     CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_WAVETABLE, NULL) == LE_OK);
     CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
     drift_run(e, N, blocks[b], 0, l, r);
@@ -154,7 +154,7 @@ static void test_engine_wavetable_slot_matches_offline(void) {
     CHECK(snap.instrument_device[0] == LE_INST_DEVICE_WAVETABLE);
     CHECK(snap.instrument_voices[0] == 1);
     CHECK(le_wavetable_active(eng_wavetable(e, 0)) == 1);
-    CHECK(le_engine_set_instrument_wavetable(e, 0, 2, g_wt_frames, 1) == LE_ERR_INVALID);
+    CHECK(le_engine_set_instrument_wavetable(e, 0, -1, 2, g_wt_frames, 1) == LE_ERR_INVALID);
     le_engine_destroy(e);
   }
 }

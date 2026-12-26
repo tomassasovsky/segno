@@ -138,27 +138,41 @@ List<int> rackPreset([
   List<String> chains = const [],
   String device = 'InstrumentGroupDevice',
   Map<String, String> stored = const {'On': 'true'},
-]) => _gzipped(chainRack(chains, device: device, stored: stored));
+  List<String> returns = const [],
+]) => _gzipped(
+  chainRack(chains, device: device, stored: stored, returns: returns),
+);
 
-/// A rack as a chain's device: [device] storing [stored], around [chains].
+/// A rack as a chain's device: [device] storing [stored], around [chains] and
+/// [returns].
 String chainRack(
   List<String> chains, {
   String device = 'InstrumentGroupDevice',
   Map<String, String> stored = const {'On': 'true'},
+  List<String> returns = const [],
 }) =>
     '<GroupDevicePreset><Device><$device><LomId Value="0" />'
     '${_markup(stored)}</$device></Device>'
-    '<BranchPresets>${chains.join()}</BranchPresets></GroupDevicePreset>';
+    '<BranchPresets>${chains.join()}</BranchPresets>'
+    '<ReturnBranchPresets>${returns.join()}</ReturnBranchPresets>'
+    '</GroupDevicePreset>';
 
 /// A rack's chain of [devices] ([chainDevice], [chainRack]). [mixer] is what
 /// its mixer stores over its start, null for a chain without one; [keys] is
-/// its key zone and [selector] its chain selector zone.
+/// its key zone, [zone] what else its zone stores, [selector] its chain
+/// selector zone and [selectorFades] where that is at full level. [output] is
+/// where its sound goes, and [sends] the gain it sends each return, null for
+/// one that is not connected.
 String rackChain(
   List<String> devices, {
   Map<String, String>? mixer = const {},
   bool soloed = false,
   (int, int) keys = (0, 127),
   (int, int) selector = (0, 0),
+  (int, int)? selectorFades,
+  Map<String, String> zone = const {},
+  String? output,
+  List<double?> sends = const [],
 }) {
   final settings = _markup({
     'On': 'true',
@@ -167,18 +181,31 @@ String rackChain(
     'Panorama': '0',
     ...?mixer,
   });
+  String send(double? gain) =>
+      '<AudioBranchSendInfo><Send><Manual Value="${gain ?? 1}" /></Send>'
+      '<EnabledByUser Value="${gain != null}" /></AudioBranchSendInfo>';
+  final routing =
+      '<SendInfos>${sends.map(send).join()}</SendInfos>'
+      '<RoutingHelper><Routable>'
+      '${output == null ? '' : '<Target Value="$output" />'}'
+      '</Routable></RoutingHelper>';
+  final (fadeFrom, fadeTo) = selectorFades ?? selector;
   final (low, high) = keys;
   final (from, to) = selector;
+  final zones = _markup(
+    _tree({'KeyRange/Min': '$low', 'KeyRange/Max': '$high', ...zone}),
+  );
   return '<InstrumentBranchPreset Id="0"><Name Value="" />'
       '<IsSoloed Value="$soloed" />'
       '<DevicePresets>${devices.join()}</DevicePresets>'
       '<MixerPreset><AbletonDevicePreset Id="0"><Device>'
       '<AudioBranchMixerDevice Id="0">${mixer == null ? '' : settings}'
+      '$routing'
       '</AudioBranchMixerDevice></Device></AbletonDevicePreset></MixerPreset>'
       '<BranchSelectorRange><Min Value="$from" /><Max Value="$to" />'
+      '<CrossfadeMin Value="$fadeFrom" /><CrossfadeMax Value="$fadeTo" />'
       '</BranchSelectorRange>'
-      '<ZoneSettings><KeyRange><Min Value="$low" /><Max Value="$high" />'
-      '</KeyRange></ZoneSettings></InstrumentBranchPreset>';
+      '<ZoneSettings>$zones</ZoneSettings></InstrumentBranchPreset>';
 }
 
 /// A chain's device [device] storing [stored].
