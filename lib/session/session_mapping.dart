@@ -54,25 +54,28 @@ SessionChains chainsFromLooper(
     // dry-but-enabled monitor must round-trip too, or it would be dropped on
     // save and disabled on the next load.
     for (final monitor in looper.allMonitors().values)
-      SessionMonitor(
-        input: monitor.input,
-        mode: monitor.mode.name,
-        outputMask: monitor.outputMask,
-        volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
-        muted: monitor.muted,
-        // No pan: on load the monitors' pans are rebuilt from the session's
-        // input setup (`loopSettingsFromLooper`), which is what produced
-        // them, so a written copy would never be read back.
-        encoded: encodeFxChain(
-          projection.project(
-            FxAddress(stage: FxStage.input, index: monitor.input),
-            FxChainEnvelope(
-              chainEnabled: monitor.chainEnabled,
-              entries: monitor.effects,
+      // One that differs only by its pan has nothing to write here.
+      if (monitor.pan == 0 ||
+          monitor.copyWith(pan: 0) != InputMonitor(input: monitor.input))
+        SessionMonitor(
+          input: monitor.input,
+          mode: monitor.mode.name,
+          outputMask: monitor.outputMask,
+          volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
+          muted: monitor.muted,
+          // No pan: on load the monitors' pans are rebuilt from the session's
+          // input setup (`loopSettingsFromLooper`), which is what produced
+          // them, so a written copy would never be read back.
+          encoded: encodeFxChain(
+            projection.project(
+              FxAddress(stage: FxStage.input, index: monitor.input),
+              FxChainEnvelope(
+                chainEnabled: monitor.chainEnabled,
+                entries: monitor.effects,
+              ),
             ),
           ),
         ),
-      ),
   ],
   // The bus stages. All go through the same envelope codec as the stages
   // above; the output chains are keyed by destination (manifest v9).
@@ -104,6 +107,7 @@ SessionChains chainsFromLooper(
 );
 
 /// Captures repository-owned settings without depending on an engine report.
+/// The input and output settings are left out unless [interfaceKnown].
 SessionSettings settingsFromLooper(
   LooperRepository looper, {
   required double clickVolume,
@@ -117,6 +121,7 @@ SessionSettings settingsFromLooper(
   required RecordTimingSnapshot recordTiming,
   required FadeDurations fade,
   MixSettingsSnapshot? mix,
+  bool interfaceKnown = true,
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
@@ -169,12 +174,13 @@ SessionSettings settingsFromLooper(
             recordedInput: track.lanes[lane].recordedInput,
           ),
     },
-    inputSetup: SessionInputSetup(
-      trimDb: snapshot.inputSetup.trimDb,
-      pan: snapshot.inputSetup.pan,
-      pairs: snapshot.inputSetup.pairs,
-    ),
-    outputSetup: _sessionOutputSetup(snapshot.outputSetup),
+    interfaceKnown: interfaceKnown,
+    inputSetup: interfaceKnown
+        ? sessionInputSetup(snapshot.inputSetup)
+        : const SessionInputSetup(),
+    outputSetup: interfaceKnown
+        ? sessionOutputSetup(snapshot.outputSetup)
+        : const SessionOutputSetup(),
     clickMode: clickMode,
     clickMask: transport.clickMask,
     clickVolume: clickVolume,
@@ -293,6 +299,10 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
       ],
     );
 
+/// The manifest form of the looper's input [setup].
+SessionInputSetup sessionInputSetup(InputSetup setup) =>
+    SessionInputSetup(trimDb: setup.trimDb, pan: setup.pan, pairs: setup.pairs);
+
 SessionAbletonSound _sessionSoundOf(AbletonSound sound) => SessionAbletonSound(
   device: sound.device,
   preset: sound.presetName,
@@ -402,7 +412,7 @@ ChainRange _rangeFromSession(SessionChainRange range) => ChainRange(
 );
 
 /// The manifest form of the looper domain's [setup].
-SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {
+SessionOutputSetup sessionOutputSetup(OutputSetup setup) {
   final maps = setup.toMaps();
   return SessionOutputSetup(
     level: maps.level,
@@ -650,6 +660,24 @@ SessionRig rigForNewLoop(
     laneStems: const {},
     heardStems: const {},
   ));
+}
+
+/// What [monitors] of a manifest say of how each input is heard.
+Map<int, InputMonitor> monitorsFromSession(List<SessionMonitor> monitors) => {
+  for (final monitor in monitors) monitor.input: _monitorFromSession(monitor),
+};
+
+InputMonitor _monitorFromSession(SessionMonitor monitor) {
+  final chain = decodeFxChain(monitor.encoded);
+  return InputMonitor(
+    input: monitor.input,
+    mode: _monitorMode(monitor),
+    outputMask: monitor.outputMask,
+    volume: monitor.volume,
+    muted: monitor.muted,
+    effects: chain.entries,
+    chainEnabled: chain.chainEnabled,
+  );
 }
 
 /// Projects one manifest monitor + its decoded chain into the rig's Input-stage

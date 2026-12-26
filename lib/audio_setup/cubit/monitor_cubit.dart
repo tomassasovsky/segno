@@ -221,10 +221,10 @@ class MonitorCubit({
       for (var input = 0; input < kMaxSources; input++) _restoreInput(input),
     ]);
     if (!stillOwned()) return;
-    final restored = <int, InputMonitor>{};
-    for (final monitor in loaded) {
-      if (monitor != null) restored[monitor.input] = monitor;
-    }
+    // Saved apart from the pairs, which another interface may have brought.
+    final restored = monitorsInPairs({
+      for (final monitor in loaded.nonNulls) monitor.input: monitor,
+    }, _repository.inputSetup.pairs.keys);
     final priorFx = await _repository.settleFxRecipes();
     if (!stillOwned()) return;
     if (!priorFx.isOk) throw StateError('previous monitor FX was refused');
@@ -591,15 +591,23 @@ class MonitorCubit({
   /// Sets and persists the output gain (silence to unity) of [input], or of
   /// the pair it is in.
   Future<void> setVolume(int input, double volume) =>
-      setVolumes({for (final each in _membersOf(input)) each.input: volume});
+      _setVolumes({input: volume}, pairs: true);
 
   /// Sets and persists the output gain of each input of [volumes], by itself
   /// and not as a pair. All of them change, or none does.
-  Future<void> setVolumes(Map<int, double> volumes) async {
-    final result = await _mixSettings.setMonitorVolumes(volumes);
+  Future<void> setVolumes(Map<int, double> volumes) => _setVolumes(volumes);
+
+  Future<void> _setVolumes(
+    Map<int, double> volumes, {
+    bool pairs = false,
+  }) async {
+    final result = await _mixSettings.setMonitorVolumes(volumes, pairs: pairs);
     if (isClosed || !result.isOk) return;
     var next = state;
-    for (final input in volumes.keys) {
+    for (final input in {
+      for (final input in volumes.keys)
+        ...pairs ? _repository.inputSetup.membersOf(input) : [input],
+    }) {
       next = next.withInput(
         next.forInput(input).copyWith(volume: _repository.monitorVolume(input)),
       );

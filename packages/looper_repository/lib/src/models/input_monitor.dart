@@ -122,3 +122,25 @@ class InputMonitor extends Equatable {
     chainEnabled,
   ];
 }
+
+/// [monitors] with the right input of each pair in [lefts] heard as the left
+/// one is: its mode, outputs, mute and level. The right input keeps its own
+/// effects, which play again once it is unlinked.
+Map<int, InputMonitor> monitorsInPairs(
+  Map<int, InputMonitor> monitors,
+  Iterable<int> lefts,
+) {
+  final next = {...monitors};
+  for (final left in lefts) {
+    final heard = next[left] ?? InputMonitor(input: left);
+    final own = next[left + 1];
+    if (own == null && !next.containsKey(left)) continue;
+    next[left + 1] = (own ?? InputMonitor(input: left + 1)).copyWith(
+      mode: heard.mode,
+      outputMask: heard.outputMask,
+      volume: heard.volume,
+      muted: heard.muted,
+    );
+  }
+  return next;
+}

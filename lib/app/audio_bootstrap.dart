@@ -73,6 +73,7 @@ Future<AutoStartResult> tryAutoStartEngine({
     return await _tryAutoStartEngine(
       repository: repository,
       settings: settings,
+      mixSettings: mixSettings,
     );
   } on FormatException catch (error) {
     AppLog.error('audio auto-start: invalid saved configuration: $error');
@@ -112,10 +113,29 @@ Future<void> _stageOrLog<V extends Object, C>(
 Future<AutoStartResult> _tryAutoStartEngine({
   required LooperRepository repository,
   required SettingsRepository settings,
+  required MixSettingsCoordinator mixSettings,
 }) async {
-  // Global monitor gain must be valid before either first-run or saved-device
-  // startup opens audio. The selected device's full mix is read after opening.
-  await settings.loadMixSettings('');
+  // The levels, pans and routes are the console's, whichever interface opens.
+  // Staged first, they are there when none does, so an edit made before one
+  // is plugged in saves over nothing that was not loaded. The interface's own
+  // trims, pairs and output mix follow once it is open.
+  final savedMix = await settings.loadMixSettings('');
+  final staged = repository.applyMixSettings(
+    repository.mixSettingsSnapshot.copyWith(
+      trackLevels: savedMix.trackLevels,
+      trackPans: savedMix.trackPans,
+      laneLevels: savedMix.laneLevels,
+      monitorLevels: savedMix.monitorLevels,
+      laneInputs: savedMix.laneInputs,
+      laneOutputs: savedMix.laneOutputs,
+      laneCounts: savedMix.laneCounts,
+    ),
+    restoring: true,
+  );
+  if (!staged.isOk) {
+    AppLog.error('audio auto-start: saved mix refused result=${staged.name}');
+    return (started: false, recoveryConfig: null);
+  }
   final saved = await settings.loadAudioConfig();
   if (saved == null) {
     AppLog.info('audio auto-start: first run (no saved config)');
@@ -124,6 +144,18 @@ Future<AutoStartResult> _tryAutoStartEngine({
       settings: settings,
     );
     AppLog.info('audio auto-start: first run started=$started');
+    if (started) {
+      final setup = await mixSettings.loadInterface();
+      // Audio stays on: nothing is saved for the interface until it loads,
+      // and the next edit tries again.
+      if (!setup.isOk) {
+        AppLog.error(
+          'audio auto-start: saved interface setup not loaded '
+          'status=${setup.status.name} result=${setup.engineResult?.name} '
+          'error=${setup.error}',
+        );
+      }
+    }
     return (started: started, recoveryConfig: null);
   }
   // Console heal: empty persisted ids lock every boot onto the system default.
@@ -211,6 +243,17 @@ Future<AutoStartResult> _tryAutoStartEngine({
     // console heal) so recovery can reopen it when the interface returns.
     final attemptedPin =
         config.playbackDeviceId.isNotEmpty || config.captureDeviceId.isNotEmpty;
+    // Staged for the interface that opens later. A chain that cannot be read
+    // must not keep that one from opening.
+    try {
+      await _restoreChains(
+        repository: repository,
+        settings: settings,
+        laneCounts: savedMix.laneCounts,
+      );
+    } on Object catch (error) {
+      AppLog.error('audio auto-start: saved chains not staged: $error');
+    }
     return (started: false, recoveryConfig: attemptedPin ? config : null);
   }
   // A successful enqueue is not a callback confirmation. Finish the engine's
@@ -275,46 +318,40 @@ Future<AutoStartResult> _tryAutoStartEngine({
     );
   }
 
-  final status = repository.state.status;
-  final savedMix = await settings.loadMixSettings(status.deviceName);
-
-  // Replay every saved source, destination and mix control in one callback
-  // transaction before loading lane effects that depend on active lane counts.
-  final mixRequest = repository.applyMixSettings(
-    repository.mixSettingsSnapshot.copyWith(
-      trackLevels: savedMix.trackLevels,
-      trackPans: savedMix.trackPans,
-      laneLevels: savedMix.laneLevels,
-      monitorLevels: savedMix.monitorLevels,
-      laneInputs: savedMix.laneInputs,
-      laneOutputs: savedMix.laneOutputs,
-      laneCounts: savedMix.laneCounts,
-      // Instruments load centred.
-      inputSetup: InputSetup(
-        trimDb: savedMix.inputSetup.trimDb,
-        pan: savedMix.inputSetup.pan,
-        pairs: savedMix.inputSetup.pairs,
-      ).withInstrumentsCentred(),
-      outputSetup: OutputSetup.fromMaps(
-        level: savedMix.outputSetup.level,
-        muted: savedMix.outputSetup.muted,
-        mono: savedMix.outputSetup.mono,
-        balance: savedMix.outputSetup.balance,
-      ),
-    ),
-  );
-  final mixResult = mixRequest.isOk
-      ? await repository.settleMixSettings()
-      : mixRequest;
-  if (!mixResult.isOk) {
+  final setup = await mixSettings.loadInterface();
+  if (!setup.isOk) {
     AppLog.error(
-      'audio auto-start: saved mix replay refused '
-      'result=${mixResult.name}',
+      'audio auto-start: saved interface setup not loaded '
+      'status=${setup.status.name} result=${setup.engineResult?.name} '
+      'error=${setup.error}',
     );
     repository.stopEngine();
     return (started: false, recoveryConfig: null);
   }
+  if (!await _restoreChains(
+    repository: repository,
+    settings: settings,
+    laneCounts: savedMix.laneCounts,
+  )) {
+    return (started: false, recoveryConfig: null);
+  }
 
+  // Per-input live monitors are restored by MonitorCubit.load() (the shell
+  // creates and loads it on every launch), so they are not re-applied here.
+  final pinned = playbackId.isNotEmpty || captureId.isNotEmpty;
+  AppLog.info('audio auto-start: started ok pinned=$pinned');
+  return (started: true, recoveryConfig: null);
+}
+
+/// Restores the saved lane mutes, the tracks' effects on their inputs, and
+/// every lane, track, output and All tracks chain. On a stopped engine they
+/// are staged for the next start. False when one was refused, with the engine
+/// stopped.
+Future<bool> _restoreChains({
+  required LooperRepository repository,
+  required SettingsRepository settings,
+  required Map<int, int> laneCounts,
+}) async {
   // A start may already have replayed remembered chains. Do not issue a
   // second recipe for the same target until those revisions reach the callback.
   final startupFx = await repository.settleFxRecipes();
@@ -323,7 +360,7 @@ Future<AutoStartResult> _tryAutoStartEngine({
       'audio auto-start: FX replay refused result=${startupFx.name}',
     );
     repository.stopEngine();
-    return (started: false, recoveryConfig: null);
+    return false;
   }
   final mintedChains = <Future<void> Function()>[];
   bool admitted(EngineResult result) {
@@ -335,23 +372,19 @@ Future<AutoStartResult> _tryAutoStartEngine({
     return false;
   }
 
-  for (final track in repository.state.tracks) {
-    final laneCount = savedMix.laneCounts[track.channel] ?? 1;
+  for (var channel = 0; channel < kMaxTracks; channel++) {
+    final laneCount = laneCounts[channel] ?? 1;
     for (var lane = 0; lane < laneCount; lane++) {
-      final muted = await settings.loadLaneMute(track.channel, lane);
+      final muted = await settings.loadLaneMute(channel, lane);
       if (muted != null) {
         if (!admitted(
-          repository.setLaneMute(
-            muted: muted,
-            channel: track.channel,
-            lane: lane,
-          ),
+          repository.setLaneMute(muted: muted, channel: channel, lane: lane),
         )) {
-          return (started: false, recoveryConfig: null);
+          return false;
         }
       }
       final chain = decodeFxChain(
-        await settings.loadLaneEffects(track.channel, lane),
+        await settings.loadLaneEffects(channel, lane),
       );
       // A lane whose take was re-amped down to no chain still has what it
       // was recorded through to restore (#1713).
@@ -362,28 +395,27 @@ Future<AutoStartResult> _tryAutoStartEngine({
       }
       if (!admitted(
         repository.setLaneEffects(
-          channel: track.channel,
+          channel: channel,
           lane: lane,
           effects: chain.entries,
           chainEnabled: chain.chainEnabled,
           allowUnavailable: true,
         ),
       )) {
-        return (started: false, recoveryConfig: null);
+        return false;
       }
       repository
         ..setLaneChainMeta(
-          channel: track.channel,
+          channel: channel,
           lane: lane,
           inheritedFrom: chain.meta?.inheritedFrom ?? const [],
         )
         ..restoreLanePrinted(
-          channel: track.channel,
+          channel: channel,
           lane: lane,
           printed: chain.meta?.printed,
         );
       if (chain.entries.any((e) => e.slotId == null)) {
-        final channel = track.channel;
         final laneIndex = lane;
         mintedChains.add(
           () => settings.saveLaneEffects(
@@ -401,33 +433,30 @@ Future<AutoStartResult> _tryAutoStartEngine({
       }
     }
     final through = MonitorThrough.values
-        .asNameMap()[await settings.loadTrackMonitorThrough(track.channel)];
+        .asNameMap()[await settings.loadTrackMonitorThrough(channel)];
     if (through != null &&
         !admitted(
           repository.setMonitorThrough(
-            channel: track.channel,
+            channel: channel,
             mode: through,
             restoring: true,
           ),
         )) {
-      return (started: false, recoveryConfig: null);
+      return false;
     }
-    final trackChain = decodeFxChain(
-      await settings.loadTrackFxChain(track.channel),
-    );
+    final trackChain = decodeFxChain(await settings.loadTrackFxChain(channel));
     if (trackChain.entries.isNotEmpty || !trackChain.chainEnabled) {
       if (!admitted(
         repository.setTrackEffects(
-          channel: track.channel,
+          channel: channel,
           effects: trackChain.entries,
           chainEnabled: trackChain.chainEnabled,
           allowUnavailable: true,
         ),
       )) {
-        return (started: false, recoveryConfig: null);
+        return false;
       }
       if (trackChain.entries.any((e) => e.slotId == null)) {
-        final channel = track.channel;
         mintedChains.add(
           () => settings.saveTrackFxChain(
             channel,
@@ -456,7 +485,7 @@ Future<AutoStartResult> _tryAutoStartEngine({
           allowUnavailable: true,
         ),
       )) {
-        return (started: false, recoveryConfig: null);
+        return false;
       }
       if (outputChain.entries.any((e) => e.slotId == null)) {
         final outputBus = bus;
@@ -485,7 +514,7 @@ Future<AutoStartResult> _tryAutoStartEngine({
         allowUnavailable: true,
       ),
     )) {
-      return (started: false, recoveryConfig: null);
+      return false;
     }
     if (allTracksChain.entries.any((e) => e.slotId == null)) {
       mintedChains.add(
@@ -506,32 +535,13 @@ Future<AutoStartResult> _tryAutoStartEngine({
       'audio auto-start: saved setting refused result=${restoredFx.name}',
     );
     repository.stopEngine();
-    return (started: false, recoveryConfig: null);
+    return false;
   }
   for (final save in mintedChains) {
     await save();
   }
 
-  // Restore the structural output gate. Only explicitly-disabled outputs were
-  // persisted (default-on), so a missing key means enabled and needs no call.
-  // Keyed to the OPEN device, the way the latency offset above is: a socket
-  // disabled on one interface says nothing about another's. Scans the
-  // engine-aligned ceiling [0, kMaxOutputs) — see [kMaxOutputs].
-  for (var output = 0; output < kMaxOutputs; output++) {
-    final enabled = await settings.loadOutputEnabled(
-      device: status.deviceName,
-      output: output,
-    );
-    if (enabled == false) {
-      repository.setOutputEnabled(output: output, enabled: false);
-    }
-  }
-
-  // Per-input live monitors are restored by MonitorCubit.load() (the shell
-  // creates and loads it on every launch), so they are not re-applied here.
-  final pinned = playbackId.isNotEmpty || captureId.isNotEmpty;
-  AppLog.info('audio auto-start: started ok pinned=$pinned');
-  return (started: true, recoveryConfig: null);
+  return true;
 }
 
 /// Starts the engine on a first run (no saved config) and persists the chosen

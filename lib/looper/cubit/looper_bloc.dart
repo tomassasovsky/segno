@@ -687,15 +687,10 @@ class LooperBloc({
       }
     });
     on<LooperOutputEnabledToggled>((event, _) {
-      _repository.setOutputEnabled(
-        output: event.output,
-        enabled: event.enabled,
-      );
-      // Keyed to the open device (the latency-offset precedent): the gate is
-      // a fact about this interface's socket, not about "output N" anywhere.
+      // Saved for the open interface: the gate is a fact about its socket,
+      // not about "output N" anywhere.
       unawaited(
-        _settings?.saveOutputEnabled(
-          device: _repository.state.status.deviceName,
+        _mixSettings.setOutputEnabled(
           output: event.output,
           enabled: event.enabled,
         ),

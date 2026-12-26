@@ -1274,48 +1274,45 @@ void main() {
       expect(engine.laneOutput[(1, 0)], 0x4);
     });
 
-    test(
-      'refuses a saved half-pair instead of silently changing sources',
-      () async {
-        await settings.saveAudioConfig(
-          const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
-        );
-        await settings.seedInputSetup('Fake Device', (
-          trimDb: <int, double>{},
-          pan: <int, double>{},
-          pairs: {0: 0.2},
-        ));
-        engine.nextSnapshot = const EngineSnapshot(
-          isRunning: true,
-          sampleRate: 48000,
-          bufferFrames: 128,
-          inputChannels: 2,
-          outputChannels: 2,
-          framesProcessed: 0,
-          xrunCount: 0,
-          inputRms: 0,
-          inputPeak: 0,
-          outputRms: 0,
-          latencyState: le.LatencyState.idle,
-          measuredLatencyMs: -1,
-          tracks: _emptyTrackSlots,
-        );
+    test('a saved pair over tracks that record one side of it starts, and '
+        'changes neither', () async {
+      await settings.saveAudioConfig(
+        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
+      );
+      await settings.seedInputSetup('Fake Device', (
+        trimDb: <int, double>{},
+        pan: <int, double>{},
+        pairs: {0: 0.2},
+      ));
+      engine.nextSnapshot = const EngineSnapshot(
+        isRunning: true,
+        sampleRate: 48000,
+        bufferFrames: 128,
+        inputChannels: 2,
+        outputChannels: 2,
+        framesProcessed: 0,
+        xrunCount: 0,
+        inputRms: 0,
+        inputPeak: 0,
+        outputRms: 0,
+        latencyState: le.LatencyState.idle,
+        measuredLatencyMs: -1,
+        tracks: _emptyTrackSlots,
+      );
 
-        final started = await tryAutoStartEngine(
-          mixSettings: testMixSettings(repository, settings: settings),
-          repository: repository,
-          settings: settings,
-        );
+      final started = await tryAutoStartEngine(
+        mixSettings: testMixSettings(repository, settings: settings),
+        repository: repository,
+        settings: settings,
+      );
 
-        expect(started.started, isFalse);
-        expect(engine.stopCalls, greaterThan(0));
-        expect(repository.inputSetup.pairs, isEmpty);
-        expect(
-          (await settings.loadMixSettings('Fake Device')).inputSetup.pairs,
-          {0: 0.2},
-        );
-      },
-    );
+      expect(started.started, isTrue);
+      expect(repository.inputSetup.pairs, {0: 0.2});
+      expect(repository.laneCount(0), 1);
+      expect((await settings.loadMixSettings('Fake Device')).inputSetup.pairs, {
+        0: 0.2,
+      });
+    });
 
     for (final key in [
       'looper.mode',
