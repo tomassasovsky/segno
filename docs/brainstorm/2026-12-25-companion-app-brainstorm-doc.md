@@ -220,10 +220,37 @@ What makes it specific to loops:
 - The take itself is never changed. The result is sent as a song or as separate
   tracks, or goes back to the console as a song to play live.
 
+Follow-up questions from the owner, and what the demo does:
+
+- **No song, so no named parts.** This is the normal case: the console has no
+  verses or choruses. A new part starts each time a loop comes in or goes out.
+  The same loops get the same letter, and a letter can be named once for every
+  place it appears.
+- **Effects and mix.** Edit has three views: Loops, Mix and Sounds. A square can
+  also have its own volume and its own pedals on or off.
+- **Tracks nothing was played on** are hidden. They hold no sound to bring in.
+- **Tempo or time signature read wrong.** The loops stay in time, because their
+  length is what was played. Only the bar lines are wrong. One panel sets how
+  many bars a loop is and how many beats a bar has, with half, double, tap, and
+  a click to check by ear. No sound is stretched. The console can already read
+  a loop as half or twice its bars.
+- **Volume or effects that change during the take.** Each move is kept, drawn on
+  the square it happened in, and travels with that square. In Mix and Sounds the
+  controls move as they did in the take. A move can be recorded again over the
+  old one while the song plays, removed from a square, or switched off for a
+  track. Dragging a control without recording shifts the whole ride and keeps
+  its shape.
+
 What the console already keeps in a take: each input clean and as heard, the
-loops, the overdub layers, and a timed log of mutes, levels and pedal changes.
+loops, the overdub layers, and a timed log of mutes, track volume and pan, and
+of switches and settings on a lane's own effects. The log format says changes to
+a track's effect chain are not replayed: only the chain the take started with is
+in its manifest.
 What is still needed:
 
+- logging changes to a track's effect chain, so those moves come back too;
+- a view for Free mode, where each track loops at its own length and the
+  columns do not line up, and for a take with no loops in it;
 - a way to fetch a take over the network. The demo's 1.7 MB per second of music
   is an estimate, not a measurement;
 - the bar each loop started on, checked against real takes, and what a take
