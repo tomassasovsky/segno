@@ -2065,5 +2065,114 @@
     "editListenClick": "Listen with a click",
     "@editListenClick": {
         "description": "Button: plays the loop with a click on each beat"
+    },
+    "editOpening": "Opening the take",
+    "@editOpening": {
+        "description": "While the files of the take are read"
+    },
+    "editNotHere": "This take is not all on this device",
+    "@editNotHere": {
+        "description": "Title in place of the page"
+    },
+    "editNotHereText": "Download every track of it in Takes. After that you can edit it here.",
+    "@editNotHereText": {
+        "description": "Under editNotHere"
+    },
+    "editBroken": "This take cannot be opened",
+    "@editBroken": {
+        "description": "Title in place of the page"
+    },
+    "editBrokenText": "Some of its files are missing or damaged. Download it again in Takes.",
+    "@editBrokenText": {
+        "description": "Under editBroken"
+    },
+    "editUnread": "Your changes could not be read. It starts again as it was played",
+    "@editUnread": {
+        "description": "Toast when the page opens"
+    },
+    "editUnkept": "Your last change could not be saved. This device may be full",
+    "@editUnkept": {
+        "description": "Toast"
+    },
+    "editNoFile": "It cannot play: a file of this take is missing",
+    "@editNoFile": {
+        "description": "Toast"
+    },
+    "editTrackLoop": "Loop",
+    "@editTrackLoop": {
+        "description": "Under the name of a track that is a loop"
+    },
+    "editTrackLive": "Played live",
+    "@editTrackLive": {
+        "description": "Under the name of a track that was played live"
+    },
+    "editNoLoops": "No loops",
+    "@editNoLoops": {
+        "description": "In place of the name of a part where no loop plays"
+    },
+    "editUsePartAt": "Use {part} at {time}",
+    "@editUsePartAt": {
+        "description": "Button: when more than one part has this letter, with a time as 0:12",
+        "placeholders": {
+            "part": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "editWithoutPedals": "Without its pedals: it was muted when you played",
+    "@editWithoutPedals": {
+        "description": "On a square that was muted in the take and is brought in"
+    },
+    "editDryGetting": "Getting {track} from Segno",
+    "@editDryGetting": {
+        "description": "While the sound of a track that was muted is downloaded",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryRecording": "Waits while Segno records",
+    "@editDryRecording": {
+        "description": "In place of editDryGetting"
+    },
+    "editDryNeedsConsole": "{track} was muted here. Connect to Segno to bring it in",
+    "@editDryNeedsConsole": {
+        "description": "Toast: its sound is only on the console",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryBusy": "Another download is running. Bring {track} in after it",
+    "@editDryBusy": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDryGone": "Segno has no sound of {track} from here",
+    "@editDryGone": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "editDrySpace": "There is no room on this device for the sound of {track}",
+    "@editDrySpace": {
+        "description": "Toast",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
     }
 }

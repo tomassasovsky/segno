@@ -1,0 +1,594 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:companion/edit/edit.dart';
+import 'package:console_repository/console_repository.dart';
+import 'package:edit_repository/edit_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:takes_repository/takes_repository.dart';
+
+import '../drawn_edit.dart';
+import '../scripted_edits.dart';
+
+class _MockConsoleRepository extends Mock implements ConsoleRepository;
+
+void main() {
+  group(EditCubit, () {
+    late ScriptedEdits edits;
+    late ScriptedTakes takes;
+    late ConsoleRepository console;
+
+    setUp(() {
+      edits = ScriptedEdits(edit: drawnEdit(), pictureOf: drawnPicture);
+      takes = ScriptedTakes([drawnTake()]);
+      console = _MockConsoleRepository();
+      when(() => console.access).thenReturn(
+        const ConsoleAccess(address: ConsoleAddress.pretend, token: 'token'),
+      );
+    });
+
+    EditCubit build() => EditCubit(
+      takeId: 'take-1',
+      takes: takes,
+      edits: edits,
+      console: console,
+    );
+
+    EditReady ready(EditCubit cubit) => cubit.state as EditReady;
+
+    EditCell cellOf(EditCubit cubit, EditSquare square) =>
+        ready(cubit).edit.columns[square.column].cells[square.track];
+
+    /// Opens the take and waits for all of its pictures.
+    Future<void> open(EditCubit cubit) async {
+      await cubit.open();
+      await pumpEventQueue();
+    }
+
+    group('open', () {
+      blocTest<EditCubit, EditState>(
+        'has the player to itself, and shows the saved edit and the pictures',
+        build: build,
+        act: open,
+        verify: (cubit) {
+          expect(takes.pauses, 1);
+          expect(ready(cubit).name, 'Paper Lanterns');
+          expect(ready(cubit).edit, drawnEdit());
+          expect(ready(cubit).pictures.keys, [
+            for (var track = 0; track < 8; track++) (track: track, dry: false),
+          ]);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when only the mix is here, and opens it once every track is',
+        setUp: () => takes = ScriptedTakes([drawnTake(files: TakeFiles.mix)]),
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          expect(cubit.state, const EditUnavailable(EditHindrance.notHere));
+          takes.have([drawnTake()]);
+          await pumpEventQueue();
+        },
+        verify: (cubit) => expect(cubit.state, isA<EditReady>()),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when the files do not tell what the take is',
+        setUp: () => edits.edit = null,
+        build: build,
+        act: open,
+        expect: () => [const EditUnavailable(EditHindrance.broken)],
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when neither the saved edit nor the files can be read',
+        setUp: () => edits.isUnreadable = true,
+        build: build,
+        act: open,
+        expect: () => [const EditUnavailable(EditHindrance.broken)],
+      );
+
+      blocTest<EditCubit, EditState>(
+        'opens without the pictures and the sound of a file that is missing',
+        setUp: () => edits = ScriptedEdits(
+          edit: drawnEdit(),
+          pictureOf: (_, {required dry}) =>
+              throw const EditSourceException('take-1'),
+        )..isMissingFile = true,
+        build: build,
+        act: open,
+        verify: (cubit) {
+          expect(ready(cubit).notice, isNull);
+          expect(ready(cubit).pictures, hasLength(8));
+        },
+      );
+    });
+
+    group('change', () {
+      const square = (column: 1, track: drums);
+      TakeEdit silence(TakeEdit edit) => edit.takeOut(square, EditScope.here);
+
+      blocTest<EditCubit, EditState>(
+        'is one step that is saved and that can be taken back and made again',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.change(silence);
+          expect(cellOf(cubit, square).on, isFalse);
+          cubit.undo();
+          expect(cellOf(cubit, square).on, isTrue);
+          cubit.redo();
+          expect(cellOf(cubit, square).on, isFalse);
+        },
+        verify: (_) => expect(edits.saved, [
+          silence(drawnEdit()),
+          drawnEdit(),
+          silence(drawnEdit()),
+        ]),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'is no step when it changes nothing',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.change((edit) => edit);
+        },
+        verify: (cubit) {
+          expect(ready(cubit).history.canUndo, isFalse);
+          expect(edits.saved, isEmpty);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'is heard at once while it plays, and only then',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.change(silence);
+          expect(edits.changed, isEmpty);
+          await cubit.play(from: 0);
+          cubit.undo();
+        },
+        verify: (_) => expect(edits.changed.single.edit, drawnEdit()),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when it cannot be saved, and stays',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          edits.isFull = true;
+          cubit.change(silence);
+          await pumpEventQueue();
+        },
+        verify: (cubit) {
+          expect(ready(cubit).notice?.kind, EditNoticeKind.unkept);
+          expect(cellOf(cubit, square).on, isFalse);
+        },
+      );
+    });
+
+    group('turn', () {
+      const square = (column: 1, track: drums);
+      TakeEdit quieter(TakeEdit edit) =>
+          edit.setGain(square, EditScope.here, edit.gainOf(square) / 2);
+
+      blocTest<EditCubit, EditState>(
+        'is heard as the finger goes, and is one step when it is lifted',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.play(from: 0);
+          cubit
+            ..turn(quieter)
+            ..turn(quieter);
+          expect(edits.saved, isEmpty);
+          expect(ready(cubit).edit.gainOf(square), .25);
+          cubit.release();
+        },
+        verify: (cubit) {
+          expect(edits.saved.single.gainOf(square), .25);
+          expect(ready(cubit).history.undo().edit, drawnEdit());
+          expect(edits.changed.first.edit.gainOf(square), .5);
+        },
+      );
+
+      test('is kept when the page closes under the finger', () async {
+        final cubit = build();
+        await open(cubit);
+        cubit.turn(quieter);
+
+        await cubit.close();
+
+        expect(edits.saved.single.gainOf(square), .5);
+        expect(edits.stops, 1);
+      });
+    });
+
+    group('tapSquare', () {
+      blocTest<EditCubit, EditState>(
+        'picks it, and lets go of it the second time',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare((column: 1, track: drums));
+          expect(
+            ready(cubit).pick,
+            const SquarePick((column: 1, track: drums)),
+          );
+          cubit.tapSquare((column: 1, track: drums));
+        },
+        verify: (cubit) {
+          expect(ready(cubit).pick, isNull);
+          expect(edits.saved, isEmpty);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'brings an empty one in, only there',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare((column: 9, track: drums));
+        },
+        verify: (cubit) {
+          expect(cellOf(cubit, (column: 9, track: drums)).on, isTrue);
+          expect(cellOf(cubit, (column: 12, track: drums)).on, isFalse);
+          expect(edits.saved, hasLength(1));
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says that nothing was played there, and changes nothing',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare((column: 1, track: drums))
+            ..tapSquare((column: 0, track: voice));
+        },
+        verify: (cubit) {
+          final EditReady(:notice, :pick, :edit) = ready(cubit);
+          expect(notice?.kind, EditNoticeKind.nothingHere);
+          expect(notice?.track, 'Voice');
+          expect(pick, isNull);
+          expect(edit, drawnEdit());
+          expect(edits.saved, isEmpty);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says that a track was not played at all',
+        setUp: () => edits = ScriptedEdits(
+          edit: drawnEdit(),
+          pictureOf: (_, {required dry}) =>
+              const EditPicture(framesPerPeak: 1000, peaks: [0, 1]),
+        ),
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare((column: 0, track: lead));
+        },
+        verify: (cubit) =>
+            expect(ready(cubit).notice?.kind, EditNoticeKind.nothingPlayed),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'goes as far as before along a track, and only here on another',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare((column: 1, track: drums))
+            ..setScope(EditScope.everywhere)
+            ..tapSquare((column: 2, track: drums));
+          expect(ready(cubit).scope, EditScope.everywhere);
+          cubit.tapSquare((column: 2, track: guitar));
+        },
+        verify: (cubit) => expect(ready(cubit).scope, EditScope.here),
+      );
+    });
+
+    group('one that was muted', () {
+      const square = (column: 5, track: keys);
+
+      blocTest<EditCubit, EditState>(
+        'comes in once its sound is here',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+          await pumpEventQueue();
+          expect(takes.asked, [keys]);
+          expect(ready(cubit).fetch, const DryFetch(track: keys));
+          expect(cellOf(cubit, square).on, isFalse);
+          takes
+            ..have([
+              drawnTake(dry: {keys}),
+            ])
+            ..downloads(null);
+          await pumpEventQueue();
+        },
+        verify: (cubit) {
+          expect(cellOf(cubit, square).on, isTrue);
+          expect(ready(cubit).fetch, isNull);
+          expect(ready(cubit).notice, isNull);
+          expect(ready(cubit).pictures, contains((track: keys, dry: true)));
+          expect(edits.saved, hasLength(1));
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'comes in at once when its sound is here',
+        setUp: () => takes = ScriptedTakes([
+          drawnTake(dry: {keys}),
+        ]),
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+        },
+        verify: (cubit) {
+          expect(cellOf(cubit, square).on, isTrue);
+          expect(takes.asked, isEmpty);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'waits while the console records',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+          await pumpEventQueue();
+          takes.downloads(
+            const TakeDownload(
+              takeId: 'take-1',
+              files: null,
+              bytes: 0,
+              total: 100,
+              halt: DownloadHalt.recording,
+            ),
+          );
+        },
+        verify: (cubit) => expect(
+          ready(cubit).fetch,
+          const DryFetch(track: keys, halt: DownloadHalt.recording),
+        ),
+      );
+
+      for (final (halt, kind) in [
+        (DownloadHalt.gone, EditNoticeKind.dryGone),
+        (DownloadHalt.space, EditNoticeKind.drySpace),
+      ]) {
+        blocTest<EditCubit, EditState>(
+          'stays out when the download ends for $halt',
+          build: build,
+          act: (cubit) async {
+            await open(cubit);
+            cubit.tapSquare(square);
+            await pumpEventQueue();
+            takes.downloads(
+              TakeDownload(
+                takeId: 'take-1',
+                files: null,
+                bytes: 0,
+                total: 100,
+                halt: halt,
+              ),
+            );
+          },
+          verify: (cubit) {
+            expect(ready(cubit).notice?.kind, kind);
+            expect(ready(cubit).notice?.track, 'Keys');
+            expect(ready(cubit).fetch, isNull);
+            expect(cellOf(cubit, square).on, isFalse);
+            expect(takes.stops, 1);
+          },
+        );
+      }
+
+      blocTest<EditCubit, EditState>(
+        'stays out when the download brings nothing',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+          await pumpEventQueue();
+          takes.downloads(null);
+        },
+        verify: (cubit) =>
+            expect(ready(cubit).notice?.kind, EditNoticeKind.dryGone),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'needs the console',
+        setUp: () => when(() => console.access).thenReturn(null),
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+        },
+        verify: (cubit) {
+          expect(ready(cubit).notice?.kind, EditNoticeKind.dryNeedsConsole);
+          expect(takes.asked, isEmpty);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'does not take the place of another download',
+        setUp: () => takes.downloads(
+          const TakeDownload(
+            takeId: 'take-2',
+            files: TakeFiles.mix,
+            bytes: 1,
+            total: 100,
+          ),
+        ),
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit.tapSquare(square);
+        },
+        verify: (cubit) {
+          expect(ready(cubit).notice?.kind, EditNoticeKind.dryBusy);
+          expect(takes.asked, isEmpty);
+        },
+      );
+    });
+
+    group('tapBar', () {
+      blocTest<EditCubit, EditState>(
+        'picks a bar of the square, and lets go of the bar alone',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare((column: 1, track: drums))
+            ..tapBar(2);
+          expect(
+            ready(cubit).pick,
+            const SquarePick((column: 1, track: drums), bar: 2),
+          );
+          cubit.tapBar(2);
+        },
+        verify: (cubit) => expect(
+          ready(cubit).pick,
+          const SquarePick((column: 1, track: drums)),
+        ),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'does not outlive the sound of the square',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare((column: 1, track: drums))
+            ..tapBar(2)
+            ..change(
+              (edit) => edit.takeOut((column: 1, track: drums), EditScope.here),
+            );
+        },
+        verify: (cubit) => expect(
+          ready(cubit).pick,
+          const SquarePick((column: 1, track: drums)),
+        ),
+      );
+    });
+
+    blocTest<EditCubit, EditState>(
+      'lets go of what an undo takes away',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        cubit
+          ..change((edit) => edit.copyWith(columns: edit.columns.sublist(0, 4)))
+          ..undo()
+          ..tapSquare((column: 8, track: drums))
+          ..redo();
+        expect(ready(cubit).pick, isNull);
+        cubit
+          ..undo()
+          ..tapPart(9)
+          ..redo();
+      },
+      verify: (cubit) => expect(ready(cubit).pick, isNull),
+    );
+
+    group('play', () {
+      blocTest<EditCubit, EditState>(
+        'plays from where it is, and from the start after the end',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.play(from: 2.5);
+          expect(ready(cubit).isPlaying, isTrue);
+          await cubit.stop();
+          expect(ready(cubit).isPlaying, isFalse);
+          await cubit.play(from: 13);
+        },
+        verify: (_) =>
+            expect(edits.played.map((played) => played.from), [2.5, 0]),
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when a file is missing',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          edits.isMissingFile = true;
+          await cubit.play(from: 0);
+        },
+        verify: (cubit) {
+          expect(ready(cubit).notice?.kind, EditNoticeKind.noFile);
+          expect(ready(cubit).isPlaying, isFalse);
+        },
+      );
+
+      blocTest<EditCubit, EditState>(
+        'says so when a file goes missing under the music',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          await cubit.play(from: 0);
+          edits.isMissingFile = true;
+          cubit.toggleLoop();
+          await pumpEventQueue();
+        },
+        verify: (cubit) =>
+            expect(ready(cubit).notice?.kind, EditNoticeKind.noFile),
+      );
+    });
+
+    blocTest<EditCubit, EditState>(
+      'loops all of it, or the part or the square that is picked',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        await cubit.play(from: 0);
+        cubit
+          ..toggleLoop()
+          ..tapPart(3)
+          ..tapSquare((column: 7, track: drums))
+          ..tapTrack(drums)
+          ..toggleLoop();
+      },
+      verify: (_) => expect(edits.changed.map((change) => change.loop), const [
+        EditLoop(from: 0, to: 13),
+        EditLoop(from: 3, to: 5),
+        EditLoop(from: 7, to: 8),
+        EditLoop(from: 0, to: 13),
+        null,
+      ]),
+    );
+  });
+
+  group(PlayheadCubit, () {
+    late ScriptedEdits edits;
+
+    setUp(() => edits = ScriptedEdits());
+
+    blocTest<PlayheadCubit, double>(
+      'goes with the music, and stays where it stops',
+      build: () => PlayheadCubit(edits: edits),
+      act: (_) => edits
+        ..heardAt(1.5)
+        ..heardAt(null),
+      expect: () => [1.5],
+    );
+
+    blocTest<PlayheadCubit, double>(
+      'goes where it is sent',
+      build: () => PlayheadCubit(edits: edits),
+      act: (cubit) => cubit.goTo(4),
+      expect: () => [4.0],
+    );
+  });
+}
+
+extension on TakeEdit {
+  double gainOf(EditSquare square) =>
+      columns[square.column].cells[square.track].gain;
+}

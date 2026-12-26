@@ -10,6 +10,7 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.expanded = false,
+    this.onCard = false,
     super.key,
   });
 
@@ -25,13 +26,16 @@ class CompanionSegmented<T extends Object> extends StatelessWidget {
   /// Whether it takes the whole width, shared equally.
   final bool expanded;
 
+  /// Whether it lies on a card, whose colour it has everywhere else.
+  final bool onCard;
+
   @override
   Widget build(BuildContext context) {
     final scale = context.scale;
     final colors = context.colors;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.card,
+        color: onCard ? colors.well : colors.card,
         borderRadius: BorderRadius.circular(context.spacing.pill),
       ),
       child: Padding(
