@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
 import 'package:instrument_repository/src/models/sound.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart'
     show InstrumentDevice, kSamplerZonesMax;
 
@@ -173,9 +174,10 @@ final class AbletonDeviceTable {
   }
 
   /// [zone]'s settings in the engine's order, each kept in its range, or
-  /// null when they are not exactly [zoneParameters].
+  /// null when they are not exactly [zoneParameters], its warp's aside.
   List<double>? zoneValues(SampleZone zone) {
-    if (zone.values.length != zoneParameters.length) return null;
+    final held = zone.values.keys.where((name) => !isWarpSetting(name)).length;
+    if (held != zoneParameters.length) return null;
     final values = <double>[];
     for (final range in zoneParameters) {
       final value = zone.values[range.name];
@@ -236,6 +238,11 @@ final class AbletonDeviceTable {
       for (final part in samplesOf(preset)) {
         final zone = _zoneOf(part);
         if (zone == null) return null;
+        // The engine does not stretch a sample it plays backward.
+        if (values['Player/Reverse'] == 1 &&
+            zone.values.keys.any(isWarpSetting)) {
+          return null;
+        }
         zones.add(zone);
       }
     }
@@ -251,14 +258,13 @@ final class AbletonDeviceTable {
   }
 
   /// The zone [part] stores, or null when it does not store a sample's
-  /// place and every setting the engine takes as a finite number, or asks
-  /// for warped playback, which this build does not play.
+  /// place and every setting the engine takes as a finite number, or is
+  /// warped in a way this build does not play ([warpSettings]).
   SampleZone? _zoneOf(Map<String, StoredValue> part) {
     final place = part[samplerZonePlace]?.raw;
-    if (place == null || part['SampleWarpProperties/IsWarped']?.raw == 'true') {
-      return null;
-    }
-    final values = <String, double>{};
+    final warp = warpSettings(part);
+    if (place == null || warp == null) return null;
+    final values = <String, double>{...warp};
     for (final range in zoneParameters) {
       final value = switch (part[range.name]?.raw) {
         'true' => 1.0,

@@ -6778,6 +6778,45 @@ typedef enum le_sampler_zone_setting {
 #define LE_SAMPLER_FRAMES_MAX (1 << 27)
 /* The most transient markers one zone's sample holds. */
 #define LE_SAMPLER_MARKERS_MAX (1 << 20)
+/* The most warp markers one zone holds. */
+#define LE_SAMPLER_WARP_POINTS_MAX 4096
+
+/* How a warped zone follows the song's tempo: in segments, each at the
+ * note's pitch, or by the speed it is read at. */
+typedef enum le_sampler_warp_mode {
+  LE_SAMPLER_WARP_BEATS = 0,
+  LE_SAMPLER_WARP_REPITCH,
+  LE_SAMPLER_WARP_MODES
+} le_sampler_warp_mode;
+
+/* What fills the time a segment leaves when the song is slower than the
+ * sample: silence, or the segment's second half over again, forward or back
+ * and forth. */
+typedef enum le_sampler_warp_repeat {
+  LE_SAMPLER_WARP_REPEAT_OFF = 0,
+  LE_SAMPLER_WARP_REPEAT_FORWARD,
+  LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH,
+  LE_SAMPLER_WARP_REPEATS
+} le_sampler_warp_repeat;
+
+/* A zone's warping. The markers tie `point_count` (2 to
+ * LE_SAMPLER_WARP_POINTS_MAX) frames to the beats they fall on, both
+ * ascending. A segment is `grid` beats long (0..64), or, when that is 0,
+ * runs from one transient to the next: `onsets` holds `onset_count`
+ * ascending frames within the sample (none plays quarter beats). `envelope`
+ * is 0..1: how long each segment takes to die away, or 1 to hold its level.
+ * Re-Pitch reads only the markers. */
+typedef struct le_sampler_warp {
+  int32_t mode;   /* le_sampler_warp_mode */
+  int32_t repeat; /* le_sampler_warp_repeat */
+  double grid;
+  float envelope;
+  int32_t point_count;
+  const double* frames;
+  const double* beats;
+  const int32_t* onsets;
+  int32_t onset_count;
+} le_sampler_warp;
 
 /* The drum sampler (SEG-109): Impulse's eight sample pads. The device's
  * four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
@@ -6972,7 +7011,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * `markers` holds the sample's `marker_count` transient markers (frames,
  * ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
  * there are none): Snap moves the start, the end and the loop's start to
- * them.
+ * them. `warp` stretches the sample to the song's tempo, unless the device
+ * plays it backward; NULL plays it as it is.
  * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
  * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
@@ -6982,7 +7022,8 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
-                                                  int32_t marker_count);
+                                                  int32_t marker_count,
+                                                  const le_sampler_warp* warp);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on

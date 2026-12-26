@@ -420,6 +420,41 @@ void main() {
         sampleRate: 44100,
         markers: List.filled(kSamplerMarkersMax + 1, 0),
       ),
+      for (final warp in const [
+        InstrumentSampleWarp(
+          mode: SampleWarpMode.beats,
+          frames: [0],
+          beats: [0],
+        ),
+        InstrumentSampleWarp(
+          mode: SampleWarpMode.beats,
+          frames: [0, 2, 3],
+          beats: [0, 1],
+        ),
+        InstrumentSampleWarp(
+          mode: SampleWarpMode.beats,
+          frames: [2, 2],
+          beats: [0, 1],
+        ),
+        InstrumentSampleWarp(
+          mode: SampleWarpMode.beats,
+          frames: [0, 2],
+          beats: [0, double.infinity],
+        ),
+        InstrumentSampleWarp(
+          mode: SampleWarpMode.beats,
+          frames: [0, 2],
+          beats: [0, 1],
+          onsets: [0, 5],
+        ),
+      ])
+        InstrumentSampleZone(
+          settings: sampleZoneSettings(4),
+          float32: Float32List(4),
+          channels: 1,
+          sampleRate: 44100,
+          warp: warp,
+        ),
     ]) {
       expect(bad.isValid, isFalse);
       expect(

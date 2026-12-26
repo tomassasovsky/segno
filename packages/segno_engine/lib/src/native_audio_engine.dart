@@ -3449,6 +3449,7 @@ class NativeAudioEngine implements AudioEngine {
     final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
     Pointer<Int16> intData = nullptr;
     Pointer<Float> floatData = nullptr;
+    final arena = Arena();
     try {
       if (markerCount > 0) {
         markers.asTypedList(markerCount).setAll(0, zone.markers);
@@ -3473,13 +3474,41 @@ class NativeAudioEngine implements AudioEngine {
           zone.sampleRate,
           markers,
           markerCount,
+          zone.warp == null ? nullptr : _warpOf(zone.warp!, arena),
         ),
       );
     } finally {
+      arena.releaseAll();
       if (markers != nullptr) calloc.free(markers);
       if (intData != nullptr) calloc.free(intData);
       if (floatData != nullptr) calloc.free(floatData);
     }
+  }
+
+  /// [warp] for the engine, which copies it, in [arena]'s memory.
+  static Pointer<le_sampler_warp> _warpOf(
+    InstrumentSampleWarp warp,
+    Arena arena,
+  ) {
+    final points = warp.frames.length;
+    final onsets = warp.onsets.length;
+    final native = arena<le_sampler_warp>();
+    native.ref
+      ..mode = warp.mode.index
+      ..repeat = warp.repeat.index
+      ..grid = warp.grid
+      ..envelope = warp.envelope
+      ..point_count = points
+      ..frames = arena<Double>(points)
+      ..beats = arena<Double>(points)
+      ..onsets = onsets == 0 ? nullptr : arena<Int32>(onsets)
+      ..onset_count = onsets;
+    native.ref.frames.asTypedList(points).setAll(0, warp.frames);
+    native.ref.beats.asTypedList(points).setAll(0, warp.beats);
+    if (onsets > 0) {
+      native.ref.onsets.asTypedList(onsets).setAll(0, warp.onsets);
+    }
+    return native;
   }
 
   @override

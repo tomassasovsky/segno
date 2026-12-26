@@ -1,10 +1,11 @@
 /*
  * sampler_voice.h — the sample player (SEG-109): Simpler's Classic and
- * One-Shot modes, unwarped, which also plays Sampler's zones. A note plays
+ * One-Shot modes, which also plays Sampler's zones. A note plays
  * every zone whose key and velocity ranges hold it, each through a reader
  * (none, linear, cubic or band-limited interpolation) at the note's rate,
  * with Simpler's start, length and sustain loop, then a filter (Clean or one of the analog
  * circuits), an amp envelope (or the one-shot fades), volume and pan. A
+ * warped zone follows the song's tempo instead (sampler_warp.h). A
  * filter envelope, a pitch envelope and an LFO move pitch, cutoff, volume
  * and pan at the modulation rate (every 1 to 128 samples). The envelopes
  * and the Clean filter are Operator's (ableton_env.h), the circuits are
@@ -25,6 +26,7 @@
 
 #include "ableton_env.h"     /* le_env */
 #include "ableton_filters.h" /* le_circuit */
+#include "sampler_warp.h"
 #include "segno_engine_api.h" /* le_sampler_param, LE_SAMPLER_PARAMS */
 
 #ifdef __cplusplus
@@ -54,7 +56,8 @@ typedef struct le_smp_zone {
    * the start, the end and the loop's start to */
   const int32_t* marks;
   int32_t mark_n;
-  void* mem;         /* the allocation the channels and markers live in */
+  le_smp_warp warp;
+  void* mem;         /* the allocation the channels, markers and warp live in */
 } le_smp_zone;
 
 typedef struct le_smp_set {
@@ -143,6 +146,11 @@ typedef struct le_smp_voice {
   le_smp_reader rd, tail;
   int32_t tail_reverse;
   int32_t xfade_left;
+  /* a warped zone's player, which reads instead of rd and tail, and the
+   * loop crossfade its last pass gave up */
+  int32_t warped;
+  le_smp_stretch stretch;
+  double warp_fade;
   int64_t xfade_end; /* where the reader fading in reaches full level */
   float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
   /* the region: the loop playing (32.32 frames: where the pass ends, the
@@ -247,7 +255,8 @@ void le_sampler_set_values(le_sampler* d, const float* values);
 int32_t le_sampler_begin_samples(le_sampler* d);
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
-                              double sample_rate, const int32_t* markers, int32_t marker_count);
+                              double sample_rate, const int32_t* markers, int32_t marker_count,
+                              const le_sampler_warp* warp);
 int32_t le_sampler_commit_samples(le_sampler* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_sampler_free_samples(le_sampler* d);

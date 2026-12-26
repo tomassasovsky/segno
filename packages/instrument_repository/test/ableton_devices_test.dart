@@ -8,6 +8,7 @@ import 'package:segno_engine/segno_engine.dart'
     show InstrumentDevice, MockAudioEngine, OpenMidiCaptures, kSamplerZonesMax;
 
 import 'helpers/presets.dart';
+import 'helpers/warped_zone.dart';
 
 void main() {
   final drift = abletonDevices['Drift']!;
@@ -241,7 +242,40 @@ void main() {
       );
     });
 
-    test('does not play a zone it cannot read, a warped one, or slicing', () {
+    test('keeps how a warped zone follows the tempo, apart from what the '
+        'engine takes as numbers', () {
+      final warped = {...zone(), ...warpStored()};
+      final forward = {...stored(), 'Player/Reverse': 'false'};
+      final sound = simpler.soundOf(sampler(forward, [warped]))!;
+      final values = sound.zones.single.values;
+      expect(values['SampleWarpProperties/WarpMode'], 0);
+      expect(
+        values['SampleWarpProperties/WarpMarkers/WarpMarker.1/SecTime'],
+        .5,
+      );
+      expect(
+        simpler.zoneValues(sound.zones.single),
+        simpler.zoneValues(
+          simpler.soundOf(sampler(forward, [zone()]))!.zones.single,
+        ),
+      );
+      // The engine does not stretch a sample it plays backward.
+      expect(
+        simpler.soundOf(
+          sampler({...stored(), 'Player/Reverse': 'true'}, [warped]),
+        ),
+        isNull,
+      );
+      expect(
+        simpler.soundOf(
+          sampler({...stored(), 'Player/Reverse': 'true'}, [zone()]),
+        ),
+        isNotNull,
+      );
+    });
+
+    test('does not play a zone it cannot read, a warped one it does not '
+        'stretch, or slicing', () {
       expect(
         simpler.soundOf(sampler(stored(), [zone()..remove(samplerZonePlace)])),
         isNull,
@@ -253,8 +287,7 @@ void main() {
       expect(
         simpler.soundOf(
           sampler(stored(), [
-            zone()
-              ..['SampleWarpProperties/IsWarped'] = const StoredValue('true'),
+            {...zone(), ...warpStored(mode: 4)},
           ]),
         ),
         isNull,
