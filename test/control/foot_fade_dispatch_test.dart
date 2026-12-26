@@ -380,6 +380,62 @@ void main() {
     }
   });
 
+  test('an encoder detent is one step of the selected time, and leaves the '
+      'master volume (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(1);
+      await _pump();
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 4500),
+      );
+      rig.control.encoderTurned(-3);
+      await _pump();
+      expect(
+        await rig.stored(),
+        FadeDurations(unit: FadeUnit.seconds, defaultMs: 3000),
+      );
+      // A selected track's own time, and Default stays.
+      await hold(rig, PedalButton.track1);
+      rig.control.encoderTurned(2);
+      await _pump();
+      expect(
+        await rig.stored(),
+        FadeDurations(
+          unit: FadeUnit.seconds,
+          defaultMs: 3000,
+          overrides: const {0: 4000},
+        ),
+      );
+      expect(rig.link.lastFrame!.masterGain, 1);
+      expect(rig.engine.toggles, isEmpty);
+      // Out of Fade it is the volume again, and the times stay.
+      rig.control
+        ..setMode(InteractionMode.record)
+        ..encoderTurned(-16);
+      await _pump();
+      expect(rig.link.lastFrame!.masterGain, closeTo(0.75, 1e-6));
+      expect((await rig.stored())!.valueOf(0), 4000);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('in Loops an encoder detent steps the passes (SEG-170)', () async {
+    final rig = await enter(unit: FadeUnit.loops);
+    try {
+      rig.control.encoderTurned(-1);
+      await _pump();
+      expect(await rig.stored(), FadeDurations(defaultPasses: 0.5));
+      rig.control.encoderTurned(-20); // stops at the shortest
+      await _pump();
+      expect((await rig.stored())!.valueOf(null), FadeUnit.loops.at(0));
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('in Loops the pedals step the passes, and a fade lasts them', () async {
     final rig = await enter(unit: FadeUnit.loops);
     try {

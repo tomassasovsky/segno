@@ -262,6 +262,42 @@ void main() {
     }
   });
 
+  test('an encoder detent moves the reference by 1 Hz, stops at the ends '
+      'without a notice, and leaves the master volume (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(1);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 441);
+      expect(rig.store.values['tuner.reference_hz'], 441);
+      rig.control.encoderTurned(-3);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 438);
+      rig.control.encoderTurned(50);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      rig.control.encoderTurned(1);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      expect(rig.refusals, isEmpty);
+      expect(rig.link.lastFrame!.masterGain, 1);
+      // Nothing changes while the power-off dialog holds input.
+      rig.powerOffUp = true;
+      rig.control.encoderTurned(-5);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      rig.powerOffUp = false;
+      rig.control
+        ..setMode(InteractionMode.record)
+        ..encoderTurned(-16);
+      await _pump();
+      expect(rig.link.lastFrame!.masterGain, closeTo(0.75, 1e-6));
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('Bank pages through the inputs, tunes each page first input and '
       'wraps', () async {
     final rig = await enter(inputs: 6);

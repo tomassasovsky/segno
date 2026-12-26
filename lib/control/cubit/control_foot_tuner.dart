@@ -139,6 +139,11 @@ extension _FootTunerControl on ControlCubit {
     if (refusal != null) _reportTunerRefusal(refusal);
   }
 
+  Future<void> _turnTunerReference(int delta) async {
+    final refusal = await _footTunerActions.turnReference(delta);
+    if (refusal != null) _reportTunerRefusal(refusal);
+  }
+
   Future<void> _resetTunerReference() async {
     final refusal = await _footTunerActions.resetReference();
     if (refusal != null) _reportTunerRefusal(refusal);
