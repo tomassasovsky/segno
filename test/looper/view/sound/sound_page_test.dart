@@ -1016,7 +1016,12 @@ void main() {
       expect(key('board_footswitch_none'), findsNothing);
       await tap(tester, find.byKey(ValueKey(('board_footswitch', fifth))));
       expect(now().of(target), [ConsoleFootswitch.all[0], fifth]);
-      expect(says('Track 1, Track 5'), findsOneWidget);
+      // Several are said by their numbers, which leaves the title its room.
+      expect(says('1, 5'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Footswitch, Track 1, Track 5'),
+        findsOneWidget,
+      );
       await undo(tester, sound);
       expect(says('Track 1'), findsOneWidget);
     });

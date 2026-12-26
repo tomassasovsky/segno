@@ -38,7 +38,8 @@ class BoardButton extends StatelessWidget {
   /// Whether it is lit.
   final bool on;
 
-  /// Whether it eases to the width of what it says.
+  /// Whether what it says changes: it eases to the width of the words, which
+  /// are cut before they take the title's room.
   final bool eases;
 
   /// What it does.
@@ -58,13 +59,19 @@ class BoardButton extends StatelessWidget {
         if (glyph != null)
           BoardGlyphView(glyph: glyph, color: ink, size: glyphSize),
         if (!picture)
-          AppText(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              color: ink,
-              fontSize: 26,
-              fontWeight: FontWeight.w600,
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: eases ? 300 : double.infinity,
+            ),
+            child: AppText(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ink,
+                fontSize: 26,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
       ],
@@ -96,9 +103,11 @@ class BoardButton extends StatelessWidget {
   }
 }
 
-/// The footswitch of a whole board: its name, or null for none, whether its
-/// menu is open, the button's place and what it does.
+/// The footswitch of a whole board: its name, or null for none, as the button
+/// says it and in full, whether its menu is open, the button's place
+/// and what it does.
 typedef BoardWholeFootswitch = ({
+  String? shown,
   String? name,
   bool open,
   Key key,
@@ -219,7 +228,7 @@ class BoardHeader extends StatelessWidget {
                 key: footswitch.key,
                 child: BoardButton(
                   key: const Key('board_whole_footswitch'),
-                  label: footswitch.name ?? l10n.boardFootswitch,
+                  label: footswitch.shown ?? l10n.boardFootswitch,
                   semanticLabel: [
                     l10n.boardFootswitch,
                     ?footswitch.name,

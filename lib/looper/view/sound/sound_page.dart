@@ -1619,6 +1619,14 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             footswitch: behind || whole == null
                                 ? null
                                 : (
+                                    // Several in full would take the title's
+                                    // room.
+                                    shown: footswitchNames(
+                                      l10n,
+                                      whole,
+                                      among: footswitches,
+                                      short: whole.length > 1,
+                                    ),
                                     name: footswitchNames(
                                       l10n,
                                       whole,
