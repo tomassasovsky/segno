@@ -1126,7 +1126,8 @@ static int le_clear_undo_held(const le_track* t) {
   return t->queued_undo > 0 && le_undo_restores_clear(t);
 }
 
-/* Any track's: a stop of the whole rig would miss the take that returns. */
+/* Any track's: a start or stop of the whole rig would miss the take that
+ * returns, and a press elsewhere would judge the rig without it. */
 static int le_any_clear_undo_held(const le_engine* engine) {
   for (int32_t c = 0; c < engine->track_count; ++c) {
     if (le_clear_undo_held(&engine->tracks[c])) return 1;
@@ -1143,6 +1144,13 @@ static int32_t le_clear_undo_settle(le_engine* engine, int32_t channel) {
   le_engine_drain_events(engine);
   return le_clear_undo_held(&engine->tracks[channel]) ? LE_ERR_NOT_READY
                                                       : LE_OK;
+}
+
+/* The same for a command that acts on, or is judged by, the whole rig. */
+static int32_t le_any_clear_undo_settle(le_engine* engine) {
+  if (engine == NULL || !le_any_clear_undo_held(engine)) return LE_OK;
+  le_engine_drain_events(engine);
+  return le_any_clear_undo_held(engine) ? LE_ERR_NOT_READY : LE_OK;
 }
 
 /* No stacked layers left: undoing the base recording itself empties the
@@ -2910,11 +2918,13 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   int has_master = le_rig_effective_master_len(engine) > 0;
   const int redefine_grid = st == LE_TRACK_EMPTY &&
       !le_grid_still_needed(engine, channel);
-  /* A new take would record over one an Undo is about to bring back, and a new
-   * grid would drop its way back. */
-  for (int32_t c = 0; c < engine->track_count; ++c) {
-    if ((c == channel || redefine_grid) &&
-        le_clear_undo_held(&engine->tracks[c])) return LE_ERR_NOT_READY;
+  /* A take an Undo is about to bring back would be recorded over, lose its way
+   * back to a new grid, or be missed by a capture that starts the rig or waits
+   * for it. A press that ends a capture or cancels an arm passes. */
+  const int starts = st != LE_TRACK_RECORDING && st != LE_TRACK_OVERDUBBING &&
+      !(engine->armed[channel] && load_i32(&t->a_pending));
+  if ((starts || redefine_grid) && le_any_clear_undo_held(engine)) {
+    return LE_ERR_NOT_READY;
   }
   const int capture_has_master = has_master && !redefine_grid;
   /* Song and Band (#1323): an empty or stopped section waits for the
@@ -3353,7 +3363,8 @@ static int32_t le_play(le_engine* engine, int32_t channel, int aligned) {
   if (!engine || channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
   if (le_launch_cancellable(&engine->tracks[channel]))
     return le_engine_cancel_arm(engine, channel);
-  const int32_t held = le_clear_undo_settle(engine, channel);
+  /* A Play from a stopped rig starts every track. */
+  const int32_t held = le_any_clear_undo_settle(engine);
   if (held != LE_OK) return held;
   if (engine && engine->record_start_command > atomic_load_explicit(
       &engine->a_commands_published, memory_order_acquire)) return LE_ERR_NOT_READY;
@@ -5057,6 +5068,8 @@ int32_t le_engine_set_tempo(le_engine* engine, float bpm) {
   /* Clamped to 30..300 by the audio thread on apply (matching the old stack's
    * observable clamp-on-read behaviour). */
   if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+  const int32_t held = le_any_clear_undo_settle(engine);
+  if (held != LE_OK) return held;
   /* A tempo that would stretch the loops past the longest loop is refused
    * here, where the caller hears of it before it stores the tempo. */
   if (engine != NULL &&
@@ -5156,6 +5169,8 @@ int32_t le_engine_set_time_signature(le_engine* engine, int32_t num,
 
 int32_t le_engine_tap_tempo(le_engine* engine) {
   if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+  const int32_t held = le_any_clear_undo_settle(engine);
+  if (held != LE_OK) return held;
   return le_push(engine, LE_CMD_TAP_TEMPO, 0, 0.0f);
 }
 
@@ -5462,6 +5477,7 @@ int32_t le_engine_timing_track_gate(le_engine* engine, int32_t channel) {
                                 le_effective_lap(engine, t),
                                 load_i32(&t->a_anchor)};
   }
+  if (le_clear_undo_held(&engine->tracks[channel])) return busy; /* SEG-311 */
   /* Only the designation moves. */
   if (takes[channel].len <= 0) return LE_MODE_GATE_OPEN;
   if (busy != LE_MODE_GATE_OPEN) return busy;
@@ -6587,7 +6603,17 @@ int32_t le_engine_set_output_balance(le_engine* engine, int32_t bus,
 }
 
 int32_t le_engine_cut_sound(le_engine* engine) {
-  return le_push(engine, LE_CMD_CUT_SOUND, 0, 0.0f);
+  const int32_t rc = le_push(engine, LE_CMD_CUT_SOUND, 0, 0.0f);
+  if (rc != LE_OK) return rc;
+  /* Never refused. A take an Undo is still to bring back (SEG-311) misses the
+   * cut, so it comes back as the cut would leave it. */
+  for (int32_t c = 0; c < engine->track_count; ++c) {
+    le_track* t = &engine->tracks[c];
+    if (le_clear_undo_held(t)) {
+      t->undo_stack[t->undo_count - 1].state = LE_TRACK_STOPPED;
+    }
+  }
+  return LE_OK;
 }
 
 int32_t le_perf_set_follow_output(le_engine* engine, int32_t follow) {

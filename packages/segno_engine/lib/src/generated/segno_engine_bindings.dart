@@ -3877,8 +3877,11 @@ external int le_engine_transpose_step(
 /// The exception is the track's own le_engine_clear_undoable, unless it froze a
 /// capture: an undo right behind it is held until the callback has applied the
 /// clear, and returns LE_OK. Until then what would lose the take or act before
-/// it is back returns LE_ERR_NOT_READY: a record, an undoable clear, a redo, a
-/// stop, a play, a mute, a length edit that re-clocks the loop. A held undo the
+/// it is back returns LE_ERR_NOT_READY. On the track: an undoable clear, a redo,
+/// a stop, a mute. On any track: a play, a record that starts a capture, a stop
+/// that can stop the rig, a tempo or a tap, a length edit that re-clocks the
+/// loop. le_engine_crown_primary refuses the track as it does any still busy,
+/// and after le_engine_cut_sound the take comes back stopped. A held undo the
 /// mode or a sibling's defining take refuses by then is dropped, and the next
 /// undo still restores the take.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()

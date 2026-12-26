@@ -313,6 +313,109 @@ static void test_rig_stop_behind_a_held_clear_undo(void) {
   }
 }
 
+/* A press elsewhere is judged by the whole rig, the take an Undo is bringing
+ * back included: it is refused until that take is there, and then does what it
+ * does with both. A press that ends a capture passes. */
+static void test_presses_elsewhere_behind_a_held_clear_undo(void) {
+  printf("test_presses_elsewhere_behind_a_held_clear_undo\n");
+  enum { PLAY, PLAY_ALIGNED, RECORD, RECORD_ON_GRID, FINISH, TEMPO, TAP, CROWN,
+         PRESSES };
+  for (int press = 0; press < PRESSES; ++press) {
+    for (int applied = 0; applied < 2; ++applied) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(CU_TAKE);
+      CHECK(le_engine_record(r.e, 1) == LE_OK);
+      cu_run(r.e, CU_LEN, 0.25f);
+      CHECK(le_engine_record(r.e, 1) == LE_OK);
+      for (int i = 0; i < 5; ++i) cu_settle(r.e);
+      if (press == CROWN) {
+        CHECK(le_engine_set_looper_mode(r.e, LE_LOOPER_MODE_SYNC) == LE_OK);
+      }
+      if (press == RECORD_ON_GRID) {
+        le_record_timing_settings timing = timing_vector(r.e);
+        timing.default_timing = 1;
+        CHECK(le_engine_set_record_timing_settings(r.e, &timing) == LE_OK);
+      }
+      cu_settle(r.e);
+      /* On the grid the returning take is the only one running; to finish, the
+       * other is capturing; else the whole rig is stopped. */
+      const int other = press == CROWN ? 0 : 1;
+      const int cleared = 1 - other;
+      if (press == FINISH) {
+        CHECK(le_engine_record(r.e, other) == LE_OK);
+      } else {
+        CHECK(le_engine_stop_track(r.e, other) == LE_OK);
+        if (press != RECORD_ON_GRID) {
+          CHECK(le_engine_stop_track(r.e, cleared) == LE_OK);
+        }
+      }
+      cu_settle(r.e);
+      const float bpm = load_f32(&r.e->a_tempo_bpm_bits);
+      CHECK(le_engine_clear_undoable(r.e, cleared) == LE_OK);
+      CHECK(le_engine_undo(r.e, cleared) == LE_OK);
+      if (applied) cu_run(r.e, CU_BLOCK, 0.0f);
+      int32_t rc = LE_OK;
+      int32_t refused = LE_ERR_NOT_READY;
+      switch (press) {
+        case PLAY: rc = le_engine_play(r.e, other); break;
+        case PLAY_ALIGNED: rc = le_engine_play_aligned(r.e, other); break;
+        case TEMPO: rc = le_engine_set_tempo(r.e, bpm / 2); break;
+        case TAP: rc = le_engine_tap_tempo(r.e); break;
+        case CROWN: /* the returning track itself */
+          rc = le_engine_crown_primary(r.e, cleared);
+          refused = LE_ERR_INVALID;
+          break;
+        case FINISH: refused = LE_OK; /* fall through */
+        default: rc = le_engine_record(r.e, other); break;
+      }
+      CHECK(rc == (applied ? LE_OK : refused));
+      cu_run(r.e, CU_BLOCK, 0.0f);
+      cu_poll(r.e);
+      cu_run(r.e, CU_BLOCK, 0.0f);
+      le_track_snapshot back, o;
+      le_engine_get_track(r.e, cleared, &back);
+      le_engine_get_track(r.e, other, &o);
+      CHECK(back.length_frames == CU_LEN);
+      const int starts = press <= RECORD && applied;
+      const int runs = press == RECORD_ON_GRID || press == FINISH;
+      CHECK(back.state == (runs || starts ? LE_TRACK_PLAYING
+                                          : LE_TRACK_STOPPED));
+      CHECK(o.state == (press == RECORD && applied ? LE_TRACK_OVERDUBBING
+                        : starts || press == FINISH ? LE_TRACK_PLAYING
+                                                    : LE_TRACK_STOPPED));
+      CHECK(load_f32(&r.e->a_tempo_bpm_bits) == bpm);
+      if (press == CROWN) {
+        CHECK(load_i32(&r.e->a_primary_track) == (applied ? cleared : other));
+      }
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "press %d, applied %d", press, applied);
+    }
+  }
+}
+
+/* Cut all sound is never refused, and leaves nothing playing: a take an Undo
+ * is bringing back returns stopped, as it does when the cut finds it there. */
+static void test_cut_sound_behind_a_held_clear_undo(void) {
+  printf("test_cut_sound_behind_a_held_clear_undo\n");
+  for (int state = 0; state < CU_CASES; ++state) {
+    for (int applied = 0; applied < 2; ++applied) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(state);
+      CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+      CHECK(le_engine_undo(r.e, 0) == LE_OK);
+      if (applied) cu_run(r.e, CU_BLOCK, 0.0f);
+      CHECK(le_engine_cut_sound(r.e) == LE_OK);
+      cu_settle(r.e);
+      CHECK(cu_track(&r).state == LE_TRACK_STOPPED);
+      CHECK(le_engine_play(r.e, 0) == LE_OK);
+      cu_settle(r.e);
+      CHECK(cu_is_back(&r));
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "%s, applied %d", cu_names[state], applied);
+    }
+  }
+}
+
 /* A length edit that would re-clock the loop waits for the take an Undo is
  * bringing back, which the new loop could refuse. */
 static void test_length_edit_behind_a_held_clear_undo(void) {
@@ -410,6 +513,8 @@ static void run_clear_undo_tests(void) {
   test_held_clear_undo_refused_by_a_first_take();
   test_transport_behind_a_held_clear_undo();
   test_rig_stop_behind_a_held_clear_undo();
+  test_presses_elsewhere_behind_a_held_clear_undo();
+  test_cut_sound_behind_a_held_clear_undo();
   test_length_edit_behind_a_held_clear_undo();
   test_held_clear_undo_beside_a_cancelled_take();
   test_held_clear_undos_replay();
