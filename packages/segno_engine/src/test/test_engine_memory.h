@@ -1174,6 +1174,48 @@ static void test_memory_short_loop_needs_no_spare(void) {
   mem_rig_close(e);
 }
 
+/* The layer made ready for a take that then needed none is as long as the
+ * longest take. When the take is cleared, nothing uses it, and it gives back
+ * what it holds though its track has no length any more: no step goes. */
+static void test_memory_counts_a_cleared_takes_spare_layer(void) {
+  printf("test_memory_counts_a_cleared_takes_spare_layer\n");
+  enum { LEN = MEM_LOOP };
+  const int64_t step = (int64_t)LEN * 4;
+  le_engine* e = mem_rig(64 * step, 4 * LEN, 0);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .1f, LEN, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 512, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .1f, 3 * LEN, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * LEN, NULL);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, .1f, LEN, NULL);
+  le_track* t = &e->tracks[1];
+  CHECK(t->outstanding_count == 1);
+  const int32_t spare = t->outstanding_slots[0];
+  CHECK(t->lanes[0].pool_cap[spare] == e->max_loop_frames);
+  /* mem_held sees what is not zero: as far as it is faulted in. */
+  for (int i = 0; i < 2 * LEN; ++i) t->lanes[0].pool[spare][i] = 1.0f;
+  CHECK(le_engine_clear(e, 1) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+  CHECK(t->lanes[0].pool[spare] != NULL);
+  mem_fill(e);
+  /* The erased take goes first and is counted; then there is a step short. */
+  const int undo = e->tracks[0].undo_count;
+  CHECK(undo >= 3);
+  g_mem_budget = 0;
+  g_mem_budget = -le_mem_free(e); /* nothing is free */
+  const uint64_t before = e->steps_dropped;
+  CHECK(le_mem_make_room(e, 0, 2 * step, LE_MEM_LAP));
+  CHECK(t->lanes[0].pool[spare] == NULL);
+  CHECK(e->steps_dropped == before && e->tracks[0].undo_count == undo);
+  mem_rig_close(e);
+}
+
 /* The app takes memory while something records: within a quarter of a second as
  * many of the oldest steps are gone. While nothing records nothing goes. */
 static void test_memory_look(void) {
@@ -1536,6 +1578,7 @@ static void run_memory_tests(void) {
   test_memory_last_overdub_can_be_undone();
   test_memory_overdub_right_after_another();
   test_memory_short_loop_needs_no_spare();
+  test_memory_counts_a_cleared_takes_spare_layer();
   test_memory_look();
   test_memory_standbys_take_what_is_free();
   test_memory_callback_allocates_nothing();
