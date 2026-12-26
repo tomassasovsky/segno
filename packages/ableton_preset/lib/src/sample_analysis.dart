@@ -37,6 +37,9 @@ final class _AnalysisReader {
   final ByteData _data;
   int _at;
 
+  /// The values read so far.
+  var _read = 0;
+
   /// Each class's fields, or null for a list.
   final _classes = <String, List<_Field>?>{};
 
@@ -106,8 +109,10 @@ final class _AnalysisReader {
   /// Reads a value of class [name], [depth] deep, as far as the root's
   /// onsets: they are returned, and null when it holds none.
   List<int>? _onsetsIn(String name, int depth) {
-    if (depth > 8 || !_classes.containsKey(name)) {
-      throw FormatException('No such class', name);
+    // Classes that hold nothing but one another take no bytes, so the file's
+    // end alone would not stop them.
+    if (depth > 8 || ++_read > _bytes.length || !_classes.containsKey(name)) {
+      throw FormatException('No such class, or too many values', name);
     }
     final fields = _classes[name];
     if (fields == null) {

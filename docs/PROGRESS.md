@@ -646,7 +646,7 @@ rules follow the Looper X.
 - The onsets are those the preset stores, or those in the analysis file kept
   beside the sample. With neither, a segment lasts a quarter beat.
 - Tones, Texture, Complex and Complex Pro do not play, nor does a warped sample
-  played backward, so such a preset does not either.
+  played backward or one in Sampler, so such a preset does not either.
 - Of the 90 drum racks Live 12 Suite installs, 71 play, up from 60.
 - A session keeps the warp among the zone's settings, so its schema is
   unchanged.

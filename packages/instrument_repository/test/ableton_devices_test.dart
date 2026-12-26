@@ -138,10 +138,8 @@ void main() {
 
     /// Every parameter stored, a quarter up its range, but the parts a
     /// preset may never open.
-    Map<String, String> stored() => {
-      for (final MapEntry(:key, :value) in deviceStored(
-        'OriginalSimpler',
-      ).entries)
+    Map<String, String> stored([String device = 'OriginalSimpler']) => {
+      for (final MapEntry(:key, :value) in deviceStored(device).entries)
         if (!samplerSlots.any((slot) => key.startsWith('$slot/'))) key: value,
       // kept as stored, so not among the editable parameters
       'Player/LoopModulators/IsModulated': 'false',
@@ -159,9 +157,10 @@ void main() {
 
     AbletonPreset sampler(
       Map<String, String> values,
-      List<Map<String, StoredValue>> zones,
-    ) => AbletonPreset(
-      device: 'OriginalSimpler',
+      List<Map<String, StoredValue>> zones, {
+      String device = 'OriginalSimpler',
+    }) => AbletonPreset(
+      device: device,
       kind: PresetKind.device,
       name: 'Keys',
       folderPath: const [],
@@ -272,6 +271,17 @@ void main() {
         ),
         isNotNull,
       );
+    });
+
+    test('Sampler does not play a warped zone', () {
+      const device = 'MultiSampler';
+      final values = {...stored(device), 'Player/Reverse': 'false'};
+      AbletonSound? soundOf(Map<String, StoredValue> zone) =>
+          abletonDevices[device]!.soundOf(
+            sampler(values, [zone], device: device),
+          );
+      expect(soundOf(zone()), isNotNull);
+      expect(soundOf({...zone(), ...warpStored()}), isNull);
     });
 
     test('does not play a zone it cannot read, a warped one it does not '

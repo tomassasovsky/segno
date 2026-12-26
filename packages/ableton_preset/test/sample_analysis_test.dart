@@ -69,6 +69,22 @@ void main() {
       ),
       isEmpty,
     );
+    // classes of nothing but one another, a thousand times over at each depth
+    expect(
+      readOnsets(
+        file((out) {
+          out.int32(8);
+          for (var i = 0; i < 7; i++) {
+            out.describe(i == 0 ? 'Data' : 'C$i', [
+              for (var j = 0; j < 1000; j++) ('', 0, 'C${i + 1}'),
+            ]);
+          }
+          out.describe('C7', []);
+        }),
+        9,
+      ),
+      isEmpty,
+    );
     // a root with no onsets
     expect(
       readOnsets(
