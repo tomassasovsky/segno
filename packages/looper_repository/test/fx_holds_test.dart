@@ -659,6 +659,22 @@ void main() {
       expect(engine.heardLanes, {(0, 0)});
     });
 
+    test('an overdub with no memory for its image is refused, not recorded '
+        'dry', () async {
+      engine
+        ..nextSnapshot = _playing
+        ..heardAttachResult = le.EngineResult.capacity;
+      final full = <int>[];
+      final reported = repo.memoryRefusals.listen(full.add);
+      addTearDown(reported.cancel);
+      repo.setMonitorEffects(input: 0, effects: _rack());
+      engine.calls.clear();
+      expect(repo.record(), EngineResult.capacity);
+      expect(engine.calls, isNot(contains('record')));
+      await pumpEventQueue();
+      expect(full, [0]);
+    });
+
     test('an overdub over a dry take with no chain of its own records '
         "through the input's effects; one over a take with its own chain "
         'does not', () {

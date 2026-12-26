@@ -4358,6 +4358,7 @@ struct le_engine {
   int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
+  int32_t mem_copying;    /* le_mem_ask_copy runs for this track + 1, or 0 */
   uint64_t steps_dropped; /* for the tests and bench_memory_full */
   /* How long the take on each track can get (engine_take.h). a_take_cap: the
    * frames it may play, from control. a_take_start: its record_start, from the

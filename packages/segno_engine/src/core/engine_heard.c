@@ -25,6 +25,7 @@
 #include "engine_internal.h" /* le_plog_push */
 #include "engine_own_rate.h"
 #include "engine_prefault.h"
+#include "engine_take.h"
 #include "rt_alloc.h"
 
 /* ---- either thread ---- */
@@ -453,10 +454,20 @@ int32_t le_engine_heard_attach(le_engine* engine, int32_t channel,
    * as, in both planes. Copying it faults the planes in. A take at a rate of
    * its own (SEG-288) needs no copy: the callback marks the lane. */
   if (ln->pool[live] != NULL) {
+    int32_t buffers = LE_HEARD_PLANES;
+    for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+      buffers += le_slot_heard(engine, channel, l, live) ? 1 + LE_HEARD_PLANES
+                                                         : 1;
+    }
+    const int32_t room = le_take_room_edit(
+        engine, channel,
+        (int64_t)len * LE_HEARD_PLANES * (int64_t)sizeof(float), len, buffers,
+        0);
+    if (room != LE_OK) return room;
     const int32_t cap = ln->pool_cap[live];
     float* pl;
     float* pr;
-    if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_INVALID;
+    if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_CAPACITY;
     memcpy(pl, ln->pool[live], (size_t)len * sizeof(float));
     memcpy(pr, ln->pool[live], (size_t)len * sizeof(float));
     h->attach[0] = pl;

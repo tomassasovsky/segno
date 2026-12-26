@@ -677,6 +677,7 @@ class LooperRepository {
   bool _retryingRecord = false;
   bool _retrySuperseded = false;
   final _recordRefusals = StreamController<int>.broadcast();
+  final _memoryRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
   final _speedRecordRefusals = StreamController<int>.broadcast();
   final _transposeRecordRefusals = StreamController<int>.broadcast();
@@ -4429,11 +4430,18 @@ class LooperRepository {
   /// unless the track is stopped: then it plays, as a track that takes no
   /// overdub can only be resumed. A press that asks for an overdub and
   /// nothing else passes [resume] false, and gets the refusal.
+  ///
+  /// One that finds the memory full of loops ([EngineResult.capacity]) is
+  /// reported on [memoryRefusals].
   EngineResult record({int channel = 0, bool resume = true}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
+    }
+    if (result == EngineResult.capacity && !_memoryRefusals.isClosed) {
+      _refusalNotices++;
+      _memoryRefusals.add(channel);
     }
     if (result == EngineResult.transformed) {
       // A take a tempo change moved off its span is refused with the same
@@ -4745,6 +4753,8 @@ class LooperRepository {
           if (!_retryingRecord) _recordRetry = _RecordRetry(channel);
           return attached.toRepo;
         }
+        // Nor while there is no memory for it: the loops fill it all.
+        if (attached == engine.EngineResult.capacity) return attached.toRepo;
         if (attached.isOk) _lanePrinted.remove(key);
       }
     }
@@ -11975,9 +11985,9 @@ class LooperRepository {
   Stream<EngineResult> get recordStartSettingsFailures => _recordStart.failures;
 
   /// How many refusals this repository has announced on its own streams
-  /// ([recordingInputRequired], [overdubRefusals], [recordRefusals] and the
-  /// mix failures). A caller compares it across a call to know whether the
-  /// refusal it got already has a notice (#1229).
+  /// ([recordingInputRequired], [overdubRefusals], [recordRefusals],
+  /// [memoryRefusals] and the mix failures). A caller compares it across a
+  /// call to know whether the refusal it got already has a notice (#1229).
   int get refusalNotices => _refusalNotices;
 
   /// Empty Sound-start target needing a real selected recording input.
@@ -11986,6 +11996,10 @@ class LooperRepository {
   /// Fresh-capture Record presses the engine refused twice (the channel): the
   /// press is lost and the player should press again. Low stakes, so a toast.
   Stream<int> get recordRefusals => _recordRefusals.stream;
+
+  /// Record presses (the channel) refused because the loops fill the memory,
+  /// with no Undo step left to give up: a track has to be cleared first.
+  Stream<int> get memoryRefusals => _memoryRefusals.stream;
 
   /// Record presses on a reversed track (the channel): overdub is
   /// unavailable while a track plays reversed, from any surface.
@@ -12066,7 +12080,11 @@ class LooperRepository {
     } finally {
       _retryingRecord = false;
     }
-    if (!result.isOk && !_retrySuperseded && !_recordRefusals.isClosed) {
+    // [record] has said it when the memory is full.
+    if (!result.isOk &&
+        result != EngineResult.capacity &&
+        !_retrySuperseded &&
+        !_recordRefusals.isClosed) {
       _refusalNotices++;
       _recordRefusals.add(retry.channel);
     }
@@ -12804,6 +12822,7 @@ class LooperRepository {
     await _pitchMode.dispose();
     await _recordingInputRequired.close();
     await _recordRefusals.close();
+    await _memoryRefusals.close();
     await _overdubRefusals.close();
     await _speedRecordRefusals.close();
     await _transposeRecordRefusals.close();

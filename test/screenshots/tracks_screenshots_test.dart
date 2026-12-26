@@ -4727,6 +4727,26 @@ void main() {
       }, skip: !rendersScreenshots);
     }
 
+    // SEG-300: the loops fill the memory.
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      testWidgets('Record with the memory full, ${locale.languageCode}', (
+        tester,
+      ) async {
+        await stage(tester, locale: locale);
+        notices.showOnTrack(
+          1,
+          Notice(
+            id: 'memory',
+            tone: NoticeTone.warning,
+            overline: (l10n) => l10n.noticeRecRefused,
+            title: (l10n) => l10n.recordRefusedTitle,
+            body: (l10n) => l10n.recordMemoryFullBody,
+          ),
+        );
+        await shoot(tester, 'memory_full_${locale.languageCode}');
+      }, skip: !rendersScreenshots);
+    }
+
     // SEG-230: `System / Backing up`, the share copied as a growing line.
     Notice backup(double progress) => Notice(
       id: 'backup',

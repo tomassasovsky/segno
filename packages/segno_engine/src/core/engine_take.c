@@ -128,6 +128,38 @@ static int le_take_live(le_engine* e, int32_t ch) {
           load_i32(&e->a_counting_in));
 }
 
+static int32_t le_take_loop_buffers(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+    buffers += le_slot_heard(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
+  }
+  return buffers;
+}
+
+static int64_t le_take_slot_bytes(le_engine* e, int32_t len, int32_t buffers) {
+  return (int64_t)le_layer_slot_frames(e, len) * buffers *
+         (int64_t)sizeof(float);
+}
+
+int32_t le_take_room(le_engine* e, int64_t bytes) {
+  return le_mem_ask(e, -1, bytes, le_take_step_bytes(e), LE_MEM_LAP);
+}
+
+int32_t le_take_room_edit(le_engine* e, int32_t ch, int64_t bytes, int32_t len,
+                          int32_t buffers, int replaces) {
+  int64_t keep = le_take_step_bytes(e);
+  const int64_t own = le_take_slot_bytes(e, len, buffers);
+  if (own > keep) keep = own;
+  const int32_t old = load_i32(&e->tracks[ch].lanes[0].a_len);
+  if (replaces && old > 0) {
+    keep -= le_take_slot_bytes(e, old, le_take_loop_buffers(e, ch));
+    if (keep < 0) keep = 0;
+  }
+  return le_mem_ask(e, ch, bytes, keep, LE_MEM_OVERDUB);
+}
+
 int64_t le_take_step_bytes(le_engine* e) {
   int64_t most = 0;
   for (int32_t ch = 0; ch < e->track_count; ++ch) {
@@ -139,13 +171,10 @@ int64_t le_take_step_bytes(le_engine* e) {
       len = le_take_cap(e, ch);
       buffers = e->takes[ch].buffers;
     } else if (len > 0) {
-      const int32_t live = load_i32(&t->lanes[0].a_live);
-      for (int32_t l = 0; l < le_lanes_active(t); ++l) {
-        buffers += le_slot_heard(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
-      }
+      buffers = le_take_loop_buffers(e, ch);
     }
-    const int64_t bytes = (int64_t)le_layer_slot_frames(e, len) * buffers *
-                          (int64_t)sizeof(float);
+    const int64_t bytes =
+        buffers > 0 ? le_take_slot_bytes(e, len, buffers) : 0;
     if (bytes > most) most = bytes;
   }
   return most;
@@ -158,8 +187,7 @@ static int32_t le_take_fits(le_engine* e, int32_t ch, int32_t cap, int32_t next,
                             le_mem_who who) {
   const le_take_claim* c = &e->takes[ch];
   int64_t keep = le_take_step_bytes(e);
-  const int64_t own = (int64_t)le_layer_slot_frames(e, next) * c->buffers *
-                      (int64_t)sizeof(float);
+  const int64_t own = le_take_slot_bytes(e, next, c->buffers);
   if (!c->dub && own > keep) keep = own;
   const int64_t had = cap > 0 ? le_take_bytes(e, ch, cap) : 0;
   return le_mem_ask(e, ch, le_take_bytes(e, ch, next) - had, keep, who);

@@ -1376,7 +1376,15 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
       }
     }
   } else {
-    copied = le_stage_copy_lanes(engine, channel, slot, &entry);
+    int32_t buffers = 0;
+    for (int32_t l = 0; l < lane_count; ++l) {
+      buffers += le_heard_has(engine, channel, l, slot) ? 1 + LE_HEARD_PLANES
+                                                        : 1;
+    }
+    copied = le_mem_ask_copy(engine, channel,
+                             (int64_t)frame_count * buffers *
+                                 (int64_t)sizeof(float)) == LE_OK &&
+             le_stage_copy_lanes(engine, channel, slot, &entry);
   }
   if (!copied) {
     le_staged_layer_free(&entry);
@@ -2515,6 +2523,38 @@ static int le_lane_join_history(le_engine* e, int32_t ch, int32_t l) {
   return 1;
 }
 
+/* Frames of each added lane of [t] that le_prepare_routing faults in. */
+static int32_t le_lane_join_frames(const le_engine* e, le_track* t) {
+  int32_t len = le_track_settled_len(t);
+  const int32_t len0 = load_i32(&t->lanes[0].a_len);
+  if (len0 > len) len = len0;
+  return len < le_head_frames(e) ? le_head_frames(e) : len;
+}
+
+/* Makes room for the lanes [mix] adds to tracks that have a loop: silence as
+ * long as the loop, and as much for each layer posted for the next pass. */
+static int32_t le_routing_room(le_engine* e, const le_mix_settings* mix) {
+  for (int32_t ch = 0; ch < e->track_count; ++ch) {
+    if (!(mix->lane_count_mask & (1u << ch))) continue;
+    le_track* t = &e->tracks[ch];
+    const int32_t added = mix->lane_count[ch] - le_lanes_active(t);
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    if (added <= 0 || len <= 0) continue;
+    int32_t buffers = added;
+    const int32_t live = load_i32(&t->lanes[0].a_live);
+    for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+      buffers += le_slot_heard(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
+    }
+    const int32_t rc = le_take_room_edit(
+        e, ch,
+        (int64_t)le_lane_join_frames(e, t) * added *
+            (1 + t->outstanding_count) * (int64_t)sizeof(float),
+        len, buffers, 0);
+    if (rc != LE_OK) return rc;
+  }
+  return LE_OK;
+}
+
 static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
   if (mix->lane_count_mask) {
     /* The prior callback must finish every buffer access before preparation
@@ -2522,6 +2562,8 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
      * unrelated startup commands do not block this allocation. */
     if (e->lane_growth_command > atomic_load_explicit(
           &e->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
+    const int32_t room = le_routing_room(e, mix);
+    if (room != LE_OK) return room;
     for (int ch = 0; ch < e->track_count; ++ch) {
       if (!(mix->lane_count_mask & (1u << ch))) continue;
       le_track* t = &e->tracks[ch];
@@ -2569,11 +2611,7 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
          * whole loop from its next block, where the first read of an
          * untouched page would fault in the zero page: fault in the loop's
          * length of it too. The rest of the cap waits for a take. */
-        int32_t len = le_track_settled_len(t);
-        const int32_t len0 = load_i32(&t->lanes[0].a_len);
-        if (len0 > len) len = len0;
-        if (len < le_head_frames(e)) len = le_head_frames(e);
-        le_lane_prefault_slot(ln, live, len);
+        le_lane_prefault_slot(ln, live, le_lane_join_frames(e, t));
       }
     }
   }
@@ -4540,14 +4578,24 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
       t->outstanding_count >= 4 || e->next_request == UINT64_MAX) {
     return LE_ERR_NOT_READY;
   }
+  const int32_t want = le_layer_slot_frames(e, len);
+  const int32_t lanes = le_lanes_active(t);
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < lanes; ++l) {
+    buffers += le_slot_heard(e, channel, l, load_i32(&t->lanes[l].a_live))
+                   ? 1 + LE_HEARD_PLANES
+                   : 1;
+  }
+  const int32_t room = le_take_room_edit(
+      e, channel, (int64_t)want * buffers * (int64_t)sizeof(float), len,
+      buffers, 1);
+  if (room != LE_OK) return room;
   /* Allocate every lane's buffer before the selection may evict the oldest
    * evictable entry, so an out-of-memory refusal changes nothing. */
   int evict;
   const int32_t slot = track_select_slot(e, channel, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return LE_ERR_CAPACITY;
-  const int32_t want = le_layer_slot_frames(e, len);
-  const int32_t lanes = le_lanes_active(t);
   float* fresh[LE_MAX_LANES] = {0};
   /* The edited image's heard image (#1713), where the take has one: its
    * planes, the size the clean slot will have, mapped here too, so a
@@ -4683,8 +4731,17 @@ static void le_take_snap_collect(le_engine* e) {
                             memory_order_acquire)) {
     return;
   }
-  e->snap_rec_seen = seq;
   const int32_t lanes = le_lanes_active(t);
+  const int32_t want = le_layer_slot_frames(e, P);
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < lanes; ++l) {
+    buffers += le_heard_has(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
+  }
+  const int32_t room = le_take_room_edit(
+      e, ch, (int64_t)want * buffers * (int64_t)sizeof(float), P, buffers, 0);
+  if (room == LE_ERR_NOT_READY) return;
+  e->snap_rec_seen = seq;
+  if (room != LE_OK) return;
   for (int32_t l = 0; l < lanes; ++l) {
     const le_lane* ln = &t->lanes[l];
     if (ln->pool[live] != NULL && ln->pool_cap[live] < P + n) return;
@@ -4695,7 +4752,6 @@ static void le_take_snap_collect(le_engine* e) {
   const int32_t slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return;
-  const int32_t want = le_layer_slot_frames(e, P);
   float* fresh[LE_MAX_LANES] = {0};
   float* hfresh[LE_MAX_LANES][LE_HEARD_PLANES] = {{0}};
   int failed = 0;
@@ -7876,6 +7932,21 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   const int32_t lanes_after =
       le_bounce_lanes_after(engine, ch, request->topology);
   if (lanes_after < 2 || lanes_after > LE_MAX_LANES) return LE_ERR_INVALID;
+  const int32_t want = le_layer_slot_frames(engine, len);
+  const int32_t prev_len = le_effective_state(t) == LE_TRACK_EMPTY
+                               ? 0
+                               : load_i32(&t->lanes[0].a_len);
+  {
+    int64_t frames = (int64_t)want * lanes_after;
+    const int32_t added = lanes_after - le_lanes_active(t);
+    if (prev_len > 0 && added > 0) {
+      frames += (int64_t)le_layer_slot_frames(engine, prev_len) * added;
+    }
+    const int32_t room =
+        le_take_room_edit(engine, ch, frames * (int64_t)sizeof(float), len,
+                          lanes_after, prev_len > 0);
+    if (room != LE_OK) return room;
+  }
   le_bounce_bundle* b =
       (le_bounce_bundle*)le_rt_alloc_prefaulted(sizeof(*b)); /* callback-written */
   if (b == NULL) return LE_ERR_CAPACITY;
@@ -7892,7 +7963,6 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   /* The incoming image: one slot, the pair on lanes 0 and 1, silence on the
    * others (lanes share slot indices in lockstep). */
   const int32_t slot = track_acquire_slot(engine, ch);
-  const int32_t want = le_layer_slot_frames(engine, len);
   rc = slot < 0 ? LE_ERR_CAPACITY : LE_OK;
   for (int32_t l = 0; rc == LE_OK && l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];
@@ -7914,9 +7984,6 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
    * that did not exist then holds silence (plan 5.4). The lane is inactive
    * until the callback applies the topology, so control writes it. */
   const int32_t live0 = load_i32(&t->lanes[0].a_live);
-  const int32_t prev_len = le_effective_state(t) == LE_TRACK_EMPTY
-                               ? 0
-                               : load_i32(&t->lanes[0].a_len);
   for (int32_t l = le_lanes_active(t); rc == LE_OK && prev_len > 0 &&
                                        l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];

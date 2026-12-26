@@ -1655,6 +1655,7 @@
     "recordStartSettingsRefusedTitle": "No se pudo cambiar el inicio de la grabación",
     "recordingInputRequiredTitle": "Elige las entradas de grabación",
     "recordRefusedTitle": "La grabación no comenzó",
+    "recordMemoryFullBody": "La memoria está llena. Borra una pista para seguir grabando.",
     "recordRefusedBody": "La pista seguía vaciándose. Vuelve a pulsar Grabar.",
     "noticeRecRefused": "Grabación rechazada",
     "noticeOverdubRefused": "Sobregrabación rechazada",
