@@ -133,6 +133,8 @@ class AppRuntime {
     power = PowerCubit(
       log: AppLog.sink,
       stopTransport: () {
+        // A song that waits for the loops to stop does not open now.
+        setlists.stopWaiting();
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
@@ -356,7 +358,11 @@ class AppRuntime {
       ?instruments?.load(),
       control.load(),
       setlists.load(),
-    ]).then((_) => session.recordBaseline());
+    ]).then((_) async {
+      await session.recordBaseline();
+      // The stage names the next song of a set that was being played.
+      if (setlists.state.playing != null) await session.refreshSessions();
+    });
   }
 
   /// Retires controls, recovers on explicit retry, and confirms durable writes.

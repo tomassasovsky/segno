@@ -2006,7 +2006,8 @@ class SessionRepository {
   static void Function(String path)? debugOnWriteSetlists;
 
   /// The setlists as last written. None when none was made yet, and when the
-  /// file does not read.
+  /// file does not hold any. Throws when the file cannot be read, so the
+  /// setlists in it are not taken for none.
   ///
   /// A song whose session has no bundle any more is left out, and a set whose
   /// setlist or song is gone is not being played any more.
@@ -2017,7 +2018,7 @@ class SessionRepository {
     final Object? decoded;
     try {
       decoded = jsonDecode(await file.readAsString());
-    } on Object {
+    } on FormatException {
       return const SavedSetlists();
     }
     if (decoded is! Map<String, dynamic>) return const SavedSetlists();

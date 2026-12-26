@@ -153,13 +153,49 @@ void main() {
       expect(stored.setlists.single.name, 'Saturday');
     });
 
-    test('a file that cannot be read leaves none, and later changes are still '
-        'written', () async {
+    test('a file that cannot be read is not written over, and its setlists '
+        'come back once it can', () async {
       when(sessions.readSetlists).thenThrow(StateError('unreadable'));
       final cubit = await build();
       expect(cubit.state, const SetlistsState());
       await cubit.create('One');
-      expect(stored.setlists.single.name, 'One');
+      expect(cubit.state, const SetlistsState(saveFailed: true));
+
+      when(sessions.readSetlists).thenAnswer((_) async => stored);
+      await cubit.create('One');
+      expect(cubit.state.setlists, [_gig]);
+      expect(cubit.state.saveFailed, isTrue);
+      verifyNever(() => sessions.writeSetlists(any()));
+
+      await cubit.create('One');
+      expect(cubit.state.saveFailed, isFalse);
+      expect(stored.setlists.map((s) => s.name), ['Friday gig', 'One']);
+    });
+
+    test('a read that fails later keeps the setlists that are shown', () async {
+      final cubit = await build();
+      when(sessions.readSetlists).thenThrow(StateError('unreadable'));
+      await cubit.load();
+      expect(cubit.state.setlists, [_gig]);
+      await cubit.create('One');
+      expect(stored.setlists.map((s) => s.name), ['Friday gig', 'One']);
+    });
+
+    test('a change made while the file is read stays', () async {
+      final cubit = await build();
+      final read = Completer<SavedSetlists>();
+      when(sessions.readSetlists).thenAnswer((_) => read.future);
+      final reading = cubit.load();
+      await pumpEventQueue();
+      final change = cubit.rename('setlist-1', 'Saturday');
+      when(sessions.readSetlists).thenAnswer((_) async => stored);
+      read.complete(stored);
+      await reading;
+      expect(cubit.state.setlists.single.name, 'Saturday');
+      await change;
+      await pumpEventQueue();
+      expect(cubit.state.setlists.single.name, 'Saturday');
+      expect(stored.setlists.single.name, 'Saturday');
     });
 
     test('a deleted session leaves them', () async {
@@ -294,6 +330,34 @@ void main() {
       expect(cubit.state.opening?.song, 'b');
       follow(cubit, open: 'a', opened: false, failures: 1);
       expect(cubit.state.opening, isNull);
+      expect(cubit.state.now, 'a');
+    });
+
+    test('a set ended, or a setlist deleted, while a song opens does not '
+        'start again', () async {
+      final cubit = await play('a');
+      controls.setlistCommand(const NextSongCommand());
+      await cubit.end();
+      follow(cubit, open: 'b');
+      expect(cubit.state.saved.playing, isNull);
+
+      cubit.start('setlist-1');
+      await cubit.delete('setlist-1');
+      follow(cubit, open: 'a');
+      await pumpEventQueue();
+      expect(cubit.state.saved, const SavedSetlists());
+      expect(stored, const SavedSetlists());
+    });
+
+    test('a waiting song is taken back before the loops are stopped to shut '
+        'down', () async {
+      final cubit = await play('a');
+      loops(playing: true);
+      controls.setlistCommand(const NextSongCommand());
+      cubit.stopWaiting();
+      loops(playing: false);
+      expect(cubit.state.waiting, isNull);
+      expect(asked, isEmpty);
       expect(cubit.state.now, 'a');
     });
 

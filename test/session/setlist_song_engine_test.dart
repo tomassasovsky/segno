@@ -22,10 +22,47 @@ import 'package:segno/session/session.dart';
 import 'package:segno/setlists/setlists.dart';
 import 'package:segno_engine/segno_engine.dart'
     show NativeStorageIo, PumpedNativeEngine;
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/test_log.dart';
+
+/// Reports that it stopped, as an engine with a device does.
+class _Engine extends PumpedNativeEngine {
+  bool _stopped = false;
+
+  @override
+  le.EngineResult start(le.EngineConfig config) {
+    _stopped = false;
+    return super.start(config);
+  }
+
+  @override
+  le.EngineResult stop() {
+    _stopped = true;
+    return super.stop();
+  }
+
+  @override
+  le.EngineSnapshot snapshot() {
+    final now = super.snapshot();
+    return _stopped ? now.copyWith(isRunning: false) : now;
+  }
+}
+
+/// Refuses the writes of the monitors while [refuse] is set.
+class _Store extends FakeKeyValueStore {
+  bool refuse = false;
+
+  @override
+  Future<void> setString(String key, String value) async {
+    if (refuse && key.startsWith('monitor_input_mode')) {
+      throw StateError('storage refused $key');
+    }
+    await super.setString(key, value);
+  }
+}
 
 /// A song of a set (SEG-309) opened, looped over and left, through a real
 /// [SessionCubit] on the real engine.
@@ -44,6 +81,7 @@ void main() {
     late PerformanceRepository performance;
     late MixSettingsCoordinator mix;
     late Directory directory;
+    late _Store store;
     late Timer pump;
     late SessionId azizam;
     late SessionId sapphire;
@@ -58,7 +96,7 @@ void main() {
     }
 
     setUp(() async {
-      engine = PumpedNativeEngine();
+      engine = _Engine();
       guards = GuardRegistry();
       looper = LooperRepository(engine: engine);
       expect(
@@ -77,7 +115,7 @@ void main() {
         (_) => engine.pump(frames: 64),
       );
       directory = Directory.systemTemp.createTempSync('segno-song-');
-      final settings = SettingsRepository(store: FakeKeyValueStore());
+      final settings = SettingsRepository(store: store = _Store());
       tempo = TempoSettings(
         log: silentLog,
         repository: looper,
@@ -295,6 +333,57 @@ void main() {
       expect(session.state.outcome, SessionOutcome.saved);
       expect((await summaryOf(sapphire)).trackCount, 1);
       expect(await apart(), isEmpty);
+
+      // It has loops of its own now, and they are the ones in the rig.
+      take(0, .25);
+      await session.save();
+      expect(session.state.outcome, SessionOutcome.saved);
+      expect(session.state.currentSessionId, sapphire);
+      expect((await summaryOf(sapphire)).trackCount, 2);
+      expect(await apart(), isEmpty);
+    });
+
+    test('a song that opens by a retry keeps its loops from a Save', () async {
+      looper.setMonitorInputMode(input: 0, mode: MonitorMode.on);
+      store.refuse = true;
+      await open(azizam);
+      expect(session.state.bootRecoveryRequired, isTrue);
+      // The failed open stops the engine; a retry comes after that is seen.
+      final seen = looper.looperState.listen((_) {});
+      addTearDown(seen.cancel);
+      await until(() => !looper.state.status.isConnected);
+      store.refuse = false;
+      await session.retryLoadedSession();
+      expect(session.state.status, SessionStatus.success);
+
+      await on(26, () async {
+        expect(looper.startEngine(looper.lastEngineConfig!), EngineResult.ok);
+        // The restarted engine is given its settings again first.
+        await until(() => looper.record(channel: 1) == EngineResult.ok);
+        engine.pump(frames: 256, input: .25);
+        expect(looper.record(channel: 1), EngineResult.ok);
+        engine.pump();
+        await session.save();
+      });
+
+      expect((await summaryOf(azizam)).populatedChannels, [0]);
+      expect(await apart(), [('Azizam 26 Dec', 'Friday gig')]);
+    });
+
+    test('a song that is open already is filed under the setlist it is played '
+        'from now', () async {
+      await on(26, () async {
+        await open(sapphire);
+        await session.openSong(
+          sapphire,
+          setlist: 'Saturday gig',
+          savedLoops: false,
+        );
+        take(1, .25);
+        await open(azizam);
+      });
+
+      expect(await apart(), [('Sapphire 26 Dec', 'Saturday gig')]);
     });
 
     test('a power-off saves its loops apart', () async {
@@ -304,6 +393,10 @@ void main() {
         await session.saveKeepingAudio();
       });
 
+      expect(session.state.savedApart, (
+        session: 'Sapphire',
+        changes: 'Sapphire 26 Dec',
+      ));
       expect(await apart(), [('Sapphire 26 Dec', 'Friday gig')]);
       expect((await summaryOf(sapphire)).trackCount, 0);
     });

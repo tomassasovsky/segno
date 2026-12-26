@@ -217,6 +217,9 @@ class SessionCubit({
           ),
         );
         _savedFingerprint = saved.fingerprint;
+        // The song's session now holds what the rig does, so the next Save
+        // takes nothing away from it.
+        if (_openedSong case final song?) _song = song.saved();
         // A rig with no audio written over a session that held some (SEG-110)
         // is allowed: a session's settings saved to loop live on. The save
         // says so, and offers Undo while Clear all can still be undone.
@@ -262,6 +265,9 @@ class SessionCubit({
       () => _captureSettings.runExclusive(() async {
         if (_openedSong != null) {
           final apart = await _preserveSong(revision, generation, device);
+          if (apart != null) {
+            outgoing.apart = (session: name ?? id, changes: apart);
+          }
           return _ActionResult(
             apart == null ? SessionOutcome.saved : SessionOutcome.savedAs,
             sessions: await _repository.listSessions(),
@@ -959,9 +965,10 @@ class SessionCubit({
   }) {
     final song = _Song(id: id, setlist: setlist, empty: !savedLoops);
     if (id == state.currentSessionId) {
-      // The session as it is open is the song with its loops.
-      if (savedLoops && _openedSong == null) _song = song;
-      if (_openedSong case final open? when open.empty == song.empty) {
+      // A session opened as no song is one with its loops.
+      if ((_openedSong?.empty ?? false) == song.empty) {
+        // Its loops go to the folder of the setlist it is played from now.
+        _song = song;
         return _run(
           subject: id,
           () async => const _ActionResult(SessionOutcome.loaded),
@@ -1066,6 +1073,8 @@ class SessionCubit({
             );
           });
         } on _SessionBootException {
+          // The rig is this session's already, and a retry finishes the open.
+          _song = song;
           rethrow;
         } on SessionAudioDamaged catch (error) {
           _fxPersistence.cancelSessionLoad();
@@ -1975,6 +1984,9 @@ class _Song {
   final SessionId id;
   final String setlist;
   final bool empty;
+
+  /// This song once its session was saved with what is in the rig.
+  _Song saved() => _Song(id: id, setlist: setlist, empty: false);
 }
 
 class _SessionBootException implements Exception {
