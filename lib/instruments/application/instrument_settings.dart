@@ -610,6 +610,8 @@ class InstrumentSettings {
     // The session may give the audition's slot to one of its instruments.
     discardNewAudition();
     await owner.installSession(copy);
+    // Each session starts on its first instrument.
+    repository.chooseFirst();
     final unavailable = repository.state.unavailable;
     return [
       for (final i in confirmed.instruments)

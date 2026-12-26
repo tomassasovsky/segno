@@ -76,8 +76,8 @@ enum ControlActionGroup {
   /// Session commands: New session and Save.
   sessions,
 
-  /// Each instrument's button notes and sustain (#1197). Empty while the rig
-  /// has no instrument.
+  /// The instrument the keyboard plays, and each instrument's button notes
+  /// and sustain (#1197).
   instruments,
 }
 
@@ -315,7 +315,13 @@ enum ControlCommand {
   backingForward('backing:forward'),
 
   /// Change what happens at the end of the file: Stop, Repeat, Next.
-  backingEnd('backing:end');
+  backingEnd('backing:end'),
+
+  /// Have the keyboard play the instrument after the one it plays (SEG-308).
+  instrumentNext('instrument:next'),
+
+  /// Have the keyboard play the instrument before the one it plays.
+  instrumentPrevious('instrument:previous');
 
   new(this.key);
 
@@ -507,6 +513,8 @@ final class CommandAction extends ControlAction {
     ControlCommand.backingRewind ||
     ControlCommand.backingForward ||
     ControlCommand.backingEnd => ControlActionGroup.backing,
+    ControlCommand.instrumentNext ||
+    ControlCommand.instrumentPrevious => ControlActionGroup.instruments,
     // Speed applies to every recorded track at once.
     _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,

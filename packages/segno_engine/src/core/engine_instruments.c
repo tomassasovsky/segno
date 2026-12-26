@@ -636,7 +636,8 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 static int routes_valid(const le_inst_routes* r) {
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     const le_inst_route* q = &r->inst[k];
-    if ((q->midi_enabled != 0 && q->midi_enabled != 1) || q->port < 0 ||
+    if ((q->midi_enabled != 0 && q->midi_enabled != 1) ||
+        (q->resting != 0 && q->resting != 1) || q->port < 0 ||
         q->port >= LE_MAX_MIDI_PORTS || q->channel < 0 || q->channel > 16 ||
         q->low < 0 || q->high > 127 || q->low > q->high ||
         q->remap_count < 0 || q->remap_count > LE_INST_MAX_REMAPS) {
@@ -690,9 +691,9 @@ LE_EXPORT int32_t le_engine_set_instrument_routes(le_engine* engine,
   memset(listen, 0, sizeof(engine->inst_listen[next]));
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     const le_inst_route* q = &routes->inst[k];
-    /* the callback never visits an instrument whose MIDI is off: its
-     * remaps admit nothing and it listens nowhere */
-    if (!q->midi_enabled) continue;
+    /* the callback never visits an instrument whose MIDI is off or resting:
+     * its remaps admit nothing and it listens nowhere */
+    if (!q->midi_enabled || q->resting) continue;
     for (int c = 0; c < 16; ++c) {
       if (q->channel == 0 || q->channel == c + 1) {
         listen[q->port][c] |= (uint8_t)(1u << k);
@@ -861,12 +862,23 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
 
 /* ---- MIDI routing (audio thread, from le_midi_ports_drain) ---- */
 
+/* Returns the expression MIDI set on instrument `k` to neutral. */
+static void clear_expression(le_engine* e, le_synth* s, int32_t k) {
+  for (int x = 0; x < 3; ++x) {
+    if (e->inst_expr_port[k][x] < 0) continue;
+    slot_expression(e, s, k, x, 0.0f);
+    e->inst_expr_port[k][x] = -1;
+  }
+}
+
 /* An instrument whose MIDI `next` turns off or moves to another port or
  * channel: the old port's notes and sustain on it end as at a Note Off, and
  * the expression MIDI set on it returns to neutral, as the reference's
- * silenceController does. Range and remap edits leave held notes to their
- * own release. `prev` is intact here: the control thread cannot overwrite
- * it before this block acknowledges `next`. */
+ * silenceController does. Range and remap edits, and resting, leave held
+ * notes to their own release; one that stops resting starts from neutral
+ * expression, as its wheels may have moved meanwhile. `prev` is intact here:
+ * the control thread cannot overwrite it before this block acknowledges
+ * `next`. */
 static void retire_moved_routes(le_engine* e, const le_inst_routes* prev,
                                 const le_inst_routes* next) {
   le_synth* s = (le_synth*)e->synth;
@@ -877,15 +889,13 @@ static void retire_moved_routes(le_engine* e, const le_inst_routes* prev,
     if (!was->midi_enabled ||
         (now->midi_enabled && now->port == was->port &&
          now->channel == was->channel)) {
+      if (was->midi_enabled && was->resting && !now->resting) {
+        clear_expression(e, s, k);
+      }
       continue;
     }
     slot_release_matching(e, s, k, LE_INST_PORT_MASK, (uint32_t)was->port << 24);
-    for (int x = 0; x < 3; ++x) {
-      if (e->inst_expr_port[k][x] >= 0) {
-        slot_expression(e, s, k, x, 0.0f);
-        e->inst_expr_port[k][x] = -1;
-      }
-    }
+    clear_expression(e, s, k);
   }
 }
 
@@ -951,6 +961,23 @@ static void set_expression(le_engine* e, le_synth* s, int32_t inst,
   e->inst_expr_port[inst][kind] = (int8_t)port;
 }
 
+/* A wheel or the pressure let go: every resting instrument this port set it
+ * on returns to neutral, so a bend held through a change of instrument does
+ * not stay on the notes that go on. */
+static void release_resting_expression(le_engine* e, le_synth* s,
+                                       int32_t port, int32_t ch,
+                                       int32_t kind) {
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    const le_inst_route* q = &e->inst_routes_active->inst[k];
+    if (!q->resting || e->inst_expr_port[k][kind] != port ||
+        !channel_matches(q->channel, ch)) {
+      continue;
+    }
+    slot_expression(e, s, k, kind, 0.0f);
+    e->inst_expr_port[k][kind] = -1;
+  }
+}
+
 void le_instruments_midi_event(le_engine* e, int32_t port,
                                const le_midi_port_event* ev) {
   le_synth* s = (le_synth*)e->synth;
@@ -974,6 +1001,13 @@ void le_instruments_midi_event(le_engine* e, int32_t port,
     all_sustain_off(e, s, origin); /* a CC64 let go */
   }
   if (!note_on && !cc && type != 0xE0 && type != 0xD0) return;
+  if (type == 0xE0 && (d1 | (d2 << 7)) == 8192) {
+    release_resting_expression(e, s, port, ch, LE_SYNTH_BEND);
+  } else if (type == 0xD0 && d1 == 0) {
+    release_resting_expression(e, s, port, ch, LE_SYNTH_PRESSURE);
+  } else if (cc && d1 == 1 && d2 == 0) {
+    release_resting_expression(e, s, port, ch, LE_SYNTH_MOD);
+  }
   /* which instruments' remaps can match this message (none: no scan) */
   const uint32_t remapped =
       (note_on || cc) && (e->inst_remap_active[port][kind][d1] >> ch) & 1u

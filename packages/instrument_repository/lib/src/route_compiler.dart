@@ -39,12 +39,14 @@ class RouteProblem extends Equatable {
 
 /// The engine routing table for [copy]: one entry per slot. An instrument
 /// plays MIDI only when it is enabled and its device is attached to an engine
-/// port ([ports]: device id to port). Everything the engine cannot hold is
-/// reported in `problems`, never dropped silently.
+/// port ([ports]: device id to port). One that is neither a layer nor
+/// [chosenId] rests: it starts nothing and what it holds goes on. Everything
+/// the engine cannot hold is reported in `problems`, never dropped silently.
 ({List<InstrumentRoute> routes, List<RouteProblem> problems}) compileRoutes(
   InstrumentsWorkingCopy copy,
-  Map<String, int> ports,
-) {
+  Map<String, int> ports, {
+  required String? chosenId,
+}) {
   final routes = List<InstrumentRoute>.filled(
     kMaxInstruments,
     InstrumentRoute.disabled,
@@ -64,6 +66,7 @@ class RouteProblem extends Equatable {
     }
     final route = InstrumentRoute(
       midiEnabled: true,
+      resting: !midi.layer && instrument.id != chosenId,
       port: port,
       channel: midi.channel ?? 0,
       low: midi.low,

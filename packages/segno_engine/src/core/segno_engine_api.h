@@ -7710,7 +7710,14 @@ LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int3
  *     pressure set expression.
  * A port whose capture is detached, replaced, lost or overran its ring
  * releases every voice it started, after the events queued before the loss
- * have been played; nothing from an old binding replays. */
+ * have been played; nothing from an old binding replays.
+ *
+ * A route can be `resting` (SEG-308): the instrument is not the one the
+ * keyboard plays now. It starts no note, sustain or expression, and what it
+ * already holds goes on until its own release, so changing the instrument
+ * cuts nothing. Its wheels and pressure let go (a centred bend, a modulation
+ * or pressure of 0) still reach it, and it starts from neutral expression
+ * when it stops resting. */
 
 #define LE_INST_MAX_REMAPS 32
 #define LE_INST_REMAP_NOTES 8
@@ -7728,6 +7735,7 @@ typedef struct le_inst_remap {
 
 typedef struct le_inst_route {
   int32_t midi_enabled; /* 0/1: ordinary notes and controllers */
+  int32_t resting;      /* 0/1: starts nothing; what it holds goes on */
   int32_t port;         /* 0..LE_MAX_MIDI_PORTS-1 */
   int32_t channel;      /* 0: any, 1..16 */
   int32_t low, high;    /* note range, 0 <= low <= high <= 127 */

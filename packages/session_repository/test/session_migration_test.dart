@@ -21,6 +21,13 @@ const _fadePassNotes = [
   'trackFadePassOverrides: defaulted',
 ];
 
+/// What every schema before 30 (SEG-308) leaves of its three instruments: none
+/// is a layer.
+final List<String> _layerNotes = [
+  for (var slot = 0; slot < 3; slot++)
+    'instruments[$slot].midi.layer: defaulted',
+];
+
 /// The player's settings at open time: what a conversion keeps for the
 /// settings master held as global preferences.
 const _live = SessionSettings(
@@ -108,6 +115,21 @@ void main() {
       'tracks[$channel].transposeSemitones: defaulted to 0',
   ];
 
+  /// [manifest] with no instrument a layer (SEG-308), where the current schema
+  /// writes it.
+  Map<String, dynamic> withoutLayers(Map<String, dynamic> manifest) {
+    final instruments = manifest['instruments'] as Map<String, dynamic>;
+    for (final definition in instruments['definitions'] as List) {
+      final midi = (definition as Map)['midi'] as Map<String, dynamic>;
+      definition['midi'] = {
+        'enabled': midi['enabled'],
+        'layer': false,
+        ...midi,
+      };
+    }
+    return manifest;
+  }
+
   /// [original] as the current schema opens it: every instrument's buttons
   /// play C3, the session carries no pedal map (SEG-197), and it plays at the
   /// recorded speed and pitch.
@@ -119,6 +141,7 @@ void main() {
     for (final definition in instruments['definitions'] as List) {
       (definition as Map)['buttonNotes'] = [60];
     }
+    withoutLayers(converted);
     return withRhythmTrack(atRecordedPitch(converted));
   }
 
@@ -737,6 +760,7 @@ void main() {
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
         ..._fadePassNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -754,7 +778,7 @@ void main() {
       expect(conversion!.fromVersion, 22);
       expect(
         conversion.manifest,
-        withRhythmTrack(atRecordedPitch(original))
+        withRhythmTrack(atRecordedPitch(withoutLayers(original)))
           ..remove('pedalBindings')
           ..['trackNames'] = <String, dynamic>{}
           ..['trackMonitorThrough'] = <String, dynamic>{}
@@ -768,6 +792,7 @@ void main() {
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
         ..._fadePassNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
     });
@@ -783,7 +808,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 23);
       expect(conversion.manifest, <String, dynamic>{
-        ...withRhythmTrack(atRecordedPitch(original)),
+        ...withRhythmTrack(atRecordedPitch(withoutLayers(original))),
         'trackNames': {'0': 'Guitar', '4': 'Coro 2'},
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
@@ -795,6 +820,7 @@ void main() {
         ...recordedPitchNotes(bundle.session.tracks.length),
         _rhythmNote,
         ..._fadePassNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.trackNames, names);
       final current = await repo().read(copyFixture('v24_track_names'));
@@ -808,14 +834,18 @@ void main() {
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion!.fromVersion, 26);
       expect(conversion.manifest, <String, dynamic>{
-        ...original,
+        ...withoutLayers(original),
         'version': Session.formatVersion,
         'rhythmTracks': [0],
         'defaultFadePasses': 1.0,
         'trackFadePassOverrides': <String, dynamic>{},
       });
       expect(conversion.changes, isEmpty);
-      expect(conversion.notes, [_rhythmNote, ..._fadePassNotes]);
+      expect(conversion.notes, [
+        _rhythmNote,
+        ..._fadePassNotes,
+        ..._layerNotes,
+      ]);
       expect(bundle.session.rhythmTracks, {0});
     });
 
@@ -873,7 +903,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 24);
       expect(conversion.manifest, <String, dynamic>{
-        ...withRhythmTrack(atRecordedPitch(original)),
+        ...withRhythmTrack(atRecordedPitch(withoutLayers(original))),
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
       });
@@ -883,13 +913,14 @@ void main() {
         ...recordedPitchNotes(5),
         _rhythmNote,
         ..._fadePassNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
       // Everything else is what the same rig saved with the setting reads as.
       final current = manifestOf(copyFixture('v25_monitor_through'));
       expect(bundle.session.toJson(), {
-        ...withRhythmTrack(atRecordedPitch(current)),
+        ...withRhythmTrack(atRecordedPitch(withoutLayers(current))),
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
       });
@@ -904,7 +935,10 @@ void main() {
       expect(
         conversion.manifest,
         withRhythmTrack(
-          atRecordedPitch({...original, 'version': Session.formatVersion}),
+          atRecordedPitch({
+            ...withoutLayers(original),
+            'version': Session.formatVersion,
+          }),
         ),
       );
       expect(conversion.changes, isEmpty);
@@ -912,6 +946,7 @@ void main() {
         ...recordedPitchNotes(5),
         _rhythmNote,
         ..._fadePassNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.speed, SpeedFactor.normal);
       expect(bundle.session.transposeBypass, isFalse);
@@ -927,7 +962,7 @@ void main() {
         copyFixture('v27_rhythm_tracks'),
       );
       expect(conversion!.fromVersion, 27);
-      expect(conversion.notes, _fadePassNotes);
+      expect(conversion.notes, [..._fadePassNotes, ..._layerNotes]);
       expect(bundle.session.defaultFadeDurationMs, 6000);
       expect(bundle.session.trackFadeDurationOverrides, {1: 2500});
       expect(bundle.session.defaultFadePasses, 1);
@@ -942,10 +977,10 @@ void main() {
         final (:bundle, :conversion) = await repo().open(dir);
         expect(conversion!.fromVersion, 28);
         expect(conversion.manifest, {
-          ...original,
+          ...withoutLayers(original),
           'version': Session.formatVersion,
         });
-        expect(conversion.notes, isEmpty);
+        expect(conversion.notes, _layerNotes);
         final sound =
             bundle.session.instruments.definitions[2].sound
                 as SessionAbletonSound;
@@ -956,11 +991,16 @@ void main() {
     );
 
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v29_rack_sound');
+      final dir = copyFixture('v30_layers');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
       expect(bundle.session, Session.fromJson(manifestOf(dir)));
+      expect(bundle.session.instruments.definitions.map((i) => i.midi.layer), [
+        false,
+        true,
+        false,
+      ]);
       expect(bundle.session.rhythmTracks, {0, 2});
       expect(bundle.session.defaultFadePasses, 0.5);
       expect(bundle.session.trackFadePassOverrides, {2: 4.0});
@@ -1095,6 +1135,8 @@ void main() {
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
+        (m) => (_first((m['instruments'] as Map)['definitions'])['midi'] as Map)
+            .remove('layer'),
         (m) => m.remove('trackNames'),
         (m) => m['trackNames'] = {'8': 'Out of range'},
         (m) => m['trackNames'] = {'0': 1},
@@ -1106,7 +1148,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v29_rack_sound'));
+        final manifest = manifestOf(copyFixture('v30_layers'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

@@ -2639,6 +2639,41 @@
             }
         }
     },
+    "stageKeyboard": "Keyboard",
+    "@stageKeyboard": {
+        "description": "Under the instrument name on the stage top band when it is the only one the MIDI keyboard can play."
+    },
+    "stageKeyboardPlace": "{number} of {total} · Next: {next}",
+    "@stageKeyboardPlace": {
+        "description": "Under the instrument name on the stage top band: which one of the instruments the MIDI keyboard changes between it is, and the one Next instrument goes to.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "total": {
+                "type": "int"
+            },
+            "next": {
+                "type": "String"
+            }
+        }
+    },
+    "stageKeyboardChoose": "Choose an instrument",
+    "@stageKeyboardChoose": {
+        "description": "Accessible name of the stage top band button that names the instrument the MIDI keyboard plays."
+    },
+    "stageKeyboardPlays": "The keyboard plays",
+    "@stageKeyboardPlays": {
+        "description": "Title of the stage panel that chooses the instrument the MIDI keyboard plays."
+    },
+    "stageKeyboardAlwaysOn": "Always on",
+    "@stageKeyboardAlwaysOn": {
+        "description": "Heading over the instruments the MIDI keyboard always plays, in the stage panel that chooses its instrument."
+    },
+    "stageKeyboardAllInstruments": "All instruments",
+    "@stageKeyboardAllInstruments": {
+        "description": "Opens Instruments from the stage panel that chooses the instrument the MIDI keyboard plays."
+    },
     "stageTempoPanelLabel": "Tempo, count-in and click",
     "@stageTempoPanelLabel": {
         "description": "Accessible name of the panel the stage footer's tempo opens."
@@ -8006,6 +8041,18 @@
                 "type": "int"
             }
         }
+    },
+    "instrumentsLayer": "Layer",
+    "@instrumentsLayer": {
+        "description": "Played by: the switch that has a MIDI device always play the instrument, whichever one the keyboard plays. Also the tag of such an instrument in the stage panel."
+    },
+    "instrumentsLayerOn": "Always plays, whichever instrument you choose.",
+    "@instrumentsLayerOn": {
+        "description": "Under Layer while it is on."
+    },
+    "instrumentsLayerOff": "Plays only when you choose it.",
+    "@instrumentsLayerOff": {
+        "description": "Under Layer while it is off."
     },
     "instrumentsUseMidi": "Play from MIDI",
     "@instrumentsUseMidi": {
@@ -13931,6 +13978,14 @@
     "@actionBackingForward": {
         "description": "Assignable action: move the backing file ten seconds on."
     },
+    "actionInstrumentNext": "Next instrument",
+    "@actionInstrumentNext": {
+        "description": "Assignable action: the MIDI keyboard plays the next instrument."
+    },
+    "actionInstrumentPrevious": "Previous instrument",
+    "@actionInstrumentPrevious": {
+        "description": "Assignable action: the MIDI keyboard plays the instrument before."
+    },
     "actionBackingEnd": "Backing at the end",
     "@actionBackingEnd": {
         "description": "Assignable action: change what happens at the end of the file (Stop, Repeat, Next)."
@@ -14199,6 +14254,14 @@
     "actionHelpNewSession": "Saves this session and starts an empty one",
     "@actionHelpNewSession": {
         "description": "The line under New session in the pedal action chooser."
+    },
+    "actionHelpInstrumentNext": "The keyboard plays the next one",
+    "@actionHelpInstrumentNext": {
+        "description": "The line under Next instrument in the pedal action chooser."
+    },
+    "actionHelpInstrumentPrevious": "The keyboard plays the one before",
+    "@actionHelpInstrumentPrevious": {
+        "description": "The line under Previous instrument in the pedal action chooser."
     },
     "actionHelpBackingEnd": "Changes it: stop, repeat or next file",
     "@actionHelpBackingEnd": {

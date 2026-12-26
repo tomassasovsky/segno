@@ -10013,6 +10013,10 @@ final class le_inst_route extends ffi.Struct {
   @ffi.Int32()
   external int midi_enabled;
 
+  /// 0/1: starts nothing; what it holds goes on
+  @ffi.Int32()
+  external int resting;
+
   /// 0..LE_MAX_MIDI_PORTS-1
   @ffi.Int32()
   external int port;

@@ -200,7 +200,6 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
 }) {
   final l10n = context.l10n;
   final rig = context.read<ControlCubit>().state.rig;
-  final instruments = instrumentActions(rig.instrumentNotes);
   return showActionChooser<ControlAction>(
     context,
     title: title,
@@ -211,21 +210,11 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
           label: controlActionGroupLabel(l10n, group),
           id: group.name,
           choices: [
-            for (final action in controlActionsIn(group))
-              PedalChoice(
-                value: action,
-                id: action.key,
-                label: controlActionLabel(l10n, trackNames, action),
-                detail: controlActionDetail(l10n, action),
-              ),
-          ],
-        ),
-      if (instruments.isNotEmpty)
-        PedalChoiceGroup(
-          label: controlActionGroupLabel(l10n, ControlActionGroup.instruments),
-          id: ControlActionGroup.instruments.name,
-          choices: [
-            for (final action in instruments)
+            for (final action in [
+              ...controlActionsIn(group),
+              if (group == ControlActionGroup.instruments)
+                ...instrumentActions(rig.instrumentNotes),
+            ])
               PedalChoice(
                 value: action,
                 id: action.key,

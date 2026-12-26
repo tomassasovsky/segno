@@ -121,12 +121,14 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     emit(state.copyWith(ports: _ports(connection, state.midi.deviceId)));
   }
 
-  /// The other instruments whose MIDI plays from [midi]'s device on an
-  /// overlapping channel and range.
+  /// The other instruments that sound together with this one: one of the two
+  /// is a layer, and both play from [midi]'s device on an overlapping
+  /// channel and range.
   List<String> _layered(MidiNoteInput midi) => [
     for (final other in _settings.confirmed.instruments)
       if (other.id != state.instrumentId &&
           other.midi.enabled &&
+          (other.midi.layer || midi.layer) &&
           other.midi.deviceId != null &&
           other.midi.deviceId == midi.deviceId &&
           (other.midi.channel == null ||

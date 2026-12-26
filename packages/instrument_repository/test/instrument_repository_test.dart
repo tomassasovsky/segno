@@ -189,6 +189,76 @@ void main() {
     });
   });
 
+  group('the instrument the keyboard plays', () {
+    Instrument played(String id, int slot, {bool layer = false}) => Instrument(
+      id: id,
+      slot: slot,
+      name: id,
+      sound: patch('pad'),
+      midi: MidiNoteInput(enabled: true, layer: layer, deviceId: 'kb'),
+    );
+    List<int> playing() => [
+      for (final (slot, route)
+          in engine.simulatedRoutes.indexed)
+        if (route.midiEnabled && !route.resting) slot,
+    ];
+
+    setUp(() async {
+      plug('kb');
+      repository.apply(
+        InstrumentsWorkingCopy(
+          instruments: [
+            played('bass', 0),
+            played('pads', 1, layer: true),
+            played('lead', 2),
+          ],
+        ),
+      );
+      await pump();
+    });
+
+    test('is the first, with the layers', () {
+      expect(repository.state.chosen!.id, 'bass');
+      expect(repository.state.choices.map((i) => i.id), ['bass', 'lead']);
+      expect(repository.state.layers.map((i) => i.id), ['pads']);
+      expect(playing(), [0, 1]);
+    });
+
+    test('changes to the next and the one before, round the ends', () {
+      expect(repository.chooseBy(1), isTrue);
+      expect(playing(), [1, 2]);
+      expect(repository.chooseBy(1), isTrue);
+      expect(playing(), [0, 1]);
+      expect(repository.chooseBy(-1), isTrue);
+      expect(repository.state.chosen!.id, 'lead');
+    });
+
+    test('is not a layer, or an instrument that is gone', () {
+      expect(repository.choose('pads'), isFalse);
+      expect(repository.choose('nobody'), isFalse);
+      expect(playing(), [0, 1]);
+    });
+
+    test('is the first again once the chosen one is gone, and with one there '
+        'is nothing to change to', () {
+      repository
+        ..choose('lead')
+        ..apply(InstrumentsWorkingCopy(instruments: [played('bass', 0)]));
+      expect(repository.state.chosen!.id, 'bass');
+      expect(repository.chooseBy(1), isFalse);
+      repository.apply(const InstrumentsWorkingCopy());
+      expect(repository.state.chosen, isNull);
+      expect(repository.chooseBy(1), isFalse);
+    });
+
+    test('goes back to the first with chooseFirst', () {
+      repository
+        ..choose('lead')
+        ..chooseFirst();
+      expect(playing(), [0, 1]);
+    });
+  });
+
   group('live feedback', () {
     test('reports the monitor peaks on the first snapshot', () async {
       expect(repository.latestMonitorPeaks, isEmpty);

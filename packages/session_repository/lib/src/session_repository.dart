@@ -135,6 +135,7 @@ SessionInstruments _detachedInstruments(
         },
         midi: SessionMidiInput(
           enabled: i.midi.enabled,
+          layer: i.midi.layer,
           low: i.midi.low,
           high: i.midi.high,
           deviceId: i.midi.deviceId,

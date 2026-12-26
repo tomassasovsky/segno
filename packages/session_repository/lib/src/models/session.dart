@@ -1312,8 +1312,8 @@ class Session {
   /// Since 28 (SEG-192) it carries the Fade times in loop passes beside those
   /// in seconds; which of the two is in use is the console's. Since 29
   /// (SEG-109) a Live device's sound keeps its wavetables, samples and
-  /// effects.
-  static const int formatVersion = 29;
+  /// effects. Since 30 (SEG-308) an instrument says whether it is a layer.
+  static const int formatVersion = 30;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';

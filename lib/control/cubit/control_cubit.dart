@@ -4459,6 +4459,10 @@ class ControlCubit({
       case ControlCommand.backingForward:
       case ControlCommand.backingEnd:
         return _runBacking(command);
+      case ControlCommand.instrumentNext:
+        return _instruments?.chooseBy(1) ?? false;
+      case ControlCommand.instrumentPrevious:
+        return _instruments?.chooseBy(-1) ?? false;
     }
   }
 
