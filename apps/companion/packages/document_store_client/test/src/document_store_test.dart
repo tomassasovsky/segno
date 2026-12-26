@@ -164,5 +164,15 @@ void main() {
       expect(folder, startsWith(root.path));
       expect(Directory(folder).existsSync(), isTrue);
     });
+
+    test('has a temporary root of its own without one', () async {
+      final store = FakeDocumentStore();
+      addTearDown(() => Directory(store.root).delete(recursive: true));
+
+      final folder = await store.folder('takes');
+
+      expect(folder, startsWith(Directory.systemTemp.path));
+      expect(Directory(folder).existsSync(), isTrue);
+    });
   });
 }
