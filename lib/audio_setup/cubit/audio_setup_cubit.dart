@@ -1125,8 +1125,11 @@ class AudioSetupCubit({
       emit(state.copyWith(sharedPortDevice: '', sharedPortDismissed: false));
       return;
     }
-    final playback = state.playbackDeviceId;
-    final capture = state.captureDeviceId;
+    // What is open, not the state's pins: those are read when the page's
+    // state is made, before the interface is there on a start without it.
+    final open = _repository.lastEngineConfig;
+    final playback = open?.playbackDeviceId ?? '';
+    final capture = open?.captureDeviceId ?? '';
     final now = (
       playback: playback,
       capture: capture,

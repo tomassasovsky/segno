@@ -154,6 +154,28 @@ void main() {
       expect(looked, [2]);
     });
 
+    test('names an interface that was not plugged in at the start', () async {
+      const config = EngineConfig(
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,0',
+      );
+      when(() => repository.state).thenReturn(const LooperState());
+      when(() => repository.lastEngineConfig).thenReturn(null);
+      final devices = repository.devices();
+      when(repository.devices).thenReturn(const []);
+      final cubit = console();
+      await tick(const EngineStatus());
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      expect(looked, isEmpty);
+
+      // Plugged in: the recovery starts the engine on the saved config.
+      when(repository.devices).thenReturn(devices);
+      when(() => repository.lastEngineConfig).thenReturn(config);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(looked, [2]);
+    });
+
     test('says nothing on the right port', () {
       shared = false;
       expect(console().state.sharedPortDevice, isEmpty);
@@ -239,6 +261,9 @@ void main() {
         ]);
         final cubit = console()..dismissSharedPort();
         expect(cubit.state.sharedPortDevice, input);
+        when(() => repository.lastEngineConfig).thenReturn(
+          const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':4,0'),
+        );
         cubit
           ..editDevice(playbackDeviceId: ':2,0', captureDeviceId: ':4,0')
           ..applyDraft();
