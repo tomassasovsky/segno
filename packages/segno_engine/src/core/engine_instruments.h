@@ -26,6 +26,8 @@ int le_instruments_create(le_engine* e);
  * le_tension or le_collision. For tests and the slot code; the audio thread owns it once the engine runs.
  * NULL for an unknown device or slot. */
 void* le_instruments_device(le_engine* e, int32_t device, int32_t slot);
+/* The setting thread, now and then: frees what the audio thread has let go. */
+void le_instruments_collect(le_engine* e);
 
 /* Frees what le_instruments_create allocated (le_engine_destroy). */
 void le_instruments_destroy(le_engine* e);

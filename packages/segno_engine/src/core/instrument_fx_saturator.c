@@ -368,6 +368,12 @@ static void sat_process(void* d, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t sat_latency(int32_t sample_rate, const float* v) {
+  (void)sample_rate;
+  /* the curve's own is nearer 3: its wet sound is a frame behind its dry */
+  return v[LE_IFX_SAT_OVERSAMPLING] != 0.0f ? 2 : 0;
+}
+
 const le_inst_fx le_ifx_saturator = {
     .id = LE_INST_FX_SATURATOR,
     .params = LE_IFX_SAT_PARAMS,
@@ -378,4 +384,5 @@ const le_inst_fx le_ifx_saturator = {
     .set_values = sat_set_values,
     .reset = sat_reset,
     .process = sat_process,
+    .latency = sat_latency,
 };

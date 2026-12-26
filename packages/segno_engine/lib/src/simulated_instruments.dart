@@ -352,6 +352,31 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// The chains each slot's rack was last handed.
+  final List<List<InstrumentRackChain>> _racks = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The chains [slot]'s rack was last handed.
+  List<InstrumentRackChain> simulatedRack(int slot) => _racks[slot];
+
+  @override
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
+  }) {
+    instrumentCalls.add('setInstrumentRack');
+    if (!_validSlot(slot) ||
+        chains.length > kRackChainsMax ||
+        chains.any((chain) => !chain.isValid)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _racks[slot] = List.unmodifiable(chains);
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setInstrumentDeviceParams({
     required int slot,

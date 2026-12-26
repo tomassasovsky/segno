@@ -5729,6 +5729,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_WAVETABLE 8
 #define LE_INST_DEVICE_SAMPLER 9
 #define LE_INST_DEVICE_IMPULSE 10
+#define LE_INST_DEVICE_RACK 11
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6900,12 +6901,12 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER or _IMPULSE) with
- * `values`
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE or
+ * _RACK) with `values`
  * (the device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
  * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
- * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS; NULL: the
+ * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS, none for a rack; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6933,7 +6934,9 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
                                                          int32_t slot,
                                                          const float* values);
 
-/* Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable:
+/* Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable (with
+ * `chain` 0 or more: of that chain of the rack the slot was begun last,
+ * le_engine_begin_instrument_rack; -1: of the slot itself):
  * `frames` frames of 1024 samples, frame after frame (at most 256; 0 frames
  * goes back to the built-in table: a sine, a triangle, a saw and a square).
  * Built into spectra on the calling thread, off the audio thread, and taken
@@ -6941,10 +6944,12 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
  * over, whatever device it plays meanwhile. Returns LE_OK or LE_ERR_INVALID
  * (a bad slot, oscillator or frame count, or NULL samples for frames). */
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
-                                                     int32_t osc, const float* samples,
+                                                     int32_t chain, int32_t osc, const float* samples,
                                                      int32_t frames);
 
-/* The sample player's samples for slot `slot`, handed over in three calls,
+/* The sample player's samples for slot `slot`, handed over in three calls
+ * (with `chain` 0 or more, for that chain of the rack begun last on the slot,
+ * le_engine_begin_instrument_rack; -1: for the slot itself),
  * all off the audio thread and from one thread at a time:
  * le_engine_begin_instrument_samples starts a new set (dropping a set begun
  * and not committed), le_engine_add_instrument_sample copies one zone into
@@ -6966,17 +6971,17 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
  * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
-LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
-                                                  const float* zone, const int16_t* int16,
+                                                  int32_t chain, const float* zone, const int16_t* int16,
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
                                                   int32_t marker_count);
-LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
-/* The drum sampler's samples for slot `slot`, handed over as the sample
- * player's are (le_engine_begin_instrument_samples): begin, one add for
+/* The drum sampler's samples for slot `slot` or a chain of its rack, handed
+ * over as the sample player's are (le_engine_begin_instrument_samples): begin, one add for
  * each pad that has a sample, commit. A pad given no sample is silent.
  * `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
  * le_impulse_zone_setting order; a pad given two samples plays the last.
@@ -6986,14 +6991,14 @@ LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t
  * Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
  * not added). */
-LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
 LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
-                                               const double* zone, const int16_t* int16,
+                                               int32_t chain, const double* zone, const int16_t* int16,
                                                const float* float32, int32_t frames,
                                                int32_t channels, int32_t sample_rate,
                                                const int32_t* markers,
                                                int32_t marker_count);
-LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* ---- The effects after an instrument (SEG-109) ----------------------------
  * A slot plays its instrument through a strip of effects in series, as a
@@ -7798,6 +7803,76 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
                                                          int32_t index, int32_t effect,
                                                          const float* values);
+
+/* ---- Racks (SEG-109) -------------------------------------------------------
+ * LE_INST_DEVICE_RACK plays several instruments side by side: chains, each an
+ * instrument with its own effects, that play the notes in their ranges; pads,
+ * chains that answer one key; and returns, chains that play what the others
+ * send them. A chain may hold a rack in place of an instrument.
+ *
+ * A rack is handed over whole, off the audio thread and from one thread at a
+ * time: le_engine_begin_instrument_rack, then for each chain
+ * le_engine_add_rack_chain and what it plays (its effects, its samples or
+ * wavetables with the chain's number), then
+ * le_engine_commit_instrument_rack. le_engine_set_instrument_device with
+ * LE_INST_DEVICE_RACK (which takes no values) then has the slot play it. */
+
+/* The most chains one rack holds, returns and nested chains included. */
+#define LE_INST_CHAINS_MAX 128
+/* The most returns one rack has. */
+#define LE_INST_SENDS_MAX 6
+#define LE_INST_CHOKE_GROUPS 16
+
+/* The keys or velocities `lo`..`hi` (0..127) a chain plays: at their own
+ * velocity from `fade_lo` to `fade_hi`, and softer towards the ends. */
+typedef struct le_inst_range {
+  int32_t lo, hi;
+  int32_t fade_lo, fade_hi;
+} le_inst_range;
+
+typedef struct le_inst_chain {
+  int32_t rack;      /* the chain that is the rack this is in, added before it,
+                      * or -1 for the slot's own */
+  int32_t device;    /* LE_INST_DEVICE_*, LE_INST_DEVICE_RACK for a rack of the
+                      * chains that name it, LE_INST_DEVICE_NONE for a return */
+  int32_t is_return; /* 0/1; a return is given no notes, only its rack, where
+                      * it plays and what it sends */
+  int32_t pad_note;  /* the only key a pad answers, 0..127; -1: no pad */
+  int32_t play_note; /* the note a pad plays its instrument at */
+  int32_t choke;     /* a pad silences the others of its group: 1..16, 0 none */
+  int32_t out;       /* the return it plays into, 0 the first added; -1: the
+                      * rack's sound */
+  le_inst_range key; /* of a chain that is no pad, as `velocity` */
+  le_inst_range velocity;
+  float send[LE_INST_SENDS_MAX]; /* gains to its rack's returns, in the order
+                                  * they are added: 0..4 */
+} le_inst_chain;
+
+/* Starts a rack for `slot`, dropping one begun and not committed. */
+LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot);
+
+/* Adds `chain` with its instrument's `values` (as
+ * le_engine_set_instrument_device takes them; NULL: the defaults). Returns
+ * its number, 0 or more, or an error (below). */
+LE_EXPORT int32_t le_engine_add_rack_chain(le_engine* engine, int32_t slot,
+                                           const le_inst_chain* chain, const float* values);
+
+/* The effects chain `chain` plays through, its volume and pan last, as
+ * le_engine_set_instrument_effects takes them. What it sends its returns is
+ * what comes out of them. */
+LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t slot,
+                                                   int32_t chain, const int32_t* effects,
+                                                   int32_t count, const float* values,
+                                                   const le_inst_fx_sound* sounds);
+
+/* Hands the rack over: the audio thread takes it at the slot's next block, in
+ * place of the one before, which fades out. A rack without chains plays
+ * nothing, and lets the one before go.
+ *
+ * Each returns LE_OK, LE_ERR_INVALID (a bad slot, chain or value, no rack
+ * begun: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
+ * or LE_ERR_NOT_RUNNING before configure. */
+LE_EXPORT int32_t le_engine_commit_instrument_rack(le_engine* engine, int32_t slot);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

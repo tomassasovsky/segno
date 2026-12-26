@@ -300,6 +300,7 @@ void main() {
     final values = <String, double>{'Filter_Frequency': 440};
     final drive = <String, double>{'PreDrive': 6};
     final root = <String, double>{'RootKey': 60};
+    final sends = <double>[0.5];
     final pending = repoFor(engine).save(
       '${tempDir.path}/device',
       settings: SessionSettings(
@@ -317,6 +318,24 @@ void main() {
                 effects: [
                   SessionSoundEffect(device: 'Saturator', values: drive),
                 ],
+                chains: [
+                  SessionSoundChain(
+                    sound: SessionAbletonSound(
+                      device: 'Drift',
+                      preset: 'Kick',
+                      values: values,
+                    ),
+                    sends: sends,
+                  ),
+                ],
+                returns: [
+                  SessionSoundReturn(
+                    effects: [
+                      SessionSoundEffect(device: 'Saturator', values: drive),
+                    ],
+                    sends: sends,
+                  ),
+                ],
               ),
               midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
@@ -329,11 +348,16 @@ void main() {
     values['Filter_Frequency'] = 880;
     drive['PreDrive'] = 12;
     root['RootKey'] = 48;
+    sends[0] = 1;
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionAbletonSound;
     expect(sound.values, {'Filter_Frequency': 440});
     expect(sound.zones.single.values, {'RootKey': 60});
     expect(sound.effects.single.values, {'PreDrive': 6});
+    expect(sound.chains.single.sound.values, {'Filter_Frequency': 440});
+    expect(sound.chains.single.sends, [0.5]);
+    expect(sound.returns.single.effects.single.values, {'PreDrive': 6});
+    expect(sound.returns.single.sends, [0.5]);
     expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
   });
 
