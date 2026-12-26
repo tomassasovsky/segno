@@ -154,12 +154,13 @@ static void test_sampler_no_samples(void) {
 
 /* At the root key, with the sample at the engine's rate, the reader steps
  * one frame a sample: the output is the sample times the voice's gain,
- * bit for bit, nearest or linear. An octave up reads every other frame. */
+ * bit for bit, whatever the interpolation. An octave up reads every other
+ * frame. */
 static void test_sampler_rates(void) {
   printf("test_sampler_rates\n");
   enum { N = 1500 };
   static float l[N], r[N];
-  for (int32_t mode = 0; mode < 3; ++mode) {
+  for (int32_t mode = 0; mode < 4; ++mode) {
     smp_reference(&g_smp, 0, (double)OPR_SR, 1);
     smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
     CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
@@ -174,7 +175,7 @@ static void test_sampler_rates(void) {
     CHECK(same);
   }
   smp_reference(&g_smp, 0, (double)OPR_SR, 1);
-  smp_set(&g_smp, LE_SMP_INTERPOLATION, 0.0f);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 3.0f);
   CHECK(le_sampler_note_on(&g_smp, 1, 72, 100, 0) == 0);
   CHECK(g_smp.voices[0].inc == (int64_t)2 << 32);
   const float g = g_smp.voices[0].gl;
@@ -182,6 +183,54 @@ static void test_sampler_rates(void) {
   int every_other = 1;
   for (int32_t i = 0; i < N; ++i) every_other &= l[i] == g_smp_f[2 * i] * g;
   CHECK(every_other);
+}
+
+/* The peak of a tone of `cycles` per frame, read 3.5 frames a sample. */
+static float smp_fast_tone(int32_t mode, double cycles) {
+  enum { FRAMES = 40000, N = 8000 };
+  static float x[FRAMES], l[N], r[N];
+  for (int32_t i = 0; i < FRAMES; ++i) x[i] = (float)sin(2.0 * M_PI * cycles * i);
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, FRAMES, 60);
+  CHECK(le_sampler_begin_samples(&g_smp) == 0);
+  CHECK(le_sampler_add_sample(&g_smp, z, NULL, x, FRAMES, 1, 3.5 * OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(&g_smp) == 0);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, N);
+  return opr_peak(l + 100, N - 200) / g_smp.voices[0].gl;
+}
+
+/* The best interpolation holds back what the faster rate would fold over,
+ * which the cubic lets through, and keeps what is below it. */
+static void test_sampler_best_interpolation(void) {
+  printf("test_sampler_best_interpolation\n");
+  CHECK(smp_fast_tone(2, 0.3) > 0.2f);
+  CHECK(smp_fast_tone(3, 0.3) < 1e-3f);
+  CHECK(fabsf(smp_fast_tone(3, 0.02) - 0.99f) < 0.01f);
+}
+
+/* A one-shot whose fade-out lasts longer than its sample fades from the
+ * first frame, no louder than the sample. */
+static void test_sampler_oneshot_long_fade(void) {
+  printf("test_sampler_oneshot_long_fade\n");
+  static float x[SMP_FRAMES], l[SMP_FRAMES], r[SMP_FRAMES];
+  for (int32_t i = 0; i < SMP_FRAMES; ++i) x[i] = 0.5f;
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  CHECK(le_sampler_begin_samples(&g_smp) == 0);
+  CHECK(le_sampler_add_sample(&g_smp, z, NULL, x, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(&g_smp) == 0);
+  smp_set(&g_smp, LE_SMP_PLAYBACK_MODE, 1.0f);
+  smp_set(&g_smp, LE_SMP_ONE_SHOT_FADE_IN, 0.0f);
+  smp_set(&g_smp, LE_SMP_ONE_SHOT_FADE_OUT, 2000.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const float g = g_smp.voices[0].gl;
+  le_sampler_render(&g_smp, l, r, SMP_FRAMES);
+  CHECK(opr_peak(l, SMP_FRAMES) <= 0.5f * g * 1.0001f);
+  CHECK(l[SMP_FRAMES / 4] > 0.1f * g && l[SMP_FRAMES / 4] > 2.0f * l[SMP_FRAMES - 200]);
 }
 
 /* Linear interpolation halfway: a sample at half the engine's rate lands
@@ -198,7 +247,7 @@ static void test_sampler_linear_and_int16(void) {
   CHECK(l[0] == g_smp_f[0] * g);
   CHECK(l[1] == fmaf(g_smp_f[0], 0.5f, g_smp_f[1] * 0.5f) * g);
   CHECK(l[7] == fmaf(g_smp_f[3], 0.5f, g_smp_f[4] * 0.5f) * g);
-  for (int32_t mode = 1; mode < 3; ++mode) {
+  for (int32_t mode = 1; mode < 4; ++mode) {
     for (int k = 0; k < 2; ++k) {
       smp_reference(&g_smp, k, (double)OPR_SR * 0.7, 2);
       smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
@@ -1324,6 +1373,8 @@ static void run_sampler_tests(void) {
   test_sampler_loop_detune();
   test_sampler_no_samples();
   test_sampler_rates();
+  test_sampler_best_interpolation();
+  test_sampler_oneshot_long_fade();
   test_sampler_linear_and_int16();
   test_sampler_loop_and_release();
   test_sampler_voices();

@@ -179,6 +179,88 @@ static void test_rack_returns(void) {
   CHECK(fabsf(rck_with_returns(last, -1) - 2.25f * dry) < 1e-3f * dry);
 }
 
+/* A limiter that a quiet note leaves as it is, its look-ahead late. */
+static void rck_limiter(int32_t chain) {
+  const int32_t fx = LE_INST_FX_LIMITER;
+  CHECK(le_rack_set_effects(&g_rck, chain, &fx, 1, NULL, NULL) == LE_OK);
+}
+
+/* Where rck_lined_up puts the limiter. */
+enum { RCK_NOWHERE, RCK_ON_CHAIN, RCK_IN_A_RACK, RCK_ON_FED, RCK_ON_UNFED };
+
+/* A chain hard left beside one hard right, the limiter at `where`: the left
+ * of a note, played in blocks of `block`, in `out`. */
+static void rck_lined_up(int32_t where, int32_t block, float* out) {
+  rck_begin();
+  le_inst_chain c = rck_chain(-1);
+  rck_mixer(rck_add(&c), 0.1f, -1.0f);
+  if (where == RCK_IN_A_RACK) {
+    const le_inst_chain in = {.rack = -1, .device = LE_INST_DEVICE_RACK, .pad_note = -1,
+                              .key = {0, 127, 0, 127}, .velocity = {0, 127, 0, 127}, .out = -1};
+    c.rack = rck_add(&in);
+  }
+  if (where == RCK_ON_FED) c.send[0] = 0.1f;
+  const int32_t right = rck_add(&c);
+  if (where == RCK_ON_CHAIN || where == RCK_IN_A_RACK) {
+    const int32_t fx[2] = {LE_INST_FX_MIXER, LE_INST_FX_LIMITER};
+    float v[LE_IFX_MIXER_PARAMS + LE_IFX_LIM_PARAMS] = {1.0f, 0.1f, 1.0f};
+    CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v + LE_IFX_MIXER_PARAMS, LE_IFX_LIM_PARAMS) ==
+          LE_OK);
+    CHECK(le_rack_set_effects(&g_rck, right, fx, 2, v, NULL) == LE_OK);
+  } else {
+    rck_mixer(right, 0.1f, 1.0f);
+  }
+  if (where == RCK_ON_FED || where == RCK_ON_UNFED) {
+    const le_inst_chain ret = {.rack = -1, .is_return = 1, .out = -1};
+    rck_limiter(rck_add(&ret));
+  }
+  rck_play();
+  le_rack_note_on(&g_rck, 1, 60, 100, 0);
+  for (int32_t at = 0; at < RCK_N; at += block) {
+    const int32_t n = RCK_N - at < block ? RCK_N - at : block;
+    le_rack_render(&g_rck, g_rck_l + at, g_rck_r + at, n);
+  }
+  memcpy(out, g_rck_l, sizeof(g_rck_l));
+}
+
+/* What meets where chains add up meets in time: a chain waits for one whose
+ * effects play late, for one inside a rack, and for a return, unless nothing
+ * plays into that. */
+static void test_rack_chains_line_up(void) {
+  printf("test_rack_chains_line_up\n");
+  static float dry[RCK_N], wet[RCK_N];
+  enum { LATE = 64 };
+  rck_lined_up(RCK_NOWHERE, 256, dry);
+  rck_end();
+  CHECK(drift_peak(dry, RCK_N) > 1e-4f);
+  for (int32_t where = RCK_ON_CHAIN; where <= RCK_ON_UNFED; ++where) {
+    for (int32_t block = 256; block > 30; block -= 215) {
+      rck_lined_up(where, block, wet);
+      const int32_t late = where == RCK_ON_UNFED ? 0 : LATE;
+      CHECK(drift_peak(wet, late) < 1e-7f);
+      float off = 0.0f;
+      for (int32_t i = late; i < RCK_N; ++i) off = fmaxf(off, fabsf(wet[i] - dry[i - late]));
+      CHECK(off < 1e-7f);
+      if (where == RCK_ON_CHAIN) {
+        /* both sides at once */
+        off = 0.0f;
+        for (int32_t i = late; i < RCK_N; ++i) off = fmaxf(off, fabsf(g_rck_r[i] - wet[i]));
+        CHECK(off < 0.02f * drift_peak(wet, RCK_N));
+      }
+      /* cut short, what waited plays out without a jump */
+      le_rack_note_on(&g_rck, 2, 60, 100, 0);
+      le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
+      const float before = g_rck_l[RCK_N - 1];
+      le_rack_cut(&g_rck);
+      le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
+      CHECK(fabsf(g_rck_l[0] - before) < 0.1f * drift_peak(dry, RCK_N));
+      le_rack_render(&g_rck, g_rck_l, g_rck_r, RCK_N);
+      CHECK(drift_peak(g_rck_l, RCK_N) == 0.0f);
+      rck_end();
+    }
+  }
+}
+
 /* A rack's chains share the pedals and the voice budget; a set handed over
  * while one plays takes its place without a jump, and an idle chain sleeps. */
 static void test_rack_shares_and_changes(void) {
@@ -270,6 +352,7 @@ static void run_instrument_rack_tests(void) {
   test_rack_chains_play_their_zones();
   test_rack_pads_and_choke();
   test_rack_returns();
+  test_rack_chains_line_up();
   test_rack_shares_and_changes();
   test_engine_rack();
 }

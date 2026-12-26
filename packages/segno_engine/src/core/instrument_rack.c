@@ -43,7 +43,16 @@ typedef struct rack_chain {
   int32_t next;       /* the next chain or return of the same rack, or -1 */
   rack_row row;       /* what a rack holds */
   float* bus;         /* a return's input: RACK_CHUNK frames, left then right */
+  /* The frames its effects play behind, those it is late by where it comes
+   * out, and those it waits so that all that meets there meets in time:
+   * where the rack's chains add up, and at each return. */
+  int32_t latency;
+  int32_t wait, send_wait[LE_INST_SENDS_MAX];
+  float* line; /* what it played last, `line_frames` left then right; NULL:
+                * it waits nowhere */
+  int32_t line_frames;
   /* audio thread */
+  int32_t line_at;   /* where it writes next */
   int32_t fed;       /* a return: whether anything reached `bus` */
   int32_t struck;    /* a pad: whether it has played a note, `origin` */
   uint32_t origin;
@@ -77,6 +86,7 @@ static void free_set(le_rack_set* s) {
     }
     le_rt_free(c->d);
     le_rt_free(c->bus);
+    le_rt_free(c->line);
     le_fx_strip_free(c->strip);
   }
   le_rt_free(s);
@@ -177,6 +187,7 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
   if (result != LE_OK) return result;
   le_fx_strip_free(c->strip);
   c->strip = strip;
+  c->latency = le_fx_strip_latency(strip);
   c->quiet_max = (int32_t)((le_fx_strip_keeps(strip) ? RACK_QUIET_KEEPS : RACK_QUIET_PLAIN) *
                            (float)r->sample_rate);
   return LE_OK;
@@ -212,11 +223,85 @@ static void order_returns(le_rack_set* s, rack_row* row) {
   }
 }
 
+/* Whether `c` plays into return `k`, or with -1 where the rack adds up. */
+static int plays_into(const rack_chain* c, int32_t k) {
+  return k < 0 ? c->is.out < 0 : c->is.out == k || c->is.send[k] > 0.0f;
+}
+
+/* Counts `c` among what meets at `k`. Returns whether it is. */
+static int meet(const rack_chain* c, int32_t k, int32_t* latest) {
+  if (!plays_into(c, k)) return 0;
+  if (c->latency > *latest) *latest = c->latency;
+  return 1;
+}
+
+/* Works out what the chains of a row wait for each other, and returns how
+ * late the row comes out. */
+static int32_t line_up(le_rack_set* s, const rack_row* row) {
+  for (int32_t i = row->first; i >= 0; i = s->c[i].next) {
+    s->c[i].latency += line_up(s, &s->c[i].row);
+  }
+  int32_t in[LE_INST_SENDS_MAX] = {0};
+  /* the returns that something plays into: nothing waits for a silent one */
+  int32_t fed[LE_INST_SENDS_MAX] = {0};
+  for (int32_t at = row->playing; at >= 0; at = s->c[at].next) {
+    int32_t k = 0;
+    while (row->ret[k] != at) ++k;
+    for (int32_t i = row->first; i >= 0; i = s->c[i].next) fed[k] |= meet(&s->c[i], k, &in[k]);
+    /* one that runs after it is heard a chunk late as it is */
+    for (int32_t j = 0; j < row->returns; ++j) {
+      if (fed[j]) fed[k] |= meet(&s->c[row->ret[j]], k, &in[k]);
+    }
+    s->c[at].latency += in[k];
+  }
+  int32_t out = 0;
+  for (int32_t i = row->first; i >= 0; i = s->c[i].next) (void)meet(&s->c[i], -1, &out);
+  for (int32_t k = 0; k < row->returns; ++k) {
+    if (fed[k]) (void)meet(&s->c[row->ret[k]], -1, &out);
+  }
+  for (int32_t n = 0; n < 2; ++n) {
+    for (int32_t i = n == 0 ? row->first : row->playing; i >= 0; i = s->c[i].next) {
+      rack_chain* c = &s->c[i];
+      c->wait = c->is.out < 0 && out > c->latency ? out - c->latency : 0;
+      for (int32_t k = 0; k < row->returns; ++k) {
+        const int32_t w = in[k] - c->latency;
+        c->send_wait[k] = plays_into(c, k) && w > 0 ? w : 0;
+      }
+    }
+  }
+  return out;
+}
+
+/* Gives each chain that waits the line it waits in. */
+static int32_t make_lines(le_rack_set* s) {
+  for (int32_t i = 0; i < s->count; ++i) {
+    rack_chain* c = &s->c[i];
+    int32_t longest = c->wait;
+    for (int32_t k = 0; k < LE_INST_SENDS_MAX; ++k) {
+      if (c->send_wait[k] > longest) longest = c->send_wait[k];
+    }
+    if (longest == 0) continue;
+    c->line_frames = longest + RACK_CHUNK;
+    c->line = (float*)le_rt_alloc_prefaulted(2 * (size_t)c->line_frames * sizeof(float));
+    if (c->line == NULL) return LE_ERR_CAPACITY;
+    /* it sleeps once what waits has been heard too */
+    if (c->quiet_max < c->line_frames) c->quiet_max = c->line_frames;
+  }
+  return LE_OK;
+}
+
 int32_t le_rack_commit(le_rack* r) {
   if (r == NULL || r->building == NULL) return LE_ERR_INVALID;
   le_rack_set* s = r->building;
   order_returns(s, &s->row);
   for (int32_t i = 0; i < s->count; ++i) order_returns(s, &s->c[i].row);
+  (void)line_up(s, &s->row);
+  const int32_t lines = make_lines(s);
+  if (lines != LE_OK) {
+    free_set(s);
+    r->building = NULL;
+    return lines;
+  }
   r->building = NULL;
   /* a set committed before and not taken was never read: freed here */
   free_set(atomic_exchange_explicit(&r->pending, s, memory_order_acq_rel));
@@ -416,6 +501,7 @@ void le_rack_cut(le_rack* r) {
   EACH_INSTRUMENT(r->live, c->dv->cut(c->d);)
   for (int32_t i = 0; r->live != NULL && i < r->live->count; ++i) {
     rack_chain* c = &r->live->c[i];
+    /* what waits in its line plays out: the voices' short fade follows it */
     if (c->strip == NULL || !c->awake) continue;
     le_fx_strip_cut(c->strip);
     c->quiet = 0;
@@ -502,10 +588,38 @@ static void finish(rack_chain* c, float* l, float* r, int32_t n, float bpm, int 
   else if ((c->quiet += n) >= c->quiet_max) c->awake = 0;
 }
 
+/* Adds what `c` played `wait` frames ago to `l` and `r`; the newest of it is
+ * at the end of its line. */
+static void add_late(const rack_chain* c, int32_t wait, float* l, float* r, int32_t n,
+                     float gain) {
+  int32_t at = c->line_at - n - wait;
+  if (at < 0) at += c->line_frames;
+  const int32_t first = c->line_frames - at < n ? c->line_frames - at : n;
+  const float* right = c->line + c->line_frames;
+  add(l, c->line + at, first, gain);
+  add(r, right + at, first, gain);
+  add(l + first, c->line, n - first, gain);
+  add(r + first, right, n - first, gain);
+}
+
+static void keep(rack_chain* c, const float* cl, const float* cr, int32_t n) {
+  const int32_t at = c->line_at;
+  const int32_t first = c->line_frames - at < n ? c->line_frames - at : n;
+  float* right = c->line + c->line_frames;
+  memcpy(c->line + at, cl, sizeof(float) * (size_t)first);
+  memcpy(right + at, cr, sizeof(float) * (size_t)first);
+  memcpy(c->line, cl + first, sizeof(float) * (size_t)(n - first));
+  memcpy(right, cr + first, sizeof(float) * (size_t)(n - first));
+  c->line_at = at + n < c->line_frames ? at + n : at + n - c->line_frames;
+}
+
 /* What a chain or return plays, to where it plays and what it sends. */
-static void hand_on(le_rack_set* s, const rack_row* row, const rack_chain* c, const float* cl,
+static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const float* cl,
                     const float* cr, float* l, float* r, int32_t n) {
-  if (c->is.out < 0) {
+  if (c->line != NULL) keep(c, cl, cr, n);
+  if (c->is.out < 0 && c->wait > 0) {
+    add_late(c, c->wait, l, r, n, 1.0f);
+  } else if (c->is.out < 0) {
     add(l, cl, n, 1.0f);
     add(r, cr, n, 1.0f);
   }
@@ -514,6 +628,10 @@ static void hand_on(le_rack_set* s, const rack_row* row, const rack_chain* c, co
     if (g == 0.0f) continue;
     rack_chain* to = &s->c[row->ret[k]];
     to->fed = to->awake = 1;
+    if (c->send_wait[k] > 0) {
+      add_late(c, c->send_wait[k], to->bus, to->bus + RACK_CHUNK, n, g);
+      continue;
+    }
     add(to->bus, cl, n, g);
     add(to->bus + RACK_CHUNK, cr, n, g);
   }

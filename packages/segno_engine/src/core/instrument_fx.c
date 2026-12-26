@@ -149,6 +149,7 @@ struct le_fx_strip {
   le_fx_strip* next; /* on the retired list */
   int32_t count;
   int32_t fade; /* the frames a change fades over (5 ms) */
+  int32_t latency; /* of its effects that were on when it was built */
   fx_entry e[]; /* `count`, then the instances */
 };
 
@@ -166,6 +167,8 @@ int le_fx_strip_keeps(const le_fx_strip* s) {
   }
   return 0;
 }
+
+int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
 
 static void free_list(le_fx_strip* s) {
   while (s != NULL) {
@@ -222,6 +225,7 @@ int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t cou
       atomic_store_explicit(&e->bits[p], v[p], memory_order_relaxed);
     }
     e->on = e->target = v[0];
+    if (v[0] != 0.0f && e->fx->latency != NULL) strip->latency += e->fx->latency(sample_rate, v);
     e->fx->init(e->d, sample_rate, v);
     if (sounds != NULL && sounds[i].frames > 0) {
       e->loaded = e->fx->load(sample_rate, v, &sounds[i]);
