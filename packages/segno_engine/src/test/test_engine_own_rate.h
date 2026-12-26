@@ -1109,6 +1109,47 @@ static void test_own_rate_prints(void) {
   }
 }
 
+static int own_track_printing(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_track_cache(e, 0, &i);
+  return i.state == LE_CACHE_RENDERING;
+}
+
+/* A pitch step sounds while the print of another track is still being copied,
+ * which takes many polls with 8 lanes kept at their own rate. The print is the
+ * one that starts when a lane has lost its last effect (SEG-310). */
+static void test_own_rate_pitch_step_during_a_print(void) {
+  printf("test_own_rate_pitch_step_during_a_print\n");
+  uint64_t id;
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+  const own_take printed = own_take_ms(0, 600, LE_MAX_LANES, 0);
+  const own_take stepped = own_take_of(0, 1, 0);
+  own_load(&p, 0, &printed);
+  own_load(&p, 1, &stepped);
+  own_commit(&p, 0);
+  for (int t = 0; t < 2; ++t) OWN_OK(&p, le_engine_play(e, t));
+  OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+  OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
+  OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
+  OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
+  own_until(&p, own_track_printed, 0);
+
+  p.block = 256; /* one poll per block, and each copies more of the print */
+  OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 0, 0));
+  own_settle(&p, CACHE_SETTLE + 2 * p.block);
+  CHECK(own_track_printing(p.own));
+  OWN_OK(&p, le_engine_install_transpose(e, 1, 5, &id));
+  own_settle(&p, 48 * LE_CACHE_SOURCE_SETTLE_MS + 2 * p.block);
+  for (int k = 0; k < 200; ++k) {
+    own_settle(&p, p.block);
+    if (tp_effective(p.own, 1) == 5 || !own_track_printing(p.own)) break;
+    test_sleep_ms(100); /* for the worker to render the pitch */
+  }
+  CHECK(tp_effective(p.own, 1) == 5);
+  CHECK(own_track_printing(p.own));
+  own_pair_free(&p);
+}
+
 /* A tempo change with Pitch Unchanged (#1675): from its first frame the image
  * plays through the bridge at its own pitch and level, and the stretch render
  * that takes over is made of the same samples as the twin's. The search
