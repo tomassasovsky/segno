@@ -995,6 +995,37 @@ void main() {
       );
     }, ctrl: {PedalCtrlJack.ctrl1});
 
+    testLive("a track's board says its own footswitch, and takes another "
+        'beside it', (tester, sound) async {
+      const target = FxChainTarget(FxAddress(stage: FxStage.track));
+      FxFootswitches now() => FxFootswitches(
+        sound.control.state.globalBindings,
+        sound.control.state.pedalSetup.external,
+      );
+      Finder says(String words) => find.descendant(
+        of: key('board_whole_footswitch'),
+        matching: find.text(words),
+      );
+      final FxFootswitch fifth = ConsoleFootswitch.all[4];
+      expect(says('Track 1'), findsOneWidget);
+      await tap(tester, key('board_whole_footswitch'));
+      expect(
+        find.text("Track 1 turns GUITAR's effects on and off"),
+        findsOneWidget,
+      );
+      expect(key('board_footswitch_none'), findsNothing);
+      await tap(tester, find.byKey(ValueKey(('board_footswitch', fifth))));
+      expect(now().of(target), [ConsoleFootswitch.all[0], fifth]);
+      // Several are said by their numbers, which leaves the title its room.
+      expect(says('1, 5'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Footswitch, Track 1, Track 5'),
+        findsOneWidget,
+      );
+      await undo(tester, sound);
+      expect(says('Track 1'), findsOneWidget);
+    });
+
     testLive('a tap on its switch turns a pedal off, and undo turns it on', (
       tester,
       sound,
