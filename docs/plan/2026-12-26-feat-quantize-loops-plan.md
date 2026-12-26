@@ -96,7 +96,7 @@ as played until its own correction is ready:
     heard = loop now + decay since the render x (corrected - loop it was made from)
 
 This costs the audio thread two more reads per input, only while a quantized
-track is overdubbed or has a pass waiting. Transposed and retimed tracks still
+track is overdubbed or has a pass waiting. Tracks changed by Transpose or Follow tempo still
 refuse an overdub, as today.
 
 ### Memory
