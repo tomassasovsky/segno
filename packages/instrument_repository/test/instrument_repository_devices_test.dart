@@ -674,6 +674,94 @@ void main() {
       await player.retryMissingSamples();
     });
 
+    group("Hybrid Reverb's response", () {
+      final stereo = LiveSample(
+        channels: 2,
+        sampleRate: 44100,
+        int16: Int16List.fromList([16384, 0, 0, -16384]),
+      );
+      final short = LiveSample(
+        channels: 2,
+        sampleRate: 44100,
+        float32: Float32List.fromList([1, -1]),
+      );
+      AbletonSound reverb(List<String> samples, {double mix = 1}) =>
+          AbletonSound(
+            device: 'Drift',
+            presetName: 'Rack',
+            values: driftSound().values,
+            effects: [
+              AbletonEffect(
+                device: 'Hybrid',
+                values: {...effectOf('Hybrid').values, 'DryWet': mix},
+                samples: samples,
+              ),
+            ],
+          );
+      InstrumentEffectSound? handed() =>
+          engine.simulatedEffects(2).single.sound;
+
+      test('is handed over with it, a file for each side', () async {
+        final (player, ticks) = await start(
+          (place) async => switch (place) {
+            'Samples/L.wav' => stereo,
+            'Samples/R.wav' => short,
+            _ => LiveSample(
+              channels: 1,
+              sampleRate: 44100,
+              int16: Int16List(2),
+            ),
+          },
+        );
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        expect(handed()!.samples, [0.5, 0, 0, -0.5]);
+        expect(handed()!.channels, 2);
+        expect(handed()!.sampleRate, 44100);
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
+        await settle(ticks);
+        expect(handed()!.samples, [0.5, 0, 0, -0.5, 1, 0, -1, 0]);
+        expect(handed()!.channels, 4);
+        // Three channels are no response.
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/Mono.wav'])));
+        await settle(ticks);
+        expect(handed(), isNull);
+        player.apply(copyOf(reverb(const [])));
+        await settle(ticks);
+        expect(handed(), isNull);
+      });
+
+      test('is silent until its files are held, and then sent', () async {
+        final held = {'Samples/L.wav'};
+        final (player, ticks) = await start(
+          (place) async => held.contains(place) ? stereo : null,
+        );
+        player.apply(copyOf(reverb(['Samples/L.wav', 'Samples/R.wav'])));
+        await settle(ticks);
+        expect(handed(), isNull);
+        held.add('Samples/R.wav');
+        await player.retryMissingSamples();
+        await settle(ticks);
+        expect(handed()!.channels, 4);
+      });
+
+      test('read too late, the effects asked for since stand', () async {
+        final gate = Completer<void>();
+        final (player, ticks) = await start((place) async {
+          await gate.future;
+          return stereo;
+        });
+        player.apply(copyOf(reverb(['Samples/L.wav'])));
+        await settle(ticks);
+        player.apply(copyOf(reverb(const [], mix: 0)));
+        await settle(ticks);
+        gate.complete();
+        await settle(ticks);
+        expect(engine.simulatedEffects(2).single.values.last, 0);
+        expect(handed(), isNull);
+      });
+    });
+
     test('with no samples given, a sample player plays silence', () async {
       expect(
         repository.apply(copyOf(sound([zone('Samples/A.wav')]))),

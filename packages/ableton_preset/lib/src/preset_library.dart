@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/hybrid_responses.dart';
 import 'package:ableton_preset/src/impulse_schema.dart';
 import 'package:ableton_preset/src/live_samples.dart';
 import 'package:ableton_preset/src/live_wavetables.dart';
@@ -277,6 +278,8 @@ final class _Walk {
             for (final part in device.sampleParts) ?part[samplerZonePlace]?.raw,
             for (final slot in impulseSamples(device))
               ?slot[samplerZonePlace]?.raw,
+            for (final place in hybridResponsePlaces)
+              ?device.values[place]?.raw,
           ],
     };
     final libraries = [

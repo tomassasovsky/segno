@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
@@ -156,8 +157,15 @@ class InstrumentRepository {
     (_) => ['', ''],
   );
 
-  /// The effects each slot was last given.
-  final _effectsSent = List<List<AbletonEffect>>.filled(
+  /// The responses each slot's effects were handed without.
+  final List<Set<String>> _effectsMissing = List.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+
+  /// The effects each slot was last given, null when they are to be sent
+  /// again.
+  final _effectsSent = List<List<AbletonEffect>?>.filled(
     kMaxInstruments,
     const [],
   );
@@ -608,7 +616,11 @@ class InstrumentRepository {
       _effectsSent.fillRange(0, kMaxInstruments, const []);
       _zonesSent.fillRange(0, kMaxInstruments, null);
       _padsSent.fillRange(0, kMaxInstruments, null);
-      for (final places in [..._zonesMissing, ..._padsMissing]) {
+      for (final places in [
+        ..._zonesMissing,
+        ..._padsMissing,
+        ..._effectsMissing,
+      ]) {
         places.clear();
       }
       _publishedRoutes = null;
@@ -886,11 +898,86 @@ class InstrumentRepository {
   /// Gives [slot] the effects its rack plays, once: whatever the slot plays
   /// passes them, so one that plays no rack has none.
   void _sendEffects(int slot, List<AbletonEffect> effects) {
-    if (_listEquals(_effectsSent[slot], effects)) return;
+    if (_listEquals(effects, _effectsSent[slot])) return;
     final values = engineEffects(effects);
     if (values == null) return;
+    _effectsSent[slot] = effects;
+    if (effects.every((effect) => effect.samples.isEmpty)) {
+      _handEffects(slot, effects, values, const {});
+    } else {
+      unawaited(_sendEffectsPlaying(slot, effects, values));
+    }
+  }
+
+  /// Hands [slot] its [effects] once the responses they play are read. One
+  /// this console does not hold is silent until it does
+  /// ([retryMissingSamples]).
+  Future<void> _sendEffectsPlaying(
+    int slot,
+    List<AbletonEffect> effects,
+    List<InstrumentEffectValues> values,
+  ) async {
+    final missing = <String>{};
+    final out = <InstrumentEffectValues>[];
+    for (final (i, effect) in effects.indexed) {
+      final files = <LiveSample>[];
+      for (final place in effect.samples) {
+        final file = await _sample(place);
+        file == null ? missing.add(place) : files.add(file);
+      }
+      out.add(
+        InstrumentEffectValues(
+          values[i].effect,
+          values[i].values,
+          sound: files.length < effect.samples.length
+              ? null
+              : _responseOf(files),
+        ),
+      );
+    }
+    // Other effects were asked for meanwhile, or the engine started over.
+    if (_disposed || !identical(_effectsSent[slot], effects)) return;
+    _handEffects(slot, effects, out, missing);
+  }
+
+  void _handEffects(
+    int slot,
+    List<AbletonEffect> effects,
+    List<InstrumentEffectValues> values,
+    Set<String> missing,
+  ) {
     final result = _engine.setInstrumentEffects(slot: slot, effects: values);
-    if (result.isOk) _effectsSent[slot] = effects;
+    if (!result.isOk) _effectsSent[slot] = null;
+    _effectsMissing[slot]
+      ..clear()
+      ..addAll(missing);
+  }
+
+  /// The impulse response [files] hold: the channels of each in turn, as long
+  /// as the longest. Two files are the left input's and the right's, each in
+  /// stereo. Null, which is silent, for none and for a number of channels
+  /// that is no response.
+  static InstrumentEffectSound? _responseOf(List<LiveSample> files) {
+    if (files.isEmpty) return null;
+    final frames = files.map((file) => file.frames).reduce(math.max);
+    final channels = files.fold(0, (sum, file) => sum + file.channels);
+    if (channels != 1 && channels != 2 && channels != 4) return null;
+    final out = Float32List(frames * channels);
+    var channel = 0;
+    for (final file in files) {
+      for (var c = 0; c < file.channels; c++, channel++) {
+        final at = channel * frames;
+        for (var i = 0; i < file.frames; i++) {
+          final from = i * file.channels + c;
+          out[at + i] = file.float32?[from] ?? file.int16![from] / 32768;
+        }
+      }
+    }
+    return InstrumentEffectSound(
+      samples: out,
+      channels: channels,
+      sampleRate: files.first.sampleRate.round(),
+    );
   }
 
   /// Hands [slot]'s two oscillators the wavetables [names] give, each once
@@ -1014,16 +1101,17 @@ class InstrumentRepository {
       ..addAll(missing);
   }
 
-  /// Sends again the zones or pads of each slot that was handed them
-  /// without a sample ([_zonesMissing], [_padsMissing]) that can now be
-  /// read: after a drive's samples are copied in, say. A slot is sent
-  /// nothing while its samples are still missing, since a new set fades the
-  /// notes it is playing.
+  /// Sends again the zones, pads or effects of each slot that was handed
+  /// them without a sample ([_zonesMissing], [_padsMissing],
+  /// [_effectsMissing]) that can now be read: after a drive's samples are
+  /// copied in, say. A slot is sent nothing while its samples are still
+  /// missing, since a new set fades the notes it is playing.
   Future<void> retryMissingSamples() async {
     var any = false;
-    for (final (sentTo, missing) in [
+    for (final (List<List<Object>?> sentTo, missing) in [
       (_zonesSent, _zonesMissing),
       (_padsSent, _padsMissing),
+      (_effectsSent, _effectsMissing),
     ]) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final places = missing[slot];

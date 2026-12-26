@@ -3,6 +3,8 @@
  * from test_engine_core.c after test_engine_impulse.h (ins_*, drift_*). */
 
 #include "instrument_fx.h"
+#include "instrument_fx_convolver.h"
+#include "rt_alloc.h"
 
 enum { IFX_N = 2048 };
 static float g_ifx_l[IFX_N], g_ifx_r[IFX_N];
@@ -26,7 +28,7 @@ static void test_instrument_fx_strip(void) {
   ifx_ones(&s, 64);
   CHECK(g_ifx_l[0] == 1.0f && g_ifx_r[63] == 0.5f);
   /* in series: 0.5 centred, then 0.5 hard left, reached in 5 ms */
-  CHECK(le_fx_slot_set(&s, 48000, two, 2, v) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, two, 2, v, NULL) == LE_OK);
   CHECK(le_fx_slot_live(&s));
   ifx_ones(&s, IFX_N);
   CHECK(g_ifx_l[0] > 0.99f && g_ifx_l[0] < 1.0f);
@@ -34,7 +36,7 @@ static void test_instrument_fx_strip(void) {
   CHECK(fabsf(g_ifx_l[IFX_N - 1] - 0.25f * 1.41421356f) < 1e-6f);
   CHECK(fabsf(g_ifx_r[IFX_N - 1]) < 1e-6f);
   /* a centred mixer leaves the balance and level as they are */
-  CHECK(le_fx_slot_set(&s, 48000, two, 1, NULL) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, two, 1, NULL, NULL) == LE_OK);
   ifx_ones(&s, IFX_N);
   float step = fabsf(g_ifx_l[0] - 0.25f * 1.41421356f);
   for (int i = 1; i < IFX_N; ++i) step = fmaxf(step, fabsf(g_ifx_l[i] - g_ifx_l[i - 1]));
@@ -69,7 +71,7 @@ static void test_instrument_fx_handover(void) {
   const int32_t one[] = {LE_INST_FX_MIXER};
   for (int i = 0; i < 50; ++i) {
     const float v[] = {1.0f, (float)(i % 5) * 0.25f, 0.0f};
-    CHECK(le_fx_slot_set(&s, 48000, one, 1, v) == LE_OK);
+    CHECK(le_fx_slot_set(&s, 48000, one, 1, v, NULL) == LE_OK);
     if (i % 3 == 0) ifx_ones(&s, 32);
     if (i % 7 == 0) ifx_ones(&s, IFX_N);
   }
@@ -77,7 +79,7 @@ static void test_instrument_fx_handover(void) {
   ifx_ones(&s, IFX_N); /* and the last strip is taken */
   ifx_ones(&s, 1);
   CHECK(g_ifx_l[0] == 1.0f); /* 49 % 5 = 4: a gain of 1 */
-  CHECK(le_fx_slot_set(&s, 48000, NULL, 0, NULL) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, NULL, 0, NULL, NULL) == LE_OK);
   ifx_ones(&s, IFX_N);
   CHECK(g_ifx_l[240] == 1.0f && !le_fx_slot_live(&s));
   le_fx_slot_clear(&s);
@@ -94,19 +96,19 @@ static void test_instrument_fx_arguments(void) {
   const int32_t good[] = {LE_INST_FX_MIXER}, bad[] = {999};
   const float nan_v[] = {1.0f, NAN, 0.0f};
   le_engine* e = le_engine_create();
-  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL) == LE_ERR_NOT_RUNNING);
+  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL, NULL) == LE_ERR_NOT_RUNNING);
   CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_NOT_RUNNING);
   le_engine_destroy(e);
   e = ins_engine(INS_SR);
-  CHECK(le_engine_set_instrument_effects(NULL, 0, good, 1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, LE_MAX_INSTRUMENTS, good, 1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, good, -1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, good, LE_INST_FX_MAX + 1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, NULL, 1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, bad, 1, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, nan_v) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(NULL, 0, good, 1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, LE_MAX_INSTRUMENTS, good, 1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, 0, good, -1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, 0, good, LE_INST_FX_MAX + 1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, 0, NULL, 1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, 0, bad, 1, NULL, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, nan_v, NULL) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effect_params(e, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_effects(e, 0, good, 1, NULL, NULL) == LE_OK);
   CHECK(le_engine_set_instrument_effect_params(NULL, 0, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effect_params(e, -1, 0, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_effect_params(e, 0, 1, LE_INST_FX_MIXER, v) == LE_ERR_INVALID);
@@ -135,7 +137,7 @@ static void test_engine_instrument_fx(void) {
   le_engine_destroy(e);
   for (int b = 0; b < 5; ++b) {
     e = ins_engine(INS_SR);
-    CHECK(le_engine_set_instrument_effects(e, b == 4 ? 1 : 0, fx, 1, half) == LE_OK);
+    CHECK(le_engine_set_instrument_effects(e, b == 4 ? 1 : 0, fx, 1, half, NULL) == LE_OK);
     CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
     CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
     drift_run(e, N, blocks[b], 0, l, r);
@@ -170,7 +172,7 @@ static void ifx_run(int32_t fx, const float* v, const float* then, int32_t rate,
   static le_fx_slot s;
   memcpy(out[0], g_ifx_in[0], sizeof(float) * (size_t)n);
   memcpy(out[1], g_ifx_in[1], sizeof(float) * (size_t)n);
-  CHECK(le_fx_slot_set(&s, rate, &fx, 1, v) == LE_OK);
+  CHECK(le_fx_slot_set(&s, rate, &fx, 1, v, NULL) == LE_OK);
   static float quiet[2][1024];
   memset(quiet, 0, sizeof(quiet));
   le_fx_slot_process(&s, quiet[0], quiet[1], rate / 200, bpm); /* its fade in */
@@ -207,7 +209,7 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_PHASER, LE_INST_FX_LIMITER, LE_INST_FX_EQ_EIGHT,
                                   LE_INST_FX_UTILITY, LE_INST_FX_COMPRESSOR, LE_INST_FX_DRUM_BUSS,
                                   LE_INST_FX_ECHO, LE_INST_FX_REDUX, LE_INST_FX_GLUE,
-                                  LE_INST_FX_EQ_THREE};
+                                  LE_INST_FX_EQ_THREE, LE_INST_FX_HYBRID};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -366,6 +368,16 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_EQ3_LOW] = 0.3f;
         then[LE_IFX_EQ3_MID_ON] = 0.0f;
         then[LE_IFX_EQ3_FREQ_HIGH] = 6000.0f;
+        break;
+      case LE_INST_FX_HYBRID:
+        v[LE_IFX_HYBRID_ROUTING] = 2.0f;
+        v[LE_IFX_HYBRID_VINTAGE] = 2.0f;
+        v[LE_IFX_HYBRID_PEAK1_GAIN] = 2.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_HYBRID_PRE_DELAY] = 0.05f;
+        then[LE_IFX_HYBRID_SIZE] = 0.8f;
+        then[LE_IFX_HYBRID_LOW_FREQUENCY] = 300.0f;
+        then[LE_IFX_HYBRID_DRY_WET] = 0.8f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -1159,7 +1171,7 @@ static void test_instrument_fx_echo(void) {
   const int32_t fx = EC;
   ifx_echo_plain(v, 0.1f);
   v[LE_IFX_ECHO_MOD_TIME] = 0.3f;
-  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
   for (int turn = 0; turn < 14; ++turn) {
     memset(l, 0, sizeof(l));
     memset(r, 0, sizeof(r));
@@ -1395,7 +1407,7 @@ static void test_instrument_fx_off_and_on(void) {
     if (kIfxAll[k] == LE_INST_FX_GLUE) on[LE_IFX_GLU_MAKEUP] = 6.0f;
     memcpy(off, on, sizeof(off));
     off[0] = 0.0f;
-    CHECK(le_fx_slot_set(&s, 48000, &kIfxAll[k], 1, on) == LE_OK);
+    CHECK(le_fx_slot_set(&s, 48000, &kIfxAll[k], 1, on, NULL) == LE_OK);
     ifx_burst(IFX_LONG);
     memcpy(l, g_ifx_in[0], sizeof(l));
     memcpy(r, g_ifx_in[1], sizeof(r));
@@ -1426,7 +1438,7 @@ static void test_engine_instrument_fx_cut(void) {
   static float l[N], r[N];
   const int32_t fx[] = {LE_INST_FX_REVERB, LE_INST_FX_DELAY};
   le_engine* e = ins_engine(INS_SR);
-  CHECK(le_engine_set_instrument_effects(e, 0, fx, 2, NULL) == LE_OK);
+  CHECK(le_engine_set_instrument_effects(e, 0, fx, 2, NULL, NULL) == LE_OK);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
   CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
   drift_run(e, N, 64, 0, l, r);
@@ -1461,6 +1473,198 @@ static void test_instrument_fx_delay_tempo(void) {
   CHECK(g_ifx_out[0][at] > 0.99f);
 }
 
+/* The convolver against the sum it stands for: each shape of response, short
+ * and long, in blocks of any size, and again once it is told to forget. */
+static void test_instrument_fx_convolver(void) {
+  printf("test_instrument_fx_convolver\n");
+  enum { N = 14000, LONG = 9000 };
+  static float h[4 * LONG];
+  static const int32_t lengths[] = {1, 100, 129, 4097, LONG};
+  static const int32_t blocks[] = {64, 37, 256};
+  CHECK(le_fx_convolver_new(h, 100, 3) == NULL);
+  CHECK(le_fx_convolver_new(h, 0, 2) == NULL);
+  uint32_t seed = 1;
+  for (int32_t i = 0; i < 4 * LONG; ++i) {
+    seed = seed * 1664525u + 1013904223u;
+    h[i] = (float)(int32_t)seed * 7.0e-12f;
+  }
+  for (int32_t i = 0; i < N; ++i) {
+    for (int c = 0; c < 2; ++c) {
+      seed = seed * 1664525u + 1013904223u;
+      g_ifx_in[c][i] = (float)(int32_t)seed * 4.0e-10f;
+    }
+  }
+  for (int k = 0; k < 15; ++k) {
+    const int32_t frames = lengths[k % 5], channels = 1 << (k / 5);
+    const int32_t block = blocks[k % 3];
+    le_fx_convolver* c = le_fx_convolver_new(h, frames, channels);
+    CHECK(c != NULL);
+    if (c == NULL) return;
+    le_fx_convolver_process(c, g_ifx_in[0], g_ifx_in[1], g_ifx_out[0], g_ifx_out[1], 200);
+    while (!le_fx_convolver_reset(c)) {
+    }
+    for (int32_t i = 0; i < N; i += block) {
+      const int32_t n = N - i < block ? N - i : block;
+      le_fx_convolver_process(c, g_ifx_in[0] + i, g_ifx_in[1] + i, g_ifx_out[0] + i,
+                              g_ifx_out[1] + i, n);
+    }
+    le_rt_free(c);
+    double worst = 0.0;
+    for (int32_t i = 0; i < N; i += 131) {
+      for (int side = 0; side < 2; ++side) {
+        double want = 0.0;
+        for (int32_t j = 0; j < frames && j <= i; ++j) {
+          if (channels < 4) {
+            want += (double)h[(channels - 1) * side * frames + j] * g_ifx_in[side][i - j];
+          } else {
+            want += (double)h[side * frames + j] * g_ifx_in[0][i - j] +
+                    (double)h[(2 + side) * frames + j] * g_ifx_in[1][i - j];
+          }
+        }
+        worst = fmax(worst, fabs(want - g_ifx_out[side][i]));
+      }
+    }
+    CHECK(worst < 3.0e-6);
+  }
+}
+
+/* A click in the left through each reverb with nothing moving: where the
+ * first sound of each side is and what it is, and the level of each quarter
+ * of a second. */
+static void test_instrument_fx_hybrid(void) {
+  printf("test_instrument_fx_hybrid\n");
+  enum { N = 48000 };
+  static const struct {
+    int32_t type, at[2];
+    float first[2][4];
+    double level[2][4];
+  } want[] = {
+      {0,
+       {723, 940},
+       {{0.0290289f, 0.00111872f, 0.000555246f, 0.000275581f},
+        {0.00856681f, 0.000660235f, 0.00034044f, 0.000175283f}},
+       {{-8.214, -15.727, -24.529, -32.557}, {-11.338, -19.025, -28.133, -36.176}}},
+      {1,
+       {482, 483},
+       {{0.45983f, 0.0371897f, 0.168214f, 0.0270126f},
+        {0.257505f, 0.0208263f, 0.0942f, 0.0151271f}},
+       {{-3.755, -17.320, -24.596, -31.522}, {-8.097, -15.957, -24.319, -31.119}}},
+      {2,
+       {482, 483},
+       {{0.0402881f, 0.0683997f, 0.0771851f, 0.0668508f},
+        {0.000354834f, 0.00120485f, 0.00238235f, 0.00348566f}},
+       {{-9.609, -13.252, -15.774, -18.349}, {-27.795, -26.883, -27.418, -28.978}}},
+      {3,
+       {1117, 1503},
+       {{-1.05762e-05f, 0.000196807f, 0.00258338f, -0.00524744f},
+        {-3.72645e-07f, 1.47022e-05f, -7.23762e-05f, -0.00171854f}},
+       {{-9.158, -21.588, -30.155, -38.204}, {-10.624, -21.379, -31.072, -39.041}}},
+  };
+  const le_inst_fx* fx = le_inst_fx_find(LE_INST_FX_HYBRID);
+  float v[LE_IFX_HYBRID_PARAMS];
+  for (int k = 0; k < 4; ++k) {
+    CHECK(le_inst_fx_defaults(LE_INST_FX_HYBRID, v, LE_IFX_HYBRID_PARAMS) == LE_OK);
+    v[LE_IFX_HYBRID_ROUTING] = 2.0f;
+    v[LE_IFX_HYBRID_EQ_ON] = 0.0f;
+    v[LE_IFX_HYBRID_DRY_WET] = 1.0f;
+    v[LE_IFX_HYBRID_DECAY] = 2.0f;
+    v[LE_IFX_HYBRID_MODULATION] = 0.0f;
+    v[LE_IFX_HYBRID_TYPE] = (float)want[k].type;
+    void* d = calloc(1, fx->size(48000));
+    CHECK(d != NULL);
+    if (d == NULL) return;
+    fx->init(d, 48000, v);
+    memset(g_ifx_out, 0, sizeof(g_ifx_out));
+    g_ifx_out[0][0] = 1.0f;
+    fx->process(d, g_ifx_out[0], g_ifx_out[1], N);
+    free(d);
+    for (int side = 0; side < 2; ++side) {
+      const float* y = g_ifx_out[side];
+      int32_t at = 0;
+      while (at < N - 4 && fabsf(y[at]) <= 1.0e-7f) ++at;
+      CHECK(at == want[k].at[side]);
+      for (int i = 0; i < 4; ++i) CHECK(fabsf(y[at + i] - want[k].first[side][i]) < 1.0e-6f);
+      for (int q = 0; q < 4; ++q) {
+        double e = 0.0;
+        for (int32_t i = q * N / 4; i < (q + 1) * N / 4; ++i) e += (double)y[i] * y[i];
+        CHECK(fabs(10.0 * log10(e) - want[k].level[side][q]) < 0.01);
+      }
+    }
+  }
+  /* Prism, which moves by chance, rings and fades too */
+  ifx_burst(N);
+  v[LE_IFX_HYBRID_TYPE] = 4.0f;
+  ifx_run(LE_INST_FX_HYBRID, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  const double early = ifx_energy(g_ifx_out, 9600, 19200);
+  CHECK(early > 1.0e-3 && ifx_energy(g_ifx_out, 38400, 48000) < 0.1 * early);
+}
+
+/* The response alone, handed over with the effects. */
+static void ifx_respond(const le_inst_fx_sound* sound, const float* v, int32_t n) {
+  static le_fx_slot s;
+  static float quiet[2][240];
+  const int32_t fx = LE_INST_FX_HYBRID;
+  memset(quiet, 0, sizeof(quiet));
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, sound) == LE_OK);
+  le_fx_slot_process(&s, quiet[0], quiet[1], 240, 120.0f);
+  memset(g_ifx_out, 0, sizeof(g_ifx_out));
+  g_ifx_out[0][0] = 1.0f;
+  for (int32_t i = 0; i < n; i += 256) {
+    le_fx_slot_process(&s, g_ifx_out[0] + i, g_ifx_out[1] + i, n - i < 256 ? n - i : 256, 120.0f);
+  }
+  le_fx_slot_clear(&s);
+}
+
+static void test_instrument_fx_hybrid_response(void) {
+  printf("test_instrument_fx_hybrid_response\n");
+  enum { N = 9600, FRAMES = 3000 };
+  static float h[4 * FRAMES];
+  le_inst_fx_sound sound = {h, FRAMES, 4, 48000};
+  float v[LE_IFX_HYBRID_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_HYBRID, v, LE_IFX_HYBRID_PARAMS) == LE_OK);
+  v[LE_IFX_HYBRID_ROUTING] = 3.0f;
+  v[LE_IFX_HYBRID_EQ_ON] = 0.0f;
+  v[LE_IFX_HYBRID_DRY_WET] = 1.0f;
+  /* none: silence */
+  ifx_respond(NULL, v, N);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+  for (int c = 0; c < 4; ++c) {
+    for (int32_t i = 0; i < FRAMES; ++i) h[c * FRAMES + i] = c == 0 ? 0.5f : c == 1 ? 0.25f : 0.0f;
+  }
+  /* the left input reaches both sides as the first two channels say */
+  ifx_respond(&sound, v, N);
+  const double left = ifx_energy(g_ifx_out, 0, N);
+  CHECK(left > 0.0);
+  const float ratio = g_ifx_out[1][1500] / g_ifx_out[0][1500];
+  CHECK(fabsf(ratio - 0.5f) < 1.0e-3f);
+  /* two channels are a side each: nothing crosses over */
+  sound.channels = 2;
+  ifx_respond(&sound, v, N);
+  CHECK(fabsf(g_ifx_out[0][1500]) > 0.0f && g_ifx_out[1][1500] == 0.0f);
+  /* the sound was copied, and one at half the rate lasts as long in time */
+  sound.sample_rate = 24000;
+  ifx_respond(&sound, v, N);
+  CHECK(fabsf(g_ifx_out[0][5000]) > 0.0f);
+  CHECK(fabsf(g_ifx_out[0][7500]) < 1.0e-4f * fabsf(g_ifx_out[0][5000]));
+  /* what is no response is refused, and so is one for another effect */
+  static le_fx_slot s;
+  const int32_t hybrid = LE_INST_FX_HYBRID, reverb = LE_INST_FX_REVERB;
+  sound.sample_rate = 48000;
+  CHECK(le_fx_slot_set(&s, 48000, &reverb, 1, NULL, &sound) == LE_ERR_INVALID);
+  const le_inst_fx_sound bad[] = {
+      {h, FRAMES, 3, 48000}, {h, -1, 2, 48000}, {NULL, FRAMES, 2, 48000}, {h, FRAMES, 2, 0}};
+  for (int k = 0; k < 4; ++k) {
+    CHECK(le_fx_slot_set(&s, 48000, &hybrid, 1, NULL, &bad[k]) == LE_ERR_INVALID);
+  }
+  /* 0 frames are none, and strips with a response are freed, taken or not */
+  sound.frames = 0;
+  CHECK(le_fx_slot_set(&s, 48000, &reverb, 1, NULL, &sound) == LE_OK);
+  sound.frames = FRAMES;
+  CHECK(le_fx_slot_set(&s, 48000, &hybrid, 1, NULL, &sound) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, &hybrid, 1, NULL, &sound) == LE_OK);
+  le_fx_slot_clear(&s);
+}
+
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
   test_engine_instrument_fx_cut();
@@ -1486,4 +1690,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_redux();
   test_instrument_fx_glue();
   test_instrument_fx_eq_three();
+  test_instrument_fx_convolver();
+  test_instrument_fx_hybrid();
+  test_instrument_fx_hybrid_response();
 }

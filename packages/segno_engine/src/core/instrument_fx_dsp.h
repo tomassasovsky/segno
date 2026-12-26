@@ -31,6 +31,7 @@ extern const le_inst_fx le_ifx_echo;
 extern const le_inst_fx le_ifx_redux;
 extern const le_inst_fx le_ifx_glue;
 extern const le_inst_fx le_ifx_eq_three;
+extern const le_inst_fx le_ifx_hybrid;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 

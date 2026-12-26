@@ -15,6 +15,7 @@ final class AbletonEffectTable {
     required this.engine,
     required this.parameters,
     this.off = const [],
+    this.samples = const [],
   });
 
   /// The engine's effect.
@@ -27,6 +28,9 @@ final class AbletonEffectTable {
   /// The switches of what the engine does not play, by their names in the
   /// preset.
   final List<String> off;
+
+  /// Where the preset names the files of the impulse response it plays.
+  final List<String> samples;
 
   /// The [device] effect storing [stored], or null when it does not store
   /// every parameter as a finite number, or has one of [off] on.
@@ -42,7 +46,11 @@ final class AbletonEffectTable {
       if (value == null || !value.isFinite) return null;
       values[name] = value;
     }
-    return AbletonEffect(device: device, values: Map.unmodifiable(values));
+    return AbletonEffect(
+      device: device,
+      values: Map.unmodifiable(values),
+      samples: List.unmodifiable([for (final at in samples) ?stored[at]?.raw]),
+    );
   }
 }
 
@@ -511,6 +519,68 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'MidOn',
       'HighOn',
       'Slope',
+    ],
+  ),
+  'Hybrid': AbletonEffectTable(
+    engine: InstrumentEffect.hybridReverb,
+    samples: hybridResponsePlaces,
+    parameters: [
+      'On',
+      'PreDelay_Sync',
+      'PreDelay_Time',
+      'PreDelay_Sixteenth',
+      'PreDelay_FeedbackTime',
+      'PreDelay_FeedbackSixteenth',
+      'Convolution_IrPostProcessingOn',
+      'Convolution_IrAttackTime',
+      'Convolution_IrDecayTime',
+      'Convolution_IrSize',
+      'Algorithm_Type',
+      'Algorithm_Delay',
+      'Algorithm_Freeze',
+      'Algorithm_FreezeIn',
+      'Algorithm_Decay',
+      'Algorithm_Size',
+      'Algorithm_Damping',
+      'Algorithm_Diffusion',
+      'Algorithm_Modulation',
+      'Algorithm_Shape',
+      'Algorithm_BassMultiplier',
+      'Algorithm_BassCrossover',
+      'Algorithm_Shimmer',
+      'Algorithm_PitchShift',
+      'Algorithm_TidesAmount',
+      'Algorithm_TidesRate',
+      'Algorithm_TidesWaveform',
+      'Algorithm_TidesPhaseOffset',
+      'Algorithm_Quartz_LowDamping',
+      'Algorithm_Quartz_Distance',
+      'Algorithm_Prism_HighMultiplier',
+      'Algorithm_Prism_LowMultiplier',
+      'Algorithm_Prism_CrossoverFrequency',
+      'Eq_On',
+      'Eq_PreAlgo',
+      'Eq_LowBandType',
+      'Eq_LowBandFrequency',
+      'Eq_LowBandGain',
+      'Eq_LowBandSlope',
+      'Eq_Peak1Frequency',
+      'Eq_Peak1Gain',
+      'Eq_Peak1Q',
+      'Eq_Peak2Frequency',
+      'Eq_Peak2Gain',
+      'Eq_Peak2Q',
+      'Eq_HighBandType',
+      'Eq_HighBandFrequency',
+      'Eq_HighBandGain',
+      'Eq_HighBandSlope',
+      'Send',
+      'Routing',
+      'ConvoAlgoBlend',
+      'Vintage',
+      'StereoWidth',
+      'BassMono',
+      'DryWet',
     ],
   ),
 };
