@@ -16,6 +16,7 @@ void main() {
 
   ReadoutPedals? of(InteractionMode mode, {int bank = 0}) => readoutPedalsOf(
     l10n,
+    inputName: (input) => 'Input ${input + 1}',
     mode: mode,
     bank: bank,
     trackNames: names,
@@ -56,6 +57,7 @@ void main() {
     test("Mixer follows its own page, not the tracks' bank", () {
       ReadoutPedals mixer(FootMixerSelection selection) => readoutPedalsOf(
         l10n,
+        inputName: (input) => 'Input ${input + 1}',
         mode: InteractionMode.mixer,
         bank: 0,
         trackNames: names,
@@ -125,6 +127,7 @@ void main() {
       );
       final fx = readoutPedalsOf(
         l10n,
+        inputName: (input) => 'Input ${input + 1}',
         mode: InteractionMode.fx,
         bank: 0,
         trackNames: names,
@@ -142,6 +145,42 @@ void main() {
       expect(pedal(fx, 'clear').job, isEmpty);
       // Undo keeps its job.
       expect(pedal(fx, 'undo').differs, isFalse);
+    });
+
+    test("FX's Inputs name each pedal's input, and Bank the next page "
+        '(SEG-298)', () {
+      const first = FxAddress(stage: FxStage.input);
+      final fx = readoutPedalsOf(
+        l10n,
+        inputName: (input) => 'MIC $input',
+        mode: InteractionMode.fx,
+        bank: 1,
+        trackNames: names,
+        selected: (channel: 0, undoAlone: true, redoAlone: true),
+        fx: projectFootFx(
+          const ControlState(
+            mode: InteractionMode.fx,
+            activeBank: 1,
+            footFx: FootMixerSelection(domain: FootMixerDomain.inputs),
+            fxSwitches: {
+              PedalButton.track1: (
+                lit: true,
+                stale: false,
+                press: (on: true, sounds: true),
+                hold: null,
+              ),
+            },
+          ),
+          const LooperState(status: EngineStatus(inputChannels: 2)),
+          chainAt: (at) =>
+              at == first ? [BuiltInEffect(type: TrackEffectType.drive)] : null,
+        ),
+      )!;
+      expect(pedal(fx, 'track1').name, 'Track 1');
+      expect(pedal(fx, 'track1').job, 'Turn MIC 0 chain off');
+      expect(pedal(fx, 'track2').job, isEmpty);
+      expect(pedal(fx, 'bank').job, l10n.footSessionsNextPage);
+      expect(fx.help, l10n.readoutPedalHelpFxInputs);
     });
 
     test('Speed sets the factors', () {
@@ -173,6 +212,7 @@ void main() {
         '(SEG-167)', () {
       ReadoutPedals custom(int selected) => readoutPedalsOf(
         l10n,
+        inputName: (input) => 'Input ${input + 1}',
         mode: InteractionMode.custom,
         bank: 0,
         trackNames: names,

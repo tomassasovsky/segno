@@ -1932,6 +1932,17 @@ class ControlCubit({
         );
       }
     }
+    // An interface with fewer inputs leaves the last page there is.
+    if (state.mode == InteractionMode.fx) {
+      final view = state.footFx;
+      final last =
+          footMixerPages(footMixerChannels(looper, view.domain).length) - 1;
+      if (view.page > last) {
+        next = next.copyWith(
+          footFx: FootMixerSelection(domain: view.domain, page: last),
+        );
+      }
+    }
     // A new Session starts from Default; a time target whose track lost its
     // material falls back to it too. Pending holds already retire on a
     // Session change (_armGesture).
@@ -2301,10 +2312,14 @@ class ControlCubit({
         final notice = !_fxStopNoticeShown;
         _fxStopNoticeShown = true;
         _storeFxStopNotice();
+        _fxBeforeAssigning = null;
         emit(
           state
               .entering(next)
-              .copyWith(fxStopChangeNotice: notice ? true : null),
+              .copyWith(
+                footFx: const FootMixerSelection(),
+                fxStopChangeNotice: notice ? true : null,
+              ),
         );
     }
     // Last: a refused FX entry stays in the mode, with its Bounce.
@@ -3246,6 +3261,92 @@ class ControlCubit({
     _pushProjected();
   }
 
+  /// The FX face as it was when its assignments opened over Inputs.
+  ({FootMixerSelection view, int bank})? _fxBeforeAssigning;
+
+  /// Whether the page that assigns FX mode's pedals is open.
+  bool _assigningFx = false;
+
+  /// The page that assigns FX mode's pedals opened. It edits a bank of
+  /// assignments, and Bank has to turn it, so FX mode shows Tracks there, on
+  /// the bank whose assignments were in use.
+  void beginFxAssigning() {
+    if (isClosed) return;
+    _assigningFx = true;
+    final view = state.footFx;
+    if (state.mode != InteractionMode.fx ||
+        view.domain != FootMixerDomain.inputs) {
+      return;
+    }
+    _fxBeforeAssigning = (view: view, bank: state.activeBank);
+    final bank = view.page < ControlState.bankCount
+        ? view.page
+        : state.activeBank;
+    emit(state.viewing(bank).copyWith(footFx: const FootMixerSelection()));
+  }
+
+  /// That page closed: FX mode is back where it was opened from, or on the
+  /// last page of inputs there is now.
+  void endFxAssigning() {
+    _assigningFx = false;
+    final before = _fxBeforeAssigning;
+    _fxBeforeAssigning = null;
+    if (before == null ||
+        state.mode != InteractionMode.fx ||
+        _closing ||
+        isClosed) {
+      return;
+    }
+    final domain = before.view.domain;
+    final pages = footMixerPages(footMixerChannels(_l, domain).length);
+    emit(
+      state
+          .viewing(before.bank)
+          .copyWith(
+            footFx: FootMixerSelection(
+              domain: domain,
+              page: before.view.page.clamp(0, pages - 1),
+            ),
+          ),
+    );
+  }
+
+  /// Turns the FX face to the next four tracks or inputs. Paging inputs
+  /// leaves the bank of tracks where it is.
+  void nextFootFxPage() {
+    if (state.mode != InteractionMode.fx || isClosed) return;
+    final view = state.footFx;
+    if (view.domain == FootMixerDomain.tracks) {
+      toggleBank();
+      return;
+    }
+    final pages = footMixerPages(footMixerChannels(_l, view.domain).length);
+    emit(
+      state.copyWith(
+        footFx: FootMixerSelection(
+          domain: view.domain,
+          page: (view.page + 1) % pages,
+        ),
+      ),
+    );
+  }
+
+  /// Switches the FX face between tracks and inputs, from the first page of
+  /// inputs or the bank of tracks that was in view. Not while its pedals are
+  /// being assigned ([beginFxAssigning]).
+  void switchFootFxDomain() {
+    if (state.mode != InteractionMode.fx || _assigningFx || isClosed) return;
+    emit(
+      state.copyWith(
+        footFx: FootMixerSelection(
+          domain: state.footFx.domain == FootMixerDomain.tracks
+              ? FootMixerDomain.inputs
+              : FootMixerDomain.tracks,
+        ),
+      ),
+    );
+  }
+
   /// Accessible semantic activation: a whole press-and-release of [button]
   /// on the FX face, or its Hold when [hold] is set.
   void activateFootFxPedal(PedalButton button, {bool hold = false}) {
@@ -3256,9 +3357,9 @@ class ControlCubit({
     }
     if (button == PedalButton.bank) {
       if (hold) {
-        togglePerformanceRecord();
+        switchFootFxDomain();
       } else {
-        toggleBank();
+        nextFootFxPage();
       }
       return;
     }
@@ -3281,14 +3382,16 @@ class ControlCubit({
       case _:
         break;
     }
-    final binding = state.bindings.lookup(button, bank: state.activeBank);
+    final binding = _fxBinding(button);
     if (binding == null) {
-      if (!hold && PedalBindingKey.trackButtons.contains(button)) {
+      if (!hold &&
+          state.footFx.domain == FootMixerDomain.tracks &&
+          PedalBindingKey.trackButtons.contains(button)) {
         toggleTrackChain(state.bankBaseChannel + _trackIndex(button));
       }
       return;
     }
-    if (hold && !binding.hasHold) return;
+    if (hold ? !binding.hasHold : _overEmptyInput(button)) return;
     final behavior = hold ? binding.holdBehavior : binding.behavior;
     // A semantic activation has no contact to hold a momentary down, so it
     // acts as press-and-release: a momentary is a no-op, as it would be for
@@ -3959,13 +4062,23 @@ class ControlCubit({
         exitMode();
         return;
       }
-      final binding = state.bindings.lookup(button, bank: state.activeBank);
+      if (button == PedalButton.bank) {
+        _armFootFxBank();
+        return;
+      }
+      final binding = _fxBinding(button);
       if (binding != null) {
+        final inert = _overEmptyInput(button);
         if (binding.hasHold) {
-          _armBoundHold(binding);
-        } else {
+          _armBoundHold(binding, holdOnly: inert);
+        } else if (!inert) {
           _pressBinding(binding);
         }
+        return;
+      }
+      // No input there, or one with no effects.
+      if (state.footFx.domain == FootMixerDomain.inputs &&
+          PedalBindingKey.trackButtons.contains(button)) {
         return;
       }
     }
@@ -4452,7 +4565,9 @@ class ControlCubit({
   /// the same latching every system gesture uses. The generation is what
   /// makes a configuration change retire this one rather than letting it
   /// land somewhere else.
-  void _armBoundHold(PedalBinding binding) {
+  ///
+  /// [holdOnly] when its press does nothing ([_overEmptyInput]).
+  void _armBoundHold(PedalBinding binding, {required bool holdOnly}) {
     _armGesture(
       _bindingGestures.putIfAbsent(binding.key.button, _HoldGesture.new),
       cue: binding.key.button,
@@ -4460,7 +4575,9 @@ class ControlCubit({
           state.mode == InteractionMode.fx &&
           _pressBinding(binding, hold: true),
       onTap: () {
-        if (state.mode == InteractionMode.fx) _pressBinding(binding);
+        if (state.mode == InteractionMode.fx && !holdOnly) {
+          _pressBinding(binding);
+        }
       },
     );
   }
@@ -4765,6 +4882,26 @@ class ControlCubit({
         return true;
       },
       onTap: toggleBank,
+    );
+  }
+
+  /// FX mode's Bank: the next page, and on a hold Tracks or Inputs, as in the
+  /// Mixer.
+  void _armFootFxBank() {
+    final domain = state.footFx.domain;
+    bool run(void Function() action) {
+      if (state.mode != InteractionMode.fx || state.footFx.domain != domain) {
+        return false;
+      }
+      action();
+      return true;
+    }
+
+    _armGesture(
+      _bankGesture,
+      cue: PedalButton.bank,
+      onHold: () => run(switchFootFxDomain),
+      onTap: () => run(nextFootFxPage),
     );
   }
 
@@ -5157,6 +5294,15 @@ class ControlCubit({
     final on = _looper.bindingOn(target)!;
     switch (hold ? binding.holdBehavior : binding.behavior) {
       case BindingBehavior.toggle:
+        // The budget keeps no room for one that FX mode's Inputs reach.
+        if (!on &&
+            !_looper.fxReachFits([
+              ...fxReachOf(state),
+              FxControlReach(whenOn: {target.switchKey}),
+            ])) {
+          _reportFxRefusal(FootFxRefusal.noRoom);
+          return false;
+        }
         _trace('binding toggle ${binding.key.button.name} -> ${!on}');
         if (!_looper.setBindingEnabled(target, enabled: !on)) {
           _reportFxRefusal(_switchRefusal(target));
@@ -5275,7 +5421,23 @@ class ControlCubit({
     if (event is ControllerConsoleEvent) _onConsoleEvent(event.input);
   }
 
-  /// What each BOUND switch's own target currently reads, keyed by button.
+  /// What [button] runs in FX mode ([footFxBinding]).
+  PedalBinding? _fxBinding(PedalButton button) =>
+      footFxBinding(state, _l, button, chainAt: _looper.chainEntriesAt);
+
+  /// Whether a press of [button] in Inputs would only switch the effects of an
+  /// input that has none: it does nothing, as on a pedal with no assignment,
+  /// or the first effect added there would come in switched off.
+  bool _overEmptyInput(PedalButton button) =>
+      state.footFx.domain == FootMixerDomain.inputs &&
+      projectFootFx(
+        state,
+        _l,
+        chainAt: _looper.chainEntriesAt,
+      )[button].emptyChain;
+
+  /// What each BOUND switch's own target currently reads, keyed by button. In
+  /// Inputs a track switch over an input with effects reads those.
   ///
   /// Only in FX mode, because that is the only mode a binding overrides — the
   /// other modes are transport surfaces a remap must never shadow, and their
@@ -5292,7 +5454,7 @@ class ControlCubit({
     final bound = <PedalButton, FxSwitchReading>{};
     for (final button in PedalButton.values) {
       if (PedalBindingKey.unbindable.contains(button)) continue;
-      final binding = state.bindings.lookup(button, bank: state.activeBank);
+      final binding = _fxBinding(button);
       if (binding == null) continue;
       bound[button] = _boundReading(button, binding);
     }
@@ -5372,7 +5534,8 @@ class ControlCubit({
   /// reads dark rather than falling back to the track chain.
   Map<int, bool?> _boundChains(Map<PedalButton, FxSwitchReading> switches) => {
     for (final MapEntry(key: button, value: reading) in switches.entries)
-      if (PedalBindingKey.trackButtons.contains(button))
+      if (state.footFx.domain == FootMixerDomain.tracks &&
+          PedalBindingKey.trackButtons.contains(button))
         state.bankBaseChannel + _trackIndex(button): reading.lit,
   };
 

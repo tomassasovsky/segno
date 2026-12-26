@@ -2037,22 +2037,10 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
           },
         ),
-        // In FX mode the readout words each track pedal by its chain.
+        // The readout names tracks, inputs and instruments as the rig has them
+        // now, and says what a pedal would switch. Its controller leaves out a
+        // context that reads the same.
         BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) =>
-              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
-              !sameTrackChains(previous, current),
-          listener: (_, _) => _updateDisplayContext(),
-        ),
-        // In Custom mode Undo and Redo name the selected track, or no track
-        // while they would change others (SEG-167).
-        BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) {
-            final control = context.read<ControlCubit>().state;
-            return control.mode == InteractionMode.custom &&
-                selectedTrackOf(previous, control.cursor) !=
-                    selectedTrackOf(current, control.cursor);
-          },
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
@@ -2306,6 +2294,9 @@ WaveformDisplayContext _readoutDisplayContext(
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
+  final inputNames = context.read<InputsCubit>().state.names;
+  String inputName(int input) =>
+      l10n.inputName(inputNames, input, sources: looper.liveSources);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -2358,14 +2349,11 @@ WaveformDisplayContext _readoutDisplayContext(
       mixerInput: (slot) =>
           switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
             null => null,
-            final channel => l10n.inputName(
-              context.read<InputsCubit>().state.names,
-              channel,
-              sources: looper.liveSources,
-            ),
+            final channel => inputName(channel),
           },
+      inputName: inputName,
     ),
-    inputNames: context.read<InputsCubit>().state.names,
+    inputNames: inputNames,
     outputNames: context.read<OutputsCubit>().state.names,
   );
 }

@@ -4877,7 +4877,7 @@
     "@pedalPluggedSetUp": {
         "description": "The button on the new pedal notice (SEG-238)."
     },
-    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
+    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Holding it starts and stops performance recording in Tracks, and switches between tracks and inputs in FX and Mixer. None of this can be changed.",
     "@pedalSetupBankNote": {
         "description": "What BANK does, shown on the Pedals tab when BANK is selected."
     },
@@ -8612,7 +8612,7 @@
     "@stageMenuRecordStop": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
-    "stageMenuRecordNote": "or hold Bank",
+    "stageMenuRecordNote": "or hold Bank in Tracks",
     "@stageMenuRecordNote": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
@@ -8915,6 +8915,10 @@
     "footFxThisTracksChain": "This track’s chain",
     "@footFxThisTracksChain": {
         "description": "Heads the effects in an FX column: the chain of that column's own track."
+    },
+    "footFxThisInputsChain": "This input’s chain",
+    "@footFxThisInputsChain": {
+        "description": "Heads the effects in an FX column while the pedals show inputs: the chain of that column's own input."
     },
     "footFxPlaceChainTitle": "{place} chain",
     "@footFxPlaceChainTitle": {
@@ -10351,13 +10355,17 @@
     "@readoutPedalHelpMute": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpFx": "Each pedal runs its effect for this bank. Mode goes back.",
+    "readoutPedalHelpFx": "Each pedal turns its effects on and off. Hold Bank for inputs.",
     "@readoutPedalHelpFx": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
     "readoutPedalHelpCustom": "Each pedal does what Setup › Pedals gave it. Mode goes back.",
     "@readoutPedalHelpCustom": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFxInputs": "Each pedal turns its effects on and off. Hold Bank for tracks.",
+    "@readoutPedalHelpFxInputs": {
+        "description": "The 7-inch readout in FX mode while the pedals show inputs: what the pedals do."
     },
     "readoutPedalHelpMixer": "Press a track pedal to pick it. Undo and Clear turn it down and up; hold either to reset.",
     "@readoutPedalHelpMixer": {

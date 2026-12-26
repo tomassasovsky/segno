@@ -14,8 +14,10 @@ import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -389,6 +391,20 @@ void main() {
         control.state.globalBindings.bindings.single.key,
         const PedalBindingKey(button: PedalButton.track2, bank: 1),
       );
+    });
+
+    testWidgets('while it is open FX mode stays on Tracks, where Bank turns '
+        'the bank it edits (SEG-298)', (tester) async {
+      when(() => looper.cancelArm(channel: any(named: 'channel')))
+          .thenReturn(EngineResult.ok);
+      await pump(tester);
+      control
+        ..setMode(InteractionMode.fx)
+        ..switchFootFxDomain();
+      expect(control.state.footFx.domain, FootMixerDomain.tracks);
+      await tester.pumpWidget(const SizedBox());
+      control.switchFootFxDomain();
+      expect(control.state.footFx.domain, FootMixerDomain.inputs);
     });
 
     testWidgets('a binding whose target is gone says so', (tester) async {

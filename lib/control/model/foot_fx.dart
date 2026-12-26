@@ -6,6 +6,7 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 
 /// How what a pedal drives reads: its own switch, and whether it is heard
 /// (an effect that is on in a chain that is off is not).
@@ -43,13 +44,14 @@ enum FootFxRefusal {
 
 /// What one switch does on the FX face (pen 10/03, #1229).
 enum FootFxRole {
-  /// Runs its FX binding for the current bank.
+  /// Runs the FX binding the player gave it ([footFxAssigned]).
   binding,
 
-  /// An unbound track switch: toggles its own Track-stage chain.
-  trackChain,
+  /// An unbound track switch: toggles the effects of its column's track or
+  /// input.
+  ownChain,
 
-  /// Switches bank (its Hold arms performance recording).
+  /// Turns the page of tracks or inputs; its Hold switches between them.
   bank,
 
   /// Back to the mode FX was entered from.
@@ -109,6 +111,8 @@ class FootFxPedal extends Equatable {
     this.hold,
     this.isOn,
     this.channel,
+    this.input,
+    this.own,
     this.effects = const [],
   });
 
@@ -119,7 +123,8 @@ class FootFxPedal extends Equatable {
   final FootFxRole role;
 
   /// What a press drives: its binding's target, or an unbound track switch's
-  /// own chain. Null for a switch that drives no effect.
+  /// own chain. Null for a switch that drives no effect, as one over an input
+  /// with none.
   final FootFxTarget? press;
 
   /// What a hold drives, or null.
@@ -129,20 +134,26 @@ class FootFxPedal extends Equatable {
   /// ([pedalSwitchIsOn]).
   final bool? isOn;
 
-  /// The channel a track switch's column shows.
+  /// The track a track switch's column shows in Tracks.
   final int? channel;
 
-  /// That channel's effects, in signal order ([trackChains]).
+  /// The live input or instrument it shows in Inputs, or null past the last.
+  final int? input;
+
+  /// The chain of that track or input. A linked pair plays its left input's.
+  final FxAddress? own;
+
+  /// Its effects, in signal order (a track's from [trackChains]).
   final List<TrackEffect> effects;
 
   /// Whether [drives] is the whole chain this switch's column shows.
   bool isOwnChain(FootFxTarget drives) =>
-      drives.target is FxChainTarget && isOnOwnTrack(drives);
+      drives.target is FxChainTarget && isInOwnChain(drives);
 
   /// Whether [drives] is in the chain this switch's column shows.
-  bool isOnOwnTrack(FootFxTarget drives) => switch (drives.target?.address) {
-    FxAddress(stage: FxStage.track, :final index) => index == channel,
-    _ => false,
+  bool isInOwnChain(FootFxTarget drives) => switch (drives.target?.address) {
+    null => false,
+    final at => at.stage == own?.stage && at.index == own?.index,
   };
 
   /// Whether a press would switch the column's own chain with nothing in it.
@@ -159,6 +170,8 @@ class FootFxPedal extends Equatable {
     hold,
     isOn,
     channel,
+    input,
+    own,
     effects,
   ];
 }
@@ -167,24 +180,96 @@ class FootFxPedal extends Equatable {
 /// what it draws changes, not on every meter tick.
 class FootFxProjection extends Equatable {
   /// Creates a complete projection.
-  const new(this.pedals);
+  const new(
+    this.pedals, {
+    required this.view,
+    required this.channelCount,
+    required this.jackCount,
+  });
 
   /// All ten switches.
   final Map<PedalButton, FootFxPedal> pedals;
+
+  /// Tracks or Inputs, and the page in view.
+  final FootMixerSelection view;
+
+  /// How many tracks or inputs there are.
+  final int channelCount;
+
+  /// How many of the inputs' first positions are the device's jacks.
+  final int jackCount;
 
   /// The read of [button].
   FootFxPedal operator [](PedalButton button) => pedals[button]!;
 
   @override
-  List<Object?> get props => [pedals];
+  List<Object?> get props => [pedals, view, channelCount, jackCount];
 }
 
 /// Reads one FX chain's entries, or null when the chain does not exist.
 typedef FxChainLookup = List<TrackEffect>? Function(FxAddress address);
 
+/// The binding the player gave [button] where the face is now, or null. In
+/// Tracks the bank in view picks it. In Inputs the first page uses bank A's
+/// and the second bank B's, and the pages after them have none: the plate has
+/// two banks of assignments.
+PedalBinding? footFxAssigned(ControlState control, PedalButton button) {
+  final view = control.footFx;
+  final paged =
+      view.domain == FootMixerDomain.inputs &&
+      PedalBindingKey.isBankKeyed(button);
+  if (paged && view.page >= PedalBindingKey.bankCount) return null;
+  return control.bindings.lookup(
+    button,
+    bank: paged ? view.page : control.activeBank,
+  );
+}
+
+/// The binding [button] runs in FX mode: the player's ([footFxAssigned]), or
+/// in Inputs the one that switches the effects of its column's input, so an
+/// input is switched, saved and refused as one with a footswitch of its own
+/// is. Null when it has neither, as over an input with no effects.
+PedalBinding? footFxBinding(
+  ControlState control,
+  LooperState looper,
+  PedalButton button, {
+  required FxChainLookup chainAt,
+}) {
+  final assigned = footFxAssigned(control, button);
+  if (assigned != null) return assigned;
+  final own = _inputChain(looper, _inputOf(control, looper, button));
+  if (own == null || (chainAt(own)?.isEmpty ?? true)) return null;
+  return PedalBinding(
+    key: PedalBindingKey(button: button, bank: 0),
+    target: FxChainTarget(own).canonicalString(),
+  );
+}
+
+/// The input over [button] in Inputs, or null.
+int? _inputOf(ControlState control, LooperState looper, PedalButton button) =>
+    control.footFx.domain == FootMixerDomain.inputs &&
+        PedalBindingKey.isBankKeyed(button)
+    ? footMixerSlotChannel(
+        looper,
+        control.footFx,
+        button.index - PedalButton.track1.index,
+      )
+    : null;
+
+/// The chain [input] plays, its pair's left one's when it is linked, or null
+/// for one that cannot be worked on.
+FxAddress? _inputChain(LooperState looper, int? input) =>
+    input == null || !footMixerInputAvailable(looper, input)
+    ? null
+    : FxAddress(
+        stage: FxStage.input,
+        index: looper.inputSetup.pairOf(input) ?? input,
+      );
+
 /// Projects every switch of the FX face from Control's state and the rig.
 ///
-/// Bound switches read [ControlState.fxSwitches], the same values the LEDs
+/// Bound switches, and every track switch in Inputs, read
+/// [ControlState.fxSwitches], the same values the LEDs
 /// project, so the face and the plate cannot disagree. Pure.
 /// [chainAt] reads the chains a binding reaches (`LooperRepository`'s
 /// `chainEntriesAt`), so the face can name them.
@@ -192,12 +277,19 @@ FootFxProjection projectFootFx(
   ControlState control,
   LooperState looper, {
   required FxChainLookup chainAt,
-}) => FootFxProjection(
-  Map.unmodifiable({
-    for (final button in PedalButton.values)
-      button: _project(control, looper, button, chainAt),
-  }),
-);
+}) {
+  final view = control.footFx;
+  final inputs = view.domain == FootMixerDomain.inputs;
+  return FootFxProjection(
+    Map.unmodifiable({
+      for (final button in PedalButton.values)
+        button: _project(control, looper, button, chainAt),
+    }),
+    view: inputs ? view : FootMixerSelection(page: control.activeBank),
+    channelCount: footMixerChannels(looper, view.domain).length,
+    jackCount: inputs ? footMixerJacks(looper) : 0,
+  );
+}
 
 FootFxPedal _project(
   ControlState control,
@@ -220,7 +312,10 @@ FootFxPedal _project(
         PedalButton.track4:
       break;
   }
-  final channel = PedalBindingKey.trackButtons.contains(button)
+  final inputs = control.footFx.domain == FootMixerDomain.inputs;
+  final onTrackPedal = PedalBindingKey.trackButtons.contains(button);
+  final input = _inputOf(control, looper, button);
+  final channel = onTrackPedal && !inputs
       ? control.bankBaseChannel + button.index - PedalButton.track1.index
       : null;
   final track = channel != null && channel < looper.tracks.length
@@ -228,8 +323,15 @@ FootFxPedal _project(
       : null;
   // A chain the effects budget holds off is on by its own switch and silent.
   final chainOn = track != null && trackEffectsOn(track, looper.fxHeld);
-  final effects = track == null ? const <TrackEffect>[] : _effectsOf(track);
-  final binding = control.bindings.lookup(button, bank: control.activeBank);
+  final own = channel == null
+      ? _inputChain(looper, input)
+      : FxAddress(stage: FxStage.track, index: channel);
+  final effects = track != null
+      ? _effectsOf(track)
+      : own != null && inputs
+      ? chainAt(own) ?? const <TrackEffect>[]
+      : const <TrackEffect>[];
+  final binding = footFxBinding(control, looper, button, chainAt: chainAt);
   if (binding != null) {
     final reading = control.fxSwitches[button];
     FootFxTarget drives(
@@ -259,7 +361,9 @@ FootFxPedal _project(
 
     return FootFxPedal(
       button: button,
-      role: FootFxRole.binding,
+      role: footFxAssigned(control, button) == null
+          ? FootFxRole.ownChain
+          : FootFxRole.binding,
       press: drives(
         binding.decodeTarget(),
         binding.scope,
@@ -276,29 +380,31 @@ FootFxPedal _project(
           : null,
       isOn: reading?.lit,
       channel: channel,
+      input: input,
+      own: own,
       effects: effects,
     );
   }
   if (PedalBindingKey.keepsItsJob.contains(button)) {
     return FootFxPedal(button: button, role: FootFxRole.looper);
   }
-  if (channel == null) {
+  if (!onTrackPedal) {
     return FootFxPedal(button: button, role: FootFxRole.inert);
   }
   return FootFxPedal(
     button: button,
-    role: FootFxRole.trackChain,
-    press: track == null
+    role: FootFxRole.ownChain,
+    press: track == null || own == null
         ? null
         : FootFxTarget(
-            target: FxChainTarget(
-              FxAddress(stage: FxStage.track, index: channel),
-            ),
+            target: FxChainTarget(own),
             entries: effects,
             reading: (on: chainOn, sounds: chainOn),
           ),
     isOn: effects.isEmpty ? null : chainOn,
     channel: channel,
+    input: input,
+    own: own,
     effects: effects,
   );
 }
@@ -316,18 +422,3 @@ List<TrackEffect>? fxChainEntries(
 List<TrackEffect> _effectsOf(Track track) => [
   for (final chain in trackChains(track)) ...chain.effects,
 ];
-
-/// Whether every track's effects are switched the same way in [a] and [b], held
-/// off for room in both or in neither, and empty in both or in neither: what
-/// the words of an unbound pedal ([FootFxRole.trackChain]) depend on.
-bool sameTrackChains(LooperState a, LooperState b) {
-  if (a.tracks.length != b.tracks.length) return false;
-  for (final (i, track) in a.tracks.indexed) {
-    final other = b.tracks[i];
-    if (trackEffectsOn(track, a.fxHeld) != trackEffectsOn(other, b.fxHeld) ||
-        _effectsOf(track).isEmpty != _effectsOf(other).isEmpty) {
-      return false;
-    }
-  }
-  return true;
-}

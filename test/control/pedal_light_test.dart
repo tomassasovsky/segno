@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
@@ -159,6 +160,9 @@ void main() {
     );
 
     await fx('Tracks', const FxAddress(stage: FxStage.track, index: 2));
+    control.cubit.switchFootFxDomain();
+    expect(control.cubit.state.footFx.domain, FootMixerDomain.inputs);
+    await fx('Inputs', input(2));
   });
 
   test(
