@@ -114,6 +114,24 @@ for AirDrop peers (AWDL). One macOS report has pings going from 2-10 ms to
 nearly 200 ms [1]. The reported mitigation is to put the network on the
 channels AWDL itself uses: 44 or 149 on 5 GHz, 6 on 2.4 GHz [2].
 
+### Drum hits by hand
+
+A hit cannot be heard before it arrives, so the first time it sounds it is as
+late as the link. What it does afterwards is ours to fix:
+
+- **The touch carries its time.** The two clocks are kept in step, so the
+  console knows when the pad was touched, not only when the message arrived.
+- **On the beat** (the default): the hit goes to the nearest sixteenth. An
+  early hit waits for it. A late one sounds on arrival and loops in its place.
+- **As played**: only the delay is taken out, and the player's feel stays.
+- **Holding a pad** repeats it in sixteenths. The console times these, so the
+  link does not matter.
+- **The pads fill the screen**, six or nine, and a touch between two pads plays
+  the nearest one, so nobody has to aim.
+
+A live solo on the pads still wants the wired link. Building a loop does not.
+The demo does all of this, with a pretend Wi-Fi delay to feel the difference.
+
 ### How to connect
 
 | Link | Latency | What stands in the way |
@@ -183,7 +201,7 @@ connection itself.
 | # | Function | Why it helps | Needs |
 |---|---|---|---|
 | 1 | **Live control**: effects, levels, pans, mutes, and which tracks an input records to | change it mid-song without bending down | |
-| 2 | **Beat**: bring in a kit and pattern on the bar, fills, hits by hand | start a rhythm from the hands | hits by hand need the wired link to feel in time |
+| 2 | **Beat**: bring in a kit and pattern on the bar, fills, hits by hand | start a rhythm from the hands | see "Drum hits by hand" |
 | 3 | **Takes**: listen, name, download, share | from the gig to a phone without a USB stick | file access over HTTP |
 | 4 | **Sounds**: knobs and presets | tune a sound with the guitar on | |
 | 5 | **The phone's keyboard** for any name on the console | typing on a floor screen is slow | |
