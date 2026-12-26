@@ -597,6 +597,10 @@
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
     },
+    "networkWiredLabel": "Por cable",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
+    },
     "networkUnavailableTitle": "El Wi-Fi no está disponible",
     "@networkUnavailableTitle": {
         "description": "Connection card title on a build without the Wi-Fi helper."

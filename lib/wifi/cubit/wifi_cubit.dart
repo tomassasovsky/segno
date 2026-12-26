@@ -8,7 +8,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 part 'wifi_state.dart';
 
 /// Drives the Network page: status, scan, join, disconnect, forget, radio,
-/// Connect automatically, password changes and the internet check.
+/// Connect automatically, password changes and the internet check. The wired
+/// link is only read and checked: NetworkManager runs it.
 ///
 /// Lives as long as the page does, so nothing here runs while it is shut.
 /// While it is open ([start]) it follows the console the way a phone's Wi-Fi
@@ -53,7 +54,7 @@ class WifiCubit({
   static const monitorRestartMax = Duration(minutes: 1);
 
   /// How often the open page looks at the internet (#1270 D14): one HEAD
-  /// request to the update host per period, for one connection.
+  /// request to the update host per period, for each connection.
   static const connectivityInterval = Duration(seconds: 30);
 
   /// How much sooner than [connectivityInterval] a check may follow the last
@@ -65,6 +66,10 @@ class WifiCubit({
 
   /// The last internet check: which connection, and when.
   ({String ssid, DateTime at})? _lastCheck;
+
+  /// The last internet check over the wired link: from which address, and
+  /// when.
+  ({String ip, DateTime at})? _lastWiredCheck;
 
   /// Generation stamp for [connect]. Each new join (and each cancel) bumps
   /// it; a loop that wakes from an await holding a stale stamp is abandoned —
@@ -134,10 +139,10 @@ class WifiCubit({
     if (!state.supported) return;
     _watch();
     _scanTimer = Timer.periodic(scanInterval, (_) => unawaited(_scanQuietly()));
-    _connectivityTimer = Timer.periodic(
-      connectivityInterval,
-      (_) => unawaited(checkConnectivity()),
-    );
+    _connectivityTimer = Timer.periodic(connectivityInterval, (_) {
+      unawaited(checkConnectivity());
+      unawaited(checkWiredConnectivity());
+    });
     if (state.status.enabled) await scan();
   }
 
@@ -251,6 +256,7 @@ class WifiCubit({
         next.disconnecting) {
       _lastCheck = null;
     }
+    if (!(next.status.wired?.connected ?? false)) _lastWiredCheck = null;
     if (_changedWhileBusy &&
         change.currentState.busy &&
         !change.nextState.busy) {
@@ -776,6 +782,31 @@ class WifiCubit({
       final online = await _repository.checkConnectivity();
       if (isClosed || _lastCheck != check) return;
       emit(state.copyWith(internet: (ssid: ssid, online: online)));
+    } on Object {
+      return;
+    }
+  }
+
+  /// Asks whether the internet answers over the wired link, as
+  /// [checkConnectivity] does over Wi-Fi and as often. Nothing the page does
+  /// to Wi-Fi holds it: the check goes over the Ethernet port alone.
+  Future<void> checkWiredConnectivity() async {
+    final wired = state.status.wired;
+    if (isClosed || wired == null || !wired.connected) return;
+    final ip = wired.ip;
+    final now = _clock();
+    final last = _lastWiredCheck;
+    if (last != null &&
+        last.ip == ip &&
+        now.difference(last.at) < connectivityInterval - connectivitySlack) {
+      return;
+    }
+    final check = (ip: ip, at: now);
+    _lastWiredCheck = check;
+    try {
+      final online = await _repository.checkWiredConnectivity();
+      if (isClosed || _lastWiredCheck != check) return;
+      emit(state.copyWith(wiredInternet: (ip: ip, online: online)));
     } on Object {
       return;
     }

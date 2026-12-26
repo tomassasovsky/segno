@@ -130,6 +130,25 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // The Setup home of a console online by cable alone (SEG-78).
+  testWidgets('home_wired', (tester) async {
+    final harness = DestinationHarness();
+    harness.wifi.reply = const WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: false,
+      wired: WiredStatus(connected: true, ip: '192.168.1.50'),
+    );
+    await harness.pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_wired.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
   // Appearance › Setup opens as › Sheet: the home in a sheet over the
   // stage, where the SetupAltSheet board draws the sheet.
   testWidgets('home_sheet', (tester) async {
