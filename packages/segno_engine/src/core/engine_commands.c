@@ -41,6 +41,7 @@
 #include "engine_hold.h"     /* le_hold_moved: what a save reads (SEG-300) */
 #include "engine_memory.h"   /* le_mem_make_room, le_mem_look (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
+#include "engine_take.h"     /* how long a take can get (SEG-300) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring_push (retired-layer persistence) */
 #include "segno_engine_api.h"
 #include "perf_drain.h"     /* le_perf_drain_start/stop (capture-to-disk thread) */
@@ -276,19 +277,6 @@ static int track_acquire_slot(le_engine* e, int32_t ch) {
 static int32_t le_track_settled_len(le_track* t) {
   if (load_i32(&t->a_state) == LE_TRACK_RECORDING) return 0;
   return load_i32(&t->lanes[0].a_len);
-}
-
-/* The buffer an undo layer for a settled `len`-frame loop needs: the length
- * rounded up to LE_LAYER_QUANTUM, capped at the recording cap — a 2 s loop's
- * layer costs ~2 s of floats, not the cap. `len <= 0` (not settled — a pre-arm
- * posted while the loop is still being recorded) can only be served by the full
- * cap; le_handle_retired shrinks such a slot back to size once its pass retires
- * and the real length is known. */
-static int32_t le_layer_slot_frames(const le_engine* engine, int32_t len) {
-  if (len <= 0) return engine->max_loop_frames;
-  const int32_t want =
-      ((len + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
-  return want > engine->max_loop_frames ? engine->max_loop_frames : want;
 }
 
 /* ---- prefaulting what the audio thread writes (#900, rt_alloc.h) ----
@@ -1388,7 +1376,15 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
       }
     }
   } else {
-    copied = le_stage_copy_lanes(engine, channel, slot, &entry);
+    int32_t buffers = 0;
+    for (int32_t l = 0; l < lane_count; ++l) {
+      buffers += le_heard_has(engine, channel, l, slot) ? 1 + LE_HEARD_PLANES
+                                                        : 1;
+    }
+    copied = le_mem_ask_copy(engine, channel,
+                             (int64_t)frame_count * buffers *
+                                 (int64_t)sizeof(float)) == LE_OK &&
+             le_stage_copy_lanes(engine, channel, slot, &entry);
   }
   if (!copied) {
     le_staged_layer_free(&entry);
@@ -1714,6 +1710,7 @@ void le_engine_drain_events(le_engine* engine) {
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
   le_mem_look(engine); /* SEG-300 */
+  le_take_follow(engine);
   le_keep_standbys(engine);
   le_keep_zero_spares(engine);
   /* Queued undo taps apply once their track's flight flag clears. The audio
@@ -2298,13 +2295,14 @@ static int le_prepare_live_buffers(le_engine* e, int32_t channel,
  * history is discarded and no pool buffer is replaced until both the complete
  * command sequence and every required allocation can succeed. After this
  * returns success the caller must post exactly its reserved record command;
- * it must not drain events or enqueue unrelated commands in between. */
-static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
+ * it must not drain events or enqueue unrelated commands in between.
+ * LE_ERR_CAPACITY without the memory for its first step. */
+static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   le_track* t = &e->tracks[channel];
   const int posted = le_punch_in_shadows(e, t); /* the spare: see there */
   int missing =
       t->outstanding_count < posted ? posted - t->outstanding_count : 0;
-  if (!le_record_capacity(e, (size_t)missing + 1)) return 0;
+  if (!le_record_capacity(e, (size_t)missing + 1)) return LE_ERR_INVALID;
   const int lanes = le_lanes_active(t);
   const int want = le_layer_slot_frames(e, le_track_settled_len(t));
   /* A layer of its own it has to have, besides the one of the pass before that
@@ -2316,7 +2314,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
                                          memory_order_acquire);
   while (missing > 0 && !le_shadow_room(e, channel, want, missing, 0,
                                         t->outstanding_count == going)) {
-    if (--missing + t->outstanding_count <= going) return 0;
+    if (--missing + t->outstanding_count <= going) return LE_ERR_CAPACITY;
   }
   /* 1: a step has it, 2: it cannot be had, 3: only a save still reads it
    * (track_select_slot has the order). */
@@ -2401,12 +2399,12 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
                                     .lanei = {channel, 0, slot}});
   }
   le_publish_undo_depth(t);
-  return 1;
+  return LE_OK;
 
 refused:
   for (int n = 0; n < LE_DUB_SHADOWS; ++n)
     for (int l = 0; l < lanes; ++l) le_rt_free(allocated[n][l]);
-  return 0;
+  return LE_ERR_CAPACITY;
 }
 
 static int le_mix_float(float value, float min, float max) {
@@ -2526,6 +2524,38 @@ static int le_lane_join_history(le_engine* e, int32_t ch, int32_t l) {
   return 1;
 }
 
+/* Frames of each added lane of [t] that le_prepare_routing faults in. */
+static int32_t le_lane_join_frames(const le_engine* e, le_track* t) {
+  int32_t len = le_track_settled_len(t);
+  const int32_t len0 = load_i32(&t->lanes[0].a_len);
+  if (len0 > len) len = len0;
+  return len < le_head_frames(e) ? le_head_frames(e) : len;
+}
+
+/* Makes room for the lanes [mix] adds to tracks that have a loop: silence as
+ * long as the loop, and as much for each layer posted for the next pass. */
+static int32_t le_routing_room(le_engine* e, const le_mix_settings* mix) {
+  for (int32_t ch = 0; ch < e->track_count; ++ch) {
+    if (!(mix->lane_count_mask & (1u << ch))) continue;
+    le_track* t = &e->tracks[ch];
+    const int32_t added = mix->lane_count[ch] - le_lanes_active(t);
+    const int32_t len = load_i32(&t->lanes[0].a_len);
+    if (added <= 0 || len <= 0) continue;
+    int32_t buffers = added;
+    const int32_t live = load_i32(&t->lanes[0].a_live);
+    for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+      buffers += le_slot_heard(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
+    }
+    const int32_t rc = le_take_room_edit(
+        e, ch,
+        (int64_t)le_lane_join_frames(e, t) * added *
+            (1 + t->outstanding_count) * (int64_t)sizeof(float),
+        len, buffers, 0);
+    if (rc != LE_OK) return rc;
+  }
+  return LE_OK;
+}
+
 static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
   if (mix->lane_count_mask) {
     /* The prior callback must finish every buffer access before preparation
@@ -2533,6 +2563,8 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
      * unrelated startup commands do not block this allocation. */
     if (e->lane_growth_command > atomic_load_explicit(
           &e->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
+    const int32_t room = le_routing_room(e, mix);
+    if (room != LE_OK) return room;
     for (int ch = 0; ch < e->track_count; ++ch) {
       if (!(mix->lane_count_mask & (1u << ch))) continue;
       le_track* t = &e->tracks[ch];
@@ -2580,11 +2612,7 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
          * whole loop from its next block, where the first read of an
          * untouched page would fault in the zero page: fault in the loop's
          * length of it too. The rest of the cap waits for a take. */
-        int32_t len = le_track_settled_len(t);
-        const int32_t len0 = load_i32(&t->lanes[0].a_len);
-        if (len0 > len) len = len0;
-        if (len < le_head_frames(e)) len = le_head_frames(e);
-        le_lane_prefault_slot(ln, live, len);
+        le_lane_prefault_slot(ln, live, le_lane_join_frames(e, t));
       }
     }
   }
@@ -2871,6 +2899,32 @@ static int le_capture_prep_touches_pcm(const le_engine* e, le_track* t, int zero
   return 0;
 }
 
+int32_t le_overdub_refused(le_engine* engine, int32_t channel) {
+  le_track* t = &engine->tracks[channel];
+  /* Reverse (#1162, the RC-300/RC-505 rule): the track reads, or will read
+   * once its posted toggles land, reversed. */
+  if (le_effective_reversed(t)) return LE_ERR_REVERSED;
+  /* Speed (#1179), or the posted Speed requests. */
+  if (!le_effective_speed_one(engine)) return LE_ERR_TRANSFORMED;
+  /* Transpose (#1179 Part 3a): the new layer would be heard at true pitch,
+   * then transposed. */
+  if (le_effective_transposed(engine, t)) return LE_ERR_TRANSFORMED;
+  /* A take a retime moved off its span (#1179 Part 4a): what it would lay down
+   * is not what it plays. The callback drops a press that a retime still in
+   * flight overtakes. */
+  const int32_t span_clock = load_i32(&t->a_span_clock);
+  if (span_clock > 0 && span_clock != load_i32(&engine->a_master_len)) {
+    return LE_ERR_TRANSFORMED;
+  }
+  /* A take kept at a rate of its own (SEG-288): a pass writes the live slot's
+   * buffers, and it has none. The callback drops a press that an Undo to such a
+   * take overtakes. */
+  if (le_own_at(engine, channel, load_i32(&t->lanes[0].a_live)) != NULL) {
+    return LE_ERR_TRANSFORMED;
+  }
+  return LE_OK;
+}
+
 static int32_t le_record_impl(le_engine* engine, int32_t channel,
                                 const le_record_image* image) {
   const int32_t admission = le_record_preflight(engine, channel, image);
@@ -2910,53 +2964,19 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   if (image && !le_record_capacity(engine, 1)) return LE_ERR_INVALID;
   le_track* t = &engine->tracks[channel];
   const int32_t st = le_effective_state(t);
-  /* Overdub is unavailable while Reverse is on (#1162, the RC-300/RC-505
-   * rule): a punch-in on a track that reads — or will read, once its posted
-   * toggles land — reversed is refused before any preparation. Presses that
-   * finish a capture or cancel an arm or launch are not punch-ins and pass. */
-  if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
-      le_effective_reversed(t) &&
-      !(engine->armed[channel] && load_i32(&t->a_pending)) &&
+  /* A capture that would start now, or once the posted commands land, is
+   * refused before any preparation where the track takes none. Presses that
+   * finish a capture or cancel an arm or launch are not starts and pass. */
+  if (!(engine->armed[channel] && load_i32(&t->a_pending)) &&
       !load_i32(&t->a_pending_launch)) {
-    return LE_ERR_REVERSED;
-  }
-  /* Capture is unavailable while Speed is not 1x (#1179): a record or
-   * punch-in that would start now, or once the posted Speed requests land,
-   * is refused before any preparation. Finishing a capture or cancelling an
-   * arm or launch is not a capture start and passes. */
-  if ((st == LE_TRACK_EMPTY || st == LE_TRACK_PLAYING ||
-       st == LE_TRACK_STOPPED) &&
-      !le_effective_speed_one(engine) &&
-      !(engine->armed[channel] && load_i32(&t->a_pending)) &&
-      !load_i32(&t->a_pending_launch)) {
-    return LE_ERR_TRANSFORMED;
-  }
-  /* ...and a punch-in on a transposed track (#1179 Part 3a), the Reverse
-   * rule: the new layer would be heard at true pitch, then transposed. */
-  if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
-      le_effective_transposed(engine, t) &&
-      !(engine->armed[channel] && load_i32(&t->a_pending)) &&
-      !load_i32(&t->a_pending_launch)) {
-    return LE_ERR_TRANSFORMED;
-  }
-  /* ...and a punch-in on a take a retime moved off its span (#1179 Part
-   * 4a): what it would lay down is not what it plays. The callback drops a
-   * press that a retime still in flight overtakes. */
-  const int32_t span_clock = load_i32(&t->a_span_clock);
-  if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) && span_clock > 0 &&
-      span_clock != load_i32(&engine->a_master_len) &&
-      !(engine->armed[channel] && load_i32(&t->a_pending)) &&
-      !load_i32(&t->a_pending_launch)) {
-    return LE_ERR_TRANSFORMED;
-  }
-  /* ...and a punch-in on a take kept at a rate of its own (SEG-288): a pass
-   * writes the live slot's buffers, and it has none. The callback drops a
-   * press that an Undo to such a take overtakes. */
-  if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
-      le_own_at(engine, channel, load_i32(&t->lanes[0].a_live)) != NULL &&
-      !(engine->armed[channel] && load_i32(&t->a_pending)) &&
-      !load_i32(&t->a_pending_launch)) {
-    return LE_ERR_TRANSFORMED;
+    /* A fresh take too is unavailable while Speed is not 1x (#1179). */
+    const int32_t refused =
+        st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED
+            ? le_overdub_refused(engine, channel)
+        : st == LE_TRACK_EMPTY && !le_effective_speed_one(engine)
+            ? LE_ERR_TRANSFORMED
+            : LE_OK;
+    if (refused != LE_OK) return refused;
   }
   /* The track's length (k * base) — all lanes share it, so lane 0 is canonical.
    * Kept coherent with the effective state: the undo-to-empty / redo-from-empty
@@ -2989,6 +3009,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * below): its heard image is zeroed with them, and the #1146 guard weighs
    * the same verdict (#1713). */
   engine->heard_zero = sound_arm || quantized_arm || capture_has_master;
+  /* Whether a fresh take starts with the next block: nothing to wait for, no
+   * count-in either. */
+  const int at_once = !sound_arm && !quantized_arm && !handoff_arm &&
+      (capture_has_master || load_i32(&engine->a_record_start) <= 0);
   /* Preparing a new capture while a structural command is unpublished
    * would allocate shadows for the old lane count. The callback could then
    * activate more lanes before RECORD, making their first Undo lose audio.
@@ -3091,6 +3115,11 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
                                                    memory_order_acquire))) {
       return LE_ERR_NOT_READY;
     }
+    const int32_t room = le_take_admit(
+        engine, channel, capture_has_master,
+        le_capture_may_overdub(engine, channel, capture_has_master),
+        image ? image->heard_mask : 0u, at_once);
+    if (room != LE_OK) return room;
   }
   int fresh_shadow = -1;
   uint32_t zeroed_live = 0; /* lanes whose live slot this press zeroed */
@@ -3194,9 +3223,9 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
        * cancels it, ticketed like every other arm cancel. */
       return le_cancel_arm(engine, channel);
     }
-    if (image && st == LE_TRACK_STOPPED && len > 0 &&
-        !le_prepare_image_punch_in(engine, channel)) {
-      return LE_ERR_INVALID;
+    if (image && st == LE_TRACK_STOPPED && len > 0) {
+      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
+      if (prepared != LE_OK) return prepared;
     }
     engine->armed[channel] = 1;
     engine->armed_trigger[channel] = 3;
@@ -3209,7 +3238,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     }
     const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM, 3.0f,
                                            0, image, fresh_shadow, clear_first);
-    if (rc == LE_OK && st == LE_TRACK_EMPTY) le_ticket_emptying(engine, channel);
+    if (rc == LE_OK && st == LE_TRACK_EMPTY) {
+      le_ticket_emptying(engine, channel);
+      le_take_posted(engine, channel, 0);
+    }
     return rc;
   }
 
@@ -3244,7 +3276,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM,
                                            (float)signal_trigger,
                                            0, image, fresh_shadow, clear_first);
-    if (rc == LE_OK) le_ticket_emptying(engine, channel); /* see the RECORD post */
+    if (rc == LE_OK) {
+      le_ticket_emptying(engine, channel); /* see the RECORD post */
+      le_take_posted(engine, channel, 0);
+    }
     return rc;
   }
 
@@ -3284,8 +3319,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       return le_push(engine, LE_CMD_DISARM, channel, 0.0f);
     }
     if (image && (st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
-        len > 0 && !le_prepare_image_punch_in(engine, channel))
-      return LE_ERR_INVALID;
+        len > 0) {
+      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
+      if (prepared != LE_OK) return prepared;
+    }
     /* Arm: do the one-time prep an immediate record would, then defer. */
     engine->armed[channel] = 1;
     engine->armed_trigger[channel] = 0; /* loop-top trigger */
@@ -3303,6 +3340,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
      * the same reason as the immediate RECORD post below. */
     if (rc == LE_OK && (st == LE_TRACK_EMPTY || st == LE_TRACK_RECORDING)) {
       le_ticket_emptying(engine, channel);
+      if (st == LE_TRACK_EMPTY) le_take_posted(engine, channel, 0);
     }
     return rc;
   }
@@ -3320,7 +3358,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
   }
   if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) && len > 0) {
     if (image) {
-      if (!le_prepare_image_punch_in(engine, channel)) return LE_ERR_INVALID;
+      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
+      if (prepared != LE_OK) return prepared;
     } else {
       le_begin_punch_in(engine, channel, 0);
     }
@@ -3340,6 +3379,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * Punch-ins on PLAYING/STOPPED content never empty and are left alone. */
   if (rc == LE_OK && (st == LE_TRACK_EMPTY || st == LE_TRACK_RECORDING)) {
     le_ticket_emptying(engine, channel);
+    if (st == LE_TRACK_EMPTY) le_take_posted(engine, channel, at_once);
   }
   /* Pre-arm ONE shadow slot for a fresh capture that is bound to run straight
    * into overdub (rec/dub, or a non-defining fixed multiple). Posted AFTER the
@@ -4534,14 +4574,24 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
       t->outstanding_count >= 4 || e->next_request == UINT64_MAX) {
     return LE_ERR_NOT_READY;
   }
+  const int32_t want = le_layer_slot_frames(e, len);
+  const int32_t lanes = le_lanes_active(t);
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < lanes; ++l) {
+    buffers += le_slot_heard(e, channel, l, load_i32(&t->lanes[l].a_live))
+                   ? 1 + LE_HEARD_PLANES
+                   : 1;
+  }
+  const int32_t room = le_take_room_edit(
+      e, channel, (int64_t)want * buffers * (int64_t)sizeof(float), len,
+      buffers, 1);
+  if (room != LE_OK) return room;
   /* Allocate every lane's buffer before the selection may evict the oldest
    * evictable entry, so an out-of-memory refusal changes nothing. */
   int evict;
   const int32_t slot = track_select_slot(e, channel, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return LE_ERR_CAPACITY;
-  const int32_t want = le_layer_slot_frames(e, len);
-  const int32_t lanes = le_lanes_active(t);
   float* fresh[LE_MAX_LANES] = {0};
   /* The edited image's heard image (#1713), where the take has one: its
    * planes, the size the clean slot will have, mapped here too, so a
@@ -4677,8 +4727,17 @@ static void le_take_snap_collect(le_engine* e) {
                             memory_order_acquire)) {
     return;
   }
-  e->snap_rec_seen = seq;
   const int32_t lanes = le_lanes_active(t);
+  const int32_t want = le_layer_slot_frames(e, P);
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < lanes; ++l) {
+    buffers += le_heard_has(e, ch, l, live) ? 1 + LE_HEARD_PLANES : 1;
+  }
+  const int32_t room = le_take_room_edit(
+      e, ch, (int64_t)want * buffers * (int64_t)sizeof(float), P, buffers, 0);
+  if (room == LE_ERR_NOT_READY) return;
+  e->snap_rec_seen = seq;
+  if (room != LE_OK) return;
   for (int32_t l = 0; l < lanes; ++l) {
     const le_lane* ln = &t->lanes[l];
     if (ln->pool[live] != NULL && ln->pool_cap[live] < P + n) return;
@@ -4689,7 +4748,6 @@ static void le_take_snap_collect(le_engine* e) {
   const int32_t slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return;
-  const int32_t want = le_layer_slot_frames(e, P);
   float* fresh[LE_MAX_LANES] = {0};
   float* hfresh[LE_MAX_LANES][LE_HEARD_PLANES] = {{0}};
   int failed = 0;
@@ -7870,6 +7928,21 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   const int32_t lanes_after =
       le_bounce_lanes_after(engine, ch, request->topology);
   if (lanes_after < 2 || lanes_after > LE_MAX_LANES) return LE_ERR_INVALID;
+  const int32_t want = le_layer_slot_frames(engine, len);
+  const int32_t prev_len = le_effective_state(t) == LE_TRACK_EMPTY
+                               ? 0
+                               : load_i32(&t->lanes[0].a_len);
+  {
+    int64_t frames = (int64_t)want * lanes_after;
+    const int32_t added = lanes_after - le_lanes_active(t);
+    if (prev_len > 0 && added > 0) {
+      frames += (int64_t)le_layer_slot_frames(engine, prev_len) * added;
+    }
+    const int32_t room =
+        le_take_room_edit(engine, ch, frames * (int64_t)sizeof(float), len,
+                          lanes_after, prev_len > 0);
+    if (room != LE_OK) return room;
+  }
   le_bounce_bundle* b =
       (le_bounce_bundle*)le_rt_alloc_prefaulted(sizeof(*b)); /* callback-written */
   if (b == NULL) return LE_ERR_CAPACITY;
@@ -7886,7 +7959,6 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   /* The incoming image: one slot, the pair on lanes 0 and 1, silence on the
    * others (lanes share slot indices in lockstep). */
   const int32_t slot = track_acquire_slot(engine, ch);
-  const int32_t want = le_layer_slot_frames(engine, len);
   rc = slot < 0 ? LE_ERR_CAPACITY : LE_OK;
   for (int32_t l = 0; rc == LE_OK && l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];
@@ -7908,9 +7980,6 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
    * that did not exist then holds silence (plan 5.4). The lane is inactive
    * until the callback applies the topology, so control writes it. */
   const int32_t live0 = load_i32(&t->lanes[0].a_live);
-  const int32_t prev_len = le_effective_state(t) == LE_TRACK_EMPTY
-                               ? 0
-                               : load_i32(&t->lanes[0].a_len);
   for (int32_t l = le_lanes_active(t); rc == LE_OK && prev_len > 0 &&
                                        l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];

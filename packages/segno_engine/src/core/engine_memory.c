@@ -15,12 +15,18 @@
 
 #include <stdio.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 #include "engine_core.h"
 #include "engine_heard.h"
 #include "engine_own_rate.h"
 #include "engine_prefault.h"
 #include "engine_private.h"
+#include "engine_take.h"
 
 #ifdef LE_NATIVE_TESTS
 int64_t (*le_test_mem_available_hook)(void) = NULL;
@@ -49,9 +55,71 @@ int64_t le_mem_available(void) {
 #endif
 }
 
-int le_mem_allows(int64_t bytes) {
+/* ---- a thread that is not control asks ---- */
+
+/* One request at a time. The thread that holds [taken] writes [bytes], then
+ * [asked]; control answers with [answered], the same number, after [fits]. */
+static struct {
+  atomic_int taken;
+  _Atomic int64_t bytes;
+  _Atomic uint32_t asked;
+  _Atomic uint32_t answered;
+  atomic_int fits;
+} g_mem_request;
+
+enum { LE_MEM_WAIT_MS = 250, LE_MEM_WAIT_STEP_MS = 2 };
+
+static void le_mem_sleep(void) {
+#if defined(_WIN32)
+  Sleep(LE_MEM_WAIT_STEP_MS);
+#else
+  const struct timespec ts = {0, LE_MEM_WAIT_STEP_MS * 1000000L};
+  nanosleep(&ts, NULL);
+#endif
+}
+
+static int le_mem_allows(int64_t bytes) {
   const int64_t avail = le_mem_available();
   return avail < 0 || avail - bytes >= LE_MEM_RESERVE_BYTES;
+}
+
+int le_mem_wait(int64_t bytes) {
+  if (le_mem_allows(bytes)) return 1;
+  int mine = 0;
+  int fits = 0;
+  uint32_t id = 0;
+  for (int ms = 0; ms < LE_MEM_WAIT_MS; ms += LE_MEM_WAIT_STEP_MS) {
+    if (!mine) {
+      int none = 0;
+      mine = atomic_compare_exchange_strong(&g_mem_request.taken, &none, 1);
+      if (mine) {
+        id = atomic_load(&g_mem_request.asked) + 1;
+        atomic_store(&g_mem_request.bytes, bytes);
+        atomic_store(&g_mem_request.asked, id);
+      }
+    } else if (atomic_load(&g_mem_request.answered) == id) {
+      fits = atomic_load(&g_mem_request.fits);
+      break;
+    }
+    le_mem_sleep();
+  }
+  if (mine) {
+    /* Unanswered, it is withdrawn: control finds it answered. */
+    if (!fits) atomic_store(&g_mem_request.answered, id);
+    atomic_store(&g_mem_request.taken, 0);
+  }
+  return fits;
+}
+
+/* Control's side: LE_ERR_NOT_READY leaves the request for the next drain. */
+static void le_mem_answer(le_engine* e) {
+  const uint32_t id = atomic_load(&g_mem_request.asked);
+  if (atomic_load(&g_mem_request.answered) == id) return;
+  const int32_t rc = le_mem_ask(e, -1, atomic_load(&g_mem_request.bytes),
+                                le_take_step_bytes(e), LE_MEM_LAP);
+  if (rc == LE_ERR_NOT_READY) return;
+  atomic_store(&g_mem_request.fits, rc == LE_OK);
+  atomic_store(&g_mem_request.answered, id);
 }
 
 int64_t le_mem_free(le_engine* e) {
@@ -59,7 +127,9 @@ int64_t le_mem_free(le_engine* e) {
    * counts twice, never not at all. */
   const int64_t unfilled = le_prefault_unfilled_bytes(e);
   const int64_t avail = le_mem_available();
-  return avail < 0 ? INT64_MAX : avail - unfilled - LE_MEM_RESERVE_BYTES;
+  return avail < 0 ? INT64_MAX
+                   : avail - unfilled - le_take_claimed(e) -
+                         LE_MEM_RESERVE_BYTES;
 }
 
 /* ---- what may go now ---- */
@@ -80,6 +150,7 @@ static int le_mem_quiet(le_engine* e) {
  * (with a step gone it would empty the track). */
 static int le_mem_track_busy(le_engine* e, int32_t ch) {
   const le_track* t = &e->tracks[ch];
+  if (e->mem_copying == ch + 1) return 1; /* le_mem_ask_copy */
   const int cleared = t->undo_count > 0 &&
                       t->undo_stack[t->undo_count - 1].kind == LE_HIST_CLEAR;
   return t->state_cmds_posted >
@@ -247,6 +318,7 @@ typedef struct le_mem_plan {
   int32_t opened[LE_MAX_TRACKS]; /* Undo steps that came with a session */
   int32_t newest;                /* seq of the newest step of all tracks */
   uint32_t busy;                 /* tracks that keep theirs for now */
+  int waits;                     /* a step was passed over that may go later */
   int32_t steps;
   int64_t bytes;                 /* what the plan gives back */
 } le_mem_plan;
@@ -255,7 +327,10 @@ static void le_mem_plan_begin(le_engine* e, le_mem_plan* p) {
   *p = (le_mem_plan){0};
   for (int32_t c = 0; c < e->track_count; ++c) {
     const le_track* t = &e->tracks[c];
-    if (le_mem_track_busy(e, c)) p->busy |= 1u << c;
+    if (le_mem_track_busy(e, c)) {
+      p->busy |= 1u << c;
+      if (t->undo_count + t->redo_count > 0) p->waits = 1;
+    }
     while (p->opened[c] < t->undo_count &&
            t->undo_stack[p->opened[c]].seq <= e->opened_seq) {
       ++p->opened[c];
@@ -335,11 +410,22 @@ static int le_mem_plan_add(le_engine* e, le_mem_plan* p, int32_t ch,
     const int32_t lost = le_mem_redo_lost(t, undo);
     if (lost > redo) redo = lost;
   }
+  if (e->mem_copying != 0 &&
+      ((undo > p->undo[ch] && undo >= t->undo_count) ||
+       (redo > p->redo[ch] && redo >= t->redo_count))) {
+    return 0; /* le_mem_ask_copy: the step reached next stays */
+  }
   for (int32_t i = p->undo[ch]; i < undo; ++i) {
-    if (!le_mem_can_go(e, ch, t->undo_stack[i].slot)) return 0;
+    if (!le_mem_can_go(e, ch, t->undo_stack[i].slot)) {
+      p->waits = 1;
+      return 0;
+    }
   }
   for (int32_t i = p->redo[ch]; i < redo; ++i) {
-    if (!le_mem_can_go(e, ch, t->redo_stack[i].slot)) return 0;
+    if (!le_mem_can_go(e, ch, t->redo_stack[i].slot)) {
+      p->waits = 1;
+      return 0;
+    }
   }
   while (p->undo[ch] < undo) {
     const le_hist_entry* h = &t->undo_stack[p->undo[ch]++];
@@ -441,7 +527,9 @@ static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
     if (le_mem_erased(e, c)) le_mem_drop_erased(e, c);
     e->steps_dropped += (uint64_t)n;
   }
-  le_bounce_groups_settle(e); /* a Bounce that lost one of its tracks */
+  /* A Bounce that lost one of its tracks. In the middle of an edit it waits for
+   * the next drain, which every edit begins with. */
+  if (e->mem_copying == 0) le_bounce_groups_settle(e);
 }
 
 int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
@@ -459,7 +547,39 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
   return fits;
 }
 
+int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
+                   le_mem_who who) {
+  int64_t left = le_mem_free(e);
+  if (left == INT64_MAX || left >= bytes + keep) return LE_OK;
+  if (le_mem_opening(e)) return LE_ERR_NOT_READY;
+  const int quiet = le_mem_quiet(e);
+  left = le_mem_sweep(e, bytes + keep, left);
+  if (left >= bytes + keep) return LE_OK;
+  le_mem_plan p;
+  le_mem_plan_begin(e, &p);
+  while (left + p.bytes < bytes && le_mem_plan_next(e, &p, ch, who)) {
+  }
+  /* What is left of the steps counts for [keep]: it goes when it is needed. */
+  le_mem_plan all = p;
+  while (left + p.bytes >= bytes && left + all.bytes < bytes + keep &&
+         le_mem_plan_next(e, &all, ch, LE_MEM_OVERDUB)) {
+  }
+  if (left + p.bytes < bytes || left + all.bytes < bytes + keep) {
+    return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
+  }
+  le_mem_carry_out(e, &p);
+  return LE_OK;
+}
+
+int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes) {
+  e->mem_copying = ch + 1;
+  const int32_t rc = le_mem_ask(e, ch, bytes, 0, LE_MEM_LAP);
+  e->mem_copying = 0;
+  return rc;
+}
+
 void le_mem_look(le_engine* e) {
+  le_mem_answer(e);
   int capturing = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];

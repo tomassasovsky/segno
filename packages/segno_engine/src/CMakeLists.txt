@@ -53,6 +53,7 @@ add_library(segno_engine SHARED
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_hold.c         # images a save reads while the player plays on (SEG-300)
   core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
+  core/engine_take.c         # how long a take can get (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
   core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)

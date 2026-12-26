@@ -37,6 +37,7 @@
 #include <string.h>
 
 #include "engine_core.h"
+#include "engine_take.h"
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
@@ -464,6 +465,14 @@ static le_sampler* sampler_at(le_engine* e, int32_t slot) {
   return (le_sampler*)le_instruments_device(e, LE_INST_DEVICE_SAMPLER, slot);
 }
 
+/* Whether the memory has room for one sample, old Undo steps given up for it. A
+ * bad size is left to the device to refuse. */
+static int sample_fits(le_engine* e, int32_t frames, int32_t channels, int is16) {
+  if (frames < 1 || channels < 1 || channels > 2) return 1;
+  return le_take_room(e, (int64_t)frames * channels *
+                             (int64_t)(is16 ? sizeof(int16_t) : sizeof(float))) == LE_OK;
+}
+
 static int32_t sampler_result(int32_t r) {
   return r == 0 ? LE_OK : r == -2 ? LE_ERR_CAPACITY : LE_ERR_INVALID;
 }
@@ -481,6 +490,7 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   int32_t marker_count) {
   le_sampler* d = sampler_at(engine, slot);
   if (d == NULL) return LE_ERR_INVALID;
+  if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
   return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
                                               sample_rate, markers, marker_count));
 }
@@ -509,6 +519,7 @@ LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
                                                int32_t marker_count) {
   le_impulse* d = impulse_at(engine, slot);
   if (d == NULL) return LE_ERR_INVALID;
+  if (!sample_fits(engine, frames, channels, int16 != NULL)) return LE_ERR_CAPACITY;
   return sampler_result(le_impulse_add_sample(d, zone, int16, float32, frames, channels,
                                               sample_rate, markers, marker_count));
 }

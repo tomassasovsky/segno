@@ -520,6 +520,8 @@ class _AppState extends State<App> {
             _showRecordingInputRequired(channel);
           case TrackNoticeKind.recordRefused:
             _showTrackRefused(channel, _recordRefused);
+          case TrackNoticeKind.memoryFull:
+            _showTrackRefused(channel, _memoryFull);
           case TrackNoticeKind.overdubRefused:
             _showTrackRefused(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
@@ -607,6 +609,14 @@ class _AppState extends State<App> {
     overline: (l10n) => l10n.noticeRecRefused,
     title: (l10n) => l10n.recordRefusedTitle,
     body: (l10n) => l10n.recordRefusedBody,
+  );
+
+  static final Notice _memoryFull = Notice(
+    id: AppNoticeId.memoryFull,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeRecRefused,
+    title: (l10n) => l10n.recordRefusedTitle,
+    body: (l10n) => l10n.recordMemoryFullBody,
   );
 
   static final Notice _overdubRefused = Notice(

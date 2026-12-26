@@ -5540,6 +5540,10 @@
     "@recordRefusedTitle": {
         "description": "A fresh-capture Record press was refused by the engine twice in a row (the track was still being emptied); the press was dropped."
     },
+    "recordMemoryFullBody": "The memory is full. Clear a track to record more.",
+    "@recordMemoryFullBody": {
+        "description": "Under a refused Record on the track card: the loops fill the memory and no Undo step is left to give up, so a track has to be cleared before a new take (SEG-300)."
+    },
     "recordRefusedBody": "The track was still clearing. Press Record again.",
     "@recordRefusedBody": {
         "description": "Under a refused Record on the track card: why it was refused (the track was still being emptied after a clear) and what to do (#1562, SEG-230)."

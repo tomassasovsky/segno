@@ -42086,6 +42086,8 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
+#include "test_engine_take.h"
+#include "test_engine_memory_ask.h"
 #include "test_engine_take_extra.h"
 #include "test_engine_punch_out.h"
 #include "test_engine_repunch.h"
@@ -42392,6 +42394,8 @@ int main(void) {
   SHARD(run_bounce_group_tests);
   SHARD(run_memory_tests);
   SHARD(run_hold_tests);
+  SHARD(run_take_tests);
+  SHARD(run_memory_ask_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);

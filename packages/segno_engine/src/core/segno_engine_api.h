@@ -3629,7 +3629,8 @@ typedef struct le_backing_decode_info {
  *
  * Refuses with LE_ERR_CAPACITY when the decode's peak (the source, the
  * planes a halving works on, and the output) would leave less than
- * LE_MEM_RESERVE_BYTES available, or an allocation fails. LE_ERR_UNSUPPORTED
+ * LE_MEM_RESERVE_BYTES available with every Undo step but the last given up, or
+ * an allocation fails. LE_ERR_UNSUPPORTED
  * and LE_ERR_INVALID as above; LE_ERR_INVALID also for bad arguments and a
  * missing or unreadable file. [info] (may be NULL) is filled as far as the
  * file was read. */

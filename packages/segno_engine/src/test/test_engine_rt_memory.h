@@ -1266,7 +1266,7 @@ static void test_steps_given_up_cost_the_callback_no_fault(void) {
   printf("test_steps_given_up_cost_the_callback_no_fault\n");
   enum { LEN = 96000, LAPS = 14 };
   const int64_t step = (int64_t)LEN * (int64_t)sizeof(float);
-  le_engine* e = mem_rig(6 * step, 4 * LEN, 0);
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
   rt_audio_thread a;
   CHECK(rt_audio_start(&a, e));
   CHECK(le_engine_record(e, 0) == LE_OK);
@@ -1274,6 +1274,7 @@ static void test_steps_given_up_cost_the_callback_no_fault(void) {
     if (quarter == 4) { /* the loop, a lap of it, then the overdub */
       CHECK(le_engine_record(e, 0) == LE_OK);
       rt_run(&a, LEN / RT_BLOCK, 0.0f);
+      g_mem_budget = 6 * step;
       le_engine_drain_events(e);
       CHECK(le_engine_record(e, 0) == LE_OK);
     }
