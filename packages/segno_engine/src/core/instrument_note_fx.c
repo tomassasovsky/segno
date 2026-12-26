@@ -19,9 +19,21 @@ typedef struct note_fx {
   int32_t last, step, sign;
 } note_fx;
 
+/* The most keys the effects hold at once; one struck past them does not
+ * play. */
+#define HELD_MAX 128
+
+typedef struct held_key {
+  uint32_t origin;
+  int32_t key;
+} held_key;
+
 struct le_note_fx {
   int32_t count;
   uint32_t dice;
+  int alone; /* whether a key that comes out has one holder, the last */
+  int32_t held_n;
+  held_key held[HELD_MAX];
   note_fx fx[LE_NOTE_FX_MAX];
 };
 
@@ -100,6 +112,8 @@ int32_t le_note_fx_new(const int32_t* effects, int32_t count, const float* value
       le_note_fx_free(fx);
       return LE_ERR_INVALID;
     }
+    fx->alone |= f->kind == LE_NOTE_FX_SCALE ||
+                 (f->kind == LE_NOTE_FX_PITCH && f->v[LE_NFX_PITCH_MODE] > 0.0f);
   }
   *out = fx;
   return LE_OK;
@@ -111,6 +125,7 @@ void le_note_fx_free(le_note_fx* fx) { le_rt_free(fx); }
 
 typedef struct passage {
   le_note_fx* fx;
+  uint32_t origin;
   le_note_fx_play play;
   void* to;
 } passage;
@@ -218,10 +233,26 @@ static int32_t random_through(le_note_fx* fx, note_fx* f, int32_t note) {
   return to < 0 ? 0 : to > 127 ? 127 : to;
 }
 
+/* A key past the last effect: its holder is written down, and it plays. */
+static void come_out(const passage* p, int32_t key, float velocity) {
+  le_note_fx* fx = p->fx;
+  if (fx->alone) {
+    int32_t kept = 0;
+    for (int32_t i = 0; i < fx->held_n; ++i) {
+      if (fx->held[i].key == key) p->play(p->to, key, 0.0f);
+      else fx->held[kept++] = fx->held[i];
+    }
+    fx->held_n = kept;
+  }
+  if (fx->held_n == HELD_MAX) return;
+  fx->held[fx->held_n++] = (held_key){p->origin, key};
+  p->play(p->to, key, velocity);
+}
+
 /* Gives a note to effect `at`, and past the last one to who plays it. */
 static void pass(const passage* p, int32_t at, int32_t note, float velocity) {
   if (at == p->fx->count) {
-    p->play(p->to, note, velocity);
+    come_out(p, note, velocity);
     return;
   }
   note_fx* f = &p->fx->fx[at];
@@ -235,8 +266,33 @@ static void pass(const passage* p, int32_t at, int32_t note, float velocity) {
   if (note >= 0 && velocity > 0.0f) pass(p, at + 1, note, velocity);
 }
 
-void le_note_fx_note(le_note_fx* fx, int32_t note, float velocity, le_note_fx_play play,
-                     void* to) {
-  const passage p = {fx, play, to};
+/* Lets go of the keys whose holder's `mask` bits are `value`. */
+void le_note_fx_off_matching(le_note_fx* fx, uint32_t mask, uint32_t value, le_note_fx_play play,
+                             void* to) {
+  int32_t kept = 0;
+  for (int32_t i = 0; i < fx->held_n; ++i) {
+    if ((fx->held[i].origin & mask) == value) play(to, fx->held[i].key, 0.0f);
+    else fx->held[kept++] = fx->held[i];
+  }
+  fx->held_n = kept;
+}
+
+void le_note_fx_off(le_note_fx* fx, uint32_t origin, le_note_fx_play play, void* to) {
+  le_note_fx_off_matching(fx, UINT32_MAX, origin, play, to);
+}
+
+int le_note_fx_held(const le_note_fx* fx, uint32_t origin) {
+  for (int32_t i = 0; i < fx->held_n; ++i) {
+    if (fx->held[i].origin == origin) return 1;
+  }
+  return 0;
+}
+
+void le_note_fx_cut(le_note_fx* fx) { fx->held_n = 0; }
+
+void le_note_fx_note(le_note_fx* fx, uint32_t origin, int32_t note, float velocity, int chord,
+                     le_note_fx_play play, void* to) {
+  if (!chord) le_note_fx_off(fx, origin, play, to);
+  const passage p = {fx, origin, play, to};
   pass(&p, 0, note, velocity);
 }

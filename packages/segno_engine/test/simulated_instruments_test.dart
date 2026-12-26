@@ -441,6 +441,12 @@ void main() {
   });
 
   test('a slot keeps the rack it was handed, and refuses a bad one', () {
+    const octave = InstrumentNoteEffectValues(InstrumentNoteEffect.pitch, [
+      12,
+      0,
+      127,
+      0,
+    ]);
     final drift = InstrumentRackChain(
       device: InstrumentDevice.drift,
       values: List.filled(InstrumentDevice.drift.params, 0),
@@ -452,8 +458,12 @@ void main() {
       InstrumentRange velocities = const InstrumentRange(),
       List<double> sends = const [],
       List<Float32List> wavetables = const [],
+      List<InstrumentNoteEffectValues> noteEffects = const [],
+      double? slide,
     }) => InstrumentRackChain(
       device: InstrumentDevice.rack,
+      noteEffects: noteEffects,
+      slide: slide,
       values: values,
       pad: pad,
       keys: keys,
@@ -467,6 +477,8 @@ void main() {
         pad: const InstrumentPad(note: 36, plays: 60, choke: 1),
         sends: const [0.5],
         wavetables: [Float32List(0), Float32List(kWavetableFrame)],
+        noteEffects: const [octave],
+        slide: 0.5,
       ),
       const InstrumentRackChain.returning(sends: [0, 1]),
     ];
@@ -485,6 +497,14 @@ void main() {
       rack(sends: const [5]),
       rack(sends: List.filled(kRackReturnsMax + 1, 0)),
       rack(wavetables: [Float32List(3)]),
+      rack(
+        noteEffects: const [
+          InstrumentNoteEffectValues(InstrumentNoteEffect.pitch, [1]),
+        ],
+      ),
+      rack(noteEffects: List.filled(kNoteEffectsMax + 1, octave)),
+      rack(slide: 1.5),
+      rack(slide: -0.5),
     ]) {
       expect(hand([bad]), EngineResult.invalid);
     }
@@ -494,6 +514,10 @@ void main() {
     expect(hand(const []), EngineResult.ok);
     expect(engine.simulatedRack(1), isEmpty);
     expect(InstrumentDevice.rack.params, 0);
+    expect(
+      [for (final effect in InstrumentNoteEffect.values) effect.params],
+      [8, 18, 4, 17, 5],
+    );
     engine.stop();
   });
 

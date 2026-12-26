@@ -214,6 +214,40 @@ String chainDevice(String device, Map<String, String> stored) =>
     '<LomId Value="0" />${_markup(_tree(stored))}</$device></Device>'
     '</AbletonDevicePreset>';
 
+/// A chain's Max for Live device: a MIDI effect of the patch [patch] storing
+/// [parameters] by their names, and [settings] beside them.
+String maxDevice(
+  String patch, {
+  Map<String, num> parameters = const {},
+  Map<String, num> settings = const {},
+}) {
+  final hex = [
+    for (final byte in utf8.encode(
+      jsonEncode({
+        for (final MapEntry(:key, :value) in settings.entries) key: [value],
+      }),
+    ))
+      byte.toRadixString(16).padLeft(2, '0'),
+  ].join();
+  final stored = [
+    for (final MapEntry(:key, :value) in parameters.entries)
+      // One element, split where no whitespace belongs.
+      // ignore: no_adjacent_strings_in_list
+      '<MxDFloatParameter Id="0"><Name Value="$key" />'
+          '<Timeable><Manual Value="$value" /></Timeable></MxDFloatParameter>',
+  ];
+  return '<AbletonDevicePreset Id="0"><Device><MxDeviceMidiEffect Id="0">'
+      '<On><Manual Value="true" /></On>'
+      '<PatchSlot><Value><FileRef>'
+      '<RelativePath Value="Max Devices/$patch.amxd" />'
+      '</FileRef></Value></PatchSlot>'
+      '<ParameterList><ParameterList>'
+      '${stored.join()}'
+      '</ParameterList></ParameterList>'
+      '<BlobSlot><Value><MxDBlob><Blob>$hex</Blob></MxDBlob></Value></BlobSlot>'
+      '</MxDeviceMidiEffect></Device></AbletonDevicePreset>';
+}
+
 /// Every parameter of the effect [device] as a preset stores it, invented:
 /// on, and the others at 0.5.
 Map<String, String> effectStored(String device) => {

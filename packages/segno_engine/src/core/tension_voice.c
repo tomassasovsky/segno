@@ -3944,7 +3944,7 @@ int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, float v
   /* a chord's notes share their origin, and each holds its key */
   if (!chord) le_tension_note_off(d, origin);
   if (key_find(d, origin, note) < 0) d->keys[d->keys_n++] = (le_tension_key){origin, note};
-  input_push(d, EV_ON, note, (int32_t)(velocity + 0.5f), 0.0f);
+  input_push(d, EV_ON, note, (int32_t)velocity, 0.0f);
   return 0;
 }
 

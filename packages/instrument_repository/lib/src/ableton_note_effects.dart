@@ -222,16 +222,14 @@ double _shaped(
   required (double, double)? middle,
 }) {
   final at = value.clamp(0, 127).toDouble();
-  final out = switch (middle) {
-    (final x, final y) when at < x => y * _curve(at / x, lowerBend),
+  final y = switch (middle) {
+    (final x, final y) when at < x => y * _curve(at / x, lowerBend) / 127,
     (final x, final y) when x < 127 =>
-      y + (127 - y) * _curve((at - x) / (127 - x), bend),
-    _ => 127 * _curve(at / 127, bend),
+      (y + (127 - y) * _curve((at - x) / (127 - x), bend)) / 127,
+    _ => _curve(at / 127, bend),
   };
-  // A whole number of 127ths, as Live gives it: a falling line comes out just
-  // under where it stands.
-  final to = least + (most - least) * out / 127 * (1 + 1e-9);
-  return to.truncate().clamp(0, 127) / 127;
+  // A whole number of 127ths, as Live gives it.
+  return (least * (1 - y) + most * y).truncate().clamp(0, 127) / 127;
 }
 
 /// [x], 0..1, along the curve Max draws between two points for [bend], -1..1.

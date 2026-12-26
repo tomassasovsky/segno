@@ -3502,7 +3502,7 @@ int32_t le_analog_note_on(le_analog* d, uint32_t origin, int32_t note, float vel
   if (!chord) le_analog_note_off(d, origin);
   if (d->keys_n >= LE_ANALOG_HELD_MAX) return -1;
   d->keys[d->keys_n++] = (le_analog_key){origin, note};
-  input_push(d, EV_ON, note, (int32_t)(velocity + 0.5f), 0.0f);
+  input_push(d, EV_ON, note, (int32_t)velocity, 0.0f);
   return 0;
 }
 
