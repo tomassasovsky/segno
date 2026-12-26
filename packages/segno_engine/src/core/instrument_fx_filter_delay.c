@@ -249,6 +249,11 @@ static void fdl_set_values(void* p, const float* v) {
   if ((int32_t)v[LE_IFX_FDL_MODE] == d->mode) return;
   d->mode = (int32_t)v[LE_IFX_FDL_MODE];
   fdl_settle(d);
+  /* no fade is under way, and one point is heard */
+  for (int g = 0; g < 2; ++g) {
+    d->gain[g] = g == d->point ? 1.0 : 0.0;
+    d->gain_step[g] = 0.0;
+  }
 }
 
 static void fdl_set_tempo(void* p, float bpm) {

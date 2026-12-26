@@ -2973,6 +2973,25 @@ static void test_instrument_fx_filter_delay(void) {
       CHECK(fabsf(g_ifx_out[0][i] - want) < 1e-6f && fabsf(g_ifx_out[1][i]) < 1e-6f);
     }
   }
+  /* off to a jump while the first fade still runs and, a second later, back:
+   * no louder than it was */
+  static const int32_t frames[3] = {480, 48000, 4800};
+  const le_inst_fx* e = le_inst_fx_find(FDL);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  v[LE_IFX_FDL_SYNC_1] = 0.0f;
+  for (int turn = 0; turn < 3; ++turn) {
+    v[LE_IFX_FDL_MODE] = turn == 1 ? 2.0f : 1.0f;
+    if (turn == 0) {
+      e->init(d, 48000, v);
+    } else {
+      e->set_values(d, v);
+    }
+    for (int32_t i = 0; i < N; ++i) g_ifx_out[0][i] = g_ifx_out[1][i] = 0.5f;
+    e->process(d, g_ifx_out[0], g_ifx_out[1], frames[turn]);
+    CHECK(ifx_peak(g_ifx_out, frames[turn]) < 0.51f);
+  }
+  free(d);
 }
 
 /* The frames a strip plays behind, at the values it is built with: what its
