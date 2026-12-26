@@ -41,7 +41,10 @@ extension _FootLengthControl on ControlCubit {
         onTap: () {
           if (_lengthEditable) _undoLength(channel);
         },
-        onHold: () => _lengthEditable && _editSelectedLength(hold, channel),
+        onHold: () {
+          if (_lengthEditable) unawaited(_holdLengthEdit(button, channel));
+          return false; // reads as fired once the edit lands
+        },
       );
       return;
     }
@@ -81,15 +84,21 @@ extension _FootLengthControl on ControlCubit {
 
   /// Applies the edit [action] makes to the selected [channel]. An empty
   /// track has nothing to double or halve: its edit pedals read "Select a
-  /// track" and the stomp is silent. True when the edit was asked for: a busy
-  /// track refuses it, with its reason.
+  /// track" and the stomp is silent.
   bool _editSelectedLength(FootLengthAction action, int channel) {
     final track = _lengthProjection().tracks[channel];
     if (!track.hasContent) return false;
     unawaited(
       _editLengthChannel(channel, FootLengthProjection.editOf(action)!),
     );
-    return track.available;
+    return true;
+  }
+
+  /// Runs the edit a hold of [button] makes on [channel], and says the hold
+  /// fired only once the edit landed: the engine can still refuse it.
+  Future<void> _holdLengthEdit(PedalButton button, int channel) async {
+    final edit = FootLengthProjection.editOf(_lengthRole(button).hold!)!;
+    if (await _editLengthChannel(channel, edit)) _noteHoldFired(button);
   }
 
   /// Selects a recorded track; an empty one is dimmed and silent.
@@ -102,16 +111,19 @@ extension _FootLengthControl on ControlCubit {
 
   /// Applies [edit] to the recorded [channel] from the surface. A press
   /// that changes nothing says why, unless the visit it belonged to ended
-  /// first.
-  Future<void> _editLengthChannel(int channel, LengthEdit edit) async {
+  /// first. True when the edit landed and that visit is still open.
+  Future<bool> _editLengthChannel(int channel, LengthEdit edit) async {
     final visit = _surfaceVisit;
     final session = _looper.sessionRevision;
     final refusal = await _footLengthActions.edit(channel, edit);
-    if (refusal == null || refusal == FootLengthRefusal.empty) return;
     if (isClosed || !identical(visit, _surfaceVisit) || !state.mode.isLength) {
-      return;
+      return false;
     }
-    _reportLengthRefusal(refusal, session);
+    if (refusal == null) return true;
+    if (refusal != FootLengthRefusal.empty) {
+      _reportLengthRefusal(refusal, session);
+    }
+    return false;
   }
 
   /// Reports one refused Multiply / Divide with its reason, unless the

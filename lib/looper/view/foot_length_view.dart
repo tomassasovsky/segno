@@ -75,18 +75,20 @@ class FootLengthView extends StatelessWidget {
           hold: l10n.footLengthKeep(halves.first),
           captioned: true,
           pressAvailable: selected.canUndo,
-          holdAvailable: selected.hasContent,
+          holdAvailable: selected.available,
           enabled: projection.usable(PedalButton.undo, mode),
         ),
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthKeep(halves.last),
+          pressAvailable: selected.available,
           enabled: projection.usable(PedalButton.clear, mode),
         ),
       } else
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthDoubleOf(name),
+          pressAvailable: selected.available,
           enabled: projection.usable(PedalButton.clear, mode),
         ),
     };

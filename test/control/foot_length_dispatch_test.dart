@@ -553,6 +553,36 @@ void main() {
     }
   });
 
+  test('Divide: a hold reads as fired once the engine took the edit, and '
+      'never when it refused it', () async {
+    final rig = await enter(mode: InteractionMode.divide);
+    Future<void> hold() async {
+      rig.press(PedalButton.undo);
+      await _pump(const Duration(milliseconds: 900));
+      rig.release(PedalButton.undo);
+      await _pump();
+    }
+
+    try {
+      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+      await hold();
+      expect(rig.engine.edits, [(0, le.LengthEdit.firstHalf)]);
+      expect(
+        rig.control.state.footLengthRefusal,
+        FootLengthRefusal.incompatible,
+      );
+      expect(rig.control.state.footLengthFailure, 1);
+      expect(rig.control.state.holdFirings, 0);
+      await hold();
+      expect(rig.engine.edits, hasLength(2));
+      expect(rig.control.state.footLengthFailure, 1);
+      expect(rig.control.state.holdFirings, 1);
+      expect(rig.control.state.firedHold, PedalButton.undo);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('Divide: a hold on a busy track gives its reason and does not read as '
       'fired', () async {
     final rig = await enter(mode: InteractionMode.divide);

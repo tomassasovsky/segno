@@ -2169,6 +2169,7 @@ void main() {
     ('divide', InteractionMode.divide),
     ('divide_bank', InteractionMode.divide),
     ('divide_empty', InteractionMode.divide),
+    ('divide_overdub', InteractionMode.divide),
     ('spanish', InteractionMode.divide),
     ('large', InteractionMode.divide),
   ]) {
@@ -2179,9 +2180,10 @@ void main() {
         int multiple = 1,
         int syncDivisor = 0,
         int undoDepth = 0,
+        TrackState state = TrackState.playing,
       }) => Track(
         channel: channel,
-        state: TrackState.playing,
+        state: state,
         lengthFrames: length,
         multiple: multiple,
         syncDivisor: syncDivisor,
@@ -2209,7 +2211,15 @@ void main() {
                 ]
               : [
                   track(0),
-                  track(1, length: 96000, multiple: 2, undoDepth: 1),
+                  track(
+                    1,
+                    length: 96000,
+                    multiple: 2,
+                    undoDepth: 1,
+                    state: scene == 'divide_overdub'
+                        ? TrackState.overdubbing
+                        : TrackState.playing,
+                  ),
                   track(2, length: 24000, syncDivisor: 2),
                   const Track(channel: 3),
                   track(4, length: 192000, multiple: 4),

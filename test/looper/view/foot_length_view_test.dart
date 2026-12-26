@@ -133,8 +133,8 @@ void main() {
         .widget<FootStrip>(find.byType(FootStrip))
         .pedals[PedalButton.undo]!;
     expect((undo.press, undo.hold), ('Undo', 'Keep bar 1'));
-    // Nothing recorded over it yet: only the hold would change something.
-    expect((undo.pressAvailable, undo.holdAvailable), (false, true));
+    // Only its first take: a tap still undoes it, which empties the track.
+    expect((undo.pressAvailable, undo.holdAvailable), (true, true));
     expect(rich('Hold Undo to keep the first half'), findsOneWidget);
     expect(find.text('First half · bar 1'), findsOneWidget);
     expect(find.text('Last half · bar 2'), findsOneWidget);
@@ -157,6 +157,36 @@ void main() {
     await tester.pump();
     verify(() => control.holdFootLengthPedal(PedalButton.undo)).called(1);
     verifyNever(() => control.activateFootLengthPedal(PedalButton.undo));
+  });
+
+  testWidgets('while the track records, the edits read as unavailable, Undo '
+      'does not, and every pedal still takes a touch', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        transport: _rig.transport,
+        status: _rig.status,
+        tracks: const [
+          Track(state: TrackState.overdubbing, lengthFrames: 48000),
+        ],
+      ),
+    );
+    for (final mode in [InteractionMode.divide, InteractionMode.multiply]) {
+      given(ControlState(mode: mode));
+      await pump(tester);
+      final pedals = tester.widget<FootStrip>(find.byType(FootStrip)).pedals;
+      final clear = pedals[PedalButton.clear];
+      expect((clear?.pressAvailable, clear?.enabled), (false, true));
+      if (mode == InteractionMode.divide) {
+        final undo = pedals[PedalButton.undo];
+        expect(
+          (undo?.pressAvailable, undo?.holdAvailable, undo?.enabled),
+          (true, false, true),
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Divide: a one-bar loop halves in beats', (tester) async {

@@ -278,7 +278,7 @@ class FootLengthProjection extends Equatable {
         ) =>
           selected.canUndo || selected.canRedo,
         // A busy recorded track still takes the hold, which is refused with
-        // its reason; the Undo tap needs only a layer.
+        // its reason; the Undo tap works on it too.
         FootLengthPedal(
           press: FootLengthAction.undo,
           hold: FootLengthAction.firstHalf,
