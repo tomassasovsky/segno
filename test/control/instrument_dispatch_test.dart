@@ -150,11 +150,38 @@ void main() {
     test('its light goes dark when its instrument is removed, with nothing '
         'else happening', () async {
       control.link.hello();
-      await custom(ControlGesturePair(press: note(InstrumentHold.held)));
+      await custom(ControlGesturePair(press: note(InstrumentHold.latch)));
       expect(control.link.lastFrame!.isDim(PedalButton.track1), isTrue);
       await rig.settings.remove(keys);
       await pump();
       expect(control.link.lastFrame!.isLit(PedalButton.track1), isFalse);
+    });
+
+    test('a latch played and let go goes dark with its instrument, and leaves '
+        'the light to a Hold that is on', () async {
+      Future<void> playThenRemove(ControlAction? hold) async {
+        await custom(
+          ControlGesturePair(press: note(InstrumentHold.latch), hold: hold),
+        );
+        for (var press = 0; press < 2; press++) {
+          await foot(down: true);
+          await foot(down: false);
+        }
+        expect(control.link.lastFrame!.isDim(PedalButton.track1), isTrue);
+        await rig.settings.remove(keys);
+        await rig.tick();
+        await pump();
+      }
+
+      await playThenRemove(null);
+      expect(control.link.lastFrame!.isLit(PedalButton.track1), isFalse);
+
+      await rig.settings.add(soundId: 'keys', name: 'Electric keys');
+      await rig.tick();
+      await pump();
+      keys = rig.settings.confirmed.instruments.first.id;
+      await playThenRemove(const SelectTrackAction(0));
+      expect(control.link.lastFrame!.isOn(PedalButton.track1), isTrue);
     });
 
     test('an instrument that is gone refuses the press', () async {

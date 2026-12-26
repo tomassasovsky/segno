@@ -10,10 +10,8 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_backing_view.dart';
-import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -107,28 +105,6 @@ void main() {
       find.byKey(Key('foot_pedal_${button.name}'));
   Finder inPedal(PedalButton button, String text) =>
       find.descendant(of: pedal(button), matching: find.text(text));
-
-  testWidgets('a pedal has a light exactly while its card can be pressed', (
-    tester,
-  ) async {
-    for (final backing in [files, const BackingState()]) {
-      await pump(tester, backing);
-      final cards = {
-        for (final card in tester.widgetList<FootPedalTarget>(
-          find.byType(FootPedalTarget),
-        ))
-          if (card.pedal.enabled) card.pedal.button,
-      };
-      expect(
-        usablePedals(
-          const LooperState(),
-          control.state,
-          backing: FootBackingProjection(backing),
-        ),
-        cards,
-      );
-    }
-  });
 
   testWidgets('Rec/Play says what it does: Pause, Play selected, Play', (
     tester,
