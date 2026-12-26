@@ -75,8 +75,14 @@ void main() {
         ..silent = true;
       await tester.pump(const Duration(seconds: 6));
       await tester.pump();
-      expect(find.text('Segno is off'), findsOneWidget);
-      expect(find.byType(WordsPage), findsOneWidget);
+      // Beside the words too.
+      expect(
+        find.descendant(
+          of: find.byType(WordsPage),
+          matching: find.text('Segno is off'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(LinkOffPage), findsNothing);
       await console.close(tester);
     });

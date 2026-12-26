@@ -1051,6 +1051,35 @@
     "@wordsIsLast": {
         "description": "Toast: there is no next part"
     },
+    "wordsNotFollowing": "Not following Segno",
+    "@wordsNotFollowing": {
+        "description": "The console does not answer, and the words go on by themselves"
+    },
+    "wordsNoBars": "No bars to follow. Go on with Next part.",
+    "@wordsNoBars": {
+        "description": "The console has no loop with bars, so the words only move by hand"
+    },
+    "wordsTrack": "Track {number}",
+    "@wordsTrack": {
+        "description": "A track of a part whose name on the console is not known",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "wordsNoSong": "No songs yet",
+    "@wordsNoSong": {
+        "description": "In place of the words when there is no song"
+    },
+    "wordsNoSongText": "Write a song with its words, and they follow your loops here.",
+    "@wordsNoSongText": {
+        "description": "Under “No songs yet”"
+    },
+    "wordsToSongs": "Go to Songs",
+    "@wordsToSongs": {
+        "description": "Button: opens the page where songs are written"
+    },
     "@@songs": "Songs",
     "songsSummary": "{count, plural, =1{1 song} other{{count} songs}} · {minutes} min",
     "@songsSummary": {
