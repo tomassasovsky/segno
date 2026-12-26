@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/ableton_effects.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -141,10 +142,74 @@ String _markup(Map<String, Object> group, {bool connections = false}) {
   return out.toString();
 }
 
-/// A rack preset file's bytes.
-List<int> rackPreset() => _gzipped(
-  '<GroupDevicePreset><Device><InstrumentGroupDevice>'
-  '<LomId Value="0" /></InstrumentGroupDevice></Device></GroupDevicePreset>',
+/// A rack preset file's bytes: a rack around [chains] ([rackChain]).
+List<int> rackPreset([
+  List<String> chains = const [],
+  String device = 'InstrumentGroupDevice',
+  Map<String, String> stored = const {'On': 'true'},
+]) => _gzipped(chainRack(chains, device: device, stored: stored));
+
+/// A rack as a chain's device: [device] storing [stored], around [chains].
+String chainRack(
+  List<String> chains, {
+  String device = 'InstrumentGroupDevice',
+  Map<String, String> stored = const {'On': 'true'},
+}) =>
+    '<GroupDevicePreset><Device><$device><LomId Value="0" />'
+    '${_markup(stored)}</$device></Device>'
+    '<BranchPresets>${chains.join()}</BranchPresets></GroupDevicePreset>';
+
+/// A rack's chain of [devices] ([chainDevice], [chainRack]). [mixer] is what
+/// its mixer stores over its start, null for a chain without one; [keys] is
+/// its key zone and [selector] its chain selector zone.
+String rackChain(
+  List<String> devices, {
+  Map<String, String>? mixer = const {},
+  bool soloed = false,
+  (int, int) keys = (0, 127),
+  (int, int) selector = (0, 0),
+}) {
+  final settings = _markup({
+    'On': 'true',
+    'Speaker': 'true',
+    'Volume': '1',
+    'Panorama': '0',
+    ...?mixer,
+  });
+  final (low, high) = keys;
+  final (from, to) = selector;
+  return '<InstrumentBranchPreset Id="0"><Name Value="" />'
+      '<IsSoloed Value="$soloed" />'
+      '<DevicePresets>${devices.join()}</DevicePresets>'
+      '<MixerPreset><AbletonDevicePreset Id="0"><Device>'
+      '<AudioBranchMixerDevice Id="0">${mixer == null ? '' : settings}'
+      '</AudioBranchMixerDevice></Device></AbletonDevicePreset></MixerPreset>'
+      '<BranchSelectorRange><Min Value="$from" /><Max Value="$to" />'
+      '</BranchSelectorRange>'
+      '<ZoneSettings><KeyRange><Min Value="$low" /><Max Value="$high" />'
+      '</KeyRange></ZoneSettings></InstrumentBranchPreset>';
+}
+
+/// A chain's device [device] storing [stored].
+String chainDevice(String device, Map<String, String> stored) =>
+    '<AbletonDevicePreset Id="0"><Device><$device Id="0">'
+    '<LomId Value="0" />${_markup(stored)}</$device></Device>'
+    '</AbletonDevicePreset>';
+
+/// Every parameter of the effect [device] as a preset stores it, invented:
+/// on, and the others at 0.5.
+Map<String, String> effectStored(String device) => {
+  for (final name in abletonEffects[device]!.parameters)
+    name: name == 'On' ? 'true' : '0.5',
+};
+
+/// The effect [effectStored] reads as.
+AbletonEffect effectOf(String device) => AbletonEffect(
+  device: device,
+  values: {
+    for (final name in abletonEffects[device]!.parameters)
+      name: name == 'On' ? 1 : 0.5,
+  },
 );
 
 /// A Simpler preset file's bytes: one zone, playing the sample at [place].

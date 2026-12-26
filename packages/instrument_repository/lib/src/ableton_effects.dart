@@ -1,0 +1,164 @@
+import 'package:ableton_preset/ableton_preset.dart';
+import 'package:instrument_repository/src/models/sound.dart';
+import 'package:segno_engine/segno_engine.dart'
+    show InstrumentEffect, InstrumentEffectValues, kInstrumentEffectsMax;
+
+/// The element name of a chain's mixer, which plays as the chain's last
+/// effect: its volume and pan.
+const abletonChainMixer = 'AudioBranchMixerDevice';
+
+/// A Live effect this build plays after an instrument: the engine's effect,
+/// and its parameters by preset name in the engine's order.
+final class AbletonEffectTable {
+  /// An effect table.
+  const new({required this.engine, required this.parameters});
+
+  /// The engine's effect.
+  final InstrumentEffect engine;
+
+  /// Every parameter the engine takes, by its name in the preset, in the
+  /// engine's order: On first. The engine keeps each in its range.
+  final List<String> parameters;
+
+  /// The [device] effect storing [stored], or null when it does not store
+  /// every parameter as a finite number.
+  AbletonEffect? effectOf(String device, Map<String, StoredValue> stored) {
+    final values = <String, double>{};
+    for (final name in parameters) {
+      final value = switch (stored[name]?.raw) {
+        'true' => 1.0,
+        'false' => 0.0,
+        final raw => double.tryParse(raw ?? ''),
+      };
+      if (value == null || !value.isFinite) return null;
+      values[name] = value;
+    }
+    return AbletonEffect(device: device, values: Map.unmodifiable(values));
+  }
+}
+
+/// The effects this build plays from presets, by their element name.
+const Map<String, AbletonEffectTable> abletonEffects = {
+  abletonChainMixer: AbletonEffectTable(
+    engine: InstrumentEffect.mixer,
+    parameters: ['On', 'Volume', 'Panorama'],
+  ),
+  'Saturator': AbletonEffectTable(
+    engine: InstrumentEffect.saturator,
+    parameters: [
+      'On',
+      'PreDrive',
+      'PreDcFilter',
+      'Type',
+      'ColorOn',
+      'BaseDrive',
+      'ColorFrequency',
+      'ColorWidth',
+      'ColorDepth',
+      'PostClip',
+      'PostDrive',
+      'DryWet',
+      'BassShaperThreshold',
+      'WsDrive',
+      'WsLin',
+      'WsCurve',
+      'WsDamp',
+      'WsPeriod',
+      'WsDepth',
+      'Oversampling',
+    ],
+  ),
+  'Delay': AbletonEffectTable(
+    engine: InstrumentEffect.delay,
+    parameters: [
+      'On',
+      'DelayLine_SmoothingMode',
+      'DelayLine_Link',
+      'DelayLine_PingPong',
+      'DelayLine_SyncL',
+      'DelayLine_SyncR',
+      'DelayLine_TimeL',
+      'DelayLine_TimeR',
+      'DelayLine_SimpleDelayTimeL',
+      'DelayLine_SimpleDelayTimeR',
+      'DelayLine_PingPongDelayTimeL',
+      'DelayLine_PingPongDelayTimeR',
+      'DelayLine_SyncedSixteenthL',
+      'DelayLine_SyncedSixteenthR',
+      'DelayLine_OffsetL',
+      'DelayLine_OffsetR',
+      'DelayLine_CompatibilityMode',
+      'Feedback',
+      'Freeze',
+      'Filter_On',
+      'Filter_Frequency',
+      'Filter_Bandwidth',
+      'Modulation_Frequency',
+      'Modulation_AmountTime',
+      'Modulation_AmountFilter',
+      'DryWet',
+      'DryWetMode',
+      'EcoProcessing',
+    ],
+  ),
+  'Reverb': AbletonEffectTable(
+    engine: InstrumentEffect.reverb,
+    parameters: [
+      'On',
+      'PreDelay',
+      'BandHighOn',
+      'BandLowOn',
+      'BandFreq',
+      'BandWidth',
+      'SpinOn',
+      'EarlyReflectModFreq',
+      'EarlyReflectModDepth',
+      'DiffuseDelay',
+      'ShelfHighOn',
+      'HighFilterType',
+      'ShelfHiFreq',
+      'ShelfHiGain',
+      'ShelfLowOn',
+      'ShelfLoFreq',
+      'ShelfLoGain',
+      'ChorusOn',
+      'SizeModFreq',
+      'SizeModDepth',
+      'DecayTime',
+      'AllPassGain',
+      'AllPassSize',
+      'FreezeOn',
+      'FlatOn',
+      'CutOn',
+      'RoomSize',
+      'SizeSmoothing',
+      'StereoSeparation',
+      'RoomType',
+      'MixReflect',
+      'MixDiffuse',
+      'MixDirect',
+    ],
+  ),
+};
+
+/// [effects] as the engine takes them, or null when they are more than a
+/// slot holds ([kInstrumentEffectsMax]), or one is not exactly an effect
+/// this build plays.
+List<InstrumentEffectValues>? engineEffects(List<AbletonEffect> effects) {
+  if (effects.length > kInstrumentEffectsMax) return null;
+  final out = <InstrumentEffectValues>[];
+  for (final effect in effects) {
+    final table = abletonEffects[effect.device];
+    if (table == null || effect.values.length != table.parameters.length) {
+      return null;
+    }
+    final values = <double>[];
+    for (final name in table.parameters) {
+      final value = effect.values[name];
+      if (value == null || !value.isFinite) return null;
+      values.add(value);
+    }
+    out.add(InstrumentEffectValues(table.engine, values));
+  }
+  return out;
+}
