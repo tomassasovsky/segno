@@ -798,6 +798,7 @@ void main() {
               BlocProvider.value(value: rig.quantize),
               BlocProvider.value(value: rig.inputs),
               BlocProvider.value(value: rig.audio),
+              BlocProvider(create: (_) => testFxCatalogueCubit()),
               BlocProvider.value(value: rig.monitor),
               if (system case final s?) ...[
                 BlocProvider.value(value: s.waveform),

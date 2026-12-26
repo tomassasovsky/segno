@@ -581,6 +581,19 @@ static int32_t set_lane_count_and_publish(le_engine* e, int32_t ch, int32_t n) {
   return rc;
 }
 
+/* Whether [t]'s last overdub pass is over and the rest of its undo layer is
+ * still being filled. */
+static int layer_filling(const le_track* t) {
+  return t->dub_retire_slot >= 0 && !le_dub_whole(t);
+}
+
+/* Whether the pass after a layer that cannot leave is over too, and its own
+ * layer waits, whole, in the armed slot. */
+static int layer_waiting(const le_track* t) {
+  return t->dub_retire_slot >= 0 && t->dub_slot >= 0 && t->dub_ended &&
+         t->dub_held == le_dub_chunks(t->dub_len);
+}
+
 /* Processes silent blocks until no track has an overdub layer in flight — the
  * punch-out fade tail must fully retire before undo/redo (a tap during it only
  * queues) or an export (it would copy a mid-fade buffer). Bounded. */
@@ -2005,11 +2018,11 @@ static void test_quantize_acts_immediately_when_transport_held(void) {
   le_engine_destroy(e);
 }
 
-/* A quick re-punch after a mid-pass punch-out (the drain window) restarts the
- * layer capture on the same slot instead of resuming gapped coverage — undo
- * must never restore a torn snapshot contaminated by the second dub. */
-static void test_repunch_during_drain_restarts_capture(void) {
-  printf("test_repunch_during_drain_restarts_capture\n");
+/* A quick re-punch after a mid-pass punch-out, before the first pass's layer
+ * is filled, is an undo step of its own: each Undo restores exactly the loop
+ * before its overdub, never one torn between the two. */
+static void test_repunch_before_the_layer_is_filled(void) {
+  printf("test_repunch_before_the_layer_is_filled\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
@@ -2020,16 +2033,16 @@ static void test_repunch_during_drain_restarts_capture(void) {
   process_const(e, 0.5f, 2, out);         /* partial pass: positions 0,1 */
   CHECK(le_engine_record(e, 0) == LE_OK); /* punch out mid-pass */
   drain(e);
-  process_const(e, 0.0f, 1, out); /* punch envelope decays; drain pending */
+  process_const(e, 0.0f, 1, out); /* the punch envelope is down */
 
-  /* Re-punch inside the drain window and dub one full pass. */
+  /* Re-punch before the next block could fill the layer, for one full pass. */
   CHECK(le_engine_record(e, 0) == LE_OK);
   process_const(e, 0.5f, LOOP_N, out);
   CHECK(le_engine_record(e, 0) == LE_OK); /* punch out */
   drain(e);
   settle_dub(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[0].undo_depth == 1); /* one coherent layer (P1a merged) */
+  CHECK(s.tracks[0].undo_depth == 2);
 
   /* Live holds both dubs; positions 0,1 got both, 2,3 only the second. */
   CHECK(le_engine_export_track(e, 0, pcm, LOOP_N) == LOOP_N);
@@ -2044,6 +2057,8 @@ static void test_repunch_during_drain_restarts_capture(void) {
   CHECK(fabsf(pcm[1] - 1.5f) < 1e-6f);
   CHECK(fabsf(pcm[2] - 1.0f) < 1e-6f);
   CHECK(fabsf(pcm[3] - 1.0f) < 1e-6f);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  check_content(e, 1.0f); /* the take, before either */
 
   le_engine_destroy(e);
 }
@@ -4341,9 +4356,8 @@ static void test_loop_seam_on_punch_out_with_player_stopped(void) {
    * pins the seam step itself as the outlier, in the same units the file's
    * other seam tests use.
    *
-   * peak — audio either way, never corruption (the bound the file's other
-   * defect pin, test_loop_seam_gap_when_dub_retires_before_the_fold, also
-   * holds). Derived from THIS fixture, not copied from that one: two
+   * peak — audio either way, never corruption. Derived from THIS fixture, not
+   * copied from the bound the seam tests share: two
    * full-gain 0.5-amplitude passes offset by N*inc = 2*pi*3.625 sum to
    * amplitude 2*0.5*|cos(pi*0.625)| = 0.38268 over the steady region, but
    * the loop's true peak sits in the ramped head [0, F), where the
@@ -4650,9 +4664,9 @@ static void test_loop_seam_survives_undo_after_rec_dub(void) {
  * `dub_at` says where the overdub BEGINS relative to the take's finalize
  * (which lands on the loop top, so it is also frame 0 of the seam's F-frame
  * fold window): 0 uses the rec/dub press, so the dub starts exactly ON the
- * seam and its shadow is fully backed up by the time the fold runs; a positive
- * value finalizes to PLAYING first and punches IN that many frames later,
- * leaving [0, dub_at) of the shadow not yet backed up at fold time.
+ * seam and its shadow holds the whole head by the time the fold runs; a
+ * positive value finalizes to PLAYING first and punches IN that many frames
+ * later, so the shadow holds the head only from its chunk on at fold time.
  * `dub_len` (>= 64) is how long the dub runs before the punch-out. Fills the
  * largest single-sample step, the peak sample of the peeled loop, and the
  * dub's start position. */
@@ -4682,7 +4696,7 @@ static double seam_of_peeled_take(int dub_at, int dub_len, double* out_step,
     le_engine_record(e, 1); /* punch IN, still inside the fold window */
   }
   feed_osc(e, &osc, 64, NULL, NULL); /* the press reaches the audio thread */
-  if (out_vpos != NULL) *out_vpos = e->tracks[1].dub_start_vpos;
+  if (out_vpos != NULL) *out_vpos = e->clock.position - e->tracks[1].dub_phase;
   feed_osc(e, &osc, dub_len - 64, NULL, NULL);
   le_engine_record(e, 1);           /* punch out */
   feed_osc(e, &osc, N, NULL, NULL); /* let the fade, drain and fold all run */
@@ -4718,25 +4732,27 @@ static double seam_of_peeled_take(int dub_at, int dub_len, double* out_step,
 
 /* #728 (e): the PARTIALLY backed-up dub shadow — the case
  * le_seam_fold_dub_shadow's "speculative and harmless" paragraph is about, and
- * the one no other test in this file reaches. Punching IN partway through the
- * fold window leaves the shadow split at the punch point when the fold fires:
- * [dub_at, F) has been saved by backup-on-write and must be folded here and
- * now, while [0, dub_at) has not, is folded speculatively into a value nobody
- * will ever read, and is later overwritten from the (by then folded) live slot
- * by le_dub_block_update's drain walk. Undoing the pass must therefore hand
- * back ONE coherent folded head, with no step where the two halves meet.
+ * the one no other test in this file reaches. The shadow gets the loop by
+ * chunks of LE_DUB_CHUNK, from the one the dub writes first. Punching IN past
+ * the first chunk leaves the shadow split at the start of the dub's chunk when
+ * the fold fires: from there on it has been saved and must be folded here and
+ * now, while the head before it has not, is folded speculatively into a value
+ * nobody will ever read, and is later copied from the (by then folded) live
+ * slot by le_dub_fill. Undoing the pass must therefore hand back ONE coherent
+ * folded head, with no step where the two halves meet.
  *
- * Discriminating: with le_seam_fold_dub_shadow stubbed out these three punch
- * points score 345x / 254x / 85x — the step is at the split, not at the wrap.
- * The dub_at == 0 shape (test_loop_seam_survives_undo_after_rec_dub) only ever
- * sees a fully covered shadow and cannot catch that. */
+ * Discriminating: with le_seam_fold_dub_shadow stubbed out the punch points in
+ * the window score 204x / 254x / 254x — the step of the last two is at the
+ * split, not at the wrap. The dub_at == 0 shape
+ * (test_loop_seam_survives_undo_after_rec_dub) only ever sees a shadow that
+ * holds the whole head and cannot catch that. */
 static void test_loop_seam_folds_partially_backed_up_dub_shadow(void) {
   printf("test_loop_seam_folds_partially_backed_up_dub_shadow\n");
   const int N = 4800;
   const int F = 480; /* seam_xfade_frames at 48 kHz */
-  /* Inside the window, so [0, dub_at) really is uncovered at fold time; plus
-   * one control well past it, where the fold has already completed and no
-   * shadow of it exists. */
+  /* Inside the window, in the first chunk and past it; plus one control well
+   * past it, where the fold has already completed and no shadow of it
+   * exists. */
   const int dub_at[] = {128, 256, 384, 2 * F};
   for (size_t i = 0; i < sizeof(dub_at) / sizeof(dub_at[0]); ++i) {
     double step = 0.0;
@@ -4751,25 +4767,13 @@ static void test_loop_seam_folds_partially_backed_up_dub_shadow(void) {
   }
 }
 
-/* #728 KNOWN GAP, pinned rather than left to be rediscovered: an overdub layer
- * that RETIRES before the fold runs keeps the un-folded head, so that one undo
- * step reverts to the pre-#728 seam.
- *
- * Reachable by a plain punch-out inside the first F/2 frames after the
- * finalize — no re-punch and no merge needed. od_fade_frames == F, so a dub
- * punched out at frame p has only ramped to p/F and decays back to 0 by frame
- * 2p; the drain budget (32768 samples at a 64-frame block) then drains the
- * whole remainder in a single block, retiring the layer while the fold is
- * still counting down.
- *
- * Severity is low and the numbers say so: the peeled head is the honest raw
- * seam of the take, peak 0.5 like every other case here — a step, not garbage,
- * and only on the undo path. If the `> 50` case ever starts failing, the gap
- * has been CLOSED: move that entry into the folded list rather than relaxing
- * the bound. */
-static void test_loop_seam_gap_when_dub_retires_before_the_fold(void) {
-  printf("test_loop_seam_gap_when_dub_retires_before_the_fold\n");
-  const int F = 480;
+/* #728: an overdub that ends before the fold runs. od_fade_frames == F, so a
+ * dub punched out at frame p < F/2 has only ramped to p/F and is back at 0 by
+ * frame 2p, and its undo layer is filled a block later, while the fold is
+ * still counting down. The layer waits for the fold, which it needs too, so
+ * undoing the dub gives the folded head here as well. */
+static void test_loop_seam_folds_a_layer_whose_dub_ended_first(void) {
+  printf("test_loop_seam_folds_a_layer_whose_dub_ended_first\n");
   const int punch_at[] = {64, 192, 240, 600};
   for (size_t i = 0; i < sizeof(punch_at) / sizeof(punch_at[0]); ++i) {
     double step = 0.0;
@@ -4777,16 +4781,11 @@ static void test_loop_seam_gap_when_dub_retires_before_the_fold(void) {
     int32_t vpos = -1;
     const double score =
         seam_of_peeled_take(0, punch_at[i], &step, &peak, &vpos);
-    const int retires_early = 2 * punch_at[i] < F;
-    printf("  punched out at %4d: step=%.5f peak=%.4f score=%.1fx (%s)\n",
-           punch_at[i], step, peak, score, retires_early ? "gap" : "folded");
+    printf("  punched out at %4d: step=%.5f peak=%.4f score=%.1fx\n",
+           punch_at[i], step, peak, score);
     CHECK(vpos == 0);   /* rec/dub: the dub starts on the seam */
-    CHECK(peak < 0.51); /* audio either way, never corruption */
-    if (retires_early) {
-      CHECK(score > 50.0);
-    } else {
-      CHECK(score < 25.0);
-    }
+    CHECK(peak < 0.51); /* no doubled sample */
+    CHECK(score < 25.0);
   }
 }
 
@@ -14761,7 +14760,7 @@ static void test_perf_checkpoint_on_its_interval(void) {
  * an un-backed gap that cycle 4's hook forces directly (#823). A ring
  * overflow is not driven here: it ends the take (#1198), which
  * test_perf_slow_storage_stops_at_first_drop covers at production geometry.
- * It does NOT cover le_pd_write_staged_layer
+ * It does NOT cover le_pd_drain_layer_staging
  * — that needs a retired overdub layer, and the layer tests below cover
  * that path's own allocation handoff. */
 typedef struct {
@@ -16065,7 +16064,7 @@ static void test_perf_layer_hand_off_ordering_on_write_failure(void) {
   static char json[262144];
   CHECK(read_file_for_test(sidecar_path, json, sizeof(json)) > 0);
   CHECK(strstr(json, "\"stopped_early\": \"disk_full\"") != NULL);
-  /* Never reported: the write failed, so le_pd_write_staged_layer never
+  /* Never reported: the write failed, so le_pd_layer_end never
    * reached the point where it records a manifest entry. */
   CHECK(count_layer_entries_for_test(json) == 0);
 
@@ -22267,19 +22266,14 @@ static void test_lane_phase_lock_matches_baseline(void) {
 }
 
 /* Real-time null-guard: when the active lane count claims more lanes than are
- * allocated (the lazy-alloc window, forced here), the audio thread plays/records
- * the allocated lanes and leaves the unallocated ones silent — never
- * dereferencing a NULL pool. */
+ * allocated (forced here, after the press, which gives every active lane its
+ * buffer), the audio thread plays/records the allocated lanes and leaves the
+ * unallocated ones silent — never dereferencing a NULL pool. */
 static void test_lane_null_guard(void) {
   printf("test_lane_null_guard\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 2, 2, 1000);
   float out[2 * LOOP_N];
-
-  /* Force three lanes without allocating lanes 1 and 2. */
-  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
-  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
 
   /* Record and play with a hot bus on every input: lane 0 (allocated) captures
    * input 0; lanes 1 and 2 (NULL buffers) record/play nothing, no crash. */
@@ -22289,6 +22283,10 @@ static void test_lane_null_guard(void) {
     in[i * 2 + 1] = 1.0f;
   }
   le_engine_record(e, 0);
+  /* Force three lanes without allocating lanes 1 and 2. */
+  le_engine_set_lane_count_unsafe_for_test(e, 0, 3);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 1) == 0);
+  CHECK(le_engine_lane_buffer_allocated_for_test(e, 0, 2) == 0);
   le_engine_process(e, out, in, LOOP_N);
   le_engine_record(e, 0); /* finalize -> PLAYING */
   drain(e);
@@ -42082,6 +42080,8 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
 #include "test_engine_take_extra.h"
+#include "test_engine_punch_out.h"
+#include "test_engine_repunch.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -42112,6 +42112,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_wavetable.h"
 #include "test_engine_sampler.h"
 #include "test_engine_impulse.h"
+#include "test_engine_instrument_fx.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
@@ -42120,6 +42121,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
+#include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42236,6 +42238,26 @@ int main(void) {
   SHARD(run_overdub_stop_park_tests);
   SHARD(run_live_track_tests);
   SHARD(run_first_tempo_tests);
+  SHARD(test_own_rate_reads_the_audio);
+  SHARD(test_own_rate_kept_coefficients);
+  SHARD(test_own_rate_short_loops);
+  SHARD(test_own_rate_import_checks);
+  SHARD(test_own_rate_plays_and_edits);
+  SHARD(test_own_rate_plays_and_edits_heard);
+  SHARD(test_own_rate_plays_and_edits_as_jobs);
+  SHARD(test_own_rate_capture);
+  SHARD(test_own_rate_overdub_takes_a_slot);
+  SHARD(test_own_rate_lanes);
+  SHARD(test_own_rate_lanes_during_an_import);
+  SHARD(test_own_rate_overtaken_press);
+  SHARD(test_own_rate_heard_attach);
+  SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_tempo);
+  SHARD(test_own_rate_render_and_bounce);
+  SHARD(test_own_rate_performance_capture);
+  SHARD(test_own_rate_long_layer);
+  SHARD(test_own_rate_closed_during_capture);
+  SHARD(test_own_rate_random_presses);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -42254,6 +42276,7 @@ int main(void) {
   SHARD(run_wavetable_tests);
   SHARD(run_sampler_tests);
   SHARD(run_impulse_tests);
+  SHARD(run_instrument_fx_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42278,7 +42301,8 @@ int main(void) {
   SHARD(test_reopen_drops_partial_first_take);
   SHARD(test_reopen_reverts_partial_overdub_pass);
   SHARD(test_reopen_reverts_partial_pass_across_segments);
-  SHARD(test_reopen_reverts_pass_mid_drain);
+  SHARD(test_reopen_reverts_pass_mid_fill);
+  SHARD(test_reopen_keeps_the_pass_before_the_stop);
   SHARD(test_reopen_files_parked_retire);
   SHARD(test_reopen_drops_seam_take);
   SHARD(test_reopen_fade_frozen_then_resumes);
@@ -42665,7 +42689,7 @@ int main(void) {
   SHARD(test_fresh_record_after_undo_to_empty_redefines_grid);
   SHARD(test_grid_kept_when_sibling_redo_alive);
   SHARD(test_quantize_acts_immediately_when_transport_held);
-  SHARD(test_repunch_during_drain_restarts_capture);
+  SHARD(test_repunch_before_the_layer_is_filled);
   SHARD(test_undo_pool_eviction);
   SHARD(test_looper_volume_and_mute);
   SHARD(test_master_gain_scales_output);
@@ -42712,7 +42736,7 @@ int main(void) {
   SHARD(test_seam_capture_cleared_by_reconfigure);
   SHARD(test_loop_seam_survives_undo_after_rec_dub);
   SHARD(test_loop_seam_folds_partially_backed_up_dub_shadow);
-  SHARD(test_loop_seam_gap_when_dub_retires_before_the_fold);
+  SHARD(test_loop_seam_folds_a_layer_whose_dub_ended_first);
   SHARD(test_master_limiter_caps_and_transparent);
   SHARD(test_overdub_feedback_decays_layers);
   SHARD(test_master_seam_crossfade_no_click);
@@ -43168,6 +43192,10 @@ int main(void) {
   SHARD(test_sync_late_take_folds_into_a_half);
   SHARD(test_sync_long_fold_stays_ahead_of_playback);
   SHARD(run_take_extra_tests);
+  SHARD(run_punch_out_tests);
+  SHARD(test_repunch_after_stop_at_every_gap);
+  SHARD(test_repunch_while_the_layer_is_filled);
+  SHARD(test_repunch_rows_of_presses);
   SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_auto_take_ends_where_it_fits);
   SHARD(test_sync_take_without_its_primary_keeps_its_end);

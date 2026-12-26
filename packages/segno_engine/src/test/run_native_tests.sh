@@ -134,7 +134,7 @@ fi
 if [ "$WANT_RACES" = 1 ]; then
   for t in test_engine_races test_plugin_runtime_races test_fx_tables_races \
       test_instrument_races test_midi_sink_races test_perf_drain_races \
-      test_backing_races test_fx_workers_races; do
+      test_backing_races test_fx_workers_races test_own_rate_races; do
     queue_compile "$OBJ/$t.o" $CC $F0 "src/test/$t.c"
   done
   queue_compile "$OBJ/races_midi.o" $CC $F0 src/midi/midi.c
@@ -211,8 +211,9 @@ if [ "$WANT_RACES" = 1 ]; then
   # backends it links the serial one alone, so the TSAN job's missing
   # libasound does not matter); the
   # drain thread rolling parts (#1198); the backing player's buffer handoff
-  # (#1200); the effects workers.
-  for t in instrument midi_sink perf_drain backing fx_workers; do
+  # (#1200); the effects workers; control swapping and freeing images kept at
+  # their own rate (SEG-288).
+  for t in instrument midi_sink perf_drain backing fx_workers own_rate; do
     midi_objs=""
     [ "$t" = midi_sink ] && midi_objs="$OBJ/races_midi.o $OBJ/races_serial.o"
     lnk "segno_${t}_race_tests.exe" $F0 "$OBJ/test_${t}_races.o" $midi_objs $E0 \
@@ -284,7 +285,8 @@ fi
 # The race binaries run in every configuration (their handshakes are
 # functional properties TSAN cannot check); the TSAN job runs only these.
 if [ "$WANT_RACES" = 1 ]; then
-  for t in fx_workers instrument midi_sink perf_drain backing fx_recipe; do
+  for t in fx_workers own_rate instrument midi_sink perf_drain backing \
+      fx_recipe; do
     case "$t" in
       fx_recipe) add_test "$t" "$OUT/segno_fx_recipe_tests.exe" ;;
       *) add_test "$t-races" "$OUT/segno_${t}_race_tests.exe" ;;

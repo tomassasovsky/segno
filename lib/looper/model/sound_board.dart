@@ -91,6 +91,27 @@ List<BoardInput> boardInputs(Track? track) => track == null || !track.hasContent
             ),
       ];
 
+/// Whether the echoes of a track's pedals ring out after Stop.
+enum BoardTrails {
+  /// They all do.
+  on,
+
+  /// None does.
+  off,
+
+  /// Some do: an input's pedals came with a take, beside the track's own.
+  mixed;
+
+  /// What [pedals] are set to, or null with none.
+  static BoardTrails? of(Iterable<TrackEffect> pedals) =>
+      switch ({for (final fx in pedals) fx.placement}.toList()) {
+        [] => null,
+        [FxPlacement.post] => on,
+        [FxPlacement.pre] => off,
+        _ => mixed,
+      };
+}
+
 /// One stretch of pedals on one cable. [chains] are the chains it runs
 /// through, in order: a track with one input runs through that input's
 /// effects and then its own.
