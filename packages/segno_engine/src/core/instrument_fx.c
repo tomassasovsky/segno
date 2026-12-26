@@ -89,6 +89,10 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_saturator,
     &le_ifx_delay,
     &le_ifx_reverb,
+    &le_ifx_channel_eq,
+    &le_ifx_chorus,
+    &le_ifx_phaser,
+    &le_ifx_limiter,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {
