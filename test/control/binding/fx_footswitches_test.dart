@@ -95,51 +95,5 @@ void main() {
       );
       expect(now.moved(drive, jack), now);
     });
-
-    group('a whole track', () {
-      const track = FxChainTarget(address);
-      final untouched = FxFootswitches(
-        PedalBindingSet.empty,
-        ExternalPedalSetup(),
-      );
-
-      test('is turned by its own footswitch until something is put on it', () {
-        expect(untouched.of(track), [first]);
-        expect(untouched.isAsItCame(first), isTrue);
-        final given = untouched.moved(drive, first);
-        expect(given.of(track), isEmpty);
-        expect(given.isAsItCame(first), isFalse);
-      });
-
-      test('its own goes on beside another, and alone once picked again', () {
-        final both = untouched.moved(track, second);
-        expect(both.of(track), [first, second]);
-        expect(both.moved(track, first), untouched);
-        expect(untouched.moved(track, first), untouched);
-      });
-
-      test('its own given back to it is as it came, or keeps its hold', () {
-        expect(untouched.moved(drive, first).moved(track, first), untouched);
-        final held = pressAndHold(drive, reverb).moved(track, first);
-        expect(held.of(track), [first]);
-        expect(held.of(reverb), [first]);
-      });
-
-      test('going back returns what each did before', () {
-        final before = untouched.moved(drive, second);
-        final after = before.moved(track, second);
-        expect(after.movedBack(before, track, second), before);
-      });
-    });
-
-    test('Clear turns nothing until something is put on it', () {
-      expect(
-        FxFootswitches(
-          PedalBindingSet.empty,
-          ExternalPedalSetup(),
-        ).turnedBy(ConsoleFootswitch.all.last),
-        isEmpty,
-      );
-    });
   });
 }

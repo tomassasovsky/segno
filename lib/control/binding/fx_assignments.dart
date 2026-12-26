@@ -106,9 +106,9 @@ int fxAssignmentsTo(
 ///
 /// - Each console binding in force, its press and its hold, on every track
 ///   when it acts on the selected one.
-/// - Every track's effects, those its takes bring with them included: an
-///   unbound track switch in FX mode, the keyboard's digit keys and the Track
-///   effects on command all switch them on.
+/// - Every Track-stage chain: an unbound track switch in FX mode, the
+///   keyboard's digit keys and the Track effects on command all switch one
+///   on.
 /// - Each enabled MIDI mapping's effect switches. A button (toggle or
 ///   momentary) alternates the switches it turns on at its top with those it
 ///   turns on at its bottom; a knob or a Program Change may leave any of
@@ -127,7 +127,7 @@ List<FxControlReach> fxReachOf(ControlState control) {
   Set<FxSwitchKey> keys(FxBindingTarget? target, BindingScope scope) => {
     if (target != null)
       for (var cursor = 0; cursor < channels; cursor++)
-        ..._keys(resolveBindingTarget(target, scope, cursor)),
+        resolveBindingTarget(target, scope, cursor).switchKey,
   };
 
   return [
@@ -141,9 +141,7 @@ List<FxControlReach> fxReachOf(ControlState control) {
     FxControlReach(
       whenOn: {
         for (var channel = 0; channel < channels; channel++)
-          ..._keys(
-            FxChainTarget(FxAddress(stage: FxStage.track, index: channel)),
-          ),
+          FxSwitchKey.chain(FxAddress(stage: FxStage.track, index: channel)),
       },
     ),
     for (final mapping in control.midiMappings.mappings)
@@ -178,19 +176,6 @@ List<FxControlReach> fxReachOf(ControlState control) {
   ];
 }
 
-/// The switches [target] flips: a track's effects are its own and those a
-/// recording brings from each input.
-Set<FxSwitchKey> _keys(FxBindingTarget target) => {
-  target.switchKey,
-  if (target case FxChainTarget(
-    address: FxAddress(stage: FxStage.track, :final index),
-  ))
-    for (var lane = 0; lane < kMaxLanes; lane++)
-      FxSwitchKey.chain(
-        FxAddress(stage: FxStage.loop, index: index, lane: lane),
-      ),
-};
-
 /// The effect settings among [targets].
 Set<FxParamKey> _moves(Iterable<Object?> targets) => {
   for (final target in targets)
@@ -205,10 +190,10 @@ FxControlReach _midiReach(MidiMapping mapping) {
   final low = <FxSwitchKey>{};
   for (final midi in mapping.controls) {
     if (midi is! MidiParameterControl) continue;
-    final target = FxBindingTarget.tryParse(midi.key);
-    if (target == null) continue;
-    if (midi.high >= 0.5) high.addAll(_keys(target));
-    if (midi.low >= 0.5) low.addAll(_keys(target));
+    final key = FxBindingTarget.tryParse(midi.key)?.switchKey;
+    if (key == null) continue;
+    if (midi.high >= 0.5) high.add(key);
+    if (midi.low >= 0.5) low.add(key);
   }
   final moves = _moves([
     for (final midi in mapping.controls) midiKeyTarget(midi.key),
@@ -235,10 +220,10 @@ FxControlReach _externalReach(
 ) => FxControlReach(
   whenOn: {
     for (final row in controls.activations)
-      if (row.condition == on) ..._keys(row.target),
+      if (row.condition == on) row.target.switchKey,
   },
   whenOff: {
     for (final row in controls.activations)
-      if (row.condition == off) ..._keys(row.target),
+      if (row.condition == off) row.target.switchKey,
   },
 );

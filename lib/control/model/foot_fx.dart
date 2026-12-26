@@ -4,7 +4,6 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
-import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 
 /// How what a pedal drives reads: its own switch, and whether it is heard
@@ -119,7 +118,7 @@ class FootFxPedal extends Equatable {
   /// The channel a track switch's column shows.
   final int? channel;
 
-  /// That channel's effects, in signal order ([trackChains]).
+  /// That channel's Track-stage chain, in signal order.
   final List<TrackEffect> effects;
 
   /// Whether [drives] is the whole chain this switch's column shows.
@@ -215,8 +214,10 @@ FootFxPedal _project(
       ? looper.tracks[channel]
       : null;
   // A chain the effects budget holds off is on by its own switch and silent.
-  final chainOn = track != null && trackEffectsOn(track, looper.fxHeld);
-  final effects = track == null ? const <TrackEffect>[] : _effectsOf(track);
+  final chainOn =
+      track != null &&
+      track.chainEnabled &&
+      !looper.fxHeld.contains(FxAddress(stage: FxStage.track, index: channel!));
   final binding = control.bindings.lookup(button, bank: control.activeBank);
   if (binding != null) {
     final reading = control.fxSwitches[button];
@@ -231,13 +232,7 @@ FootFxPedal _project(
           : resolveBindingTarget(decoded, scope, control.cursor);
       return FootFxTarget(
         target: target,
-        entries: switch (target) {
-          null => null,
-          FxChainTarget(address: FxAddress(stage: FxStage.track, :final index))
-              when index < looper.tracks.length =>
-            _effectsOf(looper.tracks[index]),
-          _ => chainAt(target.address),
-        },
+        entries: target == null ? null : chainAt(target.address),
         reading: reading,
         momentary: behavior == BindingBehavior.momentary,
       );
@@ -261,7 +256,7 @@ FootFxPedal _project(
             )
           : null,
       channel: channel,
-      effects: effects,
+      effects: track?.effects ?? const [],
     );
   }
   if (PedalBindingKey.keepsItsJob.contains(button)) {
@@ -279,27 +274,24 @@ FootFxPedal _project(
             target: FxChainTarget(
               FxAddress(stage: FxStage.track, index: channel),
             ),
-            entries: effects,
+            entries: track.effects,
             reading: (on: chainOn, sounds: chainOn),
           ),
     channel: channel,
-    effects: effects,
+    effects: track?.effects ?? const [],
   );
 }
 
-List<TrackEffect> _effectsOf(Track track) => [
-  for (final chain in trackChains(track)) ...chain.effects,
-];
-
-/// Whether every track's effects are switched the same way in [a] and [b], held
+/// Whether every track's chain is switched the same way in [a] and [b], held
 /// off for room in both or in neither, and empty in both or in neither: what
 /// the words of an unbound pedal ([FootFxRole.trackChain]) depend on.
 bool sameTrackChains(LooperState a, LooperState b) {
   if (a.tracks.length != b.tracks.length) return false;
   for (final (i, track) in a.tracks.indexed) {
-    final other = b.tracks[i];
-    if (trackEffectsOn(track, a.fxHeld) != trackEffectsOn(other, b.fxHeld) ||
-        _effectsOf(track).isEmpty != _effectsOf(other).isEmpty) {
+    final address = FxAddress(stage: FxStage.track, index: track.channel);
+    if (track.chainEnabled != b.tracks[i].chainEnabled ||
+        a.fxHeld.contains(address) != b.fxHeld.contains(address) ||
+        track.effects.isEmpty != b.tracks[i].effects.isEmpty) {
       return false;
     }
   }

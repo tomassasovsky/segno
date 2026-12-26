@@ -606,7 +606,7 @@ extension MidiControlEditing on ControlCubit {
   /// Whether a MIDI toggle on [key] asks for on: a chain held off for room
   /// reads off, as it does to a pedal, though the toggle left it on.
   bool _midiAsksOn(String key) => switch (FxBindingTarget.tryParse(key)) {
-    final FxChainTarget target => _looper.bindingHeld(target),
+    FxChainTarget(:final address) => _looper.fxChainHeld(address),
     _ => false,
   };
 
@@ -895,7 +895,7 @@ extension MidiControlEditing on ControlCubit {
         );
         if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
             MidiBehavior.toggle) {
-          _reportNoRoom(powers);
+          _reportNoRoom(powers, admitted);
         }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
@@ -1155,17 +1155,7 @@ extension MidiControlEditing on ControlCubit {
         }
       }
       final released = _midiReleasedValues[winner];
-      if (released == null) continue;
-      powers[entry.key] = released >= 0.5;
-      // A track's effects switch together, but what was said of one of its
-      // chains since stands.
-      if (entry.key case FxChainTarget(:final address)) {
-        for (final at in _looper.chainsWith(address)) {
-          final said = _activationHolders[FxChainTarget(at)]?.values;
-          if (said?.any((each) => each.order > order) ?? false) continue;
-          powers[FxChainTarget(at)] = released >= 0.5;
-        }
-      }
+      if (released != null) powers[entry.key] = released >= 0.5;
     }
     for (final target in _parameterHolders.keys.whereType<FxParamTarget>()) {
       final released = _survivingMidiReleased(target);

@@ -264,10 +264,11 @@ void main() {
   });
 
   test('leaves out an effect set to what the engine does not play', () {
-    for (final (device, name) in [
-      ('Compressor2', 'SideChain/OnOff'),
-      ('Compressor2', 'Live8LegacyMode'),
-      ('GlueCompressor', 'SideChain/OnOff'),
+    for (final (device, name, off, on) in [
+      ('Compressor2', 'SideChain/OnOff', 'false', 'true'),
+      ('Compressor2', 'Live8LegacyMode', 'false', 'true'),
+      ('GlueCompressor', 'SideChain/OnOff', 'false', 'true'),
+      ('Shifter', 'Global_PitchMode', '0', '1'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([
@@ -275,8 +276,8 @@ void main() {
           effect(device, {name: value}),
         ]),
       ]);
-      expect(having('false')!.effects, [effectOf(device)], reason: name);
-      expect(having('true'), isNull, reason: name);
+      expect(having(off)!.effects, [effectOf(device)], reason: name);
+      expect(having(on), isNull, reason: name);
     }
   });
 

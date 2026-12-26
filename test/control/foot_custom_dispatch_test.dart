@@ -837,9 +837,7 @@ void main() {
         rig.freeBytes = null;
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
-        for (var i = 0; i < 200 && !rig.lit(PedalButton.stop); i++) {
-          await _pump(const Duration(milliseconds: 10));
-        }
+        await _pump(const Duration(milliseconds: 30));
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.refused, isEmpty);
         expect(rig.lit(PedalButton.stop), isTrue);
