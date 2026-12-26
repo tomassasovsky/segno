@@ -9,12 +9,11 @@ import 'package:segno/looper/application/settings_owner.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// The outcome of [tryAutoStartEngine]: whether the engine came up, and the
-/// saved config when it could not be opened. That goes to the audio-recovery
-/// cubit, so the engine auto-starts when a *pinned* device reappears (the
-/// in-repo supervisor only arms after a good start), and to
-/// [AudioSetupCubit], so Setup shows what is saved while nothing has opened
-/// (SEG-315). `recoveryConfig` is null when the engine started and on first
-/// run.
+/// config that was attempted when a *pinned* device could not be opened —
+/// handed to the audio-recovery cubit so the engine auto-starts when that
+/// device reappears (the in-repo supervisor only arms after a good start).
+/// `recoveryConfig` is null when the engine started, on first run, or for the
+/// system default (which is never auto-recovered).
 typedef AutoStartResult = ({bool started, EngineConfig? recoveryConfig});
 
 /// Loads the last-used audio configuration and starts the engine — from the
@@ -210,7 +209,9 @@ Future<AutoStartResult> _tryAutoStartEngine({
     // unplugged at boot) arms the recovery cubit to auto-start when it
     // reappears. Prefer the originally attempted pin (including a failed
     // console heal) so recovery can reopen it when the interface returns.
-    return (started: false, recoveryConfig: config);
+    final attemptedPin =
+        config.playbackDeviceId.isNotEmpty || config.captureDeviceId.isNotEmpty;
+    return (started: false, recoveryConfig: attemptedPin ? config : null);
   }
   // A successful enqueue is not a callback confirmation. Finish the engine's
   // initial mode/length replay before applying saved choices.

@@ -81,6 +81,7 @@ class StoredAudioConfig {
     this.maxLoopMinutes = 0,
     this.playbackDeviceId = '',
     this.captureDeviceId = '',
+    this.deviceName = '',
   });
 
   /// Requested sample rate in Hz.
@@ -106,6 +107,11 @@ class StoredAudioConfig {
   /// Pinned capture device id (empty => system default).
   final String captureDeviceId;
 
+  /// The name the device list gave the pinned interface when it last opened,
+  /// to show while it is unplugged. Never used to find it. Empty when its name
+  /// was never saved.
+  final String deviceName;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -117,7 +123,8 @@ class StoredAudioConfig {
           outputChannels == other.outputChannels &&
           maxLoopMinutes == other.maxLoopMinutes &&
           playbackDeviceId == other.playbackDeviceId &&
-          captureDeviceId == other.captureDeviceId;
+          captureDeviceId == other.captureDeviceId &&
+          deviceName == other.deviceName;
 
   @override
   int get hashCode => Object.hash(
@@ -128,6 +135,7 @@ class StoredAudioConfig {
     maxLoopMinutes,
     playbackDeviceId,
     captureDeviceId,
+    deviceName,
   );
 }
 
@@ -411,6 +419,7 @@ class SettingsRepository {
   static const String _audioMaxLoopMinutesKey = 'audio.max_loop_minutes';
   static const String _audioPlaybackDeviceIdKey = 'audio.playback_device_id';
   static const String _audioCaptureDeviceIdKey = 'audio.capture_device_id';
+  static const String _audioDeviceNameKey = 'audio.device_name';
 
   /// Loads the last-used audio configuration, or `null` if none has been saved
   /// yet (a first run, so the setup flow should be shown).
@@ -426,6 +435,7 @@ class SettingsRepository {
       maxLoopMinutes: await _store.getInt(_audioMaxLoopMinutesKey) ?? 0,
       playbackDeviceId: await _store.getString(_audioPlaybackDeviceIdKey) ?? '',
       captureDeviceId: await _store.getString(_audioCaptureDeviceIdKey) ?? '',
+      deviceName: await _store.getString(_audioDeviceNameKey) ?? '',
     );
   }
 
@@ -480,6 +490,15 @@ class SettingsRepository {
     await _store.setInt(_audioMaxLoopMinutesKey, config.maxLoopMinutes);
     await _store.setString(_audioPlaybackDeviceIdKey, config.playbackDeviceId);
     await _store.setString(_audioCaptureDeviceIdKey, config.captureDeviceId);
+    await _store.setString(_audioDeviceNameKey, config.deviceName);
+  }
+
+  /// Saves [name] as the pinned interface's ([StoredAudioConfig.deviceName]),
+  /// for an interface that opened without [saveAudioConfig]: at a start, or
+  /// when it was plugged in. Writes nothing when it is the saved one.
+  Future<void> saveAudioDeviceName(String name) async {
+    if (await _store.getString(_audioDeviceNameKey) == name) return;
+    await _store.setString(_audioDeviceNameKey, name);
   }
 
   static const String _midiInputDeviceKey = 'midi.input_device';

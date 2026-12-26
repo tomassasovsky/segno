@@ -65,6 +65,13 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.deviceLostBannerAction,
   ),
   _copy(
+    'waiting for the named device',
+    (l) => l.audioRecoveryWaitingNamedBanner('Scarlett 18i20'),
+    tone: NoticeTone.critical,
+    body: (l) => l.audioRecoveryWaitingBody,
+    action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
     'loops cleared',
     (l) => l.deviceRestoredClearedTitle,
     tone: NoticeTone.critical,

@@ -2088,9 +2088,8 @@ void main() {
         settings: settings,
       );
       expect(started.started, isFalse);
-      // Setup shows it; with no pinned device the recovery never starts it.
-      expect(started.recoveryConfig?.bufferFrames, 128);
-      expect(started.recoveryConfig?.playbackDeviceId, isEmpty);
+      // System default (no pinned device) is never auto-recovered.
+      expect(started.recoveryConfig, isNull);
     });
 
     test('arms recovery when a pinned device fails to start', () async {

@@ -105,6 +105,15 @@
     "@audioRecoveryWaitingBanner": {
         "description": "Banner shown when the console booted with its pinned audio interface absent and is waiting to auto-start it."
     },
+    "audioRecoveryWaitingNamedBanner": "Waiting for {device}",
+    "@audioRecoveryWaitingNamedBanner": {
+        "description": "audioRecoveryWaitingBanner with the name of the interface the console waits for.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
     "audioRecoveryWaitingBody": "Audio starts when it is back",
     "@audioRecoveryWaitingBody": {
         "description": "Second part of the must-act message while the boot waits for the pinned interface (#1562)."

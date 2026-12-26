@@ -1229,6 +1229,7 @@ void main() {
           devices: const [],
           playbackDeviceId: ':2,0',
           captureDeviceId: ':2,0',
+          connectivityDeviceName: 'Scarlett 4i4 USB',
           sampleRate: 44100,
           bufferFrames: 256,
           maxLoopMinutes: 5,

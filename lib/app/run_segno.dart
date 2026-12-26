@@ -325,9 +325,8 @@ Future<void> runSegno(
   // Auto-start the engine and lands directly on the looper (no first-run gate).
   // The mock flavor opens a deterministic default config; the native flavor
   // auto-starts from the saved config or a first-run default.
-  // The saved config a boot auto-start couldn't open (interface unplugged at
-  // boot): Setup shows it, and the audio-recovery cubit auto-starts when the
-  // pinned interface reappears.
+  // The pinned config a boot auto-start couldn't open (interface unplugged at
+  // boot); the audio-recovery cubit auto-starts when it reappears.
   EngineConfig? audioRecoveryConfig;
   if (startConfig != null) {
     looper.startEngine(startConfig);
@@ -339,6 +338,9 @@ Future<void> runSegno(
     );
     audioRecoveryConfig = result.recoveryConfig;
   }
+
+  // After the start, which may have saved another one.
+  final savedAudioConfig = await settings.loadAudioConfig();
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
@@ -364,6 +366,7 @@ Future<void> runSegno(
         midiDeviceRepository: midiDeviceRepository,
         pedalRepository: pedalRepository,
         audioRecoveryConfig: audioRecoveryConfig,
+        savedAudioConfig: savedAudioConfig,
         settings: settings,
         mixSettings: mixSettings,
         readout: readout,

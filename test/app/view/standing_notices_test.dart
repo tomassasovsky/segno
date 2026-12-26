@@ -271,6 +271,17 @@ void main() {
       expect(find.text('Audio starts when it is back'), findsOneWidget);
     });
 
+    testWidgets('a boot that waits for a known one names it', (tester) async {
+      await pump(
+        tester,
+        audioState: const AudioSetupState(
+          deviceConnectivity: DeviceConnectivity.waiting,
+          connectivityDeviceName: 'Scarlett 4i4 USB',
+        ),
+      );
+      expect(find.text('Waiting for Scarlett 4i4 USB'), findsOneWidget);
+    });
+
     testWidgets('clears the moment the device returns', (tester) async {
       await pump(
         tester,

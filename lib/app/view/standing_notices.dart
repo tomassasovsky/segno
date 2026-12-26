@@ -536,7 +536,12 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
             ? l10n.audioDeviceFallbackName
             : state.connectivityDeviceName,
       ),
-      DeviceConnectivity.waiting => l10n.audioRecoveryWaitingBanner,
+      DeviceConnectivity.waiting =>
+        state.connectivityDeviceName.isEmpty
+            ? l10n.audioRecoveryWaitingBanner
+            : l10n.audioRecoveryWaitingNamedBanner(
+                state.connectivityDeviceName,
+              ),
       DeviceConnectivity.none ||
       DeviceConnectivity.restored ||
       DeviceConnectivity.restoredPartial ||
