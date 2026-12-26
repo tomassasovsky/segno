@@ -211,16 +211,7 @@ void main() {
     appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
-    registerFallbackValue(const FxAddress(stage: FxStage.track));
     when(() => repository.fxReachFits(any())).thenReturn(true);
-    when(() => repository.fxChainHeld(any())).thenReturn(false);
-    when(() => repository.trackChainEnabled(any())).thenReturn(true);
-    when(
-      () => repository.setTrackChainEnabled(
-        channel: any(named: 'channel'),
-        enabled: any(named: 'enabled'),
-      ),
-    ).thenReturn(EngineResult.invalid);
     // Live levels reach the meters apart from the state (#1301): silence
     // unless a test sets them with [setLevels].
     meterLevels = StreamController<MeterLevels>.broadcast();
@@ -4048,8 +4039,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump();
 
-    verify(() => repository.setTrackChainEnabled(channel: 1, enabled: false))
-        .called(1);
+    verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     verifyNever(() => bloc.add(const LooperMuteToggled(1)));
     expect(control.state.cursor, 1); // the digit still selects
   });
@@ -4074,6 +4064,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump();
     expect(said.titles, contains('No processing left to turn this on'));
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
     verifyNever(
       () => repository.setTrackChainEnabled(channel: 1, enabled: false),
     );
@@ -4131,18 +4122,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
     await tester.pumpAndSettle();
     expect(control.state.footFxFailure, 1);
-    verifyNever(
-      () => repository.setTrackChainEnabled(
-        channel: 5,
-        enabled: any(named: 'enabled'),
-      ),
-    );
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(5)));
     expect(control.state.cursor, 5);
     // Switch 2 on bank A is unbound: its key toggles the track's own chain.
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump();
-    verify(() => repository.setTrackChainEnabled(channel: 1, enabled: false))
-        .called(1);
+    verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     expect(control.state.footFxFailure, 1);
     notices.clear(AppNoticeId.footFxFailure);
     await tester.pump(const Duration(seconds: 10));

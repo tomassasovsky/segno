@@ -15,7 +15,6 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/rebuild_on.dart';
-import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -563,14 +562,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _lightUp();
   }
 
-  /// Opens the footswitches for the pedal seen close up or, as
-  /// [BoardMenu.wholeFootswitch], the whole board, the arrow on the button
-  /// wherever its words put it.
-  void _toggleFootswitches(BoardMenu menu) {
-    if (_menuShut == menu) return;
-    final button = (menu == BoardMenu.footswitch ? _footswitch : _whole)
-        .currentContext
-        ?.findRenderObject();
+  /// Opens the footswitches for the pedal seen close up, the arrow on the
+  /// button wherever its words put it.
+  void _toggleFootswitches() {
+    final button = _footswitch.currentContext?.findRenderObject();
     if (button is RenderBox) {
       _footswitchAt = button
           .localToGlobal(
@@ -579,7 +574,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           )
           .dx;
     }
-    _toggleMenu(menu);
+    _toggleMenu(BoardMenu.footswitch);
   }
 
   void _toggleMenu(BoardMenu menu) {
@@ -1092,7 +1087,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   BoardPedal? _previewPedal;
 
   final GlobalKey _footswitch = GlobalKey();
-  final GlobalKey _whole = GlobalKey();
   double _footswitchAt = 1526;
 
   @override
@@ -1242,10 +1236,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final homes = {for (final pedal in pedals) pedal.home};
 
     final footswitches = watchFootswitches(context);
-    final whole = pedals.isEmpty || input == null && track == null
-        ? null
-        : footswitches.of(FxChainTarget(spot.destination.address!));
-    if (whole == null && _menu == BoardMenu.wholeFootswitch) _menuOpen = false;
     // The rows of these boards are close to one another.
     final chipsSmall = _plan.deck != null || _plan.shape == BoardShape.pair;
     final hand = (
@@ -1550,8 +1540,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             footswitchKey: _footswitch,
                             footswitchOpen:
                                 _menuOpen && _menu == BoardMenu.footswitch,
-                            onFootswitch: () =>
-                                _toggleFootswitches(BoardMenu.footswitch),
+                            onFootswitch: _toggleFootswitches,
                             onRemove: () {
                               _leaveCloseUp();
                               unawaited(
@@ -1615,30 +1604,6 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                                               way: way,
                                             );
                                           },
-                                  ),
-                            footswitch: behind || whole == null
-                                ? null
-                                : (
-                                    // Several in full would take the title's
-                                    // room.
-                                    shown: footswitchNames(
-                                      l10n,
-                                      whole,
-                                      among: footswitches,
-                                      short: whole.length > 1,
-                                    ),
-                                    name: footswitchNames(
-                                      l10n,
-                                      whole,
-                                      among: footswitches,
-                                    ),
-                                    open:
-                                        _menuOpen &&
-                                        _menu == BoardMenu.wholeFootswitch,
-                                    key: _whole,
-                                    onTap: () => _toggleFootswitches(
-                                      BoardMenu.wholeFootswitch,
-                                    ),
                                   ),
                             solo: behind || track == null
                                 ? null
@@ -1905,8 +1870,12 @@ class _Footswitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final among = hand.footswitches;
     final on = among.of(boardFootswitchTarget(pedal));
-    String? name({required bool short}) =>
-        footswitchNames(context.l10n, on, among: among, short: short);
+    String? name({required bool short}) => on.isEmpty
+        ? null
+        : [
+            for (final each in on)
+              footswitchName(context.l10n, each, among: among, short: short),
+          ].join(', ');
     return BoardFootswitchChip(
       name: name(short: false),
       shortName: name(short: true),

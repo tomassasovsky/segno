@@ -96,9 +96,9 @@ exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 - An image at the device's rate, of the loop's length, is read by today's code.
 - The filter is compiled into two more copies of the mixer, as
   `engine_mix_heard.c` and `engine_mix_jobs.c` are today. A block takes one only
-  while a track plays through the filter. Every other block runs today's mixer,
-  so a session at the device's rate plays exactly as it does now and costs the
-  same.
+  while the engine holds an image at another rate, because an Undo can make one
+  live inside a block. Every other block runs today's mixer, so a session at the
+  device's rate plays exactly as it does now and costs the same.
 
 ### Overdub, Undo and Redo
 
