@@ -11301,6 +11301,10 @@
     "@setupDisplaysCalibrateHelp": {
         "description": "Setup > Displays > Touch: the line under a Calibrate row."
     },
+    "setupDisplaysCalibrateUnavailable": "Touch calibration is unavailable",
+    "@setupDisplaysCalibrateUnavailable": {
+        "description": "Setup > Displays > Touch: the line under a faded Calibrate row when touch cannot be calibrated here."
+    },
     "setupMidiControllers": "Controllers",
     "@setupMidiControllers": {
         "description": "Title of the MIDI page's block listing the MIDI controllers."
