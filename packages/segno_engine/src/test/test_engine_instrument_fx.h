@@ -204,6 +204,9 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
   return peak;
 }
 
+/* How much source `s` moves target `t` of Roar. */
+#define ROA_MOVE(t, s) (LE_IFX_ROA_MATRIX + 4 * (t) + (s))
+
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
                                   LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS,
                                   LE_INST_FX_PHASER, LE_INST_FX_LIMITER, LE_INST_FX_EQ_EIGHT,
@@ -216,7 +219,7 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_GRAIN_DELAY, LE_INST_FX_EROSION, LE_INST_FX_TUBE,
                                   LE_INST_FX_VINYL, LE_INST_FX_GATE, LE_INST_FX_OLD_FLANGER,
                                   LE_INST_FX_OLD_PHASER, LE_INST_FX_OLD_REDUX,
-                                  LE_INST_FX_FILTER_DELAY};
+                                  LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -506,6 +509,19 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_FDL_TIME_1] = 40.0f;
         then[LE_IFX_FDL_FREQUENCY_2] = 3000.0f;
         then[LE_IFX_FDL_MODE] = 0.0f;
+        break;
+      case LE_INST_FX_ROAR:
+        v[LE_IFX_ROA_SHAPER_1] = 4.0f;
+        v[LE_IFX_ROA_SHAPER_2] = 11.0f;
+        v[LE_IFX_ROA_FILTER_2] = 6.0f;
+        v[LE_IFX_ROA_AMOUNT_1] = v[LE_IFX_ROA_AMOUNT_2] = 0.6f;
+        v[LE_IFX_ROA_FEEDBACK] = 0.7f;
+        v[ROA_MOVE(6, 0)] = v[ROA_MOVE(26, 3)] = v[ROA_MOVE(12, 2)] = 0.4f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_ROA_FREQUENCY_1] = 700.0f;
+        then[LE_IFX_ROA_SHAPER_3] = 3.0f;
+        then[LE_IFX_ROA_FEEDBACK_TIME] = 0.004f;
+        then[ROA_MOVE(6, 0)] = -0.4f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -2994,6 +3010,233 @@ static void test_instrument_fx_filter_delay(void) {
   free(d);
 }
 
+static void test_instrument_fx_roar(void) {
+  printf("test_instrument_fx_roar\n");
+  enum { N = 24000, ROA = LE_INST_FX_ROAR };
+  /* one stage */
+  static const ifx_setting all0[] = {{LE_IFX_ROA_COMPRESSION, 0}, {LE_IFX_ROA_FILTER_ON_1, 0},
+      {LE_IFX_ROA_FILTER_ON_2, 0}, {LE_IFX_ROA_FILTER_ON_3, 0}, {LE_IFX_ROA_ROUTING, 0}, {0, 0}};
+  static const ifx_kind kinds0[] = {
+      {{{LE_IFX_ROA_COMPRESSION, 0.25f}, {LE_IFX_ROA_FILTER_ON_1, 1}, {LE_IFX_ROA_FILTER_ON_2, 1},
+        {LE_IFX_ROA_FILTER_ON_3, 1}, {LE_IFX_ROA_ROUTING, 3}},
+       {-0.228467f, -0.047077f, -0.164580f, 0.265962f, 0.237123f, -0.254469f}},
+      {{{LE_IFX_ROA_SHAPER_1, 0}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.559267f, -0.762071f, -0.744500f, -0.606042f, -0.625061f, 0.510768f}},
+      {{{LE_IFX_ROA_SHAPER_1, 1}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.560539f, -0.761732f, -0.746521f, -0.609195f, -0.628051f, 0.514805f}},
+      {{{LE_IFX_ROA_SHAPER_1, 2}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.437761f, -0.796285f, -0.634628f, -0.521790f, -0.535996f, 0.576603f}},
+      {{{LE_IFX_ROA_SHAPER_1, 3}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.619981f, -0.858697f, -0.818705f, -0.646480f, -0.667959f, 0.539431f}},
+      {{{LE_IFX_ROA_SHAPER_1, 4}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.701725f, -0.646690f, -0.753505f, -0.575007f, -0.569498f, 0.562062f}},
+      {{{LE_IFX_ROA_SHAPER_1, 5}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.982755f, -0.170251f, -0.553105f, -0.447389f, -0.506620f, 0.546694f}},
+      {{{LE_IFX_ROA_SHAPER_1, 6}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.791440f, 0.839968f, 0.136826f, 0.171136f, -0.041613f, 0.165871f}},
+      {{{LE_IFX_ROA_SHAPER_1, 7}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.356724f, -0.031958f, -0.631798f, -0.558247f, -0.682339f, 0.386503f}},
+      {{{LE_IFX_ROA_SHAPER_1, 8}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.340624f, -0.475910f, -0.464479f, -0.416790f, -0.532938f, 0.541718f}},
+      {{{LE_IFX_ROA_SHAPER_1, 9}, {LE_IFX_ROA_AMOUNT_1, 0.5f}, {LE_IFX_ROA_BIAS_1, 0.3f}},
+       {0.036387f, 0.272883f, -0.321994f, -0.247322f, -0.593787f, 0.068868f}},
+      {{{LE_IFX_ROA_TONE, 0.6f}, {LE_IFX_ROA_TONE_HZ, 300}},
+       {0.098989f, -0.272536f, -0.484107f, 0.046863f, -0.034188f, -0.046669f}},
+      {{{LE_IFX_ROA_TONE, 0.6f}, {LE_IFX_ROA_TONE_HZ, 300}, {LE_IFX_ROA_COLOR, 1},
+        {LE_IFX_ROA_AMOUNT_1, 0.5f}},
+       {0.224684f, -0.610883f, -1.000000f, -0.314185f, -0.263328f, 0.300569f}},
+      {{{LE_IFX_ROA_COMPRESSION, 0.8f}, {LE_IFX_ROA_INPUT, 3}},
+       {0.610271f, -0.821817f, -0.220399f, -0.175709f, -0.116127f, 0.118527f}},
+      {{{LE_IFX_ROA_COMPRESSION, 0.8f}, {LE_IFX_ROA_INPUT, 3}, {LE_IFX_ROA_COMPRESSOR_PASS, 0}},
+       {0.543887f, -0.800037f, -0.224907f, -0.205716f, -0.124637f, 0.153332f}},
+      {{{LE_IFX_ROA_FILTER_ON_1, 1}, {LE_IFX_ROA_FREQUENCY_1, 900}, {LE_IFX_ROA_LFO1_TIME, 0},
+        {LE_IFX_ROA_LFO1_HZ, 10}, {LE_IFX_ROA_LFO1_WAVE, 0}, {LE_IFX_ROA_LFO1_MORPH, 0.4f},
+        {ROA_MOVE(7, 0), 0.5f}},
+       {0.119305f, -0.403528f, -0.219660f, -0.327346f, -0.129403f, 0.356434f}},
+      {{{LE_IFX_ROA_AMOUNT_1, 0.6f}, {LE_IFX_ROA_LFO2_SYNC, -6}, {LE_IFX_ROA_LFO2_MORPH, -0.5f},
+        {ROA_MOVE(4, 1), -0.7f}},
+       {0.638118f, -0.875756f, -0.739347f, -0.602428f, -0.584255f, 0.611602f}},
+      {{{LE_IFX_ROA_LFO1_TIME, 4}, {LE_IFX_ROA_LFO1_SIXTEENTHS, 1}, {LE_IFX_ROA_LFO1_WAVE, 3},
+        {ROA_MOVE(29, 0), 0.2f}, {ROA_MOVE(30, 0), 0.5f}},
+       {0.302689f, -0.422372f, -0.360763f, -0.342245f, -0.708857f, 0.906838f}},
+      {{{LE_IFX_ROA_AMOUNT_1, 0.3f}, {LE_IFX_ROA_LFO1_SYNC, -6}, {LE_IFX_ROA_LFO1_WAVE, 2},
+        {ROA_MOVE(5, 0), 0.4f}},
+       {0.651548f, -0.872678f, -0.824895f, -0.709219f, 0.265573f, 0.286532f}},
+      {{{LE_IFX_ROA_ENV_AMOUNT, 2}, {LE_IFX_ROA_ENV_THRESHOLD, 0.05f}, {ROA_MOVE(6, 2), -0.5f}},
+       {0.012921f, -0.061656f, -0.024053f, -0.020766f, -0.015106f, 0.019396f}},
+      {{{LE_IFX_ROA_ENV_AMOUNT, 2}, {LE_IFX_ROA_ENV_HOLD, 0}, {ROA_MOVE(1, 2), 0.5f},
+        {LE_IFX_ROA_MODULATION, 1.5f}},
+       {0.089628f, -0.231919f, -0.559407f, 0.162760f, -0.154788f, -0.163446f}},
+      {{{LE_IFX_ROA_AMOUNT_1, 0.6f}, {LE_IFX_ROA_LFO1_SYNC, -6}, {LE_IFX_ROA_LFO2_SYNC, -4},
+        {ROA_MOVE(31, 1), 0.5f}, {ROA_MOVE(4, 0), 0.7f}},
+       {0.583577f, -0.792708f, -0.740250f, -0.603462f, -0.561646f, 0.535510f}},
+      {{{LE_IFX_ROA_HIGH_QUALITY, 1}, {LE_IFX_ROA_SHAPER_1, 1}, {LE_IFX_ROA_AMOUNT_1, 0.6f}},
+       {0.248712f, -0.723388f, -0.488205f, -0.573249f, -0.560295f, 0.539270f}},
+      {{{LE_IFX_ROA_HIGH_QUALITY, 1}, {LE_IFX_ROA_SHAPER_1, 1}, {LE_IFX_ROA_AMOUNT_1, 0.6f},
+        {LE_IFX_ROA_ROUTING, 1}, {LE_IFX_ROA_DRY_WET, 0.5f}},
+       {0.404833f, -0.499768f, -0.426709f, -0.490337f, -0.566992f, 0.473400f}},
+  };
+  ifx_kinds_are(ROA, all0, kinds0, sizeof(kinds0) / sizeof(kinds0[0]));
+  /* its filter */
+  static const ifx_setting all1[] = {{LE_IFX_ROA_COMPRESSION, 0}, {LE_IFX_ROA_FILTER_ON_1, 0},
+      {LE_IFX_ROA_FILTER_ON_2, 0}, {LE_IFX_ROA_FILTER_ON_3, 0}, {LE_IFX_ROA_ROUTING, 0},
+      {LE_IFX_ROA_FILTER_ON_1, 1}, {LE_IFX_ROA_FILTER_FIRST_1, 1}, {LE_IFX_ROA_FREQUENCY_1, 900},
+      {LE_IFX_ROA_RESONANCE_1, 0.4f}, {LE_IFX_ROA_MORPH_1, 0.3f}, {LE_IFX_ROA_PEAK_1, 2}, {0, 0}};
+  static const ifx_kind kinds1[] = {
+      {{{LE_IFX_ROA_FILTER_1, 0}},
+       {0.138136f, -0.439283f, -0.259835f, -0.435817f, -0.342546f, 0.434487f}},
+      {{{LE_IFX_ROA_FILTER_1, 1}},
+       {-0.121626f, -0.111867f, -0.064370f, 0.100254f, 0.197407f, -0.100199f}},
+      {{{LE_IFX_ROA_FILTER_1, 2}},
+       {0.231752f, 0.054799f, -0.048265f, 0.060405f, -0.042781f, -0.060406f}},
+      {{{LE_IFX_ROA_FILTER_1, 3}},
+       {0.358304f, -0.388884f, -0.306357f, -0.381054f, -0.382121f, 0.379664f}},
+      {{{LE_IFX_ROA_FILTER_1, 4}},
+       {0.205930f, -0.515682f, -0.383817f, -0.247999f, -0.130289f, 0.246478f}},
+      {{{LE_IFX_ROA_FILTER_1, 5}},
+       {-0.072613f, -0.098721f, -0.072697f, 0.110268f, 0.185025f, -0.110214f}},
+      {{{LE_IFX_ROA_FILTER_1, 6}},
+       {0.277480f, -0.349896f, -0.285123f, -0.352525f, -0.391671f, 0.351112f}},
+      {{{LE_IFX_ROA_FILTER_1, 7}},
+       {0.608677f, 0.292006f, 0.306638f, -0.286662f, -0.505112f, 0.285825f}},
+      {{{LE_IFX_ROA_FILTER_1, 8}},
+       {-0.259530f, 0.004249f, -0.348379f, -0.443991f, -0.268171f, 0.424304f}},
+  };
+  ifx_kinds_are(ROA, all1, kinds1, sizeof(kinds1) / sizeof(kinds1[0]));
+  /* several */
+  static const ifx_setting all2[] = {{LE_IFX_ROA_COMPRESSION, 0}, {LE_IFX_ROA_FILTER_ON_1, 0},
+      {LE_IFX_ROA_FILTER_ON_2, 0}, {LE_IFX_ROA_FILTER_ON_3, 0}, {LE_IFX_ROA_ROUTING, 0},
+      {LE_IFX_ROA_AMOUNT_1, 0.4f}, {LE_IFX_ROA_SHAPER_2, 3}, {LE_IFX_ROA_AMOUNT_2, 0.4f},
+      {LE_IFX_ROA_SHAPER_3, 5}, {LE_IFX_ROA_AMOUNT_3, 0.4f}, {LE_IFX_ROA_BLEND, 0.3f},
+      {LE_IFX_ROA_DRY_WET, 0.8f}, {0, 0}};
+  static const ifx_kind kinds2[] = {
+      {{{LE_IFX_ROA_ROUTING, 1}},
+       {0.564023f, -0.746877f, -0.689040f, -0.565428f, -0.558772f, 0.525497f}},
+      {{{LE_IFX_ROA_ROUTING, 2}},
+       {0.558320f, -0.740520f, -0.682650f, -0.564859f, -0.554742f, 0.528127f}},
+      {{{LE_IFX_ROA_ROUTING, 3}},
+       {-0.385841f, -0.263948f, -0.332574f, 0.657689f, 0.613336f, -0.594015f}},
+      {{{LE_IFX_ROA_ROUTING, 4}},
+       {0.067688f, -0.417871f, -0.401342f, -0.559919f, -0.145278f, 0.316279f}},
+      {{{LE_IFX_ROA_ROUTING, 5}, {LE_IFX_ROA_FEEDBACK, 0.6f}, {LE_IFX_ROA_FEEDBACK_TIME, 0.005f}},
+       {0.548725f, -0.724668f, -0.388645f, -0.575792f, -0.731781f, 0.594065f}},
+  };
+  ifx_kinds_are(ROA, all2, kinds2, sizeof(kinds2) / sizeof(kinds2[0]));
+  /* fed back */
+  static const ifx_setting all3[] = {{LE_IFX_ROA_COMPRESSION, 0}, {LE_IFX_ROA_FILTER_ON_1, 0},
+      {LE_IFX_ROA_FILTER_ON_2, 0}, {LE_IFX_ROA_FILTER_ON_3, 0}, {LE_IFX_ROA_ROUTING, 0},
+      {LE_IFX_ROA_FEEDBACK, 0.8f}, {LE_IFX_ROA_FEEDBACK_TIME, 0.004f},
+      {LE_IFX_ROA_FEEDBACK_HZ, 800}, {LE_IFX_ROA_FEEDBACK_WIDTH, 4}, {0, 0}};
+  static const ifx_kind kinds3[] = {
+      {{{0, 0}},
+       {0.272617f, -0.467449f, -0.295219f, -0.461229f, -0.001660f, 0.459499f}},
+      {{{LE_IFX_ROA_FEEDBACK_MODE, 4}, {LE_IFX_ROA_FEEDBACK_NOTE, 60},
+        {LE_IFX_ROA_FEEDBACK_INVERT, 1}},
+       {0.272617f, -0.467449f, -0.213348f, -0.160647f, -0.403477f, 0.161263f}},
+      {{{LE_IFX_ROA_FEEDBACK_MODE, 2}, {LE_IFX_ROA_FEEDBACK_SYNC, -7}},
+       {0.272617f, -0.467449f, -0.385946f, -0.406691f, -0.454583f, 0.336915f}},
+      {{{LE_IFX_ROA_FEEDBACK_MODE, 4}, {LE_IFX_ROA_FEEDBACK_NOTE, 60}, {LE_IFX_ROA_LFO1_SYNC, -5},
+        {ROA_MOVE(26, 0), 0.4f}},
+       {0.272617f, -0.467449f, -0.133941f, -0.159904f, -0.110809f, 0.387914f}},
+  };
+  ifx_kinds_are(ROA, all3, kinds3, sizeof(kinds3) / sizeof(kinds3[0]));
+  /* the two curves that use chance: as loud as they should be */
+  float v[LE_IFX_ROA_PARAMS];
+  static const double loud[2] = {12490.0, 23879.0};
+  for (int k = 0; k < 2; ++k) {
+    CHECK(le_inst_fx_defaults(ROA, v, LE_IFX_ROA_PARAMS) == LE_OK);
+    for (const ifx_setting* s = all0; s->p != 0; ++s) v[s->p] = s->to;
+    v[LE_IFX_ROA_SHAPER_1] = (float)(10 + k);
+    v[LE_IFX_ROA_AMOUNT_1] = 0.5f;
+    ifx_run(ROA, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(fabs(ifx_energy(g_ifx_out, 0, N) / loud[k] - 1.0) < 0.1);
+  }
+  /* with every stage off there is only the dry sound */
+  CHECK(le_inst_fx_defaults(ROA, v, LE_IFX_ROA_PARAMS) == LE_OK);
+  v[LE_IFX_ROA_ON_1] = v[LE_IFX_ROA_ON_2] = v[LE_IFX_ROA_ON_3] = 0.0f;
+  v[LE_IFX_ROA_ROUTING] = 0.0f;
+  v[LE_IFX_ROA_DRY_WET] = 0.5f;
+  ifx_run(ROA, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  for (int32_t i = 0; i < N; ++i) CHECK(g_ifx_out[0][i] == 0.5f * g_ifx_in[0][i]);
+  /* the noise moves what it is told to, and only then */
+  CHECK(le_inst_fx_defaults(ROA, v, LE_IFX_ROA_PARAMS) == LE_OK);
+  ifx_run(ROA, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref);
+  for (int type = 0; type < 4; ++type) {
+    v[LE_IFX_ROA_NOISE_TYPE] = (float)type;
+    v[LE_IFX_ROA_NOISE_SYNC] = -6.0f;
+    v[ROA_MOVE(29, 3)] = 0.0f;
+    ifx_run(ROA, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(memcmp(g_ifx_out[0], g_ifx_ref[0], sizeof(float) * N) == 0);
+    v[ROA_MOVE(29, 3)] = 0.5f;
+    ifx_run(ROA, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    float least = INFINITY, most = 0.0f;
+    for (int32_t i = 0; i < N; ++i) {
+      if (fabsf(g_ifx_ref[1][i]) < 0.1f || fabsf(g_ifx_out[1][i]) >= 1.0f) continue;
+      const float by = g_ifx_out[1][i] / g_ifx_ref[1][i];
+      least = fminf(least, by);
+      most = fmaxf(most, by);
+    }
+    CHECK(most > 1.2f * least && least > 0.03f && most < 33.0f);
+  }
+}
+
+/* What is fed back goes on for as long as there is sound, and then dies. */
+static void test_instrument_fx_roar_gate(void) {
+  printf("test_instrument_fx_roar_gate\n");
+  enum { N = 48000, ROA = LE_INST_FX_ROAR };
+  float v[LE_IFX_ROA_PARAMS];
+  CHECK(le_inst_fx_defaults(ROA, v, LE_IFX_ROA_PARAMS) == LE_OK);
+  v[LE_IFX_ROA_FEEDBACK] = 1.0f;
+  v[LE_IFX_ROA_AMOUNT_1] = v[LE_IFX_ROA_AMOUNT_2] = v[LE_IFX_ROA_AMOUNT_3] = 0.8f;
+  double heard[2];
+  const le_inst_fx* e = le_inst_fx_find(ROA);
+  for (int gate = 0; gate < 2; ++gate) {
+    v[LE_IFX_ROA_FEEDBACK_GATE] = (float)gate;
+    void* d = calloc(1, e->size(48000));
+    CHECK(d != NULL);
+    e->init(d, 48000, v);
+    ifx_burst(N);
+    for (int second = 0; second < 7; ++second) {
+      memcpy(g_ifx_out, g_ifx_in, sizeof(g_ifx_out));
+      e->process(d, g_ifx_out[0], g_ifx_out[1], N);
+      memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    }
+    heard[gate] = ifx_energy(g_ifx_out, 0, N);
+    /* forgotten, it is silent at once */
+    CHECK(e->reset(d) == 1);
+    memset(g_ifx_out, 0, sizeof(g_ifx_out));
+    e->process(d, g_ifx_out[0], g_ifx_out[1], N);
+    CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+    free(d);
+  }
+  CHECK(heard[0] > 100.0 && heard[1] < 1e-6);
+}
+
+/* Any settings at all give a sound that is one. */
+static void test_instrument_fx_roar_any(void) {
+  printf("test_instrument_fx_roar_any\n");
+  enum { N = 3000, ROA = LE_INST_FX_ROAR };
+  const le_inst_fx* e = le_inst_fx_find(ROA);
+  static const int32_t rates[3] = {44100, 48000, 96000};
+  uint32_t seed = 4242;
+  ifx_burst(N);
+  for (int32_t i = N / 10; i < N; ++i) g_ifx_in[0][i] = 4.0f * g_ifx_in[0][i % (N / 10)];
+  for (int turn = 0; turn < 300; ++turn) {
+    float v[LE_IFX_ROA_PARAMS];
+    for (int32_t p = 0; p < LE_IFX_ROA_PARAMS; ++p) {
+      seed = seed * 1664525u + 1013904223u;
+      const float at = (float)(seed >> 8) * 0x1p-24f;
+      const float lo = e->clamp(p, -1.0e9f), hi = e->clamp(p, 1.0e9f);
+      const int32_t how = (seed >> 3) % 8;
+      v[p] = e->clamp(p, how == 0 ? lo : how == 1 ? hi : lo + at * (hi - lo));
+      if (p >= LE_IFX_ROA_MATRIX && how > 3) v[p] = 0.0f;
+    }
+    v[0] = v[LE_IFX_ROA_DRY_WET] = 1.0f;
+    ifx_run(ROA, v, NULL, rates[turn % 3], N, 256, 120.0f, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, N) < 5.0f);
+  }
+}
+
 /* The frames a strip plays behind, at the values it is built with: what its
  * effects that are on add up to. */
 static void test_instrument_fx_latency(void) {
@@ -3027,6 +3270,11 @@ static void test_instrument_fx_latency(void) {
       {LE_INST_FX_VINYL, 96000, 0, 288, 0, 1.0f, 1.0f},
       {LE_INST_FX_GATE, 48000, LE_IFX_GAT_LOOKAHEAD, 72, 0, 1.0f, 1.0f},
       {LE_INST_FX_GATE, 48000, LE_IFX_GAT_LOOKAHEAD, 480, 0, 2.0f, 1.0f},
+      {LE_INST_FX_ROAR, 48000, LE_IFX_ROA_HIGH_QUALITY, 0, 0, 0.0f, 1.0f},
+      {LE_INST_FX_ROAR, 48000, LE_IFX_ROA_HIGH_QUALITY, 7, 0, 1.0f, 1.0f},
+      {LE_INST_FX_ROAR, 48000, LE_IFX_ROA_HIGH_QUALITY, 14, LE_IFX_ROA_ROUTING, 1.0f, 1.0f},
+      {LE_INST_FX_ROAR, 96000, LE_IFX_ROA_HIGH_QUALITY, 5, 0, 1.0f, 1.0f},
+      {LE_INST_FX_ROAR, 192000, LE_IFX_ROA_HIGH_QUALITY, 0, 0, 1.0f, 1.0f},
   };
   CHECK(le_fx_strip_latency(NULL) == 0);
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -3089,6 +3337,9 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_old_phaser();
   test_instrument_fx_old_redux();
   test_instrument_fx_filter_delay();
+  test_instrument_fx_roar();
+  test_instrument_fx_roar_gate();
+  test_instrument_fx_roar_any();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();

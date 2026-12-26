@@ -101,6 +101,7 @@ const _enums = {
   'le_ifx_old_phaser_param',
   'le_ifx_old_redux_param',
   'le_ifx_filter_delay_param',
+  'le_ifx_roar_param',
   'le_impulse_param',
   'le_drum_sampler_param',
   'le_pad_sample_setting',
