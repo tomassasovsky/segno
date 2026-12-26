@@ -5074,6 +5074,10 @@ const int LE_INST_FX_EQ_EIGHT = 9;
 
 const int LE_INST_FX_EQ_THREE = 16;
 
+const int LE_INST_FX_EROSION = 27;
+
+const int LE_INST_FX_GATE = 30;
+
 const int LE_INST_FX_GLUE = 15;
 
 const int LE_INST_FX_GRAIN_DELAY = 26;
@@ -5108,7 +5112,11 @@ const int LE_INST_FX_SATURATOR = 2;
 
 const int LE_INST_FX_SHIFTER = 22;
 
+const int LE_INST_FX_TUBE = 28;
+
 const int LE_INST_FX_UTILITY = 10;
+
+const int LE_INST_FX_VINYL = 29;
 
 const int LE_INST_MAX_REMAPS = 32;
 
@@ -8840,6 +8848,108 @@ enum le_ifx_eq_three_param {
   };
 }
 
+/// LE_INST_FX_EROSION's parameters: each one's range, then its default.
+enum le_ifx_erosion_param {
+  LE_IFX_ERO_ON(0),
+
+  /// 0 noise, 1 one for each side, 2 a sine; 1
+  LE_IFX_ERO_MODE(1),
+
+  /// 300..18000 Hz, 5450
+  LE_IFX_ERO_FREQUENCY(2),
+
+  /// 0..200, 0
+  LE_IFX_ERO_AMOUNT(3),
+
+  /// of the noise's band, 0.1..2.5 octaves, 0.3
+  LE_IFX_ERO_WIDTH(4),
+  LE_IFX_ERO_PARAMS(5);
+
+  final int value;
+  const le_ifx_erosion_param(this.value);
+
+  static le_ifx_erosion_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ERO_ON,
+    1 => LE_IFX_ERO_MODE,
+    2 => LE_IFX_ERO_FREQUENCY,
+    3 => LE_IFX_ERO_AMOUNT,
+    4 => LE_IFX_ERO_WIDTH,
+    5 => LE_IFX_ERO_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_erosion_param: $value'),
+  };
+}
+
+/// LE_INST_FX_GATE's parameters: each one's range, then its default.
+enum le_ifx_gate_param {
+  LE_IFX_GAT_ON(0),
+
+  /// an amplitude, 0..1, 0.251
+  LE_IFX_GAT_THRESHOLD(1),
+
+  /// dB under it at which it closes, 0..24, 3
+  LE_IFX_GAT_RETURN(2),
+
+  /// 0.02..150 ms, 3.5
+  LE_IFX_GAT_ATTACK(3),
+
+  /// 1..1500 ms, 10
+  LE_IFX_GAT_HOLD(4),
+
+  /// 0.1..3000 ms, 15
+  LE_IFX_GAT_RELEASE(5),
+
+  /// while closed, -75..0 dB, -40; -75 is silence
+  LE_IFX_GAT_FLOOR(6),
+
+  /// turns the sound down while it is over; 0
+  LE_IFX_GAT_FLIP(7),
+
+  /// 0, 1.5 or 10 ms, 0..2; 1
+  LE_IFX_GAT_LOOKAHEAD(8),
+
+  /// the detector's sound in its place, 0
+  LE_IFX_GAT_LISTEN(9),
+
+  /// the detector hears through a filter, 0
+  LE_IFX_GAT_EQ_ON(10),
+
+  /// low shelf, bell, high shelf, low, band or high-pass, 0..5; 5
+  LE_IFX_GAT_EQ_MODE(11),
+
+  /// 30..15000 Hz, 80
+  LE_IFX_GAT_EQ_FREQ(12),
+
+  /// 0.1..12, 0.707
+  LE_IFX_GAT_EQ_Q(13),
+
+  /// -15..15 dB, 0
+  LE_IFX_GAT_EQ_GAIN(14),
+  LE_IFX_GAT_PARAMS(15);
+
+  final int value;
+  const le_ifx_gate_param(this.value);
+
+  static le_ifx_gate_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_GAT_ON,
+    1 => LE_IFX_GAT_THRESHOLD,
+    2 => LE_IFX_GAT_RETURN,
+    3 => LE_IFX_GAT_ATTACK,
+    4 => LE_IFX_GAT_HOLD,
+    5 => LE_IFX_GAT_RELEASE,
+    6 => LE_IFX_GAT_FLOOR,
+    7 => LE_IFX_GAT_FLIP,
+    8 => LE_IFX_GAT_LOOKAHEAD,
+    9 => LE_IFX_GAT_LISTEN,
+    10 => LE_IFX_GAT_EQ_ON,
+    11 => LE_IFX_GAT_EQ_MODE,
+    12 => LE_IFX_GAT_EQ_FREQ,
+    13 => LE_IFX_GAT_EQ_Q,
+    14 => LE_IFX_GAT_EQ_GAIN,
+    15 => LE_IFX_GAT_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_gate_param: $value'),
+  };
+}
+
 /// LE_INST_FX_GLUE's parameters: each one's range, then its default.
 enum le_ifx_glue_param {
   LE_IFX_GLU_ON(0),
@@ -10223,6 +10333,61 @@ enum le_ifx_shifter_param {
   };
 }
 
+/// LE_INST_FX_TUBE's parameters: each one's range, then its default.
+enum le_ifx_tube_param {
+  LE_IFX_TUB_ON(0),
+
+  /// 0..1, 1
+  LE_IFX_TUB_DRY_WET(1),
+
+  /// -15..15 dB, 0
+  LE_IFX_TUB_DRIVE(2),
+
+  /// -15..15 dB, 0
+  LE_IFX_TUB_OUTPUT(3),
+
+  /// 0..1, 0
+  LE_IFX_TUB_BIAS(4),
+
+  /// how far the level moves the bias, -3..3, 0
+  LE_IFX_TUB_ENVELOPE(5),
+
+  /// 1..400 ms, 5
+  LE_IFX_TUB_ATTACK(6),
+
+  /// 1..1500 ms, 35
+  LE_IFX_TUB_RELEASE(7),
+
+  /// -1..1, 0
+  LE_IFX_TUB_TONE(8),
+
+  /// three shapes, 0..2; 0
+  LE_IFX_TUB_TYPE(9),
+
+  /// four times, 0
+  LE_IFX_TUB_OVERSAMPLE(10),
+  LE_IFX_TUB_PARAMS(11);
+
+  final int value;
+  const le_ifx_tube_param(this.value);
+
+  static le_ifx_tube_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_TUB_ON,
+    1 => LE_IFX_TUB_DRY_WET,
+    2 => LE_IFX_TUB_DRIVE,
+    3 => LE_IFX_TUB_OUTPUT,
+    4 => LE_IFX_TUB_BIAS,
+    5 => LE_IFX_TUB_ENVELOPE,
+    6 => LE_IFX_TUB_ATTACK,
+    7 => LE_IFX_TUB_RELEASE,
+    8 => LE_IFX_TUB_TONE,
+    9 => LE_IFX_TUB_TYPE,
+    10 => LE_IFX_TUB_OVERSAMPLE,
+    11 => LE_IFX_TUB_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_tube_param: $value'),
+  };
+}
+
 /// LE_INST_FX_UTILITY's parameters: each one's range, then its default.
 enum le_ifx_utility_param {
   LE_IFX_UTL_ON(0),
@@ -10299,6 +10464,73 @@ enum le_ifx_utility_param {
     16 => LE_IFX_UTL_OLD,
     17 => LE_IFX_UTL_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_utility_param: $value'),
+  };
+}
+
+/// LE_INST_FX_VINYL's parameters: each one's range, then its default.
+enum le_ifx_vinyl_param {
+  LE_IFX_VNL_ON(0),
+
+  /// 1
+  LE_IFX_VNL_PINCH_ON(1),
+
+  /// 50..18000 Hz, 7500
+  LE_IFX_VNL_PINCH_FREQUENCY(2),
+
+  /// 0.1..3, 3
+  LE_IFX_VNL_PINCH_WIDTH(3),
+
+  /// 0..1, 0
+  LE_IFX_VNL_PINCH(4),
+
+  /// the pinch squared, not rectified; 0
+  LE_IFX_VNL_HARD(5),
+
+  /// the pinch on the middle, not the sides; 0
+  LE_IFX_VNL_MONO(6),
+
+  /// 1
+  LE_IFX_VNL_TRACE_ON(7),
+
+  /// 50..18000 Hz, 684
+  LE_IFX_VNL_TRACE_FREQUENCY(8),
+
+  /// 0.1..3, 0.32
+  LE_IFX_VNL_TRACE_WIDTH(9),
+
+  /// 0..1, 0
+  LE_IFX_VNL_TRACE(10),
+
+  /// of both, 0..1, 1
+  LE_IFX_VNL_DRIVE(11),
+
+  /// 0..50, 10
+  LE_IFX_VNL_DENSITY(12),
+
+  /// 0..1, 0
+  LE_IFX_VNL_CRACKLE(13),
+  LE_IFX_VNL_PARAMS(14);
+
+  final int value;
+  const le_ifx_vinyl_param(this.value);
+
+  static le_ifx_vinyl_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_VNL_ON,
+    1 => LE_IFX_VNL_PINCH_ON,
+    2 => LE_IFX_VNL_PINCH_FREQUENCY,
+    3 => LE_IFX_VNL_PINCH_WIDTH,
+    4 => LE_IFX_VNL_PINCH,
+    5 => LE_IFX_VNL_HARD,
+    6 => LE_IFX_VNL_MONO,
+    7 => LE_IFX_VNL_TRACE_ON,
+    8 => LE_IFX_VNL_TRACE_FREQUENCY,
+    9 => LE_IFX_VNL_TRACE_WIDTH,
+    10 => LE_IFX_VNL_TRACE,
+    11 => LE_IFX_VNL_DRIVE,
+    12 => LE_IFX_VNL_DENSITY,
+    13 => LE_IFX_VNL_CRACKLE,
+    14 => LE_IFX_VNL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_vinyl_param: $value'),
   };
 }
 
