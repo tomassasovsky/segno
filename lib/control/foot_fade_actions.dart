@@ -53,25 +53,31 @@ class FootFadeActions {
   /// an empty track or unconfirmed settings. Shared by the Fade surface and
   /// assigned Fade actions.
   Future<EngineResult> toggle(int channel) {
+    final seconds = secondsOf(channel);
+    return seconds == null
+        ? Future.syncValue(EngineResult.invalid)
+        : repository.toggleFade(channel: channel, seconds: seconds);
+  }
+
+  /// How long a whole Fade of [channel] lasts now, in seconds. Null for an
+  /// empty track or unconfirmed settings.
+  double? secondsOf(int channel) {
     final durations = this.durations;
     final track = repository.state.tracks
         .where((track) => track.channel == channel)
         .firstOrNull;
     if (durations == null || track == null || !track.hasContent) {
-      return Future.syncValue(EngineResult.invalid);
+      return null;
     }
     final time = durations.valueOf(channel);
-    final double seconds;
     switch (durations.unit) {
       case FadeUnit.seconds:
-        seconds = time / 1000;
+        return time / 1000;
       case FadeUnit.loops:
         final pass = repository.passSeconds(channel);
-        if (pass == null) return Future.syncValue(EngineResult.invalid);
         // The engine's shortest fade, for a pass of a few milliseconds.
-        seconds = max(0.01, time * pass);
+        return pass == null ? null : max(0.01, time * pass);
     }
-    return repository.toggleFade(channel: channel, seconds: seconds);
   }
 
   /// One step shorter (-1) or longer (1); see [FadeSettings.step].

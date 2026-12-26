@@ -1582,6 +1582,19 @@ void main() {
     );
   });
 
+  test('how tracks start and stop is unset at first and round-trips '
+      '(SEG-201)', () async {
+    expect(await repository.loadTrackStart(), isNull);
+    expect(await repository.loadTrackStop(), isNull);
+    expect(await repository.loadStopInTracks(), isNull);
+    await repository.saveTrackStart('aligned');
+    await repository.saveTrackStop('end');
+    await repository.saveStopInTracks('stop');
+    expect(await repository.loadTrackStart(), 'aligned');
+    expect(await repository.loadTrackStop(), 'end');
+    expect(await repository.loadStopInTracks(), 'stop');
+  });
+
   group('pedal timing', () {
     test('a Hold takes 0.8 s by default, and a chosen time is kept', () async {
       expect(await repository.loadPedalHoldTime(), PedalHoldTime.medium);

@@ -440,6 +440,7 @@ class WaveformDisplayController {
               captureOfBars: count.ofBars,
               captureSeconds: count.seconds,
               captureApproxBars: count.approxBars,
+              wait: track.wait?.name ?? '',
             ),
       tsNum: transport.tsNum,
       mode: _context.mode,
@@ -465,6 +466,7 @@ class WaveformDisplayController {
             primary: track.channel == transport.primaryTrack,
             bars: _barsOf(looper, track),
             progress: places ? _hundredths(playhead.track(track.channel)) : 0,
+            wait: track.wait?.name ?? '',
           ),
       ],
       beat: time ? transport.currentBeat : 0,
@@ -478,6 +480,12 @@ class WaveformDisplayController {
       songBeatsLeft: next == null || now == null
           ? 0
           : ((1 - nowAt) * nowBars * transport.tsNum).ceil(),
+      waitBeatsLeft: switch (track?.wait) {
+        TrackWait.start when transport.tempoBpm > 0 =>
+          ((1 - playhead.loop) * transport.loopBeats).ceil(),
+        TrackWait.end => _repository.beatsToPassEnd(track!.channel),
+        _ => 0,
+      },
       views: _context.views,
       tuner: _context.tuner,
       pedals: _context.pedals,

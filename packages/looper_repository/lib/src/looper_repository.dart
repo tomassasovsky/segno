@@ -2900,6 +2900,18 @@ class LooperRepository {
     return track.lengthFrames / framesPerSecond;
   }
 
+  /// The beats left, at least 1, before track [channel]'s pass ends as it
+  /// plays now: what a stop at its end waits for (SEG-201). `0` without a
+  /// tempo or a length to count.
+  int beatsToPassEnd(int channel) {
+    final pass = passSeconds(channel);
+    final bpm = state.transport.tempoBpm;
+    if (pass == null || bpm <= 0) return 0;
+    final at = playhead.track(channel);
+    final left = state.tracks[channel].reversed ? at : 1 - at;
+    return math.max(1, (left * pass * bpm / 60).ceil());
+  }
+
   /// Completes with the exact callback outcome, never queue acceptance alone.
   Future<EngineResult> toggleFade({
     required int channel,

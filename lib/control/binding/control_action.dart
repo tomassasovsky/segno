@@ -165,6 +165,12 @@ enum TrackOperation {
   /// Solo or unsolo the track.
   solo('solo'),
 
+  /// Play the track again if it is stopped (SEG-201).
+  play('play'),
+
+  /// Stop the track: now, at its end or faded out, as Track stop says.
+  stop('stop'),
+
   /// Erase the track's audio (recoverable through the clear restore point).
   clear('clear'),
 
@@ -226,8 +232,11 @@ enum TrackOperation {
   /// undo steps behind a single stomp. Peel may not for the same reason:
   /// eight edits with eight undo steps behind one stomp. Neither may Multiply
   /// and Divide: eight length edits behind one stomp leave eight undo steps
-  /// too, and most rigs would refuse several of them (#1168).
+  /// too, and most rigs would refuse several of them (#1168). Playing them
+  /// all is [ControlCommand.playAll], and Stop is one track's.
   bool get allowsAllTracks => switch (this) {
+    TrackOperation.play ||
+    TrackOperation.stop ||
     TrackOperation.clear ||
     TrackOperation.peel ||
     TrackOperation.multiply ||
@@ -244,6 +253,9 @@ enum ControlCommand {
 
   /// The Stop action for the current mode.
   stop('command:stop'),
+
+  /// Unmute and play every track that holds audio (SEG-201).
+  playAll('command:play-all'),
 
   /// Undo the latest audio edit on the selected track.
   undo('command:undo'),

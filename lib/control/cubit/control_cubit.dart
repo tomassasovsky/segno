@@ -14,6 +14,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/play_all.dart';
 import 'package:segno/app/track_mute.dart';
 import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/model/backing_state.dart';
@@ -65,6 +66,7 @@ import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -349,6 +351,9 @@ class ControlCubit({
   required FadeSettings fadeSettings,
   required final TunerSettings _tunerSettings,
   required final SessionControls _sessions,
+
+  /// How tracks start and stop; without it, the defaults.
+  final TrackTransportSettings? _transport,
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
   final InstrumentRepository? _instruments,
@@ -1796,6 +1801,13 @@ class ControlCubit({
       if (t.hasContent && t.isRunning) t.channel,
   };
 
+  /// The tracks that wait to start (SEG-201): a Stop of everything calls
+  /// them off.
+  Set<int> _startWaits([List<Track>? tracks]) => {
+    for (final t in tracks ?? _tracks)
+      if (t.wait == TrackWait.start) t.channel,
+  };
+
   /// Restores the pedal setup, the global bindings and the undo long-press
   /// threshold, and enters Record: the console always starts there.
   ///
@@ -2421,7 +2433,9 @@ class ControlCubit({
   /// an overdub still queued on it called off, and resumed if it was parked
   /// (the engine unparks the rest of the loop with it — starting anything
   /// resumes everything). The next press overdubs. A muted empty track is
-  /// unmuted and records. In Song and Band the engine holds the start of a
+  /// unmuted and records. A press on a track whose start or stop waits calls
+  /// that off (SEG-201), and while STOP stops tracks, one on a stopped loop
+  /// plays it. In Song and Band the engine holds the start of a
   /// stopped or empty section while another section sounds, until that
   /// section's end (#1323): a Record or an overdub, or, for a muted section
   /// that is brought back, a Play.
@@ -2435,9 +2449,12 @@ class ControlCubit({
         return false;
       }
       if (!_setTrackMute(muted: false, channel: channel).isOk) return false;
-      // A section already waiting to start only needed its mute: a Play
-      // would cancel its request (#1323).
-      if (channel == _l.songWaitingSection) return true;
+      // A track already waiting to start only needed its mute: a Play would
+      // cancel its request (#1323).
+      if (channel == _l.songWaitingSection || track.wait == TrackWait.start) {
+        return true;
+      }
+      if (track.wait != null) return _startTrack(channel).isOk;
       if (track.state == TrackState.playing) {
         if (!track.pending) return true;
         // The queued overdub may have fired since the last poll: the cancel
@@ -2447,12 +2464,91 @@ class ControlCubit({
             _looper.stopRecordControl(channel: channel).isOk;
       }
       if (track.state == TrackState.stopped) {
-        return _looper.play(channel: channel).isOk; // parked -> resume
+        return _startTrack(channel).isOk; // parked -> resume
       }
+    } else if (track != null &&
+        (track.wait != null ||
+            (_stopsTracks &&
+                track.hasContent &&
+                track.state == TrackState.stopped &&
+                !track.pending))) {
+      return _startTrack(channel).isOk;
     }
     // The engine's cycling record() walks empty -> record, capturing -> play
     // (finalize), playing -> overdub.
     return _recordAccepted(channel);
+  }
+
+  /// How tracks start and stop now.
+  TrackTransport get _transportNow =>
+      _transport?.live ?? const TrackTransport();
+
+  /// Whether STOP in Tracks mode stops the track rather than muting it.
+  bool get _stopsTracks => _transportNow.stopInTracks == StopInTracks.stop;
+
+  /// Plays stopped track [channel] as Track start says: at once, or on the
+  /// loop's next top from its own beginning. On a track whose start or stop
+  /// waits it calls that off.
+  EngineResult _startTrack(int channel) => _looper.play(
+    channel: channel,
+    aligned: _transportNow.start == TrackStart.aligned,
+  );
+
+  /// Play track: [channel] is heard again. A muted one is unmuted, a stopped
+  /// one played, and a start or a stop that waits on it is called off.
+  /// Refuses a track with nothing to play.
+  bool _playTrack(int channel) {
+    final track = _trackAt(channel);
+    if (track == null || !track.hasContent) return false;
+    final waiting =
+        channel == _l.songWaitingSection || track.wait == TrackWait.start;
+    if (track.muted) {
+      if (track.state == TrackState.stopped &&
+          !waiting &&
+          _l.isSection(channel) &&
+          _captureBesideSource(channel)) {
+        return false;
+      }
+      if (!_setTrackMute(muted: false, channel: channel).isOk) return false;
+      if (waiting) return true;
+    }
+    // A Play on a section that sounds would call off the one behind it.
+    if (track.isRunning && track.wait == null) return true;
+    return _startTrack(channel).isOk;
+  }
+
+  /// Stops [channel] as Track stop says. With no other track heard the whole
+  /// rig stops with it, as the last mute parks it, so playing it again brings
+  /// back what ran with it. The engine lets the primary do the same in Sync.
+  bool _stopTrack(int channel) {
+    final fadeSeconds = _transportNow.stop == TrackStop.fade
+        ? _footFadeActions.secondsOf(channel)
+        : null;
+    return _looper
+        .stopTrackWhen(
+          // A Fade with no time to use (a take being recorded, or times that
+          // could not be read) stops now.
+          _transportNow.stop == TrackStop.fade && fadeSeconds == null
+              ? TrackStop.now
+              : _transportNow.stop,
+          channel: channel,
+          fadeSeconds: fadeSeconds ?? 0,
+          all: _isOnlyTrackHeard(channel),
+        )
+        .isOk;
+  }
+
+  /// Play all: unmutes every track that holds audio and plays it.
+  bool _playAll() {
+    if (state.excluded.isNotEmpty) emit(state.copyWith(excluded: const {}));
+    return playAllTracks(
+      _looper,
+      _l,
+      aligned: _transportNow.start == TrackStart.aligned,
+      unmute: (channel) =>
+          !_looper.trackMuted(channel) ||
+          _setTrackMute(muted: false, channel: channel).isOk,
+    );
   }
 
   /// The repository's `bounceRevision` when the press now acted on began,
@@ -2541,7 +2637,7 @@ class ControlCubit({
           accepted = true;
           continue;
         }
-        accepted = _looper.play(channel: channel).isOk || accepted;
+        accepted = _startTrack(channel).isOk || accepted;
       }
       // Kept until the transport is observed running (the reducer clears it
       // then): with a count-in or quantized launch the plays are deferred, the
@@ -2573,14 +2669,16 @@ class ControlCubit({
     for (final channel in all) {
       // A Song or Band section that already sounds or waits needs no Play:
       // the engine reads a Play on either as a cancel of the waiting
-      // request (#1323). Capturing sections left the set above.
-      if (_l.isSection(channel) &&
-          ((_trackAt(channel)?.isRunning ?? false) ||
-              channel == _l.songWaitingSection)) {
+      // request (#1323), and on any track that waits to start as a cancel of
+      // that. Capturing sections left the set above.
+      if (_trackAt(channel)?.wait == TrackWait.start ||
+          (_l.isSection(channel) &&
+              ((_trackAt(channel)?.isRunning ?? false) ||
+                  channel == _l.songWaitingSection))) {
         accepted = true;
         continue;
       }
-      accepted = _looper.play(channel: channel).isOk || accepted;
+      accepted = _startTrack(channel).isOk || accepted;
     }
     return accepted;
   }
@@ -2610,7 +2708,7 @@ class ControlCubit({
   bool _playSongSection(int channel) {
     final track = _trackAt(channel);
     if (!_playable(track)) return false;
-    if (!track!.muted) return _looper.play(channel: channel).isOk;
+    if (!track!.muted) return _startTrack(channel).isOk;
     // The engine refuses a request while a section other than the one it
     // would wait on captures (le_handoff_capture_elsewhere); leave the mute
     // alone for a press that does nothing.
@@ -2621,7 +2719,7 @@ class ControlCubit({
     // when it starts.
     if (!_setTrackMute(muted: false, channel: channel).isOk) return false;
     if (track.state == TrackState.playing) return true;
-    return _looper.play(channel: channel).isOk;
+    return _startTrack(channel).isOk;
   }
 
   // ---------------------------------------------------------------------------
@@ -2669,6 +2767,10 @@ class ControlCubit({
   /// Custom reached from it, the mute is marked as Stop's, which leaves live
   /// playing heard through the track's effects (SEG-125); an assigned Stop's
   /// elsewhere is ordinary.
+  ///
+  /// With STOP in Tracks mode set to Stop it stops the track instead
+  /// ([_stopTrack]). Either way, a press on a track whose start or stop
+  /// already waits ends that wait: it does not start, or stops now.
   bool _recStop(int channel) {
     final track = _trackAt(channel);
     if (track == null) return false;
@@ -2676,6 +2778,7 @@ class ControlCubit({
     if (_l.isSection(channel) && _l.songWaitingSection == channel) {
       return _looper.cancelArm(channel: channel).isOk;
     }
+    if (_stopsTracks || track.wait != null) return _stopTrack(channel);
     final lanes = _looper.laneCount(channel);
     final parks =
         (track.state == TrackState.playing ||
@@ -2724,11 +2827,12 @@ class ControlCubit({
     if (mode == LooperMode.song || mode == LooperMode.band) {
       return _parkSong(running);
     }
-    if (running.isEmpty) return true; // Keep the parked resume set.
+    final stopping = {...running, ..._startWaits()};
+    if (stopping.isEmpty) return true; // Keep the parked resume set.
     emit(
       state.copyWith(
         parkedResume: {
-          for (final channel in running)
+          for (final channel in stopping)
             // The repository's mute, as the press that mutes reads it: a
             // mute the next poll has not shown yet still counts.
             if (!_looper.trackMuted(channel) &&
@@ -2738,7 +2842,7 @@ class ControlCubit({
       ),
     );
     var accepted = false;
-    for (final channel in running) {
+    for (final channel in stopping) {
       accepted = _looper.stopTrack(channel: channel).isOk || accepted;
     }
     return accepted;
@@ -2756,9 +2860,15 @@ class ControlCubit({
     final waiting = live.transport.songQueuedTrack;
     // A Stop on the waiting section drops its request (and a waiting
     // Record's arm) in the engine, or stops it if the handoff started it.
-    final stopping = {...running, ...playingNow, if (waiting >= 0) waiting};
+    final starting = _startWaits(live.tracks);
+    final stopping = {
+      ...running,
+      ...playingNow,
+      ...starting,
+      if (waiting >= 0) waiting,
+    };
     if (stopping.isEmpty) return true; // Keep the parked resume set.
-    final latch = {...(playingNow.isEmpty ? running : playingNow)}
+    final latch = {...(playingNow.isEmpty ? running : playingNow), ...starting}
       ..removeWhere(state.excluded.contains);
     if (latch.isNotEmpty) emit(state.copyWith(parkedResume: latch));
     var accepted = false;
@@ -2932,7 +3042,7 @@ class ControlCubit({
       if (muting && _isLastAudibleArmed(channel)) {
         // Muting the last audible track parks the loop with nothing latched:
         // the next Rec/Play resumes the whole content set.
-        for (final c in _running()) {
+        for (final c in {..._running(), ..._startWaits()}) {
           _looper.stopTrack(channel: c);
         }
         emit(state.copyWith(parkedResume: const <int>{}));
@@ -2948,7 +3058,7 @@ class ControlCubit({
       if (state.excluded.contains(channel)) {
         emit(state.copyWith(excluded: {...state.excluded}..remove(channel)));
       }
-      _looper.play(channel: channel);
+      _startTrack(channel);
     }
   }
 
@@ -4406,6 +4516,8 @@ class ControlCubit({
         return _recAdvance(selectedChannel);
       case ControlCommand.stop:
         return _recStop(selectedChannel);
+      case ControlCommand.playAll:
+        return _playAll();
       case ControlCommand.undo:
         if (state.mode == InteractionMode.peel) return _undoPeel();
         return _looper.undo(channel: selectedChannel).isOk;
@@ -4465,6 +4577,13 @@ class ControlCubit({
         return _mixSettings
             .toggleTrackSolo(channel: channel)
             .then((outcome) => outcome.isOk);
+      case TrackOperation.play:
+        return _playTrack(channel);
+      case TrackOperation.stop:
+        if (track == null || (!track.hasContent && !track.isCapturing)) {
+          return false;
+        }
+        return _stopTrack(channel);
       case TrackOperation.clear:
         if (_fxPersistence.sessionTransitionActive) return false;
         if (!_looper.clear(channel: channel).isOk) return false;
@@ -5783,6 +5902,17 @@ class ControlCubit({
         !t.muted &&
         t.hasContent &&
         t.state == TrackState.playing,
+  );
+
+  /// Whether no track but [channel] is heard, or will be: one that waits to
+  /// start counts, and one that waits to stop does not.
+  bool _isOnlyTrackHeard(int channel) => !_tracks.any(
+    (t) =>
+        t.channel != channel &&
+        !t.muted &&
+        (t.wait == null
+            ? t.isRunning || t.isCapturing
+            : t.wait == TrackWait.start),
   );
 
   int get _channelCount => ControlState.tracksPerBank * ControlState.bankCount;

@@ -15,6 +15,8 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
@@ -565,6 +567,7 @@ void main() {
   late RecordSettings options;
   late PlaybackSettings playbackOwner;
   late PlaybackOptionsCubit playback;
+  late TrackTransportCubit transport;
   late RecordTimingCubit timing;
   late TracksCubit tracks;
 
@@ -655,6 +658,10 @@ void main() {
     addTearDown(() => unawaited(closePlaybackOwner()));
     await playbackOwner.load();
     playback = PlaybackOptionsCubit(settings: playbackOwner);
+    final transportOwner = TrackTransportSettings(settings: settings);
+    addTearDown(() => unawaited(transportOwner.close()));
+    transport = TrackTransportCubit(settings: transportOwner);
+    addTearDown(() => unawaited(transport.close()));
     await options.load();
     final timingOwner = RecordTimingSettings(
       log: silentLog,
@@ -680,6 +687,7 @@ void main() {
             BlocProvider.value(value: tempo),
             BlocProvider(create: (_) => RecordOptionsCubit(settings: options)),
             BlocProvider.value(value: playback),
+            BlocProvider.value(value: transport),
             BlocProvider.value(value: timing),
             BlocProvider.value(value: tracks),
           ],
@@ -1510,6 +1518,9 @@ void main() {
         'loop_playback_loop',
         'loop_decay_slider',
         // A scroll down: what the board does not draw.
+        'loop_track_start_immediate',
+        'loop_track_stop_now',
+        'loop_stop_in_tracks_mute',
         'loop_tempo_slider',
         'loop_tempo_clear',
         'loop_timing_quarter',
@@ -1586,6 +1597,29 @@ void main() {
   });
 
   group('recording', () {
+    testWidgets('how tracks start and stop is set here (SEG-201)', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(transport.state, const TrackTransport());
+      for (final key in const [
+        'loop_track_start_aligned',
+        'loop_track_stop_fade',
+        'loop_stop_in_tracks_stop',
+      ]) {
+        await tapIn(tester, find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        transport.state,
+        const TrackTransport(
+          start: TrackStart.aligned,
+          stop: TrackStop.fade,
+          stopInTracks: StopInTracks.stop,
+        ),
+      );
+    });
+
     testWidgets('start and second press write the record options', (
       tester,
     ) async {

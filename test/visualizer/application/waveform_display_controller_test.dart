@@ -646,6 +646,40 @@ void main() {
     });
   });
 
+  test("sends the selected track's wait and the beats it has left "
+      '(SEG-201)', () {
+    when(() => repository.playhead).thenReturn(const Playhead(loop: 0.75));
+    when(() => repository.beatsToPassEnd(0)).thenReturn(5);
+    for (final (state, wait, beats) in const [
+      (TrackState.stopped, TrackWait.start, 2),
+      (TrackState.playing, TrackWait.end, 5),
+      (TrackState.playing, TrackWait.fade, 0),
+    ]) {
+      when(() => repository.lastState).thenReturn(
+        LooperState(
+          status: const EngineStatus(sampleRate: 1000),
+          tracks: [Track(state: state, lengthFrames: 8000, wait: wait)],
+          transport: const TransportState(
+            tempoBpm: 120,
+            masterLengthFrames: 8000,
+            loopBeats: 8,
+          ),
+        ),
+      );
+      fakeAsync((clock) {
+        final display = build()..start(enabled: true);
+        clock
+          ..flushMicrotasks()
+          ..elapse(const Duration(milliseconds: 40));
+        final readout = window.readouts.last;
+        expect(readout.selected?.wait, wait.name);
+        expect(readout.waitBeatsLeft, beats, reason: wait.name);
+        unawaited(display.close());
+        clock.flushMicrotasks();
+      });
+    }
+  });
+
   test('Song mode sends the section that sounds, the one queued, and the '
       'bars and beats left', () {
     when(() => repository.lastState).thenReturn(

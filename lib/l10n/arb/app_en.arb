@@ -14217,5 +14217,123 @@
     "actionHelpArmOverdub": "Starts overdubbing on that track",
     "@actionHelpArmOverdub": {
         "description": "The line under Arm overdub in the picker for what a held track pedal does."
+    },
+    "setupTrackStartTitle": "Track start",
+    "@setupTrackStartTitle": {
+        "description": "Setup > Loop: the block that sets how a stopped track plays again."
+    },
+    "trackStartImmediate": "Immediate",
+    "@trackStartImmediate": {
+        "description": "Track start: a stopped track plays at once."
+    },
+    "trackStartAligned": "Aligned",
+    "@trackStartAligned": {
+        "description": "Track start: a stopped track waits for the loop's next top and plays from its own beginning."
+    },
+    "explainTrackStart": "How a stopped track plays again. Immediate: right away, in time with the loop. Aligned: when the loop starts over, from the track's beginning.",
+    "@explainTrackStart": {
+        "description": "The bubble behind the ? after Track start."
+    },
+    "setupTrackStopTitle": "Track stop",
+    "@setupTrackStopTitle": {
+        "description": "Setup > Loop: the block that sets when a stopped track goes silent."
+    },
+    "trackStopNow": "Now",
+    "@trackStopNow": {
+        "description": "Track stop: at once."
+    },
+    "trackStopEnd": "End",
+    "@trackStopEnd": {
+        "description": "Track stop: when the track reaches its end."
+    },
+    "trackStopFade": "Fade",
+    "@trackStopFade": {
+        "description": "Track stop: faded out over the track's Fade time."
+    },
+    "explainTrackStop": "When a stopped track goes silent. Now: right away. End: when it reaches its end. Fade: after its Fade time. Press again to stop right away.",
+    "@explainTrackStop": {
+        "description": "The bubble behind the ? after Track stop."
+    },
+    "setupStopInTracksTitle": "STOP in Tracks mode",
+    "@setupStopInTracksTitle": {
+        "description": "Setup > Loop: the block that sets what the STOP pedal does to the selected track in Tracks mode."
+    },
+    "stopInTracksMute": "Mute",
+    "@stopInTracksMute": {
+        "description": "STOP in Tracks mode: mutes the selected track."
+    },
+    "stopInTracksStop": "Stop",
+    "@stopInTracksStop": {
+        "description": "STOP in Tracks mode: stops the selected track."
+    },
+    "explainStopInTracks": "What STOP does to the selected track. Mute: it keeps running in silence. Stop: it stops, and REC/PLAY plays it again.",
+    "@explainStopInTracks": {
+        "description": "The bubble behind the ? after STOP in Tracks mode."
+    },
+    "actionPlayAll": "Play all",
+    "@actionPlayAll": {
+        "description": "Catalogue action: unmute and play every track that has audio."
+    },
+    "actionOperationPlay": "Play",
+    "@actionOperationPlay": {
+        "description": "Per-track catalogue operation: play a stopped or muted track."
+    },
+    "actionOperationStop": "Stop",
+    "@actionOperationStop": {
+        "description": "Per-track catalogue operation: stop the track."
+    },
+    "actionHelpPlayAll": "Unmutes and plays every track",
+    "@actionHelpPlayAll": {
+        "description": "The line under Play all in the pedal action chooser."
+    },
+    "actionHelpPlayTrack": "Plays a stopped or muted track",
+    "@actionHelpPlayTrack": {
+        "description": "The line under a track's Play in the pedal action chooser."
+    },
+    "actionHelpStopTrack": "Stops it now, at its end or with a fade",
+    "@actionHelpStopTrack": {
+        "description": "The line under a track's Stop in the pedal action chooser. Setup > Loop > Track stop picks which."
+    },
+    "stageQueueStop": "Stop",
+    "@stageQueueStop": {
+        "description": "A track's cue: it stops when its wait ends."
+    },
+    "stageQueueTrackEnd": "At its end",
+    "@stageQueueTrackEnd": {
+        "description": "Under a queued Stop on its column: it stops when the track reaches its end."
+    },
+    "stageQueueFadingOut": "Fading out",
+    "@stageQueueFadingOut": {
+        "description": "Under a queued Stop on its column: the track is fading out and then stops."
+    },
+    "stageQueueStopsIn": "{count, plural, =1{stops in 1 beat} other{stops in {count} beats}}",
+    "@stageQueueStopsIn": {
+        "description": "Under a queued Stop on its column: the beats left before it stops.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutStateStarting": "Starts next",
+    "@readoutStateStarting": {
+        "description": "The readout's word for a stopped track that waits for the loop's next top to play."
+    },
+    "readoutStateStopping": "Stopping",
+    "@readoutStateStopping": {
+        "description": "The readout's word for a track that waits to stop."
+    },
+    "readoutCountdownStopsIn": "stops in",
+    "@readoutCountdownStopsIn": {
+        "description": "After the track on the readout's countdown to its stop: 'Verse stops in'."
+    },
+    "readoutCountdownBeats": "{count, plural, =1{beat} other{beats}}",
+    "@readoutCountdownBeats": {
+        "description": "Under the countdown of a track that waits to start or stop: the unit.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     }
 }

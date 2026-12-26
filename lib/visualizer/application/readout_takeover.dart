@@ -6,7 +6,8 @@ enum ReadoutTakeover {
   /// Nothing: the view that is on shows.
   none,
 
-  /// A count-in runs, or a waiting Song section starts within the bar.
+  /// A count-in runs, or within the bar a waiting Song section starts, or the
+  /// selected track starts or stops.
   countdown,
 
   /// The foot mode is Tuner and the readout follows the foot mode: the
@@ -24,8 +25,9 @@ const Duration kReadoutFootModeTakeover = Duration(seconds: 2);
 /// What takes [readout] over: a countdown first, then the tuner while the
 /// readout follows the foot mode (`Readout views`: "Follow the foot mode"
 /// shows the tuner in Tuner mode), then a foot mode change while
-/// [footModeChanged]. A section change takes the readout
-/// for its last bar only, so the digit counts beats, not the whole section.
+/// [footModeChanged]. A section change, or the selected track's start or
+/// stop, takes the readout for its last bar only, so the digit counts beats,
+/// not the whole section.
 ReadoutTakeover readoutTakeoverOf(
   PerformanceReadout readout, {
   bool footModeChanged = false,
@@ -35,7 +37,9 @@ ReadoutTakeover readoutTakeoverOf(
       readout.songNext >= 0 &&
       readout.songBeatsLeft > 0 &&
       readout.songBeatsLeft <= readout.tsNum;
-  if (readout.countInBeatsLeft > 0 || sectionDue) {
+  final trackDue =
+      readout.waitBeatsLeft > 0 && readout.waitBeatsLeft <= readout.tsNum;
+  if (readout.countInBeatsLeft > 0 || sectionDue || trackDue) {
     return ReadoutTakeover.countdown;
   }
   if (readout.mode == 'tuner' && readout.views.follow) {

@@ -99,6 +99,14 @@ bool _sounding(Track t) =>
     !t.muted &&
     (t.state == TrackState.playing || t.state == TrackState.overdubbing);
 
+/// Whether [t] waits to start and the pedal shows it (Record and Mute mode,
+/// SEG-201).
+bool _startWait(ControlContext c, Track t) =>
+    t.wait == TrackWait.start &&
+    t.channel < PedalStateFrame.trackCount &&
+    (c.overlay.mode == InteractionMode.record ||
+        c.overlay.mode == InteractionMode.mute);
+
 /// The waiting Song or Band section the pedal shows (Record mode, and
 /// Band's Mute mode): the model's own fact (`songWaitingSection`), gated by
 /// mode and the wire.
@@ -119,7 +127,9 @@ bool _parked(LooperState s) =>
     !s.tracks.any(
       (t) =>
           t.hasContent &&
-          (t.state == TrackState.playing || t.state == TrackState.overdubbing),
+          (t.state == TrackState.playing ||
+              t.state == TrackState.overdubbing ||
+              t.wait == TrackWait.start),
     );
 
 /// The control-surface invariants, most fundamental first.
@@ -291,14 +301,28 @@ final List<ControlInvariant> controlInvariants = [
   // The Song queue the pedal shows is the engine's (#1077, #1323): the
   // waiting section reads green to play or red to record, its pill fills by
   // the engine's own progress, and nothing waits on the plate that the
-  // engine is not holding.
+  // engine is not holding. With no section waiting, the fill is the first
+  // track on the plate that waits to start (SEG-201), green too.
   ControlInvariant('song-queue-mirrors-engine', (c) {
     // On the Sessions face the frame's one fill is a hold to open's
     // ([sessions-fill-is-a-held-switch]); no waiting section is drawn there.
     if (c.overlay.mode == InteractionMode.sessions) return null;
-    final queued = _queuedSong(c);
     const perBank = ControlState.tracksPerBank;
     final base = c.overlay.activeBank * perBank;
+    final section = _queuedSong(c);
+    Track? start;
+    for (final t in c.looper.tracks) {
+      if (!_startWait(c, t)) continue;
+      if (t.channel != section &&
+          c.frame.trackLeds[t.channel] != PedalTrackLed.green) {
+        return 'track ${t.channel} waits to start and is not green';
+      }
+      if (t.channel >= base && t.channel < base + perBank) start ??= t;
+    }
+    final queued = section ?? start?.channel;
+    final share = section == null
+        ? start?.waitProgress ?? 0
+        : c.looper.transport.songQueueProgress;
     final onPlate = queued != null && queued >= base && queued < base + perBank;
     final button = onPlate
         ? PedalButton.values[PedalButton.track1.index + queued - base]
@@ -306,13 +330,11 @@ final List<ControlInvariant> controlInvariants = [
     if (c.frame.queuedButton != button) {
       return 'queued pill ${c.frame.queuedButton} != engine queue $button';
     }
-    final progress = onPlate
-        ? (c.looper.transport.songQueueProgress * 255).floor().clamp(0, 254)
-        : 0;
+    final progress = onPlate ? (share * 255).floor().clamp(0, 254) : 0;
     if (c.frame.queuedProgress != progress) {
       return 'queued fill ${c.frame.queuedProgress} != engine wait $progress';
     }
-    final colour = c.looper.transport.songQueueRecord
+    final colour = section != null && c.looper.transport.songQueueRecord
         ? PedalTrackLed.red
         : PedalTrackLed.green;
     if (queued != null && c.frame.trackLeds[queued] != colour) {
@@ -342,7 +364,8 @@ final List<ControlInvariant> controlInvariants = [
     if (c.overlay.mode != InteractionMode.mute) return null;
     final queued = _queuedSong(c);
     for (final t in c.looper.tracks) {
-      if (t.channel == queued) continue; // lit to say it is waiting (Band)
+      // Lit to say it is waiting.
+      if (t.channel == queued || _startWait(c, t)) continue;
       if (t.muted &&
           t.channel < c.frame.trackLeds.length &&
           c.frame.trackLeds[t.channel] != PedalTrackLed.off) {

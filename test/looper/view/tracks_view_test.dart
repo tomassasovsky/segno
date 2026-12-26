@@ -4497,6 +4497,55 @@ void main() {
       expect(find.text('starts in 2 beats'), findsOneWidget);
     });
 
+    /// Track 1 waits to start or stop beside the primary (SEG-201).
+    LooperState waiting(TrackState state, TrackWait wait) => LooperState(
+      transport: const TransportState(
+        tempoSource: TempoSource.manual,
+        tempoBpm: 120,
+        masterLengthFrames: 96000,
+        loopBeats: 8,
+        primaryTrack: 0,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 96000),
+        Track(channel: 1, state: state, lengthFrames: 96000, wait: wait),
+      ],
+    );
+
+    testWidgets('a track waiting to start reads Play and counts to the '
+        'loop start', (tester) async {
+      when(() => repository.playhead).thenReturn(const Playhead(loop: 0.75));
+      seed(waiting(TrackState.stopped, TrackWait.start));
+      await pump(tester);
+      final cue = find.byKey(const Key('tracks_queued_1'));
+      expect(
+        find.descendant(of: cue, matching: find.text('Play')),
+        findsOneWidget,
+      );
+      expect(find.text('starts in 2 beats'), findsOneWidget);
+    });
+
+    testWidgets('a track waiting for its end reads Stop and counts to it', (
+      tester,
+    ) async {
+      when(() => repository.beatsToPassEnd(1)).thenReturn(3);
+      seed(waiting(TrackState.playing, TrackWait.end));
+      await pump(tester);
+      final cue = find.byKey(const Key('tracks_queued_1'));
+      expect(
+        find.descendant(of: cue, matching: find.text('Stop')),
+        findsOneWidget,
+      );
+      expect(find.text('stops in 3 beats'), findsOneWidget);
+    });
+
+    testWidgets('a track fading to its stop says so', (tester) async {
+      seed(waiting(TrackState.playing, TrackWait.fade));
+      await pump(tester);
+      expect(find.text('Fading out'), findsOneWidget);
+    });
+
     double wordOpacity(WidgetTester tester) => tester
         .widget<Opacity>(
           find.descendant(

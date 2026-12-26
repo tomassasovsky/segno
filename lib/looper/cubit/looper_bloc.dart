@@ -5,7 +5,9 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/play_all.dart';
 import 'package:segno/app/track_mute.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 part 'looper_event.dart';
@@ -21,6 +23,9 @@ class LooperBloc({
   required final MixSettingsCoordinator _mixSettings,
   required final FxChainPersistence _fxPersistence,
   final SettingsRepository? _settings,
+
+  /// How a stopped track starts again; without it, at once.
+  final TrackTransportSettings? _transport,
   final Duration _fxPersistDebounce = const Duration(milliseconds: 300),
   final bool Function() _takeLocked = _neverLocked,
 }) extends Bloc<LooperEvent, LooperState> {
@@ -37,7 +42,8 @@ class LooperBloc({
       (event, _) => _repository.stopTrack(channel: event.channel),
     );
     on<LooperPlayPressed>(
-      (event, _) => _repository.play(channel: event.channel),
+      (event, _) =>
+          _repository.play(channel: event.channel, aligned: _startsAligned),
     );
     on<LooperClearPressed>((event, _) {
       if (_takeLocked()) return;
@@ -674,28 +680,9 @@ class LooperBloc({
       );
     });
     on<LooperCutSoundPressed>((_, _) => _repository.cutSound());
-    on<LooperPlayAllPressed>((_, _) {
-      final looper = state;
-      final content = looper.tracks.where((track) => track.hasContent);
-      // Song and Band play one section at a time (#1077, #1323): a Play for
-      // each would start the first and leave the last waiting to replace
-      // it. Start every other track (Band's rhythm) and one section.
-      final sections = content.where((t) => looper.isSection(t.channel));
-      for (final track in content) {
-        if (!looper.isSection(track.channel)) {
-          _repository.play(channel: track.channel);
-        }
-      }
-      // A section that already sounds, or already waits, needs no Play: the
-      // engine reads a Play on either as a cancel of the waiting request.
-      final section = looper.sectionToStart(sections);
-      if (section != null &&
-          !looper.tracks[section].isRunning &&
-          !looper.tracks[section].isCapturing &&
-          section != looper.songWaitingSection) {
-        _repository.play(channel: section);
-      }
-    });
+    on<LooperPlayAllPressed>(
+      (_, _) => playAllTracks(_repository, state, aligned: _startsAligned),
+    );
     on<LooperStopAllPressed>((_, _) {
       for (final track in state.tracks) {
         _repository.stopTrack(channel: track.channel);
@@ -735,6 +722,8 @@ class LooperBloc({
       !isClosed && _repository.mixGeneration == expected;
 
   static bool _neverLocked() => false;
+
+  bool get _startsAligned => _transport?.live.start == TrackStart.aligned;
   late final StreamSubscription<LooperState> _subscription;
 
   /// The engine life the open Reset mixer question was asked in.

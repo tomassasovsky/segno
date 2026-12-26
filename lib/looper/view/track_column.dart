@@ -58,6 +58,12 @@ enum QueueTiming {
 
   /// The other device's MIDI clock, or its Start.
   clock,
+
+  /// The track's own end, for a stop that waits for it (SEG-201).
+  trackEnd,
+
+  /// The end of the fade a stop is made with (SEG-201).
+  fadeOut,
 }
 
 /// What a queued (pending) action will do when its boundary comes.
@@ -68,8 +74,11 @@ enum QueueAction {
   /// Start an overdub pass on the recorded track.
   overdub,
 
-  /// Play: an overdub's punch-out, or a take's end.
+  /// Play: an overdub's punch-out, a take's end, or a stopped track's start.
   play,
+
+  /// Stop the track.
+  stop,
 }
 
 /// The [QueueAction] [track]'s pending arm fires — read off the engine's own
@@ -300,13 +309,18 @@ class TrackColumn extends StatelessWidget {
             ),
           )
         : null;
-    final queued = track.pending || songQueued;
-    final queueAction = track.pending
-        ? queueActionOf(track, recDub: recDub)
-        : QueueAction.play;
-    final queueTiming = track.pending
-        ? queueTimingOf(track, quantizeDiv, startsAtLoopTop: startsAtLoopTop)
-        : QueueTiming.loopStart;
+    final wait = track.wait;
+    final queued = track.pending || songQueued || wait != null;
+    final (queueAction, queueTiming) = switch (wait) {
+      TrackWait.start => (QueueAction.play, QueueTiming.loopStart),
+      TrackWait.end => (QueueAction.stop, QueueTiming.trackEnd),
+      TrackWait.fade => (QueueAction.stop, QueueTiming.fadeOut),
+      null when track.pending => (
+        queueActionOf(track, recDub: recDub),
+        queueTimingOf(track, quantizeDiv, startsAtLoopTop: startsAtLoopTop),
+      ),
+      null => (QueueAction.play, QueueTiming.loopStart),
+    };
     final recording = looper.meterColor(
       LooperMeterState.recording,
       mode: InteractionMode.record,
@@ -322,6 +336,11 @@ class TrackColumn extends StatelessWidget {
         context.stagePalette,
         looper,
         LooperMeterState.playing,
+      ),
+      QueueAction.stop => trackStateColour(
+        context.stagePalette,
+        looper,
+        LooperMeterState.stopped,
       ),
     };
 
@@ -502,6 +521,7 @@ class TrackColumn extends StatelessWidget {
                     key: Key('tracks_queued_${track.channel}'),
                     action: queueActionLabel(l10n, queueAction),
                     timing: queueTiming,
+                    channel: track.channel,
                     colour: queueColour,
                     cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
                   ),
@@ -532,6 +552,7 @@ String queueActionLabel(AppLocalizations l10n, QueueAction action) =>
       QueueAction.record => l10n.stageQueueRecord,
       QueueAction.overdub => l10n.stageQueueOverdub,
       QueueAction.play => l10n.stageQueuePlay,
+      QueueAction.stop => l10n.stageQueueStop,
     };
 
 /// The wording for a [QueueTiming] when the beats left are not known.
@@ -545,6 +566,8 @@ String queueTimingLabel(AppLocalizations l10n, QueueTiming timing) =>
       QueueTiming.sixteenth => l10n.stageQueueSixteenth,
       QueueTiming.sound => l10n.stageQueueSound,
       QueueTiming.clock => l10n.stageClockWaiting,
+      QueueTiming.trackEnd => l10n.stageQueueTrackEnd,
+      QueueTiming.fadeOut => l10n.stageQueueFadingOut,
     };
 
 /// The column's ground, edge and selection ring by state (the boards'
@@ -1557,6 +1580,7 @@ class QueuedCue extends StatelessWidget {
     required this.action,
     required this.timing,
     required this.colour,
+    required this.channel,
     this.cardAlpha = 0.92,
     super.key,
   });
@@ -1569,6 +1593,9 @@ class QueuedCue extends StatelessWidget {
 
   /// The colour the track will turn.
   final Color colour;
+
+  /// The track that waits.
+  final int channel;
 
   /// The card's opacity over the column.
   final double cardAlpha;
@@ -1589,6 +1616,7 @@ class QueuedCue extends StatelessWidget {
         ),
         child: _QueuedWhen(
           timing: timing,
+          channel: channel,
           builder: (when) => Semantics(
             label: context.l10n.a11yTrackQueued(action, when),
             child: ExcludeSemantics(
@@ -1633,11 +1661,17 @@ class QueuedCue extends StatelessWidget {
 
 /// When a queued action fires, in words: `starts in 2 beats` at the next bar
 /// (from the beat the transport is on) or at the loop's start (from the
-/// primary loop's playhead), else the boundary's name.
+/// primary loop's playhead), `stops in 2 beats` at the track's own end, else
+/// the boundary's name.
 class _QueuedWhen extends StatelessWidget {
-  const new({required this.timing, required this.builder});
+  const new({
+    required this.timing,
+    required this.channel,
+    required this.builder,
+  });
 
   final QueueTiming timing;
+  final int channel;
   final Widget Function(String when) builder;
 
   @override
@@ -1673,6 +1707,14 @@ class _QueuedWhen extends StatelessWidget {
           select: (playhead) =>
               math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
           builder: (context, left) => builder(l10n.stageQueueStartsIn(left)),
+        );
+      case QueueTiming.trackEnd:
+        final repository = context.read<LooperRepository>();
+        return LivePlayhead<int>(
+          key: ValueKey((channel, loopBeats)),
+          select: (_) => repository.beatsToPassEnd(channel),
+          builder: (context, left) =>
+              builder(left > 0 ? l10n.stageQueueStopsIn(left) : fallback),
         );
       case _:
         return builder(fallback);

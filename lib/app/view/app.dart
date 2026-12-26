@@ -63,6 +63,7 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
@@ -246,6 +247,7 @@ class _AppState extends State<App> {
   late final ExternalFeedbackNotices _externalFeedback;
   late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
+  late final TrackTransportCubit _transportView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
 
@@ -303,6 +305,7 @@ class _AppState extends State<App> {
       notices: _notices,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
+    _transportView = TrackTransportCubit(settings: _runtime.transport);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
@@ -352,6 +355,7 @@ class _AppState extends State<App> {
       _stageEdit.close(),
       _recordView.close(),
       _playbackView.close(),
+      _transportView.close(),
       _tempoView.close(),
       closed,
     ]);
@@ -913,6 +917,7 @@ class _AppState extends State<App> {
           BlocProvider<FadeDurationsCubit>.value(value: _fadeView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),
+          BlocProvider<TrackTransportCubit>.value(value: _transportView),
           BlocProvider(
             // Not lazy: the monitor graph page is the only widget that reads
             // this cubit, but the saved per-input monitors must be applied to
