@@ -213,7 +213,7 @@ static float le_own_mix(le_engine* e, int t, int l,
   const le_track* tr = &e->tracks[t];
   struct le_own_row* rows = &e->own_rows[t * LE_OWN_ROWS];
   const float* pcm =
-      plane < 0 ? le_own_pcm(img, l) : le_own_plane(img, plane, l);
+      plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l);
   if (at->sounding && at->head_i < 0.0 && at->turn_i < 0.0 && !at->tail) {
     return le_own_sample(rows, img, pcm, at->plain) * at->pg;
   }
@@ -274,7 +274,7 @@ float le_own_mix_clean(le_engine* e, int t, int l,
     const le_track* tr = &e->tracks[t];
     const int turned = !on_tail && !(at->bridging & LE_BRIDGE_NEW);
     const le_bridge_src src = le_own_source_of(
-        turned ? tr->turn_ent[l] : tr->src_ent[l], img, le_own_pcm(img, l),
+        turned ? tr->turn_ent[l] : tr->src_ent[l], img, img->pcm[l],
         LE_SLOT_CLEAN, &e->own_rows[t * LE_OWN_ROWS]);
     const int32_t hop = e->bridge_hop;
     le_bridge_step(b, &src, on_tail ? at->tail_len : at->src_n, &tr->head,
@@ -342,7 +342,7 @@ int le_slot_read(const le_engine* e, int32_t ch, int32_t l, int32_t slot,
   const struct le_own_image* img = le_own_at(e, ch, slot);
   if (img == NULL || (plane >= 0 && !le_own_heard(img, l))) return 0;
   const float* pcm =
-      plane < 0 ? le_own_pcm(img, l) : le_own_plane(img, plane, l);
+      plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l);
   le_own_read(img, &pcm, 1, from, n, out, stride);
   return 1;
 }
@@ -427,6 +427,7 @@ void le_own_publish(le_engine* e, int32_t ch, int32_t slot,
     if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], 1);
   }
   ++e->own_count[ch];
+  atomic_fetch_add_explicit(&e->a_own_images, 1, memory_order_relaxed);
   atomic_store_explicit(&e->own_image[ch][slot], img, memory_order_release);
 }
 
@@ -439,18 +440,18 @@ void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
     if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], -1);
   }
   --e->own_count[ch];
+  atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
   img->ticket = e->commands_posted + 1;
   img->next_retired = e->own_retired;
   e->own_retired = img;
 }
 
-void le_own_silence(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
+void le_own_detach(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
   struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL) return;
-  if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], -1);
-  atomic_fetch_or_explicit(&img->a_silent, 1u << l, memory_order_relaxed);
+  if (img == NULL || !le_own_dry_heard(img, l)) return;
   atomic_fetch_and_explicit(&img->a_dry_heard, ~(1u << l),
                             memory_order_relaxed);
+  le_heard_slots_add(e, &e->heard[ch][l], -1);
 }
 
 int le_own_attach(le_engine* e, int32_t ch, int32_t slot, int32_t l) {

@@ -4228,11 +4228,16 @@ struct le_engine {
    * own_image[t][slot]: slot [slot] of track t's pool as such an image, in
    * place of its buffers (pool[slot] is NULL on every lane while it is set);
    * control publishes it (release), the callback loads it per frame.
+   * a_own_images: how many are published in the engine. The callback reads it
+   * as a block starts and mixes the block with a copy that reads them while
+   * there are any: an Undo inside the block may make any of them live, but a
+   * new one waits for a command, so for a later block.
    * own_rows: LE_OWN_ROWS coefficient rows per track, the callback's, made
    * with the first image. The rest is control's: how many images a track
    * holds, the coefficient tables, the images dropped and not freed yet, and
    * the last id given. */
   struct le_own_image* _Atomic own_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
+  _Atomic int32_t a_own_images;
   struct le_own_row* own_rows;
   int32_t own_count[LE_MAX_TRACKS];
   struct le_rate_table* rate_tables;

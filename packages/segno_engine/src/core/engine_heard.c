@@ -275,7 +275,9 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
   /* An attach not installed cannot be any more: every caller runs with no
    * callback and its command gone (configure re-initialises the ring), or
    * on a lane le_release_removed_lanes leaves alone while one is posted.
-   * Its planes are freed here and the counters start over. */
+   * Its planes are freed here and its counters start over. a_slots does not:
+   * what is left in it is the lane's part of images at their own rate
+   * (SEG-288), which go as a whole. */
   for (int p = 0; p < LE_HEARD_PLANES; ++p) {
     le_free_audio_buffer(e, h->attach[p]);
     h->attach[p] = NULL;
@@ -283,9 +285,6 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
   h->attach_slot = -1;
   h->attach_posted = 0;
   atomic_store_explicit(&h->a_attach_done, 0, memory_order_relaxed);
-  if (atomic_exchange_explicit(&h->a_slots, 0, memory_order_relaxed) > 0) {
-    atomic_fetch_sub_explicit(&e->a_heard_lanes, 1, memory_order_relaxed);
-  }
   h->mix = 0.0f; /* no callback runs */
 }
 
@@ -1005,16 +1004,16 @@ void le_heard_attach_apply(le_engine* e, int32_t ch, int32_t l) {
   le_heard* h = &e->heard[ch][l];
   const int32_t slot = h->attach_slot;
   int ok = 0;
-  if (slot < 0 || slot >= LE_POOL_SLOTS ||
-      load_i32(&e->tracks[ch].lanes[l].a_live) != slot) {
-    ok = 0;
-  } else if (h->attach[0] == NULL) {
-    ok = le_own_attach(e, ch, slot, l); /* SEG-288 */
-  } else if (le_heard_plane(h, 0, slot) == NULL) {
-    le_heard_plane_set(h, 0, slot, h->attach[0]);
-    le_heard_plane_set(h, 1, slot, h->attach[1]);
-    le_heard_slots_add(e, h, 1);
-    ok = 1;
+  if (slot >= 0 && slot < LE_POOL_SLOTS &&
+      load_i32(&e->tracks[ch].lanes[l].a_live) == slot) {
+    if (h->attach[0] == NULL) {
+      ok = le_own_attach(e, ch, slot, l); /* SEG-288 */
+    } else if (le_heard_plane(h, 0, slot) == NULL) {
+      le_heard_plane_set(h, 0, slot, h->attach[0]);
+      le_heard_plane_set(h, 1, slot, h->attach[1]);
+      le_heard_slots_add(e, h, 1);
+      ok = 1;
+    }
   }
   atomic_store_explicit(&h->a_attach_ok, ok, memory_order_relaxed);
   /* The only writer: one report per handled command (control posts the

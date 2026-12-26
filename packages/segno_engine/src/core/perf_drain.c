@@ -1252,7 +1252,7 @@ static int32_t le_pd_layer_fill(const le_pd_open_layer* w, float* chunk,
   int32_t per = 0;
   for (int32_t l = 0; l < y->lane_count; ++l) {
     if (!w->heard) {
-      if (y->own_rate) own[per] = le_own_pcm(y->own, l);
+      if (y->own_rate) own[per] = y->own->pcm[l];
       ++per;
     } else if (y->heard_mask & (1u << l)) {
       for (int p = 0; p < LE_HEARD_PLANES; ++p, ++per) {

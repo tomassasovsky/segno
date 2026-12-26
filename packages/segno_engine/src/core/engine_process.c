@@ -52,7 +52,8 @@
  * unit's own mixer, mix_tracks_frame, has none, and every helper it inlines
  * keeps its one caller here, so the plain mixer compiles as it did before
  * the heard image. That copy defines none of this file's external
- * functions. */
+ * functions. Nor do the ones of engine_mix_jobs.c (#1729), engine_mix_own.c
+ * and engine_mix_own_jobs.c (LE_MIX_OWN_TU, SEG-288). */
 
 /* #1718: LE_AUDIO_TU came before every include, so the pins took. */
 #if defined(__ELF__) && (defined(__GNUC__) || defined(__clang__)) && \
@@ -5587,10 +5588,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
   if (cmd->length.pool_slot >= 0 && cmd->length.pool_slot < LE_POOL_SLOTS) {
     store_i32(&t->a_slot_timed[cmd->length.pool_slot], le_track_timed(t));
   }
-  for (int32_t l = le_lanes_active(t) - 1; l >= 0; --l) {
-    atomic_store_explicit(&t->lanes[l].a_live, cmd->length.pool_slot,
-                          memory_order_release);
-  }
+  le_lanes_point(t, cmd->length.pool_slot);
   le_track_set_len(t, len);
   store_i32(&t->a_multiple, cmd->length.multiple);
   store_i32(&t->a_sync_divisor, cmd->length.divisor);
@@ -10811,20 +10809,29 @@ static LE_BRIDGE_NOINLINE float le_mix_bridge_tail(le_engine* e, int t, int l,
   return x;
 }
 
-/* A lane of a track whose live image is at a rate of its own (SEG-288), off
- * the mixer's path as the bridge is: what the mixer reads of a buffer, at the
- * same places, through engine_own_rate.c. */
-static LE_BRIDGE_NOINLINE float le_mix_own_lane(
-    le_engine* e, int t, int l, const struct le_own_image* own, int sounding,
+#ifdef LE_MIX_OWN_TU
+/* The lanes of track [t] whose live slot [slot] holds an image at a rate of its
+ * own (SEG-288): what the mixer reads of a buffer, at the same places, through
+ * engine_own_rate.c, one sample a lane into [out]. Returns 0, with nothing
+ * read, for a slot without one. */
+static LE_BRIDGE_NOINLINE int le_mix_own_track(
+    le_engine* e, int t, int32_t slot, int32_t lanes, int sounding,
     int32_t plain, double head_i, int32_t src_n, double turn_i, float turn_x,
     float turn_y, float pg, int tail, int tail_head, int32_t tail_len,
-    double tail_at, float tg, int bridging, int64_t bridge_pos, uint32_t f) {
+    double tail_at, float tg, int bridging, int64_t bridge_pos, uint32_t f,
+    float* out) {
+  const struct le_own_image* own = le_own_at(e, t, slot);
+  if (own == NULL) return 0;
   const le_own_frame at = {sounding, plain,    head_i,     src_n,
                            turn_i,   turn_x,   turn_y,     pg,
                            tail,     tail_head, tail_len,  tail_at,
                            tg,       bridging, bridge_pos, e->fx_clock_base + f};
-  return le_own_mix_clean(e, t, l, own, &at);
+  for (int32_t l = 0; l < lanes; ++l) {
+    out[l] = le_own_mix_clean(e, t, l, own, &at);
+  }
+  return 1;
 }
+#endif /* LE_MIX_OWN_TU */
 
 #ifdef LE_MIX_HEARD_TU
 #ifdef LE_MIX_JOBS_TU
@@ -10899,12 +10906,13 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   le_lane* ln = &tr->lanes[l];
   const float* pl = le_heard_plane(h, 0, live);
   const float* pr = le_heard_plane(h, 1, live);
+  int heard = pl != NULL;
+#ifdef LE_MIX_OWN_TU
   /* An image at a rate of its own (SEG-288) holds its planes itself. */
-  const struct le_own_image* own = NULL;
-  if (pl == NULL) {
-    own = le_own_at(e, t, live);
-    if (own != NULL && !le_own_heard(own, l)) own = NULL;
-  }
+  const struct le_own_image* own = heard ? NULL : le_own_at(e, t, live);
+  if (own != NULL && !le_own_heard(own, l)) own = NULL;
+  if (own != NULL) heard = 1;
+#endif
   /* The source renders each head reads (#1713 part 2b). One made before the
    * image was (le_src_pick's fallback) cannot play it at the track's pitch,
    * so the lane fades to its clean take there, for the block
@@ -10921,7 +10929,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   const int32_t post_from = chain_live && fx_pre < fx_n ? fx_pre : fx_n;
   float m = h->mix;
   int target = 0;
-  if (pl == NULL && own == NULL) {
+  if (!heard) {
     /* Nothing to fade from: the clean take at once, its chain back through
      * its re-enable ramp if the image was playing. */
     if (m > 0.0f) {
@@ -10994,6 +11002,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
   const le_bridge_src br = le_bridge_buffer(nr);
   float a = 0.0f;
   float c = 0.0f;
+#ifdef LE_MIX_OWN_TU
   if (own != NULL) {
     const le_own_frame at = {sounding, plain,     head_i,   src_n,
                              turn_i,   turn_x,    turn_y,   pg,
@@ -11003,6 +11012,7 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
     c = le_own_mix_heard(e, t, l, own, 1, &at);
     goto pair_read;
   }
+#endif
   if (sounding) {
     if (bridging & LE_BRIDGE_NEW) {
       a = le_bridge_read(b, &bl, src_n, phase, hop);
@@ -11052,7 +11062,9 @@ static LE_BRIDGE_NOINLINE le_heard_pair le_heard_lane_wet(
       }
     }
   }
+#ifdef LE_MIX_OWN_TU
 pair_read:;
+#endif
   const float hv = audible ? vol : 0.0f;
   out.l = a * hv;
   out.r = c * hv;
@@ -11145,10 +11157,10 @@ pair_read:;
 #endif /* LE_MIX_HEARD_TU */
 
 
-/* The mixer's type, and its copy with the heard-image code compiled in
- * (#1713, engine_mix_heard.c), which le_engine_process takes for a block
- * where a lane holds a heard image. Declared in both units, so the heard
- * copy's definition below is checked against it. */
+/* The mixer's type, and its copies in the other translation units (the
+ * engine_mix_*.c files), one of which le_engine_process takes for a block that
+ * needs its code. Declared in every unit, so each copy's definition below is
+ * checked against it. */
 typedef void le_mix_fn(
     le_engine* e, const float* in, float* out, uint32_t f, int ch_in,
     int ch_out, int tc, int sr, int fx_cap, uint32_t excluded,
@@ -11174,6 +11186,8 @@ typedef void le_mix_fn(
     int any_solo, uint64_t perf_frame_base);
 le_mix_fn mix_tracks_frame_heard;
 le_mix_fn mix_tracks_frame_jobs;
+le_mix_fn mix_tracks_frame_own;
+le_mix_fn mix_tracks_frame_own_jobs;
 
 /* Per-frame capture + additive playback mix: snapshots each track's per-lane
  * playback state, records / overdubs the live input into the lane buffers at the
@@ -11182,7 +11196,16 @@ le_mix_fn mix_tracks_frame_jobs;
  * transport advance reads) and accumulates [frame_trk_peak] (per-track) and the
  * [lane_sumsq] / [lane_peak] metering. [pos] is the playhead (read by the caller
  * before the transport advances). */
-#if defined(LE_MIX_JOBS_TU)
+#if defined(LE_MIX_OWN_TU) && defined(LE_MIX_JOBS_TU)
+/* The next one with the reads of images at a rate of their own (SEG-288,
+ * engine_mix_own_jobs.c). */
+LE_AUDIO_HOT_AT(4) void mix_tracks_frame_own_jobs(
+#elif defined(LE_MIX_OWN_TU)
+/* The mixer with its heard-image code and the reads of images at a rate of
+ * their own (SEG-288, engine_mix_own.c), which le_engine_process calls while
+ * a track holds one. */
+LE_AUDIO_HOT_AT(4) void mix_tracks_frame_own(
+#elif defined(LE_MIX_JOBS_TU)
 /* The mixer with its heard-image code and its track chains as jobs (#1729,
  * engine_mix_jobs.c), which le_engine_process calls for a block whose track
  * chains run on the effects workers: it records what each track's frame
@@ -12008,6 +12031,21 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
     float trk_l = 0.0f;
     float trk_r = 0.0f;
 
+#ifdef LE_MIX_OWN_TU
+    /* A track whose live image is at a rate of its own (SEG-288) has no
+     * buffers, and nothing writes it: its lanes are read here, and the lane
+     * loop takes the samples up behind its own reads and writes. */
+    float own_smp[LE_MAX_LANES];
+    const int own_read =
+        !idle[t] && buf[t][0] == NULL &&
+        le_mix_own_track(e, t, live_idx[t], lane_n[t], sounding, trk_rp,
+                         head_idx[t], src_len[t], turn_idx[t], turn_x[t],
+                         turn_y[t], pg, tail, tail_head, tail_len, tail_at, tg,
+                         bridge_block ? bridging[t] : 0,
+                         bridge_block && bridging[t] ? bridge_pos[t] : 0, f,
+                         own_smp);
+#endif
+
     /* Idle track (see the idle[] derivation at the snapshot loop above): the
      * whole lane body folds to zero, and its snapshot was skipped with it.
      * Everything AFTER this loop still runs — the track-stage chain on its
@@ -12029,27 +12067,26 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         insample = le_instrument_source_mono(e, ic, f);
       }
 
+      /* Real-time null-guard: a lane whose buffer is not yet allocated (the
+       * lazy-alloc window, or a count/alloc mismatch) records and plays nothing
+       * rather than dereferencing a NULL pool. */
       float* lbuf = buf[t][l];
+#ifdef LE_MIX_OWN_TU
+      if (lbuf == NULL && !own_read) continue;
+#else
+      if (lbuf == NULL) continue;
+#endif
+
       float loopsample = 0.0f;
       /* The overdub's written sample, for the waveform (#1955); < 0 while
        * nothing is written. */
       float dub_peak = -1.0f;
+#ifdef LE_MIX_OWN_TU
       if (lbuf == NULL) {
-        /* An image at a rate of its own (SEG-288) has no buffers, and is
-         * never written. Without one this is the real-time null-guard: a
-         * lane whose buffer is not yet allocated (the lazy-alloc window, or a
-         * count/alloc mismatch) records and plays nothing rather than
-         * dereferencing a NULL pool. */
-        const struct le_own_image* own = le_own_at(e, t, live_idx[t]);
-        if (own == NULL) continue;
-        loopsample = le_mix_own_lane(
-            e, t, l, own, sounding, seg_base[t] + trk_pos[t], head_idx[t],
-            src_len[t], turn_idx[t], turn_x[t], turn_y[t], pg, tail,
-            tail_head, tail_len, tail_at, tg, bridge_block ? bridging[t] : 0,
-            bridge_block && bridging[t] ? bridge_pos[t] : 0, f);
+        loopsample = own_smp[l];
         goto lane_read;
       }
-
+#endif
       if (st[t] == LE_TRACK_RECORDING) {
         if (rec_w >= 0) lbuf[rec_w] = insample;
       } else if (st[t] == LE_TRACK_OVERDUBBING || st[t] == LE_TRACK_PLAYING) {
@@ -12137,7 +12174,9 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
        * the defining master's deferred finalize does. Folded (and stopped)
        * after the lane loop. */
       if (seam_w >= 0 && seam_w < cap[t][l]) lbuf[seam_w] = insample;
+#ifdef LE_MIX_OWN_TU
     lane_read:;
+#endif
 
       /* The lane's mono output: its dry loop content at the lane's playback
        * volume while it sounds, silence otherwise, run through the lane's whole
@@ -12574,7 +12613,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
 
 
 
-#ifdef LE_MIX_JOBS_TU
+#if defined(LE_MIX_JOBS_TU) && !defined(LE_MIX_OWN_TU)
 /* ---- Track chains as jobs (#1729, le_trk_job in engine_private.h) ---- */
 
 /* Sets [time] to block frame [i]: its clock, and the tempo of the anchors
@@ -12914,7 +12953,7 @@ void le_trk_jobs_end(le_engine* e, float* out, int ch_out,
   e->trk_jobs_live = 0u;
   e->heard_i = -1; /* the mixer's frame loop is over (le_heard_op) */
 }
-#endif /* LE_MIX_JOBS_TU */
+#endif /* LE_MIX_JOBS_TU && !LE_MIX_OWN_TU */
 
 /* Test seam: drive one output frame through master_bus_frame (master gain ->
  * feed-forward limiter -> metering) with explicit params, so the limiter dynamics
@@ -14218,10 +14257,14 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     /* The tracks' chains as jobs (#1729): the block's mixer then records
      * each track's frame for its job, and the join sums the tracks. */
     par->jobs = mon_jobs;
+    /* Whether a track may read an image at a rate of its own (SEG-288). */
+    const int own = load_i32(&e->a_own_images) > 0;
     le_mix_fn* const mix_other =
         le_trk_jobs_begin(e, tc, lane_n, lane_fx_any) != 0u
-            ? mix_tracks_frame_jobs
-            : heard_block ? mix_tracks_frame_heard : NULL;
+            ? (own ? mix_tracks_frame_own_jobs : mix_tracks_frame_jobs)
+        : own         ? mix_tracks_frame_own
+        : heard_block ? mix_tracks_frame_heard
+                      : NULL;
 #if LE_PROFILE_SECTIONS
     uint64_t prof_f0 = le_now_ns();
 #endif
@@ -14308,8 +14351,9 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
 
       /* Per-lane capture + additive playback mix (see mix_tracks_frame). A
        * block with a heard image (#1713) takes the copy with it compiled in,
-       * one whose track chains run as jobs (#1729) the copy that records
-       * (mix_other, chosen for the block). */
+       * one whose track chains run as jobs (#1729) the copy that records,
+       * and while a track holds an image at a rate of its own (SEG-288) the
+       * copy of either that reads it (mix_other, chosen for the block). */
       if (mix_other != NULL) {
         mix_other(
             e, in, out, f, ch_in, ch_out, tc, sr, fx_cap, excluded,
@@ -14371,6 +14415,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     /* The heard images (#1713), now that the chains' output exists. */
     if (heard_block) {
       le_heard_block_end(e, par, b0, in, ch_in, in_trim, excluded, tc);
+    } else if (mix_other != NULL) {
+      e->heard_i = -1; /* the mixer's frame loop is over (le_heard_op) */
     }
 
     /* The output buses' chains run here, at the frame each one processes:

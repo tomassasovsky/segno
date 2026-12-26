@@ -671,7 +671,8 @@ static void le_release_removed_lanes(le_engine* e) {
     }
     /* Nothing brings an EMPTY track's audio back from here either: images it
      * still holds at a rate of their own (SEG-288) go with the lanes. On any
-     * other track the lanes freed below are silent in them. */
+     * other track the lanes freed below are silent in the one it plays, and
+     * the rest wait for their slots to be handed out. */
     if (e->own_count[ch] > 0 && le_effective_state(t) == LE_TRACK_EMPTY) {
       for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) le_own_drop(e, ch, s);
     }
@@ -2084,20 +2085,17 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
   const int shadow = track_select_slot(t, 0, 0, t->outstanding_count, &evict);
   if (shadow < 0) return -1;
   const int slots[2] = {live, shadow};
-  /* A take that was kept at a rate of its own (SEG-288) has no buffers to
-   * record into: every lane gets one, and the image goes. */
-  const int own = le_own_at(e, channel, live) != NULL;
   const int lanes = le_lanes_active(t);
   float* allocated[2][LE_MAX_LANES] = {{0}};
   for (int n = 0; n < 2; ++n) {
     for (int l = 0; l < lanes; ++l) {
       const le_lane* ln = &t->lanes[l];
       const int slot = slots[n];
-      if ((n == 0 && ln->pool[slot] == NULL && !own) ||
-          (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames))
-        continue;
+      if (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames) continue;
       /* The live slot gets the lane's zero spare (an untouched mapping
-       * made on an earlier drain), so the press maps nothing for it. */
+       * made on an earlier drain), so the press maps nothing for it. It has
+       * no buffer at all where a take at a rate of its own (SEG-288) is or
+       * was: see le_prepare_live_buffers. */
       allocated[n][l] =
           n == 0 ? le_lane_take_zeroed_cap(e, &t->lanes[l])
                  : (float*)le_rt_alloc((size_t)e->max_loop_frames * sizeof(float));
@@ -2127,19 +2125,20 @@ refused:
   return -1;
 }
 
-/* Before a fresh capture on EMPTY [channel] whose live slot still holds a take
- * at a rate of its own (SEG-288): a zeroed buffer of the whole cap on every
- * active lane instead, marked in *zeroed, and the image goes. All or nothing:
- * 0 when the memory for it cannot be had, with the take still in place for
- * its Redo. A no-op for any other live slot. */
-static int le_prepare_capture_over_own(le_engine* e, int32_t channel,
-                                       uint32_t* zeroed) {
+/* Before a fresh capture on EMPTY [channel]: a zeroed buffer of the whole cap
+ * for every active lane whose live slot has none, marked in *zeroed, so that
+ * no lane's take is lost. A slot that holds a take at a rate of its own
+ * (SEG-288) has none on any lane, nor does one that held it until its lanes
+ * were removed (le_release_removed_lanes). The image goes. All or nothing: 0
+ * when the memory cannot be had, with the take still in place for its Redo. */
+static int le_prepare_live_buffers(le_engine* e, int32_t channel,
+                                   uint32_t* zeroed) {
   le_track* t = &e->tracks[channel];
   const int32_t live = load_i32(&t->lanes[0].a_live);
-  if (le_own_at(e, channel, live) == NULL) return 1;
   const int32_t lanes = le_lanes_active(t);
-  float* fresh[LE_MAX_LANES];
+  float* fresh[LE_MAX_LANES] = {0};
   for (int32_t l = 0; l < lanes; ++l) {
+    if (t->lanes[l].pool[live] != NULL) continue;
     fresh[l] = le_lane_take_zeroed_cap(e, &t->lanes[l]);
     if (fresh[l] == NULL) {
       while (l-- > 0) le_rt_free(fresh[l]);
@@ -2148,6 +2147,7 @@ static int le_prepare_capture_over_own(le_engine* e, int32_t channel,
   }
   le_own_drop(e, channel, live);
   for (int32_t l = 0; l < lanes; ++l) {
+    if (fresh[l] == NULL) continue;
     t->lanes[l].pool[live] = fresh[l];
     t->lanes[l].pool_cap[live] = e->max_loop_frames;
     *zeroed |= 1u << l;
@@ -2334,6 +2334,7 @@ static int le_lane_join_slot(le_engine* e, int32_t ch, int32_t l,
   le_track* t = &e->tracks[ch];
   le_lane* ln = &t->lanes[l];
   if (slot < 0 || slot == load_i32(&ln->a_live)) return 1;
+  if (!load_i32(&ln->a_recoverable)) le_own_detach(e, ch, slot, l);
   const int32_t frames = t->lanes[0].pool_cap[slot];
   if (t->lanes[0].pool[slot] == NULL || frames <= 0) return 1;
   if (ln->pool[slot] != NULL) {
@@ -2399,7 +2400,10 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
         /* A take kept at a rate of its own (SEG-288) holds what every lane
          * had in it, silence for this one; a take over it makes the lanes'
          * buffers itself. */
-        if (le_own_at(e, ch, live) != NULL) continue;
+        if (le_own_at(e, ch, live) != NULL) {
+          if (!load_i32(&ln->a_recoverable)) le_own_detach(e, ch, live, l);
+          continue;
+        }
         const int got = le_lane_ensure_slot(e, ln, live, e->max_loop_frames);
         if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;
         /* Only a REUSED slot can hold an old take; a FRESH one reads zeros
@@ -2690,7 +2694,7 @@ static int le_capture_prep_touches_pcm(const le_engine* e, le_track* t, int zero
                                 heard_mask, zero)) {
     return 1;
   }
-  /* So is an image at a rate of its own (le_prepare_capture_over_own). */
+  /* So is an image at a rate of its own (le_prepare_live_buffers). */
   if (le_own_at(e, (int32_t)(t - e->tracks), load_i32(&t->lanes[0].a_live)) !=
       NULL) {
     return 1;
@@ -2957,7 +2961,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     }
     /* Any press le_prepare_image_capture did not prepare. */
     if (!cancelling_arm &&
-        !le_prepare_capture_over_own(engine, channel, &zeroed_live)) {
+        !le_prepare_live_buffers(engine, channel, &zeroed_live)) {
       return LE_ERR_INVALID;
     }
   }
@@ -7689,8 +7693,10 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   for (int32_t l = le_lanes_active(t); rc == LE_OK && prev_len > 0 &&
                                        l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];
-    if (le_own_at(engine, ch, live0) != NULL) { /* SEG-288 */
-      le_own_silence(engine, ch, live0, l);
+    if (le_own_at(engine, ch, live0) != NULL) {
+      /* An image at a rate of its own (SEG-288) is silent there already: a
+       * lane it has audio on never leaves its track (le_mix_valid). */
+      le_own_detach(engine, ch, live0, l);
       continue;
     }
     const int32_t frames = le_layer_slot_frames(engine, prev_len);

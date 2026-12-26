@@ -36,9 +36,9 @@
  * same between two converted frames, so a loop sounds the same through the
  * filter as from a converted copy.
  *
- * THREADS. An image is immutable from le_own_publish on, but for the two
- * masks at its end. Control publishes and drops it; the callback loads it
- * once per frame and lane. A dropped one is freed once the callback has
+ * THREADS. An image is immutable from le_own_publish on, but for
+ * a_dry_heard. Control publishes and drops it; the callback loads it anew
+ * each frame. A dropped one is freed once the callback has
  * published a command posted after the drop (le_retire_buffer's rule), and
  * by the last of its references, which a performance capture may hold on its
  * own thread.
@@ -103,9 +103,6 @@ struct le_own_image {
   /* Lanes whose heard image is their clean take, both sides: a dry take
    * le_engine_heard_attach gave one (le_own_attach). */
   _Atomic uint32_t a_dry_heard;
-  /* Lanes silenced since: a Bounce that adds a lane silences the live image
-   * of it (control, before the command that lets the callback read it). */
-  _Atomic uint32_t a_silent;
   /* Control: the retired list. */
   struct le_own_image* next_retired;
   uint64_t ticket;
@@ -148,9 +145,10 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
  * be reading it: it is freed later (le_own_collect). */
 void le_own_drop(le_engine* e, int32_t ch, int32_t slot);
 
-/* Silences lane [l], which no block reads yet, in a slot's image: what a
- * buffer of that lane is cleared for. A no-op for a slot without one. */
-void le_own_silence(le_engine* e, int32_t ch, int32_t slot, int32_t l);
+/* Takes back the heard image le_own_attach gave lane [l] in a slot, as the
+ * lane, silent there and read by no block yet, joins the track again. A no-op
+ * for a slot without an image. */
+void le_own_detach(le_engine* e, int32_t ch, int32_t slot, int32_t l);
 
 /* Frees the dropped images no block can be reading any more, or all of them
  * with [all] (the device closed). le_collect_retired calls it. */
@@ -180,32 +178,24 @@ static inline struct le_own_image* le_own_at(const le_engine* e, int32_t ch,
                                     memory_order_acquire);
 }
 
-/* Bit [l] of one of an image's masks. */
-static inline int le_own_bit(const _Atomic uint32_t* mask, int32_t l) {
-  return (atomic_load_explicit((_Atomic uint32_t*)mask, memory_order_relaxed) >>
+/* Whether lane [l]'s heard image is its clean take. */
+static inline int le_own_dry_heard(const struct le_own_image* img, int32_t l) {
+  return (atomic_load_explicit((_Atomic uint32_t*)&img->a_dry_heard,
+                               memory_order_relaxed) >>
           l) &
          1u;
 }
 
-/* A lane's clean take in an image, NULL when it is silent. */
-static inline const float* le_own_pcm(const struct le_own_image* img,
-                                      int32_t l) {
-  return le_own_bit(&img->a_silent, l) ? NULL : img->pcm[l];
-}
-
 /* Whether a lane of an image has a heard image. */
 static inline int le_own_heard(const struct le_own_image* img, int32_t l) {
-  return le_own_bit(&img->a_dry_heard, l) ||
-         (img->plane[0][l] != NULL && !le_own_bit(&img->a_silent, l));
+  return img->plane[0][l] != NULL || le_own_dry_heard(img, l);
 }
 
 /* Side [p] of the heard image of a lane that has one, NULL when that is
  * silent. */
 static inline const float* le_own_plane(const struct le_own_image* img, int p,
                                         int32_t l) {
-  return img->plane[p][l] != NULL && !le_own_bit(&img->a_silent, l)
-             ? img->plane[p][l]
-             : le_own_pcm(img, l);
+  return img->plane[p][l] != NULL ? img->plane[p][l] : img->pcm[l];
 }
 
 /* The frames lane [l]'s slot [slot] can be read for: its buffer's, or the

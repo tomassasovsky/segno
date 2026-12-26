@@ -42122,6 +42122,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
+#include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42238,6 +42239,25 @@ int main(void) {
   SHARD(run_overdub_stop_park_tests);
   SHARD(run_live_track_tests);
   SHARD(run_first_tempo_tests);
+  SHARD(test_own_rate_reads_the_audio);
+  SHARD(test_own_rate_kept_coefficients);
+  SHARD(test_own_rate_short_loops);
+  SHARD(test_own_rate_import_checks);
+  SHARD(test_own_rate_plays_and_edits);
+  SHARD(test_own_rate_plays_and_edits_heard);
+  SHARD(test_own_rate_plays_and_edits_as_jobs);
+  SHARD(test_own_rate_capture);
+  SHARD(test_own_rate_overdub_takes_a_slot);
+  SHARD(test_own_rate_lanes);
+  SHARD(test_own_rate_overtaken_press);
+  SHARD(test_own_rate_heard_attach);
+  SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_tempo);
+  SHARD(test_own_rate_render_and_bounce);
+  SHARD(test_own_rate_performance_capture);
+  SHARD(test_own_rate_long_layer);
+  SHARD(test_own_rate_closed_during_capture);
+  SHARD(test_own_rate_random_presses);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();

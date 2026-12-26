@@ -1,0 +1,1518 @@
+/* SEG-288: loops kept at the rate they were recorded at (engine_own_rate.h).
+ *
+ * Nearly every test here runs two engines in step. `own` holds each image as
+ * it was recorded, at another rate than the device's; `twin` holds the same
+ * images converted beforehand by the same filter, as ordinary loops. Whatever
+ * the two play, export, edit, print, render or capture has to be the same
+ * samples, and the twin's paths are the ones every other test covers.
+ * Included by test_engine_core.c (shares its harness: CHECK, drain, the
+ * render, Bounce and pitch helpers). */
+#include "engine_own_rate.h"
+
+/* The two run the same arithmetic in different functions, where a compiler
+ * that fuses multiplies and adds may round a last bit differently. */
+#define OWN_TOLERANCE 4e-6f
+/* The longest loop, and the cap of a take. */
+#define OWN_CAP 32000
+
+/* ---- what the filter gives ---- */
+
+/* The recorded rates against the device's: a little apart, twice, and over
+ * four times, each way. */
+static const int32_t own_rates[][2] = {
+    {44100, 48000}, {48000, 44100}, {44100, 96000}, {96000, 48000},
+    {88200, 48000}, {192000, 44100}, {22050, 48000},
+};
+#define OWN_RATES ((int)(sizeof(own_rates) / sizeof(own_rates[0])))
+
+static le_engine* own_engine(int32_t sr, int32_t ch_out) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, sr, 1, ch_out, OWN_CAP) == LE_OK);
+  return e;
+}
+
+/* One image of one lane. */
+static le_own_source own_source(const float* pcm, int32_t frames, int32_t rate,
+                                int32_t len) {
+  le_own_source s;
+  memset(&s, 0, sizeof(s));
+  s.lanes = 1;
+  s.frames = frames;
+  s.rate = rate;
+  s.len = len;
+  s.pcm[0] = pcm;
+  return s;
+}
+
+/* Tones that fit the loop come out as the same tones at the device's rate,
+ * over the loop point too, and one above half the device's rate does not
+ * come out at all. */
+static void test_own_rate_reads_the_audio(void) {
+  printf("test_own_rate_reads_the_audio\n");
+  static float in[OWN_CAP], out[OWN_CAP];
+  for (int k = 0; k < OWN_RATES; ++k) {
+    const int32_t rate = own_rates[k][0], sr = own_rates[k][1];
+    const int32_t frames = rate / 10, len = sr / 10;
+    const int32_t low = rate < sr ? rate : sr;
+    /* Cycles in a tenth of a second: 100 Hz, 3 kHz, and 0.8 of the lower
+     * half rate, which the filter passes whole. */
+    const int32_t cycles[3] = {10, 300, low / 25};
+    for (int32_t i = 0; i < frames; ++i) {
+      double s = 0.0;
+      for (int c = 0; c < 3; ++c) {
+        s += 0.3 * sin(2.0 * M_PI * cycles[c] * i / frames + c);
+      }
+      in[i] = (float)s;
+    }
+    le_engine* e = own_engine(sr, 1);
+    const le_own_source src = own_source(in, frames, rate, len);
+    CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+    CHECK(le_slot_frames(e, 0, 0, 0) == len);
+    CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, len, out, 1) == 1);
+    double worst = 0.0;
+    for (int32_t p = 0; p < len; ++p) {
+      double s = 0.0;
+      for (int c = 0; c < 3; ++c) {
+        s += 0.3 * sin(2.0 * M_PI * cycles[c] * p / len + c);
+      }
+      worst = fmax(worst, fabs(s - out[p]));
+    }
+    if (!(worst < 2e-5)) {
+      printf("  FAIL: %d to %d is off by %g\n", rate, sr, worst);
+      g_failures++;
+    }
+    if (rate > 3 * sr / 2) {
+      /* 0.62 of the device's rate folds to 0.38 of it when nothing stops
+       * it. */
+      const int32_t high = (int32_t)(0.062 * sr);
+      for (int32_t i = 0; i < frames; ++i) {
+        in[i] = 0.5f * (float)sin(2.0 * M_PI * high * i / frames);
+      }
+      CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+      CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, len, out, 1) == 1);
+      worst = 0.0;
+      for (int32_t p = 0; p < len; ++p) worst = fmax(worst, fabs(out[p]));
+      CHECK(worst < 2e-5);
+    }
+    le_engine_destroy(e);
+  }
+}
+
+/* What is kept for one frame of an image is no other image's. */
+static void test_own_rate_kept_coefficients(void) {
+  printf("test_own_rate_kept_coefficients\n");
+  static float in[1000];
+  for (int32_t i = 0; i < 1000; ++i) in[i] = 0.4f * (float)sin(0.37 * i);
+  le_engine* e = own_engine(48000, 1);
+  struct le_own_row kept, fresh;
+  kept.image = 0;
+  for (int32_t len = 1088; len < 1092; ++len) {
+    const le_own_source src = own_source(in, 1000, 44100, len);
+    struct le_own_image* img = le_own_make(e, &src);
+    CHECK(img != NULL);
+    if (img == NULL) break;
+    fresh.image = 0;
+    const float x = le_own_sample(&fresh, img, img->pcm[0], 700);
+    CHECK(le_own_sample(&kept, img, img->pcm[0], 700) == x);
+    CHECK(le_own_sample(&kept, img, img->pcm[0], 700) == x);
+    le_own_release(img);
+  }
+  le_engine_destroy(e);
+}
+
+/* A loop shorter than the filter, down to one frame, reads as the same loop
+ * written out several times over. */
+static void test_own_rate_short_loops(void) {
+  printf("test_own_rate_short_loops\n");
+  static float in[OWN_CAP], one[OWN_CAP], many[OWN_CAP];
+  for (int k = 0; k < OWN_RATES; ++k) {
+    const int32_t rate = own_rates[k][0], sr = own_rates[k][1];
+    for (int32_t frames = 1; frames <= 71; frames += frames < 5 ? 1 : 11) {
+      int32_t len = (int32_t)((double)frames * sr / rate + 0.5);
+      if (len < 1) len = 1;
+      const int32_t times = 2 + LE_OWN_MAX_TAPS / frames;
+      CHECK(frames * times <= OWN_CAP && len * times <= OWN_CAP);
+      for (int32_t i = 0; i < frames * times; ++i) {
+        in[i] = 0.4f * (float)sin(1.7 * (i % frames)) + 0.1f;
+      }
+      le_engine* e = own_engine(sr, 1);
+      le_own_source src = own_source(in, frames, rate, len);
+      CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+      CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, len, one, 1) == 1);
+      src.frames = frames * times;
+      src.len = len * times;
+      CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+      CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, len * times, many,
+                         1) == 1);
+      int bad = 0;
+      for (int32_t p = 0; p < len * times; ++p) bad += many[p] != one[p % len];
+      if (bad) {
+        printf("  FAIL: %d frames at %d on %d: %d differ\n", frames, rate, sr,
+               bad);
+        g_failures++;
+      }
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* What the import refuses, and what a slot without such audio answers. */
+static void test_own_rate_import_checks(void) {
+  printf("test_own_rate_import_checks\n");
+  static float in[400], out[400];
+  for (int i = 0; i < 400; ++i) in[i] = 0.25f;
+  le_engine* e = le_engine_create();
+  le_own_source src = own_source(in, 100, 24000, 200);
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_ERR_NOT_RUNNING);
+  CHECK(le_engine_configure(e, 48000, 1, 1, 1000) == LE_OK);
+  CHECK(le_engine_import_own(NULL, 0, 0, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, 0, 0, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, -1, 0, &src) == LE_ERR_INVALID);
+  CHECK(le_engine_import_own(e, 0, LE_POOL_SLOTS, &src) == LE_ERR_INVALID);
+  le_own_source bad = src;
+  bad.len = 1001; /* over the cap of a take */
+  CHECK(le_engine_import_own(e, 0, 0, &bad) == LE_ERR_INVALID);
+  bad = src;
+  bad.lanes = LE_MAX_LANES + 1;
+  CHECK(le_engine_import_own(e, 0, 0, &bad) == LE_ERR_INVALID);
+  bad = src;
+  bad.rate = 48000; /* the device's own: an ordinary loop */
+  bad.len = 100;
+  CHECK(le_engine_import_own(e, 0, 0, &bad) == LE_ERR_INVALID);
+  bad = src;
+  bad.pcm[0] = NULL; /* a heard image of silence */
+  bad.heard[0] = in;
+  CHECK(le_engine_import_own(e, 0, 0, &bad) == LE_ERR_INVALID);
+  CHECK(e->own_count[0] == 0 && e->own_rows == NULL); /* nothing made */
+
+  src.lanes = 2; /* and a silent second lane */
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+  CHECK(e->own_count[0] == 1 && le_own_at(e, 0, 0) != NULL);
+  CHECK(e->tracks[0].lanes[0].pool[0] == NULL);
+  CHECK(le_slot_frames(e, 0, 0, 0) == 200);
+  CHECK(le_slot_frames(e, 0, 1, 0) == 200);
+  CHECK(!le_slot_heard(e, 0, 0, 0));
+  out[0] = out[1] = 9.0f;
+  CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_HEARD_L, 0, 2, out, 1) == 0);
+  CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 199, 2, out, 1) == 0);
+  CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, -1, 2, out, 1) == 0);
+  CHECK(le_slot_read(e, 0, 0, 1, LE_SLOT_CLEAN, 0, 2, out, 1) == 0);
+  CHECK(out[0] == 9.0f && out[1] == 9.0f); /* nothing written */
+  CHECK(le_slot_read(e, 0, 1, 0, LE_SLOT_CLEAN, 0, 2, out, 2) == 1);
+  CHECK(out[0] == 0.0f && out[1] == 9.0f && out[2] == 0.0f);
+
+  /* The published history holds the image at exactly its length. */
+  int32_t lens[1] = {199};
+  CHECK(le_engine_finalize_history(e, 0, NULL, NULL, NULL, 0, 0, lens, 1) ==
+        LE_ERR_INVALID);
+  lens[0] = 200;
+  CHECK(le_engine_import_own(e, 0, 3, &src) == LE_OK); /* past the history */
+  CHECK(le_engine_finalize_history(e, 0, NULL, NULL, NULL, 0, 0, lens, 1) ==
+        LE_OK);
+  CHECK(e->own_count[0] == 1 && le_own_at(e, 0, 3) == NULL);
+  CHECK(le_engine_commit_session(e, 200, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_own(e, 0, 0, &src) == LE_ERR_INVALID); /* not EMPTY */
+  le_track_snapshot t;
+  le_engine_get_track(e, 0, &t);
+  CHECK(t.length_frames == 200 && t.state == LE_TRACK_STOPPED);
+  le_lane_snapshot l;
+  le_engine_get_lane(e, 0, 0, &l);
+  CHECK(l.recoverable == 1);
+  le_engine_get_lane(e, 0, 1, &l);
+  CHECK(l.recoverable == 0);
+
+  /* Another device rate drops it, as it drops every loop. */
+  CHECK(le_engine_configure(e, 44100, 1, 1, 1000) == LE_OK);
+  CHECK(e->own_count[0] == 0 && le_own_at(e, 0, 0) == NULL);
+  CHECK(e->own_retired == NULL);
+  le_engine_destroy(e);
+}
+
+/* ---- the two engines ---- */
+
+typedef struct own_pair {
+  le_engine* own;
+  le_engine* twin;
+  int32_t block;
+  uint32_t seed; /* of the input */
+} own_pair;
+
+/* The images of one track, each `frames` recorded frames at `rate` for `len`
+ * of the device. */
+typedef struct own_take {
+  int32_t rate, frames, len;
+  int32_t lanes;
+  int32_t undo, redo; /* layers either side of the live image */
+  uint32_t heard;     /* the lanes with a heard image */
+  uint32_t silent;    /* the lanes without audio */
+} own_take;
+
+static own_pair own_pair_make(int32_t sr, int32_t mode) {
+  own_pair p = {own_engine(sr, 2), own_engine(sr, 2), 64, 1u};
+  le_engine* both[2] = {p.own, p.twin};
+  for (int k = 0; k < 2; ++k) {
+    CHECK(le_engine_set_looper_mode(both[k], mode) == LE_OK);
+    CHECK(le_engine_set_sync_tempo(both[k], 0) == LE_OK);
+    drain(both[k]);
+  }
+  return p;
+}
+
+static void own_pair_free(own_pair* p) {
+  le_engine_destroy(p->own);
+  le_engine_destroy(p->twin);
+}
+
+static uint32_t own_hash(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352du;
+  x ^= x >> 15;
+  x *= 0x846ca68bu;
+  return x ^ (x >> 16);
+}
+
+/* Frame [i] of image [o] of lane [l], or of side 1 or 2 of what was heard:
+ * tones that fit the loop, and noise that does not. */
+static float own_audio(int32_t o, int32_t l, int32_t side, int32_t i,
+                       int32_t frames) {
+  const int32_t k = 1 + o + 5 * l + 11 * side;
+  const double x = 2.0 * M_PI * i / frames;
+  const uint32_t h = own_hash((uint32_t)i * 64u + (uint32_t)k);
+  return (float)(0.2 * sin(x * (7 + k)) + 0.1 * sin(x * (frames / 6 + k))) +
+         0.05f * ((float)(h & 0xffff) / 32768.0f - 1.0f);
+}
+
+/* Track [ch] of both, from the same recorded images. */
+static void own_load(own_pair* p, int32_t ch, const own_take* k) {
+  static float pcm[LE_MAX_LANES][OWN_CAP];
+  static float heard[LE_MAX_LANES][2 * OWN_CAP];
+  static float out[2 * OWN_CAP];
+  CHECK(k->frames <= OWN_CAP && k->len <= OWN_CAP);
+  const int32_t images = k->undo + 1 + k->redo;
+  int32_t kinds[LE_POOL_SLOTS], zeros[LE_POOL_SLOTS], lens[LE_POOL_SLOTS];
+  for (int32_t o = 0; o < images; ++o) {
+    le_own_source s;
+    memset(&s, 0, sizeof(s));
+    s.lanes = k->lanes;
+    s.frames = k->frames;
+    s.rate = k->rate;
+    s.len = k->len;
+    for (int32_t l = 0; l < k->lanes; ++l) {
+      if ((k->silent >> l) & 1u) continue;
+      for (int32_t i = 0; i < k->frames; ++i) {
+        pcm[l][i] = own_audio(o, l, 0, i, k->frames);
+        heard[l][2 * i] = own_audio(o, l, 1, i, k->frames);
+        heard[l][2 * i + 1] = own_audio(o, l, 2, i, k->frames);
+      }
+      s.pcm[l] = pcm[l];
+      if ((k->heard >> l) & 1u) s.heard[l] = heard[l];
+    }
+    CHECK(le_engine_import_own(p->own, ch, o, &s) == LE_OK);
+    for (int32_t l = 0; l < k->lanes; ++l) {
+      CHECK(le_slot_read(p->own, ch, l, o, LE_SLOT_CLEAN, 0, k->len, out, 1));
+      CHECK(le_engine_import_layer(p->twin, ch, l, o, out, k->len) == LE_OK);
+      if (s.heard[l] == NULL) continue;
+      CHECK(le_slot_read(p->own, ch, l, o, LE_SLOT_HEARD_L, 0, k->len, out,
+                         2));
+      CHECK(le_slot_read(p->own, ch, l, o, LE_SLOT_HEARD_R, 0, k->len,
+                         out + 1, 2));
+      CHECK(le_engine_import_layer_heard(p->twin, ch, l, o, out, k->len) ==
+            LE_OK);
+    }
+    kinds[o] = LE_HIST_LAYER;
+    zeros[o] = 0;
+    lens[o] = k->len;
+  }
+  CHECK(le_engine_finalize_history(p->own, ch, kinds, zeros, zeros, images - 1,
+                                   k->undo, lens, images) == LE_OK);
+  CHECK(le_engine_finalize_history(p->twin, ch, kinds, zeros, zeros,
+                                   images - 1, k->undo, lens, images) ==
+        LE_OK);
+}
+
+static void own_commit(own_pair* p, int32_t base) {
+  CHECK(le_engine_commit_session(p->own, base, 0) == LE_OK);
+  CHECK(le_engine_commit_session(p->twin, base, 0) == LE_OK);
+  drain(p->own);
+  drain(p->twin);
+}
+
+/* Both over [frames] frames of the same input at [level]. With [check], what
+ * they play has to be the same; returns the loudest sample of the twin. */
+static float own_run_at(own_pair* p, int32_t frames, float level, int check,
+                        int line) {
+  float in[256], a[512], b[512];
+  float worst = 0.0f, peak = 0.0f;
+  int32_t where = -1;
+  for (int32_t at = 0; at < frames; at += p->block) {
+    const int32_t n = frames - at < p->block ? frames - at : p->block;
+    for (int32_t i = 0; i < n; ++i) {
+      in[i] = level * ((float)(own_hash(p->seed++) & 0xffff) / 32768.0f - 1.0f);
+    }
+    le_engine_process(p->own, a, in, (uint32_t)n);
+    le_engine_process(p->twin, b, in, (uint32_t)n);
+    le_snapshot s;
+    le_engine_get_snapshot(p->own, &s);
+    le_engine_get_snapshot(p->twin, &s);
+    for (int32_t i = 0; i < 2 * n; ++i) {
+      const float d = fabsf(a[i] - b[i]);
+      if (!(d <= worst)) {
+        worst = d;
+        where = at + i / 2;
+      }
+      peak = fmaxf(peak, fabsf(b[i]));
+    }
+  }
+  if (check && !(worst <= OWN_TOLERANCE)) {
+    printf("  FAIL: played %g apart, frame %d of %d (line %d)\n", worst, where,
+           frames, line);
+    g_failures++;
+  }
+  return peak;
+}
+#define own_run(p, frames) own_run_at(p, frames, 0.0f, 1, __LINE__)
+#define own_run_loud(p, frames) CHECK(own_run(p, frames) > 0.05f)
+
+/* Lets both get to where they are going without comparing the way. */
+static void own_settle(own_pair* p, int32_t frames) {
+  (void)own_run_at(p, frames, 0.0f, 0, 0);
+}
+
+/* The two report the same tracks. */
+/* Whether [e]'s counts of images, and of heard ones, are what it holds. */
+static int own_counts_right(le_engine* e) {
+  int32_t images = 0, heard_lanes = 0;
+  int right = 1;
+  for (int32_t ch = 0; ch < e->track_count; ++ch) {
+    int32_t heard[LE_MAX_LANES] = {0};
+    int32_t held = 0;
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      const struct le_own_image* img = le_own_at(e, ch, s);
+      held += img != NULL;
+      for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+        heard[l] += le_slot_heard(e, ch, l, s);
+        right = right && (img == NULL || e->tracks[ch].lanes[l].pool[s] == NULL);
+      }
+    }
+    for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+      right = right && load_i32(&e->heard[ch][l].a_slots) == heard[l];
+      heard_lanes += heard[l] > 0;
+    }
+    right = right && e->own_count[ch] == held;
+    images += held;
+  }
+  return right && load_i32(&e->a_own_images) == images &&
+         load_i32(&e->a_heard_lanes) == heard_lanes;
+}
+
+static void own_same_state_at(own_pair* p, int line) {
+  if (!own_counts_right(p->own)) {
+    printf("  FAIL: the images are not what is counted (line %d)\n", line);
+    g_failures++;
+  }
+  le_snapshot a, b;
+  le_engine_get_snapshot(p->own, &a);
+  le_engine_get_snapshot(p->twin, &b);
+  int same = a.master_length_frames == b.master_length_frames &&
+             a.master_position_frames == b.master_position_frames;
+  for (int32_t ch = 0; ch < p->own->track_count; ++ch) {
+    const le_track_snapshot* s = &a.tracks[ch];
+    const le_track_snapshot* t = &b.tracks[ch];
+    same = same && s->state == t->state &&
+           s->length_frames == t->length_frames &&
+           s->multiple == t->multiple && s->undo_depth == t->undo_depth &&
+           s->redo_depth == t->redo_depth && s->peel_depth == t->peel_depth &&
+           s->clear_restore == t->clear_restore &&
+           s->position_frames == t->position_frames &&
+           s->lane_count == t->lane_count &&
+           s->layer_in_flight == t->layer_in_flight &&
+           s->reversed == t->reversed &&
+           s->head_rate_milli == t->head_rate_milli &&
+           fabsf(s->peak - t->peak) <= OWN_TOLERANCE;
+    for (int32_t l = 0; l < s->lane_count && l < t->lane_count; ++l) {
+      le_lane_snapshot x, y;
+      le_engine_get_lane(p->own, ch, l, &x);
+      le_engine_get_lane(p->twin, ch, l, &y);
+      same = same && x.source == y.source &&
+             (x.heard == y.heard || s->state == LE_TRACK_EMPTY) &&
+             fabsf(x.rms - y.rms) <= OWN_TOLERANCE;
+    }
+  }
+  if (!same) {
+    printf("  FAIL: the two report different tracks (line %d)\n", line);
+    g_failures++;
+  }
+}
+#define own_same_state(p) own_same_state_at(p, __LINE__)
+
+/* Every image of track [ch] exports as the same samples from both; returns
+ * how many there were. */
+static int own_same_images_at(own_pair* p, int32_t ch, int line) {
+  static float a[2 * OWN_CAP], b[2 * OWN_CAP];
+  le_track_snapshot t;
+  le_engine_get_track(p->twin, ch, &t);
+  int bad = 0, seen = 0;
+  for (int32_t l = 0; l < t.lane_count; ++l) {
+    for (int32_t o = 0; o < LE_POOL_SLOTS; ++o) {
+      const int32_t n = le_engine_export_layer(p->twin, ch, l, o, NULL, 0);
+      bad += le_engine_export_layer(p->own, ch, l, o, NULL, 0) != n;
+      if (n <= 0) break;
+      ++seen;
+      CHECK(n <= OWN_CAP);
+      bad += le_engine_export_layer(p->twin, ch, l, o, b, n) != n;
+      bad += le_engine_export_layer(p->own, ch, l, o, a, n) != n;
+      for (int32_t i = 0; i < n; ++i) bad += a[i] != b[i];
+      const int32_t h =
+          le_engine_export_layer_heard(p->twin, ch, l, o, b, n);
+      bad += le_engine_export_layer_heard(p->own, ch, l, o, a, n) != h;
+      for (int32_t i = 0; i < 2 * h; ++i) bad += a[i] != b[i];
+    }
+    if (t.length_frames > 0) {
+      const int32_t n = t.length_frames;
+      if (l == 0) {
+        bad += le_engine_export_track(p->twin, ch, b, n) != n;
+        bad += le_engine_export_track(p->own, ch, a, n) != n;
+        for (int32_t i = 0; i < n; ++i) bad += a[i] != b[i];
+      }
+      bad += le_engine_export_track_lane(p->twin, ch, l, b, n) != n;
+      bad += le_engine_export_track_lane(p->own, ch, l, a, n) != n;
+      for (int32_t i = 0; i < n; ++i) bad += a[i] != b[i];
+      const int32_t h = le_engine_export_track_lane_heard(p->twin, ch, l, b, n);
+      bad += le_engine_export_track_lane_heard(p->own, ch, l, a, n) != h;
+      for (int32_t i = 0; i < 2 * h; ++i) bad += a[i] != b[i];
+    }
+  }
+  if (bad) {
+    printf("  FAIL: %d differences in %d images (line %d)\n", bad, seen, line);
+    g_failures++;
+  }
+  return seen;
+}
+#define own_same_images(p, ch) CHECK(own_same_images_at(p, ch, __LINE__) > 0)
+
+/* One call on both, which must answer the same. */
+#define OWN_BOTH(p, call)            \
+  do {                               \
+    le_engine* e = (p)->own;         \
+    const int32_t own_rc_ = (call);  \
+    e = (p)->twin;                   \
+    const int32_t twin_rc_ = (call); \
+    CHECK(own_rc_ == twin_rc_);      \
+  } while (0)
+#define OWN_OK(p, call)                                       \
+  do {                                                        \
+    le_engine* e = (p)->own;                                  \
+    CHECK((call) == LE_OK);                                   \
+    e = (p)->twin;                                            \
+    CHECK((call) == LE_OK);                                   \
+  } while (0)
+
+/* A Record press: le_engine_record, or with a [revision] the app's own, whose
+ * take has a heard image on the lanes in its low bits. */
+static int32_t own_record(le_engine* e, int32_t ch, uint32_t revision) {
+  if (revision == 0) return le_engine_record(e, ch);
+  const le_record_image image = heard_image(revision, revision & 3u);
+  return le_engine_record_with_image(e, ch, &image);
+}
+
+/* A loop of about [ms] milliseconds at rate pair [k], prime to nothing. */
+static own_take own_take_ms(int k, int32_t ms, int32_t lanes,
+                            uint32_t heard) {
+  own_take t;
+  memset(&t, 0, sizeof(t));
+  t.rate = own_rates[k][0];
+  t.frames = (int32_t)((int64_t)t.rate * ms / 1000) + 7;
+  t.len = (int32_t)((double)t.frames * own_rates[k][1] / t.rate + 0.5);
+  t.len += t.len & 1; /* it can be halved */
+  t.lanes = lanes;
+  t.heard = heard;
+  return t;
+}
+static own_take own_take_of(int k, int32_t lanes, uint32_t heard) {
+  return own_take_ms(k, 100, lanes, heard);
+}
+
+/* ---- playing, moving, editing ---- */
+
+/* Everything a player does to a loop but overdub it. With [jobs] it has
+ * effects, which run as jobs (#1729), as on the console. */
+static void own_play_and_edit(int k, uint32_t heard, int jobs) {
+  uint64_t id;
+  const int force = le_test_trk_jobs_force;
+  if (jobs) le_test_trk_jobs_force = 1;
+  own_pair p = own_pair_make(own_rates[k][1], LE_LOOPER_MODE_FREE);
+  own_take t = own_take_of(k, 3, heard);
+  t.undo = 2;
+  t.redo = 1;
+  t.silent = 4;
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  own_same_images(&p, 0);
+  const int32_t len = t.len;
+  if (jobs) {
+    OWN_OK(&p, le_engine_set_fx_cache_cap(e, 0)); /* no prints */
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+    OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DELAY));
+    OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
+    OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
+  }
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, 2 * len + 100);
+  CHECK((p.own->fx_par.jobs > 0) == jobs);
+  own_same_state(&p);
+
+  /* A Stop fades out from the image, and Play comes back in. */
+  OWN_OK(&p, le_engine_stop_track(e, 0));
+  own_run_loud(&p, len);
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, len / 3);
+
+  /* Backwards, at every speed, and a Stop there. */
+  for (int back = 0; back < 2; ++back) {
+    static const int32_t speeds[][2] = {{1, 2}, {2, 1}, {4, 1}, {8, 1}, {1, 1}};
+    for (int s = 0; s < 5; ++s) {
+      OWN_OK(&p, le_engine_set_speed(e, speeds[s][0], speeds[s][1], &id));
+      own_run_loud(&p, len / 2 + 13 * s);
+      own_same_state(&p);
+      if (s != 1) continue;
+      OWN_OK(&p, le_engine_stop_track(e, 0));
+      own_run_loud(&p, len / 2);
+      OWN_OK(&p, le_engine_play(e, 0));
+    }
+    OWN_OK(&p, le_engine_toggle_reverse(e, 0, &id));
+    own_run_loud(&p, len / 5);
+  }
+
+  /* The mixer's settings, with a lane's source changed both ways. */
+  OWN_OK(&p, le_engine_set_lane_volume(e, 0, 1, 0.4f));
+  OWN_OK(&p, le_engine_set_lane_pan(e, 0, 0, -0.7f));
+  own_run_loud(&p, 700);
+  OWN_OK(&p, le_engine_set_lane_source(e, 0, 0, LE_LANE_SOURCE_CLEAN));
+  own_run_loud(&p, 900);
+  OWN_OK(&p, le_engine_set_lane_mute(e, 0, 1, 1));
+  own_run_loud(&p, 900);
+  OWN_OK(&p, le_engine_set_lane_source(e, 0, 0, LE_LANE_SOURCE_HEARD));
+  OWN_OK(&p, le_engine_set_lane_mute(e, 0, 1, 0));
+  own_run_loud(&p, 900);
+
+  /* The history: every image has a turn. */
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len);
+  own_same_state(&p);
+  OWN_OK(&p, le_engine_redo(e, 0));
+  own_run_loud(&p, len / 2);
+  OWN_OK(&p, le_engine_redo(e, 0));
+  OWN_OK(&p, le_engine_redo(e, 0));
+  own_run_loud(&p, len / 2);
+  own_same_images(&p, 0);
+  OWN_OK(&p, le_engine_peel(e, 0));
+  own_run_loud(&p, len / 2);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len / 2);
+
+  /* A Clear taken back, applied again and taken back. */
+  OWN_OK(&p, le_engine_clear_undoable(e, 0));
+  own_run(&p, len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len);
+  own_same_state(&p);
+  OWN_OK(&p, le_engine_redo(e, 0));
+  own_run(&p, len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len);
+  own_same_images(&p, 0);
+
+  /* Each length edit writes its result at the device's rate, beside the
+   * image it came from. */
+  for (int32_t edit = LE_LENGTH_DOUBLE; edit <= LE_LENGTH_LAST_HALF; ++edit) {
+    OWN_OK(&p, le_engine_edit_length(e, 0, edit, &id));
+    own_run_loud(&p, 2 * len + 50);
+    const int32_t live = load_i32(&p.own->tracks[0].lanes[0].a_live);
+    CHECK(le_own_at(p.own, 0, live) == NULL);
+    CHECK(p.own->tracks[0].lanes[0].pool[live] != NULL);
+    own_same_state(&p);
+    own_same_images(&p, 0);
+    OWN_OK(&p, le_engine_undo(e, 0));
+    own_run_loud(&p, len);
+  }
+  CHECK(p.own->own_count[0] > 0);
+  own_same_images(&p, 0);
+  own_pair_free(&p);
+  le_test_trk_jobs_force = force;
+}
+
+static void test_own_rate_plays_and_edits(void) {
+  printf("test_own_rate_plays_and_edits\n");
+  for (int k = 0; k < OWN_RATES; k += 2) own_play_and_edit(k, 0, 0);
+}
+
+static void test_own_rate_plays_and_edits_heard(void) {
+  printf("test_own_rate_plays_and_edits_heard\n");
+  for (int k = 1; k < OWN_RATES; k += 2) own_play_and_edit(k, 1 + k % 3, 0);
+}
+
+static void test_own_rate_plays_and_edits_as_jobs(void) {
+  printf("test_own_rate_plays_and_edits_as_jobs\n");
+  own_play_and_edit(3, 0, 1);
+  own_play_and_edit(0, 3, 1);
+}
+
+/* A take plays from its image for as long as nothing writes it. A punch-in is
+ * refused, a fresh take over it takes its place, and an overdub on that one
+ * is as ever: by the engine's plain press and by the app's, with and without
+ * an overdub that follows the take by itself. */
+static void own_capture(uint32_t press, int rec_dub) {
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_MULTI);
+  own_take t = own_take_of(0, 2, 1);
+  t.undo = 1;
+  own_load(&p, 0, &t);
+  own_commit(&p, t.len);
+  OWN_OK(&p, le_engine_set_rec_dub(e, rec_dub));
+  const int32_t len = t.len;
+  CHECK(own_record(p.own, 0, press) == LE_ERR_TRANSFORMED); /* stopped */
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, len);
+  CHECK(own_record(p.own, 0, press) == LE_ERR_TRANSFORMED);
+  own_run_loud(&p, len);
+  own_same_state(&p);
+
+  /* Another track records over it as ever. */
+  OWN_OK(&p, own_record(e, 1, press));
+  CHECK(own_run_at(&p, 2 * len, 0.2f, 1, __LINE__) > 0.05f);
+  OWN_OK(&p, own_record(e, 1, press));
+  own_run_loud(&p, len);
+  OWN_OK(&p, le_engine_clear(e, 1));
+  own_run_loud(&p, len);
+
+  /* Undone to nothing, then recorded again: the take is the new one, at the
+   * device's rate, and every lane's buffer starts from silence. */
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run(&p, len);
+  own_same_state(&p);
+  OWN_OK(&p, own_record(e, 0, press));
+  (void)own_run_at(&p, 1500, 0.3f, 1, __LINE__);
+  OWN_OK(&p, own_record(e, 0, press));
+  (void)own_run_at(&p, 5000, 0.1f, 1, __LINE__);
+  own_same_state(&p);
+  if (rec_dub) { /* it overdubs by now: out of it */
+    OWN_OK(&p, own_record(e, 0, press));
+    own_run_loud(&p, 4000);
+  }
+  own_same_images(&p, 0);
+  CHECK(le_own_at(p.own, 0, load_i32(&p.own->tracks[0].lanes[0].a_live)) ==
+        NULL);
+  OWN_OK(&p, own_record(e, 0, press)); /* an overdub, over two passes */
+  (void)own_run_at(&p, 3100, 0.1f, 1, __LINE__);
+  OWN_OK(&p, own_record(e, 0, press));
+  own_run_loud(&p, 4000);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+  own_pair_free(&p);
+}
+
+static void test_own_rate_capture(void) {
+  printf("test_own_rate_capture\n");
+  for (int rec_dub = 0; rec_dub < 2; ++rec_dub) {
+    own_capture(0, rec_dub);
+    own_capture(5, rec_dub);
+  }
+}
+
+/* An overdub on a loop whose Undo and Redo hold images at their own rate:
+ * the layers it needs take the slots of the ones a Redo could have brought
+ * back. */
+static void test_own_rate_overdub_takes_a_slot(void) {
+  printf("test_own_rate_overdub_takes_a_slot\n");
+  uint64_t id;
+  for (uint32_t press = 0; press < 6; press += 5) {
+    own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+    own_take t = own_take_of(2, 2, 2);
+    t.undo = 1;
+    t.redo = 3;
+    own_load(&p, 0, &t);
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_play(e, 0));
+    OWN_OK(&p, le_engine_edit_length(e, 0, LE_LENGTH_LAST_HALF, &id));
+    own_run_loud(&p, 2 * t.len);
+    /* The edit let the Redo go; its images wait in their slots. */
+    CHECK(p.own->own_count[0] == 5);
+    OWN_OK(&p, own_record(e, 0, press));
+    (void)own_run_at(&p, 2 * t.len, 0.1f, 1, __LINE__);
+    OWN_OK(&p, own_record(e, 0, press));
+    own_run_loud(&p, 2 * t.len);
+    CHECK(p.own->own_count[0] < 5 && p.own->own_count[0] >= 2);
+    own_same_state(&p);
+    own_same_images(&p, 0);
+    for (int k = 0; k < 4; ++k) {
+      OWN_OK(&p, le_engine_undo(e, 0));
+      own_run_loud(&p, t.len);
+      own_same_state(&p);
+      own_same_images(&p, 0);
+    }
+    own_pair_free(&p);
+  }
+}
+
+/* Lanes that come and go: a new one is silent in every image, one with audio
+ * stays, and an empty track's images go with the lanes, whose next take has
+ * its buffers all the same. An import into a cleared track replaces what it
+ * held. */
+static void test_own_rate_lanes(void) {
+  printf("test_own_rate_lanes\n");
+  own_pair p = own_pair_make(44100, LE_LOOPER_MODE_FREE);
+  own_take t = own_take_of(1, 2, 1);
+  t.undo = 1;
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, t.len);
+  OWN_BOTH(&p, le_engine_set_lane_count(e, 0, 1)); /* it holds a take */
+  own_run_loud(&p, 500);
+  OWN_OK(&p, le_engine_set_lane_count(e, 0, 4));
+  own_run_loud(&p, t.len);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, t.len);
+  own_same_images(&p, 0);
+  OWN_OK(&p, le_engine_set_lane_count(e, 0, 3));
+  own_run_loud(&p, t.len);
+  OWN_OK(&p, le_engine_heard_attach(e, 0, 2)); /* silence, heard */
+  own_run_loud(&p, t.len);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+  for (int undone = 0; undone < 2; ++undone) {
+    /* A lane that goes and comes back has no heard image, in the live image
+     * and in one of the history. */
+    if (undone) {
+      OWN_OK(&p, le_engine_heard_attach(e, 0, 2));
+      own_run(&p, 256);
+      OWN_OK(&p, le_engine_redo(e, 0));
+      own_run(&p, 256);
+    }
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 2));
+    own_run(&p, 256);
+    own_run(&p, 256);
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 3));
+    own_run(&p, 256);
+    own_same_state(&p);
+    own_same_images(&p, 0);
+    if (undone) OWN_OK(&p, le_engine_undo(e, 0));
+    own_run_loud(&p, t.len);
+    own_same_state(&p);
+  }
+  /* One that joins in the block of a length edit is on the edited image. */
+  uint64_t id;
+  OWN_OK(&p, le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id));
+  OWN_OK(&p, le_engine_set_lane_count(e, 0, 4));
+  own_run(&p, 256);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+
+  OWN_OK(&p, le_engine_clear(e, 0));
+  own_run(&p, t.len);
+  CHECK(p.own->own_count[0] == 2); /* held until something needs the slot */
+  OWN_OK(&p, le_engine_set_lane_count(e, 0, 1));
+  own_run(&p, 256);
+  own_run(&p, 256);
+  CHECK(p.own->own_count[0] == 0);
+  own_same_state(&p);
+  for (uint32_t press = 0; press < 6; press += 5) {
+    /* A block may still read what is dropped, until a later command lands. */
+    CHECK(p.own->own_retired != NULL);
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 2));
+    CHECK(p.own->own_retired != NULL);
+    own_run(&p, 256);
+    OWN_OK(&p, own_record(e, 0, press));
+    CHECK(p.own->own_retired == NULL);
+    (void)own_run_at(&p, 3000, 0.3f, 1, __LINE__);
+    OWN_OK(&p, own_record(e, 0, press));
+    own_run_loud(&p, 7000);
+    own_same_state(&p);
+    own_same_images(&p, 0);
+    OWN_OK(&p, le_engine_clear(e, 0));
+    own_run(&p, t.len);
+    own_load(&p, 0, &t);
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_clear(e, 0));
+    own_run(&p, t.len);
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 1));
+    own_run(&p, 256);
+    own_run(&p, 256);
+    CHECK(p.own->own_count[0] == 0);
+  }
+
+  for (int newer = 0; newer < 2; ++newer) {
+    /* A lane's buffers go once it is removed and nothing brings them back. Its
+     * part of an image stays: in the one the track plays, or in one that a
+     * newer take left behind. */
+    own_take one = own_take_of(1, 1 + newer, newer ? 3 : 0);
+    one.undo = newer;
+    own_load(&p, 0, &one);
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_play(e, 0));
+    if (newer) {
+      OWN_OK(&p, le_engine_clear(e, 0));
+      own_run(&p, one.len);
+      OWN_OK(&p, own_record(e, 0, 0));
+      (void)own_run_at(&p, 3000, 0.3f, 1, __LINE__);
+      OWN_OK(&p, own_record(e, 0, 0));
+    } else {
+      OWN_OK(&p, le_engine_set_lane_count(e, 0, 2));
+      own_run(&p, 256);
+      OWN_OK(&p, le_engine_heard_attach(e, 0, 1));
+    }
+    own_settle(&p, 512);
+    own_run_loud(&p, one.len);
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 1));
+    own_run(&p, 256);
+    own_run(&p, 256);
+    CHECK(p.own->lanes_released_at == p.own->lane_growth_command);
+    CHECK(p.own->own_count[0] == 1);
+    own_same_state(&p);
+    OWN_OK(&p, le_engine_set_lane_count(e, 0, 2));
+    own_run(&p, 256);
+    own_same_state(&p);
+    OWN_OK(&p, le_engine_clear(e, 0));
+    own_run(&p, one.len);
+  }
+
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_play(e, 0));
+  /* A lane's first heard image fades in (10 ms), and the twin's never left. */
+  own_settle(&p, 512);
+  own_run_loud(&p, t.len);
+  OWN_OK(&p, le_engine_clear(e, 0));
+  own_run(&p, t.len);
+  static float pcm[3000];
+  for (int i = 0; i < 3000; ++i) pcm[i] = own_audio(9, 0, 0, i, 3000);
+  OWN_OK(&p, le_engine_import_track(e, 0, pcm, 3000));
+  OWN_OK(&p, le_engine_import_track_lane(e, 0, 1, pcm, 3000));
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, 7000);
+  own_same_state(&p);
+  own_same_images(&p, 0);
+  own_pair_free(&p);
+}
+
+/* A press the control thread let through while the live image was an ordinary
+ * one finds one at a rate of its own (an Undo overtook it): the callback
+ * drops it, and the image stays as it was. */
+static void test_own_rate_overtaken_press(void) {
+  printf("test_own_rate_overtaken_press\n");
+  static float before[OWN_CAP], after[OWN_CAP];
+  uint64_t id;
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+  const own_take t = own_take_of(0, 1, 0);
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  CHECK(le_engine_play(p.own, 0) == LE_OK);
+  drain(p.own);
+  CHECK(le_engine_export_track_lane(p.own, 0, 0, before, t.len) == t.len);
+  CHECK(le_engine_edit_length(p.own, 0, LE_LENGTH_FIRST_HALF, &id) == LE_OK);
+  own_settle(&p, 3 * t.len);
+  /* The live image is the edit's now, so the press goes through... */
+  CHECK(le_engine_record(p.own, 0) == LE_OK);
+  /* ...and the slot goes back under it before the callback runs. */
+  le_track* tr = &p.own->tracks[0];
+  const int32_t image = tr->undo_stack[tr->undo_count - 1].slot;
+  CHECK(le_own_at(p.own, 0, image) != NULL);
+  const int32_t edited = load_i32(&tr->lanes[0].a_live);
+  store_i32(&tr->lanes[0].a_live, image);
+  float in[64], out[128];
+  for (int i = 0; i < 64; ++i) in[i] = 0.5f;
+  le_engine_process(p.own, out, in, 64);
+  CHECK(load_i32(&tr->a_state) == LE_TRACK_PLAYING);
+  CHECK(le_slot_read(p.own, 0, 0, image, LE_SLOT_CLEAN, 0, t.len, after, 1));
+  CHECK(memcmp(before, after, (size_t)t.len * sizeof(float)) == 0);
+  store_i32(&tr->lanes[0].a_live, edited);
+  own_pair_free(&p);
+}
+
+/* An attach gives a dry take a heard image that is the take itself, without a
+ * byte allocated. */
+static void test_own_rate_heard_attach(void) {
+  printf("test_own_rate_heard_attach\n");
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+  own_take t = own_take_of(1, 2, 0);
+  t.rate = 44100;
+  t.undo = 1;
+  t.silent = 2;
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, t.len);
+  for (int32_t l = 0; l < 2; ++l) {
+    OWN_OK(&p, le_engine_heard_attach(e, 0, l));
+    own_same_state(&p); /* in flight: reported at once */
+    own_run_loud(&p, t.len);
+    own_same_state(&p);
+    OWN_OK(&p, le_engine_heard_attach(e, 0, l)); /* it has one */
+  }
+  le_lane_snapshot s;
+  le_engine_get_lane(p.own, 0, 0, &s);
+  CHECK(s.heard == 1);
+  own_same_images(&p, 0);
+  /* The layer beneath has none, and the live one keeps its own. */
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, t.len);
+  own_same_state(&p);
+  OWN_OK(&p, le_engine_redo(e, 0));
+  own_run_loud(&p, t.len);
+  own_same_state(&p);
+  own_pair_free(&p);
+}
+
+/* ---- what is made of the images off the audio thread ---- */
+
+/* Plays both until each answers [ready], then past the windows of the switch:
+ * the two get there at their own times. */
+static void own_until_at(own_pair* p, int (*ready)(le_engine*), int32_t past,
+                         int line) {
+  le_engine* both[2] = {p->own, p->twin};
+  for (int k = 0; k < 4000; ++k) {
+    if (ready(both[0]) && ready(both[1])) {
+      own_settle(p, past);
+      return;
+    }
+    test_sleep_ms(1);
+    own_settle(p, 256);
+  }
+  printf("  FAIL: never ready (line %d)\n", line);
+  g_failures++;
+}
+#define own_until(p, ready, past) own_until_at(p, ready, past, __LINE__)
+
+static int own_lane_printed(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_lane_cache(e, 0, 0, &i);
+  return i.state == LE_CACHE_CACHED && i.engaged;
+}
+static int own_track_printed(le_engine* e) {
+  le_lane_cache_info i;
+  le_engine_get_track_cache(e, 0, &i);
+  return i.state == LE_CACHE_CACHED && i.engaged;
+}
+static int own_transposed(le_engine* e) { return tp_effective(e, 0) == 5; }
+
+/* A lane's print, a whole track's, and a Transpose are rendered from the same
+ * samples, dry and heard, whatever the images' rate. A print plays only on a
+ * loop longer than the cache's settle window (#939). */
+static void test_own_rate_prints(void) {
+  printf("test_own_rate_prints\n");
+  for (int k = 0; k < OWN_RATES; k += 3) {
+    const uint32_t heard = k == 3;
+    uint64_t id;
+    own_pair p = own_pair_make(own_rates[k][1], LE_LOOPER_MODE_FREE);
+    own_take t = own_take_ms(k, LE_CACHE_SETTLE_MS + 50, 2, heard);
+    own_load(&p, 0, &t);
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_play(e, 0));
+    if (!heard) { /* a heard lane has nothing to print of its own */
+      OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+      OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE));
+      own_until(&p, own_lane_printed, 2 * t.len);
+      own_run_loud(&p, 2 * t.len);
+    }
+    /* The track's is made of the lanes' prints, takes and heard images. */
+    OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
+    OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
+    own_until(&p, own_track_printed, 2 * t.len);
+    own_run_loud(&p, 2 * t.len);
+    OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 0, 0));
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 0, 0));
+    OWN_OK(&p, le_engine_install_transpose(e, 0, 5, &id));
+    own_until(&p, own_transposed, 2 * t.len);
+    CHECK(p.own->tracks[0].src_ent[0] != NULL);
+    own_run_loud(&p, 2 * t.len);
+    /* The render plays under every head, and a Stop fades out of it. */
+    OWN_OK(&p, le_engine_set_speed(e, 1, 2, &id));
+    own_run_loud(&p, t.len);
+    OWN_OK(&p, le_engine_toggle_reverse(e, 0, &id));
+    own_run_loud(&p, t.len);
+    OWN_OK(&p, le_engine_stop_track(e, 0));
+    own_run_loud(&p, t.len / 2);
+    own_pair_free(&p);
+  }
+}
+
+/* A tempo change with Pitch Unchanged (#1675): from its first frame the image
+ * plays through the bridge at its own pitch and level, and the stretch render
+ * that takes over is made of the same samples as the twin's. The search
+ * compares the recorded frames, so until then the two join their grains at
+ * lags of their own. */
+static int own_stretched(le_engine* e) {
+  return pk_sounding(e, 0) == PK_LEN90;
+}
+static void own_tempo(int heard) {
+  enum { FRAMES = 22050 }; /* two seconds at 11025, on an 8 kHz device */
+  static float in[FRAMES], pairs[2 * FRAMES], conv[2 * PK_LEN];
+  static float out[2][2 * 4096];
+  for (int i = 0; i < FRAMES; ++i) {
+    in[i] = 0.5f * (float)sin(2.0 * M_PI * 220.0 * i / 11025.0);
+    pairs[2 * i] = in[i]; /* each side a tone of its own */
+    pairs[2 * i + 1] = 0.4f * (float)sin(2.0 * M_PI * 330.0 * i / 11025.0);
+  }
+  own_pair p = {le_engine_create(), le_engine_create(), 64, 1u};
+  le_engine* both[2] = {p.own, p.twin};
+  le_own_source src = own_source(in, FRAMES, 11025, PK_LEN);
+  if (heard) src.heard[0] = pairs;
+  const int32_t lens[1] = {PK_LEN};
+  for (int k = 0; k < 2; ++k) {
+    le_engine* e = both[k];
+    CHECK(le_engine_configure(e, PK_SR, 1, 2, 4 * PK_LEN) == LE_OK);
+    if (k == 0) CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+    if (k == 1) {
+      CHECK(le_slot_read(p.own, 0, 0, 0, LE_SLOT_CLEAN, 0, PK_LEN, conv, 1));
+      CHECK(le_engine_import_layer(e, 0, 0, 0, conv, PK_LEN) == LE_OK);
+    }
+    if (k == 1 && heard) {
+      for (int side = 0; side < 2; ++side) {
+        CHECK(le_slot_read(p.own, 0, 0, 0, side, 0, PK_LEN, conv + side, 2));
+      }
+      CHECK(le_engine_import_layer_heard(e, 0, 0, 0, conv, PK_LEN) == LE_OK);
+    }
+    CHECK(le_engine_finalize_history(e, 0, NULL, NULL, NULL, 0, 0, lens, 1) ==
+          LE_OK);
+    CHECK(le_engine_commit_session(e, PK_LEN, 4) == LE_OK);
+    CHECK(le_engine_restore_tempo(e, 120.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+    drain(e);
+    (void)tf_follow(e, -1, 1);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    drain(e);
+  }
+  own_run_loud(&p, PK_LEN + 700);
+  OWN_OK(&p, le_engine_set_tempo(e, 90.0f));
+  /* No poll in here, so no render lands: the bridge plays all of it. */
+  const float zeros[64] = {0};
+  for (int k = 0; k < 2; ++k) {
+    for (int at = 0; at < 4096; at += 64) {
+      le_engine_process(both[k], out[k] + 2 * at, zeros, 64);
+    }
+    CHECK(both[k]->bridges[0].on);
+    for (int side = 0; side < 2; ++side) {
+      static float one[4096];
+      const double hz = side && heard ? 330.0 : 220.0;
+      const double amp = side && heard ? 0.4 : 0.5;
+      double sum = 0.0;
+      for (int i = 0; i < 4096; ++i) {
+        one[i] = out[k][2 * i + side];
+        if (i >= 128) sum += (double)one[i] * one[i];
+      }
+      const double rms = sqrt(2.0 * sum / (4096 - 128));
+      CHECK(rms > amp * 0.85 && rms < amp * 1.15);
+      CHECK(pk_windows_at(one, 128, 4096, 512, hz, hz * 0.75, 30.0));
+    }
+  }
+  /* A Stop fades the grains out, and Play comes back on them. */
+  for (int k = 0; k < 2; ++k) {
+    float tail[2 * 256];
+    CHECK(le_engine_stop_track(both[k], 0) == LE_OK);
+    float peak = 0.0f;
+    for (int at = 0; at < 256; at += 64) {
+      le_engine_process(both[k], tail + 2 * at, zeros, 64);
+    }
+    for (int i = 0; i < 2 * 256; ++i) peak = fmaxf(peak, fabsf(tail[i]));
+    CHECK(peak > 0.1f && peak < 0.55f);
+    CHECK(fabsf(tail[2 * 255]) < 1e-6f); /* 10 ms on: silent */
+    CHECK(le_engine_play(both[k], 0) == LE_OK);
+  }
+  own_until(&p, own_stretched, PK_LEN);
+  own_run_loud(&p, PK_LEN90);
+  /* Pitch Follows speed: the image itself, under a head between frames, of
+   * one frame and of several. */
+  uint64_t id;
+  OWN_OK(&p, le_engine_set_pitch_mode(e, -1, 1, &id));
+  own_settle(&p, PK_LEN);
+  CHECK(p.own->tracks[0].src_ent[0] == NULL);
+  own_run_loud(&p, PK_LEN90);
+  OWN_OK(&p, le_engine_set_tempo(e, 100.0f));
+  OWN_OK(&p, le_engine_set_speed(e, 4, 1, &id));
+  own_run_loud(&p, PK_LEN);
+  OWN_OK(&p, le_engine_toggle_reverse(e, 0, &id));
+  own_run_loud(&p, PK_LEN);
+  own_same_state(&p);
+  own_pair_free(&p);
+}
+
+static void test_own_rate_tempo(void) {
+  printf("test_own_rate_tempo\n");
+  own_tempo(0);
+  own_tempo(1);
+}
+
+/* An offline render (an export, a Bounce's audio) of the two is the same
+ * file, and the Bounce it goes into is the same loop: on an empty track, and
+ * over a take of images at their own rate, whose lane count it changes. */
+static void test_own_rate_render_and_bounce(void) {
+  printf("test_own_rate_render_and_bounce\n");
+  static float a[2 * 2 * OWN_CAP], b[2 * 2 * OWN_CAP];
+  for (uint32_t heard = 0; heard < 4; heard += 3) {
+    own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+    own_take t = own_take_of(0, 2, heard);
+    t.undo = 1;
+    own_load(&p, 0, &t);
+    t.lanes = 1;
+    t.heard = 0;
+    t.undo = 0;
+    own_load(&p, 1, &t); /* the destination of the second Bounce */
+    own_commit(&p, 0);
+    OWN_OK(&p, le_engine_set_lane_pan(e, 0, 0, -0.5f));
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 1, 1, 0));
+    OWN_OK(&p, le_engine_set_lane_fx(e, 0, 1, 0, LE_FX_DELAY));
+    drain(p.own);
+    drain(p.twin);
+    le_render_request q = rr_request(0x1, LE_RENDER_WRAP);
+    CHECK(rr_render(p.twin, &q, b, 2 * OWN_CAP) == t.len);
+    CHECK(rr_render(p.own, &q, a, 2 * OWN_CAP) == t.len);
+    int bad = 0;
+    float peak = 0.0f;
+    for (int32_t i = 0; i < 2 * t.len; ++i) {
+      bad += !(fabsf(a[i] - b[i]) <= OWN_TOLERANCE);
+      peak = fmaxf(peak, fabsf(b[i]));
+    }
+    CHECK(bad == 0 && peak > 0.05f);
+
+    for (int32_t dest = 2; dest >= 1; --dest) {
+      const le_mix_settings two = bb_lanes(dest, 2);
+      le_engine* both[2] = {p.own, p.twin};
+      for (int k = 0; k < 2; ++k) {
+        const uint32_t job = bb_render(both[k], 0x1);
+        CHECK(bb_bounce(both[k], job, dest, &two) == LE_OK);
+      }
+      OWN_OK(&p, le_engine_play(e, dest));
+      own_run_loud(&p, t.len);
+      own_same_state(&p);
+      own_same_images(&p, dest);
+      OWN_OK(&p, le_engine_stop_track(e, dest));
+      own_run(&p, t.len);
+      /* Taken back: the image is live again, its new lane silent. */
+      for (int k = 0; k < 2; ++k) {
+        CHECK(bb_recover(both[k], dest, 0, NULL, 0, NULL) == LE_OK);
+      }
+      own_same_state(&p);
+    }
+    CHECK(le_own_at(p.own, 1, load_i32(&p.own->tracks[1].lanes[0].a_live)) !=
+          NULL);
+    own_same_images(&p, 1);
+    OWN_OK(&p, le_engine_play(e, 1));
+    own_run_loud(&p, t.len);
+    own_pair_free(&p);
+  }
+}
+
+/* What a performance capture keeps of the images it needs is the same from
+ * both, and its log says the same: the layer an Undo brings back, the take
+ * that played before it, one after an edit, and a long one whose conversion
+ * takes the drain several cycles. */
+static void own_capture_dir(char* out, size_t n, const char* name) {
+  snprintf(out, n, "%s/own-rate-%s", rr_tmp(), name);
+  test_render_mkdir(out);
+}
+static void test_own_rate_performance_capture(void) {
+  printf("test_own_rate_performance_capture\n");
+  uint64_t id;
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+  own_take t = own_take_of(4, 3, 3);
+  t.undo = 2;
+  t.silent = 4;
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  char dirs[2][700];
+  own_capture_dir(dirs[0], sizeof(dirs[0]), "own");
+  own_capture_dir(dirs[1], sizeof(dirs[1]), "twin");
+  CHECK(perf_arm_dir_long(p.own, dirs[0]) == LE_OK);
+  CHECK(perf_arm_dir_long(p.twin, dirs[1]) == LE_OK);
+  drain(p.own);
+  drain(p.twin);
+  OWN_OK(&p, le_engine_play(e, 0));
+  own_run_loud(&p, t.len + 100);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, t.len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, 500);
+  OWN_OK(&p, le_engine_redo(e, 0));
+  own_run_loud(&p, t.len);
+  OWN_OK(&p, le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF, &id));
+  own_run_loud(&p, t.len);
+  OWN_OK(&p, le_engine_undo(e, 0));
+  own_run_loud(&p, t.len);
+  CHECK(le_perf_disarm(p.own) == LE_OK);
+  CHECK(le_perf_disarm(p.twin) == LE_OK);
+
+  static unsigned char file[2][1 << 20];
+  char path[760];
+  size_t n[2];
+  for (int k = 0; k < 2; ++k) {
+    snprintf(path, sizeof(path), "%s/events.log", dirs[k]);
+    n[k] = read_binary_file_for_test(path, file[k], sizeof(file[k]));
+  }
+  CHECK(n[0] > 0 && n[0] == n[1] && memcmp(file[0], file[1], n[0]) == 0);
+  static char json[65536];
+  snprintf(path, sizeof(path), "%s/performance.json", dirs[1]);
+  const size_t jn =
+      read_binary_file_for_test(path, (unsigned char*)json, sizeof(json) - 1);
+  json[jn] = '\0';
+  int layers = 0, heard = 0;
+  for (const char* at = json;
+       (at = strstr(at, "\"filename\": \"")) != NULL;) {
+    char name[64];
+    at += strlen("\"filename\": \"");
+    CHECK(sscanf(at, "%63[^\"]", name) == 1);
+    for (int k = 0; k < 2; ++k) {
+      snprintf(path, sizeof(path), "%s/%s", dirs[k], name);
+      n[k] = read_binary_file_for_test(path, file[k], sizeof(file[k]));
+    }
+    CHECK(n[0] > 0 && n[0] == n[1] && memcmp(file[0], file[1], n[0]) == 0);
+    heard += n[0] == (size_t)t.len * (3 + 2 * 2) * sizeof(float);
+    ++layers;
+  }
+  CHECK(layers >= 4 && heard >= 4); /* three images and the played one */
+  own_pair_free(&p);
+}
+
+/* A layer too long to convert in one cycle of the drain is written over
+ * several, and what of it is still to come is not given away: a take with
+ * room for the layer and 700 frames more ends after those (#1198). */
+static void test_own_rate_long_layer(void) {
+  printf("test_own_rate_long_layer\n");
+  enum { RECORDED = 200000, LEN = 1200000 }; /* 8 kHz on 48 kHz */
+  static float in[RECORDED], want[LEN], got[LEN], out[1000];
+  for (int i = 0; i < RECORDED; ++i) in[i] = own_audio(0, 0, 0, i, RECORDED);
+  const le_own_source src = own_source(in, RECORDED, 8000, LEN);
+  const uint64_t reserve = 1000000, layer = LEN * sizeof(float);
+  long events = 0;
+  for (int limited = 0; limited < 2; ++limited) {
+    perf_clear_test_dir();
+    /* The mono master and input 0's raw recording: 8 bytes a frame, two
+     * headers. */
+    le_perf_drain_set_volume_free_for_test(
+        limited ? (int64_t)(reserve + LE_PERF_ALLOWANCE_BYTES +
+                            (uint64_t)events + layer + 84 + 84 + 8 * 700)
+                : -1);
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 48000, 1, 1, LEN) == LE_OK);
+    CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+    CHECK(le_engine_import_own(e, 0, 1, &src) == LE_OK);
+    const int32_t lens[2] = {LEN, LEN};
+    const int32_t zeros[1] = {0}; /* LE_HIST_LAYER, nothing skipped */
+    CHECK(le_engine_finalize_history(e, 0, zeros, zeros, zeros, 1, 1, lens,
+                                     2) == LE_OK);
+    CHECK(le_engine_commit_session(e, LEN, 0) == LE_OK);
+    drain(e);
+    if (!limited) {
+      CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, LEN, want, 1));
+    }
+    /* What it plays is in the arm snapshot, so an Undo stages one layer. */
+    CHECK(le_engine_export_track_lane(e, 0, 0, got, LEN) == LEN);
+    CHECK(perf_arm_reserve_for_test(e, 0, limited ? reserve : UINT64_MAX, 0) ==
+          LE_OK);
+    drain(e);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    for (int base = 0; base < 1000; base += 50) {
+      const float silence[50] = {0};
+      le_engine_process(e, out + base, silence, 50);
+    }
+    /* The first cycles write what they may of it, and no more. */
+    uint64_t seen = 0;
+    for (int k = 0; k < 10000 && seen < layer / 2; ++k) {
+      test_sleep_ms(1);
+      seen = atomic_load_explicit(&e->a_perf_bytes_written,
+                                  memory_order_relaxed);
+    }
+    CHECK(seen >= layer / 2);
+    if (!limited) CHECK(seen < layer);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    events = perf_test_file_size("events.log");
+    CHECK(perf_sidecar_contains(limited ? "\"capture_frames\": 700,"
+                                        : "\"capture_frames\": 1000,"));
+    CHECK(!limited ||
+          perf_sidecar_contains("\"stopped_early\": \"reserve_reached\""));
+    CHECK(!perf_sidecar_contains("layers_dropped"));
+    char path[760], name[64] = "";
+    static char json[65536];
+    snprintf(path, sizeof(path), "%s/performance.json", perf_test_dir());
+    CHECK(read_file_for_test(path, json, sizeof(json)) > 0);
+    const char* at = strstr(json, "\"filename\": \"restore-");
+    CHECK(at != NULL &&
+          sscanf(at + strlen("\"filename\": \""), "%63[^\"]", name) == 1);
+    snprintf(path, sizeof(path), "%s/%s", perf_test_dir(), name);
+    CHECK(read_binary_file_for_test(path, (unsigned char*)got, sizeof(got)) ==
+          layer);
+    CHECK(memcmp(got, want, sizeof(got)) == 0);
+    remove(path);
+    le_engine_destroy(e);
+  }
+  le_perf_drain_set_volume_free_for_test(-1);
+}
+
+/* An engine that goes, or takes another device, while a capture still
+ * converts a layer of it. */
+static void test_own_rate_closed_during_capture(void) {
+  printf("test_own_rate_closed_during_capture\n");
+  for (int close = 0; close < 2; ++close) {
+    own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+    own_take t = own_take_of(5, 2, 1);
+    t.rate = 192000;
+    t.frames = 16000;
+    t.len = 4000;
+    t.undo = 2;
+    own_load(&p, 0, &t);
+    own_commit(&p, 0);
+    char dir[700];
+    own_capture_dir(dir, sizeof(dir), "closed");
+    CHECK(perf_arm_dir(p.own, dir) == LE_OK);
+    drain(p.own);
+    CHECK(le_engine_undo(p.own, 0) == LE_OK);
+    CHECK(le_engine_play(p.own, 0) == LE_OK);
+    drain(p.own);
+    CHECK(le_engine_undo(p.own, 0) == LE_OK);
+    if (close) {
+      CHECK(le_engine_configure(p.own, 44100, 1, 1, 1000) == LE_OK);
+      CHECK(p.own->own_count[0] == 0);
+    }
+    own_pair_free(&p);
+  }
+}
+
+/* ---- random presses ---- */
+
+/* How many runs of them; a longer search defines more. */
+#ifndef OWN_RATE_RUNS
+#define OWN_RATE_RUNS 12
+#endif
+
+/* What a player may press, in any order and at any distance, on a track of
+ * images at their own rate beside an ordinary one. */
+static void own_presses(uint32_t seed) {
+  uint64_t id;
+  const int force = le_test_trk_jobs_force;
+  if (seed % 4 == 3) le_test_trk_jobs_force = 1; /* its effect as a job */
+  const int k = (int)(seed % OWN_RATES);
+  own_pair p = own_pair_make(own_rates[k][1], LE_LOOPER_MODE_FREE);
+  p.block = seed % 3 == 0 ? 256 : seed % 3 == 1 ? 64 : 37;
+  own_take t = own_take_of(k, 2, seed % 4);
+  t.frames = 30 + (int32_t)(own_hash(seed) % (uint32_t)t.frames);
+  t.len = 2 * (int32_t)((double)t.frames * own_rates[k][1] / t.rate / 2 + 0.5);
+  t.undo = (int32_t)(seed % 5);
+  t.redo = (int32_t)(seed % 3);
+  own_load(&p, 0, &t);
+  t.rate = own_rates[(k + 1) % OWN_RATES][0]; /* one of another rate */
+  t.lanes = 1;
+  own_load(&p, 1, &t);
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_set_fx_cache_cap(e, 0)); /* prints land when they do */
+  OWN_OK(&p, le_engine_set_rec_dub(e, (seed >> 1) & 1));
+  if (seed & 1) {
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, 0, 1, 1));
+    OWN_OK(&p, le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DELAY));
+  }
+  OWN_OK(&p, le_engine_play(e, 0));
+  uint32_t revision = 0;
+  /* Every run draws from a stretch of the generator's cycle of its own. */
+  uint32_t r = own_hash(seed * 2654435761u);
+#define OWN_RANDOM(n) \
+  ((int32_t)(own_hash(r = r * 1664525u + 1013904223u) % (uint32_t)(n)))
+  for (int press = 0; press < 60; ++press) {
+    const int32_t ch = OWN_RANDOM(5) == 0;
+    const int32_t live = load_i32(&p.own->tracks[ch].lanes[0].a_live);
+    const int own_live =
+        le_own_at(p.own, ch, live) != NULL &&
+        le_effective_state(&p.own->tracks[ch]) != LE_TRACK_EMPTY;
+    switch (OWN_RANDOM(16)) {
+      case 0:
+        OWN_BOTH(&p, le_engine_play(e, ch));
+        break;
+      case 1:
+        OWN_BOTH(&p, le_engine_stop_track(e, ch));
+        break;
+      case 2:
+      case 3:
+        OWN_BOTH(&p, le_engine_undo(e, ch));
+        break;
+      case 4:
+      case 5:
+        OWN_BOTH(&p, le_engine_redo(e, ch));
+        break;
+      case 6:
+        OWN_BOTH(&p, le_engine_peel(e, ch));
+        break;
+      case 7:
+        OWN_BOTH(&p, le_engine_clear_undoable(e, ch));
+        /* Undo in the same block, with a pass still being filed, takes the
+         * Clear for that pass: a fault of every loop's. */
+        (void)own_run_at(&p, 1, 0.2f, 1, __LINE__);
+        break;
+      case 8:
+        OWN_BOTH(&p, le_engine_toggle_reverse(e, ch, &id));
+        break;
+      case 9: {
+        const int32_t f = OWN_RANDOM(5);
+        OWN_BOTH(&p, le_engine_set_speed(e, f == 4 ? 1 : 1 << f,
+                                         f == 4 ? 2 : 1, &id));
+        break;
+      }
+      case 10: {
+        const int32_t edit = OWN_RANDOM(3);
+        if (load_i32(&p.own->tracks[ch].lanes[0].a_len) > OWN_CAP / 4) break;
+        OWN_BOTH(&p, le_engine_edit_length(e, ch, edit, &id));
+        break;
+      }
+      case 11: {
+        const int32_t l = OWN_RANDOM(2);
+        if (le_effective_state(&p.own->tracks[ch]) == LE_TRACK_EMPTY) break;
+        OWN_BOTH(&p, le_engine_heard_attach(e, ch, l));
+        break;
+      }
+      case 12: {
+        const int32_t lanes = 1 + OWN_RANDOM(4);
+        OWN_BOTH(&p, le_engine_set_lane_count(e, ch, lanes));
+        break;
+      }
+      default: {
+        const uint32_t with = OWN_RANDOM(3) ? ++revision : 0;
+        /* The twin would overdub, where the image refuses it. */
+        if (own_live) {
+          CHECK(own_record(p.own, ch, with) != LE_OK);
+          break;
+        }
+        /* A take replaces the image once the block that emptied the track is
+         * done (#1146), where the twin's buffer stays in use. */
+        if (le_own_at(p.own, ch, live) != NULL) own_run(&p, 1);
+        OWN_BOTH(&p, own_record(e, ch, with));
+        /* A take closed before its first frame plays what its buffer held. */
+        (void)own_run_at(&p, 1, 0.2f, 1, __LINE__);
+        break;
+      }
+    }
+    const int32_t gap = OWN_RANDOM(3);
+    const int32_t n = gap == 0   ? OWN_RANDOM(3) * p.block
+                      : gap == 1 ? OWN_RANDOM(600)
+                                 : OWN_RANDOM(3 * t.len);
+    const int before = g_failures;
+    (void)own_run_at(&p, n, 0.2f, 1, __LINE__);
+    own_same_state(&p);
+    if (OWN_RANDOM(4) == 0) (void)own_same_images_at(&p, ch, __LINE__);
+    if (g_failures != before) {
+      printf("  seed %u, press %d\n", seed, press);
+      break;
+    }
+  }
+#undef OWN_RANDOM
+  own_pair_free(&p);
+  le_test_trk_jobs_force = force;
+}
+
+static void test_own_rate_random_presses(void) {
+  printf("test_own_rate_random_presses\n");
+  for (uint32_t seed = 1; seed <= OWN_RATE_RUNS; ++seed) own_presses(seed);
+}
