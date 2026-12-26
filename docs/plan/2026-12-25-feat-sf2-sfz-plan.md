@@ -16,7 +16,7 @@ instruments already use:
 | SF2, SF3 | FluidSynth | LGPL-2.1 | The reference player for the format: modulators, filter, envelopes, exclusive classes. Released this month (2.6.4). |
 | SFZ | sfizz | BSD-2-Clause | Covers most of SFZ v1 and v2 and streams samples from disk. Active, though its last tagged release is 1.2.3, January 2024: pin a commit. |
 
-Both licences fit the repo's GPL-3.0.
+Both licenses fit the repo's GPL-3.0.
 
 Not chosen:
 
