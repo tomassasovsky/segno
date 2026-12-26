@@ -405,7 +405,7 @@
     "editWaiting": "En espera",
     "editPan": "Paneo",
     "editTiming": "Tiempo",
-    "editOnTheBeat": "A tiempo",
+    "editNotMoved": "Como se tocó",
     "editLate": "{ms} ms tarde",
     "editEarly": "{ms} ms antes",
     "editBeatTitle": "El pulso",

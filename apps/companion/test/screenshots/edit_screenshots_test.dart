@@ -89,6 +89,36 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    testWidgets('a part at $name', (tester) async {
+      await render(
+        tester,
+        'part',
+        size: size,
+        act: (_, _) => tester.tap(find.bySemanticsLabel('Chorus 1')),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a track at $name', (tester) async {
+      await render(
+        tester,
+        'track',
+        size: size,
+        edit: drawnMix(),
+        act: (_, l10n) =>
+            tester.tap(find.bySemanticsLabel('Bass, ${l10n.editTrackLoop}')),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the mix at $name', (tester) async {
+      await render(
+        tester,
+        'mix',
+        size: size,
+        edit: drawnMix(),
+        act: (_, l10n) => tester.tap(find.text(l10n.editMix)),
+      );
+    }, skip: !rendersScreenshots);
+
     testWidgets('without loops at $name', (tester) async {
       await render(
         tester,
@@ -141,6 +171,62 @@ void main() {
         act: (_, l10n) => tester.tap(
           find.bySemanticsLabel(l10n.editCell('Voice', 'C', 1)).first,
         ),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a part with a letter at $name', (tester) async {
+      await render(
+        tester,
+        'letter',
+        size: size,
+        edit: drawnEdit(named: false),
+        act: (_, _) => tester.tap(find.bySemanticsLabel(RegExp('^B, ')).first),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a name for every part at $name', (tester) async {
+      await render(
+        tester,
+        'name',
+        size: size,
+        act: (_, l10n) async {
+          await tester.tap(find.bySemanticsLabel('Chorus 1'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.editPartName));
+        },
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('one alone while it plays, in Spanish, at $name', (
+      tester,
+    ) async {
+      await render(
+        tester,
+        'alone-es',
+        size: size,
+        locale: const Locale('es'),
+        edit: drawnMix()
+            .mixTrack(guitar, alone: true)
+            .mixTrack(keys, alone: true)
+            .mixTrack(drums, muted: true),
+        act: (edits, l10n) async {
+          await tester.tap(find.text(l10n.play));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(l10n.editMix));
+          await tester.pumpAndSettle();
+          edits.heardAt(3.4);
+        },
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a track of a take without loops at $name', (tester) async {
+      await render(
+        tester,
+        'loose-track',
+        size: size,
+        edit: looseEdit(),
+        act: (_, l10n) =>
+            tester.tap(find.bySemanticsLabel('Voice, ${l10n.editTrackLive}')),
       );
     }, skip: !rendersScreenshots);
 

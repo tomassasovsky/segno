@@ -2056,9 +2056,9 @@
     "@editTiming": {
         "description": "On the slider that moves a track in time"
     },
-    "editOnTheBeat": "On the beat",
-    "@editOnTheBeat": {
-        "description": "A track that is not moved"
+    "editNotMoved": "As played",
+    "@editNotMoved": {
+        "description": "The time of a track that is not moved"
     },
     "editLate": "{ms} ms late",
     "@editLate": {

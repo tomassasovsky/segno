@@ -497,6 +497,58 @@ void main() {
       verify: (cubit) => expect(ready(cubit).pick, isNull),
     );
 
+    blocTest<EditCubit, EditState>(
+      'keeps the part that was picked while it moves, also back again',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        cubit
+          ..tapPart(3)
+          ..change((edit) => edit.movePart(3, later: true));
+        expect(ready(cubit).pick, const PartPick(5));
+        cubit.undo();
+        expect(ready(cubit).pick, const PartPick(3));
+        cubit.redo();
+      },
+      verify: (cubit) => expect(ready(cubit).pick, const PartPick(5)),
+    );
+
+    blocTest<EditCubit, EditState>(
+      'lets go of a part that is cut out',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        cubit
+          ..tapPart(3)
+          ..change((edit) => edit.cutPart(3));
+      },
+      verify: (cubit) {
+        expect(ready(cubit).pick, isNull);
+        expect(ready(cubit).edit.columns, hasLength(11));
+      },
+    );
+
+    blocTest<EditCubit, EditState>(
+      'has nothing picked in the mix, so all of it loops there',
+      build: build,
+      act: (cubit) async {
+        await open(cubit);
+        await cubit.play(from: 0);
+        cubit
+          ..tapPart(3)
+          ..toggleLoop()
+          ..show(EditLayout.mix);
+      },
+      verify: (cubit) {
+        expect(ready(cubit).layout, EditLayout.mix);
+        expect(ready(cubit).pick, isNull);
+        expect(edits.changed.map((change) => change.loop), const [
+          EditLoop(from: 3, to: 5),
+          EditLoop(from: 0, to: 13),
+        ]);
+      },
+    );
+
     group('play', () {
       blocTest<EditCubit, EditState>(
         'plays from where it is, and from the start after the end',

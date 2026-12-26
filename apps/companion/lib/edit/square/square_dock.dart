@@ -128,26 +128,6 @@ class const _Controls({
   }
 }
 
-/// Buttons that go on in the next line, or to the side on a phone.
-class const _Buttons({required final List<Widget> children})
-    extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final gap = context.scale(6);
-    return context.isWide
-        ? Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: children,
-          )
-        : SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(spacing: gap, children: children),
-          );
-  }
-}
-
 /// What is done with all of the square.
 class const _SquareButtons({
   required final TakeEdit edit,
@@ -159,7 +139,7 @@ class const _SquareButtons({
     final l10n = context.l10n;
     final cubit = context.read<EditCubit>();
     final cell = edit.columns[square.column].cells[square.track];
-    return _Buttons(
+    return DockButtons(
       children: [
         if (edit.bringIn(square, scope) != edit)
           CompanionButton(
@@ -244,7 +224,7 @@ class const _BarButtons({
     TakeEdit put(TakeEdit edit, int source) =>
         edit.playBar(square, scope, bar: bar, source: source);
 
-    return _Buttons(
+    return DockButtons(
       children: [
         Semantics(
           header: true,
