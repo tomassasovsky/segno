@@ -218,7 +218,7 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'session tempo skipped',
     (l) => l.midiSyncSessionTempoTitle,
-    body: (l) => l.midiSyncSessionTempoBody('119.97'),
+    body: (l) => l.midiSyncSessionTempoBody('119.9'),
   ),
   _copy(
     'track off the MIDI clock',

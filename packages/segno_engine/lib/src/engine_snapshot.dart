@@ -682,6 +682,41 @@ enum PendingLaunchAction {
   };
 }
 
+/// How `AudioEngine.stopTrackWhen` stops a track (SEG-201).
+enum TrackStop {
+  /// At once.
+  now,
+
+  /// At the end of the pass it plays.
+  end,
+
+  /// Faded out.
+  fade;
+
+  /// The native `le_stop_when` code.
+  int get code => index;
+}
+
+/// The start or the stop that waits on a track (SEG-201).
+enum TrackWait {
+  /// A Play waits for the loop's next top.
+  start,
+
+  /// A stop waits for the end of the track's pass.
+  end,
+
+  /// A stop fades the track out.
+  fade;
+
+  /// Decodes the native `le_track_transport_wait`; null for none.
+  static TrackWait? fromCode(int code) => switch (code) {
+    1 => start,
+    2 => end,
+    3 => fade,
+    _ => null,
+  };
+}
+
 /// One coherent native Fade envelope and its material identity.
 @immutable
 class FadeImage {
@@ -763,6 +798,8 @@ class TrackSnapshot {
     this.captureFrames = 0,
     this.captureTargetFrames = 0,
     this.captureVizPoints = 0,
+    this.wait,
+    this.waitProgress = 0,
     this.pendingTrigger = -1,
     this.quantizeOverride,
     this.quantizeDivOverride,
@@ -814,6 +851,8 @@ class TrackSnapshot {
       captureFrames = 0,
       captureTargetFrames = 0,
       captureVizPoints = 0,
+      wait = null,
+      waitProgress = 0,
       pendingTrigger = -1,
       quantizeOverride = null,
       quantizeDivOverride = null,
@@ -877,6 +916,8 @@ class TrackSnapshot {
     captureFrames: native.capture_frames,
     captureTargetFrames: native.capture_target_frames,
     captureVizPoints: native.capture_viz_points,
+    wait: TrackWait.fromCode(native.transport_wait),
+    waitProgress: native.transport_wait_progress,
     pendingTrigger: native.pending_trigger,
     quantizeOverride: native.quantize_override < 0
         ? null
@@ -1075,6 +1116,12 @@ class TrackSnapshot {
   /// place in the loop.
   final int captureVizPoints;
 
+  /// The start or the stop waiting on this track (SEG-201), or null.
+  final TrackWait? wait;
+
+  /// How much of [wait] has gone, below 1: the wait ends by landing.
+  final double waitProgress;
+
   /// What the arm reported by [pending] waits for: `0` the quantize grid,
   /// `1` a signal at the recording input (Sound start), `2` a Band section
   /// toggle at the primary's loop top; `-1` while nothing is pending.
@@ -1167,6 +1214,8 @@ class TrackSnapshot {
           captureFrames == other.captureFrames &&
           captureTargetFrames == other.captureTargetFrames &&
           captureVizPoints == other.captureVizPoints &&
+          wait == other.wait &&
+          waitProgress == other.waitProgress &&
           pendingTrigger == other.pendingTrigger &&
           quantizeOverride == other.quantizeOverride &&
           quantizeDivOverride == other.quantizeDivOverride &&
@@ -1214,6 +1263,8 @@ class TrackSnapshot {
     captureFrames,
     captureTargetFrames,
     captureVizPoints,
+    wait,
+    waitProgress,
     pendingTrigger,
     quantizeOverride,
     quantizeDivOverride,

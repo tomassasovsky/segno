@@ -185,8 +185,16 @@ class _FxChain extends StatelessWidget {
       return const _Line(null);
     }
     // Read live, not from the binding's rig: a setting shows as it moves.
-    final effects = watchFxChain(context, address);
-    final chainOn = watchFxChainOn(context, address);
+    final chains = press.target is FxChainTarget
+        ? context.select<LooperBloc, List<FxAddress>>(
+            (b) => fxChainsWith(b.state, address),
+          )
+        : [address];
+    final effects = [
+      for (final at in chains)
+        for (final effect in watchFxChain(context, at))
+          (effect: effect, on: watchFxChainOn(context, at)),
+    ];
     final shown = _fitting(effects.length, height - _lineHeight);
     final more = effects.length - shown;
     return Column(
@@ -195,11 +203,11 @@ class _FxChain extends StatelessWidget {
       children: [
         _Line(words.chainName(pedal, press), key: const Key('foot_fx_chain')),
         if (effects.isEmpty) const _Line(null),
-        for (final (index, effect) in effects.take(shown).indexed)
+        for (final (index, (:effect, :on)) in effects.take(shown).indexed)
           _EffectRow(
             key: ValueKey(effect.slotId ?? index),
             effect: effect,
-            chainOn: chainOn,
+            chainOn: on,
           ),
         if (more > 0)
           _Line(l10n.footFxMore(more), key: const Key('foot_fx_more')),

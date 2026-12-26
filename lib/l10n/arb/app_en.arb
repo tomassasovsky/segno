@@ -164,6 +164,24 @@
     "sessionDuplicate": "Duplicate",
     "sessionDuplicateTitle": "Duplicate as…",
     "sessionUnsaved": "Unsaved",
+    "sessionEdited": "Edited",
+    "stageSessionMenuLabel": "Save or rename the session",
+    "a11yStageSession": "Session: {name}",
+    "@a11yStageSession": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yStageSessionEdited": "Session: {name}, edited",
+    "@a11yStageSessionEdited": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionNewTitle": "Save as new session",
     "sessionRenameTitle": "Rename session",
     "sessionNameHint": "Session name",
@@ -1321,6 +1339,10 @@
     "networkWifiLabel": "Wi-Fi",
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
+    },
+    "networkWiredLabel": "Wired",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
     },
     "networkUnavailableTitle": "Wi-Fi is not available",
     "@networkUnavailableTitle": {
@@ -10991,7 +11013,7 @@
         "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
@@ -11282,6 +11304,10 @@
     "setupDisplaysCalibrateHelp": "If taps land off target",
     "@setupDisplaysCalibrateHelp": {
         "description": "Setup > Displays > Touch: the line under a Calibrate row."
+    },
+    "setupDisplaysCalibrateUnavailable": "Touch calibration is unavailable",
+    "@setupDisplaysCalibrateUnavailable": {
+        "description": "Setup > Displays > Touch: the line under a faded Calibrate row when touch cannot be calibrated here."
     },
     "setupMidiControllers": "Controllers",
     "@setupMidiControllers": {
@@ -12791,7 +12817,7 @@
         "description": "The tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
@@ -14245,6 +14271,21 @@
                 "type": "String"
             },
             "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "boardFootswitchTurnsAll": "{count, plural, one{{switches} turns {board}'s effects on and off} other{{switches} turn {board}'s effects on and off}}",
+    "@boardFootswitchTurnsAll": {
+        "description": "What the chosen footswitches do for a whole track or input.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "switches": {
+                "type": "String"
+            },
+            "board": {
                 "type": "String"
             }
         }

@@ -326,6 +326,26 @@ void main() {
       },
     );
 
+    test('a waiting start or stop is projected and compared', () {
+      final ptr = calloc<le_track_snapshot>();
+      addTearDown(() => calloc.free(ptr));
+      expect(TrackSnapshot.fromNative(ptr.ref).wait, isNull);
+      expect(const TrackSnapshot.empty().wait, isNull);
+      for (final (code, wait) in [
+        (1, TrackWait.start),
+        (2, TrackWait.end),
+        (3, TrackWait.fade),
+      ]) {
+        ptr.ref.transport_wait = code;
+        ptr.ref.transport_wait_progress = 0.25;
+        final snapshot = TrackSnapshot.fromNative(ptr.ref);
+        expect(snapshot.wait, wait);
+        expect(snapshot.waitProgress, 0.25);
+        ptr.ref.transport_wait_progress = 0.5;
+        expect(TrackSnapshot.fromNative(ptr.ref), isNot(snapshot));
+      }
+    });
+
     test('peel depth is projected from the native field and compared', () {
       final ptr = calloc<le_track_snapshot>();
       addTearDown(() => calloc.free(ptr));

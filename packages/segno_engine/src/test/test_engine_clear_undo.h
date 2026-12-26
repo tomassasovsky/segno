@@ -236,11 +236,14 @@ static void test_held_clear_undo_refused_by_a_first_take(void) {
  * applied the Clear they are taken, polled in between or not. */
 static void test_transport_behind_a_held_clear_undo(void) {
   printf("test_transport_behind_a_held_clear_undo\n");
-  for (int press = 0; press < 5; ++press) {
+  enum { STOP, PLAY, PLAY_ALIGNED, MUTE, LANE_MUTE, PARK, STOP_WHEN };
+  for (int press = 0; press < STOP_WHEN + 6; ++press) {
     for (int applied = 0; applied < 2; ++applied) {
       const int failures = g_failures;
+      const int plays = press == PLAY || press == PLAY_ALIGNED;
+      const int mutes = press == MUTE || press == LANE_MUTE;
       cu_rig r = cu_make(CU_TAKE);
-      if (press == 1) {
+      if (plays) {
         CHECK(le_engine_stop_track(r.e, 0) == LE_OK);
         cu_settle(r.e);
       }
@@ -249,24 +252,63 @@ static void test_transport_behind_a_held_clear_undo(void) {
       if (applied) cu_run(r.e, CU_BLOCK, 0.0f);
       int32_t rc = LE_OK;
       switch (press) {
-        case 0: rc = le_engine_stop_track(r.e, 0); break;
-        case 1: rc = le_engine_play(r.e, 0); break;
-        case 2: rc = le_engine_set_track_mute(r.e, 0, 1); break;
-        case 3: rc = le_engine_set_lane_mute(r.e, 0, 0, 1); break;
-        default: rc = le_engine_stop_record_park(r.e, 0, 0); break;
+        case STOP: rc = le_engine_stop_track(r.e, 0); break;
+        case PLAY: rc = le_engine_play(r.e, 0); break;
+        case PLAY_ALIGNED: rc = le_engine_play_aligned(r.e, 0); break;
+        case MUTE: rc = le_engine_set_track_mute(r.e, 0, 1); break;
+        case LANE_MUTE: rc = le_engine_set_lane_mute(r.e, 0, 0, 1); break;
+        case PARK: rc = le_engine_stop_record_park(r.e, 0, 0); break;
+        default: /* now, at the end and faded out; alone and with the rig */
+          rc = le_engine_stop_track_when(r.e, 0, (press - STOP_WHEN) % 3,
+                                         0.02f, (press - STOP_WHEN) / 3);
+          break;
       }
       CHECK(rc == (applied ? LE_OK : LE_ERR_NOT_READY));
       cu_settle(r.e);
-      const int stopped = (press == 0 || press == 4) ? applied
-                          : press == 1               ? !applied
-                                                     : 0;
+      cu_run(r.e, CU_LEN, 0.0f); /* the end of the pass */
+      const int stopped = plays ? !applied : mutes ? 0 : applied;
       CHECK(cu_track(&r).state ==
             (stopped ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
-      CHECK(load_i32(&r.e->tracks[0].lanes[0].a_muted) ==
-            ((press == 2 || press == 3) && applied));
+      CHECK(load_i32(&r.e->tracks[0].lanes[0].a_muted) == (mutes && applied));
       CHECK(cu_track(&r).length_frames == CU_LEN);
       le_engine_destroy(r.e);
       CU_ROW(failures, "press %d, applied %d", press, applied);
+    }
+  }
+}
+
+/* A stop of the whole rig, asked on another track, would miss the take an Undo
+ * is bringing back. In Sync the primary's own stop is one. */
+static void test_rig_stop_behind_a_held_clear_undo(void) {
+  printf("test_rig_stop_behind_a_held_clear_undo\n");
+  for (int sync = 0; sync < 2; ++sync) {
+    for (int applied = 0; applied < 2; ++applied) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(CU_TAKE);
+      CHECK(le_engine_record(r.e, 1) == LE_OK);
+      cu_run(r.e, CU_LEN, 0.25f);
+      CHECK(le_engine_record(r.e, 1) == LE_OK);
+      for (int i = 0; i < 5; ++i) cu_settle(r.e);
+      if (sync) {
+        CHECK(le_engine_set_looper_mode(r.e, LE_LOOPER_MODE_SYNC) == LE_OK);
+        cu_settle(r.e);
+        for (int c = 0; c < 2; ++c) CHECK(le_engine_play(r.e, c) == LE_OK);
+        cu_settle(r.e);
+      }
+      CHECK(load_i32(&r.e->a_primary_track) == 0);
+      CHECK(le_engine_clear_undoable(r.e, 1) == LE_OK);
+      CHECK(le_engine_undo(r.e, 1) == LE_OK);
+      if (applied) cu_run(r.e, CU_BLOCK, 0.0f);
+      CHECK(le_engine_stop_track_when(r.e, 0, LE_STOP_NOW, 0, !sync) ==
+            (applied ? LE_OK : LE_ERR_NOT_READY));
+      cu_settle(r.e);
+      for (int c = 0; c < 2; ++c) {
+        le_track_snapshot t;
+        le_engine_get_track(r.e, c, &t);
+        CHECK(t.state == (applied ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+      }
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "sync %d, applied %d", sync, applied);
     }
   }
 }
@@ -367,6 +409,7 @@ static void run_clear_undo_tests(void) {
   test_record_while_a_cleared_take_returns();
   test_held_clear_undo_refused_by_a_first_take();
   test_transport_behind_a_held_clear_undo();
+  test_rig_stop_behind_a_held_clear_undo();
   test_length_edit_behind_a_held_clear_undo();
   test_held_clear_undo_beside_a_cancelled_take();
   test_held_clear_undos_replay();

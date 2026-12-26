@@ -3,7 +3,9 @@
 #
 # Verbs (stdout = compact JSON; detail on stderr):
 #   status                 {supported,enabled,connected,connecting,ssid,ip,
-#                           signal,saved:[{ssid,autoconnect}],last}
+#                           signal,saved:[{ssid,autoconnect}],last,
+#                           wired:{connected,connecting,ip}|null}; wired is
+#                          null while no cable is in (wired_status_json)
 #   scan                   [{ssid,signal,secured,saved,inRange}, ...]
 #   connect <ssid>         {} on success (waits for activation); the key, if
 #                          any, is read from stdin, never from argv. On failure
@@ -20,8 +22,9 @@
 #                          {}  (connection.autoconnect of the saved profile)
 #   set-password <ssid>    {}  stores a new key on the saved profile; the key
 #                          is read from stdin, never from argv
-#   connectivity           {"internet":true|false}: one HEAD request to the
-#                          update host, 3 s limit
+#   connectivity [wired]   {"internet":true|false}: one HEAD request to the
+#                          update host, 3 s limit, over Wi-Fi, or with wired
+#                          over the Ethernet port
 #   activate <uuid> [secs] {} once the saved profile is up on its stored key
 #                          (up_saved); used by segno-wifi-retry
 #   iface                  the name of the Wi-Fi device the console manages
@@ -70,6 +73,9 @@ managed_iface() {
     echo wlan0
 }
 IFACE="${SEGNO_WIFI_IFACE:-$(managed_iface)}"
+# The board's Ethernet port. NetworkManager runs it (DHCP); this helper only
+# reads it, so nothing here can take a wired connection down.
+WIRED_IFACE=eth0
 # The join budget. With nothing to fall back to, waiting is better than
 # failing early.
 NM_CONNECT_WAIT_SECS="${SEGNO_WIFI_NM_CONNECT_TIMEOUT:-45}"
@@ -455,14 +461,34 @@ EOF
     printf '],"last":"%s"' "$(json_escape "$last")"
 }
 
+# "wired": null while the Ethernet port has no carrier (no cable, or nothing
+# at its other end), else its connection. Read in one nmcli call.
+wired_status_json() {
+    if [ "$(cat "$SYS_CLASS_NET/$WIRED_IFACE/carrier" 2>/dev/null)" != 1 ]; then
+        printf '"wired":null'
+        return 0
+    fi
+    wired=$(nmcli -t -f GENERAL.STATE,IP4.ADDRESS device show "$WIRED_IFACE" 2>/dev/null) || wired=
+    wired_connected=false
+    wired_connecting=false
+    case "$(printf '%s\n' "$wired" | sed -n 's/^GENERAL.STATE://p')" in
+        100\ *) wired_connected=true ;;
+        [4-9]0\ *) wired_connecting=true ;;
+    esac
+    wired_ip=$(printf '%s\n' "$wired" \
+        | sed -n 's/^IP4.ADDRESS\[[0-9]*\]://p' | head -n1 | cut -d/ -f1)
+    printf '"wired":{"connected":%s,"connecting":%s,"ip":"%s"}' \
+        "$wired_connected" "$wired_connecting" "$(json_escape "$wired_ip")"
+}
+
 do_status_nm() {
     wifi_radio=$(nmcli -t -f WIFI radio 2>/dev/null || echo disabled)
     enabled=false
     case "$wifi_radio" in enabled|on) enabled=true ;; esac
 
     if [ "$enabled" != true ]; then
-        printf '{"supported":true,"enabled":false,"connected":false,"connecting":false,"ssid":"","ip":"","signal":0,%s}\n' \
-            "$(saved_status_json)"
+        printf '{"supported":true,"enabled":false,"connected":false,"connecting":false,"ssid":"","ip":"","signal":0,%s,%s}\n' \
+            "$(saved_status_json)" "$(wired_status_json)"
         return 0
     fi
 
@@ -495,9 +521,9 @@ do_status_nm() {
         [ -n "$signal" ] || signal=0
     fi
 
-    printf '{"supported":true,"enabled":true,"connected":%s,"connecting":%s,"ssid":"%s","ip":"%s","signal":%s,%s}\n' \
+    printf '{"supported":true,"enabled":true,"connected":%s,"connecting":%s,"ssid":"%s","ip":"%s","signal":%s,%s,%s}\n' \
         "$connected" "$connecting" "$(json_escape "${ssid:-}")" "$(json_escape "${ip:-}")" "$signal" \
-        "$(saved_status_json)"
+        "$(saved_status_json)" "$(wired_status_json)"
 }
 
 do_radio_nm() {
@@ -1038,8 +1064,8 @@ do_set_password_nm() {
 }
 
 # Whether the internet is reachable, asked only while the Network page is open
-# (#1270 D14): one HEAD request to the update host, over Wi-Fi itself so a
-# wired link cannot answer for it. Any HTTP answer, error statuses included,
+# (#1270 D14): one HEAD request to the update host, over the interface $1, so
+# Wi-Fi and the wired link never answer for each other. Any HTTP answer, error statuses included,
 # proves the path; only no answer at all means no internet.
 do_connectivity() {
     if ! command -v curl >/dev/null 2>&1; then
@@ -1047,7 +1073,7 @@ do_connectivity() {
         return 1
     fi
     code=$(curl -sS -I -o /dev/null -w '%{http_code}' \
-        --interface "$IFACE" --max-time "$CONNECTIVITY_TIMEOUT_SECS" "$CONNECTIVITY_URL" 2>/dev/null) || true
+        --interface "$1" --max-time "$CONNECTIVITY_TIMEOUT_SECS" "$CONNECTIVITY_URL" 2>/dev/null) || true
     case "$code" in
         ''|000) echo '{"internet":false}' ;;
         *) echo '{"internet":true}' ;;
@@ -1112,7 +1138,7 @@ do_activate() {
 }
 
 usage() {
-    log "usage: $0 status|scan|monitor|connect <ssid>|disconnect|forget <ssid>|radio on|off|autoconnect <ssid> on|off|set-password <ssid>|connectivity|activate <uuid> [secs]|iface"
+    log "usage: $0 status|scan|monitor|connect <ssid>|disconnect|forget <ssid>|radio on|off|autoconnect <ssid> on|off|set-password <ssid>|connectivity [wired]|activate <uuid> [secs]|iface"
     exit 2
 }
 
@@ -1147,7 +1173,13 @@ case "$verb" in
         [ $# -ge 1 ] || usage
         do_set_password "$1"
         ;;
-    connectivity) do_connectivity ;;
+    connectivity)
+        case "${1:-}" in
+            '') do_connectivity "$IFACE" ;;
+            wired) do_connectivity "$WIRED_IFACE" ;;
+            *) usage ;;
+        esac
+        ;;
     activate)
         [ $# -ge 1 ] || usage
         do_activate "$1" "${2:-}"

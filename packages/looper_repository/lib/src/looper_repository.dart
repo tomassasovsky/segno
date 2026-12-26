@@ -90,6 +90,8 @@ import 'package:segno_engine/segno_engine.dart'
         TrackEffectType,
         TrackHistory,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         encodeTrackEffects,
         fxPreCount,
@@ -2252,10 +2254,14 @@ class LooperRepository {
   Map<int, double> get trackLevels => Map.unmodifiable(_trackVolume);
   final Map<(int, int), bool> _laneMute = {};
 
-  /// The lanes whose mute is the one Stop sends in Record mode, as the engine
-  /// marks them (SEG-125): only a lane that was not muted already, and an
-  /// ordinary mute after a restart.
-  final Set<(int, int)> _stopMuted = {};
+  /// The lanes whose mute is the one Stop sent in Record mode (SEG-125): only
+  /// a lane that was not muted already. True while the engine marks it as
+  /// Stop's; a restart puts it back as an ordinary mute there.
+  final Map<(int, int), bool> _stopMuted = {};
+
+  /// The `(channel, lane)` pairs muted by Record mode's Stop and by nothing
+  /// since ([setLaneMute]'s `byStop`), also after a restart.
+  Set<(int, int)> get stopMutedLanes => Set.unmodifiable(_stopMuted.keys);
 
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
@@ -3319,6 +3325,8 @@ class LooperRepository {
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
               pendingTrigger: ArmTrigger.fromCode(s.tracks[i].pendingTrigger),
+              wait: s.tracks[i].wait?.toRepo,
+              waitProgress: s.tracks[i].waitProgress,
               lengthPresetBars: _effectiveLengthPreset(i),
               lengthPresetOverride: _trackLengthPreset[i],
               recordTimingOverride: _trackRecordTiming[i],
@@ -3347,7 +3355,7 @@ class LooperRepository {
                     muted: s.tracks[i].lanes[l].muted,
                     mutedByStop:
                         s.tracks[i].lanes[l].muted &&
-                        _stopMuted.contains((i, l)),
+                        (_stopMuted[(i, l)] ?? false),
                     lengthFrames: s.tracks[i].lanes[l].lengthFrames,
                     effects: _laneEffects[(i, l)] ?? const [],
                     chainEnabled: laneChainEnabled(i, l),
@@ -3968,7 +3976,7 @@ class LooperRepository {
       _mixReplay = false;
       // As before: observe the replay at once, so an edit right after start
       // is not refused behind an already published receipt.
-      _stopMuted.clear();
+      _stopMuted.updateAll((_, _) => false);
       if (mixResult.isOk) _reproject();
       if (!mixResult.isOk) {
         stopEngine();
@@ -4831,7 +4839,7 @@ class LooperRepository {
         if (entry.key.$1 == channel && entry.value) entry.key.$2,
     ];
     _laneMute.removeWhere((key, _) => key.$1 == channel);
-    _stopMuted.removeWhere((key) => key.$1 == channel);
+    _stopMuted.removeWhere((key, _) => key.$1 == channel);
     if (notify) {
       for (final lane in mutedLanes) {
         onLaneChainChanged?.call(channel, lane);
@@ -4940,6 +4948,29 @@ class LooperRepository {
   EngineResult stopTrack({int channel = 0}) =>
       _engine.stopTrack(channel: channel).toRepo;
 
+  /// Stops track [channel] alone: now, at the end of its pass, or faded out
+  /// over [fadeSeconds], after which its own Fade is back. A second call
+  /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
+  ///
+  /// With [all] whatever runs when the stop lands stops on that frame, but
+  /// for the tracks a [play] or [record] called off, and [channel] may be
+  /// stopped itself. Calling off [channel] calls all of it off. In Sync the
+  /// primary track always takes the others along. A track stopped alone stays
+  /// stopped when the rig later starts again from a full stop.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => _engine
+      .stopTrackWhen(
+        when.toEngine,
+        channel: channel,
+        fadeSeconds: fadeSeconds,
+        all: all,
+      )
+      .toRepo;
+
   /// The Rec-mode Stop's mute (#1773, [AudioEngine.spareTail]): the next
   /// mute of track [channel], landing on it stopped, lets the Post tail its
   /// Stop set ringing drain. It reserves room for the [following] commands
@@ -4951,8 +4982,11 @@ class LooperRepository {
     return _engine.spareTail(channel: channel, following: following).toRepo;
   }
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0}) {
+  /// Resumes playback of track [channel], in phase with the loop. With
+  /// [aligned] it plays from its own beginning instead, and waits for the
+  /// loop's next top while the loop runs ([Track.wait]); a second call while
+  /// it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false}) {
     if (_transportReserved) return EngineResult.notReady;
     final tracks = _engine.snapshot().tracks;
     if (channel >= 0 &&
@@ -4964,7 +4998,7 @@ class LooperRepository {
     // Play waits for an admitted pair; an owed pair never blocks playback.
     return !recordStartSettingsSettled
         ? EngineResult.notReady
-        : _engine.play(channel: channel).toRepo;
+        : _engine.play(channel: channel, aligned: aligned).toRepo;
   }
 
   /// Erases track [channel] (resets the master if all tracks empty), leaving a
@@ -7924,7 +7958,7 @@ class LooperRepository {
     if (!muted || !byStop) {
       _stopMuted.remove((channel, lane));
     } else if (!_laneShownMuted(channel, lane)) {
-      _stopMuted.add((channel, lane));
+      _stopMuted[(channel, lane)] = true;
     }
     _laneMute[(channel, lane)] = muted;
     return EngineResult.ok;

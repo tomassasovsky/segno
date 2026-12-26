@@ -128,6 +128,14 @@ void main() {
       expect(await client.checkConnectivity(), isTrue);
       client.internet = false;
       expect(await client.checkConnectivity(), isFalse);
+      expect(await client.checkWiredConnectivity(), isFalse);
+    });
+
+    test('has a cable in, which a desktop run can pull', () async {
+      final client = FakeWifiClient();
+      expect((await client.status()).wired?.connected, isTrue);
+      client.wired = null;
+      expect((await client.status()).wired, isNull);
     });
 
     test('remembers whether reconnects are held', () async {

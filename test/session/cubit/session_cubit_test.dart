@@ -237,6 +237,10 @@ void main() {
   /// What the mocked repository's fingerprint of the live rig reads; a test
   /// changes it to stand for an edit.
   var liveFingerprint = 'fp';
+
+  /// What [SessionRepository.editsFingerprint] reads; null follows
+  /// [liveFingerprint].
+  String? liveEdits;
   late LooperRepository looper;
   late PerformanceRepository performance;
   late MixSettingsCoordinator mixSettings;
@@ -273,6 +277,7 @@ void main() {
 
   setUp(() async {
     liveFingerprint = 'fp';
+    liveEdits = null;
     repository = _MockSessionRepository();
     when(repository.stopAudition).thenReturn(EngineResult.ok);
     when(repository.newSessionId).thenAnswer((_) async => 'new');
@@ -283,12 +288,20 @@ void main() {
         chains: any(named: 'chains'),
       ),
     ).thenAnswer((_) => liveFingerprint);
+    when(
+      () => repository.editsFingerprint(
+        settings: any(named: 'settings'),
+        stopMuted: any(named: 'stopMuted'),
+        chains: any(named: 'chains'),
+      ),
+    ).thenAnswer((_) => liveEdits ?? liveFingerprint);
     when(() => repository.releaseSessionId(any())).thenAnswer((_) async {});
     looper = _MockLooperRepository();
     performance = _MockPerformanceRepository();
     looperStates = StreamController<LooperState>.broadcast();
     when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
     when(() => looper.sessionRevision).thenReturn(0);
+    when(() => looper.stopMutedLanes).thenReturn(const {});
     when(() => looper.mixGeneration).thenReturn(0);
     addTearDown(looperStates.close);
     settings = SettingsRepository(store: FakeKeyValueStore());
@@ -1809,6 +1822,177 @@ void main() {
         expect(cubit.state.savedApart, apart);
         expect(cubit.state.takenName, 'taken');
         verifyNoSave();
+      });
+
+      group('followEdits (SEG-193)', () {
+        setUp(() {
+          liveEdits = 'edits';
+          when(() => looper.state).thenReturn(
+            const LooperState(status: EngineStatus(isConnected: true)),
+          );
+        });
+
+        Future<SessionCubit> saved() async {
+          stubOpen();
+          final cubit = build();
+          addTearDown(cubit.close);
+          cubit.emit(
+            const SessionState(currentSessionId: 'A', currentSessionName: 'A'),
+          );
+          await cubit.save();
+          clearInteractions(repository);
+          return cubit;
+        }
+
+        bool looked(SessionCubit cubit) {
+          cubit.followEdits();
+          return cubit.state.edited;
+        }
+
+        /// The next write runs [then] while it is on its way to the disk.
+        void duringWrite(void Function() then) =>
+            when(
+              () => repository.save(
+                any(),
+                chains: any(named: 'chains'),
+                settings: any(named: 'settings'),
+                name: any(named: 'name'),
+                captureStillValid: any(named: 'captureStillValid'),
+              ),
+            ).thenAnswer((_) async {
+              then();
+              return const Session(
+                sampleRate: 48000,
+                channels: 2,
+                baseLengthFrames: 0,
+                tracks: [],
+              );
+            });
+
+        test('marks an edit, a save clears it, and it saves nothing', () async {
+          final cubit = await saved();
+          expect(looked(cubit), isFalse);
+          final before = cubit.state;
+          liveFingerprint = liveEdits = 'edited';
+          expect(looked(cubit), isTrue);
+          expect(cubit.state.outcome, before.outcome);
+          expect(cubit.state.unsavedChanges, isFalse);
+          verifyNoSave();
+          await cubit.save();
+          expect(cubit.state.edited, isFalse);
+          expect(looked(cubit), isFalse);
+        });
+
+        test('an edit taken back is no longer marked', () async {
+          final cubit = await saved();
+          liveFingerprint = liveEdits = 'edited';
+          expect(looked(cubit), isTrue);
+          liveFingerprint = 'fp';
+          liveEdits = 'edits';
+          expect(looked(cubit), isFalse);
+        });
+
+        test('what a save writes and no edit changed is not marked', () async {
+          final cubit = await saved();
+          // Stop muted a track, or an input trim moved.
+          liveFingerprint = 'other';
+          expect(looked(cubit), isFalse);
+        });
+
+        test("a save after the player's own mute took the place of Stop's "
+            'leaves no mark', () async {
+          final cubit = await saved();
+          // Stop's mute, saved.
+          liveFingerprint = 'muted';
+          await cubit.save();
+          expect(looked(cubit), isFalse);
+          // The same mute as the player's: the save writes the same.
+          liveEdits = 'player muted';
+          await cubit.save();
+          expect(looked(cubit), isFalse);
+          // What is compared from here on is the last save's.
+          liveFingerprint = 'unmuted';
+          liveEdits = 'edits';
+          expect(looked(cubit), isTrue);
+        });
+
+        test('Stop or a trim while the save is written does not mark, and an '
+            'edit there does', () async {
+          final cubit = await saved();
+          duringWrite(() => liveFingerprint = 'stopped');
+          await cubit.save();
+          expect(looked(cubit), isFalse);
+          duringWrite(() => liveFingerprint = liveEdits = 'edited');
+          await cubit.save();
+          expect(looked(cubit), isTrue);
+        });
+
+        test('an Open that cannot take the fingerprint is marked until a '
+            'save', () async {
+          final cubit = await saved();
+          when(() => looper.applySession(any())).thenAnswer((_) async {
+            when(
+              () => repository.fingerprint(
+                settings: any(named: 'settings'),
+                chains: any(named: 'chains'),
+              ),
+            ).thenThrow(StateError('not now'));
+          });
+          await cubit.open('B');
+          expect(cubit.state.status, SessionStatus.success);
+          expect(cubit.state.currentSessionId, 'B');
+          expect(cubit.state.edited, isTrue);
+          expect(looked(cubit), isTrue);
+
+          when(
+            () => repository.fingerprint(
+              settings: any(named: 'settings'),
+              chains: any(named: 'chains'),
+            ),
+          ).thenAnswer((_) => liveFingerprint);
+          expect(looked(cubit), isTrue, reason: 'it may hold edits by now');
+          await cubit.save();
+          expect(cubit.state.edited, isFalse);
+          expect(looked(cubit), isFalse);
+        });
+
+        test("the outgoing session's mark never shows on the opened one, even "
+            'when its boot fails', () async {
+          final boot = _BootStore();
+          boot.release.complete();
+          settings = SettingsRepository(store: boot);
+          final cubit = await saved();
+          liveFingerprint = liveEdits = 'edited';
+          expect(looked(cubit), isTrue);
+          boot.fail = true;
+          final marks = <bool>[];
+          final states = cubit.stream
+              .where((state) => state.currentSessionId == 'B')
+              .listen((state) => marks.add(state.edited));
+          await cubit.open('B');
+          await pumpEventQueue();
+          await states.cancel();
+          expect(cubit.state.error, SessionError.bootPersistence);
+          expect(marks, isNotEmpty);
+          expect(marks, everyElement(isFalse));
+        });
+
+        test(
+          'keeps its answer while the mix settles or audio is stopped',
+          () async {
+            final cubit = await saved();
+            liveFingerprint = liveEdits = 'edited';
+            when(() => looper.mixSettingsSettled).thenReturn(false);
+            expect(looked(cubit), isFalse);
+            when(() => looper.mixSettingsSettled).thenReturn(true);
+            when(() => looper.state).thenReturn(const LooperState());
+            expect(looked(cubit), isFalse);
+            when(() => looper.state).thenReturn(
+              const LooperState(status: EngineStatus(isConnected: true)),
+            );
+            expect(looked(cubit), isTrue);
+          },
+        );
       });
 
       test('during a save the session counts as changed, and the save clears '
