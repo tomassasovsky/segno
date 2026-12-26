@@ -102,7 +102,10 @@ Future<EngineResult> _setTempo(
 /// take can start while it is open.
 class LoopTempoBlock extends StatelessWidget {
   /// Creates a [LoopTempoBlock].
-  const new({this.autofocus = false, super.key});
+  const new({required this.steps, this.autofocus = false, super.key});
+
+  /// The page's tempo steps, forgotten when this block changes the tempo.
+  final TempoSteps steps;
 
   /// Whether the encoder starts on Tap tempo.
   final bool autofocus;
@@ -113,6 +116,7 @@ class LoopTempoBlock extends StatelessWidget {
     final looper = context.read<LooperBloc>();
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || tempoLocked(looper.state)) return;
+    steps.reset();
     await _setTempo(tempo, notices, bpm);
   }
 
@@ -191,7 +195,12 @@ class LoopTempoBlock extends StatelessWidget {
                 key: const Key('loop_tempo_tap'),
                 label: l10n.loopTempoTap,
                 autofocus: autofocus,
-                onTap: lock.tempo ? null : context.read<TempoCubit>().tapTempo,
+                onTap: lock.tempo
+                    ? null
+                    : () {
+                        steps.reset();
+                        context.read<TempoCubit>().tapTempo();
+                      },
               ),
               const SizedBox(width: 10),
               Semantics(
@@ -426,14 +435,18 @@ class LoopCountInBlock extends StatelessWidget {
 /// it is dimmed, and a drag the lock lands under sets nothing.
 class LoopTempoMoveBlock extends StatefulWidget {
   /// Creates a [LoopTempoMoveBlock].
-  const new({super.key});
+  const new({required this.steps, super.key});
+
+  /// The page's tempo steps.
+  final TempoSteps steps;
 
   @override
   State<LoopTempoMoveBlock> createState() => _LoopTempoMoveBlockState();
 }
 
 class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
-  final _steps = TempoSteps();
+  /// How many tempos were refused; a new one ends a held step.
+  int _refusals = 0;
   double? _draft;
   double? _opening;
 
@@ -454,7 +467,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
     setState(() => _draft = null);
     final looper = context.read<LooperBloc>().state;
     if (bpm == null || tempoLocked(looper)) return;
-    _steps.reset();
+    widget.steps.reset();
     unawaited(_set(bpm));
   }
 
@@ -464,13 +477,15 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
       context.read<NoticesCubit>(),
       bpm,
     );
-    if (!result.isOk) _steps.reset();
+    if (!mounted || result.isOk) return;
+    widget.steps.reset();
+    setState(() => _refusals++);
   }
 
   /// [delta] BPM away from [live], the tempo the page shows.
   void _step(double live, double delta) {
     if (tempoLocked(context.read<LooperBloc>().state)) return;
-    final bpm = _steps.step(live, delta);
+    final bpm = widget.steps.step(live, delta);
     if (bpm != null) unawaited(_set(bpm));
   }
 
@@ -508,6 +523,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                 faster: false,
                 width: 84,
                 height: 56,
+                refusal: _refusals,
                 onStep: (delta) => _step(live, delta),
               ),
               Expanded(
@@ -518,11 +534,18 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                     value: fraction,
                     label: words(bpm),
                     semanticLabel: l10n.loopTempoSliderLabel,
-                    labelOf: (fraction) => words(_bpmOf(fraction)),
+                    // Where a step lands, which with no tempo is around the
+                    // one it starts from.
+                    labelOf: (fraction) => words(
+                      bpm > 0
+                          ? _min + fraction * (_max - _min)
+                          : kStartingTempo + (fraction > 0 ? 1 : -1),
+                    ),
+                    onStep: (by) => _step(live, by.toDouble()),
                     step: 1 / (_max - _min),
                     low: '${_min.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
                     high: '${_max.toStringAsFixed(0)} ${l10n.loopTempoBpmUnit}',
-                    jumpsOnTap: false,
+                    jumpsToTouch: false,
                     onChanged: locked
                         ? null
                         : (fraction) =>
@@ -538,6 +561,7 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                 faster: true,
                 width: 84,
                 height: 56,
+                refusal: _refusals,
                 onStep: (delta) => _step(live, delta),
               ),
             ],
@@ -554,11 +578,15 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
 /// locked.
 class LoopTempoToolsBlock extends StatelessWidget {
   /// Creates a [LoopTempoToolsBlock].
-  const new({super.key});
+  const new({required this.steps, super.key});
+
+  /// The page's tempo steps, forgotten when this block changes the tempo.
+  final TempoSteps steps;
 
   /// Back to no tempo, or the notice saying why the lock keeps it.
   Future<void> _clear(BuildContext context) async {
     final notices = context.read<NoticesCubit>();
+    steps.reset();
     final result = await context.read<TempoCubit>().clearTempo();
     if (result.isOk) return;
     notices.show(
@@ -582,6 +610,10 @@ class LoopTempoToolsBlock extends StatelessWidget {
     final locked = context.select<LooperBloc, bool>(
       (bloc) => tempoLocked(bloc.state),
     );
+    VoidCallback scale(VoidCallback change) => () {
+      steps.reset();
+      change();
+    };
     return SetupBlock(
       title: l10n.setupLoopTempoToolsTitle,
       explain: l10n.explainBars,
@@ -596,7 +628,7 @@ class LoopTempoToolsBlock extends StatelessWidget {
                 child: SetupButton(
                   key: const Key('loop_tempo_halve'),
                   label: l10n.loopTempoHalve,
-                  onTap: scaling.halve ? tempo.halveLoopBars : null,
+                  onTap: scaling.halve ? scale(tempo.halveLoopBars) : null,
                 ),
               ),
               const SizedBox(width: 10),
@@ -605,7 +637,7 @@ class LoopTempoToolsBlock extends StatelessWidget {
                 child: SetupButton(
                   key: const Key('loop_tempo_double'),
                   label: l10n.loopTempoDouble,
-                  onTap: scaling.double ? tempo.doubleLoopBars : null,
+                  onTap: scaling.double ? scale(tempo.doubleLoopBars) : null,
                 ),
               ),
               const Spacer(),
