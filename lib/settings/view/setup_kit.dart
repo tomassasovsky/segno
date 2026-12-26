@@ -1205,6 +1205,7 @@ class SetupLinkRow extends StatelessWidget {
     this.explain,
     this.value,
     this.sub,
+    this.off,
     this.last = false,
     this.leading,
     this.minHeight = 76,
@@ -1228,6 +1229,10 @@ class SetupLinkRow extends StatelessWidget {
   /// The line under the label.
   final String? sub;
 
+  /// Why the row cannot be opened, in place of [sub]: the row fades and this
+  /// stays readable. Null while it can be.
+  final String? off;
+
   /// Whether it is the last row (no rule under it).
   final bool last;
 
@@ -1246,7 +1251,8 @@ class SetupLinkRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
-    final sub = this.sub;
+    final sub = off ?? this.sub;
+    final opacity = off == null ? 1.0 : 0.4;
     return Explained(
       title: label,
       text: explain,
@@ -1280,11 +1286,14 @@ class SetupLinkRow extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ExplainMark(
-                        title: Text(
-                          label,
-                          style: SetupText.rowLabel(context)
-                              .copyWith(fontSize: labelSize),
+                      Opacity(
+                        opacity: opacity,
+                        child: ExplainMark(
+                          title: Text(
+                            label,
+                            style: SetupText.rowLabel(context)
+                                .copyWith(fontSize: labelSize),
+                          ),
                         ),
                       ),
                       if (sub != null) ...[
@@ -1313,11 +1322,14 @@ class SetupLinkRow extends StatelessWidget {
                   trailing,
                 ],
                 const SizedBox(width: 14),
-                SetupGlyphIcon(
-                  SetupGlyph.chevron,
-                  size: 26,
-                  stroke: 2.6,
-                  color: context.setupPalette.dim,
+                Opacity(
+                  opacity: opacity,
+                  child: SetupGlyphIcon(
+                    SetupGlyph.chevron,
+                    size: 26,
+                    stroke: 2.6,
+                    color: context.setupPalette.dim,
+                  ),
                 ),
               ],
             ),

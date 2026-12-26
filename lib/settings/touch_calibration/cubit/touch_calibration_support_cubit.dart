@@ -4,12 +4,27 @@ import 'package:bloc/bloc.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
-/// Whether this console can calibrate touch. False until [load] answers,
-/// and when it cannot answer.
-class TouchCalibrationSupportCubit extends Cubit<bool> {
+/// Whether this device can calibrate touch.
+enum TouchCalibrationSupport {
+  /// Not answered yet.
+  checking,
+
+  /// It can.
+  supported,
+
+  /// It cannot.
+  unsupported,
+
+  /// The question itself failed, so it is not known.
+  failed,
+}
+
+/// Asks once whether this device can calibrate touch.
+class TouchCalibrationSupportCubit extends Cubit<TouchCalibrationSupport> {
   /// Creates a [TouchCalibrationSupportCubit] over the calibration
   /// repository.
-  new({required this._calibration, required this._log}) : super(false);
+  new({required this._calibration, required this._log})
+    : super(TouchCalibrationSupport.checking);
 
   final TouchCalibrationRepository _calibration;
   final LogSink _log;
@@ -27,8 +42,14 @@ class TouchCalibrationSupportCubit extends Cubit<bool> {
         error: error,
         stack: stack,
       );
+      if (!isClosed) emit(TouchCalibrationSupport.failed);
       return;
     }
-    if (!isClosed) emit(supported);
+    if (isClosed) return;
+    emit(
+      supported
+          ? TouchCalibrationSupport.supported
+          : TouchCalibrationSupport.unsupported,
+    );
   }
 }

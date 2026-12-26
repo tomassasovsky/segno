@@ -323,6 +323,40 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // Displays on the console, whose Stage block has no Keyboard shortcuts:
+  // touch calibration on offer, unavailable, and with the readout unplugged.
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es', Locale('es'), false),
+    ('en_large', Locale('en'), true),
+    ('es_large', Locale('es'), true),
+  ]) {
+    for (final touch in const ['offered', 'unavailable', 'unplugged']) {
+      testWidgets('displays_console_${touch}_$name', (tester) async {
+        final harness = DestinationHarness();
+        if (touch != 'unavailable') {
+          harness.touch = FakeTouchCalibrationClient();
+        }
+        if (touch == 'unplugged') harness.outputs.status['HDMI-A-2'] = false;
+        await harness.pump(
+          tester,
+          isConsole: true,
+          locale: locale,
+          largeText: large,
+        );
+        unawaited(openDisplaySettings());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_console_${touch}_$name.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
   // Displays when the readout's window did not open: the failure in red
   // under Readout, with Try again beside the switch.
   testWidgets('displays_waveform_failed', (tester) async {
