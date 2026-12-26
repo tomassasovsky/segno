@@ -38,6 +38,8 @@ typedef struct le_note_timed {
   uint8_t how[LE_NOTE_KEYS];     /* where each key it is given stands */
   float velocity[LE_NOTE_KEYS];  /* and what it was struck at, and when */
   double since[LE_NOTE_KEYS];
+  uint32_t turn[LE_NOTE_KEYS]; /* which strike it was, of `strikes` */
+  uint32_t strikes;
   double until[LE_NOTE_KEYS]; /* when a key it plays ends; below 0: silent */
   int fresh; /* Note Length: no key of those held has been let go */
   /* the Arpeggiator: the keys in the order it plays them, where in that it
@@ -48,6 +50,7 @@ typedef struct le_note_timed {
   double next, again; /* the next step; the next start of the pattern */
   double ramp;        /* when the velocities were last started again */
   double top;
+  int alone; /* its beats are its own: the song has none */
 } le_note_timed;
 
 /* 0 up to 1, never 1. */

@@ -176,7 +176,7 @@ static void inwards(le_note_timed* t, const uint8_t* up, int32_t n) {
 static void in_order_struck(le_note_timed* t, const uint8_t* up, int32_t n) {
   for (int32_t i = 0; i < n; ++i) {
     int32_t at = t->len++;
-    for (; at > 0 && t->since[t->pattern[at - 1]] > t->since[up[i]]; --at) {
+    for (; at > 0 && t->turn[t->pattern[at - 1]] > t->turn[up[i]]; --at) {
       t->pattern[at] = t->pattern[at - 1];
     }
     t->pattern[at] = up[i];
@@ -266,7 +266,20 @@ static double moved(double at, double every, double by, double now) {
 static int synced(const le_note_timed* t) { return whole(t, LE_NFX_ARP_SYNC); }
 
 void le_note_timed_follow(le_note_timed* t, const le_note_time* time) {
-  if (t->len == 0 || !time->grid || fabs(time->top - t->top) < SAME) return;
+  if (t->len == 0) return;
+  if (!time->grid) {
+    t->alone = 1;
+    return;
+  }
+  if (t->alone) {
+    /* the song starts, and so do its beats: the first may be now */
+    t->alone = 0;
+    t->top = time->top;
+    if (synced(t)) t->next = multiple(t->top, step_of(t, time), time->now, 0);
+    t->again = multiple(t->top, again_after(t, time), time->now, 1);
+    return;
+  }
+  if (fabs(time->top - t->top) < SAME) return;
   const double by = time->top - t->top;
   t->top = time->top;
   if (synced(t)) t->next = moved(t->next, step_of(t, time), by, time->now);
@@ -283,6 +296,7 @@ static void start(le_note_timed* t, const le_note_time* time) {
   restart(t);
   t->last = -1;
   t->ramp = time->now;
+  t->alone = !time->grid;
   t->top = time->grid ? time->top : time->now;
   t->next = synced(t) ? multiple(t->top, step_of(t, time), time->now, 0) : time->now;
   t->again = multiple(t->top, again_after(t, time), time->now, 1);
@@ -303,6 +317,7 @@ static void arp_on(le_note_timed* t, const le_note_time* time, int32_t key, floa
   t->how[key] = was == LATCHED ? DROPPED : HELD;
   t->velocity[key] = velocity;
   t->since[key] = time->now;
+  t->turn[key] = ++t->strikes;
   build(t);
   if (was != AWAY) return;
   uint8_t up[KEYS];
@@ -323,8 +338,8 @@ static void arp_off(le_note_timed* t, int32_t key) {
     t->how[key] = LATCHED;
     return;
   }
-  /* the key it is at goes: the one after it is next */
-  if (t->index >= 0 && t->pattern[place(t)] == key) {
+  /* the key it is at, Offset aside, goes: the one after it is next */
+  if (t->index >= 0 && t->index < t->len && t->pattern[t->index] == key) {
     t->index = t->index > 0 ? t->index - 1 : t->len - 1;
   }
   build(t);
@@ -425,8 +440,14 @@ void le_note_timed_on(le_note_timed* t, const le_note_time* time, int32_t key, f
 
 void le_note_timed_off(le_note_timed* t, const le_note_time* time, int32_t key,
                        le_note_fx_play play, void* to) {
-  if (t->kind == LE_NOTE_FX_ARPEGGIATOR) arp_off(t, key);
-  else length_off(t, time, key, play, to);
+  if (t->kind != LE_NOTE_FX_ARPEGGIATOR) {
+    length_off(t, time, key, play, to);
+    return;
+  }
+  /* let go at the instant it was struck, with a step due then: it is heard */
+  const int tapped = t->how[key] == HELD && t->since[key] == time->now;
+  if (tapped && t->next <= time->now + SAME) arp_step(t, time, 0.0, play, to);
+  arp_off(t, key);
 }
 
 double le_note_timed_next(const le_note_timed* t) {

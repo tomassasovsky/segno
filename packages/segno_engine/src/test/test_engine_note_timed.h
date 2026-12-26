@@ -110,6 +110,11 @@ static void test_arp_orders(void) {
   tmd_on(64, 60);
   tmd_run(400);
   CHECK(tmd_struck("67 64 67 60 64"));
+  /* all at one instant too */
+  arp_begin(LE_NFX_ARP_MODE, 13, 0, 13);
+  tmd_chord();
+  tmd_run(310);
+  CHECK(tmd_struck("67 60 71 64"));
   arp_begin(LE_NFX_ARP_MODE, 14, LE_NFX_ARP_OCTAVES, 1);
   tmd_on(60, 60);
   tmd_on(64, 60);
@@ -215,6 +220,25 @@ static void test_arp_keys(void) {
   tmd_off(67);
   tmd_run(300);
   CHECK(tmd_struck(""));
+  /* with an Offset the place it is at stays, whichever key sounds there */
+  arp_begin(LE_NFX_ARP_OFFSET, 1, LE_NFX_ARP_OCTAVES, 1);
+  tmd_on(60, 100);
+  tmd_on(64, 100);
+  tmd_on(67, 100);
+  tmd_run(10);
+  tmd_off(64);
+  tmd_run(100);
+  CHECK(tmd_struck("64 60"));
+  /* struck and let go at one instant: heard if a step is due then */
+  arp_begin(LE_NFX_ARP_GATE, 10, 0, 0);
+  tmd_on(60, 100);
+  tmd_off(60);
+  tmd_run(50);
+  CHECK(g_tmd.n == 2 && g_tmd.at[0] == 0 && g_tmd.at[1] == 10);
+  tmd_on(60, 100);
+  tmd_off(60);
+  tmd_run(200);
+  CHECK(g_tmd.n == 2 && !le_note_fx_waits(g_tmd.fx));
   /* Hold: it goes on until a key is struck with none held */
   arp_begin(LE_NFX_ARP_HOLD, 1, 0, 0);
   tmd_on(60, 100);
@@ -510,37 +534,80 @@ static void test_rack_plays_on_release(void) {
   rck_end();
 }
 
+/* An engine with a stopped loop of 4 beats, 24000 frames each, and a slot that
+ * plays quarter-note steps of a hundredth of their length. */
+static le_engine* tmd_engine(es_out* o) {
+  le_engine* e = es_rig(o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+  const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  float d[LE_DRIFT_PARAMS];
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, d, LE_DRIFT_PARAMS) == LE_OK);
+  d[LE_DRIFT_ENV1_RELEASE] = 0.001f;
+  const int32_t arp = LE_NOTE_FX_ARPEGGIATOR;
+  const float v[LE_NFX_ARP_PARAMS] = {[LE_NFX_ARP_SYNC] = 1, [LE_NFX_ARP_RATE] = 10,
+                                      [LE_NFX_ARP_GATE] = 1};
+  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_add_rack_chain(e, 0, &c, d) == 0);
+  CHECK(le_engine_set_rack_chain_note_effects(e, 0, 0, &arp, 1, v) == LE_OK);
+  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  return e;
+}
+
+/* Runs up to `max` frames; how many until the slot sounds, or -1. */
+static int32_t tmd_heard(le_engine* e, int32_t max) {
+  for (int32_t at = 0; at < max; at += 128) {
+    es_run(e, 128, 0);
+    const float* bus = le_instrument_bus(e, 0, 0);
+    for (int32_t f = 0; f < 128; ++f) {
+      if (fabsf(bus[f]) > 1e-5f) return at + f;
+    }
+  }
+  return -1;
+}
+
 /* A slot's arpeggio follows the loop: a key struck between two beats waits
  * for the next. */
 static void test_engine_arpeggio_on_the_loop(void) {
   printf("test_engine_arpeggio_on_the_loop\n");
   static es_out o;
-  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
-  const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
-  const int32_t arp = LE_NOTE_FX_ARPEGGIATOR;
-  const float v[LE_NFX_ARP_PARAMS] = {[LE_NFX_ARP_SYNC] = 1, [LE_NFX_ARP_RATE] = 10,
-                                      [LE_NFX_ARP_GATE] = 50};
-  CHECK(le_engine_begin_instrument_rack(e, 0) == LE_OK);
-  CHECK(le_engine_add_rack_chain(e, 0, &c, NULL) == 0);
-  CHECK(le_engine_set_rack_chain_note_effects(e, 0, 0, &arp, 1, v) == LE_OK);
-  CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
-  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
+  le_engine* e = tmd_engine(&o);
   CHECK(le_engine_play(e, 0) == LE_OK);
   es_run(e, 128, 0);
-  const le_rack* rack = (const le_rack*)le_instruments_device(e, LE_INST_DEVICE_RACK, 0);
   while (e->clock.position < 90112) es_run(e, 128, 0); /* 3.75 beats in */
-  CHECK(rack->time.grid);
   CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
-  int32_t heard = -1;
-  for (int32_t i = 0; i < 200 && heard < 0; ++i) {
-    const int32_t at = e->clock.position;
-    es_run(e, 128, 0);
-    const float* bus = le_instrument_bus(e, 0, 0);
-    for (int32_t f = 0; f < 128 && heard < 0; ++f) {
-      if (fabsf(bus[f]) > 1e-5f) heard = at + f;
-    }
-  }
-  CHECK(heard % 96000 < 200); /* at the loop's top */
+  const int32_t wait = 96000 - e->clock.position, heard = tmd_heard(e, 25600);
+  CHECK(heard >= wait && heard < wait + 200); /* at the loop's top */
+  le_engine_destroy(e);
+}
+
+/* One that goes on while the loops are stopped plays on their first beat. */
+static void test_engine_arpeggio_as_loops_start(void) {
+  printf("test_engine_arpeggio_as_loops_start\n");
+  static es_out o;
+  le_engine* e = tmd_engine(&o);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
+  CHECK(tmd_heard(e, 256) >= 0);
+  es_run(e, 128 * 80, 0);
+  CHECK(tmd_heard(e, 128) == -1);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  const int32_t heard = tmd_heard(e, 25600);
+  CHECK(heard >= 0 && heard < 200);
+  le_engine_destroy(e);
+}
+
+/* And a count-in over stopped loops has beats. */
+static void test_engine_arpeggio_on_the_count(void) {
+  printf("test_engine_arpeggio_on_the_count\n");
+  static es_out o;
+  le_engine* e = tmd_engine(&o);
+  CHECK(le_engine_set_record_start(e, 1, 0, LE_RECORD_START_COUNT_IN) == LE_OK);
+  es_run(e, 128, 0);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  es_run(e, 128 * 100, 0); /* half a beat */
+  CHECK(e->count_in_total == 96000 && e->count_in_elapsed > 0);
+  CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
+  const int32_t wait = 24000 - e->count_in_elapsed, heard = tmd_heard(e, 25600);
+  CHECK(heard >= wait && heard < wait + 200);
   le_engine_destroy(e);
 }
 
@@ -557,4 +624,6 @@ static void run_note_timed_tests(void) {
   test_rack_arpeggio();
   test_rack_plays_on_release();
   test_engine_arpeggio_on_the_loop();
+  test_engine_arpeggio_as_loops_start();
+  test_engine_arpeggio_on_the_count();
 }

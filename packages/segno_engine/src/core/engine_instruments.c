@@ -1332,17 +1332,18 @@ static le_inst_beat song_beat(le_engine* e) {
   const double unit = 4.0 / den;
   le_inst_beat b = {.frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
   const int32_t mode = load_i32(&e->a_looper_mode);
+  if (e->count_in_total > 0) {
+    b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;
+    b.running = !e->clock_wait;
+    return b;
+  }
   if (e->clock.length > 0) {
-    if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG || e->transport_held) return b;
+    /* not the transport_held latch, which clears only after the first frame */
+    if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG || le_transport_held(e)) return b;
     if (e->grid_total_beats > 0) b.frame = e->grid_total_beats * unit / e->clock.length;
     b.at = e->clock.position * b.frame;
     b.lap = e->clock.length * b.frame;
     b.running = 1;
-    return b;
-  }
-  if (e->count_in_total > 0) {
-    b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;
-    b.running = !e->clock_wait;
     return b;
   }
   for (int32_t t = 0; t < e->track_count && !b.running; ++t) {

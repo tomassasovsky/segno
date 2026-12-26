@@ -5086,6 +5086,21 @@ static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   return -1;
 }
 
+/* Whether the transport is HELD: no track is playing, recording, or
+ * overdubbing, so the loop clock sits at the top (advance_transport_frame's
+ * idle branch). The audio-thread twin of le_transport_active on the control
+ * side — the unpark rule below fires only from this state. */
+static inline int le_transport_held(le_engine* e) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const int32_t st = load_i32(&e->tracks[c].a_state);
+    if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
+        st == LE_TRACK_OVERDUBBING) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 /* Forgets the anchor and any tempo change it was following (#1228 Part 3b). */
 static inline void le_clock_lock_drop(le_engine* e) {
   e->lock_on = 0;
