@@ -309,6 +309,34 @@ static void test_take_gives_up_old_steps(void) {
   }
 }
 
+/* With memory to spare the limit of a take over a long loop goes from one
+ * length to the next ahead of it, up to four loops. */
+static void test_take_over_a_long_loop(void) {
+  printf("test_take_over_a_long_loop\n");
+  const int32_t base = 40 * TAKE_RATE;
+  for (int mode = 0; mode < 2; ++mode) {
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, 5 * base) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, mode ? LE_LOOPER_MODE_BAND
+                                            : LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    le_test_mem_available_hook = mem_avail_fixed;
+    g_mem_avail = (int64_t)8 << 30;
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    take_run(e, 0, base, -1);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    take_run(e, -1, base, -1);
+    CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == base);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    CHECK(le_take_cap(e, 1) == 2 * base);
+    take_run(e, 0, 6 * base, 1);
+    CHECK(le_take_cap(e, 1) == 4 * base);
+    CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 4 * base);
+    le_test_mem_available_hook = test_mem_unknown;
+    le_engine_destroy(e);
+  }
+}
+
 /* A length in bars has to fit whole when Record is pressed. */
 static void test_take_of_a_fixed_length(void) {
   printf("test_take_of_a_fixed_length\n");
@@ -407,6 +435,7 @@ static void test_take_handed_over(void) {
 static void run_take_tests(void) {
   test_take_without_the_first_track();
   test_take_gives_up_old_steps();
+  test_take_over_a_long_loop();
   test_take_of_a_fixed_length();
   test_take_is_whole_bars_of_another_clock();
   test_take_handed_over();
