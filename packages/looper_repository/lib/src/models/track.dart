@@ -45,6 +45,7 @@ class Track extends Equatable {
     this.volume = 1,
     this.fade = const FadeImage(),
     this.reversed = false,
+    this.headRate = 1,
     this.transpose = (stored: 0, effective: 0),
     this.transposeRefused = false,
     this.followTempoOverride,
@@ -98,6 +99,11 @@ class Track extends Equatable {
   /// with the material. A reversed track refuses punch-ins
   /// (`EngineResult.reversed`).
   final bool reversed;
+
+  /// Source frames read per song frame: Speed and the tempo the track follows,
+  /// both counted. One pass of [lengthFrames] lasts
+  /// `lengthFrames / sampleRate / headRate` seconds.
+  final double headRate;
 
   /// The track's Transpose (#1179): `stored` is the pitch the player set,
   /// `effective` the pitch sounding — 0 while the render is pending or
@@ -338,6 +344,7 @@ class Track extends Equatable {
     volume,
     fade,
     reversed,
+    headRate,
     transpose,
     transposeRefused,
     followTempoOverride,

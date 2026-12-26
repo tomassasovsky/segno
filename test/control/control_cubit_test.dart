@@ -4280,6 +4280,97 @@ void main() {
       });
     });
 
+    // What is heard after it, in every looper mode, is
+    // resume_all_native_test.dart.
+    group('resumeAll', () {
+      const stopped = [
+        Track(
+          state: TrackState.stopped,
+          muted: true,
+          lengthFrames: 48000,
+          lanes: [Lane(muted: true, mutedByStop: true), Lane(muted: true)],
+        ),
+        Track(
+          channel: 1,
+          state: TrackState.stopped,
+          muted: true,
+          lengthFrames: 48000,
+          lanes: [Lane(muted: true)],
+        ),
+      ];
+
+      setUp(() {
+        when(
+          () => looper.setLaneMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+          ),
+        ).thenReturn(EngineResult.ok);
+      });
+
+      test('unmutes only the lanes a Stop muted, then plays every take', () {
+        when(() => looper.laneCount(0)).thenReturn(2);
+        setEngine(_tracksWith(stopped));
+        cubit.resumeAll();
+        verifyInOrder([
+          () => looper.setLaneMute(muted: false, channel: 0, lane: 0),
+          () => looper.play(),
+          () => looper.play(channel: 1),
+        ]);
+        verifyNever(
+          () => looper.setLaneMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+            lane: any(named: 'lane'),
+          ),
+        );
+        verifyNever(
+          () => looper.setMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+          ),
+        );
+      });
+
+      test('starts nothing when a mute it must take back is refused', () {
+        setEngine(_tracksWith(stopped));
+        when(() => looper.setLaneMute(muted: false, channel: 0, lane: 0))
+            .thenReturn(EngineResult.notReady);
+        cubit.resumeAll();
+        verifyNever(() => looper.play(channel: any(named: 'channel')));
+      });
+
+      test('works whatever mode and track the console is on', () {
+        setEngine(_tracksWith(stopped));
+        cubit
+          ..selectTrack(5)
+          ..setMode(InteractionMode.custom)
+          ..resumeAll();
+        verify(() => looper.play()).called(1);
+        verify(() => looper.play(channel: 1)).called(1);
+        expect(cubit.state.cursor, 5);
+        expect(cubit.state.mode, InteractionMode.custom);
+      });
+
+      test('leaves a take being recorded beside stopped tracks alone', () {
+        setEngine(
+          _tracksWith([
+            ...stopped,
+            const Track(
+              channel: 2,
+              state: TrackState.recording,
+              lengthFrames: 512,
+            ),
+          ]),
+          looperMode: LooperMode.free,
+        );
+        cubit.resumeAll();
+        verify(() => looper.play(channel: 1)).called(1);
+        verifyNever(() => looper.play(channel: 2));
+      });
+    });
+
     group('stop', () {
       test(
         'Rec Stop cancels before snapshot publication without toggling record',
