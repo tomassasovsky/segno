@@ -605,4 +605,87 @@ void main() {
       await rig.close();
     }
   });
+
+  group('an assigned all-tracks Fade moves the tracks together (SEG-155)', () {
+    /// Stomps All tracks · Fade over [fades], one per recorded track, and
+    /// returns the tracks it toggled.
+    Future<Set<int>> stomped(
+      Map<int, le.FadeImage> fades, {
+      Set<int> muted = const {},
+      Set<int> stopped = const {},
+    }) async {
+      final rig = _Rig(recorded: fades.keys.toSet());
+      try {
+        await rig.fade.load();
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              if (fades[channel] case final fade?)
+                TrackSnapshot(
+                  state: stopped.contains(channel)
+                      ? le.TrackState.stopped
+                      : le.TrackState.playing,
+                  volume: 1,
+                  muted: muted.contains(channel),
+                  lengthFrames: 48000,
+                  undoDepth: 0,
+                  rms: 0,
+                  peak: 0,
+                  fade: fade,
+                )
+              else
+                const TrackSnapshot.empty(),
+          ],
+        );
+        await rig.control.setPedalSetup(
+          const PedalSetup().withCustom(
+            PedalButton.clear,
+            bank: 0,
+            pair: const ControlGesturePair(
+              press: TrackOperationAction(
+                operation: TrackOperation.fade,
+                scope: AllTracksScope(),
+              ),
+            ),
+          ),
+        );
+        rig.control.setMode(InteractionMode.custom);
+        rig.ticks.add(null);
+        await _pump();
+        rig.link.press(PedalButton.clear, down: true);
+        await _pump(const Duration(milliseconds: 50));
+        rig.link.press(PedalButton.clear, down: false);
+        await _pump();
+        expect(rig.control.state.footFadeFailure, 0);
+        return {for (final (channel, _) in rig.engine.toggles) channel};
+      } finally {
+        await rig.close();
+      }
+    }
+
+    const up = le.FadeImage();
+    const out = le.FadeImage(amount: 0, target: 0);
+    const fadingIn = le.FadeImage(amount: 0.5);
+    const fadingOut = le.FadeImage(amount: 0.5, target: 0);
+
+    test('one up: it fades out, those already out stay out', () async {
+      expect(await stomped({0: up, 1: out, 4: fadingOut}), {0});
+    });
+
+    test('one fading in: it turns back out', () async {
+      expect(await stomped({0: fadingIn, 1: out}), {0});
+    });
+
+    test('all out or fading out: all fade in', () async {
+      expect(await stomped({0: out, 1: fadingOut, 4: out}), {0, 1, 4});
+    });
+
+    test('muted and stopped tracks fade and count as the others', () async {
+      expect(await stomped({0: up, 1: up, 4: out}, muted: {0}, stopped: {1}), {
+        0,
+        1,
+      });
+      expect(await stomped({0: out, 1: out}, muted: {0}, stopped: {1}), {0, 1});
+    });
+  });
 }

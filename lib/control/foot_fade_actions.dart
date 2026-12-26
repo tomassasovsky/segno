@@ -74,6 +74,19 @@ class FootFadeActions {
     return repository.toggleFade(channel: channel, seconds: seconds);
   }
 
+  /// The tracks one Fade over [channels] toggles, so they all end at the same
+  /// level. While any recorded one is up or fading in, those fade out and the
+  /// rest stay; once all are out or fading out, all fade in. Empty tracks are
+  /// left out.
+  List<int> together(List<int> channels) {
+    final recorded = [
+      for (final track in repository.state.tracks)
+        if (channels.contains(track.channel) && track.hasContent) track,
+    ];
+    final up = recorded.where((track) => track.fade.target > 0);
+    return [for (final track in up.isEmpty ? recorded : up) track.channel];
+  }
+
   /// One step shorter (-1) or longer (1); see [FadeSettings.step].
   Future<void> step(FootFadeSelection selection, int direction) async {
     if (durations == null) return;

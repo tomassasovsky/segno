@@ -1795,7 +1795,15 @@ void main() {
 
   // Foot Custom with the map a console starts with (#1908): both banks, and
   // bank A in Spanish.
-  for (final scene in ['bank_a', 'bank_b', 'spanish']) {
+  // The Fade all scenes put it on a press and on a hold (SEG-155).
+  for (final scene in [
+    'bank_a',
+    'bank_b',
+    'spanish',
+    'fade_all',
+    'fade_all_spanish',
+    'fade_all_large',
+  ]) {
     testWidgets('Foot Custom default map, $scene', (tester) async {
       seed(
         LooperState(
@@ -1816,12 +1824,30 @@ void main() {
           ],
         ),
       );
-      await tester.runAsync(() => control.setPedalSetup(PedalSetup.fresh));
+      const fadeAll = TrackOperationAction(
+        operation: TrackOperation.fade,
+        scope: AllTracksScope(),
+      );
+      final setup = scene.startsWith('fade_all')
+          ? PedalSetup.fresh
+                .withCustom(
+                  PedalButton.undo,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+                .withCustom(
+                  PedalButton.track1,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+          : PedalSetup.fresh;
+      await tester.runAsync(() => control.setPedalSetup(setup));
       control.setMode(InteractionMode.custom);
       if (scene == 'bank_b') control.toggleBank();
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene.endsWith('spanish') ? const Locale('es') : null,
+        largeText: scene.endsWith('large'),
       );
       expect(tester.takeException(), isNull);
       await expectLater(
