@@ -430,9 +430,10 @@ static int le_lane_take_standby(le_engine* e, le_lane* ln, int slot,
  * block of lag back, for the published position's age): each stretch of
  * play positions is mapped to its write position by the mixer's own
  * le_dub_write_index, so a stretch compensated across a segment boundary
- * lands at the end of that segment, as the callback writes it. The
- * stretches break where le_dub_write_index's segment or wrap changes:
- * every segment start, and [offset] past it. */
+ * lands at the end of that segment, as the callback writes it, and rounded out
+ * to the whole chunks an undo layer is filled by. The stretches break where
+ * le_dub_write_index's segment or wrap changes: every segment start, and
+ * [offset] past it. */
 static void le_prefault_dub_second(le_engine* e, int32_t channel, float* buf,
                                    int32_t len, int32_t at) {
   int32_t seg = load_i32(&e->a_clock_seg[channel]);
@@ -456,7 +457,10 @@ static void le_prefault_dub_second(le_engine* e, int32_t channel, float* buf,
     if (run > end - p) run = end - p;
     if (base + seg > len && run > len - q) run = len - q; /* a short last segment */
     const int32_t w = le_dub_write_index(base, pos, offset, seg);
-    le_rt_prefault(buf + w, (size_t)run * sizeof(float));
+    const int32_t from = w & ~(LE_DUB_CHUNK - 1);
+    int32_t to = (int32_t)((w + run + LE_DUB_CHUNK - 1) & ~(LE_DUB_CHUNK - 1));
+    if (to > len) to = len;
+    le_rt_prefault(buf + from, (size_t)(to - from) * sizeof(float));
     p += run;
   }
 }
@@ -1660,16 +1664,6 @@ void le_engine_drain_events(le_engine* engine) {
  * is closed and the workers are joined, so every field below is owned here;
  * le_engine_reopen_outcome has already ruled out a pending state command, a
  * pending cancel and a pending Clear mailbox. */
-/* Files one complete pre-pass image the audio thread could not hand off as a
- * committed layer, exactly as its retire event would have been. */
-static void le_reopen_file_slot(le_engine* engine, int32_t ch, int32_t slot) {
-  const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
-                            .evt = {ch, slot, engine->tracks[ch].dub_gen_audio,
-                                    engine->tracks[ch].dub_len,
-                                    LE_RETIRE_UNLOGGED}};
-  le_handle_retired(engine, &synth, 0);
-}
-
 void le_perf_stage_ending(le_engine* engine) {
   if (engine->perf.drain == NULL) return;
   le_perf_stage_queued(engine, 0);
@@ -1700,26 +1694,19 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
      * collected: complete its restore point now, while the mailbox and
      * clear_cmd_ack are intact (the runtime reset zeroes both). */
     le_collect_clear(engine, t);
-    /* Complete pre-pass images the audio thread could not hand off yet are
-     * committed layers. With the event ring full across two pass boundaries
-     * there can be TWO: the older pass parked in dub_retire_slot and the
-     * newer one frozen complete in the armed slot (le_dub_boundary returns
-     * early while a retire is stuck). File oldest first, so the undo order
-     * matches the order the passes were played. The live slot keeps whatever
-     * was written un-backed after them (the same merge spare starvation
-     * produces). */
-    if (t->dub_retire_slot >= 0) {
-      le_reopen_file_slot(engine, ch, t->dub_retire_slot);
+    /* Layers the audio thread could not hand off yet are filed exactly as
+     * their retire events would have been, oldest first, so the undo order
+     * matches the order the passes were played. There can be TWO: one on its
+     * way out and one whose pass ended behind it (le_dub_close). The live slot
+     * keeps whatever was written after the second (the same merge spare
+     * starvation produces). */
+    while (le_engine_reopen_layer(engine, ch)) {
+      const le_command synth = {.code = LE_EVT_LAYER_RETIRED,
+                                .evt = {ch, t->dub_retire_slot,
+                                        t->dub_gen_audio, t->dub_len,
+                                        LE_RETIRE_UNLOGGED}};
+      le_handle_retired(engine, &synth, 0);
       t->dub_retire_slot = -1;
-    }
-    le_engine_reopen_fold(engine, ch);
-    if (t->dub_slot >= 0 && t->dub_len > 0 && t->dub_count >= t->dub_len) {
-      /* A frozen complete FIRST pass of a rec/dub continuation still owes
-       * its image's tail fade (#730; a no-op otherwise). */
-      le_dub_fade_image_tail(engine, t, t->dub_slot);
-      le_file_pass_key(t, t->dub_slot);
-      le_reopen_file_slot(engine, ch, t->dub_slot);
-      t->dub_slot = -1;
     }
     /* The dub session ends with the device: posted-but-unarmed shadows return
      * to the pool, an undo tap queued behind the in-flight layer is dropped
@@ -1981,20 +1968,27 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
  * second the spare is first written a loop from now, so it is left to the
  * next drain, whose dub-session top-up (le_engine_drain_events) maps and
  * posts it once the pass has started: mapping 8 lanes of it on the press
- * cost milliseconds while the prefaulter held mmap_lock. */
+ * cost milliseconds while the prefaulter held mmap_lock. While the layer of
+ * the pass before is still on its way out, that one is outstanding too and
+ * the new pass needs the other. */
 static int32_t le_punch_in_shadows(le_engine* e, le_track* t) {
-  return le_track_settled_len(t) > le_head_frames(e) ? 1 : LE_DUB_SHADOWS;
+  return le_track_settled_len(t) > le_head_frames(e) &&
+                 !atomic_load_explicit(&t->a_layer_in_flight,
+                                       memory_order_acquire)
+             ? 1
+             : LE_DUB_SHADOWS;
 }
 
-/* Faults in, for a punch-in now, a shadow posted for a Sync or Band take that
- * needed none (le_capture_may_overdub): only the part that take reached is. */
-static void le_prefault_leftover_shadow(le_engine* e, int32_t channel) {
+/* Faults in, for a punch-in now, the shadows it finds posted: one posted for a
+ * Sync or Band take that needed none (le_capture_may_overdub), of which only
+ * the part that take reached is, or the spare of a dub session whose last
+ * layer is still on its way out, which was meant for a loop from then. */
+static void le_prefault_posted_shadows(le_engine* e, int32_t channel) {
   le_track* t = &e->tracks[channel];
-  if (t->outstanding_count == 0 || t->clear_restore_pending ||
-      atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire)) {
-    return;
+  if (t->clear_restore_pending) return;
+  for (int k = 0; k < t->outstanding_count; ++k) {
+    le_prefault_shadow(e, channel, t->outstanding_slots[k], 1, 0, 0, 0);
   }
-  le_prefault_shadow(e, channel, t->outstanding_slots[0], 1, 0, 0, 0);
 }
 
 /* One-time bookkeeping for an overdub punch-in (or arm) over existing content
@@ -2021,7 +2015,7 @@ static void le_begin_punch_in(le_engine* engine, int32_t channel, int defer_shad
   le_clear_redo(t);
   t->queued_undo = 0;
   if (!defer_shadows) {
-    le_prefault_leftover_shadow(engine, channel);
+    le_prefault_posted_shadows(engine, channel);
     le_post_dub_shadows(engine, channel, le_punch_in_shadows(engine, t));
   }
 }
@@ -2137,7 +2131,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   }
   le_clear_redo(t);
   t->queued_undo = 0;
-  le_prefault_leftover_shadow(e, channel);
+  le_prefault_posted_shadows(e, channel);
   for (int n = 0; n < missing; ++n) {
     const int slot = slots[n];
     for (int i = 0; i < t->undo_count; ++i) {
@@ -2147,7 +2141,10 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
       t->undo_count--;
       break;
     }
-    const int immediate = t->outstanding_count == 0;
+    /* What the pass writes at once: the first, or the one after the layer
+     * that is still on its way out. */
+    const int immediate =
+        t->outstanding_count == 0 || load_i32(&t->a_layer_in_flight);
     uint32_t standby_mask = 0;
     for (int l = 0; l < lanes; ++l) {
       if (!allocated[n][l]) continue;
