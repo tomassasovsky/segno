@@ -250,6 +250,23 @@ void main() {
     );
   });
 
+  test('leaves out an effect set to what the engine does not play', () {
+    for (final (device, name) in [
+      ('Compressor2', 'SideChain/OnOff'),
+      ('Compressor2', 'Live8LegacyMode'),
+      ('GlueCompressor', 'SideChain/OnOff'),
+    ]) {
+      AbletonSound? having(String value) => soundOf([
+        rackChain([
+          drift,
+          effect(device, {name: value}),
+        ]),
+      ]);
+      expect(having('false')!.effects, [effectOf(device)], reason: name);
+      expect(having('true'), isNull, reason: name);
+    }
+  });
+
   test('takes only exactly the effects this build plays', () {
     final reverb = effectOf('Reverb');
     expect(engineEffects([reverb])!.single.effect, InstrumentEffect.reverb);

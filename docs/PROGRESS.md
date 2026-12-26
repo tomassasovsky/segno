@@ -651,6 +651,8 @@ rules follow the Looper X.
   there, which Segno does not ship.
 - EQ Three always plays its flat response, as Live does whatever a preset
   stores for it.
+- A rack whose Compressor or Glue Compressor listens to another track, or
+  whose Compressor is in its Live 8 mode, does not play.
 - Three play late and Segno does not make up for it: Redux 64 frames (none
   in Eco), Glue Compressor 32 with oversampling, Compressor its look-ahead.
 - The heaviest, Echo with everything on, takes about 2.4% of one core of an

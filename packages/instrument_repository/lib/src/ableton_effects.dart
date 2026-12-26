@@ -11,7 +11,11 @@ const abletonChainMixer = 'AudioBranchMixerDevice';
 /// and its parameters by preset name in the engine's order.
 final class AbletonEffectTable {
   /// An effect table.
-  const new({required this.engine, required this.parameters});
+  const new({
+    required this.engine,
+    required this.parameters,
+    this.off = const [],
+  });
 
   /// The engine's effect.
   final InstrumentEffect engine;
@@ -20,9 +24,14 @@ final class AbletonEffectTable {
   /// engine's order: On first. The engine keeps each in its range.
   final List<String> parameters;
 
+  /// The switches of what the engine does not play, by their names in the
+  /// preset.
+  final List<String> off;
+
   /// The [device] effect storing [stored], or null when it does not store
-  /// every parameter as a finite number.
+  /// every parameter as a finite number, or has one of [off] on.
   AbletonEffect? effectOf(String device, Map<String, StoredValue> stored) {
+    if (off.any((name) => stored[name]?.raw == 'true')) return null;
     final values = <String, double>{};
     for (final name in parameters) {
       final value = switch (stored[name]?.raw) {
@@ -343,6 +352,7 @@ const Map<String, AbletonEffectTable> abletonEffects = {
   ),
   'Compressor2': AbletonEffectTable(
     engine: InstrumentEffect.compressor,
+    off: ['SideChain/OnOff', 'Live8LegacyMode'],
     parameters: [
       'On',
       'Threshold',
@@ -468,6 +478,7 @@ const Map<String, AbletonEffectTable> abletonEffects = {
   ),
   'GlueCompressor': AbletonEffectTable(
     engine: InstrumentEffect.glueCompressor,
+    off: ['SideChain/OnOff'],
     parameters: [
       'On',
       'Threshold',
