@@ -410,6 +410,8 @@ static void shf_set_tempo(void* p, float bpm) {
   d->beats = bpm;
   shf_wave_settings(d);
   shf_delay_settings(d);
+  /* before the first frame there is nothing to glide from */
+  if (d->ch[0].delay.held == 0) d->delay = d->delay_goal;
 }
 
 /* ---- what moves it ---- */

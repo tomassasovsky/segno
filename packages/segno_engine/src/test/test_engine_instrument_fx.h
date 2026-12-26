@@ -1402,6 +1402,10 @@ static void test_instrument_fx_shifter(void) {
   const double first = ifx_energy(g_ifx_out, 11900, 13900), second = ifx_energy(g_ifx_out, 23900, 25900);
   CHECK(ifx_energy(g_ifx_out, 0, 11900) < 1e-9);
   CHECK(first > 10.0 && second > 0.15 * first && second < 0.35 * first);
+  /* and from the first note on at the tempo there is */
+  ifx_run(SHF, v, NULL, 48000, N, 64, 80.0f, g_ifx_out);
+  CHECK(ifx_energy(g_ifx_out, 0, 17900) < 1e-9);
+  CHECK(ifx_energy(g_ifx_out, 17900, 19900) > 0.9 * first);
   /* a random wave moves the pitch, whatever its rate */
   for (int wave = 8; wave < 10; ++wave) {
     CHECK(le_inst_fx_defaults(SHF, v, LE_IFX_SHF_PARAMS) == LE_OK);
