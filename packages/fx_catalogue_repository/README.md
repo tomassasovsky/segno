@@ -37,8 +37,7 @@ Future<void> printFamilies(FxCatalogueSource source) async {
 ## Notes
 
 - `catalogue()` reads on its first call and keeps the result for the life of
-  the process. A read that fails is kept too, and every later call answers
-  the same error.
+  the process. A read that fails is dropped, and the next call reads again.
 - `presets()` reads only the files it is asked for. It answers null when the
   source cannot list its keys, or when one of the presets is missing or does
   not parse.

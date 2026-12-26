@@ -180,16 +180,6 @@ static void lim_coefficients(limiter* l) {
 }
 
 /* The modified Bessel function of the first kind, order 0. */
-static double lim_bessel(double x) {
-  double sum = 1.0, term = 1.0;
-  for (int k = 1; k < 40; ++k) {
-    const double half = x / (2.0 * k);
-    term *= half * half;
-    sum += term;
-  }
-  return sum;
-}
-
 /* The three points between two samples, by a sinc of 49 points in a Kaiser
  * window for 60 dB. */
 static void lim_make_taps(limiter* l) {
@@ -200,7 +190,7 @@ static void lim_make_taps(limiter* l) {
       const int i = p + 4 * j;
       const double at = 2.0 * i / 48.0 - 1.0;
       const double z = 3.141592653589793 * (i / 4.0 - 6.0);
-      h[j] = lim_bessel(beta * sqrt(1.0 - at * at)) * le_sin(z) / z;
+      h[j] = fx_bessel(beta * sqrt(1.0 - at * at)) * le_sin(z) / z;
       sum += h[j];
     }
     for (int j = 0; j < LIM_TAPS; ++j) l->taps[p][j] = (float)(h[j] / sum);
