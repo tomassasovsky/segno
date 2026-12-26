@@ -1442,6 +1442,9 @@ class AudioSetupCubit({
           : current.captureDeviceId,
       hasContent: looper.hasContent,
       engineStatus: engineStatus,
+      // An open that failed is over once the interface runs, whoever opened
+      // it: the recovery does when it is plugged in.
+      clearError: engineStatus.isConnected && engineStatus.devicePresent,
       status: engineStatus.isConnected
           ? AudioSetupStatus.running
           : current.status == AudioSetupStatus.error

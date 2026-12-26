@@ -178,11 +178,14 @@ void main() {
     expect(engine.lastConfig?.sampleRate, 44100);
     expect(engine.lastConfig?.maxLoopFrames, 5 * 60 * 44100);
     expect(setup.state.status, AudioSetupStatus.error);
+    expect(setup.state.error, AudioSetupError.openDeviceFailed);
     expectSaved();
     expect(await settings.loadAudioConfig(), saved);
 
     await plugIn();
     expect(setup.state.status, AudioSetupStatus.running);
+    expect(setup.state.error, isNull);
+    expect(setup.state.errorDetail, isNull);
     expectSaved();
   });
 
