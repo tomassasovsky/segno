@@ -4,7 +4,6 @@ library;
 import 'dart:io';
 
 import 'package:companion_protocol/companion_protocol.dart';
-import 'package:companion_repository/companion_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart' show EngineResult;
 import 'package:path/path.dart' as p;
@@ -39,17 +38,24 @@ void main() {
         rig.shown<InputInfo>(StateKeys.input(0), language: 'es').name,
         'Entrada 1',
       );
-      expect(
-        rig.bridge.view(boards: const {}, language: 'en', shelf: false).keys,
-        {
-          StateKeys.rig,
-          StateKeys.transport,
-          for (var channel = 0; channel < 8; channel++)
-            StateKeys.track(channel),
-          StateKeys.input(0),
-          StateKeys.input(1),
-        },
+      Iterable<String> keys() =>
+          rig.bridge.view(boards: const {}, language: 'en', shelf: false).keys;
+      // The console reads these from its disk first.
+      await rig.until(
+        () => keys().toSet().containsAll([StateKeys.sessions, StateKeys.takes]),
+        what: 'sessions and takes',
       );
+      expect(keys(), {
+        StateKeys.rig,
+        StateKeys.transport,
+        for (var channel = 0; channel < 8; channel++) StateKeys.track(channel),
+        StateKeys.input(0),
+        StateKeys.input(1),
+        StateKeys.click,
+        StateKeys.instruments,
+        StateKeys.sessions,
+        StateKeys.takes,
+      });
     });
 
     test('speaks at most once in 33 ms, and after the last change', () async {
@@ -119,22 +125,11 @@ void main() {
       expect(rig.log.lines, ['E companion command trackMute failed']);
     });
 
-    test('refuses what it cannot do yet', () async {
+    test('refuses a command of a newer app', () async {
       final rig = await CompanionRig.boot();
-      for (final command in [
-        const UnknownCommand('fly'),
-        const SetClickLevel(1),
-        const OpenSession('a'),
-      ]) {
-        expect(
-          await rig.run(command),
-          const CommandAnswer.refused(CommandReason.unsupported),
-        );
-      }
-      expect(await rig.bridge.takeFiles('a'), isNull);
       expect(
-        await rig.bridge.takePeaks('a'),
-        const PeaksRefused(RouteReason.notFound),
+        await rig.run(const UnknownCommand('fly')),
+        const CommandAnswer.refused(CommandReason.unsupported),
       );
     });
 

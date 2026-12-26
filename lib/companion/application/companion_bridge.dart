@@ -99,7 +99,7 @@ class CompanionBridge implements CompanionConsole {
       takeLocked: takeLocked,
       log: log,
     );
-    _takes = TakesArea(performance: performance, log: log);
+    _takes = TakesArea(looper: looper, performance: performance, log: log);
   }
 
   /// How often [changes] speaks at most.

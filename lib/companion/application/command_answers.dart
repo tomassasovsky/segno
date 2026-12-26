@@ -1,6 +1,7 @@
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/looper/model/owned_setting.dart';
 
 /// What the companion app is told about a [result] that is not
 /// [EngineResult.ok].
@@ -43,5 +44,19 @@ CommandAnswer answerOfMix(MixSettingsOutcome outcome) =>
         CommandReason.sessionBusy,
       ),
       MixSettingsStatus.storageFailed || MixSettingsStatus.recoveryRequired =>
+        const CommandAnswer.failed(CommandReason.notSaved),
+    };
+
+/// The answer to a command that ended in the setting edit [outcome].
+CommandAnswer answerOfSetting(SettingOutcome outcome) =>
+    switch (outcome.status) {
+      SettingStatus.applied => const CommandAnswer.ok(),
+      // By a newer value or another session, and the player sees either.
+      SettingStatus.superseded => const CommandAnswer.refused(
+        CommandReason.replaced,
+      ),
+      SettingStatus.rejected when outcome.engineResult != null =>
+        CommandAnswer.refused(reasonOf(outcome.engineResult!)),
+      SettingStatus.rejected || SettingStatus.recoveryRequired =>
         const CommandAnswer.failed(CommandReason.notSaved),
     };
