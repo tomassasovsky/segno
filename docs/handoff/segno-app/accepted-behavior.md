@@ -352,7 +352,10 @@ Sources:
    when on: a muted or stopped track in Mute mode, a track not faded or not
    reversed in Fade or Reverse, effects that are off in FX, the click and the
    count-in in Tempo, Transpose turned off, Clear's option in Bounce, the
-   Tuner's mute, and a Custom pedal whose Press or Hold switches something.
+   Tuner's mute, and a Custom pedal whose Press or Hold switches something. A
+   pedal in FX or Custom lights for the first of its Press and Hold that has
+   something to switch, on or off; effects that are gone, a chain with none,
+   and a track empty or still in its first take have nothing.
    Every other pedal that is not on is dark, even when a press on it works:
    one that acts once (Undo, Stop, Clear, opening a mode), a choice that is
    not selected, a track with nothing to switch, and Bank on the first bank

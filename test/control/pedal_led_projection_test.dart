@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -34,7 +33,6 @@ Map<PedalButton, PedalLedState?> _lights(
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
-  Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Set<PedalButton> pressed = const {},
 }) {
   final frame = projectFrame(looper, overlay);
@@ -46,7 +44,6 @@ Map<PedalButton, PedalLedState?> _lights(
     physicalCustomStates: physicalCustomStates,
     tunerStates: tunerStates,
     sessionStates: sessionStates,
-    boundSwitches: boundSwitches,
     pressed: pressed,
   );
   return {for (final b in PedalButton.values) b: lights[b.index]};
@@ -335,8 +332,17 @@ void main() {
       const on = (lit: true, stale: false, press: null, hold: null);
       final lights = _lights(
         _empty,
-        overlay,
-        boundSwitches: const {PedalButton.clear: on},
+        ControlState(
+          mode: InteractionMode.fx,
+          globalBindings: PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.clear),
+              target: const FxChainTarget(FxAddress(stage: FxStage.output))
+                  .canonicalString(),
+            ),
+          ]),
+          fxSwitches: const {PedalButton.clear: on},
+        ),
       );
       expect(lights[PedalButton.clear], PedalLedState.engaged);
       expect(lights[PedalButton.recPlay], isNull);

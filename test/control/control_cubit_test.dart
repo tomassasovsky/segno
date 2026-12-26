@@ -3179,8 +3179,7 @@ void main() {
         },
       );
 
-      test('a session load cancels a gesture in flight and forgets the last '
-          'Custom action (SEG-197)', () async {
+      test('a session load cancels a gesture in flight (SEG-197)', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
@@ -3195,21 +3194,6 @@ void main() {
           ),
         );
         final bindings = cubit.state.bindings;
-        // The Hold fires and is the last action: the LED follows track 2.
-        transport.press(PedalButton.track1, down: true);
-        await pumpEventQueue();
-        await Future<void>.delayed(const Duration(milliseconds: 850));
-        setEngine(_tracksWith(const [Track(channel: 1, muted: true)]));
-        await pumpEventQueue();
-        transport.press(PedalButton.track1, down: false);
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-
-        // A load forgets it: the LED reads the Press's track again.
-        sessions.sessionLoaded();
-        await pumpEventQueue();
-        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
-
         // A press in flight when a session loads fires neither its Hold nor
         // its Press.
         clearInteractions(looper);
@@ -6049,7 +6033,7 @@ void main() {
           BuiltInEffect(type: TrackEffectType.drive, slotId: 'a'),
           BuiltInEffect(type: TrackEffectType.reverb, slotId: 'b'),
         ];
-        setEngine(_emptyTracks());
+        setEngine(_tracksWith([Track(channel: 3, effects: trackChains[3]!)]));
         cubit.setMode(InteractionMode.fx);
       });
 
@@ -6098,7 +6082,7 @@ void main() {
           await release(PedalButton.track1);
         });
 
-        test('while Held, LED follows fired Hold instead of Press', () async {
+        test('the light keeps to its Press after its Hold fired', () async {
           await assign(scope: BindingScope.selected);
           chainEnabled[0] = true;
           chainEnabled[3] = true;
@@ -6108,38 +6092,8 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 850));
           expect(chainEnabled[0], isFalse);
           expect(chainEnabled[3], isTrue);
-          expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
-          await release(PedalButton.track1);
-        });
-
-        test('a remembered Bank A Hold never lights Bank B binding', () async {
-          trackChains[0] = [BuiltInEffect(type: TrackEffectType.drive)];
-          chainEnabled[0] = false;
-          chainEnabled[3] = false;
-          await cubit.setGlobalBindings(
-            PedalBindingSet([
-              PedalBinding(
-                key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-                target: chain0.canonicalString(),
-                holdTarget: chain3.canonicalString(),
-              ),
-              PedalBinding(
-                key: const PedalBindingKey(button: PedalButton.track1, bank: 1),
-                target: chain0.canonicalString(),
-              ),
-            ]),
-          );
-          await press(PedalButton.track1);
-          await Future<void>.delayed(const Duration(milliseconds: 850));
-          await release(PedalButton.track1);
-          expect(chainEnabled[3], isTrue);
           expect(transport.lastFrame?.trackLeds[0], isNot(PedalTrackLed.off));
-          cubit.toggleBank();
-          expect(cubit.state.activeBank, 1);
-          expect(transport.lastFrame?.trackLeds[4], PedalTrackLed.off);
-          await stomp(PedalButton.track1);
-          expect(chainEnabled[0], isTrue);
-          expect(transport.lastFrame?.trackLeds[4], PedalTrackLed.blue);
+          await release(PedalButton.track1);
         });
 
         test('take lock after down cancels Hold and short release', () async {
@@ -6608,7 +6562,7 @@ void main() {
           );
           await pumpEventQueue();
           expect(cubit.state.fxSwitches[PedalButton.clear], (
-            lit: false,
+            lit: null,
             stale: true,
             press: null,
             hold: null,

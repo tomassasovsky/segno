@@ -410,6 +410,26 @@ void main() {
     expect(control.state.footFx.domain, FootMixerDomain.inputs);
   });
 
+  test('closing that page after the interface lost inputs goes back to the '
+      'last page there is', () async {
+    await start(inputs: 12);
+    await rig.effectOn(0);
+    await rig.openInputs();
+    await rig.stomp(PedalButton.bank);
+    await rig.stomp(PedalButton.bank);
+    expect(rig.control.state.footFx.page, 2);
+    rig.control.beginFxAssigning();
+    rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+      inputChannels: 2,
+    );
+    await rig.settle();
+    rig.control.endFxAssigning();
+    expect(rig.control.state.footFx.domain, FootMixerDomain.inputs);
+    expect(rig.control.state.footFx.page, 0);
+    await rig.settle();
+    expect(rig.on(PedalButton.track1), isTrue);
+  });
+
   test('a linked pair switches as one from either pedal', () async {
     await start();
     await rig.effectOn(0);

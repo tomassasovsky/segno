@@ -12,11 +12,19 @@ import 'package:segno/control/model/foot_mixer.dart';
 /// (an effect that is on in a chain that is off is not).
 typedef FxTargetReading = ({bool on, bool sounds});
 
-/// What a BOUND switch reads in FX mode: `lit` as its LED is, `stale` when
+/// Whether what a pedal switches is on, which its light shows: full when true,
+/// dim when false, dark when null. It is what the first of its Press and Hold
+/// with something to switch reads; [press] and [hold] are null for one with
+/// nothing to switch. FX and Custom both ask here.
+bool? pedalSwitchIsOn({required bool? press, required bool? hold}) =>
+    press ?? hold;
+
+/// What a BOUND switch reads in FX mode: `lit` whether what it switches is on
+/// ([pedalSwitchIsOn]), `stale` when
 /// the binding no longer resolves (R25), and what its press and its hold
 /// each drive, null when that is gone or the switch has no hold.
 typedef FxSwitchReading = ({
-  bool lit,
+  bool? lit,
   bool stale,
   FxTargetReading? press,
   FxTargetReading? hold,
@@ -89,12 +97,6 @@ class FootFxTarget extends Equatable {
     _ => null,
   };
 
-  /// Whether it is not heard now: not one that is gone, nor a whole chain
-  /// with nothing in it.
-  bool get isOff =>
-      reading?.sounds == false &&
-      !(target is FxChainTarget && (entries?.isEmpty ?? true));
-
   @override
   List<Object?> get props => [target, entries, reading, momentary];
 }
@@ -107,6 +109,7 @@ class FootFxPedal extends Equatable {
     required this.role,
     this.press,
     this.hold,
+    this.isOn,
     this.channel,
     this.input,
     this.own,
@@ -126,6 +129,10 @@ class FootFxPedal extends Equatable {
 
   /// What a hold drives, or null.
   final FootFxTarget? hold;
+
+  /// Whether what it switches is on, or null when it has nothing to switch
+  /// ([pedalSwitchIsOn]).
+  final bool? isOn;
 
   /// The track a track switch's column shows in Tracks.
   final int? channel;
@@ -155,15 +162,13 @@ class FootFxPedal extends Equatable {
     final press => isOwnChain(press) && effects.isEmpty,
   };
 
-  /// Whether the press or the hold switches something that is off now.
-  bool get switchesOff => (press?.isOff ?? false) || (hold?.isOff ?? false);
-
   @override
   List<Object?> get props => [
     button,
     role,
     press,
     hold,
+    isOn,
     channel,
     input,
     own,
@@ -342,9 +347,11 @@ FootFxPedal _project(
         target: target,
         entries: switch (target) {
           null => null,
-          FxChainTarget(address: FxAddress(stage: FxStage.track, :final index))
-              when index < looper.tracks.length =>
-            _effectsOf(looper.tracks[index]),
+          FxChainTarget(:final address) => fxChainEntries(
+            looper,
+            address,
+            chainAt: chainAt,
+          ),
           _ => chainAt(target.address),
         },
         reading: reading,
@@ -371,6 +378,7 @@ FootFxPedal _project(
               reading?.hold,
             )
           : null,
+      isOn: reading?.lit,
       channel: channel,
       input: input,
       own: own,
@@ -393,12 +401,23 @@ FootFxPedal _project(
             entries: effects,
             reading: (on: chainOn, sounds: chainOn),
           ),
+    isOn: effects.isEmpty ? null : chainOn,
     channel: channel,
     input: input,
     own: own,
     effects: effects,
   );
 }
+
+/// The effects a switch of the whole chain at [address] turns on and off, or
+/// null when there is no such chain. A track's are all of [trackChains].
+List<TrackEffect>? fxChainEntries(
+  LooperState looper,
+  FxAddress address, {
+  required FxChainLookup chainAt,
+}) => address.stage == FxStage.track && address.index < looper.tracks.length
+    ? _effectsOf(looper.tracks[address.index])
+    : chainAt(address);
 
 List<TrackEffect> _effectsOf(Track track) => [
   for (final chain in trackChains(track)) ...chain.effects,
