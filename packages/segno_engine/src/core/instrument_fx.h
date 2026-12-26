@@ -33,6 +33,13 @@ typedef struct le_inst_fx {
   float (*clamp)(int32_t param, float value);
   /* a zeroed instance, off the audio thread; `values` are clamped */
   void (*init)(void* d, int32_t sample_rate, const float* values);
+  /* What the effect makes of the sound it is handed, off the audio thread:
+   * one allocation of its own (rt_alloc.h), which the strip frees with it;
+   * NULL when it can make nothing of it, or out of memory. `give` then hands
+   * it to the instance, after init. Both NULL for an effect that takes no
+   * sound. */
+  void* (*load)(int32_t sample_rate, const float* values, const le_inst_fx_sound* sound);
+  void (*give)(void* d, void* loaded);
   /* new values, on the audio thread, between blocks */
   void (*set_values)(void* d, const float* values);
   /* the tempo, before a block; NULL for an effect that takes none */
@@ -66,11 +73,12 @@ typedef struct le_fx_slot {
 
 /* Control thread. Builds a strip of `count` effects at `sample_rate` and
  * hands it over; `values` are every effect's parameters one after another,
- * or NULL for the defaults. 0 effects: an empty strip, which passes the bus
- * through. Returns LE_OK, LE_ERR_INVALID (nothing changed) or
+ * or NULL for the defaults. `sounds`: one for each effect, those without one
+ * with no frames, or NULL for none; copied. 0 effects: an empty strip, which
+ * passes the bus through. Returns LE_OK, LE_ERR_INVALID (nothing changed) or
  * LE_ERR_CAPACITY (out of memory: nothing changed). */
 int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effects, int32_t count,
-                       const float* values);
+                       const float* values, const le_inst_fx_sound* sounds);
 
 /* Control thread. Sets every parameter of effect `index` of the strip last
  * handed over, which is an `effect`. Returns LE_OK or LE_ERR_INVALID. */
