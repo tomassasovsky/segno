@@ -53,6 +53,7 @@ import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -126,6 +127,10 @@ RecordTimingCubit _recordTiming() {
 }
 
 class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
+
+/// A session name longer than the band has room for.
+const _longSession =
+    'Saturday evening at the harbour, second set, slow version in D minor';
 
 /// Manual generator for the console main-window decal (the artwork on the 16"
 /// panel in the Fusion "Segno console (populated)" doc). Renders [TracksView]
@@ -342,6 +347,7 @@ void main() {
     Locale? locale,
     bool animations = false,
     bool largeText = false,
+    bool highContrast = false,
   }) async {
     final tuner = _MockTunerCubit();
     whenListen(
@@ -399,7 +405,7 @@ void main() {
         ),
         debugShowCheckedModeBanner: false,
         locale: locale,
-        theme: AppTheme.neon,
+        theme: highContrast ? AppTheme.highContrast : AppTheme.neon,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: MultiRepositoryProvider(
@@ -447,6 +453,7 @@ void main() {
                 create: (_) => FadeDurationsCubit(settings: fade),
               ),
               BlocProvider<SessionCubit>.value(value: session),
+              BlocProvider<StorageCubit>.value(value: mockStorageCubit()),
               BlocProvider<BackingCubit>.value(value: backing),
               BlocProvider<BackingMixCubit>.value(value: backingMix),
               BlocProvider<PerformanceRecorderCubit>.value(
@@ -2488,6 +2495,158 @@ void main() {
         matchesGoldenFile('goldens/tracks_song_verbs_$locale.png'),
       );
     }, skip: !rendersScreenshots);
+  }
+
+  // SEG-193: the session name as the button of its menu.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    final tag = locale.languageCode == 'es' ? '_es' : '';
+    for (final (scene, name, edited, open, message, look) in const [
+      ('unsaved', null, false, false, false, null),
+      ('saved', 'Evening loop', false, false, false, null),
+      ('edited', 'Evening loop', true, false, false, null),
+      ('edited_message', 'Evening loop', true, false, true, null),
+      ('menu', 'Evening loop', true, true, false, null),
+      ('menu_message', 'Evening loop', true, true, true, null),
+      ('menu_large', 'Evening loop', true, true, false, 'large'),
+      ('menu_contrast', 'Evening loop', true, true, false, 'contrast'),
+      ('menu_foot_mode', 'Evening loop', true, true, false, 'mute'),
+      ('long', _longSession, true, false, false, null),
+      ('long_message', _longSession, true, false, true, null),
+      ('long_menu', _longSession, true, true, false, null),
+    ]) {
+      testWidgets('the session name: $scene$tag', (tester) async {
+        seed(
+          const LooperState(
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              deviceName: 'Segno',
+              sampleRate: 48000,
+              inputChannels: 2,
+              outputChannels: 2,
+            ),
+            transport: TransportState(
+              tempoBpm: 84,
+              tempoSource: TempoSource.manual,
+            ),
+            tracks: [
+              Track(state: TrackState.playing, lengthFrames: 96000),
+              Track(channel: 1),
+              Track(channel: 2),
+              Track(channel: 3),
+            ],
+          ),
+        );
+        when(() => session.state).thenReturn(
+          name == null
+              ? const SessionState()
+              : SessionState(
+                  currentSessionId: 's-1',
+                  currentSessionName: name,
+                  sessions: [SessionSummary(id: 's-1', name: name)],
+                  edited: edited,
+                ),
+        );
+        if (look == 'mute') control.setMode(InteractionMode.mute);
+        await pump(
+          tester,
+          locale: locale,
+          largeText: look == 'large',
+          highContrast: look == 'contrast',
+        );
+        if (message) {
+          notices.show(
+            Notice(
+              id: 'said',
+              tone: NoticeTone.warning,
+              title: (l10n) => l10n.librarySaveFailed,
+            ),
+          );
+          for (var frame = 0; frame < 60; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        if (open) {
+          await tester.tap(find.byKey(const Key('stage_session_name')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.byKey(const Key('stage_session_menu')), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/tracks_session_name_$scene$tag.png'),
+        );
+        notices.clear('said');
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  // SEG-193: the name beside every readout at once, in the narrowest band.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    for (final warned in [false, true]) {
+      final tag = '${warned ? '_warned' : ''}_${locale.languageCode}';
+      testWidgets('the session name in a crowded band$tag', (tester) async {
+        seed(
+          const LooperState(
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              deviceName: 'Segno',
+              sampleRate: 48000,
+              inputChannels: 2,
+              outputChannels: 2,
+            ),
+            transport: TransportState(
+              tempoBpm: 124,
+              tempoSource: TempoSource.external,
+              clock: ClockStatus(state: ClockState.synced, bpm: 124),
+              countingIn: true,
+              countInBeatsLeft: 4,
+            ),
+            tracks: [Track(), Track(channel: 1)],
+          ),
+        );
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 72 * 48000,
+                frames: 220 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        when(() => performanceRecorder.state).thenReturn(
+          PerformanceRecorderArmed(
+            elapsed: const Duration(minutes: 3, seconds: 42),
+            overrun: warned,
+            lowDiskWarning: warned,
+          ),
+        );
+        when(() => session.state).thenReturn(
+          const SessionState(
+            currentSessionId: 's-1',
+            currentSessionName: 'Evening loop',
+            sessions: [SessionSummary(id: 's-1', name: 'Evening loop')],
+            edited: true,
+          ),
+        );
+        await pump(tester, locale: locale);
+        tester.view.physicalSize = const Size(1200, 800);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/tracks_session_name_crowded$tag.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
   }
 
   // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
