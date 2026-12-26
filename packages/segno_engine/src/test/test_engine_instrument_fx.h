@@ -203,7 +203,7 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
 }
 
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
-                                  LE_INST_FX_REVERB};
+                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -266,6 +266,11 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_DELAY_TIME_L] = 0.03f;
         v[LE_IFX_DELAY_MOD_TIME] = then[LE_IFX_DELAY_MOD_TIME] = 0.5f;
         then[LE_IFX_DELAY_FEEDBACK] = 0.9f;
+        break;
+      case LE_INST_FX_CHANNEL_EQ:
+        v[LE_IFX_CEQ_LOW_CUT] = then[LE_IFX_CEQ_LOW_CUT] = 1.0f;
+        then[LE_IFX_CEQ_HIGH] = 0.2f;
+        then[LE_IFX_CEQ_MID_FREQ] = 400.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -363,6 +368,43 @@ static void test_instrument_fx_delay(void) {
   CHECK(fabsf(g_ifx_out[0][36010] - g_ifx_out[0][30010]) < 1e-3f);
   CHECK(fabsf(g_ifx_out[0][42010] - g_ifx_out[0][30010]) < 1e-3f);
   CHECK(g_ifx_out[0][30010] > 0.05f);
+}
+
+/* The level of a sine of `hz` through Channel EQ, in dB. */
+static double ifx_ceq_level(const float* v, float hz) {
+  enum { N = 24000 };
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.1f * sinf((float)i * 6.2831855f * hz / 48000.0f);
+  }
+  ifx_run(LE_INST_FX_CHANNEL_EQ, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  return 10.0 * log10(ifx_energy(g_ifx_out, N / 2, N) / ifx_energy(g_ifx_in, N / 2, N));
+}
+
+static void test_instrument_fx_channel_eq(void) {
+  printf("test_instrument_fx_channel_eq\n");
+  float v[LE_IFX_CEQ_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_CHANNEL_EQ, v, LE_IFX_CEQ_PARAMS) == LE_OK);
+  CHECK(fabs(ifx_ceq_level(v, 1000.0f)) < 0.05); /* flat, as it starts */
+  /* the bell reaches its gain at its centre */
+  v[LE_IFX_CEQ_MID] = 4.0f;
+  v[LE_IFX_CEQ_MID_FREQ] = 1000.0f;
+  CHECK(fabs(ifx_ceq_level(v, 1000.0f) - 12.04) < 0.1);
+  v[LE_IFX_CEQ_MID] = 1.0f;
+  /* the low shelf below its corner, and the output's gain */
+  v[LE_IFX_CEQ_LOW] = 2.0f;
+  v[LE_IFX_CEQ_GAIN] = 0.5f;
+  CHECK(fabs(ifx_ceq_level(v, 20.0f)) < 0.2);
+  CHECK(fabs(ifx_ceq_level(v, 3000.0f) + 6.02) < 0.1);
+  v[LE_IFX_CEQ_LOW] = v[LE_IFX_CEQ_GAIN] = 1.0f;
+  /* the low cut is 3 dB down at 80 Hz, and gentle */
+  v[LE_IFX_CEQ_LOW_CUT] = 1.0f;
+  CHECK(fabs(ifx_ceq_level(v, 80.0f) + 3.01) < 0.1);
+  CHECK(fabs(ifx_ceq_level(v, 40.0f) + 6.99) < 0.1);
+  v[LE_IFX_CEQ_LOW_CUT] = 0.0f;
+  /* the high shelf turned down closes a low-pass too */
+  v[LE_IFX_CEQ_HIGH] = 0.25f;
+  CHECK(fabs(ifx_ceq_level(v, 6000.0f) + 12.0) < 2.0);
+  CHECK(ifx_ceq_level(v, 18000.0f) < -20.0);
 }
 
 static void test_instrument_fx_reverb(void) {
@@ -496,4 +538,5 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_saturator();
   test_instrument_fx_delay();
   test_instrument_fx_reverb();
+  test_instrument_fx_channel_eq();
 }

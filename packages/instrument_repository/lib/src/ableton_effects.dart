@@ -139,6 +139,18 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'MixDirect',
     ],
   ),
+  'ChannelEq': AbletonEffectTable(
+    engine: InstrumentEffect.channelEq,
+    parameters: [
+      'On',
+      'HighpassOn',
+      'LowShelfGain',
+      'MidGain',
+      'MidFrequency',
+      'HighShelfGain',
+      'Gain',
+    ],
+  ),
 };
 
 /// [effects] as the engine takes them, or null when they are more than a

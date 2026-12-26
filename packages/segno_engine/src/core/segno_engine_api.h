@@ -6952,6 +6952,7 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_SATURATOR 2 /* le_ifx_saturator_param */
 #define LE_INST_FX_DELAY 3     /* le_ifx_delay_param */
 #define LE_INST_FX_REVERB 4    /* le_ifx_reverb_param */
+#define LE_INST_FX_CHANNEL_EQ 5 /* le_ifx_channel_eq_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7061,6 +7062,19 @@ typedef enum le_ifx_reverb_param {
   LE_IFX_REVERB_DRY_WET,       /* 0..1, 0.55 */
   LE_IFX_REVERB_PARAMS
 } le_ifx_reverb_param;
+
+/* LE_INST_FX_CHANNEL_EQ's parameters: each one's range, then its default.
+ * The gains are linear. */
+typedef enum le_ifx_channel_eq_param {
+  LE_IFX_CEQ_ON = 0,
+  LE_IFX_CEQ_LOW_CUT,  /* below 80 Hz, 0 */
+  LE_IFX_CEQ_LOW,      /* the low shelf's gain, 0.18..5.6, 1 */
+  LE_IFX_CEQ_MID,      /* the bell's, 0.25..4, 1 */
+  LE_IFX_CEQ_MID_FREQ, /* 120..7500 Hz, 1500 */
+  LE_IFX_CEQ_HIGH,     /* the high shelf's, 0.18..5.6, 1 */
+  LE_IFX_CEQ_GAIN,     /* 0.25..4, 1 */
+  LE_IFX_CEQ_PARAMS
+} le_ifx_channel_eq_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 48

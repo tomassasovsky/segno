@@ -3722,7 +3722,9 @@ external int le_engine_timing_track_gate(
 );
 
 /// Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
-/// the opposite target on the callback, with a 0.5..30 second full traversal.
+/// the opposite target on the callback, with a full traversal of [seconds]:
+/// finite, at least 0.01 and as long as asked, so a fade over several passes
+/// of a long loop is never cut short.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
 /// Both use bounded receipt storage and leave the image unchanged on refusal.
 @ffi.Native<
@@ -4940,6 +4942,8 @@ const int LE_INST_DEVICE_TENSION = 6;
 const int LE_INST_DEVICE_WAVETABLE = 8;
 
 const int LE_INST_EVENT_CAPACITY = 256;
+
+const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_DELAY = 3;
 
@@ -7499,6 +7503,48 @@ final class le_fx_workers_telemetry extends ffi.Struct {
 
   @ffi.Array.multi([3])
   external ffi.Array<le_fx_worker_snapshot> worker;
+}
+
+/// LE_INST_FX_CHANNEL_EQ's parameters: each one's range, then its default.
+/// The gains are linear.
+enum le_ifx_channel_eq_param {
+  LE_IFX_CEQ_ON(0),
+
+  /// below 80 Hz, 0
+  LE_IFX_CEQ_LOW_CUT(1),
+
+  /// the low shelf's gain, 0.18..5.6, 1
+  LE_IFX_CEQ_LOW(2),
+
+  /// the bell's, 0.25..4, 1
+  LE_IFX_CEQ_MID(3),
+
+  /// 120..7500 Hz, 1500
+  LE_IFX_CEQ_MID_FREQ(4),
+
+  /// the high shelf's, 0.18..5.6, 1
+  LE_IFX_CEQ_HIGH(5),
+
+  /// 0.25..4, 1
+  LE_IFX_CEQ_GAIN(6),
+  LE_IFX_CEQ_PARAMS(7);
+
+  final int value;
+  const le_ifx_channel_eq_param(this.value);
+
+  static le_ifx_channel_eq_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CEQ_ON,
+    1 => LE_IFX_CEQ_LOW_CUT,
+    2 => LE_IFX_CEQ_LOW,
+    3 => LE_IFX_CEQ_MID,
+    4 => LE_IFX_CEQ_MID_FREQ,
+    5 => LE_IFX_CEQ_HIGH,
+    6 => LE_IFX_CEQ_GAIN,
+    7 => LE_IFX_CEQ_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_channel_eq_param: $value',
+    ),
+  };
 }
 
 /// LE_INST_FX_DELAY's parameters: each one's range, then its default.

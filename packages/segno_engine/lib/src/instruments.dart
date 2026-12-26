@@ -217,7 +217,10 @@ enum InstrumentEffect {
   delay(LE_INST_FX_DELAY),
 
   /// Reverb (`le_ifx_reverb_param`).
-  reverb(LE_INST_FX_REVERB);
+  reverb(LE_INST_FX_REVERB),
+
+  /// Channel EQ (`le_ifx_channel_eq_param`).
+  channelEq(LE_INST_FX_CHANNEL_EQ);
 
   new(this.id);
 
@@ -230,6 +233,7 @@ enum InstrumentEffect {
     saturator => le_ifx_saturator_param.LE_IFX_SAT_PARAMS.value,
     delay => le_ifx_delay_param.LE_IFX_DELAY_PARAMS.value,
     reverb => le_ifx_reverb_param.LE_IFX_REVERB_PARAMS.value,
+    channelEq => le_ifx_channel_eq_param.LE_IFX_CEQ_PARAMS.value,
   };
 }
 
