@@ -6954,6 +6954,7 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_REVERB 4    /* le_ifx_reverb_param */
 #define LE_INST_FX_CHANNEL_EQ 5 /* le_ifx_channel_eq_param */
 #define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
+#define LE_INST_FX_PHASER 7    /* le_ifx_phaser_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7095,6 +7096,47 @@ typedef enum le_ifx_chorus_param {
   LE_IFX_CHO_DRY_WET,      /* not in Vibrato, 0..1, 0.5 */
   LE_IFX_CHO_PARAMS
 } le_ifx_chorus_param;
+
+/* LE_INST_FX_PHASER's parameters: each one's range, then its default. */
+typedef enum le_ifx_phaser_param {
+  LE_IFX_PHA_ON = 0,
+  LE_IFX_PHA_AMOUNT,       /* of the oscillators, 0..1, 1 */
+  LE_IFX_PHA_WAVE,         /* the first one's: 0 Sine, 1 Triangle, 2 Triangle
+                              Analog, 3 Triangle 8, 4 Triangle 16, 5 Saw Up,
+                              6 Saw Down, 7 Rectangle, 8 Random, 9 Random S&H;
+                              1 */
+  LE_IFX_PHA_RATE,         /* 0.01..40 Hz, 0.2 */
+  LE_IFX_PHA_RATE_2,       /* the second one's, a triangle */
+  LE_IFX_PHA_SYNC,         /* to the tempo, 1 */
+  LE_IFX_PHA_SYNC_2,       /* 1 */
+  LE_IFX_PHA_SYNCED,       /* 0..21 for 8, 6, 4, 3, 2, 3/2, 1, 3/4, 1/2, 3/8,
+                              1/3, 5/16, 1/4, 3/16, 1/6, 1/8, 1/12, 1/16,
+                              1/24, 1/32, 1/48 and 1/64 of a bar, 4 */
+  LE_IFX_PHA_SYNCED_2,     /* 4 */
+  LE_IFX_PHA_PHASE,        /* the right side's, 0..360 degrees, 180 */
+  LE_IFX_PHA_SPIN_ON,      /* the right side runs faster instead, 0 */
+  LE_IFX_PHA_SPIN,         /* by this much, 0..0.5, 0 */
+  LE_IFX_PHA_DUTY,         /* bends the first oscillator, -1..1, 0 */
+  LE_IFX_PHA_LFO_BLEND,    /* the first to the second, 0..1, 0 */
+  LE_IFX_PHA_ENV_ON,       /* the follower, 1 */
+  LE_IFX_PHA_ENV_AMOUNT,   /* -1..1, 0 */
+  LE_IFX_PHA_ENV_ATTACK,   /* 0.0001..0.03 s, 0.006 */
+  LE_IFX_PHA_ENV_RELEASE,  /* 0.0001..0.4 s, 0.2 */
+  LE_IFX_PHA_MODE,         /* 0 Phaser, 1 Flanger, 2 Doubler; 0 */
+  LE_IFX_PHA_STAGES,       /* Phaser's notches, 1..42, 4 */
+  LE_IFX_PHA_FLANGER_TIME, /* 0.0001..0.02 s, 0.0025 */
+  LE_IFX_PHA_DOUBLER_TIME, /* 0.02..0.15 s, 0.08 */
+  LE_IFX_PHA_MOD_BLEND,    /* Phaser's frequency to its spread, 0..1, 0 */
+  LE_IFX_PHA_FREQ,         /* Phaser's, 70..18500 Hz, 1000 */
+  LE_IFX_PHA_SPREAD,       /* Phaser's, 0..1, 0.5 */
+  LE_IFX_PHA_FEEDBACK,     /* 0..0.99, 0 */
+  LE_IFX_PHA_WARMTH,       /* 0..1, 0 */
+  LE_IFX_PHA_SAFE_BASS,    /* 5..3000 Hz, 100 */
+  LE_IFX_PHA_INVERT,       /* the effect's sign, 0 */
+  LE_IFX_PHA_OUTPUT,       /* the wet sound's gain, 0..2, 1 */
+  LE_IFX_PHA_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_PHA_PARAMS
+} le_ifx_phaser_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 48

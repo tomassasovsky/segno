@@ -203,7 +203,8 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
 }
 
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
-                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS};
+                                  LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS,
+                                  LE_INST_FX_PHASER};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -276,6 +277,14 @@ static void test_instrument_fx_blocks(void) {
         v[LE_IFX_CHO_FEEDBACK] = then[LE_IFX_CHO_FEEDBACK] = 0.8f;
         then[LE_IFX_CHO_AMOUNT] = 1.0f;
         then[LE_IFX_CHO_MODE] = 1.0f;
+        break;
+      case LE_INST_FX_PHASER:
+        v[LE_IFX_PHA_SYNC] = then[LE_IFX_PHA_SYNC] = 0.0f;
+        v[LE_IFX_PHA_RATE] = 5.0f;
+        v[LE_IFX_PHA_FEEDBACK] = then[LE_IFX_PHA_FEEDBACK] = 0.8f;
+        then[LE_IFX_PHA_RATE] = 9.0f;
+        then[LE_IFX_PHA_WAVE] = 8.0f;
+        then[LE_IFX_PHA_MODE] = 1.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -459,6 +468,69 @@ static void test_instrument_fx_chorus(void) {
   CHECK(g_ifx_out[0][17999] == 0.0f);
 }
 
+static void test_instrument_fx_phaser(void) {
+  printf("test_instrument_fx_phaser\n");
+  enum { N = 48000 };
+  float v[LE_IFX_PHA_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_PHASER, v, LE_IFX_PHA_PARAMS) == LE_OK);
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  g_ifx_in[0][0] = 1.0f;
+  /* Doubler standing still: half at once, half its time and a frame later */
+  v[LE_IFX_PHA_AMOUNT] = 0.0f;
+  v[LE_IFX_PHA_SAFE_BASS] = 5.0f;
+  v[LE_IFX_PHA_MODE] = 2.0f;
+  v[LE_IFX_PHA_DOUBLER_TIME] = 0.1f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][0] - 0.5f) < 1e-3f && fabsf(g_ifx_out[0][4801] - 0.5f) < 0.05f);
+  CHECK(ifx_peak(g_ifx_out, N) < 0.51f && g_ifx_out[1][4801] == 0.0f);
+  /* turned round, the late half is */
+  v[LE_IFX_PHA_INVERT] = 1.0f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(fabsf(g_ifx_out[0][0] - 0.5f) < 1e-3f && fabsf(g_ifx_out[0][4801] + 0.5f) < 0.05f);
+  v[LE_IFX_PHA_INVERT] = 0.0f;
+  /* Phaser standing still cuts the frequency its notch is at, not the rest:
+   * one stage has it at the centre, and the lows go round it */
+  v[LE_IFX_PHA_MODE] = 0.0f;
+  v[LE_IFX_PHA_STAGES] = 1.0f;
+  static const float hz[3] = {1000.0f, 100.0f, 10000.0f};
+  for (int k = 0; k < 3; ++k) {
+    for (int32_t i = 0; i < N; ++i) {
+      g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * sinf((float)i * 6.2831855f * hz[k] / 48000.0f);
+    }
+    ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    const double level =
+        10.0 * log10(ifx_energy(g_ifx_out, N / 2, N) / ifx_energy(g_ifx_in, N / 2, N));
+    CHECK(k == 0 ? level < -30.0 : level > -1.5);
+  }
+  /* every wave moves it, each its own way and within bounds, and a synced
+   * one follows the tempo */
+  v[LE_IFX_PHA_AMOUNT] = 1.0f;
+  v[LE_IFX_PHA_SYNC] = 0.0f;
+  v[LE_IFX_PHA_RATE] = 4.0f;
+  v[LE_IFX_PHA_FEEDBACK] = 0.5f;
+  float before = 0.0f;
+  for (int w = 0; w < 10; ++w) {
+    v[LE_IFX_PHA_WAVE] = (float)w;
+    ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, N) < 2.0f && ifx_energy(g_ifx_out, 0, N) > 10.0);
+    CHECK(g_ifx_out[0][9000] != before);
+    before = g_ifx_out[0][9000];
+  }
+  v[LE_IFX_PHA_WAVE] = 1.0f;
+  v[LE_IFX_PHA_SYNC] = 1.0f;
+  v[LE_IFX_PHA_SYNCED] = 8.0f; /* half a bar: 1 Hz at 120, 0.5 at 60 */
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 120.0f, g_ifx_out);
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 60.0f, g_ifx_ref);
+  CHECK(memcmp(g_ifx_out[0], g_ifx_ref[0], sizeof(float) * N) != 0);
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_ref); /* none is 120 */
+  CHECK(memcmp(g_ifx_out[0], g_ifx_ref[0], sizeof(float) * N) == 0);
+  /* silence in, silence out */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  v[LE_IFX_PHA_WARMTH] = 1.0f;
+  ifx_run(LE_INST_FX_PHASER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+}
+
 static void test_instrument_fx_reverb(void) {
   printf("test_instrument_fx_reverb\n");
   enum { N = 48000 };
@@ -592,4 +664,5 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_reverb();
   test_instrument_fx_channel_eq();
   test_instrument_fx_chorus();
+  test_instrument_fx_phaser();
 }
