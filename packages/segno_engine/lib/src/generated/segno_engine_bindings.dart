@@ -4969,6 +4969,8 @@ const int LE_INST_FX_EQ_THREE = 16;
 
 const int LE_INST_FX_GLUE = 15;
 
+const int LE_INST_FX_GRAIN_DELAY = 26;
+
 const int LE_INST_FX_HYBRID = 17;
 
 const int LE_INST_FX_LIMITER = 8;
@@ -4978,6 +4980,8 @@ const int LE_INST_FX_MAX = 24;
 const int LE_INST_FX_MAX_PARAMS = 96;
 
 const int LE_INST_FX_MIXER = 1;
+
+const int LE_INST_FX_MULTIBAND = 25;
 
 const int LE_INST_FX_OLD_AUTO_FILTER = 24;
 
@@ -8627,6 +8631,63 @@ enum le_ifx_glue_param {
   };
 }
 
+/// LE_INST_FX_GRAIN_DELAY's parameters: each one's range, then its default.
+enum le_ifx_grain_delay_param {
+  LE_IFX_GDL_ON(0),
+
+  /// grains a second on each half, 1..150, 60
+  LE_IFX_GDL_FREQUENCY(1),
+
+  /// a random time more, up to 500 ms, 0
+  LE_IFX_GDL_SPRAY(2),
+
+  /// -36..12 semitones, 0
+  LE_IFX_GDL_PITCH(3),
+
+  /// 0..161.2 thousandths of the speed, 0
+  LE_IFX_GDL_RANDOM_PITCH(4),
+
+  /// 0..0.95, 0
+  LE_IFX_GDL_FEEDBACK(5),
+
+  /// 0..1, 1
+  LE_IFX_GDL_DRY_WET(6),
+
+  /// 1
+  LE_IFX_GDL_SYNC(7),
+
+  /// while not synced, 1..128 ms, 40
+  LE_IFX_GDL_TIME(8),
+
+  /// 1, 2, 3, 4, 5, 6, 8 or 16 sixteenths, 0..7; 1
+  LE_IFX_GDL_BEATS(9),
+
+  /// of the synced time, -0.333..0.333, 0
+  LE_IFX_GDL_SWING(10),
+  LE_IFX_GDL_PARAMS(11);
+
+  final int value;
+  const le_ifx_grain_delay_param(this.value);
+
+  static le_ifx_grain_delay_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_GDL_ON,
+    1 => LE_IFX_GDL_FREQUENCY,
+    2 => LE_IFX_GDL_SPRAY,
+    3 => LE_IFX_GDL_PITCH,
+    4 => LE_IFX_GDL_RANDOM_PITCH,
+    5 => LE_IFX_GDL_FEEDBACK,
+    6 => LE_IFX_GDL_DRY_WET,
+    7 => LE_IFX_GDL_SYNC,
+    8 => LE_IFX_GDL_TIME,
+    9 => LE_IFX_GDL_BEATS,
+    10 => LE_IFX_GDL_SWING,
+    11 => LE_IFX_GDL_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_grain_delay_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_HYBRID's parameters. It plays an impulse response, handed over
 /// with the strip (le_inst_fx_sound); without one that half is silent. The
 /// response takes LE_IFX_HYBRID_IR_* as they are then, and keeps its shape
@@ -8954,6 +9015,64 @@ enum le_ifx_mixer_param {
     2 => LE_IFX_MIXER_PAN,
     3 => LE_IFX_MIXER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_mixer_param: $value'),
+  };
+}
+
+/// LE_INST_FX_MULTIBAND's parameters: each one's range, then its default. With
+/// one band, or two, the middle band is what is left.
+enum le_ifx_multiband_param {
+  LE_IFX_MBD_ON(0),
+
+  /// 30..3000 Hz, 120
+  LE_IFX_MBD_LOW_MID(1),
+
+  /// 300..15000 Hz, 2500
+  LE_IFX_MBD_MID_HIGH(2),
+
+  /// there is a low band, 1
+  LE_IFX_MBD_LOW_ON(3),
+
+  /// a high one, 1
+  LE_IFX_MBD_HIGH_ON(4),
+
+  /// 1
+  LE_IFX_MBD_SOFT_KNEE(5),
+
+  /// follows peaks, not the power; 0
+  LE_IFX_MBD_PEAK(6),
+
+  /// -24..24 dB, 0
+  LE_IFX_MBD_OUTPUT(7),
+
+  /// of every gain and ratio, 0..1, 1
+  LE_IFX_MBD_AMOUNT(8),
+
+  /// a factor on every time, 0.1..10, 1
+  LE_IFX_MBD_TIME(9),
+
+  /// the low band's first setting, and on from it
+  LE_IFX_MBD_BANDS(10),
+  LE_IFX_MBD_PARAMS(40);
+
+  final int value;
+  const le_ifx_multiband_param(this.value);
+
+  static le_ifx_multiband_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_MBD_ON,
+    1 => LE_IFX_MBD_LOW_MID,
+    2 => LE_IFX_MBD_MID_HIGH,
+    3 => LE_IFX_MBD_LOW_ON,
+    4 => LE_IFX_MBD_HIGH_ON,
+    5 => LE_IFX_MBD_SOFT_KNEE,
+    6 => LE_IFX_MBD_PEAK,
+    7 => LE_IFX_MBD_OUTPUT,
+    8 => LE_IFX_MBD_AMOUNT,
+    9 => LE_IFX_MBD_TIME,
+    10 => LE_IFX_MBD_BANDS,
+    40 => LE_IFX_MBD_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_multiband_param: $value',
+    ),
   };
 }
 

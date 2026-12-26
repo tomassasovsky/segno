@@ -597,6 +597,10 @@
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
     },
+    "networkWiredLabel": "Por cable",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
+    },
     "networkUnavailableTitle": "El Wi-Fi no está disponible",
     "@networkUnavailableTitle": {
         "description": "Connection card title on a build without the Wi-Fi helper."
@@ -2765,7 +2769,8 @@
     "setupDisplaysCalibrateStage": "Calibrar el escenario",
     "setupDisplaysCalibrationKept": "Calibración guardada",
     "setupDisplaysCalibrationTimedOut": "Se acabó el tiempo. Queda tu calibración anterior.",
-    "setupDisplaysCalibrateHelp": "Si los toques no caen donde apuntas",
+    "setupDisplaysCalibrateUnavailable": "Calibración no disponible",
+    "setupDisplaysCalibrateHelp": "Si los toques se desvían",
     "setupMidiControllers": "Controladores",
     "setupMidiPlugAnother": "Conecta otro para agregarlo",
     "setupMidiListen": "Escuchar MIDI",

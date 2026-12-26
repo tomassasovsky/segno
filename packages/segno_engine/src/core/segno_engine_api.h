@@ -6972,6 +6972,8 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_SHIFTER 22 /* le_ifx_shifter_param */
 #define LE_INST_FX_AUTO_FILTER 23 /* le_ifx_auto_filter_param */
 #define LE_INST_FX_OLD_AUTO_FILTER 24 /* le_ifx_old_auto_filter_param */
+#define LE_INST_FX_MULTIBAND 25 /* le_ifx_multiband_param */
+#define LE_INST_FX_GRAIN_DELAY 26 /* le_ifx_grain_delay_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7649,6 +7651,56 @@ typedef enum le_ifx_old_auto_filter_param {
   LE_IFX_OAF_LFO_GRID,     /* 0..9, from 1/32 to a bar; 2 */
   LE_IFX_OAF_PARAMS
 } le_ifx_old_auto_filter_param;
+
+/* One band of LE_INST_FX_MULTIBAND: each one's range, then its default. */
+typedef enum le_ifx_multiband_band_param {
+  LE_IFX_MBD_BAND_GAIN = 0,    /* -24..24 dB after the dynamics, 0 */
+  LE_IFX_MBD_BAND_INPUT,       /* -24..24 dB before them, 0 */
+  LE_IFX_MBD_BAND_SOLO,        /* the bands without it are silent, 0 */
+  LE_IFX_MBD_BAND_ACTIVE,      /* its gains and dynamics, 1 */
+  LE_IFX_MBD_BAND_ABOVE,       /* -80..0 dB, -20 */
+  LE_IFX_MBD_BAND_BELOW,       /* -80..0 dB, -60 */
+  LE_IFX_MBD_BAND_ABOVE_RATIO, /* what the gain does as the level passes it: -1
+                                  holds the level there; -1..1, 0 */
+  LE_IFX_MBD_BAND_BELOW_RATIO, /* and as it falls below: 1 lifts the level to
+                                  it; -3..1, 0 */
+  LE_IFX_MBD_BAND_ATTACK,      /* 0.1..5000 ms; 50, 10 and 5 */
+  LE_IFX_MBD_BAND_RELEASE,     /* 0.1..5000 ms; 300, 200 and 100 */
+  LE_IFX_MBD_BAND_PARAMS
+} le_ifx_multiband_band_param;
+
+/* LE_INST_FX_MULTIBAND's parameters: each one's range, then its default. With
+ * one band, or two, the middle band is what is left. */
+typedef enum le_ifx_multiband_param {
+  LE_IFX_MBD_ON = 0,
+  LE_IFX_MBD_LOW_MID,   /* 30..3000 Hz, 120 */
+  LE_IFX_MBD_MID_HIGH,  /* 300..15000 Hz, 2500 */
+  LE_IFX_MBD_LOW_ON,    /* there is a low band, 1 */
+  LE_IFX_MBD_HIGH_ON,   /* a high one, 1 */
+  LE_IFX_MBD_SOFT_KNEE, /* 1 */
+  LE_IFX_MBD_PEAK,      /* follows peaks, not the power; 0 */
+  LE_IFX_MBD_OUTPUT,    /* -24..24 dB, 0 */
+  LE_IFX_MBD_AMOUNT,    /* of every gain and ratio, 0..1, 1 */
+  LE_IFX_MBD_TIME,      /* a factor on every time, 0.1..10, 1 */
+  LE_IFX_MBD_BANDS,     /* the low band's first setting, and on from it */
+  LE_IFX_MBD_PARAMS = LE_IFX_MBD_BANDS + 3 * LE_IFX_MBD_BAND_PARAMS
+} le_ifx_multiband_param;
+
+/* LE_INST_FX_GRAIN_DELAY's parameters: each one's range, then its default. */
+typedef enum le_ifx_grain_delay_param {
+  LE_IFX_GDL_ON = 0,
+  LE_IFX_GDL_FREQUENCY,    /* grains a second on each half, 1..150, 60 */
+  LE_IFX_GDL_SPRAY,        /* a random time more, up to 500 ms, 0 */
+  LE_IFX_GDL_PITCH,        /* -36..12 semitones, 0 */
+  LE_IFX_GDL_RANDOM_PITCH, /* 0..161.2 thousandths of the speed, 0 */
+  LE_IFX_GDL_FEEDBACK,     /* 0..0.95, 0 */
+  LE_IFX_GDL_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_GDL_SYNC,         /* 1 */
+  LE_IFX_GDL_TIME,         /* while not synced, 1..128 ms, 40 */
+  LE_IFX_GDL_BEATS,        /* 1, 2, 3, 4, 5, 6, 8 or 16 sixteenths, 0..7; 1 */
+  LE_IFX_GDL_SWING,        /* of the synced time, -0.333..0.333, 0 */
+  LE_IFX_GDL_PARAMS
+} le_ifx_grain_delay_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96
