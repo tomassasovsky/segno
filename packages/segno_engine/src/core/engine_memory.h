@@ -70,6 +70,14 @@ typedef enum {
  * it: a buffer no step names yet may be freed. */
 int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who);
 
+/* The same for what is not a lap: [bytes] on [ch] that leave [keep] more, free
+ * or in steps that can still go, the newest included. LE_OK when they fit;
+ * LE_ERR_NOT_READY when what would make them fit cannot go yet, and
+ * LE_ERR_CAPACITY when there is nothing left to go. Then no step was given
+ * up. */
+int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
+                   le_mem_who who);
+
 /* Four times a second while something records: restores the reserve when
  * anything has used it, the app itself included. From the event drain. */
 void le_mem_look(le_engine* e);
