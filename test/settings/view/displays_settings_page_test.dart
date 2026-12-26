@@ -50,8 +50,13 @@ void main() {
   Future<void> openDisplays(
     WidgetTester tester, {
     WaveformWindowState waveformState = const WaveformWindowState(),
+    bool isConsole = false,
   }) async {
-    await harness.pump(tester, waveformState: waveformState);
+    await harness.pump(
+      tester,
+      waveformState: waveformState,
+      isConsole: isConsole,
+    );
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
   }
@@ -262,7 +267,12 @@ void main() {
       SetupLinkRow row(String key) =>
           tester.widget<SetupLinkRow>(find.byKey(Key(key)));
       expect(row('displays_calibrate_track').onTap, isNull);
+      expect(
+        row('displays_calibrate_track').off,
+        l10n(tester).displaysNotConnected,
+      );
       expect(row('displays_calibrate_main').onTap, isNotNull);
+      expect(row('displays_calibrate_main').off, isNull);
 
       await tester.ensureVisible(
         find.byKey(const Key('displays_calibrate_main')),
@@ -272,10 +282,15 @@ void main() {
       expect(find.byType(TouchCalibrationPage), findsOneWidget);
     });
 
-    testWidgets('a console that cannot calibrate offers neither row', (
-      tester,
-    ) async {
+    testWidgets('a console that cannot calibrate offers neither row, and says '
+        'so', (tester) async {
       await openDisplays(tester);
+      final strings = l10n(tester);
+      expect(
+        find.text(strings.setupDisplaysCalibrateUnavailable),
+        findsNWidgets(2),
+      );
+      expect(find.text(strings.setupDisplaysCalibrateHelp), findsNothing);
       for (final key in [
         'displays_calibrate_track',
         'displays_calibrate_main',
@@ -324,6 +339,14 @@ void main() {
       await tester.tap(find.byKey(const Key('displays_refresh_rate_30')));
       await tester.pumpAndSettle();
       verify(() => harness.refresh.setHz(30)).called(1);
+    });
+
+    testWidgets('the console leaves out Keyboard shortcuts and keeps the '
+        'rest', (tester) async {
+      await openDisplays(tester, isConsole: true);
+      expect(find.byKey(const Key('displays_shortcuts')), findsNothing);
+      expect(find.byKey(const Key('displays_waveform_switch')), findsOneWidget);
+      expect(find.byKey(const Key('displays_refresh_rate')), findsOneWidget);
     });
 
     testWidgets('the shortcuts button opens the legend', (tester) async {

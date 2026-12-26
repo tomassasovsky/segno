@@ -60,6 +60,7 @@
 #include "engine_core.h"    /* le_lanes_active, le_engine_drain_events */
 #include "engine_fx.h"      /* fx_apply_chain, le_fx_prepare, seed/bypass */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_read */
 #include "engine_platform.h" /* le_platform_name_thread */
 #include "engine_private.h" /* le_engine, le_wet_entry, load/store helpers */
 #include "segno_engine_api.h"
@@ -130,6 +131,9 @@ _Static_assert(LE_CACHE_ENTRIES_PER_LANE == LE_SRC_CANDIDATES,
 /* Worker abort-check cadence [B5]: revision/shutdown checked once per this
  * many rendered frames — cheap per block, never per sample. */
 #define LE_CACHE_ABORT_CHECK_FRAMES 4096
+
+/* What le_cache_add_take reads of a part at a time. */
+#define LE_CACHE_ADD_FRAMES 256
 
 /* Quiescent reclaim [R2](c): two processed-buffer boundaries (a_frames seen
  * to change twice) prove the audio thread no longer holds a retracted entry
@@ -1090,8 +1094,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE;
     return;
   }
-  const float* src = ln->pool[load_i32(&ln->a_live)];
-  if (src == NULL) {
+  if (le_slot_frames(e, t, l, load_i32(&ln->a_live)) == 0) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1333,7 +1336,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
       continue;
     }
     if (load_i32(&ln->a_fx_count) > 0 ||
-        ln->pool[load_i32(&ln->a_live)] == NULL) {
+        le_slot_frames(e, t, l, load_i32(&ln->a_live)) == 0) {
       lc->state = LE_CACHE_LIVE;
       return;
     }
@@ -1540,6 +1543,37 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
  * exclude autonomous PCM writes; a changed recipe/content key discards the
  * job before the next chunk. On completion the job
  * becomes QUEUED and the worker takes over. */
+/* Adds frames [from, from + n) of part [l]'s live take to a whole-track job's
+ * source, or of its heard image with [heard]: at level, placed by its pan, as
+ * the mixer plays it. 0 when the live slot holds no such audio. */
+static int le_cache_add_take(le_engine* e, le_cache_job* job, int32_t l,
+                             int heard, int32_t from, int32_t n) {
+  le_lane* ln = &e->tracks[job->channel].lanes[l];
+  const int32_t live = load_i32(&ln->a_live);
+  const float vol = load_f32(&ln->a_vol_bits);
+  const float gl = load_f32(&ln->a_pan_gl_bits);
+  const float gr = load_f32(&ln->a_pan_gr_bits);
+  float a[LE_CACHE_ADD_FRAMES];
+  float b[LE_CACHE_ADD_FRAMES];
+  const float* right = heard ? b : a;
+  for (int32_t i = 0; i < n; i += LE_CACHE_ADD_FRAMES) {
+    const int32_t k = n - i < LE_CACHE_ADD_FRAMES ? n - i : LE_CACHE_ADD_FRAMES;
+    if (!le_slot_read(e, job->channel, l, live,
+                      heard ? LE_SLOT_HEARD_L : LE_SLOT_CLEAN, from + i, k, a,
+                      1) ||
+        (heard && !le_slot_read(e, job->channel, l, live, LE_SLOT_HEARD_R,
+                                from + i, k, b, 1))) {
+      return 0;
+    }
+    float* out = job->dry + 2 * (size_t)(from + i);
+    for (int32_t f = 0; f < k; ++f) {
+      out[2 * f] += a[f] * vol * gl;
+      out[2 * f + 1] += right[f] * vol * gr;
+    }
+  }
+  return 1;
+}
+
 /* Stages one chunk of a whole-track job's source: the COMBINATION of the
  * track's parts over frames [from, from + n).
  *
@@ -1566,17 +1600,8 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
     if (load_i32(&ln->a_muted)) continue;
     const float gl = load_f32(&ln->a_pan_gl_bits);
     const float gr = load_f32(&ln->a_pan_gr_bits);
-    /* A part playing its heard image (#1713): the image at level, placed by
-     * its pan, as the mixer plays it. */
-    float* hl;
-    float* hr;
-    if (le_heard_lane_plays(e, job->channel, l) &&
-        le_heard_planes(e, job->channel, l, load_i32(&ln->a_live), &hl, &hr)) {
-      const float vol = load_f32(&ln->a_vol_bits);
-      for (int32_t f = from; f < from + n; ++f) {
-        job->dry[2 * f] += hl[f] * vol * gl;
-        job->dry[2 * f + 1] += hr[f] * vol * gr;
-      }
+    if (le_heard_lane_plays(e, job->channel, l)) { /* #1713 */
+      if (!le_cache_add_take(e, job, l, 1, from, n)) return 0;
       continue;
     }
     le_wet_entry* ent =
@@ -1600,14 +1625,9 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
      * level IS its printed material. A part with a chain and no print means
      * the render cannot describe the track — the scheduler refuses those, so
      * reaching one here is a key that moved. */
-    if (load_i32(&ln->a_fx_count) > 0) return 0;
-    const float* src = ln->pool[load_i32(&ln->a_live)];
-    if (src == NULL) return 0;
-    const float vol = load_f32(&ln->a_vol_bits);
-    for (int32_t f = from; f < from + n; ++f) {
-      const float v = src[f] * vol;
-      job->dry[2 * f] += v * gl;
-      job->dry[2 * f + 1] += v * gr;
+    if (load_i32(&ln->a_fx_count) > 0 ||
+        !le_cache_add_take(e, job, l, 0, from, n)) {
+      return 0;
     }
   }
   return 1;
@@ -1629,6 +1649,14 @@ static int32_t le_cache_copy_take(int64_t* budget, int32_t left, int32_t ways) {
   return (int32_t)n;
 }
 
+/* What a frame of track [t]'s live take costs of that budget: an image at a
+ * rate of its own is converted as it is copied (SEG-288). */
+static int32_t le_cache_read_cost(const le_engine* e, int32_t t) {
+  const int32_t live =
+      load_i32(&((le_engine*)e)->tracks[t].lanes[0].a_live);
+  return le_own_at(e, t, live) != NULL ? LE_OWN_READ_COST : 1;
+}
+
 static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
   int64_t budget = LE_CACHE_COPY_TICK_FRAMES;
   for (int k = 0; k < 2 * LE_CACHE_JOB_SLOTS; ++k) {
@@ -1642,28 +1670,22 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
     le_track* tr = &e->tracks[job->channel];
     int discard = !le_cache_source_readable(e, job->channel) ||
                   !le_cache_copy_key_matches(e, job);
+    const int32_t cost = le_cache_read_cost(e, job->channel);
     if (!discard && job->kind == LE_CACHE_KIND_SOURCE) {
-      const int32_t n =
-          le_cache_copy_take(&budget, job->len - job->copy_pos, job->nbuf);
+      const int32_t n = le_cache_copy_take(
+          &budget, job->len - job->copy_pos, job->nbuf * cost);
       for (int32_t l = 0; l < job->lanes && !discard; ++l) {
-        le_lane* ln = &tr->lanes[l];
-        const int32_t live = load_i32(&ln->a_live);
-        const float* src = ln->pool[live];
-        discard = src == NULL;
-        if (!discard) {
-          memcpy(job->dry + (size_t)l * (size_t)job->len + job->copy_pos,
-                 src + job->copy_pos, (size_t)n * sizeof(float));
+        const int32_t live = load_i32(&tr->lanes[l].a_live);
+        discard = !le_slot_read(
+            e, job->channel, l, live, LE_SLOT_CLEAN, job->copy_pos, n,
+            job->dry + (size_t)l * (size_t)job->len + job->copy_pos, 1);
+        if (!((job->heard_mask >> l) & 1u)) continue;
+        for (int p = 0; p < LE_HEARD_PLANES && !discard; ++p) {
+          const int32_t b = le_ca_src_buf(job, l, 0) + p;
+          discard = !le_slot_read(
+              e, job->channel, l, live, p, job->copy_pos, n,
+              job->dry + (size_t)b * (size_t)job->len + job->copy_pos, 1);
         }
-        if (discard || !((job->heard_mask >> l) & 1u)) continue;
-        float* pl;
-        float* pr;
-        discard = !le_heard_planes(e, job->channel, l, live, &pl, &pr);
-        if (discard) break;
-        const int32_t b = le_ca_src_buf(job, l, 0);
-        memcpy(job->dry + (size_t)b * (size_t)job->len + job->copy_pos,
-               pl + job->copy_pos, (size_t)n * sizeof(float));
-        memcpy(job->dry + (size_t)(b + 1) * (size_t)job->len + job->copy_pos,
-               pr + job->copy_pos, (size_t)n * sizeof(float));
       }
       if (!discard) {
         job->copy_pos += n;
@@ -1674,7 +1696,7 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
     } else if (!discard && job->kind == LE_CACHE_KIND_TRACK) {
       /* both channels of every part */
       const int32_t n = le_cache_copy_take(
-          &budget, job->len - job->copy_pos, 2 * le_lanes_active(tr));
+          &budget, job->len - job->copy_pos, 2 * le_lanes_active(tr) * cost);
       discard = !le_cache_assemble_chunk(e, job, job->copy_pos, n);
       if (!discard) {
         job->copy_pos += n;
@@ -1683,14 +1705,13 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
         discard = !le_cache_copy_key_matches(e, job);
       }
     } else if (!discard) {
-      le_lane* ln = &tr->lanes[job->lane];
-      const float* src = ln->pool[load_i32(&ln->a_live)];
-      discard = src == NULL;
-      if (discard) goto copy_done;
       const int32_t n =
-          le_cache_copy_take(&budget, job->len - job->copy_pos, 1);
-      memcpy(job->dry + job->copy_pos, src + job->copy_pos,
-             (size_t)n * sizeof(float));
+          le_cache_copy_take(&budget, job->len - job->copy_pos, cost);
+      discard = !le_slot_read(e, job->channel, job->lane,
+                              load_i32(&tr->lanes[job->lane].a_live),
+                              LE_SLOT_CLEAN, job->copy_pos, n,
+                              job->dry + job->copy_pos, 1);
+      if (discard) goto copy_done;
       job->copy_pos += n;
       if (job->copy_pos < job->len) continue; /* more chunks next tick */
       /* Completion: reject a stale content or recipe key. PCM ownership was
