@@ -973,6 +973,11 @@ static void test_memory_while_a_performance_records(void) {
 
 /* ---- the memory is really used up ---- */
 
+/* More than a test's loops can fill. A take asks for seconds of room, which is
+ * more than some tests leave: they record their loop first and set
+ * g_mem_budget after it. */
+#define MEM_PLENTY ((int64_t)1 << 30)
+
 /* One engine whose loops may fill [budget] bytes. */
 static le_engine* mem_rig(int64_t budget, int32_t max_frames, int heard) {
   le_engine* e = le_engine_create();
@@ -1052,11 +1057,12 @@ static void test_memory_last_overdub_can_be_undone(void) {
   printf("test_memory_last_overdub_can_be_undone\n");
   enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
-  le_engine* e = mem_rig(2 * step + step / 2, 4 * LEN, 0);
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
   static float pcm[LEN];
   CHECK(le_engine_record(e, 0) == LE_OK);
   mem_rig_run(e, .1f, LEN, NULL);
   CHECK(le_engine_record(e, 0) == LE_OK);
+  g_mem_budget = 2 * step + step / 2;
   mem_rig_run(e, 0.0f, LEN, NULL);
   le_track* t = &e->tracks[0];
   const le_record_image image = {
@@ -1099,11 +1105,12 @@ static void test_memory_overdub_right_after_another(void) {
       .revision = 1, .lane_mask = 1, .gain = {1.0f}};
   static float before[LEN], after[LEN], pcm[LEN];
   for (int none = 0; none < 2; ++none) {
-    le_engine* e = mem_rig(3 * step + step / 2, 4 * LEN, 0);
+    le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
     le_track* t = &e->tracks[0];
     CHECK(le_engine_record(e, 0) == LE_OK);
     mem_rig_run(e, .1f, LEN, NULL);
     CHECK(le_engine_record(e, 0) == LE_OK);
+    g_mem_budget = 3 * step + step / 2;
     mem_rig_run(e, 0.0f, LEN, NULL);
     CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
     mem_rig_run(e, .1f, LEN / 4, NULL);
@@ -1149,11 +1156,12 @@ static void test_memory_overdub_right_after_another(void) {
 static void test_memory_short_loop_needs_no_spare(void) {
   printf("test_memory_short_loop_needs_no_spare\n");
   const int64_t step = (int64_t)LE_LAYER_QUANTUM * 4;
-  le_engine* e = mem_rig(2 * step + step / 2, 2 * LE_LAYER_QUANTUM, 0);
+  le_engine* e = mem_rig(MEM_PLENTY, 2 * LE_LAYER_QUANTUM, 0);
   CHECK(le_engine_record(e, 0) == LE_OK);
   mem_rig_run(e, .1f, 4096, NULL);
   CHECK(le_engine_record(e, 0) == LE_OK);
   mem_rig_run(e, 0.0f, 4096, NULL);
+  mem_fill(e);
   g_mem_budget = mem_held(e) + step + step / 2;
   if (e->spares[0][0].standby != NULL) g_mem_budget -= step;
   const le_record_image image = {
@@ -1237,11 +1245,17 @@ static void test_memory_look(void) {
   g_mem_budget = mem_held(e) - 2 * step - step / 2;
   mem_rig_run(e, 0.0f, LEN, NULL);
   CHECK(t->undo_count == 7);
-  /* A take on another track. */
+  /* A take on another track, with room for all of it. */
+  g_mem_budget = 64 * step;
   CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, .1f, 2048, NULL);
+  CHECK(load_i32(&e->a_take_cap[1]) == LEN);
+  CHECK(t->undo_count == 7);
+  g_mem_budget = 0;
+  g_mem_budget = -le_mem_free(e) - 2 * step - step / 2;
   mem_rig_run(e, .1f, MEM_RATE / 4 + 512, NULL);
   CHECK(t->undo_count == 4);
-  CHECK(mem_held(e) - le_prefault_unfilled_bytes(e) <= g_mem_budget);
+  CHECK(le_mem_free(e) >= 0);
   mem_rig_close(e);
 }
 
@@ -1276,13 +1290,14 @@ static void test_memory_callback_allocates_nothing(void) {
 #if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
   enum { LEN = MEM_LOOP };
   const int64_t step = (int64_t)LEN * 4;
-  le_engine* e = mem_rig(5 * step, 4 * LEN, 0);
+  le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
   float in[256], out[512];
   for (int i = 0; i < 256; ++i) in[i] = .01f;
   atomic_store(&g_test_alloc_count, 0);
   CHECK(le_engine_record(e, 0) == LE_OK);
   for (int k = 0; k < 13 * LEN / 256; ++k) {
     if (k == LEN / 256) CHECK(le_engine_record(e, 0) == LE_OK);
+    if (k == LEN / 256 + 2) g_mem_budget = 5 * step;
     if (k == LEN / 256 + 4) CHECK(le_engine_record(e, 0) == LE_OK);
     tl_count_allocations = 1;
     le_engine_process(e, out, in, 256);

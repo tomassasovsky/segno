@@ -3022,6 +3022,17 @@ typedef struct le_stop_all {
   uint32_t spared; /* the tracks a press called it off for */
 } le_stop_all;
 
+/* What the take on a track, or the one that waits to start, asks of the memory
+ * (engine_take.h). Control thread. */
+typedef struct le_take_claim {
+  uint64_t ticket;   /* the command that starts it, 0: there was no take yet */
+  uint64_t tried_at; /* a_frames when its limit last stayed behind, 0: not */
+  int32_t buffers;   /* that it writes: one a lane, three with effects */
+  int over_loop;     /* another loop gives its length */
+  int wraps;         /* it goes on at the loop's top, into its start */
+  int dub;           /* it may go on as an overdub */
+} le_take_claim;
+
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
    * remembered so le_engine_stop / le_engine_destroy release the device through
@@ -4348,6 +4359,12 @@ struct le_engine {
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
   uint64_t steps_dropped; /* for the tests and bench_memory_full */
+  /* How long the take on each track can get (engine_take.h). a_take_cap: the
+   * frames it may play, from control. a_take_start: its record_start, from the
+   * callback. */
+  _Atomic int32_t a_take_cap[LE_MAX_TRACKS];
+  _Atomic int32_t a_take_start[LE_MAX_TRACKS];
+  le_take_claim takes[LE_MAX_TRACKS]; /* control only */
   /* The images a save is reading (engine_hold.h). */
   struct le_hold* holds;
   int32_t hold_cap;

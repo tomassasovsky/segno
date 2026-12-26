@@ -37,7 +37,8 @@
 #include "engine_instruments.h" /* le_instruments_block / _cut (#1197) */
 #include "engine_internal.h" /* le_engine_process prototype */
 #include "engine_workers.h"  /* le_fx_jobs_run (#1515) */
-#include "engine_private.h"  /* le_engine + the published atomics */
+#include "engine_private.h"   /* le_engine + the published atomics */
+#include "engine_take.h"      /* le_take_cap (SEG-300) */
 #include "engine_clock_send.h" /* le_clock_send_begin/_end (#1228 Part 6) */
 #include "le_clock_follow.h" /* the MIDI clock follower (#1228 Part 2) */
 #include "lockfree_ring.h"   /* le_command, le_ring_pop, le_ring_push */
@@ -2667,6 +2668,25 @@ static void le_dub_stop_tail(le_engine* e, le_track* t) {
   t->dub_tail_end = 0;
 }
 
+/* How far a take may write past its limit: to a line it was told to end on
+ * just before, and for its seam. The memory for it is counted
+ * (engine_take.c). */
+static int32_t le_take_reach(le_engine* e, le_track* t) {
+  const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const int64_t reach =
+      (int64_t)le_take_cap(e, (int32_t)(t - e->tracks)) + rate / 2;
+  return reach < e->max_loop_frames ? (int32_t)reach : e->max_loop_frames;
+}
+
+/* Whether the defining take on [t] (channel [ch]) is as long as it can get. */
+static int le_take_full(le_engine* e, le_track* t, int32_t ch) {
+  if (t->record_pos < le_take_cap(e, ch)) return 0;
+  if (t->record_pos >= e->max_loop_frames) return 1;
+  const int32_t line =
+      t->snap_end > 0 ? t->snap_end : t->length_preset_target_frames;
+  return line <= t->record_pos || line > le_take_reach(e, t);
+}
+
 /* Under an external clock an Auto defining take ends on whole bars counted
  * from its own start at the master's tempo (#1228 Part 3a, plan D4): a loop
  * that is not a whole number of bars cannot stay in time with the master,
@@ -2701,7 +2721,7 @@ static int le_clock_bar_end(le_engine* e, le_track* t, int32_t end_state) {
   const double target = bars * fpbar;
   /* Within half a frame of the line is on it: the queued end itself lands
    * there, rounded, and must finalize rather than queue the next bar. */
-  if (!(target > (double)len + 0.5) || target > (double)e->max_loop_frames) {
+  if (!(target > (double)len + 0.5) || target > (double)le_take_reach(e, t)) {
     return 0;
   }
   t->length_preset_target_frames = (int32_t)llround(target);
@@ -3054,7 +3074,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
     int32_t k, divisor;
     int32_t played = t->record_pos - t->record_start;
     if (e->take_whole) played = le_sync_round_up(played, base);
-    le_sync_choose_ratio(played, base, e->max_loop_frames, &k, &divisor);
+    le_sync_choose_ratio(played, base, le_take_cap(e, ch), &k, &divisor);
     sync_fold = 1;
     if (divisor > 0) {
       store_i32(&t->a_sync_divisor, divisor);
@@ -3093,7 +3113,7 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
       want = 1;
       while (want < 4 && (int64_t)want * base < t->record_pos) want *= 2;
     }
-    const int32_t k = le_sync_multiple_at_most(want, e->max_loop_frames, base);
+    const int32_t k = le_sync_multiple_at_most(want, le_take_cap(e, ch), base);
     store_i32(&t->a_sync_divisor, 0);
     store_i32(&t->a_multiple, k);
     le_track_set_len(t, k * base);
@@ -3945,6 +3965,7 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
       if (e->clock.length == 0) {
         t->record_pos = 0;
         t->record_start = 0;
+        store_i32(&e->a_take_start[ch], 0);
         le_loop_clock_reset(&e->clock);
         le_transform_reset(e, t, frame);
         store_i32(&t->a_state, LE_TRACK_RECORDING);
@@ -3965,6 +3986,7 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
          * a fixed-multiple take wraps around and fills it. */
         t->record_pos = e->clock.position;
         t->record_start = t->record_pos;
+        store_i32(&e->a_take_start[ch], t->record_start);
         t->start_iter = e->loop_iteration;
         le_transform_reset(e, t, frame);
         store_i32(&t->a_state, LE_TRACK_RECORDING);
@@ -9550,8 +9572,10 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
                                                   : LE_TRACK_OVERDUBBING;
         tr->bar_end_state = 0;
         request_master_finalize(e, tr, end, frame);
-      } else if (tr->record_pos >= e->max_loop_frames) {
-        finalize_master(e, tr, LE_TRACK_PLAYING, frame);
+      } else if (le_take_full(e, tr, t)) {
+        tr->length_preset_target_frames = 0; /* it does not get that far */
+        tr->bar_end_state = 0;
+        request_master_finalize(e, tr, LE_TRACK_PLAYING, frame);
       }
     } else {
       tr->record_pos++;
@@ -9560,11 +9584,13 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       if (eff >= 1 && tr->record_pos - tr->record_start >= eff * base) {
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
       } else if (tr->record_pos >= e->max_loop_frames ||
+                 tr->record_pos - tr->record_start >= le_take_cap(e, t) ||
                  (eff == 0 && tr->record_pos >= base &&
                   le_sync_auto_full(e, tr, t, base))) {
-        /* The longest Sync or Band length that fits (SEG-200), or the
-         * buffer's end: an Auto take ends there as a fixed one does, rather
-         * than record audio its finalize would drop, and keeps all of it. */
+        /* The longest Sync or Band length that fits (SEG-200), the take's
+         * limit (engine_take.h), or the buffer's end: an Auto take ends there
+         * as a fixed one does, rather than record audio its finalize would
+         * drop, and keeps all of it. */
         e->take_whole = 1;
         finalize_new_track(e, tr, LE_TRACK_OVERDUBBING, frame, 1);
         e->take_whole = 0;

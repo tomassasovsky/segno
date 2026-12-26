@@ -49,6 +49,7 @@
 #include "engine_platform.h"
 #include "engine_hold.h"     /* images a save reads (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
+#include "engine_take.h"     /* how long a take can get (SEG-300) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
 #include "engine_clock_send.h" /* le_clock_send_create/_reset/_destroy */
@@ -872,6 +873,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->in_channels = input_channels;
   engine->out_channels = output_channels;
   engine->max_loop_frames = max_loop_frames;
+  le_take_reset(engine);
   engine->fx_delay_frames = sample_rate; /* 1 s of delay line per slot */
 
   /* Backing player (#1200): a buffer queued in the ring dies with it below,

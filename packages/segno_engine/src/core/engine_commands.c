@@ -41,6 +41,7 @@
 #include "engine_hold.h"     /* le_hold_moved: what a save reads (SEG-300) */
 #include "engine_memory.h"   /* le_mem_make_room, le_mem_look (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
+#include "engine_take.h"     /* how long a take can get (SEG-300) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring_push (retired-layer persistence) */
 #include "segno_engine_api.h"
 #include "perf_drain.h"     /* le_perf_drain_start/stop (capture-to-disk thread) */
@@ -276,19 +277,6 @@ static int track_acquire_slot(le_engine* e, int32_t ch) {
 static int32_t le_track_settled_len(le_track* t) {
   if (load_i32(&t->a_state) == LE_TRACK_RECORDING) return 0;
   return load_i32(&t->lanes[0].a_len);
-}
-
-/* The buffer an undo layer for a settled `len`-frame loop needs: the length
- * rounded up to LE_LAYER_QUANTUM, capped at the recording cap — a 2 s loop's
- * layer costs ~2 s of floats, not the cap. `len <= 0` (not settled — a pre-arm
- * posted while the loop is still being recorded) can only be served by the full
- * cap; le_handle_retired shrinks such a slot back to size once its pass retires
- * and the real length is known. */
-static int32_t le_layer_slot_frames(const le_engine* engine, int32_t len) {
-  if (len <= 0) return engine->max_loop_frames;
-  const int32_t want =
-      ((len + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
-  return want > engine->max_loop_frames ? engine->max_loop_frames : want;
 }
 
 /* ---- prefaulting what the audio thread writes (#900, rt_alloc.h) ----
@@ -1714,6 +1702,7 @@ void le_engine_drain_events(le_engine* engine) {
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
   le_mem_look(engine); /* SEG-300 */
+  le_take_follow(engine);
   le_keep_standbys(engine);
   le_keep_zero_spares(engine);
   /* Queued undo taps apply once their track's flight flag clears. The audio
@@ -2989,6 +2978,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * below): its heard image is zeroed with them, and the #1146 guard weighs
    * the same verdict (#1713). */
   engine->heard_zero = sound_arm || quantized_arm || capture_has_master;
+  /* Whether a fresh take starts with the next block: nothing to wait for, no
+   * count-in either. */
+  const int at_once = !sound_arm && !quantized_arm && !handoff_arm &&
+      (capture_has_master || load_i32(&engine->a_record_start) <= 0);
   /* Preparing a new capture while a structural command is unpublished
    * would allocate shadows for the old lane count. The callback could then
    * activate more lanes before RECORD, making their first Undo lose audio.
@@ -3091,6 +3084,11 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
                                                    memory_order_acquire))) {
       return LE_ERR_NOT_READY;
     }
+    const int32_t room = le_take_admit(
+        engine, channel, capture_has_master,
+        le_capture_may_overdub(engine, channel, capture_has_master),
+        image ? image->heard_mask : 0u, at_once);
+    if (room != LE_OK) return room;
   }
   int fresh_shadow = -1;
   uint32_t zeroed_live = 0; /* lanes whose live slot this press zeroed */
@@ -3209,7 +3207,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     }
     const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM, 3.0f,
                                            0, image, fresh_shadow, clear_first);
-    if (rc == LE_OK && st == LE_TRACK_EMPTY) le_ticket_emptying(engine, channel);
+    if (rc == LE_OK && st == LE_TRACK_EMPTY) {
+      le_ticket_emptying(engine, channel);
+      le_take_posted(engine, channel, 0);
+    }
     return rc;
   }
 
@@ -3244,7 +3245,10 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     const int32_t rc = le_post_record_image(engine, channel, LE_CMD_ARM,
                                            (float)signal_trigger,
                                            0, image, fresh_shadow, clear_first);
-    if (rc == LE_OK) le_ticket_emptying(engine, channel); /* see the RECORD post */
+    if (rc == LE_OK) {
+      le_ticket_emptying(engine, channel); /* see the RECORD post */
+      le_take_posted(engine, channel, 0);
+    }
     return rc;
   }
 
@@ -3303,6 +3307,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
      * the same reason as the immediate RECORD post below. */
     if (rc == LE_OK && (st == LE_TRACK_EMPTY || st == LE_TRACK_RECORDING)) {
       le_ticket_emptying(engine, channel);
+      if (st == LE_TRACK_EMPTY) le_take_posted(engine, channel, 0);
     }
     return rc;
   }
@@ -3340,6 +3345,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * Punch-ins on PLAYING/STOPPED content never empty and are left alone. */
   if (rc == LE_OK && (st == LE_TRACK_EMPTY || st == LE_TRACK_RECORDING)) {
     le_ticket_emptying(engine, channel);
+    if (st == LE_TRACK_EMPTY) le_take_posted(engine, channel, at_once);
   }
   /* Pre-arm ONE shadow slot for a fresh capture that is bound to run straight
    * into overdub (rec/dub, or a non-defining fixed multiple). Posted AFTER the
