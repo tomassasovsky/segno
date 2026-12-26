@@ -927,8 +927,10 @@ static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
   const float* ob = seg->turn_src != NULL ? seg->turn_src : seg->image;
+  const le_bridge_src rs = le_bridge_buffer(rb);
+  const le_bridge_src os = le_bridge_buffer(ob);
   float bx = 0.0f, by = 0.0f;
-  le_bridge_frame(&br->lane, on, old_on, rb, ob, seg->image_len, &head, g,
+  le_bridge_frame(&br->lane, on, old_on, &rs, &os, seg->image_len, &head, g,
                   index, into, clock, br->offset, br->hop, br->sample_rate,
                   &bx, &by);
   float x =
@@ -976,8 +978,9 @@ static float le_pr_tail_sample(const le_pr_segment* seg, double* index,
   const int32_t numer = (seg->bridge_bits >> 8) & 0xff;
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
+  const le_bridge_src rs = le_bridge_buffer(rb);
   float x = 0.0f, y = 0.0f;
-  le_bridge_frame(&br->lane, 1, 0, rb, NULL, seg->image_len, &head, g, *index,
+  le_bridge_frame(&br->lane, 1, 0, &rs, NULL, seg->image_len, &head, g, *index,
                   0, clock, br->offset, br->hop, br->sample_rate, &x, &y);
   return x;
 }
