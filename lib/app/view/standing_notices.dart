@@ -18,6 +18,7 @@ import 'package:looper_repository/looper_repository.dart'
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -536,7 +537,14 @@ String? audioLossLine(AppLocalizations l10n, AudioSetupState state) =>
             ? l10n.audioDeviceFallbackName
             : state.connectivityDeviceName,
       ),
-      DeviceConnectivity.waiting => l10n.audioRecoveryWaitingBanner,
+      // With two boxes pinned, the named one may be the one that is there.
+      DeviceConnectivity.waiting =>
+        state.connectivityDeviceName.isEmpty ||
+                !pinsOneInterface(state.playbackDeviceId, state.captureDeviceId)
+            ? l10n.audioRecoveryWaitingBanner
+            : l10n.audioRecoveryWaitingNamedBanner(
+                state.connectivityDeviceName,
+              ),
       DeviceConnectivity.none ||
       DeviceConnectivity.restored ||
       DeviceConnectivity.restoredPartial ||

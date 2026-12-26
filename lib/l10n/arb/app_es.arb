@@ -23,6 +23,7 @@
     "dismiss": "Descartar",
     "waveformWindowFailedBanner": "La pantalla de forma de onda no se abrió: comprueba la segunda pantalla.",
     "audioRecoveryWaitingBanner": "Esperando la interfaz de audio",
+    "audioRecoveryWaitingNamedBanner": "Esperando {device}",
     "audioRecoveryWaitingBody": "Vuelve solo al reconectarla",
     "close": "Cerrar",
     "sessionSaved": "Sesión guardada",

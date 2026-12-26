@@ -271,6 +271,37 @@ void main() {
       expect(find.text('Audio starts when it is back'), findsOneWidget);
     });
 
+    testWidgets('a boot that waits for a known one names it', (tester) async {
+      await pump(
+        tester,
+        audioState: const AudioSetupState(
+          deviceConnectivity: DeviceConnectivity.waiting,
+          connectivityDeviceName: 'Scarlett 4i4 USB',
+        ),
+      );
+      expect(find.text('Waiting for Scarlett 4i4 USB'), findsOneWidget);
+    });
+
+    for (final (captureId, line) in [
+      (':2,1', 'Waiting for Scarlett 4i4 USB'),
+      (':3,0', 'Waiting for the audio interface'),
+    ]) {
+      testWidgets('with $captureId recording, a boot says "$line"', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          audioState: AudioSetupState(
+            deviceConnectivity: DeviceConnectivity.waiting,
+            connectivityDeviceName: 'Scarlett 4i4 USB',
+            playbackDeviceId: ':2,0',
+            captureDeviceId: captureId,
+          ),
+        );
+        expect(find.text(line), findsOneWidget);
+      });
+    }
+
     testWidgets('clears the moment the device returns', (tester) async {
       await pump(
         tester,

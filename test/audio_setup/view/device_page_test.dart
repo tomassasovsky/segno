@@ -346,6 +346,20 @@ void main() {
   SetupMorphButton button(WidgetTester tester, Key key) =>
       tester.widget<SetupMorphButton>(find.byKey(key));
 
+  testWidgets('an interface not plugged in since the start is not named by '
+      'its id (SEG-315)', (tester) async {
+    when(() => repository.state).thenReturn(const LooperState());
+    when(() => repository.lastEngineConfig).thenReturn(
+      const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':2,0'),
+    );
+    await pump(tester, looper: const LooperState());
+    expect(
+      tester.widget<Text>(find.byKey(const Key('device_name'))).data,
+      'Audio interface',
+    );
+    expect(find.textContaining(':2,0'), findsNothing);
+  });
+
   testWidgets('Routing says when the effects could not be loaded', (
     tester,
   ) async {

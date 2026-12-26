@@ -30,6 +30,12 @@ class AudioSetupCubit({
   required final GuardRegistry _guards,
   required final BackingRepository _backing,
 
+  /// The config saved at the start, or null when there was none. Setup shows
+  /// it while nothing has opened (SEG-315).
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  final StoredAudioConfig? _savedConfig,
+
   /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
   ///
   /// A non-positive interval means DO NOT re-enumerate periodically at all.
@@ -58,6 +64,7 @@ class AudioSetupCubit({
         hydrateConfig: true,
       ),
     );
+    _nameSavedInterface();
     _followWarmUp(_repository.state.status);
     unawaited(_syncRecordOffset());
   }
@@ -92,15 +99,22 @@ class AudioSetupCubit({
   /// the warm-up can be told against what was asked.
   EngineConfig? _warmUpTarget;
 
+  /// Whether a config has opened in this run of the app.
+  late bool _opened = _repository.lastEngineConfig != null;
+
   /// Previous pinned-device presence, to detect lost/restored transitions; and
   /// the last device name seen while present, so a disconnect banner can name
   /// the device even after the snapshot stops reporting it.
   bool? _lastDevicePresent;
 
-  /// The pin the interface last answered to while present, and its name.
+  /// The pin the interface last answered to while present, and its name; the
+  /// saved ones until it has been present.
   (String, String) _lastPresent = ('', '');
 
   String get _lastPresentDeviceName => _lastPresent.$2;
+
+  /// The last pin the device list named, and that name: the one to save.
+  (String, String) _lastListed = ('', '');
 
   // ------------------------------------------------------------- the draft
 
@@ -193,9 +207,12 @@ class AudioSetupCubit({
     );
   }
 
-  /// Whether the last open failed and nothing runs: then the selection on
-  /// screen is not running either, and applying it again is how to retry.
-  bool get _failed => state.status == AudioSetupStatus.error;
+  /// Whether the last open failed and nothing runs, a start that did not open
+  /// included: then the selection on screen is not running either, and
+  /// applying it again is how to retry.
+  bool get _failed =>
+      state.status == AudioSetupStatus.error ||
+      _repository.lastEngineConfig == null;
 
   /// Applies [next] now, or asks first when music is playing (pen 28/04).
   void _requestApply(AudioSetupState next) {
@@ -770,6 +787,40 @@ class AudioSetupCubit({
     return engineName;
   }
 
+  /// The name the device list gives the interface [pins] pin, playback
+  /// first, or gave it last; empty when it has not been listed.
+  String _listedName(AudioSetupState pins, List<AudioDevice> devices) {
+    final id = pins.playbackDeviceId.isNotEmpty
+        ? pins.playbackDeviceId
+        : pins.captureDeviceId;
+    if (id.isEmpty) return '';
+    for (final device in devices) {
+      if (device.id == id && device.name.isNotEmpty) {
+        _lastListed = (id, device.name);
+        break;
+      }
+    }
+    return _lastListed.$1 == id ? _lastListed.$2 : '';
+  }
+
+  /// Names the pinned interface as it was saved, so a start without it can
+  /// say which one is missing.
+  void _nameSavedInterface() {
+    final saved = _savedConfig;
+    if (saved == null ||
+        saved.deviceName.isEmpty ||
+        saved.playbackDeviceId != state.playbackDeviceId ||
+        saved.captureDeviceId != state.captureDeviceId) {
+      return;
+    }
+    final id = saved.playbackDeviceId.isNotEmpty
+        ? saved.playbackDeviceId
+        : saved.captureDeviceId;
+    if (id.isEmpty) return;
+    _lastPresent = _lastListed = (id, saved.deviceName);
+    emit(state.copyWith(connectivityDeviceName: saved.deviceName));
+  }
+
   /// The name the host gives the interface [config] pins, or its id.
   String _deviceName(AudioSetupState config) {
     final id = config.playbackDeviceId.isNotEmpty
@@ -896,6 +947,9 @@ class AudioSetupCubit({
     maxLoopMinutes: config.maxLoopMinutes,
     playbackDeviceId: config.playbackDeviceId,
     captureDeviceId: config.captureDeviceId,
+    // The device list's, never the engine's generic one. An interface the
+    // list does not hold yet is named when it is seen present.
+    deviceName: _listedName(config, config.devices),
   );
 
   /// Converts a minute cap to engine frames at [sampleRate]; `0` (engine
@@ -956,7 +1010,35 @@ class AudioSetupCubit({
     emit(state.copyWith(devices: _repository.devices()));
   }
 
+  /// Takes the interface the first open runs, when the start opened none: the
+  /// recovery may open one that is not the saved one (the console picks one
+  /// when none is saved). A draft that had not moved the interface follows.
+  void _adoptFirstOpen(EngineStatus status) {
+    if (_opened || !status.isConnected) return;
+    _opened = true;
+    final config = _repository.lastEngineConfig;
+    if (config == null) return;
+    final draft = state.draft;
+    final follows =
+        draft != null &&
+        draft.playbackDeviceId == state.playbackDeviceId &&
+        draft.captureDeviceId == state.captureDeviceId;
+    emit(
+      state.copyWith(
+        playbackDeviceId: config.playbackDeviceId,
+        captureDeviceId: config.captureDeviceId,
+        draft: follows
+            ? draft.copyWith(
+                playbackDeviceId: config.playbackDeviceId,
+                captureDeviceId: config.captureDeviceId,
+              )
+            : draft,
+      ),
+    );
+  }
+
   void _onLooperState(LooperState looper) {
+    _adoptFirstOpen(looper.status);
     emit(
       _projectFromRepository(
         looper,
@@ -1069,13 +1151,12 @@ class AudioSetupCubit({
           ? state.playbackDeviceId
           : state.captureDeviceId;
       final listed = state.devices.any((device) => device.id == id);
-      _lastPresent = (
-        id,
-        _interfaceName(
-          status.deviceName,
-          devices: listed || id.isEmpty ? null : _repository.devices(),
-        ),
-      );
+      final devices = listed || id.isEmpty
+          ? state.devices
+          : _repository.devices();
+      _lastPresent = (id, _interfaceName(status.deviceName, devices: devices));
+      final name = _listedName(state, devices);
+      if (name.isNotEmpty) unawaited(_settings.saveAudioDeviceName(name));
     }
     if (present && state.deviceConnectivity == DeviceConnectivity.waiting) {
       // The awaited interface is here and running: the strip has nothing
@@ -1313,6 +1394,11 @@ class AudioSetupCubit({
   }) {
     final engineStatus = looper.status;
     final lastConfig = _repository.lastEngineConfig;
+    // The repository knows no config before the first start that worked, so
+    // what was saved stands in for it: a start with the interface unplugged
+    // would otherwise leave the defaults here, and the next Apply would save
+    // them (SEG-315).
+    final saved = lastConfig == null ? _savedConfig : null;
 
     // The sample-rate / buffer selectors reflect the user's *requested* values,
     // not what the engine negotiated. On hydrate we resolve from the saved
@@ -1323,7 +1409,7 @@ class AudioSetupCubit({
     final resolvedSampleRate = hydrateConfig
         ? _resolvedOption(
             negotiated: engineStatus.sampleRate,
-            requested: lastConfig?.sampleRate,
+            requested: lastConfig?.sampleRate ?? saved?.sampleRate,
             fallback: current.sampleRate,
           )
         : current.sampleRate;
@@ -1336,21 +1422,29 @@ class AudioSetupCubit({
               negotiated: engineStatus.warmingUp
                   ? 0
                   : engineStatus.bufferFrames,
-              requested: lastConfig?.bufferFrames,
+              requested: lastConfig?.bufferFrames ?? saved?.bufferFrames,
               fallback: current.bufferFrames,
             )
           : current.bufferFrames,
       maxLoopMinutes: hydrateConfig
-          ? _maxLoopMinutes(lastConfig?.maxLoopFrames, resolvedSampleRate)
+          ? saved?.maxLoopMinutes ??
+                _maxLoopMinutes(lastConfig?.maxLoopFrames, resolvedSampleRate)
           : current.maxLoopMinutes,
       playbackDeviceId: hydrateConfig
-          ? lastConfig?.playbackDeviceId ?? current.playbackDeviceId
+          ? lastConfig?.playbackDeviceId ??
+                saved?.playbackDeviceId ??
+                current.playbackDeviceId
           : current.playbackDeviceId,
       captureDeviceId: hydrateConfig
-          ? lastConfig?.captureDeviceId ?? current.captureDeviceId
+          ? lastConfig?.captureDeviceId ??
+                saved?.captureDeviceId ??
+                current.captureDeviceId
           : current.captureDeviceId,
       hasContent: looper.hasContent,
       engineStatus: engineStatus,
+      // An open that failed is over once the interface runs, whoever opened
+      // it: the recovery does when it is plugged in.
+      clearError: engineStatus.isConnected && engineStatus.devicePresent,
       status: engineStatus.isConnected
           ? AudioSetupStatus.running
           : current.status == AudioSetupStatus.error

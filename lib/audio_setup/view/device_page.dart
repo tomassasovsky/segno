@@ -226,6 +226,7 @@ class _InterfaceBlock extends StatelessWidget {
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
+      l10n,
       state,
       playbackId: shown.playbackDeviceId,
       captureId: shown.captureDeviceId,

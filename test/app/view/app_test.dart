@@ -7230,6 +7230,72 @@ void main() {
       },
     );
 
+    testWidgets('"Use it" on an interface with no input drafts it without the '
+        'absent input (SEG-315)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      le.AudioDevice output(String id, String name) =>
+          le.AudioDevice(id: id, name: name, isDefault: false, isInput: false);
+      engine.devices = [output(':0,0', 'Built-in')];
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: settings),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midiDeviceRepository,
+          settings: settings,
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+          savedAudioConfig: const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':2,0',
+            captureDeviceId: ':2,1',
+          ),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pump();
+      final audio = tester
+          .element(find.byType(Navigator).first)
+          .read<AudioSetupCubit>();
+      expect(audio.state.captureDeviceId, ':2,1');
+
+      engine.devices = [
+        output(':0,0', 'Built-in'),
+        output(':3,0', 'Output box'),
+      ];
+      audio.refreshDevices();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await pressNoticeAction(tester, AppNoticeId.audioPlugged);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byType(DevicePage), findsOneWidget);
+      expect(audio.state.draft?.playbackDeviceId, ':3,0');
+      expect(audio.state.draft?.captureDeviceId, '');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('macOS PlatformMenuBar survives MaterialApp theme rebuild and '
         'DevTools select-widget override without remounting', (tester) async {
       // Regression for #614: PlatformMenuBar inside MaterialApp.builder
