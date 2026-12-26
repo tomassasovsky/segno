@@ -370,6 +370,57 @@ final class SessionChainRange {
   int get hashCode => Object.hash(low, high, fadeLow, fadeHigh);
 }
 
+/// Where the expression of a chain's instrument rests while it is not played,
+/// `0..1`; null where that of the rack it is in does (schema 31).
+@immutable
+final class SessionChainRests {
+  /// Rests; none unless it says otherwise.
+  const new({this.modulation, this.pressure, this.slide});
+
+  factory _fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {},
+      optional: const {'modulation', 'pressure', 'slide'},
+    );
+    double? rest(String key) => switch (m[key]) {
+      null when !m.containsKey(key) => null,
+      final num value when value >= 0 && value <= 1 => value.toDouble(),
+      _ => throw const FormatException('invalid session chain rest'),
+    };
+    return SessionChainRests(
+      modulation: rest('modulation'),
+      pressure: rest('pressure'),
+      slide: rest('slide'),
+    );
+  }
+
+  /// The modulation wheel.
+  final double? modulation;
+
+  /// The pressure.
+  final double? pressure;
+
+  /// The slide.
+  final double? slide;
+
+  Map<String, dynamic> _toJson() => {
+    'modulation': ?modulation,
+    'pressure': ?pressure,
+    'slide': ?slide,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionChainRests &&
+      other.modulation == modulation &&
+      other.pressure == pressure &&
+      other.slide == slide;
+
+  @override
+  int get hashCode => Object.hash(modulation, pressure, slide);
+}
+
 /// What makes a chain a drum rack's pad: the key it answers.
 @immutable
 final class SessionChainPad {
@@ -408,6 +459,8 @@ final class SessionSoundChain {
   /// Creates a [SessionSoundChain].
   const new({
     required this.sound,
+    this.noteEffects = const [],
+    this.rests = const SessionChainRests(),
     this.pad,
     this.keys = const SessionChainRange(),
     this.velocities = const SessionChainRange(),
@@ -419,13 +472,25 @@ final class SessionSoundChain {
     final m = _object(
       json,
       const {'sound'},
-      optional: const {'pad', 'keys', 'velocities', 'output', 'sends'},
+      optional: const {
+        'noteEffects',
+        'rests',
+        'pad',
+        'keys',
+        'velocities',
+        'output',
+        'sends',
+      },
     );
     SessionChainRange range(String key) => m.containsKey(key)
         ? SessionChainRange._fromJson(m[key])
         : const SessionChainRange();
     return SessionSoundChain(
       sound: SessionAbletonSound._fromJson(m['sound']),
+      noteEffects: _soundEffects(m['noteEffects']),
+      rests: m.containsKey('rests')
+          ? SessionChainRests._fromJson(m['rests'])
+          : const SessionChainRests(),
       pad: m.containsKey('pad') ? SessionChainPad._fromJson(m['pad']) : null,
       keys: range('keys'),
       velocities: range('velocities'),
@@ -436,6 +501,12 @@ final class SessionSoundChain {
 
   /// What it plays, its volume and pan the last of its effects.
   final SessionAbletonSound sound;
+
+  /// What its notes pass before they reach [sound], in series (schema 31).
+  final List<SessionSoundEffect> noteEffects;
+
+  /// Where [sound]'s expression rests (schema 31).
+  final SessionChainRests rests;
 
   /// The key it answers in a drum rack, or null for a chain that plays
   /// [keys] and [velocities].
@@ -455,6 +526,10 @@ final class SessionSoundChain {
 
   SessionSoundChain _detached() => SessionSoundChain(
     sound: sound.detached(),
+    noteEffects: List.unmodifiable([
+      for (final e in noteEffects) e._detached(),
+    ]),
+    rests: rests,
     pad: pad,
     keys: keys,
     velocities: velocities,
@@ -464,6 +539,9 @@ final class SessionSoundChain {
 
   Map<String, dynamic> _toJson() => {
     'sound': sound._body(),
+    if (noteEffects.isNotEmpty)
+      'noteEffects': [for (final e in noteEffects) e._toJson()],
+    if (rests != const SessionChainRests()) 'rests': rests._toJson(),
     if (pad case final pad?) 'pad': pad._toJson(),
     if (keys != const SessionChainRange()) 'keys': keys._toJson(),
     if (velocities != const SessionChainRange())
@@ -476,6 +554,8 @@ final class SessionSoundChain {
   bool operator ==(Object other) =>
       other is SessionSoundChain &&
       other.sound == sound &&
+      _listEquals(noteEffects, other.noteEffects) &&
+      other.rests == rests &&
       other.pad == pad &&
       other.keys == keys &&
       other.velocities == velocities &&
@@ -483,8 +563,16 @@ final class SessionSoundChain {
       _listEquals(sends, other.sends);
 
   @override
-  int get hashCode =>
-      Object.hash(sound, pad, keys, velocities, output, Object.hashAll(sends));
+  int get hashCode => Object.hash(
+    sound,
+    Object.hashAll(noteEffects),
+    rests,
+    pad,
+    keys,
+    velocities,
+    output,
+    Object.hashAll(sends),
+  );
 }
 
 /// A return of a rack: effects that play what its chains send it

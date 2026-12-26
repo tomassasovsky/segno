@@ -1313,8 +1313,10 @@ class Session {
   /// in seconds; which of the two is in use is the console's. Since 29
   /// (SEG-109) a Live device's sound keeps its wavetables, samples and
   /// effects. Since 30 (SEG-109) it keeps the chains and returns of a rack
-  /// that plays several side by side, and its effects' samples.
-  static const int formatVersion = 30;
+  /// that plays several side by side, and its effects' samples. Since 31
+  /// (SEG-109) it keeps what a chain's notes pass before its instrument, and
+  /// where that instrument's expression rests.
+  static const int formatVersion = 31;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';

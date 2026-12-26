@@ -211,7 +211,7 @@ typedef struct le_collision {
   float values[LE_COLLISION_PARAMS];
   uint32_t rng; /* the random stream */
   float bpm;
-  float bend, mod, pressure;
+  float bend, mod, pressure, slide;
   uint32_t sustain[LE_COLLISION_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;
@@ -257,7 +257,7 @@ int32_t le_collision_init(le_collision* d, int32_t sample_rate);
 void le_collision_set_values(le_collision* d, const float* values);
 /* Seeds the device's random stream (Live seeds it from the clock). */
 void le_collision_seed(le_collision* d, uint32_t seed);
-int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_collision_note_on(le_collision* d, uint32_t origin, int32_t note, float velocity, int chord);
 void le_collision_note_off(le_collision* d, uint32_t origin);
 int32_t le_collision_sustain(le_collision* d, uint32_t origin, int on);
 void le_collision_expression(le_collision* d, int32_t kind, float value);

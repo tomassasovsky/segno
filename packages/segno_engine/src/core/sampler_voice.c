@@ -701,6 +701,7 @@ static int src_value(const le_sampler* d, const le_smp_voice* v, int32_t s, floa
     case SRC_CTRL + 0: k = d->pressure; break;
     case SRC_CTRL + 1: k = d->bend; break;
     case SRC_CTRL + 2: k = d->mod_wheel; break;
+    case SRC_CTRL + 4: k = d->slide; break;
     default: k = 0.0f; break;
   }
   x[0] = x[1] = k;
@@ -1556,13 +1557,13 @@ static float range_fade(float x, float lo, float hi, float fade_lo, float fade_h
 }
 
 /* The zone's key, velocity and selector crossfade for a note. */
-static float zone_fade(const le_sampler* d, const le_smp_zone* z, int32_t key, int32_t vel,
+static float zone_fade(const le_sampler* d, const le_smp_zone* z, int32_t key, float vel,
                        int32_t sel) {
   const float* s = z->z;
   const int sine = vi(d, LE_SMP_LAYER_CROSSFADE) == 1;
   return range_fade((float)key, s[LE_SMP_ZONE_KEY_MIN], s[LE_SMP_ZONE_KEY_MAX],
                     s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX], sine) *
-         range_fade((float)vel, s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
+         range_fade(floorf(vel), s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
                     s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX], sine) *
          range_fade((float)sel, s[LE_SMP_ZONE_SEL_MIN], s[LE_SMP_ZONE_SEL_MAX],
                     s[LE_SMP_ZONE_SEL_FADE_MIN], s[LE_SMP_ZONE_SEL_FADE_MAX], sine);
@@ -1836,10 +1837,13 @@ static void let_go(le_sampler* d, le_smp_voice* v) {
   else release_voice(d, v);
 }
 
-/* Whether zone z plays `key` at `vel` with the selector at `sel`. */
-static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel, int32_t sel) {
+/* Whether zone z plays `key` at `velocity` with the selector at `sel`. A
+ * velocity between two whole numbers counts as the lower one, here and in the
+ * zones' crossfades. */
+static int zone_plays(const le_smp_zone* z, int32_t key, float velocity, int32_t sel) {
+  const float vel = floorf(velocity);
   return (float)key >= z->z[LE_SMP_ZONE_KEY_MIN] && (float)key <= z->z[LE_SMP_ZONE_KEY_MAX] &&
-         (float)vel >= z->z[LE_SMP_ZONE_VEL_MIN] && (float)vel <= z->z[LE_SMP_ZONE_VEL_MAX] &&
+         vel >= z->z[LE_SMP_ZONE_VEL_MIN] && vel <= z->z[LE_SMP_ZONE_VEL_MAX] &&
          (float)sel >= z->z[LE_SMP_ZONE_SEL_MIN] && (float)sel <= z->z[LE_SMP_ZONE_SEL_MAX];
 }
 
@@ -1863,11 +1867,11 @@ static int selector_follows_voice(const le_sampler* d) {
  * to the nearest step, halves away from zero. The key, the velocities and
  * the controllers move it; so do LFO 2, LFO 3 and the auxiliary envelope,
  * by the first values a voice of the note would start them at. */
-static int32_t note_selector(le_sampler* d, int32_t note, int32_t velocity) {
+static int32_t note_selector(le_sampler* d, int32_t note, float velocity) {
   le_smp_voice v;
   memset(&v, 0, sizeof(v));
   v.note = note;
-  v.velocity = (float)velocity;
+  v.velocity = velocity;
   if (selector_follows_voice(d)) sources_start(d, &v);
   const float s = mod_mono(d, &v, LE_SMP_TARGET_SAMPLE_SELECTOR, vf(d, LE_SMP_SAMPLE_SELECTOR));
   return (int32_t)roundf(s);
@@ -1882,7 +1886,7 @@ static int32_t zone_key(const le_sampler* d, int32_t note) {
 
 /* Starts a note's voices, one per zone it plays (two with Spread), at
  * sample `at` of the block being rendered. */
-static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity, int glide,
+static void start_note(le_sampler* d, uint32_t origin, int32_t note, float velocity, int glide,
                        float from, int32_t at, int join) {
   const le_smp_set* set = d->live;
   if (set == NULL) return;
@@ -1897,7 +1901,7 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
     for (int32_t s = 0; s < sides; ++s) {
       le_smp_voice* v = free_slot(d);
       if (v == NULL) break;
-      start_voice(d, v, z, origin, note, (float)velocity, serial,
+      start_voice(d, v, z, origin, note, velocity, serial,
                   sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
                   zone_fade(d, z, note, velocity, chooser), at, join);
     }
@@ -1906,7 +1910,7 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
 
 /* A note that has to wait for a voice. With one voice only the newest
  * waits. */
-static void enqueue(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity, int glide,
+static void enqueue(le_sampler* d, uint32_t origin, int32_t note, float velocity, int glide,
                     float from) {
   if (vi(d, LE_SMP_VOICES) == 0) d->queue_n = 0;
   if (d->queue_n == LE_SMP_QUEUE_MAX) {
@@ -1979,9 +1983,9 @@ static le_smp_voice* legato_voice(le_sampler* d) {
  * notes go first, then sustained, then held, oldest first). Retrigger
  * fades the key's own voices and waits for them. Glide (mode 1) slides a
  * new voice from the key of the note before while that is still held. */
-int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float velocity,
                            int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   take_samples(d);
   if (!chord) {
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
@@ -2103,6 +2107,7 @@ void le_sampler_expression(le_sampler* d, int32_t kind, float value) {
   if (kind == LE_SYNTH_BEND) d->bend = value;
   else if (kind == LE_SYNTH_MOD) d->mod_wheel = value;
   else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+  else if (kind == LE_SYNTH_SLIDE) d->slide = value;
 }
 
 void le_sampler_release_matching(le_sampler* d, uint32_t mask, uint32_t value) {
@@ -2138,7 +2143,7 @@ void le_sampler_cut(le_sampler* d) {
   d->held_n = 0;
   d->queue_n = 0;
   d->gkey.wait = 0;
-  d->bend = d->mod_wheel = d->pressure = 0.0f;
+  d->bend = d->mod_wheel = d->pressure = d->slide = 0.0f;
 }
 
 void le_sampler_share_clock(le_sampler* d, uint64_t* clock) {

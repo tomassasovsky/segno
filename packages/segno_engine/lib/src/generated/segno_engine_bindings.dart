@@ -3285,6 +3285,29 @@ external int le_engine_set_rack_chain_effects(
   ffi.Pointer<le_inst_fx_sound> sounds,
 );
 
+/// The note effects chain `chain`, no return, plays its notes through before
+/// its instrument (LE_NOTE_FX_*, at most LE_NOTE_FX_MAX, in series; 0: none),
+/// and every one's parameters, one effect after another, each clamped to its
+/// range.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+  )
+>()
+external int le_engine_set_rack_chain_note_effects(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Int32> effects,
+  int count,
+  ffi.Pointer<ffi.Float> values,
+);
+
 /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
 /// with a record press continues into overdub instead of playback. A stop press
 /// always ends in playback/stopped. Independent of this setting, a track recorded
@@ -5309,6 +5332,20 @@ const int LE_MONITOR_THROUGH_ARMED = 1;
 const int LE_MONITOR_THROUGH_OFF = 0;
 
 const int LE_MONITOR_THROUGH_RECORDING = 2;
+
+const int LE_NOTE_FX_CHORD = 2;
+
+const int LE_NOTE_FX_MAX = 8;
+
+const int LE_NOTE_FX_MAX_PARAMS = 18;
+
+const int LE_NOTE_FX_PITCH = 3;
+
+const int LE_NOTE_FX_RANDOM = 5;
+
+const int LE_NOTE_FX_SCALE = 4;
+
+const int LE_NOTE_FX_VELOCITY = 1;
 
 const int LE_OPERATOR_DESTS = 24;
 
@@ -11006,6 +11043,18 @@ final class le_inst_chain extends ffi.Struct {
   /// they are added: 0..4
   @ffi.Array.multi([6])
   external ffi.Array<ffi.Float> send;
+
+  /// What its instrument's modulation wheel, pressure and slide rest at,
+  /// 0..1; below 0, as those of the rack it is in, which rest at 0. A wheel or
+  /// pressure above it takes its place.
+  @ffi.Float()
+  external double modulation;
+
+  @ffi.Float()
+  external double pressure;
+
+  @ffi.Float()
+  external double slide;
 }
 
 /// A sound an effect plays, an impulse response: `frames` frames of each of
@@ -11677,6 +11726,168 @@ final class le_mix_settings extends ffi.Struct {
 
   @ffi.Array.multi([8])
   external ffi.Array<ffi.Int32> lane_count;
+}
+
+/// Up to six notes with each note.
+enum le_nfx_chord_param {
+  /// semitones, -36..36; 0, or one before it: no note
+  LE_NFX_CHORD_SHIFT_1(0),
+
+  /// of the note's velocity, 0.01..2
+  LE_NFX_CHORD_VELOCITY_1(6),
+
+  /// 0..1
+  LE_NFX_CHORD_CHANCE_1(12),
+  LE_NFX_CHORD_PARAMS(18);
+
+  final int value;
+  const le_nfx_chord_param(this.value);
+
+  static le_nfx_chord_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_CHORD_SHIFT_1,
+    6 => LE_NFX_CHORD_VELOCITY_1,
+    12 => LE_NFX_CHORD_CHANCE_1,
+    18 => LE_NFX_CHORD_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_chord_param: $value'),
+  };
+}
+
+/// Moves notes by PITCH.
+enum le_nfx_pitch_param {
+  /// semitones, -128..128
+  LE_NFX_PITCH_PITCH(0),
+
+  /// 0..127
+  LE_NFX_PITCH_LOWEST(1),
+
+  /// 0..127, from the lowest
+  LE_NFX_PITCH_RANGE(2),
+
+  /// 0 plays the notes in the range only, 1 wraps what comes
+  /// out into it, 2 holds it to its ends
+  LE_NFX_PITCH_MODE(3),
+  LE_NFX_PITCH_PARAMS(4);
+
+  final int value;
+  const le_nfx_pitch_param(this.value);
+
+  static le_nfx_pitch_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_PITCH_PITCH,
+    1 => LE_NFX_PITCH_LOWEST,
+    2 => LE_NFX_PITCH_RANGE,
+    3 => LE_NFX_PITCH_MODE,
+    4 => LE_NFX_PITCH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_pitch_param: $value'),
+  };
+}
+
+/// Moves notes by chance: by SCALE semitones times 1 to CHOICES.
+enum le_nfx_random_param {
+  /// 0..1
+  LE_NFX_RANDOM_CHANCE(0),
+
+  /// 1..24
+  LE_NFX_RANDOM_CHOICES(1),
+
+  /// 1..24
+  LE_NFX_RANDOM_SCALE(2),
+
+  /// 0 up, 1 down, 2 both
+  LE_NFX_RANDOM_SIGN(3),
+
+  /// 0/1: one after another, not by chance
+  LE_NFX_RANDOM_ALTERNATE(4),
+  LE_NFX_RANDOM_PARAMS(5);
+
+  final int value;
+  const le_nfx_random_param(this.value);
+
+  static le_nfx_random_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_RANDOM_CHANCE,
+    1 => LE_NFX_RANDOM_CHOICES,
+    2 => LE_NFX_RANDOM_SCALE,
+    3 => LE_NFX_RANDOM_SIGN,
+    4 => LE_NFX_RANDOM_ALTERNATE,
+    5 => LE_NFX_RANDOM_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_random_param: $value'),
+  };
+}
+
+/// Gives each of an octave's notes another.
+enum le_nfx_scale_param {
+  /// the key the octave starts at, 0..11
+  LE_NFX_SCALE_BASE(0),
+
+  /// semitones, -36..36
+  LE_NFX_SCALE_TRANSPOSE(1),
+
+  /// 0/1: none moves by more than 6 semitones
+  LE_NFX_SCALE_FOLD(2),
+
+  /// 0..127: the notes from here on
+  LE_NFX_SCALE_LOWEST(3),
+
+  /// 0..128: up to this many above are given another
+  LE_NFX_SCALE_RANGE(4),
+
+  /// and the notes, in semitones from the octave's start,
+  /// 0..12; -1: none
+  LE_NFX_SCALE_NOTE_0(5),
+  LE_NFX_SCALE_PARAMS(17);
+
+  final int value;
+  const le_nfx_scale_param(this.value);
+
+  static le_nfx_scale_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_SCALE_BASE,
+    1 => LE_NFX_SCALE_TRANSPOSE,
+    2 => LE_NFX_SCALE_FOLD,
+    3 => LE_NFX_SCALE_LOWEST,
+    4 => LE_NFX_SCALE_RANGE,
+    5 => LE_NFX_SCALE_NOTE_0,
+    17 => LE_NFX_SCALE_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_scale_param: $value'),
+  };
+}
+
+/// Velocities from LOWEST to LOWEST + RANGE, curved, come out from MIN_OUT to
+/// MAX_OUT.
+enum le_nfx_velocity_param {
+  /// -1..1: louder or softer throughout
+  LE_NFX_VEL_DRIVE(0),
+
+  /// -1..1: away from the middle, or towards it
+  LE_NFX_VEL_COMPAND(1),
+
+  /// 0..127: the most a velocity is off by
+  LE_NFX_VEL_RANDOM(2),
+
+  /// outside the range: 0 the nearest end, 1 no note; 2 every
+  /// note at MAX_OUT
+  LE_NFX_VEL_MODE(3),
+
+  /// 0..127, as those below
+  LE_NFX_VEL_MAX_OUT(4),
+  LE_NFX_VEL_MIN_OUT(5),
+  LE_NFX_VEL_RANGE(6),
+  LE_NFX_VEL_LOWEST(7),
+  LE_NFX_VEL_PARAMS(8);
+
+  final int value;
+  const le_nfx_velocity_param(this.value);
+
+  static le_nfx_velocity_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_VEL_DRIVE,
+    1 => LE_NFX_VEL_COMPAND,
+    2 => LE_NFX_VEL_RANDOM,
+    3 => LE_NFX_VEL_MODE,
+    4 => LE_NFX_VEL_MAX_OUT,
+    5 => LE_NFX_VEL_MIN_OUT,
+    6 => LE_NFX_VEL_RANGE,
+    7 => LE_NFX_VEL_LOWEST,
+    8 => LE_NFX_VEL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_velocity_param: $value'),
+  };
 }
 
 enum le_operator_param {

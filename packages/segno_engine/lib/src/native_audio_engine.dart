@@ -3602,7 +3602,10 @@ class NativeAudioEngine implements AudioEngine {
         ..pad_note = chain.pad?.note ?? -1
         ..play_note = chain.pad?.plays ?? 0
         ..choke = chain.pad?.choke ?? 0
-        ..out = chain.out ?? -1;
+        ..out = chain.out ?? -1
+        ..modulation = chain.modulation ?? -1
+        ..pressure = chain.pressure ?? -1
+        ..slide = chain.slide ?? -1;
       for (final (range, to) in [
         (chain.keys, native.ref.key),
         (chain.velocities, native.ref.velocity),
@@ -3624,6 +3627,9 @@ class NativeAudioEngine implements AudioEngine {
     }
     if (at < 0) return EngineResult.fromCode(at);
     var result = _setEffects(slot, at, chain.effects);
+    if (chain.noteEffects.isNotEmpty && result.isOk) {
+      result = _setNoteEffects(slot, at, chain.noteEffects);
+    }
     if (chain.zones.isNotEmpty && result.isOk) {
       result = _setSamples(slot, at, chain.zones);
     }
@@ -3635,6 +3641,36 @@ class NativeAudioEngine implements AudioEngine {
       result = _setWavetable(slot, at, osc, table);
     }
     return result;
+  }
+
+  EngineResult _setNoteEffects(
+    int slot,
+    int chain,
+    List<InstrumentNoteEffectValues> effects,
+  ) {
+    final values = [for (final effect in effects) ...effect.values];
+    final ids = calloc<Int32>(effects.length);
+    final native = calloc<Float>(values.length);
+    try {
+      ids
+          .asTypedList(effects.length)
+          .setAll(0, effects.map((each) => each.effect.id));
+      native.asTypedList(values.length).setAll(0, values);
+      return EngineResult.fromCode(
+        le_engine_set_rack_chain_note_effects(
+          _engine,
+          slot,
+          chain,
+          ids,
+          effects.length,
+          native,
+        ),
+      );
+    } finally {
+      calloc
+        ..free(ids)
+        ..free(native);
+    }
   }
 
   @override

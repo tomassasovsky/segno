@@ -8033,7 +8033,80 @@ typedef struct le_inst_chain {
   le_inst_range velocity;
   float send[LE_INST_SENDS_MAX]; /* gains to its rack's returns, in the order
                                   * they are added: 0..4 */
+  /* What its instrument's modulation wheel, pressure and slide rest at,
+   * 0..1; below 0, as those of the rack it is in, which rest at 0. A wheel or
+   * pressure above it takes its place. */
+  float modulation, pressure, slide;
 } le_inst_chain;
+
+/* The note effects a chain plays its notes through (SEG-109). */
+enum {
+  LE_NOTE_FX_VELOCITY = 1, /* le_nfx_velocity_param */
+  LE_NOTE_FX_CHORD = 2,    /* le_nfx_chord_param */
+  LE_NOTE_FX_PITCH = 3,    /* le_nfx_pitch_param */
+  LE_NOTE_FX_SCALE = 4,    /* le_nfx_scale_param */
+  LE_NOTE_FX_RANDOM = 5,   /* le_nfx_random_param */
+};
+
+/* The most note effects one chain has. */
+#define LE_NOTE_FX_MAX 8
+/* The most parameters any note effect takes. */
+#define LE_NOTE_FX_MAX_PARAMS 18
+
+/* Velocities from LOWEST to LOWEST + RANGE, curved, come out from MIN_OUT to
+ * MAX_OUT. */
+typedef enum le_nfx_velocity_param {
+  LE_NFX_VEL_DRIVE = 0, /* -1..1: louder or softer throughout */
+  LE_NFX_VEL_COMPAND,   /* -1..1: away from the middle, or towards it */
+  LE_NFX_VEL_RANDOM,    /* 0..127: the most a velocity is off by */
+  LE_NFX_VEL_MODE,      /* outside the range: 0 the nearest end, 1 no note; 2 every
+                         * note at MAX_OUT */
+  LE_NFX_VEL_MAX_OUT,   /* 0..127, as those below */
+  LE_NFX_VEL_MIN_OUT,
+  LE_NFX_VEL_RANGE,
+  LE_NFX_VEL_LOWEST,
+  LE_NFX_VEL_PARAMS
+} le_nfx_velocity_param;
+
+/* Up to six notes with each note. */
+typedef enum le_nfx_chord_param {
+  LE_NFX_CHORD_SHIFT_1 = 0,    /* semitones, -36..36; 0, or one before it: no note */
+  LE_NFX_CHORD_VELOCITY_1 = 6, /* of the note's velocity, 0.01..2 */
+  LE_NFX_CHORD_CHANCE_1 = 12,  /* 0..1 */
+  LE_NFX_CHORD_PARAMS = 18
+} le_nfx_chord_param;
+
+/* Moves notes by PITCH. */
+typedef enum le_nfx_pitch_param {
+  LE_NFX_PITCH_PITCH = 0, /* semitones, -128..128 */
+  LE_NFX_PITCH_LOWEST,    /* 0..127 */
+  LE_NFX_PITCH_RANGE,     /* 0..127, from the lowest */
+  LE_NFX_PITCH_MODE,      /* 0 plays the notes in the range only, 1 wraps what comes
+                           * out into it, 2 holds it to its ends */
+  LE_NFX_PITCH_PARAMS
+} le_nfx_pitch_param;
+
+/* Gives each of an octave's notes another. */
+typedef enum le_nfx_scale_param {
+  LE_NFX_SCALE_BASE = 0,  /* the key the octave starts at, 0..11 */
+  LE_NFX_SCALE_TRANSPOSE, /* semitones, -36..36 */
+  LE_NFX_SCALE_FOLD,      /* 0/1: none moves by more than 6 semitones */
+  LE_NFX_SCALE_LOWEST,    /* 0..127: the notes from here on */
+  LE_NFX_SCALE_RANGE,     /* 0..128: up to this many above are given another */
+  LE_NFX_SCALE_NOTE_0,    /* and the notes, in semitones from the octave's start,
+                           * 0..12; -1: none */
+  LE_NFX_SCALE_PARAMS = LE_NFX_SCALE_NOTE_0 + 12
+} le_nfx_scale_param;
+
+/* Moves notes by chance: by SCALE semitones times 1 to CHOICES. */
+typedef enum le_nfx_random_param {
+  LE_NFX_RANDOM_CHANCE = 0, /* 0..1 */
+  LE_NFX_RANDOM_CHOICES,    /* 1..24 */
+  LE_NFX_RANDOM_SCALE,      /* 1..24 */
+  LE_NFX_RANDOM_SIGN,       /* 0 up, 1 down, 2 both */
+  LE_NFX_RANDOM_ALTERNATE,  /* 0/1: one after another, not by chance */
+  LE_NFX_RANDOM_PARAMS
+} le_nfx_random_param;
 
 /* Starts a rack for `slot`, dropping one begun and not committed. */
 LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot);
@@ -8051,6 +8124,14 @@ LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t sl
                                                    int32_t chain, const int32_t* effects,
                                                    int32_t count, const float* values,
                                                    const le_inst_fx_sound* sounds);
+
+/* The note effects chain `chain`, no return, plays its notes through before
+ * its instrument (LE_NOTE_FX_*, at most LE_NOTE_FX_MAX, in series; 0: none),
+ * and every one's parameters, one effect after another, each clamped to its
+ * range. */
+LE_EXPORT int32_t le_engine_set_rack_chain_note_effects(le_engine* engine, int32_t slot,
+                                                        int32_t chain, const int32_t* effects,
+                                                        int32_t count, const float* values);
 
 /* Hands the rack over: the audio thread takes it at the slot's next block, in
  * place of the one before, which fades out. A rack without chains plays

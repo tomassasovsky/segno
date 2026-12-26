@@ -1257,6 +1257,46 @@ static void test_sampler_selector(void) {
   CHECK(le_sampler_note_on(d, 7, 68, 100, 0) == 0);
   const float env = smp_voice_of(7)->aux_env_out;
   CHECK(smp_voice_of(7)->zone->z[LE_SMP_ZONE_ROOT_KEY] == (roundf(127.0f * env) >= 64.0f ? 72.0f : 60.0f));
+  /* CC 74 is a rack chain's slide, and a cut puts it back to 0 */
+  smp_set(d, LE_SMP_AUX_ENV_ON, 0.0f);
+  smp_set(d, LE_SMP_MOD_CTRL + 4 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_CTRL + 4 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_TARGET_A,
+          (float)LE_SMP_TARGET_SAMPLE_SELECTOR);
+  smp_set(d, LE_SMP_VOICES, 13.0f);
+  le_sampler_expression(d, LE_SYNTH_SLIDE, 80.0f / 127.0f);
+  CHECK(le_sampler_note_on(d, 8, 69, 100, 0) == 0);
+  CHECK(smp_voice_of(8)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 72.0f);
+  CHECK(fabsf(smp_voice_of(8)->zone_xf - 17.0f / 33.0f) < 1e-6f);
+  le_sampler_cut(d);
+  CHECK(le_sampler_note_on(d, 9, 70, 100, 0) == 0);
+  CHECK(smp_voice_of(9)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  le_sampler_free_samples(d);
+}
+
+/* A velocity between two zones is in the lower one, and in its fade as the
+ * whole number below it. */
+static void test_sampler_velocity_between_zones(void) {
+  printf("test_sampler_velocity_between_zones\n");
+  le_sampler* d = &g_smp;
+  smp_fixture();
+  float lo[LE_SAMPLER_ZONE_SETTINGS], hi[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(lo, SMP_FRAMES, 60);
+  smp_zone(hi, SMP_FRAMES, 72);
+  lo[LE_SMP_ZONE_VEL_MAX] = 71.0f;
+  lo[LE_SMP_ZONE_VEL_FADE_MAX] = 61.0f;
+  hi[LE_SMP_ZONE_VEL_MIN] = hi[LE_SMP_ZONE_VEL_FADE_MIN] = 72.0f;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, lo, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_add_sample(d, hi, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  CHECK(le_sampler_note_on(d, 1, 60, 71.9f, 0) == 0);
+  const le_smp_voice* v = smp_voice_of(1);
+  CHECK(v->zone != NULL && v->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  CHECK(fabsf(v->zone_xf - 1.0f / 11.0f) < 1e-6f);
+  CHECK(le_sampler_note_on(d, 2, 62, 72.0f, 0) == 0);
+  CHECK(smp_voice_of(2)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 72.0f);
   le_sampler_free_samples(d);
 }
 
@@ -1369,6 +1409,7 @@ static void run_sampler_tests(void) {
   test_sampler_release_loop();
   test_sampler_time();
   test_sampler_selector();
+  test_sampler_velocity_between_zones();
   test_sampler_zone_shift();
   test_sampler_loop_detune();
   test_sampler_no_samples();

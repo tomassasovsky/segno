@@ -613,7 +613,7 @@ static void eval_matrix(le_wavetable* d, le_wt_voice* v, float note, float bend,
   sb[S_RANDOM] = v->random - (1.0f - v->random);
   su[S_RANDOM] = v->random;
   sb[S_NOTE_BEND] = su[S_NOTE_BEND] = 0.0f;
-  sb[S_SLIDE] = su[S_SLIDE] = 0.0f;
+  sb[S_SLIDE] = su[S_SLIDE] = d->slide;
   const float depth = vf(d, LE_WT_MOD_AMOUNT_ALL);
   for (int32_t t = 0; t < LE_WT_MOD_TARGETS; ++t) {
     float add = 0.0f, mul = 1.0f;
@@ -1095,11 +1095,11 @@ static void held_remove(le_wavetable* d, uint32_t origin) {
   d->held_n = w;
 }
 
-int32_t le_wavetable_note_on(le_wavetable* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_wavetable_note_on(le_wavetable* d, uint32_t origin, int32_t note, float velocity,
                              int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!chord) le_wavetable_note_off(d, origin);
-  const le_wt_key k = {note, (float)velocity / 127.0f, origin};
+  const le_wt_key k = {note, velocity / 127.0f, origin};
   if (d->held_n == LE_WT_HELD_MAX) {
     memmove(&d->held[0], &d->held[1], sizeof(le_wt_key) * (LE_WT_HELD_MAX - 1));
     d->held_n--;
@@ -1190,6 +1190,7 @@ void le_wavetable_expression(le_wavetable* d, int32_t kind, float value) {
   if (kind == LE_SYNTH_BEND) d->bend = clampf(value, -1.0f, 1.0f);
   else if (kind == LE_SYNTH_MOD) d->mod_wheel = clamp01(value);
   else if (kind == LE_SYNTH_PRESSURE) d->pressure = clamp01(value);
+  else if (kind == LE_SYNTH_SLIDE) d->slide = clamp01(value);
 }
 
 void le_wavetable_release_matching(le_wavetable* d, uint32_t mask, uint32_t value) {
@@ -1221,7 +1222,7 @@ void le_wavetable_cut(le_wavetable* d) {
   for (int32_t i = 0; i < LE_WT_VOICE_SLOTS; ++i) voice_fade(d, &d->voices[i]);
   d->held_n = 0;
   d->sustain_n = 0;
-  d->bend = d->mod_wheel = d->pressure = 0.0f;
+  d->bend = d->mod_wheel = d->pressure = d->slide = 0.0f;
 }
 
 void le_wavetable_set_voice_limit(le_wavetable* d, int32_t limit) {

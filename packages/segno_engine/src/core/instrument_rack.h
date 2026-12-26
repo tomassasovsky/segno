@@ -58,6 +58,8 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
                             const float* values, const le_inst_fx_sound* sounds);
 /* The instance of `device` chain `chain` of the set being built plays, or
  * NULL: its samples and tables are handed to it as to a slot's. */
+int32_t le_rack_set_note_effects(le_rack* r, int32_t chain, const int32_t* effects,
+                                 int32_t count, const float* values);
 void* le_rack_chain_device(le_rack* r, int32_t chain, int32_t device);
 /* The audio thread takes the set at its next block; one with no chains plays
  * nothing. */
@@ -74,7 +76,7 @@ float le_rack_default(int32_t p);
 float le_rack_clamp(int32_t p, float v);
 int32_t le_rack_init(le_rack* r, int32_t sample_rate);
 void le_rack_set_values(le_rack* r, const float* values);
-int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, float velocity, int chord);
 void le_rack_note_off(le_rack* r, uint32_t origin);
 int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on);
 void le_rack_expression(le_rack* r, int32_t kind, float value);

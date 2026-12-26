@@ -3065,7 +3065,7 @@ static void voice_run(le_tension* d, le_tension_voice* V, const float* clock) {
    * amount times its source, and their sum */
   V->mm[0] = 0.0f;
   for (int32_t k = 0; k < 12; ++k) {
-    V->mm[1 + k] = fmaf(p->mm_amt[1][k], 0.0f, p->mm_amt[0][k] * V->pressure);
+    V->mm[1 + k] = fmaf(p->mm_amt[1][k], d->slide, p->mm_amt[0][k] * V->pressure);
     V->mm[13 + k] = p->mm_amt[0][k] + p->mm_amt[1][k];
   }
   /* keyboard and unison detune */
@@ -3935,8 +3935,8 @@ static int32_t key_find(const le_tension* d, uint32_t origin, int32_t note) {
   return -1;
 }
 
-int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!input_room(d, 2)) return -1; /* Segno: no room before the next block */
   /* Segno: a new key past the table could never be released: refused */
   const int frees = !chord && le_tension_held(d, origin);
@@ -3944,7 +3944,7 @@ int32_t le_tension_note_on(le_tension* d, uint32_t origin, int32_t note, int32_t
   /* a chord's notes share their origin, and each holds its key */
   if (!chord) le_tension_note_off(d, origin);
   if (key_find(d, origin, note) < 0) d->keys[d->keys_n++] = (le_tension_key){origin, note};
-  input_push(d, EV_ON, note, velocity, 0.0f);
+  input_push(d, EV_ON, note, (int32_t)velocity, 0.0f);
   return 0;
 }
 
@@ -3983,7 +3983,9 @@ int32_t le_tension_sustain(le_tension* d, uint32_t origin, int on) {
 
 void le_tension_expression(le_tension* d, int32_t kind, float value) {
   if (d == NULL || value != value) return;
-  if (kind == LE_SYNTH_BEND) {
+  if (kind == LE_SYNTH_SLIDE) {
+    d->slide = clampf(value, 0.0f, 1.0f);
+  } else if (kind == LE_SYNTH_BEND) {
     /* a 14-bit bend, as the engine scales it */
     int32_t i = (int32_t)lrintf(clampf(value, -1.0f, 1.0f) * 8192.0f);
     if (i > 8191) i = 8191;
