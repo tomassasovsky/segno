@@ -4,13 +4,15 @@ import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_effects.dart';
+import 'package:instrument_repository/src/ableton_note_effects.dart';
 import 'package:instrument_repository/src/ableton_racks.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
         InstrumentDevice,
         InstrumentEffect,
         kInstrumentEffectsMax,
-        kRackChainsMax;
+        kRackChainsMax,
+        kRackReturnsMax;
 
 import 'helpers/presets.dart';
 
@@ -163,14 +165,48 @@ void main() {
     for (final (why, chains) in [
       ('no chain', <String>[]),
       (
-        'effects side by side',
+        'more effects side by side than a rack has returns',
+        [
+          rackChain([
+            drift,
+            chainRack(
+              List.filled(kRackReturnsMax + 1, rackChain([effect('Delay')])),
+              device: 'AudioEffectGroupDevice',
+            ),
+          ]),
+        ],
+      ),
+      (
+        'effects side by side of which none sounds',
         [
           rackChain([
             drift,
             chainRack([
-              rackChain([effect('Delay')]),
-              rackChain([effect('Reverb')]),
+              rackChain([], mixer: const {'Speaker': 'false'}),
             ], device: 'AudioEffectGroupDevice'),
+          ]),
+        ],
+      ),
+      (
+        'note effects side by side',
+        [
+          rackChain([
+            chainRack([
+              rackChain([]),
+              rackChain([]),
+            ], device: 'MidiEffectGroupDevice'),
+            drift,
+          ]),
+        ],
+      ),
+      (
+        'note effects for some keys alone',
+        [
+          rackChain([
+            chainRack([
+              rackChain([], keys: (0, 64)),
+            ], device: 'MidiEffectGroupDevice'),
+            drift,
           ]),
         ],
       ),
@@ -519,6 +555,164 @@ void main() {
       ]),
     ])!;
     expect(sound.effects, [effectOf('Delay'), mixer(0.5)]);
+  });
+
+  String side(List<String> chains) =>
+      chainRack(chains, device: 'AudioEffectGroupDevice');
+  String pitch() => chainDevice('MidiPitcher', {
+    for (final name in abletonNoteEffects['MidiPitcher']!.parameters) name: '1',
+    for (final name in abletonNoteEffects['MidiPitcher']!.idle.keys) name: '0',
+  });
+
+  test('effects side by side each take the sound so far', () {
+    final sound = soundOf([
+      rackChain([
+        pitch(),
+        drift,
+        effect('Saturator'),
+        side([
+          rackChain([effect('Delay')], mixer: const {'Volume': '0.5'}),
+          rackChain([effect('Echo')], mixer: const {'Speaker': 'false'}),
+          rackChain([effect('Vinyl')]),
+        ]),
+        effect('Reverb'),
+      ]),
+    ])!;
+    expect(sound.device, abletonInstrumentRack);
+    expect(sound.effects, [effectOf('Reverb')]);
+    expect(sound.returns, [
+      AbletonReturn(effects: [effectOf('Delay'), mixer(0.5)]),
+      AbletonReturn(effects: [effectOf('Vinyl')]),
+    ]);
+    final AbletonChain(sound: played, :noteEffects, :output, :sends) =
+        sound.chains.single;
+    expect(played.device, 'Drift');
+    expect(played.effects, [effectOf('Saturator')]);
+    expect(noteEffects.single.device, 'MidiPitcher');
+    expect(output, 0);
+    expect(sends, [0, 1]);
+  });
+
+  test('effects side by side play one after another, beside the plain sound '
+      'and within one another', () {
+    final sound = soundOf([
+      rackChain([
+        drift,
+        side([
+          rackChain([]),
+          rackChain([effect('Vinyl')]),
+        ]),
+        side([
+          rackChain([]),
+          rackChain([
+            effect('Saturator'),
+            side([
+              rackChain([effect('Delay')]),
+              rackChain([]),
+            ]),
+            effect('Reverb'),
+          ]),
+        ]),
+      ]),
+    ])!;
+    // The one into 0, which plays into 1 itself and through 2.
+    expect(sound.returns, [
+      AbletonReturn(
+        effects: [effectOf('Saturator')],
+        output: 1,
+        sends: const [0, 0, 1],
+      ),
+      AbletonReturn(effects: [effectOf('Reverb')]),
+      AbletonReturn(effects: [effectOf('Delay')], output: 1),
+    ]);
+    expect(sound.chains.single.output, isNull);
+    expect(sound.chains.single.sends, [1]);
+    final first = sound.chains.single.sound;
+    expect(first.returns, [
+      AbletonReturn(effects: [effectOf('Vinyl')]),
+    ]);
+    expect(first.chains.single.output, isNull);
+    expect(first.chains.single.sends, [1]);
+    expect(first.chains.single.sound, driftSound());
+    expect(rackPartsOf(sound), hasLength(6));
+  });
+
+  test('a return that plays into itself through effects side by side does '
+      'not play', () {
+    for (final (output, sends) in [
+      ('AudioOut/RELATIVE/DeviceIn.PARENT.R0,ChainIn', const <double>[]),
+      ('AudioOut/None', const [0.5]),
+    ]) {
+      for (final effects in [
+        effect('Delay'),
+        side([
+          rackChain([effect('Delay')]),
+          rackChain([effect('Vinyl')]),
+        ]),
+      ]) {
+        final sound = soundOfRack(
+          read(
+            rackPreset(
+              [
+                rackChain([drift], sends: [1]),
+              ],
+              'InstrumentGroupDevice',
+              const {'On': 'true'},
+              [
+                rackChain([effects], output: output, sends: sends),
+              ],
+            ),
+          ),
+        );
+        expect(sound, isNull, reason: '$output $sends');
+      }
+    }
+  });
+
+  test("a return's effects side by side keep where it plays to", () {
+    final sound = soundOfRack(
+      read(
+        rackPreset(
+          [
+            rackChain([drift], sends: [0.5, 1]),
+          ],
+          'InstrumentGroupDevice',
+          const {'On': 'true'},
+          [
+            rackChain(
+              [
+                side([
+                  rackChain([effect('Delay')]),
+                  rackChain([effect('Vinyl')]),
+                ]),
+              ],
+              sends: [0, 0.25],
+            ),
+            rackChain([effect('Reverb')]),
+          ],
+        ),
+      ),
+    )!;
+    expect(sound.chains.single.sends, [0.5, 1]);
+    expect(sound.returns, [
+      const AbletonReturn(output: 2, sends: [0, 0, 0, 1]),
+      AbletonReturn(effects: [effectOf('Reverb')]),
+      AbletonReturn(effects: [effectOf('Delay')], sends: const [0, 0.25]),
+      AbletonReturn(effects: [effectOf('Vinyl')], sends: const [0, 0.25]),
+    ]);
+    expect(rackPartsOf(sound), hasLength(5));
+  });
+
+  test('a rack of one chain of note effects plays in its place', () {
+    final sound = soundOf([
+      rackChain([
+        chainRack([
+          rackChain([pitch()]),
+        ], device: 'MidiEffectGroupDevice'),
+        drift,
+      ]),
+    ])!;
+    expect(sound.chains.single.noteEffects.single.device, 'MidiPitcher');
   });
 
   test('takes only a rack whose every part this build plays', () {
