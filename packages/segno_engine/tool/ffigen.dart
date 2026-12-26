@@ -73,6 +73,9 @@ const _enums = {
   'le_ifx_compressor_param',
   'le_ifx_drum_buss_param',
   'le_ifx_echo_param',
+  'le_ifx_redux_param',
+  'le_ifx_glue_param',
+  'le_ifx_eq_three_param',
   'le_impulse_param',
   'le_impulse_zone_setting',
 };

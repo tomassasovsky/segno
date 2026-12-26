@@ -6961,6 +6961,9 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_COMPRESSOR 11 /* le_ifx_compressor_param */
 #define LE_INST_FX_DRUM_BUSS 12 /* le_ifx_drum_buss_param */
 #define LE_INST_FX_ECHO 13 /* le_ifx_echo_param */
+#define LE_INST_FX_REDUX 14 /* le_ifx_redux_param */
+#define LE_INST_FX_GLUE 15 /* le_ifx_glue_param */
+#define LE_INST_FX_EQ_THREE 16 /* le_ifx_eq_three_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7327,6 +7330,58 @@ typedef enum le_ifx_echo_param {
   LE_IFX_ECHO_DRY_WET_MODE, /* 0 a straight fade, 1 as loud all the way; 0 */
   LE_IFX_ECHO_PARAMS
 } le_ifx_echo_param;
+
+/* LE_INST_FX_REDUX's parameters: each one's range, then its default. */
+typedef enum le_ifx_redux_param {
+  LE_IFX_RDX_ON = 0,
+  LE_IFX_RDX_RATE, /* 20..40000 Hz, 40000 */
+  LE_IFX_RDX_JITTER, /* 0..1 of the clock's cycle, 0 */
+  LE_IFX_RDX_BITS, /* 1..16, 16 */
+  LE_IFX_RDX_SHAPE, /* 0..1, even levels to crowded round silence; 0 */
+  LE_IFX_RDX_DC_SHIFT, /* no level at silence, 0 */
+  LE_IFX_RDX_PRE, /* 0 */
+  LE_IFX_RDX_POST, /* 0 */
+  LE_IFX_RDX_POST_OCTAVES, /* -4..4 from half the clock's rate, 0 */
+  LE_IFX_RDX_ECO, /* bare steps, 0 */
+  LE_IFX_RDX_DRY_WET, /* 0..1, 1 */
+  LE_IFX_RDX_PARAMS
+} le_ifx_redux_param;
+
+/* LE_INST_FX_GLUE's parameters: each one's range, then its default. */
+typedef enum le_ifx_glue_param {
+  LE_IFX_GLU_ON = 0,
+  LE_IFX_GLU_THRESHOLD, /* -40..0 dB, 0 */
+  LE_IFX_GLU_RANGE, /* 0..70 dB, the most it turns down; 70 */
+  LE_IFX_GLU_MAKEUP, /* 0..20 dB, 0 */
+  LE_IFX_GLU_ATTACK, /* 0..6 for 0.01, 0.1, 0.3, 1, 3, 10, 30 ms; 3 */
+  LE_IFX_GLU_RATIO, /* 0..2 for 2:1, 4:1, 10:1; 1 */
+  LE_IFX_GLU_RELEASE, /* 0..6 for 0.1, 0.2, 0.4, 0.6, 0.8, 1.2 s, auto; 3 */
+  LE_IFX_GLU_DRY_WET, /* 0..1, 1 */
+  LE_IFX_GLU_CLIP, /* a soft clip after it, 0 */
+  LE_IFX_GLU_OVERSAMPLE, /* 0 */
+  LE_IFX_GLU_LISTEN, /* what the detector hears, 0 */
+  LE_IFX_GLU_EQ_ON, /* 0 */
+  LE_IFX_GLU_EQ_MODE, /* 0 low shelf, 1 bell, 2 high shelf, 3 low, 4 band, 5 high pass; 5 */
+  LE_IFX_GLU_EQ_FREQ, /* 30..15000 Hz, 200 */
+  LE_IFX_GLU_EQ_Q, /* 0.1..12, 0.71 */
+  LE_IFX_GLU_EQ_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_GLU_PARAMS
+} le_ifx_glue_param;
+
+/* LE_INST_FX_EQ_THREE's parameters: each one's range, then its default. */
+typedef enum le_ifx_eq_three_param {
+  LE_IFX_EQ3_ON = 0,
+  LE_IFX_EQ3_LOW, /* a gain, 0..2, 1 */
+  LE_IFX_EQ3_MID, /* 1 */
+  LE_IFX_EQ3_HIGH, /* 1 */
+  LE_IFX_EQ3_FREQ_LOW, /* 50..5000 Hz, 250 */
+  LE_IFX_EQ3_FREQ_HIGH, /* 200..18000 Hz, 2500 */
+  LE_IFX_EQ3_LOW_ON, /* 1 */
+  LE_IFX_EQ3_MID_ON, /* 1 */
+  LE_IFX_EQ3_HIGH_ON, /* 1 */
+  LE_IFX_EQ3_SLOPE, /* 0 for 24 dB an octave, 1 for 48; 1 */
+  LE_IFX_EQ3_PARAMS
+} le_ifx_eq_three_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96

@@ -244,7 +244,16 @@ enum InstrumentEffect {
   drumBuss(LE_INST_FX_DRUM_BUSS),
 
   /// Echo (`le_ifx_echo_param`).
-  echo(LE_INST_FX_ECHO);
+  echo(LE_INST_FX_ECHO),
+
+  /// Redux (`le_ifx_redux_param`).
+  redux(LE_INST_FX_REDUX),
+
+  /// Glue Compressor (`le_ifx_glue_param`).
+  glueCompressor(LE_INST_FX_GLUE),
+
+  /// EQ Three (`le_ifx_eq_three_param`).
+  eqThree(LE_INST_FX_EQ_THREE);
 
   new(this.id);
 
@@ -266,6 +275,9 @@ enum InstrumentEffect {
     compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
     drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
     echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
+    redux => le_ifx_redux_param.LE_IFX_RDX_PARAMS.value,
+    glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
+    eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
   };
 }
 

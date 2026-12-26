@@ -6,22 +6,11 @@
  * filter, and ahead of what plays.
  */
 #include "instrument_fx_dsp.h"
+#include "instrument_fx_side_eq.h"
 
 enum { CMP_PEAK = 0, CMP_RMS, CMP_EXPAND };
-enum { CMP_EQ_LOW_SHELF = 0, CMP_EQ_BELL, CMP_EQ_HIGH_SHELF, CMP_EQ_LOW, CMP_EQ_BAND };
 
 #define CMP_TINY 1.0e-28f
-
-/* The detector's filter, trapezoidal: how its integrators move, and what it
- * mixes of the input and of each. */
-typedef struct cmp_filter {
-  float g, h, r;
-  float in, dry, band, low;
-} cmp_filter;
-
-typedef struct cmp_state {
-  float up, s1, s2;
-} cmp_state;
 
 typedef struct compressor {
   fx_glide v;
@@ -30,8 +19,8 @@ typedef struct compressor {
   double fast, slow, cross, release_short, release_long; /* Auto's */
   float threshold, slope, knee; /* the curve's, in log2 */
   float dry, wet;
-  cmp_filter filter;
-  cmp_state state[2];
+  fx_side_eq filter;
+  fx_side_state state[2];
   double envelope, power;
   double level_fast, level_slow, blend;
   int32_t late;   /* frames the sound waits for its detector */
@@ -147,54 +136,6 @@ static double cmp_keep(const compressor* c, float ms) {
   return le_exp(-1.0 / ((double)ms * (double)c->per_ms));
 }
 
-static cmp_filter cmp_section(const compressor* c) {
-  const float* v = c->v.now;
-  const float a = le_exp10f(v[LE_IFX_CMP_EQ_GAIN] * 0.025f);
-  float w = 3.1415927f * v[LE_IFX_CMP_EQ_FREQ] / (c->per_ms * 1000.0f);
-  if (w > 1.5676547f) w = 1.5676547f;
-  float g = le_tanf(w);
-  float r = 1.0f / v[LE_IFX_CMP_EQ_Q];
-  cmp_filter f = {.in = 1.0f};
-  switch ((int)v[LE_IFX_CMP_EQ_MODE]) {
-    case CMP_EQ_LOW_SHELF:
-      r = 1.0f / 0.98f;
-      g /= sqrtf(a);
-      f.in = a - 1.0f;
-      f.dry = 1.0f;
-      f.band = r;
-      f.low = a + 1.0f;
-      break;
-    case CMP_EQ_BELL:
-      r = 0.5f / a;
-      f.in = r * (a * a - 1.0f);
-      f.dry = f.band = 1.0f;
-      break;
-    case CMP_EQ_HIGH_SHELF:
-      r = 1.0f / 0.98f;
-      g *= sqrtf(a);
-      f.in = a - 1.0f;
-      f.dry = a * a;
-      f.band = -r * a;
-      f.low = -(a + 1.0f);
-      break;
-    case CMP_EQ_LOW:
-      f.low = 1.0f;
-      break;
-    case CMP_EQ_BAND:
-      f.band = 1.0f;
-      break;
-    default:
-      f.dry = 1.0f;
-      f.band = -r;
-      f.low = -1.0f;
-      break;
-  }
-  f.g = g;
-  f.r = r;
-  f.h = g / (1.0f + g * (g + r));
-  return f;
-}
-
 static void cmp_coefficients(compressor* c) {
   const float* v = c->v.now;
   const int model = (int)v[LE_IFX_CMP_MODEL];
@@ -219,7 +160,7 @@ static void cmp_coefficients(compressor* c) {
       cmp_is(c, LE_IFX_CMP_MAKEUP) ? le_exp2f(0.7f * c->slope * c->threshold) : 1.0f;
   c->wet = v[LE_IFX_CMP_DRY_WET] * makeup * le_exp10f(v[LE_IFX_CMP_GAIN] * 0.05f);
   c->dry = 1.0f - v[LE_IFX_CMP_DRY_WET];
-  c->filter = cmp_section(c);
+  c->filter = fx_side_eq_at(&v[LE_IFX_CMP_EQ_MODE], c->per_ms * 1000.0f);
 
   static const float kAhead[3] = {0.0f, 1.0f, 10.0f};
   c->late = v[LE_IFX_CMP_FEEDBACK] == 2.0f
@@ -256,17 +197,6 @@ static int cmp_reset(void* d) {
   memset(c->state, 0, sizeof(c->state));
   memset(c->line, 0, sizeof(float) * 2 * (size_t)c->length);
   return 1;
-}
-
-static float cmp_filter_run(const cmp_filter* f, cmp_state* z, float x) {
-  const float u = f->in * x;
-  const float e = u + z->up - 2.0f * z->s2;
-  const float s1 = z->s1 - 2.0f * f->h * (f->g + f->r) * z->s1 + f->h * e;
-  const float s2 = z->s2 + 2.0f * f->h * z->s1 + f->g * f->h * e;
-  z->up = u;
-  z->s1 = s1;
-  z->s2 = s2;
-  return f->dry * x + f->band * s1 + f->low * s2;
 }
 
 /* Auto's release: longer the longer the sound has lasted, short again after
@@ -324,8 +254,8 @@ static void cmp_run(compressor* c, float* left, float* right, int32_t n) {
     if (from < 0) from += c->length;
     if (++c->at == c->length) c->at = 0;
     if (filtered) {
-      hl = cmp_filter_run(&c->filter, &c->state[0], hl);
-      hr = cmp_filter_run(&c->filter, &c->state[1], hr);
+      hl = fx_side_eq_run(&c->filter, &c->state[0], hl);
+      hr = fx_side_eq_run(&c->filter, &c->state[1], hr);
     }
     const float gain = c->dry + c->wet * cmp_gain(c, hl, hr);
     left[i] = listen ? hl : c->line[2 * from] * gain;
