@@ -199,6 +199,38 @@ class PerformanceRepository {
   @visibleForTesting
   static void Function(String doomed)? debugBeforeDeleting;
 
+  /// Fires when [listCaptures] would answer something else: a take was
+  /// finalized, recovered, renamed, deleted or discarded, or its stems began
+  /// to render again or ended. Nobody has to read the list on a timer.
+  ///
+  /// The engine does not say when a render ends, so it is polled, and only
+  /// while someone listens.
+  Stream<void> get capturesChanged => _capturesChanged.stream;
+
+  late final StreamController<void> _capturesChanged =
+      StreamController<void>.broadcast(
+        onListen: () {
+          if (rendering) unawaited(_watchRender());
+        },
+      );
+
+  void _notifyCapturesChanged() {
+    if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+  }
+
+  /// Tells [capturesChanged] once the render in the slot has ended, or has
+  /// left the slot to another take's.
+  Future<void> _watchRender() async {
+    final dir = _renderDir;
+    while (!_disposed &&
+        _capturesChanged.hasListener &&
+        _renderDir == dir &&
+        rendering) {
+      await Future<void>.delayed(_bootRecoveryPollInterval);
+    }
+    _notifyCapturesChanged();
+  }
+
   /// What a guard refusal names a recording's delete by.
   static const String deletePurpose = 'deleting a recording';
 
@@ -1254,6 +1286,7 @@ class PerformanceRepository {
         }
       }
     }
+    _notifyCapturesChanged();
   }
 
   /// Boot-time crash salvage, run silently (D-SALVAGE, #679): salvages —
@@ -1656,6 +1689,7 @@ class PerformanceRepository {
     _syncRenamedDirectory(recoveredRoot);
     final marker = File('$target/$recoveryMarkerName');
     if (marker.existsSync()) marker.deleteSync();
+    _notifyCapturesChanged();
   }
 
   /// Bundles a previous boot finalized but never moved: still carrying
@@ -1771,6 +1805,7 @@ class PerformanceRepository {
     } finally {
       guard.release();
     }
+    _notifyCapturesChanged();
     return capture.movedTo(target, name: slug);
   }
 
@@ -1854,6 +1889,7 @@ class PerformanceRepository {
       for (final part in parts)
         if (part.isMaster) part.frames,
     ];
+    final files = _companionFiles(dir, parts);
     return CaptureSummary(
       path: dir,
       name: _basename(dir),
@@ -1864,8 +1900,21 @@ class PerformanceRepository {
       sampleRate: manifest.sampleRate,
       recovered: recovered,
       hasDawProject: File('$dir/${dawProjectFiles.first}').existsSync(),
+      takeId: _takeIdOf(dir, manifest),
+      stemsReady: stemsRendered(dir),
+      bytes: files.fold(0, (sum, file) => sum + file.bytes),
       parts: parts,
     );
+  }
+
+  /// The take's id: the sidecar's, or for a take from before ids one made
+  /// from the slug it was armed under. That slug was its folder's name, and a
+  /// rename changes only the folder.
+  String _takeIdOf(String dir, PerformanceManifest manifest) {
+    final id = manifest.native['take_id'];
+    if (id is String && _takeIdHex.hasMatch(id)) return id;
+    final slug = manifest.slug.isEmpty ? _basename(dir) : manifest.slug;
+    return _io.digestBytes(utf8.encode(slug)).substring(0, 32);
   }
 
   /// The take's audio parts in order: the sidecar's `parts` list (#1198's
@@ -1954,6 +2003,64 @@ class PerformanceRepository {
     ];
   }
 
+  /// The files of [capture] a phone or tablet may read, relative to its
+  /// directory: the sidecar, the event log, the main output and each input as
+  /// it was heard, and once they are all rendered the stems with their index.
+  /// Everything else in a take is the console's own. The app runs as root, so
+  /// a link is never listed.
+  List<String> companionFiles(CaptureSummary capture) => [
+    for (final file in _companionFiles(capture.path, capture.parts)) file.name,
+  ];
+
+  List<({String name, int bytes})> _companionFiles(
+    String dir,
+    List<CapturePart> parts,
+  ) {
+    const index = 'stems/stems.json';
+    final names = [
+      manifestName,
+      'events.log',
+      for (final part in parts)
+        if (part.stream < PerfTarget.rawStreamBase) part.file,
+      if (_isDirectory('$dir/stems') && _fileBytes('$dir/$index') != null) ...[
+        index,
+        for (final folder in const ['stems/wet', 'stems/dry'])
+          ..._wavsIn(dir, folder),
+      ],
+    ];
+    return [
+      for (final name in names)
+        if (_fileBytes('$dir/$name') case final bytes?)
+          (name: name, bytes: bytes),
+    ];
+  }
+
+  List<String> _wavsIn(String dir, String folder) {
+    if (!_isDirectory('$dir/$folder')) return const [];
+    try {
+      return [
+        for (final e in Directory('$dir/$folder').listSync(followLinks: false))
+          if (e.path.endsWith('.wav')) '$folder/${_basename(e.path)}',
+      ]..sort();
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
+  static bool _isDirectory(String path) =>
+      FileSystemEntity.typeSync(path, followLinks: false) ==
+      FileSystemEntityType.directory;
+
+  /// The size of the regular file at [path]; null for anything else.
+  static int? _fileBytes(String path) {
+    if (FileSystemEntity.typeSync(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return null;
+    }
+    final stat = FileStat.statSync(path);
+    return stat.type == FileSystemEntityType.file ? stat.size : null;
+  }
+
   /// Deletes the finished recording [capture] from internal storage (the
   /// Library's confirmed Delete, #1178 Part 7).
   ///
@@ -1989,6 +2096,7 @@ class PerformanceRepository {
     } finally {
       guard.release();
     }
+    _notifyCapturesChanged();
   }
 
   /// Removes the takes a delete hid but could not finish ([deletingSuffix]),
@@ -2170,6 +2278,10 @@ class PerformanceRepository {
   /// finding 4); the take's own parts are final and may go.
   bool get rendering => !renderProgress.done;
 
+  /// The directory of the take whose stems are being rendered, or null. Tells
+  /// a take whose stems are coming from one that has none.
+  String? get renderingTake => rendering ? _renderDir : null;
+
   /// Whether the take in [dir] has rendered stems: the render's index,
   /// `stems/stems.json`, is there (#1824). A take rendered before the lanes
   /// had their own stems has none, and renders again ([renderStems]).
@@ -2188,8 +2300,8 @@ class PerformanceRepository {
     void Function(double fraction)? onProgress,
     Duration poll = const Duration(milliseconds: 50),
   }) async {
-    if (!_engine.renderBegin(dir).isOk) return false;
-    _renderDir = dir;
+    if (!_beginRender(dir)) return false;
+    _notifyCapturesChanged();
     while (true) {
       final progress = renderProgress;
       if (progress.done) return !progress.failed && stemsRendered(dir);
@@ -2231,6 +2343,69 @@ class PerformanceRepository {
       filled = end;
     }
     return out;
+  }
+
+  /// How many columns [takePicture] has.
+  static const int pictureColumns = 512;
+
+  /// The file a take's picture is kept in, one byte a column. The console's
+  /// own: in no export and not in [companionFiles].
+  static const String pictureName = 'picture.bin';
+
+  /// Ends when the last picture asked for is done, however it went; null
+  /// when none is under way.
+  Future<void>? _lastPicture;
+
+  /// The main output of [capture] as [pictureColumns] peaks, 0 to 255; null
+  /// when no part reads.
+  ///
+  /// [readPeaks] goes through the whole recording, over a gigabyte for an
+  /// hour, so the picture is kept in the take, and one is made at a time.
+  /// [mayRead] is asked when its turn comes: false answers null and reads
+  /// nothing. A picture already kept is given either way.
+  Future<Uint8List?> takePicture(
+    CaptureSummary capture, {
+    bool Function()? mayRead,
+  }) async {
+    final kept = _keptPicture(capture.path);
+    if (kept != null) return kept;
+    final previous = _lastPicture;
+    final done = Completer<void>();
+    _lastPicture = done.future;
+    if (previous != null) await previous;
+    try {
+      // The one before may have been this take's.
+      return _keptPicture(capture.path) ??
+          ((mayRead?.call() ?? true) ? await _makePicture(capture) : null);
+    } finally {
+      if (_lastPicture == done.future) _lastPicture = null;
+      done.complete();
+    }
+  }
+
+  Uint8List? _keptPicture(String dir) {
+    try {
+      final bytes = File('$dir/$pictureName').readAsBytesSync();
+      return bytes.length == pictureColumns ? bytes : null;
+    } on FileSystemException {
+      return null; // none yet
+    }
+  }
+
+  Future<Uint8List?> _makePicture(CaptureSummary capture) async {
+    final peaks = await readPeaks(capture, buckets: pictureColumns);
+    if (peaks == null) return null;
+    final picture = Uint8List.fromList([
+      // A take is recorded ahead of the limiter: a peak can pass 1.
+      for (final peak in peaks) (peak.clamp(0, 1) * 255).round(),
+    ]);
+    try {
+      await writeTakeFile(capture.path, pictureName, picture);
+    } on FileSystemException {
+      // The drive is full, or the take was renamed or deleted meanwhile: the
+      // picture is good, and made again the next time.
+    }
+    return picture;
   }
 
   /// Finalizes the take in [dir]. False when nothing readable says what it
@@ -2395,6 +2570,7 @@ class PerformanceRepository {
     // bundle itself is already complete and valid without its stems, which
     // is exactly the umbrella's partial-success posture applied one level up.
     _beginRender(dir);
+    _notifyCapturesChanged();
     return durable;
   }
 
@@ -2405,8 +2581,13 @@ class PerformanceRepository {
   /// Set by [dispose]: background waits stop.
   bool _disposed = false;
 
-  void _beginRender(String dir) {
-    if (_engine.renderBegin(dir).isOk) _renderDir = dir;
+  /// Starts the render of the take in [dir]; false when the slot is busy or
+  /// its manifest does not read.
+  bool _beginRender(String dir) {
+    if (!_engine.renderBegin(dir).isOk) return false;
+    _renderDir = dir;
+    unawaited(_watchRender());
+    return true;
   }
 
   /// Logs [why] about the take in [dir]: why it was not finalized or
@@ -3113,6 +3294,7 @@ class PerformanceRepository {
     _disposed = true;
     unawaited(_statusController.close());
     unawaited(_armRefusals.close());
+    unawaited(_capturesChanged.close());
   }
 }
 
