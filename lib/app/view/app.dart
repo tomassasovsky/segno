@@ -1116,7 +1116,8 @@ class _AppViewState extends State<_AppView> {
   bool _usbUpdateFailedWaiting = false;
 
   /// What the charger offered, in watts, in the last contract judged: not one
-  /// whose message low power held back or cut short, so that is said later.
+  /// whose message low power or the Power screen held back, or low power cut
+  /// short, so that is said later.
   double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
@@ -1704,7 +1705,11 @@ class _AppViewState extends State<_AppView> {
     final before = _chargerWatts;
     final dropped = before == null || supply.offeredWatts < before;
     final due = chargerIsWeak(supply) && dropped;
-    if (due && context.read<LowPowerCubit>().state) return;
+    // Not said now, so not recorded: it is judged again once the voltage
+    // recovers and once the Power screen, which drops passing messages, goes.
+    if (due && (context.read<LowPowerCubit>().state || _notices.state.held)) {
+      return;
+    }
     _chargerWatts = supply.offeredWatts;
     if (!due) return;
     final offered = wattsText(supply.offeredWatts);
@@ -2317,6 +2322,11 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               previous.message != null && current.message == null,
           listener: (_, _) => _sayWaiting(),
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) => previous.held && !current.held,
+          listener: (context, _) =>
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply),
         ),
         // A build that lands staged is said. One an earlier run staged, which
         // the check finds, is said unless its version was put off.

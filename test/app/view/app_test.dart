@@ -4482,6 +4482,49 @@ void main() {
           await end(tester, pedal);
         });
 
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once when the voltage recovers under the Power screen, after it '
+            'goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          power.open(_named);
+          await tester.pump();
+          await recover(tester, link);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a charger that drops under the Power screen is said once '
+            'after it goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          power.open(_named);
+          await tester.pump();
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
         testWidgets('waits behind the power-cycle message, which names the '
             'fix, and follows its Not now', (tester) async {
           final (link, pedal) = await pumpPower(tester);
