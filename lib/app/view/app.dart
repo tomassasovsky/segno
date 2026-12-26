@@ -29,6 +29,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/app/setlists_sessions.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
 import 'package:segno/app/view/standing_notices.dart';
@@ -74,6 +75,7 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/setlists/setlists.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -766,6 +768,7 @@ class _AppState extends State<App> {
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
           BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
+          BlocProvider<SetlistsCubit>.value(value: _runtime.setlists),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           // The Library's Use as backing, which goes on when it closes.
           BlocProvider(
@@ -2021,10 +2024,25 @@ class _AppViewState extends State<_AppView> {
         ),
         // The Sessions face draws the session layer's catalogue, and a
         // cubit never reads a cubit: the app hands each change over (#1910).
+        // The setlists follow it the same way, and the face shows the songs of
+        // the set being played (SEG-309).
         BlocListener<SessionCubit, SessionState>(
-          listener: (context, state) => context
-              .read<ControlCubit>()
-              .setSessionCatalogue(footSessionCatalogueOf(state)),
+          listener: (context, state) {
+            final setlists = context.read<SetlistsCubit>();
+            handSessionsToSetlists(setlists, state);
+            context.read<ControlCubit>().setSessionCatalogue(
+              footSessionCatalogueOf(state, setlists.state),
+            );
+          },
+        ),
+        BlocListener<SetlistsCubit, SetlistsState>(
+          listener: (context, state) =>
+              context.read<ControlCubit>().setSessionCatalogue(
+                footSessionCatalogueOf(
+                  context.read<SessionCubit>().state,
+                  state,
+                ),
+              ),
         ),
         BlocListener<MonitorCubit, MonitorState>(
           listenWhen: (previous, current) =>

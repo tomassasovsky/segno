@@ -734,6 +734,18 @@ Future<void> openWithConfirm(
 }) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
+  if (!await confirmOpenOver(context, summary.name)) {
+    if (copy != null) await session.discardCopy(copy.id);
+    return;
+  }
+  // An Open ends Listen (plan D10).
+  library.stopListening();
+  await (copy == null ? session.open(summary.id) : session.openCopy(copy));
+}
+
+/// Whether the session named [name] may open now: asks `Stop playback and open
+/// it?` when any track plays or captures, and is true when none does.
+Future<bool> confirmOpenOver(BuildContext context, String name) async {
   final l10n = context.l10n;
   final interrupts = context.read<LooperBloc>().state.tracks.any(
     (t) =>
@@ -742,21 +754,13 @@ Future<void> openWithConfirm(
         t.pending ||
         t.pendingLaunch != null,
   );
-  if (interrupts) {
-    final confirmed = await showConfirmSheet(
-      context,
-      title: l10n.libraryOpenInterruptTitle(summary.name),
-      body: l10n.libraryOpenInterruptBody,
-      confirmLabel: l10n.libraryOpenConfirm,
-    );
-    if (!confirmed) {
-      if (copy != null) await session.discardCopy(copy.id);
-      return;
-    }
-  }
-  // An Open ends Listen (plan D10).
-  library.stopListening();
-  await (copy == null ? session.open(summary.id) : session.openCopy(copy));
+  if (!interrupts) return true;
+  return await showConfirmSheet(
+    context,
+    title: l10n.libraryOpenInterruptTitle(name),
+    body: l10n.libraryOpenInterruptBody,
+    confirmLabel: l10n.libraryOpenConfirm,
+  );
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview

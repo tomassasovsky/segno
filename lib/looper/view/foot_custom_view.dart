@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_custom.dart';
+import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -113,19 +114,31 @@ class FootCustomView extends StatelessWidget {
     final instruments = context.select<ControlCubit, Map<String, String>>(
       (cubit) => cubit.state.rig.instrumentNames,
     );
+    final setlist = context.select<ControlCubit, FootSetlist?>(
+      (cubit) => cubit.state.sessionCatalogue.setlist,
+    );
     final l10n = context.l10n;
     // A switch assigned Record performance offers to stop the recording it
-    // started.
-    String label(ControlAction action) =>
-        armed && action == const CommandAction(ControlCommand.recordPerformance)
-        ? l10n.footCustomStopCapture
-        : footCustomActionLabel(
-            l10n,
-            names,
-            action,
-            selected: selected,
-            instruments: instruments,
-          );
+    // started, and one assigned the song that waits to take it back.
+    String label(ControlAction action) => switch (action) {
+      CommandAction(command: ControlCommand.recordPerformance) when armed =>
+        l10n.footCustomStopCapture,
+      CommandAction(command: ControlCommand.songNext)
+          when setlist?.waiting != null &&
+              setlist?.waiting == setlist?.songBy(1) =>
+        l10n.cancel,
+      CommandAction(command: ControlCommand.songPrevious)
+          when setlist?.waiting != null &&
+              setlist?.waiting == setlist?.songBy(-1) =>
+        l10n.cancel,
+      _ => footCustomActionLabel(
+        l10n,
+        names,
+        action,
+        selected: selected,
+        instruments: instruments,
+      ),
+    };
     FootPedal pedal(FootCustomPedal pedal) {
       final press = pedal.press;
       final hold = pedal.hold;

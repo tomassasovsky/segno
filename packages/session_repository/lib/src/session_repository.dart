@@ -35,6 +35,7 @@ import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/models/session_mixdown.dart';
 import 'package:session_repository/src/models/session_preview.dart';
 import 'package:session_repository/src/models/session_summary.dart';
+import 'package:session_repository/src/models/setlist.dart';
 import 'package:session_repository/src/session_audio_files.dart';
 import 'package:session_repository/src/session_controls.dart';
 import 'package:session_repository/src/session_exception.dart';
@@ -733,7 +734,21 @@ class SessionRepository {
       tsDen: _intOf(json['tsDen'], 4),
       fxCount: _fxCountOf(json),
       looperMode: _looperModeOf(json['looperMode']),
+      instruments: _instrumentNamesOf(json['instruments']),
     );
+  }
+
+  /// The names of the instruments a manifest defines, in slot order. An entry
+  /// that is not one names nothing.
+  static List<String> _instrumentNamesOf(Object? raw) {
+    final definitions = raw is Map<String, dynamic> ? raw['definitions'] : null;
+    if (definitions is! List) return const [];
+    final named = [
+      for (final definition in definitions)
+        if (definition case {'slot': final int slot, 'name': final String name})
+          (slot: slot, name: name),
+    ]..sort((a, b) => a.slot.compareTo(b.slot));
+    return [for (final (slot: _, :name) in named) name];
   }
 
   /// The looper mode a manifest names, or null for a name this build does
@@ -1973,17 +1988,116 @@ class SessionRepository {
   /// Writes [hidden] as the sessions kept off the Sessions face, through a
   /// temporary file and a rename, so a crash leaves either the old file or
   /// the new one.
-  Future<void> writeHiddenFromFace(Set<SessionId> hidden) async {
+  Future<void> writeHiddenFromFace(Set<SessionId> hidden) async =>
+      await _writeBeside(faceListName, {
+        'version': 1,
+        'hidden': hidden.toList()..sort(),
+      }, onWritten: debugOnWriteFaceList);
+
+  // ---- the setlists (SEG-309) ----
+
+  /// The file beside the bundles that holds the setlists and the set being
+  /// played. As [faceListName], it shows nowhere in the catalog.
+  static const String setlistsName = 'setlists.json';
+
+  /// Called with the written temporary file before it is renamed into
+  /// place; a test throws from it to stand for a failed rename.
+  @visibleForTesting
+  static void Function(String path)? debugOnWriteSetlists;
+
+  /// The setlists as last written. None when none was made yet, and when the
+  /// file does not read.
+  ///
+  /// A song whose session has no bundle any more is left out, and a set whose
+  /// setlist or song is gone is not being played any more.
+  Future<SavedSetlists> readSetlists() async {
+    final root = await _rootPath();
+    final file = File('$root/$setlistsName');
+    if (!file.existsSync()) return const SavedSetlists();
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(await file.readAsString());
+    } on Object {
+      return const SavedSetlists();
+    }
+    if (decoded is! Map<String, dynamic>) return const SavedSetlists();
+    final saved = _bundleIds(root);
+    final setlists = <Setlist>[];
+    if (decoded['setlists'] case final List<dynamic> raw) {
+      for (final entry in raw) {
+        if (entry
+            case {
+              'id': final String id,
+              'name': final String name,
+              'songs': final List<dynamic> songs,
+            }
+            when setlists.every((setlist) => setlist.id != id)) {
+          final seen = <SessionId>{};
+          setlists.add(
+            Setlist(
+              id: id,
+              name: name,
+              songs: [
+                for (final song in songs)
+                  if (song
+                      case {
+                        'session': final String session,
+                        'savedLoops': final bool savedLoops,
+                      }
+                      when saved.contains(session) && seen.add(session))
+                    SetlistSong(session: session, savedLoops: savedLoops),
+              ],
+            ),
+          );
+        }
+      }
+    }
+    final read = SavedSetlists(setlists: setlists);
+    if (decoded['playing']
+        case {'setlist': final String setlist, 'song': final String song}
+        when (read[setlist]?.indexOf(song) ?? -1) >= 0) {
+      return SavedSetlists(
+        setlists: setlists,
+        playing: SetlistPosition(setlist: setlist, song: song),
+      );
+    }
+    return read;
+  }
+
+  /// Writes [setlists], through a temporary file and a rename, so a crash
+  /// leaves either the old file or the new one.
+  Future<void> writeSetlists(SavedSetlists setlists) async =>
+      await _writeBeside(setlistsName, {
+        'version': 1,
+        'setlists': [
+          for (final setlist in setlists.setlists)
+            {
+              'id': setlist.id,
+              'name': setlist.name,
+              'songs': [
+                for (final song in setlist.songs)
+                  {'session': song.session, 'savedLoops': song.savedLoops},
+              ],
+            },
+        ],
+        if (setlists.playing case final playing?)
+          'playing': {'setlist': playing.setlist, 'song': playing.song},
+      }, onWritten: debugOnWriteSetlists);
+
+  /// Writes [json] as the file [name] beside the bundles, through a temporary
+  /// file and a rename.
+  Future<void> _writeBeside(
+    String name,
+    Map<String, dynamic> json, {
+    void Function(String path)? onWritten,
+  }) async {
     final root = await _rootPath();
     Directory(root).createSync(recursive: true);
-    final temporary = File('$root/$faceListName.tmp');
+    final temporary = File('$root/$name.tmp');
     try {
-      await temporary.writeAsString(
-        jsonEncode({'version': 1, 'hidden': hidden.toList()..sort()}),
-        flush: true,
-      );
-      debugOnWriteFaceList?.call(temporary.path);
-      await temporary.rename('$root/$faceListName');
+      await temporary.writeAsString(jsonEncode(json), flush: true);
+      onWritten?.call(temporary.path);
+      await temporary.rename('$root/$name');
     } on Object {
       if (temporary.existsSync()) temporary.deleteSync();
       rethrow;
@@ -3136,13 +3250,21 @@ class SessionRepository {
   /// no resampling), so this refuses with [SessionSampleRateMismatch] rather
   /// than decode something unusable. A session without audio can restore its
   /// settings at any device sample rate.
+  ///
+  /// With [withoutTracks] only what the session sets up is read, as
+  /// [Session.forNewLoop] leaves it, and no recording is looked at.
   Future<OpenedSession> open(
     String directory, {
     FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
   }) async {
     final source = await File('$directory/${Session.manifestName}')
         .readAsString();
-    final (:session, :conversion) = await _decode(source, liveSettings);
+    final decoded = await _decode(source, liveSettings);
+    final conversion = decoded.conversion;
+    final session = withoutTracks
+        ? decoded.session.forNewLoop(name: decoded.session.name)
+        : decoded.session;
     try {
       _validateMusicalGrid(session);
     } on FormatException catch (error) {

@@ -13978,6 +13978,259 @@
     "@actionBackingForward": {
         "description": "Assignable action: move the backing file ten seconds on."
     },
+    "actionGroupSetlist": "Setlist",
+    "@actionGroupSetlist": {
+        "description": "Heading in the pedal action picker over Next song and Previous song"
+    },
+    "actionSongNext": "Next song",
+    "@actionSongNext": {
+        "description": "Pedal action: opens the next song of the setlist being played"
+    },
+    "actionSongPrevious": "Previous song",
+    "@actionSongPrevious": {
+        "description": "Pedal action: opens the song before in the setlist being played"
+    },
+    "actionHelpSong": "Waits for the loops to stop",
+    "@actionHelpSong": {
+        "description": "What Next song and Previous song do while loops play"
+    },
+    "stageSongPlace": "{number} of {count} · Next: {next}",
+    "@stageSongPlace": {
+        "description": "Under the session name while a setlist is played: the song's place and the song after it",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "count": {
+                "type": "int"
+            },
+            "next": {
+                "type": "String"
+            }
+        }
+    },
+    "stageSongLast": "{number} of {count} · Last song",
+    "@stageSongLast": {
+        "description": "Under the session name at the setlist's last song",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSongWaits": "{name} opens when you stop",
+    "@stageSongWaits": {
+        "description": "Under the session name while a song waits for the loops to stop",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footSetlistHint": "Press a track pedal to see a song, hold it to open. The loops keep playing until you do.",
+    "@footSetlistHint": {
+        "description": "How the pedals work in Sessions mode while a setlist is played"
+    },
+    "footSetlistNextShown": "Next · hold to open",
+    "@footSetlistNextShown": {
+        "description": "The setlist's next song while its pedal shows it"
+    },
+    "footSetlistStopsPlayback": "Opening a song stops playback",
+    "@footSetlistStopsPlayback": {
+        "description": "What opening the song shown ends"
+    },
+    "footSetlistEndsTake": "Opening a song ends the take",
+    "@footSetlistEndsTake": {
+        "description": "What opening the song shown ends"
+    },
+    "footSetlistEndsRecording": "Opening a song ends the recording",
+    "@footSetlistEndsRecording": {
+        "description": "What opening the song shown ends"
+    },
+    "setlists": "Setlists",
+    "@setlists": {
+        "description": "The Library section with the setlists"
+    },
+    "setlistNew": "+ New setlist",
+    "@setlistNew": {
+        "description": "Button that makes a setlist"
+    },
+    "setlistNewTitle": "New setlist",
+    "@setlistNewTitle": {
+        "description": "Title over the keyboard that names a new setlist"
+    },
+    "setlistName": "Setlist name",
+    "@setlistName": {
+        "description": "The field a setlist is named in"
+    },
+    "setlistNameTaken": "You already have a setlist called {name}.",
+    "@setlistNameTaken": {
+        "description": "A setlist was given a name another one has",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setlistStart": "Start setlist",
+    "@setlistStart": {
+        "description": "Button that starts playing the setlist"
+    },
+    "setlistEnd": "End setlist",
+    "@setlistEnd": {
+        "description": "Button that ends the setlist being played"
+    },
+    "setlistProgress": "Song {number} of {count}",
+    "@setlistProgress": {
+        "description": "Beside End setlist: the song now",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setlistSong": "Song",
+    "@setlistSong": {
+        "description": "Column heading in a setlist"
+    },
+    "setlistInstruments": "Instruments",
+    "@setlistInstruments": {
+        "description": "Column heading in a setlist, and heading over a song's instruments"
+    },
+    "setlistNoInstruments": "None",
+    "@setlistNoInstruments": {
+        "description": "A song has no instruments"
+    },
+    "setlistNow": "NOW",
+    "@setlistNow": {
+        "description": "Tag on the song being played"
+    },
+    "setlistNext": "NEXT",
+    "@setlistNext": {
+        "description": "Tag on the song after the one being played"
+    },
+    "setlistMove": "Move {name}",
+    "@setlistMove": {
+        "description": "Screen reader label of the handle that drags a song to another place",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setlistAddSongs": "+ Add songs",
+    "@setlistAddSongs": {
+        "description": "Button that adds songs to a setlist"
+    },
+    "setlistNote": "What you loop during a set is saved as a new session. Your songs stay as they are.",
+    "@setlistNote": {
+        "description": "Under a setlist's songs"
+    },
+    "setlistStartWith": "Start with",
+    "@setlistStartWith": {
+        "description": "Heading over what a song starts with"
+    },
+    "setlistEmptyTracks": "Empty tracks",
+    "@setlistEmptyTracks": {
+        "description": "A song starts with nothing recorded"
+    },
+    "setlistEmptyTracksNote": "Everything is set up. You loop it live.",
+    "@setlistEmptyTracksNote": {
+        "description": "What Empty tracks does"
+    },
+    "setlistSavedLoops": "Saved loops",
+    "@setlistSavedLoops": {
+        "description": "A song starts with its session's loops"
+    },
+    "setlistSavedLoopsNote": "Opens with the loops you recorded.",
+    "@setlistSavedLoopsNote": {
+        "description": "What Saved loops does"
+    },
+    "setlistStartHere": "Start here",
+    "@setlistStartHere": {
+        "description": "Button that starts the setlist at the selected song"
+    },
+    "setlistGoTo": "Go to this song",
+    "@setlistGoTo": {
+        "description": "Button that opens the selected song of the setlist being played"
+    },
+    "setlistOpenInSessions": "Open in Sessions",
+    "@setlistOpenInSessions": {
+        "description": "Button that shows the selected song in the Library's Sessions section"
+    },
+    "setlistRemove": "Remove",
+    "@setlistRemove": {
+        "description": "Button that takes the selected song out of the setlist"
+    },
+    "setlistAddTitle": "Add songs",
+    "@setlistAddTitle": {
+        "description": "Title of the sheet that adds songs"
+    },
+    "setlistAddBody": "Each song is one of your sessions. They join the end of {name}.",
+    "@setlistAddBody": {
+        "description": "Under the title of the sheet that adds songs",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setlistAddNone": "Every session is already in this setlist.",
+    "@setlistAddNone": {
+        "description": "The sheet that adds songs has nothing to offer"
+    },
+    "setlistAddCount": "{count, plural, =0{Add songs} =1{Add 1 song} other{Add {count} songs}}",
+    "@setlistAddCount": {
+        "description": "Button that adds the picked songs",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setlistRename": "Rename…",
+    "@setlistRename": {
+        "description": "Row that names the setlist again"
+    },
+    "setlistDuplicate": "Duplicate",
+    "@setlistDuplicate": {
+        "description": "Row that copies the setlist"
+    },
+    "setlistDelete": "Delete setlist…",
+    "@setlistDelete": {
+        "description": "Row that deletes the setlist"
+    },
+    "setlistDeleteTitle": "Delete {name}?",
+    "@setlistDeleteTitle": {
+        "description": "Question before a setlist is deleted",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setlistDeleteBody": "Its sessions stay in the Library.",
+    "@setlistDeleteBody": {
+        "description": "Under the question before a setlist is deleted"
+    },
+    "setlistDeleteConfirm": "Delete setlist",
+    "@setlistDeleteConfirm": {
+        "description": "Answer that deletes the setlist"
+    },
+    "setlistEmptyTitle": "Make your first setlist",
+    "@setlistEmptyTitle": {
+        "description": "The Setlists section with none yet"
+    },
+    "setlistEmptyBody": "Put your sessions in the order you play them. A pedal opens the next one, with its own instruments, tempo and effects.",
+    "@setlistEmptyBody": {
+        "description": "The Setlists section with none yet"
+    },
     "actionInstrumentNext": "Next instrument",
     "@actionInstrumentNext": {
         "description": "Assignable action: the MIDI keyboard plays the next instrument."

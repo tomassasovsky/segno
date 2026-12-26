@@ -73,7 +73,15 @@ class _Rig {
             NewSessionCommand() => 'new session',
             SaveSessionCommand() => 'save',
             OpenSessionCommand(:final id) => 'open $id',
+            OpenSongCommand(:final id) => 'song $id',
             RefreshSessionsCommand() => 'refresh',
+          }),
+        )
+        ..setlistCommands.listen(
+          (command) => asked.add(switch (command) {
+            NextSongCommand() => 'next song',
+            PreviousSongCommand() => 'previous song',
+            GoToSongCommand(:final id) => 'go to $id',
           }),
         ),
     );
@@ -137,10 +145,12 @@ FootSessionCatalogue _catalogue(
   List<String> names, {
   String? openId,
   int failureCount = 0,
+  FootSetlist? setlist,
 }) => FootSessionCatalogue(
   sessions: [for (final name in names) FootSessionEntry(id: name, name: name)],
   openId: openId,
   failureCount: failureCount,
+  setlist: setlist,
 );
 
 const _six = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -177,6 +187,90 @@ void main() {
     } finally {
       await rig.close();
     }
+  });
+
+  test('while a set is played the face lists its songs in order, and a hold '
+      'opens one as a song (SEG-309)', () async {
+    final rig = await enter();
+    const setlist = FootSetlist(
+      name: 'Friday gig',
+      songs: ['f', 'c', 'a', 'e', 'b'],
+      now: 'a',
+    );
+    try {
+      rig.control.setSessionCatalogue(
+        _catalogue(_six, openId: 'a', setlist: setlist),
+      );
+      final projection = projectFootSessions(
+        rig.control.state.sessionCatalogue,
+        rig.selection,
+      );
+      expect(projection.pageSessions.map((s) => s.id), ['f', 'c', 'a', 'e']);
+      expect(projection.pageCount, 2);
+      expect(rig.lit(PedalButton.track3), isTrue);
+
+      rig.asked.clear();
+      await rig.hold(PedalButton.track1);
+      expect(rig.asked, ['go to f']);
+      expect(rig.selection.openingId, 'f');
+      rig.control.setSessionCatalogue(
+        _catalogue(_six, openId: 'f', setlist: setlist),
+      );
+      expect(rig.control.state.mode, isNot(InteractionMode.sessions));
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('Next and Previous song are asked for while a set is played, and are '
+      'refused without one, and do nothing while takes are locked '
+      '(SEG-309)', () async {
+    final rig = await enter();
+    try {
+      await rig.control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.track1,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: CommandAction(ControlCommand.songNext),
+            hold: CommandAction(ControlCommand.songPrevious),
+          ),
+        ),
+      );
+      rig.control.setMode(InteractionMode.custom);
+      await _pump();
+      rig.asked.clear();
+      await rig.stomp(PedalButton.track1);
+      expect(rig.asked, isEmpty);
+      expect(rig.control.state.assignedActionFailure, 1);
+
+      rig.control.setSessionCatalogue(
+        _catalogue(
+          _six,
+          openId: 'a',
+          setlist: const FootSetlist(name: 'Gig', songs: ['a', 'b'], now: 'a'),
+        ),
+      );
+      await rig.stomp(PedalButton.track1);
+      await rig.hold(PedalButton.track1);
+      expect(rig.asked, ['next song', 'previous song']);
+
+      rig.locked = true;
+      await rig.stomp(PedalButton.track1);
+      expect(rig.asked, hasLength(2));
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('a set gives a song its number and the ones beside it', () {
+    const set = FootSetlist(name: 'Gig', songs: ['a', 'b', 'c'], now: 'a');
+    expect(set.numberOf('b'), 2);
+    expect(set.songBy(1), 'b');
+    expect(set.songBy(-1), isNull);
+    const last = FootSetlist(name: 'Gig', songs: ['a', 'b', 'c'], now: 'c');
+    expect(last.songBy(-1), 'b');
+    expect(last.songBy(1), isNull);
   });
 
   test('a tap on a track switch shows its session and opens '

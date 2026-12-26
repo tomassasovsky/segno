@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:clock/clock.dart';
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -77,6 +78,8 @@ class SessionCubit({
         NewSessionCommand() => newLoop(announceKept: true),
         SaveSessionCommand() => save(),
         OpenSessionCommand(:final id) => open(id),
+        OpenSongCommand(:final id, :final setlist, :final savedLoops) =>
+          openSong(id, setlist: setlist, savedLoops: savedLoops),
         RefreshSessionsCommand() => refreshSessions(),
       }),
     );
@@ -84,6 +87,14 @@ class SessionCubit({
 
   // The session commands the controls send.
   late final StreamSubscription<SessionCommand> _commandSub;
+
+  /// The song of a setlist the rig was opened as (SEG-309), as long as
+  /// [_openedSong] gives it.
+  _Song? _song;
+
+  /// [_song] while it is the open session: a rig saved under another name,
+  /// or another session opened, is no song of the set.
+  _Song? get _openedSong => _song?.id == state.currentSessionId ? _song : null;
 
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
@@ -168,6 +179,9 @@ class SessionCubit({
   /// Writes the live rig back to the open session with no prompt. With no
   /// open session it saves under the next automatic name ([automaticNamePrefix]
   /// `N`) and makes that current; naming stays optional (plan D4).
+  ///
+  /// A song that opened with empty tracks, whose session holds loops, is saved
+  /// apart as [openSong] says, and its session keeps them.
   Future<void> save() {
     if (_closing || isClosed) return Future<void>.value();
     final id = state.currentSessionId;
@@ -176,9 +190,23 @@ class SessionCubit({
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
+    final outgoing = _Outgoing();
     return _run(
+      outgoing: outgoing,
       () => _captureSettings.runExclusive(() async {
         final heldAudio = await _holdsAudio(id);
+        // The rig of a song that opened with empty tracks never held the
+        // loops its session does, so a Save cannot take them away.
+        if (heldAudio && (_openedSong?.empty ?? false)) {
+          final written = await _saveSongApart(revision, generation, device);
+          outgoing.apart = (session: name ?? id, changes: written.slug);
+          return _ActionResult(
+            SessionOutcome.savedAs,
+            currentId: written.id,
+            currentName: written.slug,
+            sessions: written.sessions,
+          );
+        }
         final saved = await _asSaveFailure(
           () async => await _saveCurrentRig(
             await _repository.bundlePathOf(id),
@@ -218,7 +246,8 @@ class SessionCubit({
   /// longer holds all the audio of the open session's bundle is saved under
   /// the next automatic name instead, and the bundle stays as it was. The
   /// outcome is then [SessionOutcome.savedAs], with
-  /// [SessionState.savedApart].
+  /// [SessionState.savedApart]. The loops of a song of a set are saved apart
+  /// as [openSong] says.
   Future<void> saveKeepingAudio() {
     if (_closing || isClosed) return Future<void>.value();
     final id = state.currentSessionId;
@@ -231,6 +260,13 @@ class SessionCubit({
     return _run(
       outgoing: outgoing,
       () => _captureSettings.runExclusive(() async {
+        if (_openedSong != null) {
+          final apart = await _preserveSong(revision, generation, device);
+          return _ActionResult(
+            apart == null ? SessionOutcome.saved : SessionOutcome.savedAs,
+            sessions: await _repository.listSessions(),
+          );
+        }
         if (await _saveOpenKeepingAudio(
           id,
           name,
@@ -579,12 +615,17 @@ class SessionCubit({
   /// name instead, which then becomes current, and the bundle stays as it
   /// was; [outgoing] then names both.
   ///
+  /// A song of a set is kept as [_preserveSong] says.
+  ///
   /// Returns the name of the session that was kept, or null when nothing was
   /// saved.
   Future<String?> _preserveOutgoing(_Outgoing outgoing) async {
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
+    if (_openedSong != null) {
+      return await _preserveSong(revision, generation, device);
+    }
     final changed =
         await _changedSinceSaved() ??
         _looper.state.tracks.any((t) => t.hasContent);
@@ -629,6 +670,98 @@ class SessionCubit({
     _savedFingerprint = saved.fingerprint;
     return true;
   }
+
+  /// Saves what was looped over the open song apart ([_saveSongApart]), which
+  /// becomes current, and returns its name. Null when nothing was looped, or
+  /// the rig is the song's saved loops as they opened: the song's session
+  /// changes only by a Save. Runs inside `runExclusive`.
+  Future<String?> _preserveSong(
+    int revision,
+    int generation,
+    String device,
+  ) async {
+    if (!_looper.state.tracks.any((t) => t.hasContent)) return null;
+    final known = _savedFingerprint;
+    if (known != null) {
+      try {
+        // What Stop mutes is no edit, so a song that only played is not one.
+        if ((await _liveFingerprint()).edits == known.edits) return null;
+      } on Object {
+        // It cannot be compared, so it is kept.
+      }
+    }
+    final saved = await _saveSongApart(revision, generation, device);
+    if (isClosed) return saved.slug;
+    emit(
+      state.copyWith(
+        status: SessionStatus.working,
+        currentSessionId: saved.id,
+        currentSessionName: saved.slug,
+        sessions: saved.sessions,
+        edited: false,
+      ),
+    );
+    return saved.slug;
+  }
+
+  /// Saves the live rig as a session named after the open song and the day
+  /// (`Azizam 26 Dec`), in the folder named after the setlist. Runs inside
+  /// `runExclusive`.
+  Future<({SessionId id, String slug, List<SessionSummary> sessions})>
+  _saveSongApart(int revision, int generation, String device) async {
+    final song = _openedSong!;
+    final today = clock.now();
+    final base = _slugOf(
+      '${state.currentSessionName ?? song.id} '
+      '${today.day} ${_months[today.month - 1]}',
+    );
+    final taken = {for (final s in await _repository.listSessions()) s.name};
+    var name = base;
+    for (var n = 2; taken.contains(name); n++) {
+      name = '$base $n';
+    }
+    final saved = await _asSaveFailure(
+      () => _writeNew(
+        name,
+        revision: revision,
+        generation: generation,
+        device: device,
+      ),
+    );
+    try {
+      final folder = _slugOf(song.setlist);
+      if (!(await _repository.listFolders()).contains(folder)) {
+        await _repository.createFolder(folder);
+      }
+      await _repository.moveSession(saved.id, folder: folder);
+    } on Object catch (error, stack) {
+      // It is saved all the same, beside the folders.
+      _log.error('session: song not filed', error: error, stack: stack);
+      return saved;
+    }
+    return (
+      id: saved.id,
+      slug: saved.slug,
+      sessions: await _repository.listSessions(),
+    );
+  }
+
+  /// The months as a song saved apart is named by, the same in every language
+  /// as [automaticNamePrefix] is.
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
   /// Saves the outgoing rig under the next automatic name, which becomes
   /// current, and returns that name. Runs inside `runExclusive`.
@@ -811,6 +944,33 @@ class SessionCubit({
     return _open(id);
   }
 
+  /// Opens the session [id] as a song of the setlist named [setlist]
+  /// (SEG-309): with the loops it holds when [savedLoops], and otherwise with
+  /// everything set up and every track empty.
+  ///
+  /// What is looped over it is saved apart when another session opens, as a
+  /// session named after the song and the day in a folder named after the
+  /// setlist, and the song's own session changes only by a Save. A song that
+  /// is already open as asked stays as it is.
+  Future<void> openSong(
+    SessionId id, {
+    required String setlist,
+    required bool savedLoops,
+  }) {
+    final song = _Song(id: id, setlist: setlist, empty: !savedLoops);
+    if (id == state.currentSessionId) {
+      // The session as it is open is the song with its loops.
+      if (savedLoops && _openedSong == null) _song = song;
+      if (_openedSong case final open? when open.empty == song.empty) {
+        return _run(
+          subject: id,
+          () async => const _ActionResult(SessionOutcome.loaded),
+        );
+      }
+    }
+    return _open(id, song: song);
+  }
+
   /// Opens the session [copy], just made from one that could not open
   /// (SEG-58). When it does not open, it is deleted: the one it was made from
   /// has everything in it.
@@ -835,7 +995,7 @@ class SessionCubit({
 
   // A [copy] that is refused is deleted, so its failure is shown on no
   // session. One made from an older schema was converted as it was made.
-  Future<void> _open(SessionId id, {SessionCopy? copy}) {
+  Future<void> _open(SessionId id, {SessionCopy? copy, _Song? song}) {
     final outgoing = _Outgoing();
     return _run(
       subject: copy == null ? id : null,
@@ -843,6 +1003,13 @@ class SessionCubit({
       () async {
         try {
           return await _captureSettings.runExclusive(() async {
+            // The open session, opening again as a song, is saved before it is
+            // read.
+            if (id == state.currentSessionId) {
+              _endListen();
+              await _endCaptures();
+              await _preserveOutgoing(outgoing);
+            }
             // The target is read and validated first (read-only: a refusal
             // leaves every bundle as it was), so an Open the target refuses
             // never withdraws the player's arms or Count-in, nor stops a take
@@ -851,6 +1018,7 @@ class SessionCubit({
             final (:bundle, :conversion) = await _repository.open(
               path,
               liveSettings: _captureSettings.forConversion,
+              withoutTracks: song?.empty ?? false,
             );
             _endListen();
             await _endCaptures();
@@ -886,6 +1054,7 @@ class SessionCubit({
                 ),
               },
             );
+            _song = song;
             await _recordOpened();
             return _ActionResult(
               SessionOutcome.loaded,
@@ -1796,6 +1965,16 @@ class _SessionRefusal implements Exception {
 /// a failure after the save carries it as the outcome does.
 class _Outgoing {
   SavedApart? apart;
+}
+
+/// A song of a set: its session, the setlist's name, and whether it opened
+/// with empty tracks.
+class _Song {
+  const new({required this.id, required this.setlist, required this.empty});
+
+  final SessionId id;
+  final String setlist;
+  final bool empty;
 }
 
 class _SessionBootException implements Exception {

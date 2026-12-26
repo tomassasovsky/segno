@@ -496,6 +496,7 @@ class _NoticeSessionRepository extends SessionRepository {
   Future<OpenedSession> open(
     String directory, {
     FutureOr<SessionSettings> Function()? liveSettings,
+    bool withoutTracks = false,
   }) async {
     if (!readEntered.isCompleted) readEntered.complete();
     await readRelease.future;

@@ -2056,6 +2056,36 @@ void main() {
     );
   });
 
+  test('open without tracks reads the setup alone, at any device rate and '
+      'with its recordings missing (SEG-309)', () async {
+    final source = FakeSessionEngine(sampleRate: 44100)
+      ..tempoBpm = 136.5
+      ..tempoSource = le.TempoSource.manual
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    final dir = '${tempDir.path}/song';
+    await repoFor(source).save(
+      dir,
+      name: 'Azizam',
+      settings: const SessionSettings(
+        tempoSource: TempoSource.manual,
+        overdubDecay: 40,
+      ),
+    );
+    for (final file in Directory(dir).listSync(recursive: true)) {
+      if (file.path.endsWith('.wav')) file.deleteSync();
+    }
+
+    final (:bundle, :conversion) = await repoFor(FakeSessionEngine())
+        .open(dir, withoutTracks: true);
+
+    expect(conversion, isNull);
+    expect(bundle.session.name, 'Azizam');
+    expect(bundle.session.tempoBpm, 136.5);
+    expect(bundle.session.overdubDecay, 40);
+    expect(bundle.session.tracks, isEmpty);
+    expect(bundle.laneStems, isEmpty);
+  });
+
   test('read throws when the bundle is missing', () async {
     final engine = FakeSessionEngine();
     await expectLater(
