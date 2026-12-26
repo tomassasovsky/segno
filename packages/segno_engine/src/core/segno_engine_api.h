@@ -7053,6 +7053,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_OLD_REDUX 33 /* le_ifx_old_redux_param */
 #define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
 #define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
+#define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8051,6 +8052,43 @@ typedef enum le_ifx_roar_param {
   LE_IFX_ROA_MATRIX_LAST = LE_IFX_ROA_MATRIX + 36 * 4 - 1,
   LE_IFX_ROA_PARAMS
 } le_ifx_roar_param;
+
+/* LE_INST_FX_SPECTRAL_TIME's parameters: each one's range, then its
+ * default. */
+typedef enum le_ifx_spectral_time_param {
+  LE_IFX_SPT_ON = 0,
+  LE_IFX_SPT_FREEZER, /* it can freeze the sound, 0 */
+  LE_IFX_SPT_FREEZE, /* it is frozen, 0 */
+  LE_IFX_SPT_AVOID_ONSETS, /* it waits for a strike to be over, 0 */
+  LE_IFX_SPT_RETRIGGER, /* frozen anew again and again, 0 */
+  LE_IFX_SPT_RETRIGGER_SYNC, /* at each strike or at intervals, 0, 1; 0 */
+  LE_IFX_SPT_INTERVAL_SYNC, /* seconds or a note value, 0, 1; 0 */
+  LE_IFX_SPT_INTERVAL, /* 0.02..10 s, 0.5 */
+  LE_IFX_SPT_INTERVAL_NOTE, /* 1/64 to 8 bars, 0..21, 6 */
+  LE_IFX_SPT_FADE, /* into the next, or in and out, 0, 1; 0 */
+  LE_IFX_SPT_FADE_IN, /* 0.002..10 s, 0.002 */
+  LE_IFX_SPT_CROSSFADE, /* of the interval, 0..1, 0 */
+  LE_IFX_SPT_FADE_OUT, /* 0.02..10 s, 0.04 */
+  LE_IFX_SPT_SENSITIVITY, /* to strikes, 0..1, 0.5 */
+  LE_IFX_SPT_DELAY, /* 1 */
+  LE_IFX_SPT_TIME_UNIT, /* seconds, a note value, sixteenths, triplet or dotted ones, 0..4; 0 */
+  LE_IFX_SPT_TIME, /* 0.01..3 s, 0.25 */
+  LE_IFX_SPT_TIME_NOTE, /* 1/64 to 8 bars, 0..21, 15 */
+  LE_IFX_SPT_SIXTEENTHS, /* 1..16, 3 */
+  LE_IFX_SPT_FEEDBACK, /* 0..1, 0 */
+  LE_IFX_SPT_TILT, /* high or low sound comes later, -2..2 s, 0 */
+  LE_IFX_SPT_SPRAY, /* 0..0.4 s, 0 */
+  LE_IFX_SPT_MASK, /* keeps both from low or high sound, -1..1, 0 */
+  LE_IFX_SPT_SPREAD, /* 0..1, 0 */
+  LE_IFX_SPT_SHIFT, /* -400..400 Hz, 0 */
+  LE_IFX_SPT_DELAY_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_SPT_INPUT, /* what goes in, 0..1, 1 */
+  LE_IFX_SPT_RESOLUTION, /* 0..3, 1 */
+  LE_IFX_SPT_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_SPT_DRY_AT_ONCE, /* the dry sound does not wait for the other, 0 */
+  LE_IFX_SPT_DELAY_FIRST, /* 0 */
+  LE_IFX_SPT_PARAMS
+} le_ifx_spectral_time_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240
