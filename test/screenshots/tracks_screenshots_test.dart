@@ -4716,6 +4716,24 @@ void main() {
       }
     }
 
+    // SEG-102: the supply's voltage is too low, on the stage and in a foot
+    // mode.
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final large in [false, true]) {
+        for (final foot in [false, true]) {
+          final tag =
+              '${foot ? '_foot' : ''}_${locale.languageCode}'
+              '${large ? '_large' : ''}';
+          testWidgets('a power supply too weak: low_power$tag', (tester) async {
+            if (foot) control.setMode(InteractionMode.reverse);
+            await stage(tester, locale: locale, largeText: large);
+            notices.raise(lowPowerNotice(onDismiss: () {}));
+            await shoot(tester, 'low_power$tag');
+          }, skip: !rendersScreenshots);
+        }
+      }
+    }
+
     for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
         tester,

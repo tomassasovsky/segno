@@ -7660,6 +7660,14 @@
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
     },
+    "lowPowerTitle": "Power supply too weak",
+    "@lowPowerTitle": {
+        "description": "Must-act message while the Pi measures too little voltage from its supply (SEG-102)."
+    },
+    "lowPowerBody": "Use the console's charger or unplug USB gear",
+    "@lowPowerBody": {
+        "description": "Under lowPowerTitle: what to do."
+    },
     "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
         "description": "Title of the Console LEDs page, and the button on the Displays page that opens it: the brightness of the pedal pills and the ring."
