@@ -158,6 +158,7 @@ class SessionSettingsCoordinator {
   SessionSettings _settings(Map<int, String> trackNames) => settingsFromLooper(
     _looper,
     mix: _mix.durableSnapshot,
+    interfaceKnown: _mix.interfaceKnown,
     clickVolume: _tempo.clickVolumeOwner.durable,
     clickMode: _tempo.clickModeOwner.durable,
     recordStart: _tempo.recordStartOwner.durable,

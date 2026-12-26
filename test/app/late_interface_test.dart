@@ -1,15 +1,31 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:operation_guards/operation_guards.dart';
+import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/audio_bootstrap.dart';
+import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/settings_mix_persistence.dart';
+import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/playback_settings.dart';
+import 'package:segno/looper/application/record_settings.dart';
+import 'package:segno/looper/application/record_timing_settings.dart';
+import 'package:segno/looper/application/settings_owners.dart';
+import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/test_log.dart';
 
 /// Refuses to read the mix while [refuse].
 class _Store extends FakeKeyValueStore {
@@ -44,6 +60,89 @@ Future<Set<int>> _disabledOutputs(
       output,
 };
 
+class _Performance extends Mock implements PerformanceRepository;
+
+/// The saved sessions, in memory: a fake clock does no file work. What a save
+/// writes and compares is the repository's own.
+class _Sessions extends SessionRepository {
+  new(le.AudioEngine engine)
+    : super(engine: engine, guards: GuardRegistry(), syncDirectory: _none);
+
+  static void _none(String _) {}
+
+  final saved = <SessionId, Session>{};
+  int _ids = 0;
+
+  /// Sees each save as it is written.
+  void Function(SessionSettings settings)? onSave;
+
+  /// Runs once, while a New session has captured the rig and not applied it.
+  void Function()? beforeNewId;
+
+  /// Sees a session as soon as it is live.
+  void Function(Session session)? onOpened;
+
+  @override
+  Future<String> bundlePathOf(SessionId id) async => id;
+
+  @override
+  Future<SessionId> newSessionId() async {
+    final before = beforeNewId;
+    beforeNewId = null;
+    before?.call();
+    return 'session ${++_ids}';
+  }
+
+  @override
+  Future<void> releaseSessionId(SessionId id) async => saved.remove(id);
+
+  @override
+  void noteOpened(SessionId id) {
+    // A New session has no file yet.
+    if (saved[id] case final session?) onOpened?.call(session);
+  }
+
+  @override
+  Future<List<SessionSummary>> listSessions() async => const [];
+
+  @override
+  Future<List<String>> listFolders() async => const [];
+
+  @override
+  Future<({SessionBundle bundle, SessionConversion? conversion})> open(
+    String directory, {
+    FutureOr<SessionSettings> Function()? liveSettings,
+  }) async => (
+    bundle: (
+      session: saved[directory]!,
+      laneStems: const <(int, int), List<Float32List>>{},
+      heardStems: const <(int, int), List<Float32List>>{},
+    ),
+    conversion: null,
+  );
+
+  @override
+  Future<Session> save(
+    String directory, {
+    required SessionSettings settings,
+    SessionChains chains = const SessionChains(),
+    String? name,
+    bool Function()? captureStillValid,
+  }) async {
+    onSave?.call(settings);
+    return saved[directory] = liveSession(settings: settings, chains: chains);
+  }
+
+  @override
+  Future<Session?> saveKeepingAudio(
+    String directory, {
+    required SessionSettings settings,
+    SessionChains chains = const SessionChains(),
+    String? name,
+    bool Function()? captureStillValid,
+  }) => save(directory, settings: settings, chains: chains);
+}
+
 /// One launch of the console over a shared store.
 class _Console {
   new(this.store) {
@@ -69,6 +168,112 @@ class _Console {
   late final SettingsRepository settings;
   late final MixSettingsCoordinator mix;
   late final StreamSubscription<MixSettingsOutcome> sub;
+
+  late final sessions = _Sessions(engine);
+  late final SessionCubit session;
+  final _owners = <Future<void> Function()>[];
+
+  /// Starts the sessions, as the app does once audio has booted.
+  Future<void> startSessions() async {
+    final tempo = TempoSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    final playback = PlaybackSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    final record = RecordSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    final timing = RecordTimingSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+    );
+    final fade = FadeSettings(
+      log: silentLog,
+      repository: looper,
+      settings: settings,
+      blocked: () => false,
+      sessionBlocked: () => false,
+    );
+    await tempo.load();
+    await playback.load();
+    await record.load();
+    await timing.load();
+    await fade.load();
+    final fx = FxChainPersistence(looper: looper);
+    final performance = _Performance();
+    when(performance.disarmForSessionChange)
+        .thenAnswer((_) async => EngineResult.ok);
+    session = SessionCubit(
+      controls: SessionControls(),
+      log: silentLog,
+      guards: GuardRegistry(),
+      settings: settings,
+      repository: sessions,
+      looper: looper,
+      performance: performance,
+      mixSettings: mix,
+      mixPersistence: SettingsMixPersistence(settings),
+      fxPersistence: fx,
+      captureSettings: SessionSettingsCoordinator(
+        fade: fade,
+        looper: looper,
+        mix: mix,
+        fx: fx,
+        owners: SettingsOwners([
+          ...tempo.owners,
+          ...playback.owners,
+          ...record.owners,
+          ...timing.owners,
+          ...fade.owners,
+        ]),
+        tempo: tempo,
+        playback: playback,
+        record: record,
+        timing: timing,
+      ),
+    );
+    _owners.addAll([
+      session.close,
+      timing.close,
+      record.close,
+      playback.close,
+      tempo.close,
+      fade.close,
+      fx.close,
+    ]);
+    await session.recordBaseline();
+  }
+
+  /// Puts the first track in [state], without audio when it records or is
+  /// empty.
+  void track(le.TrackState state) {
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      tracks: [
+        le.TrackSnapshot(
+          state: state,
+          volume: 1,
+          muted: false,
+          lengthFrames: state == le.TrackState.playing ? 480 : 0,
+          undoDepth: 0,
+          rms: 0,
+          peak: 0,
+        ),
+        ..._tracks.skip(1),
+      ],
+    );
+    ticker.add(null);
+  }
+
+  bool get recording =>
+      engine.nextSnapshot.tracks.first.state == le.TrackState.recording;
 
   Future<AutoStartResult> boot({bool present = true, String name = 'A'}) {
     engine
@@ -109,7 +314,19 @@ class _Console {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 60));
 
+  /// Closes everything without waiting: in a fake clock the futures a stream
+  /// returns on cancel never complete.
+  void abandon(void Function(Duration) elapse) {
+    for (final close in [..._owners, mix.close, looper.dispose]) {
+      unawaited(close());
+      elapse(const Duration(seconds: 1));
+    }
+  }
+
   Future<void> close() async {
+    for (final close in _owners) {
+      await close();
+    }
     await mix.close();
     await sub.cancel();
     await looper.dispose();
@@ -266,7 +483,12 @@ void main() {
     expect(rig.failures.map((f) => f.status), [
       MixSettingsStatus.storageFailed,
     ]);
-    expect((await rig.mix.setTrackVolume(0.5)).isOk, isFalse);
+    rig.failures.clear();
+    expect((await rig.mix.setInputTrimDb(input: 0, db: 1)).isOk, isFalse);
+    await rig.settle();
+    expect(rig.failures.map((f) => f.status), [
+      MixSettingsStatus.storageFailed,
+    ]);
 
     store.refuse = false;
     expect((await settings.loadMixSettings('B')).inputSetup.trimDb, {2: 12});
@@ -429,8 +651,221 @@ void main() {
     expect(await _disabledOutputs(settings, 'A'), isEmpty);
   });
 
+  test('started with no interface and a chain that cannot be read: the '
+      'interface can still come back', () async {
+    await settings.saveLaneEffects(0, 0, '{broken');
+    final rig = console();
+    final result = await rig.boot(present: false);
+    expect(result.recoveryConfig?.playbackDeviceId, 'id A');
+  });
+
+  test('a New session keeps the setup of the interface that is open, also '
+      'when that one failed to load before', () async {
+    await seedTrims({'A': -6, 'B': 12});
+    await settings.seedInputSetup('B', (
+      trimDb: {0: 12},
+      pan: {1: 1},
+      pairs: {},
+    ));
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    store.refuse = true;
+    rig.plugIn('B');
+    await rig.settle();
+    expect(rig.mix.interfaceKnown, isFalse);
+    store.refuse = false;
+
+    await rig.session.newLoop();
+    expect(rig.session.state.status, SessionStatus.success);
+    expect(await savedTrim('B'), 12);
+    expect(await savedTrim('A'), -6);
+    expect(rig.looper.inputSetup.trimDb, {0: 12});
+    expect(rig.sessions.saved.values.last.inputPans, {1: 1});
+  });
+
+  test('a New session started as another interface opens takes nothing from '
+      'the one before', () async {
+    await seedTrims({'A': -6, 'B': 12});
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    rig.sessions.beforeNewId = () => rig.plugIn('B');
+
+    await rig.session.newLoop();
+    await rig.settle();
+    expect(rig.session.state.status, SessionStatus.failure);
+    expect(await savedTrim('B'), 12);
+    expect(await savedTrim('A'), -6);
+    expect(rig.looper.inputSetup.trimDb, {0: 12});
+  });
+
+  test('a session saved while the setup of the interface is not loaded '
+      'leaves it out', () async {
+    await settings.seedInputSetup('A', (trimDb: {}, pan: {1: 1}, pairs: {}));
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    store.refuse = true;
+    rig.plugIn('B');
+    await rig.settle();
+
+    SessionSettings? written;
+    rig.sessions.onSave = (settings) => written = settings;
+    await rig.session.saveAs('Set');
+    expect(rig.session.state.status, SessionStatus.success);
+    expect(written!.interfaceKnown, isFalse);
+    expect(written!.inputPans, isEmpty);
+  });
+
+  test('another interface is no edit of the session; an edit made on it '
+      'is', () async {
+    await seedTrims({'A': -6});
+    // The empty tracks record both sides of its pair.
+    await settings.seedInputSetup('B', (
+      trimDb: {0: 12},
+      pan: {5: 0.5},
+      pairs: {0: 0},
+    ));
+    final rig = console();
+    await rig.boot(present: false);
+    await rig.startSessions();
+    bool unsaved() {
+      rig.session.checkUnsavedChanges();
+      return rig.session.state.unsavedChanges;
+    }
+
+    for (final name in ['A', 'B', 'A']) {
+      rig.plugIn(name);
+      await rig.settle();
+      expect(unsaved(), isFalse, reason: name);
+    }
+    await rig.session.newLoop();
+    expect(rig.sessions.saved, hasLength(1), reason: 'only the new one');
+
+    expect((await rig.mix.setInputTrimDb(input: 0, db: 2)).isOk, isTrue);
+    expect(unsaved(), isFalse, reason: 'the console keeps the trims');
+    expect((await rig.mix.setInputPan(input: 1, pan: 0.5)).isOk, isTrue);
+    expect(unsaved(), isTrue);
+    rig.plugIn('B');
+    await rig.settle();
+    expect(unsaved(), isTrue, reason: 'the edit was not saved in between');
+  });
+
+  test('a session opened with no interface leaves the setup of the one that '
+      'comes back alone', () async {
+    await seedTrims({'A': -6});
+    final rig = console();
+    await rig.boot(present: false);
+    await rig.startSessions();
+    await rig.session.saveAs('Set');
+    final id = rig.sessions.saved.keys.single;
+    await rig.session.newLoop();
+    rig.plugIn('A');
+    await rig.settle();
+    rig.looper.stopEngine();
+    await rig.settle();
+
+    await rig.session.open(id);
+    expect(rig.session.state.status, SessionStatus.success);
+    rig.plugIn('A');
+    await rig.settle();
+    expect(rig.looper.inputSetup.trimDb, {0: -6});
+    expect((await rig.mix.setTrackVolume(0.5)).isOk, isTrue);
+    expect(await savedTrim('A'), -6);
+  });
+
+  test('a setup that links a pair a take is recording loads when the take '
+      'ends; the other edits work meanwhile', () async {
+    await settings.seedInputSetup('B', (
+      trimDb: {0: 12},
+      pan: {},
+      pairs: {0: 0},
+    ));
+    final rig = console();
+    await rig.boot();
+    final gate = store.readGate = Completer<void>();
+    rig.plugIn('B');
+    await rig.settle();
+    rig.track(le.TrackState.recording);
+    gate.complete();
+    await rig.settle();
+
+    expect(rig.failures, isEmpty);
+    expect((await rig.mix.setTrackVolume(0.5)).isOk, isTrue);
+    expect(rig.failures, isEmpty);
+    expect((await rig.mix.setInputTrimDb(input: 0, db: 1)).isOk, isFalse);
+    await rig.settle();
+    expect(rig.failures, hasLength(1));
+    expect(await savedTrim('B'), 12);
+
+    rig.track(le.TrackState.playing);
+    await rig.settle();
+    expect(rig.looper.inputSetup.pairs, {0: 0});
+    expect(rig.looper.inputSetup.trimDb, {0: 12});
+    expect(rig.failures, hasLength(1));
+  });
+
+  test('a loaded pair whose effects do not fit twice is held', () async {
+    await settings.seedInputSetup('B', (trimDb: {}, pan: {}, pairs: {2: 0}));
+    final rig = console();
+    rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+      sampleRate: 96000,
+      bufferFrames: 64,
+    );
+    await rig.boot();
+    List<TrackEffect> big() => [
+      for (final type in [
+        TrackEffectType.dualOctaver,
+        TrackEffectType.wah,
+        TrackEffectType.compressor,
+        TrackEffectType.overdrive,
+        TrackEffectType.ampCab,
+        TrackEffectType.chorus,
+        TrackEffectType.roomVerb,
+        TrackEffectType.modeDelay,
+        TrackEffectType.eq,
+      ])
+        BuiltInEffect(type: type, placement: FxPlacement.pre),
+    ];
+    for (final input in [0, 2]) {
+      expect(
+        rig.looper.setMonitorEffects(input: input, effects: big()),
+        EngineResult.ok,
+      );
+    }
+    rig.plugIn('B');
+    await rig.settle();
+    expect(rig.looper.inputSetup.pairs, {2: 0});
+    expect(rig.looper.state.fxHeld, isNotEmpty);
+    expect(rig.looper.fxRoomNs, greaterThanOrEqualTo(0));
+  });
+
+  test('an output switched while the engine owes a mix says it was '
+      'refused', () async {
+    await seedTrims({'A': -6, 'B': 12});
+    final rig = console();
+    await rig.boot();
+    rig
+      ..holdReceipts()
+      ..plugIn('B');
+    await rig.outlast();
+    expect(rig.mix.recoveryRequired, isTrue);
+    rig.failures.clear();
+
+    expect(
+      (await rig.mix.setOutputEnabled(output: 1, enabled: false)).isOk,
+      isFalse,
+    );
+    await rig.settle();
+    expect(rig.failures.map((f) => f.status), [
+      MixSettingsStatus.recoveryRequired,
+    ]);
+  });
+
   // Whatever happens, an interface keeps the last edits made while it was
-  // the open one, and never gets a value of another one.
+  // the open one, and neither it nor a session saved on it gets a value of
+  // another one.
   for (var seed = 0; seed < 60; seed++) {
     test('random use of three interfaces keeps their setups apart, seed '
         '$seed', () {
@@ -458,14 +893,41 @@ void main() {
         const names = ['A', 'B', 'C'];
         final model = {
           for (final (index, name) in names.indexed)
-            name: (trims: {0: -3.0 - index}, off: {index}),
+            name: (
+              trims: {0: -3.0 - index},
+              pans: {5: -(index + 1) / 10},
+              pairs: {if (index < 2) index * 2: (index + 1) / 10},
+              off: {index},
+            ),
         };
+        // Every trim, pan and balance is set once, so it tells whose it is.
+        final owners = <double, Set<String>>{
+          for (final MapEntry(key: name, value: setup) in model.entries)
+            for (final value in [
+              ...setup.trims.values,
+              ...setup.pans.values,
+              ...setup.pairs.values,
+            ])
+              value: {name},
+        };
+        void expectOwned(Iterable<double> values, String name, String what) {
+          for (final value in values) {
+            // A pair just linked is in the middle.
+            if (value == 0) continue;
+            expect(
+              owners[value],
+              contains(name),
+              reason: '$value in $what, $name\n$log',
+            );
+          }
+        }
+
         run(() async {
           for (final MapEntry(key: name, value: setup) in model.entries) {
             await settings.seedInputSetup(name, (
               trimDb: setup.trims,
-              pan: {},
-              pairs: {},
+              pan: setup.pans,
+              pairs: setup.pairs,
             ));
             await settings.saveOutputEnabled(
               device: name,
@@ -483,42 +945,82 @@ void main() {
           );
         });
 
-        // The futures a stream returns on cancel never complete in a fake
-        // clock, so this waits for what comes before them.
-        void shutDown(_Console rig) {
-          unawaited(rig.close());
-          async.elapse(const Duration(seconds: 2));
-          unawaited(rig.looper.dispose());
-          async.elapse(const Duration(seconds: 1));
-        }
+        ({
+          Map<int, double> trims,
+          Map<int, double> pans,
+          Map<int, double> pairs,
+          Set<int> off,
+        })
+        saved(String name) => run(() async {
+          final mix = await settings.loadMixSettings(name);
+          final off = await _disabledOutputs(settings, name);
+          return (
+            trims: mix.inputSetup.trimDb,
+            pans: mix.inputSetup.pan,
+            pairs: mix.inputSetup.pairs,
+            off: off,
+          );
+        });
 
-        ({Map<int, double> trims, Set<int> off}) saved(String name) =>
-            run(() async {
-              final mix = await settings.loadMixSettings(name);
-              final off = await _disabledOutputs(settings, name);
-              return (trims: mix.inputSetup.trimDb, off: off);
-            });
+        final saves = <void Function()>[];
+
+        /// Sees the saves and opens of [rig] from now on.
+        void watch(_Console rig) {
+          String open() => rig.looper.state.status.deviceName;
+          rig.sessions
+            ..onSave = (settings) {
+              if (open().isEmpty) return;
+              final pans = settings.inputPans.values;
+              final name = open();
+              // Checked after the round: a throw here is a failed save.
+              saves.add(() => expectOwned(pans, name, 'a saved session'));
+            }
+            ..onOpened = (session) {
+              for (final value in session.inputPans.values) {
+                owners[value]?.add(open());
+              }
+            };
+        }
 
         var rig = _Console(store);
         run(() => rig.boot());
+        run(() => rig.startSessions());
+        watch(rig);
         var edits = 0;
+        double unique() => ++edits / 4096;
 
         for (var round = 0; round < 25; round++) {
           final submitted = <String, Map<int, List<double>>>{};
+          final panned = <String, List<double>>{};
+          final paired = <String, Map<int, List<double?>>>{};
           final toggled = <String, Map<int, bool>>{};
+          var sessionsBusy = 0;
+          var sessionOpened = false;
+          // A take that never ends would keep a New session waiting.
+          void onSession(String what, Future<void> Function() action) {
+            if (rig.recording || sessionsBusy > 0) return;
+            log.add(what);
+            sessionsBusy++;
+            unawaited(action().whenComplete(() => sessionsBusy--));
+          }
+
+          // Opening an interface ends the take.
+          void open(String name) {
+            if (rig.recording) rig.track(le.TrackState.empty);
+            rig.engine.runningDeviceName = name;
+            rig.looper.startEngine(EngineConfig(playbackDeviceId: 'id $name'));
+          }
+
           final outcomes = <Future<MixSettingsOutcome>>[];
           log.add('round $round');
           Completer<void>? gate;
           for (var step = random.nextInt(8) + 1; step > 0; step--) {
-            final open = rig.looper.state.status.deviceName;
-            switch (random.nextInt(15)) {
+            final device = rig.looper.state.status.deviceName;
+            switch (random.nextInt(26)) {
               case 0 || 1 || 2:
                 final name = names[random.nextInt(3)];
                 log.add('open $name');
-                rig.engine.runningDeviceName = name;
-                rig.looper.startEngine(
-                  EngineConfig(playbackDeviceId: 'id $name'),
-                );
+                open(name);
               case 3:
                 log.add('close');
                 rig.looper.stopEngine();
@@ -547,12 +1049,8 @@ void main() {
                 log.add('open $name, whose setup gets no receipt');
                 gate?.complete();
                 gate = store.readGate = Completer<void>();
-                rig
-                  ..giveReceipts()
-                  ..engine.runningDeviceName = name
-                  ..looper.startEngine(
-                    EngineConfig(playbackDeviceId: 'id $name'),
-                  );
+                rig.giveReceipts();
+                open(name);
                 async.elapse(const Duration(milliseconds: 30));
                 rig.holdReceipts();
                 gate.complete();
@@ -560,20 +1058,72 @@ void main() {
                 async.elapse(const Duration(milliseconds: 700));
               case 11:
                 final output = random.nextInt(4);
-                if (open.isEmpty) break;
+                if (device.isEmpty) break;
                 final enabled = random.nextBool();
-                log.add('output $output $enabled on $open');
-                (toggled[open] ??= {})[output] = enabled;
+                log.add('output $output $enabled on $device');
+                (toggled[device] ??= {})[output] = enabled;
                 outcomes.add(
                   rig.mix.setOutputEnabled(output: output, enabled: enabled),
                 );
+              case 12 || 13:
+                if (device.isEmpty) break;
+                final left = random.nextInt(2) * 2;
+                final balance = random.nextInt(3) == 0 ? null : unique();
+                log.add('pair $left $balance on $device');
+                ((paired[device] ??= {})[left] ??= []).add(balance);
+                outcomes.add(
+                  rig.mix.setInputPair(input: left, paired: balance != null),
+                );
+                if (balance == null) break;
+                owners[balance] = {device};
+                outcomes.add(
+                  rig.mix.setPairBalance(input: left, balance: balance),
+                );
+              case 14 || 15:
+                if (sessionsBusy > 0 || device.isEmpty) break;
+                log.add(rig.recording ? 'the take ends' : 'a take starts');
+                rig.track(
+                  rig.recording ? le.TrackState.empty : le.TrackState.recording,
+                );
+              case 16:
+                onSession('save', rig.session.save);
+              case 17:
+                onSession('new session', rig.session.newLoop);
+              case 18:
+                final name = names[random.nextInt(3)];
+                onSession('new session, $name opens meanwhile', () {
+                  rig.sessions.beforeNewId = () => open(name);
+                  return rig.session.newLoop();
+                });
+              case 19:
+                final ids = rig.sessions.saved.keys.toList();
+                if (ids.isEmpty) break;
+                final id = ids[random.nextInt(ids.length)];
+                onSession('open $id', () {
+                  sessionOpened = true;
+                  return rig.session.open(id);
+                });
+              case 20:
+                final name = names[random.nextInt(3)];
+                log.add('open $name, whose setup cannot be read');
+                store.refuse = true;
+                open(name);
+                async.elapse(const Duration(milliseconds: 30));
+                onSession('save', rig.session.save);
+              case 21:
+                if (device.isEmpty) break;
+                final pan = unique();
+                log.add('pan 5 $pan on $device');
+                (panned[device] ??= []).add(pan);
+                owners[pan] = {device};
+                outcomes.add(rig.mix.setInputPan(input: 5, pan: pan));
               case _:
-                if (open.isEmpty) break;
+                if (device.isEmpty) break;
                 final input = random.nextInt(4);
-                // Every edit has its own value.
-                final db = ++edits / 64;
-                log.add('trim $input $db on $open');
-                ((submitted[open] ??= {})[input] ??= []).add(db);
+                final db = unique();
+                log.add('trim $input $db on $device');
+                ((submitted[device] ??= {})[input] ??= []).add(db);
+                owners[db] = {device};
                 outcomes.add(rig.mix.setInputTrimDb(input: input, db: db));
             }
             async.elapse(
@@ -592,15 +1142,60 @@ void main() {
           store.refuse = false;
           rig.engine.mixResult = le.EngineResult.ok;
           rig.giveReceipts();
+          if (rig.recording) rig.track(le.TrackState.empty);
           async.elapse(const Duration(seconds: 1));
           if (rig.mix.recoveryRequired) {
             log.add('retry');
             expect(run(() => rig.mix.recover()).isOk, isTrue, reason: '$log');
           }
+          for (var i = 0; i < 100 && sessionsBusy > 0; i++) {
+            async.elapse(const Duration(milliseconds: 100));
+          }
+          expect(sessionsBusy, 0, reason: '$log');
+          if (rig.session.state.bootRecoveryRequired) {
+            log.add('retry the session');
+            run(rig.session.retryLoadedSession);
+          }
+          rig.sessions.beforeNewId = null;
 
+          for (final check in saves) {
+            check();
+          }
+          saves.clear();
           for (final name in names) {
             final now = saved(name);
             final before = model[name]!;
+            expectOwned(
+              [...now.trims.values, ...now.pans.values, ...now.pairs.values],
+              name,
+              'the setup kept',
+            );
+            // An opened session replaced the pans, by some [expectOwned] knows.
+            // The trims and pairs are the console's.
+            if (!sessionOpened) {
+              final values = panned[name];
+              expect(
+                now.pans[5],
+                values == null
+                    ? before.pans[5]
+                    : clean
+                    ? values.last
+                    : isIn([before.pans[5], ...values]),
+                reason: 'pan of $name\n$log',
+              );
+            }
+            for (var left = 0; left < 4; left += 2) {
+              final values = paired[name]?[left];
+              expect(
+                now.pairs[left],
+                values == null
+                    ? before.pairs[left]
+                    : clean
+                    ? values.last
+                    : isIn([before.pairs[left], null, 0.0, ...values]),
+                reason: 'pair $left of $name\n$log',
+              );
+            }
             for (var input = 0; input < 4; input++) {
               final values = submitted[name]?[input];
               expect(
@@ -626,33 +1221,73 @@ void main() {
           }
 
           if (random.nextInt(5) == 0) {
-            log.add('restart');
-            shutDown(rig);
+            rig.abandon(async.elapse);
             rig = _Console(store);
-            run(() => rig.boot());
+            if (random.nextBool()) {
+              log.add('restart');
+              run(() => rig.boot());
+            } else {
+              log.add('restart with no interface and a damaged chain');
+              run(() => settings.saveLaneEffects(0, 0, '{broken'));
+              final booted = run(() => rig.boot(present: false));
+              expect(booted.recoveryConfig, isNotNull, reason: '$log');
+              run(() => settings.saveLaneEffects(0, 0, ''));
+              rig.plugIn(names[random.nextInt(3)]);
+            }
+            run(() => rig.startSessions());
+            watch(rig);
           }
-          final open = rig.looper.state.status.deviceName;
-          if (open.isEmpty) continue;
+          if (random.nextInt(3) == 0) {
+            // A take starts while the setup of another interface loads.
+            final name = names[random.nextInt(3)];
+            log.add('a take starts while $name loads');
+            final gate = store.readGate = Completer<void>();
+            rig.plugIn(name);
+            async.elapse(const Duration(milliseconds: 30));
+            rig.track(le.TrackState.recording);
+            gate.complete();
+            store.readGate = null;
+            async.elapse(const Duration(milliseconds: 60));
+            expect(
+              run(() => rig.mix.setTrackVolume(unique())).isOk,
+              isTrue,
+              reason: '$log',
+            );
+            rig.track(le.TrackState.empty);
+            async.elapse(const Duration(milliseconds: 60));
+            expect(
+              rig.looper.inputSetup.pairs,
+              model[name]!.pairs,
+              reason: 'after the take on $name\n$log',
+            );
+          }
+          final device = rig.looper.state.status.deviceName;
+          if (device.isEmpty) continue;
           // An edit loads what a failure left unloaded.
           expect(
-            run(() => rig.mix.setTrackVolume(++edits / 4096)).isOk,
+            run(() => rig.mix.setTrackVolume(unique())).isOk,
             isTrue,
             reason: '$log',
           );
           expect(
             rig.looper.inputSetup.trimDb,
-            model[open]!.trims,
-            reason: 'live on $open\n$log',
+            model[device]!.trims,
+            reason: 'live on $device\n$log',
+          );
+          expect(
+            rig.looper.inputSetup.pairs,
+            model[device]!.pairs,
+            reason: 'live on $device\n$log',
           );
           for (var output = 0; output < 4; output++) {
             expect(
               rig.looper.outputEnabled(output),
-              !model[open]!.off.contains(output),
-              reason: 'live output $output on $open\n$log',
+              !model[device]!.off.contains(output),
+              reason: 'live output $output on $device\n$log',
             );
           }
         }
-        shutDown(rig);
+        rig.abandon(async.elapse);
         for (final name in names) {
           expect(saved(name).trims, model[name]!.trims, reason: '$log');
         }

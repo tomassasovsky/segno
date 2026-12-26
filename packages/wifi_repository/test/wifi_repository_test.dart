@@ -60,6 +60,12 @@ class _FakeClient implements WifiClient {
     return internet;
   }
 
+  @override
+  Future<bool> checkWiredConnectivity() async {
+    calls.add('checkWiredConnectivity');
+    return internet;
+  }
+
   final holds = <bool>[];
 
   @override
@@ -126,6 +132,14 @@ void main() {
     final repo = WifiRepository(client: client);
     expect(await repo.checkConnectivity(), isFalse);
     expect(client.connectivityChecks, 1);
+  });
+
+  test('checkWiredConnectivity delegates to client', () async {
+    final client = _FakeClient()..internet = false;
+    final repo = WifiRepository(client: client);
+    expect(await repo.checkWiredConnectivity(), isFalse);
+    expect(client.calls, ['checkWiredConnectivity']);
+    expect(client.connectivityChecks, 0);
   });
 
   test('holdReconnects delegates to client', () async {

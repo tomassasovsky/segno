@@ -309,16 +309,18 @@ String _summary(BuildContext context, SetupDestination destination) {
       );
       return l10n.setupBrightnessSummary((level * 100).round());
     case SetupDestination.network:
-      final (settled, failed, ssid) = context
-          .select<WifiCubit, (bool, bool, String)>(
+      final (settled, failed, ssid, wired) = context
+          .select<WifiCubit, (bool, bool, String, bool)>(
             (cubit) => (
               cubit.state.settled,
               cubit.state.errorMessage != null,
               cubit.state.status.connected ? cubit.state.status.ssid : '',
+              cubit.state.status.wired?.connected ?? false,
             ),
           );
       if (!settled) return failed ? l10n.setupNotAvailable : l10n.setupChecking;
-      return ssid.isEmpty ? l10n.setupNotConnected : ssid;
+      if (ssid.isNotEmpty) return ssid;
+      return wired ? l10n.networkWiredLabel : l10n.setupNotConnected;
     case SetupDestination.storage:
       final (storage, reading) = context
           .select<ConsoleFactsCubit, (StorageUsage?, bool)>(

@@ -12,6 +12,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_mode_name.dart';
 
 /// The pedals the readout's Pedals view and foot mode take-over draw, in
 /// the console's order from Undo rightwards: the rear pair, then the front
@@ -224,7 +225,7 @@ ReadoutPedals? readoutPedalsOf(
   };
 
   return ReadoutPedals(
-    title: l10n.readoutFootModeTitle(_modeName(l10n, mode)).toUpperCase(),
+    title: l10n.readoutFootModeTitle(footModeName(l10n, mode)).toUpperCase(),
     help: _help(l10n, mode),
     tone: readoutModeToneOf(mode),
     pedals: [
@@ -258,25 +259,6 @@ ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
   InteractionMode.multiply ||
   InteractionMode.divide ||
   InteractionMode.sessions => ReadoutModeTone.tool,
-};
-
-String _modeName(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
-  InteractionMode.record || InteractionMode.mute => l10n.readoutFootModeTracks,
-  InteractionMode.fx => l10n.actionModeFx,
-  InteractionMode.custom => l10n.actionModeCustom,
-  InteractionMode.mixer => l10n.footMixerTitle,
-  InteractionMode.fade => l10n.actionModeFade,
-  InteractionMode.reverse => l10n.actionModeReverse,
-  InteractionMode.speed => l10n.actionModeSpeed,
-  InteractionMode.transpose => l10n.actionModeTranspose,
-  InteractionMode.tempo => l10n.actionModeTempo,
-  InteractionMode.bounce => l10n.actionModeBounce,
-  InteractionMode.backing => l10n.actionModeBacking,
-  InteractionMode.peel => l10n.actionModePeel,
-  InteractionMode.tuner => l10n.actionModeTuner,
-  InteractionMode.multiply => l10n.actionModeMultiply,
-  InteractionMode.divide => l10n.actionModeDivide,
-  InteractionMode.sessions => l10n.actionModeSessions,
 };
 
 String _help(AppLocalizations l10n, InteractionMode mode) => switch (mode) {

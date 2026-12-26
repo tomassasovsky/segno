@@ -130,6 +130,25 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // The Setup home of a console online by cable alone (SEG-78).
+  testWidgets('home_wired', (tester) async {
+    final harness = DestinationHarness();
+    harness.wifi.reply = const WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: false,
+      wired: WiredStatus(connected: true, ip: '192.168.1.50'),
+    );
+    await harness.pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_wired.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
   // Appearance › Setup opens as › Sheet: the home in a sheet over the
   // stage, where the SetupAltSheet board draws the sheet.
   testWidgets('home_sheet', (tester) async {
@@ -334,6 +353,40 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
+
+  // Displays on the console, whose Stage block has no Keyboard shortcuts:
+  // touch calibration on offer, unavailable, and with the readout unplugged.
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es', Locale('es'), false),
+    ('en_large', Locale('en'), true),
+    ('es_large', Locale('es'), true),
+  ]) {
+    for (final touch in const ['offered', 'unavailable', 'unplugged']) {
+      testWidgets('displays_console_${touch}_$name', (tester) async {
+        final harness = DestinationHarness();
+        if (touch != 'unavailable') {
+          harness.touch = FakeTouchCalibrationClient();
+        }
+        if (touch == 'unplugged') harness.outputs.status['HDMI-A-2'] = false;
+        await harness.pump(
+          tester,
+          isConsole: true,
+          locale: locale,
+          largeText: large,
+        );
+        unawaited(openDisplaySettings());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_console_${touch}_$name.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   // Displays when the readout's window did not open: the failure in red
   // under Readout, with Try again beside the switch.

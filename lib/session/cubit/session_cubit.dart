@@ -18,6 +18,35 @@ import 'package:settings_repository/settings_repository.dart';
 
 part 'session_state.dart';
 
+/// A rig's fingerprints: of `all` that a save would write
+/// ([SessionRepository.fingerprint]) and of the player's `edits` in it
+/// ([SessionRepository.editsFingerprint]). Its `routes` are the tracks' inputs
+/// and outputs. Its `setup` is the input pans and output settings, null when
+/// the live ones are not the open interface's: then they are not compared.
+typedef _RigFingerprint = ({
+  String all,
+  String edits,
+  MixSettingsSnapshot routes,
+  _Setup? setup,
+});
+typedef _Setup = ({InputSetup pans, SessionOutputSetup outputs});
+
+bool _sameRig(_RigFingerprint a, _RigFingerprint b) =>
+    a.all == b.all && _sameSetup(a, b);
+
+bool _sameEdits(_RigFingerprint a, _RigFingerprint b) =>
+    a.edits == b.edits && _sameSetup(a, b);
+
+bool _sameSetup(_RigFingerprint a, _RigFingerprint b) =>
+    a.routes == b.routes &&
+    (a.setup == null || b.setup == null || a.setup == b.setup);
+
+MixSettingsSnapshot _routesOf(MixSettingsSnapshot mix) => MixSettingsSnapshot(
+  laneInputs: mix.laneInputs,
+  laneOutputs: mix.laneOutputs,
+  laneCounts: mix.laneCounts,
+);
+
 /// Drives session persistence (save / open) and the session catalog (list /
 /// save-as / rename / duplicate / delete), tracking the open session by its
 /// bundle id so a plain [save] writes back without re-prompting (the document
@@ -74,6 +103,53 @@ class SessionCubit({
         OpenSessionCommand(:final id) => open(id),
         RefreshSessionsCommand() => refreshSessions(),
       }),
+    );
+    _mixSettings
+      ..onInterfaceLoaded = _followInterface
+      ..onPairsFollowed = _followPairs;
+  }
+
+  /// Has the saved routes follow the console's pairs as the live ones do, so
+  /// that linking a pair is no edit of the session.
+  void _followPairs(List<int> tracks, InputSetup inputs) {
+    final saved = _savedFingerprint;
+    if (saved == null) return;
+    _savedFingerprint = (
+      all: saved.all,
+      edits: saved.edits,
+      routes: _routesOf(
+        saved.routes.copyWith(inputSetup: inputs).withWholePairs(tracks),
+      ),
+      setup: saved.setup,
+    );
+  }
+
+  /// Takes the setup loaded for another audio interface as saved, unless the
+  /// player had changed the one it replaced, [left]: a change of interface is
+  /// no edit of the session.
+  void _followInterface(MixSettingsSnapshot left) {
+    final saved = _savedFingerprint;
+    if (saved == null) return;
+    final setup = saved.setup;
+    if (setup != null &&
+        setup !=
+            (
+              pans: InputSetup(pan: left.inputSetup.pan),
+              outputs: sessionOutputSetup(left.outputSetup),
+            )) {
+      return;
+    }
+    final loaded = _mixSettings.durableSnapshot;
+    _savedFingerprint = (
+      all: saved.all,
+      edits: saved.edits,
+      routes: saved.routes,
+      setup: (
+        // An instrument's pan does not come with an interface.
+        pans: InputSetup(pan: loaded.inputSetup.pan)
+            .withInstrumentPansOf(setup?.pans ?? const InputSetup.empty()),
+        outputs: sessionOutputSetup(loaded.outputSetup),
+      ),
     );
   }
 
@@ -409,10 +485,10 @@ class SessionCubit({
     }
   }
 
-  /// The fingerprint ([SessionRepository.fingerprint]) of the rig as of its
-  /// last save, open or boot baseline, or null when it is unknown. Equal to
-  /// the live rig's means there is nothing to preserve (plan D7).
-  String? _savedFingerprint;
+  /// The fingerprints of the rig as of its last save, open or boot baseline,
+  /// or null when they are unknown. A live rig the same as it ([_sameRig])
+  /// means there is nothing to preserve (plan D7).
+  _RigFingerprint? _savedFingerprint;
 
   /// Records the rig's fingerprint as the boot baseline, so an Open of
   /// another session does not save a rig nobody has touched. Quiet: no
@@ -436,7 +512,7 @@ class SessionCubit({
 
   /// The live rig's fingerprint, from the same capture a save runs first.
   /// Runs inside `runExclusive`.
-  Future<String> _liveFingerprint() async {
+  Future<_RigFingerprint> _liveFingerprint() async {
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
@@ -446,11 +522,33 @@ class SessionCubit({
         generation == _looper.mixGeneration &&
         device == _looper.state.status.deviceName;
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    return _repository.fingerprint(
-      settings: captured.settings,
-      chains: captured.chains,
-    );
+    return _fingerprintOf(captured.settings, captured.chains);
   }
+
+  /// Both fingerprints of one capture, so neither holds an edit that the
+  /// other does not.
+  _RigFingerprint _fingerprintOf(
+    SessionSettings settings,
+    SessionChains chains,
+  ) => (
+    all: _repository.fingerprint(settings: settings, chains: chains),
+    edits: _repository.editsFingerprint(
+      settings: settings,
+      chains: chains,
+      stopMuted: _looper.stopMutedLanes,
+    ),
+    routes: MixSettingsSnapshot(
+      laneInputs: settings.laneInputs,
+      laneOutputs: settings.laneOutputs,
+      laneCounts: settings.laneCounts,
+    ),
+    setup: settings.interfaceKnown
+        ? (
+            pans: InputSetup(pan: settings.inputPans),
+            outputs: settings.outputSetup,
+          )
+        : null,
+  );
 
   /// Whether the live rig has changed since its last save, open or the boot
   /// baseline (plan D7). Null when the two cannot be compared: no baseline was
@@ -460,7 +558,7 @@ class SessionCubit({
     final known = _savedFingerprint;
     if (known == null) return null;
     try {
-      return await _liveFingerprint() != known;
+      return !_sameRig(await _liveFingerprint(), known);
     } on Object {
       return null;
     }
@@ -473,26 +571,68 @@ class SessionCubit({
   /// called saved.
   void checkUnsavedChanges() {
     if (_closing || isClosed) return;
-    var changed = true;
-    if (state.status != SessionStatus.working &&
-        _savedFingerprint != null &&
-        _captureSettings.mixSettled) {
-      try {
-        final (:chains, :settings) = _captureSettings.peek();
-        changed =
-            _repository.fingerprint(settings: settings, chains: chains) !=
-            _savedFingerprint;
-      } on Object {
-        // Cannot be compared.
-      }
+    final saved = _savedFingerprint;
+    final live = _fingerprintNow();
+    _emitQuietly(
+      unsavedChanges: saved == null || live == null || !_sameRig(live, saved),
+    );
+  }
+
+  /// Reads [SessionState.edited] again, for the mark beside the session name,
+  /// which asks again and again. Writes nothing and is quiet, as
+  /// [checkUnsavedChanges]; it differs from it in two ways:
+  ///
+  /// - A rig that cannot be compared yet, as during another action or while a
+  ///   mix edit settles, keeps the last answer: the next look will tell. With
+  ///   audio stopped the rig reads its tempo and loop from the settings and
+  ///   not from the engine, so it is not compared either. With no saved
+  ///   fingerprint to compare with, as after an Open that could not take one,
+  ///   the session is marked until a save: a fingerprint taken later could
+  ///   already hold edits.
+  /// - A save writes more than the player edits: Stop in Record mutes the
+  ///   track it stops (SEG-125), and the input trims and pairs are the
+  ///   console's (SEG-204). Neither marks the session.
+  void followEdits() {
+    if (_closing || isClosed || state.status == SessionStatus.working) return;
+    final saved = _savedFingerprint;
+    final bool edited;
+    if (saved == null) {
+      edited = true;
+    } else {
+      if (!_looper.state.status.isConnected) return;
+      final live = _fingerprintNow();
+      if (live == null) return;
+      // Equal in all a save writes, there is nothing to save either way.
+      edited = !_sameEdits(live, saved) && !_sameRig(live, saved);
     }
+    if (edited != state.edited) _emitQuietly(edited: edited);
+  }
+
+  /// The live rig's fingerprints read at once, or null when it cannot be
+  /// compared now.
+  _RigFingerprint? _fingerprintNow() {
+    if (state.status == SessionStatus.working || !_captureSettings.mixSettled) {
+      return null;
+    }
+    try {
+      final (:chains, :settings) = _captureSettings.peek();
+      return _fingerprintOf(settings, chains);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Emits a new look at the rig; the last action's result stays as it was.
+  void _emitQuietly({bool? unsavedChanges, bool? edited}) {
     emit(
       state.copyWith(
-        unsavedChanges: changed,
+        unsavedChanges: unsavedChanges,
+        edited: edited,
         outcome: state.outcome,
         error: state.error,
         errorMessage: state.errorMessage,
         failedSessionId: state.failedSessionId,
+        audioToRepair: state.audioToRepair,
         takenName: state.takenName,
         conversion: state.conversion,
         refusedBy: state.refusedBy,
@@ -595,6 +735,7 @@ class SessionCubit({
         currentSessionId: saved.id,
         currentSessionName: saved.slug,
         sessions: saved.sessions,
+        edited: false,
       ),
     );
     return saved.slug;
@@ -676,7 +817,7 @@ class SessionCubit({
   /// write's own capture, so an edit landing between the two makes it older,
   /// never newer: the next Open then saves once more rather than skipping an
   /// edit.
-  Future<({String fingerprint, bool hasAudio})> _saveCurrentRig(
+  Future<({_RigFingerprint fingerprint, bool hasAudio})> _saveCurrentRig(
     String directory,
     String? name,
     int revision,
@@ -695,7 +836,7 @@ class SessionCubit({
   }
 
   /// [_saveCurrentRig]'s capture, written through [write].
-  Future<({String fingerprint, T written})> _writeCurrentRig<T>(
+  Future<({_RigFingerprint fingerprint, T written})> _writeCurrentRig<T>(
     String directory,
     String? name,
     int revision,
@@ -719,10 +860,7 @@ class SessionCubit({
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final fingerprint = _repository.fingerprint(
-      settings: captured.settings,
-      chains: captured.chains,
-    );
+    final fingerprint = _fingerprintOf(captured.settings, captured.chains);
     final written = await write(
       directory,
       chains: captured.chains,
@@ -918,6 +1056,9 @@ class SessionCubit({
           // A held momentary belongs to the outgoing rig, not to the chains
           // the new session keeps.
           _controls.releaseHeld();
+          // The new session keeps the input and output settings, so they have
+          // to be the open interface's.
+          await _requireInterfaceSetup();
           final revision = _looper.sessionRevision;
           final generation = _looper.mixGeneration;
           final device = _looper.state.status.deviceName;
@@ -938,6 +1079,7 @@ class SessionCubit({
             id: id,
             name: name,
             rig: rigForNewLoop(live, template: template, keepSetup: keepSetup),
+            capturedIn: (generation, device),
             fade: FadeDurations(
               defaultMs: live.defaultFadeDurationMs,
               overrides: live.trackFadeDurationOverrides,
@@ -1011,6 +1153,10 @@ class SessionCubit({
   /// `unavailable` rather than failing the recall. A New session passes
   /// none and keeps the instruments it has.
   ///
+  /// A New session's rig holds the input and output settings of the interface
+  /// it was [capturedIn], an engine lifetime and a device: with another one
+  /// open by now it is refused.
+  ///
   /// A failure before the rig is applied changes nothing and rethrows (the
   /// instruments as they were are put back); one after it stops the engine
   /// and throws [_SessionBootException], keeping the boot image for
@@ -1027,6 +1173,7 @@ class SessionCubit({
     required String name,
     required SessionRig rig,
     required FadeDurations fade,
+    (int, String)? capturedIn,
     ({SessionBacking backing, double clickPan})? backing,
     SessionInstruments? instruments,
     Map<int, String>? trackNames,
@@ -1050,11 +1197,13 @@ class SessionCubit({
       }
       // The session is written into the open interface's setup, so that has to
       // be the one that plays.
-      final setup = await _mixSettings.loadInterface();
-      if (!setup.isOk) {
-        throw StateError('interface setup not loaded: ${setup.error}');
-      }
+      await _requireInterfaceSetup();
+      final generation = _looper.mixGeneration;
       final device = _looper.state.status.deviceName;
+      if (!_mixSettings.interfaceKnown && device.isNotEmpty ||
+          capturedIn != null && capturedIn != (generation, device)) {
+        throw StateError('audio device changed before session load');
+      }
       final candidate = MixSettingsSnapshot.fromRig(
         rig,
         consoleInputs: _looper.inputSetup,
@@ -1075,10 +1224,6 @@ class SessionCubit({
         );
       }
       final sessions = await _repository.listSessions();
-      final generation = _looper.mixGeneration;
-      if (device != _looper.state.status.deviceName) {
-        throw StateError('audio device changed before session load');
-      }
       if (device.isEmpty &&
           (rig.inputPans.isNotEmpty ||
               candidate.outputSetup != const OutputSetup())) {
@@ -1171,6 +1316,9 @@ class SessionCubit({
           _looper
             ..stopEngine()
             ..clearSessionBootStartBlock();
+          // Some of the rig may be live: the interface's setup is loaded
+          // again when it opens.
+          _mixSettings.interfaceReplaced();
           // The previous instruments first: the mix goes back to routes and
           // monitors on their sources.
           Object? instrumentsNotRestored;
@@ -1202,6 +1350,8 @@ class SessionCubit({
           rethrow;
         }
         applied = true;
+        // Stored for no interface, its input and output settings are none's.
+        if (device.isEmpty) _mixSettings.interfaceReplaced();
         // At once, before anything can be recorded over the opened audio.
         _repository.noteOpened(id);
         final notice = conversion == null || path == null
@@ -1224,6 +1374,8 @@ class SessionCubit({
               status: SessionStatus.working,
               currentSessionId: id,
               currentSessionName: name,
+              // The mark was the outgoing session's.
+              edited: false,
               bootRecoveryRequired: true,
             ),
           );
@@ -1274,6 +1426,15 @@ class SessionCubit({
       }
     } finally {
       applying?.release();
+    }
+  }
+
+  /// Loads the open interface's own input and output settings if they are not
+  /// the live ones yet, or throws.
+  Future<void> _requireInterfaceSetup() async {
+    final setup = await _mixSettings.loadInterface();
+    if (!setup.isOk) {
+      throw StateError('interface setup not loaded: ${setup.error}');
     }
   }
 
@@ -1591,6 +1752,14 @@ class SessionCubit({
       final folders = relisted ? await _listFolders() : null;
       final hiddenFromFace = relisted ? await _readHiddenFromFace() : null;
       if (isClosed) return;
+      // Whether what is live is now what is on disk.
+      final onDisk = switch (result.outcome) {
+        SessionOutcome.saved ||
+        SessionOutcome.savedAs ||
+        SessionOutcome.loaded ||
+        SessionOutcome.newLoop => true,
+        _ => false,
+      };
       emit(
         state.copyWith(
           status: SessionStatus.success,
@@ -1607,14 +1776,10 @@ class SessionCubit({
           savedApart: outgoing?.apart,
           droppedAudio: result.droppedAudio,
           unavailableInstruments: result.unavailableInstruments,
-          // What is live is now what is on disk.
-          unsavedChanges: switch (result.outcome) {
-            SessionOutcome.saved ||
-            SessionOutcome.savedAs ||
-            SessionOutcome.loaded ||
-            SessionOutcome.newLoop => false,
-            _ => null,
-          },
+          unsavedChanges: onDisk ? false : null,
+          // Unknown, as after an Open that could not take its fingerprint, is
+          // never said to be saved.
+          edited: onDisk ? _savedFingerprint == null : null,
         ),
       );
     } on _SessionRefusal catch (refusal) {
@@ -1708,6 +1873,11 @@ class SessionCubit({
     if (closing != null) return closing;
     _closing = true;
     unawaited(_commandSub.cancel());
+    if (_mixSettings.onInterfaceLoaded == _followInterface) {
+      _mixSettings
+        ..onInterfaceLoaded = null
+        ..onPairsFollowed = null;
+    }
     return _closingFuture = () async {
       await Future.wait(_activeOperations.toList());
       await super.close();

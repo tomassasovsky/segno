@@ -15,6 +15,7 @@ class WifiStatus extends Equatable {
     this.signal = 0,
     this.autoConnect = const {},
     this.lastSsid = '',
+    this.wired,
   });
 
   /// Parses the helper's JSON status object.
@@ -33,6 +34,10 @@ class WifiStatus extends Equatable {
             ssid: entry['autoconnect'] != false,
     },
     lastSsid: '${json['last'] ?? ''}',
+    wired: switch (json['wired']) {
+      final Map<String, dynamic> wired => WiredStatus.fromJson(wired),
+      _ => null,
+    },
   );
 
   /// Unsupported / unavailable placeholder.
@@ -74,6 +79,9 @@ class WifiStatus extends Equatable {
   /// is associated this is the network the console lost.
   final String lastSsid;
 
+  /// The Ethernet port's connection, or null while no cable is in it.
+  final WiredStatus? wired;
+
   @override
   List<Object?> get props => [
     supported,
@@ -85,7 +93,35 @@ class WifiStatus extends Equatable {
     signal,
     autoConnect,
     lastSsid,
+    wired,
   ];
+}
+
+/// The Ethernet port's connection while a cable is in it, from
+/// `segno-wifi-ctl status`.
+@immutable
+class WiredStatus extends Equatable {
+  /// Creates a [WiredStatus].
+  const new({required this.connected, this.connecting = false, this.ip = ''});
+
+  /// Parses the status object's `wired`.
+  factory fromJson(Map<String, dynamic> json) => WiredStatus(
+    connected: json['connected'] == true,
+    connecting: json['connecting'] == true,
+    ip: '${json['ip'] ?? ''}',
+  );
+
+  /// Whether the port is up with an address.
+  final bool connected;
+
+  /// Whether NetworkManager is bringing the port up.
+  final bool connecting;
+
+  /// The port's IPv4 address, or empty.
+  final String ip;
+
+  @override
+  List<Object?> get props => [connected, connecting, ip];
 }
 
 /// One scanned network from `segno-wifi-ctl scan`.

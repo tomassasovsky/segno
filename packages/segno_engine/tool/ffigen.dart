@@ -82,6 +82,10 @@ const _enums = {
   'le_ifx_old_chorus_param',
   'le_ifx_auto_pan_param',
   'le_ifx_shifter_param',
+  'le_ifx_auto_filter_param',
+  'le_ifx_old_auto_filter_param',
+  'le_ifx_multiband_param',
+  'le_ifx_grain_delay_param',
   'le_impulse_param',
   'le_impulse_zone_setting',
 };

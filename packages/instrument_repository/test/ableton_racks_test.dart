@@ -269,6 +269,12 @@ void main() {
       ('Compressor2', 'Live8LegacyMode', 'false', 'true'),
       ('GlueCompressor', 'SideChain/OnOff', 'false', 'true'),
       ('Shifter', 'Global_PitchMode', '0', '1'),
+      ('AutoFilter2', 'HiQuality', 'false', 'true'),
+      ('AutoFilter2', 'SideChain/OnOff', 'false', 'true'),
+      ('AutoFilter', 'LegacyMode', 'false', 'true'),
+      ('AutoFilter', 'SideChain/OnOff', 'false', 'true'),
+      ('MultibandDynamics', 'SideListen', 'false', 'true'),
+      ('MultibandDynamics', 'SideChain/OnOff', 'false', 'true'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([

@@ -54,25 +54,28 @@ SessionChains chainsFromLooper(
     // dry-but-enabled monitor must round-trip too, or it would be dropped on
     // save and disabled on the next load.
     for (final monitor in looper.allMonitors().values)
-      SessionMonitor(
-        input: monitor.input,
-        mode: monitor.mode.name,
-        outputMask: monitor.outputMask,
-        volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
-        muted: monitor.muted,
-        // No pan: on load the monitors' pans are rebuilt from the session's
-        // input pans (`loopSettingsFromLooper`), which is what produced
-        // them, so a written copy would never be read back.
-        encoded: encodeFxChain(
-          projection.project(
-            FxAddress(stage: FxStage.input, index: monitor.input),
-            FxChainEnvelope(
-              chainEnabled: monitor.chainEnabled,
-              entries: monitor.effects,
+      // One that differs only by its pan has nothing to write here.
+      if (monitor.pan == 0 ||
+          monitor.copyWith(pan: 0) != InputMonitor(input: monitor.input))
+        SessionMonitor(
+          input: monitor.input,
+          mode: monitor.mode.name,
+          outputMask: monitor.outputMask,
+          volume: mix?.monitorLevels[monitor.input] ?? monitor.volume,
+          muted: monitor.muted,
+          // No pan: on load the monitors' pans are rebuilt from the session's
+          // input pans (`loopSettingsFromLooper`), which is what produced
+          // them, so a written copy would never be read back.
+          encoded: encodeFxChain(
+            projection.project(
+              FxAddress(stage: FxStage.input, index: monitor.input),
+              FxChainEnvelope(
+                chainEnabled: monitor.chainEnabled,
+                entries: monitor.effects,
+              ),
             ),
           ),
         ),
-      ),
   ],
   // The bus stages. All go through the same envelope codec as the stages
   // above; the output chains are keyed by destination (manifest v9).
@@ -104,6 +107,7 @@ SessionChains chainsFromLooper(
 );
 
 /// Captures repository-owned settings without depending on an engine report.
+/// The input pans and output settings are left out unless [interfaceKnown].
 SessionSettings settingsFromLooper(
   LooperRepository looper, {
   required double clickVolume,
@@ -117,6 +121,7 @@ SessionSettings settingsFromLooper(
   required RecordTimingSnapshot recordTiming,
   required FadeDurations fade,
   MixSettingsSnapshot? mix,
+  bool interfaceKnown = true,
   SessionBacking backing = const SessionBacking(),
   double clickPan = 0,
   SessionInstruments instruments = const SessionInstruments(),
@@ -169,8 +174,11 @@ SessionSettings settingsFromLooper(
             recordedInput: track.lanes[lane].recordedInput,
           ),
     },
-    inputPans: snapshot.inputSetup.pan,
-    outputSetup: _sessionOutputSetup(snapshot.outputSetup),
+    interfaceKnown: interfaceKnown,
+    inputPans: interfaceKnown ? snapshot.inputSetup.pan : const {},
+    outputSetup: interfaceKnown
+        ? sessionOutputSetup(snapshot.outputSetup)
+        : const SessionOutputSetup(),
     clickMode: clickMode,
     clickMask: transport.clickMask,
     clickVolume: clickVolume,
@@ -319,7 +327,7 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
     );
 
 /// The manifest form of the looper domain's [setup].
-SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {
+SessionOutputSetup sessionOutputSetup(OutputSetup setup) {
   final maps = setup.toMaps();
   return SessionOutputSetup(
     level: maps.level,
