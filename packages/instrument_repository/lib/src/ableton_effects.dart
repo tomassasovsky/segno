@@ -1454,6 +1454,33 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'InstantRepeat',
     ],
   ),
+  'Transmute': AbletonEffectTable(
+    engine: InstrumentEffect.spectralResonator,
+    off: ['PartialFrequencies_QuantizeToScaleOrTuning'],
+    parameters: [
+      'On',
+      'Global_PitchMode',
+      'MidiPitch_MonoPolyMode',
+      'MidiPitch_MidiGate',
+      'MidiPitch_Polyphony',
+      'PartialFrequencies_FrequencyDialMode',
+      'PartialFrequencies_FrequencyHz',
+      'PartialFrequencies_FrequencyNote',
+      'PartialFrequencies_Shift',
+      'PartialFrequencies_PartialStretch',
+      'DecayDamping_DecayTime',
+      'DecayDamping_HighFreqDamp',
+      'DecayDamping_LowFreqDamp',
+      'Modulation_ModMode',
+      'Modulation_ModRate',
+      'Modulation_PitchModAmount',
+      'Global_NumHarmonics',
+      'Global_Unison',
+      'Global_UnisonAmount',
+      'Global_InputSend',
+      'Global_DryWet',
+    ],
+  ),
 };
 
 /// [effects] as the engine takes them, or null when they are more than a

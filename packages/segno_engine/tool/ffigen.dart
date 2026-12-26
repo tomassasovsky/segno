@@ -110,6 +110,7 @@ const _enums = {
   'le_ifx_resonators_param',
   'le_ifx_corpus_param',
   'le_ifx_beat_repeat_param',
+  'le_ifx_spectral_resonator_param',
   'le_impulse_param',
   'le_drum_sampler_param',
   'le_pad_sample_setting',

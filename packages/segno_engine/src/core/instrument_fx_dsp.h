@@ -55,6 +55,7 @@ extern const le_inst_fx le_ifx_vocoder;
 extern const le_inst_fx le_ifx_resonators;
 extern const le_inst_fx le_ifx_corpus;
 extern const le_inst_fx le_ifx_beat_repeat;
+extern const le_inst_fx le_ifx_spectral_resonator;
 
 /* ---- what an effect keeps of where the song is ---- */
 
@@ -267,6 +268,48 @@ static inline float fx_log_param(float v, float lo, float hi) {
   const float a = le_log2f(lo);
   const float range = le_log2f(hi) - a;
   return fx_exp2(a + range * ((le_log2f(v) - a) / range));
+}
+
+/* The same for one over lo..hi whose place in it is raised to `curve`. */
+static inline float fx_curve_param(float v, float lo, float hi, float curve) {
+  const float place = (v - lo) / (hi - lo);
+  if (curve == 1.0f) return lo + (hi - lo) * place;
+  return lo + (hi - lo) * le_powf(le_powf(place, 1.0f / curve), curve);
+}
+
+/* A dry/wet of 0..1 that has both at -3 dB half way. */
+static inline void fx_even_mix(float mix, float* dry, float* wet) {
+  const float s = fx_clamp(0.5f + 0.5f * fx_sin((2.0f * mix - 1.0f) * 1.5707964f), 0.0f, 1.0f);
+  *dry = fx_clamp(fx_sin((1.0f - s) * 1.5707964f), 0.0f, 1.0f);
+  *wet = fx_clamp(fx_sin(s * 1.5707964f), 0.0f, 1.0f);
+}
+
+/* Holds a sound under full scale: down within a millisecond or so, up again
+ * over a quarter of a second. */
+typedef struct fx_ceiling {
+  float down, up;
+  float db[2]; /* what each side is turned by */
+} fx_ceiling;
+
+static inline void fx_ceiling_init(fx_ceiling* c, float rate) {
+  *c = (fx_ceiling){.down = -le_expm1f(-1.0f / (rate * 0.001f)),
+                    .up = -le_expm1f(-1.0f / (rate * 0.25f))};
+}
+
+static inline float fx_ceiling_run(fx_ceiling* c, int side, float x) {
+  const float db = 6.0206f * fx_log2(fmaxf(fabsf(x), 1.0e-6f));
+  const float to = -0.999999f * fmaxf(db, 0.0f);
+  c->db[side] += (to < c->db[side] ? c->down : c->up) * (to - c->db[side]);
+  return x * fx_db(c->db[side]);
+}
+
+/* 0..1 out of two numbers it goes on with; `b` is where it starts, `a` all
+ * ones or another start. */
+static inline float fx_shifted_random(uint32_t* a, uint32_t* b) {
+  const uint32_t t = *a ^ *a << 10;
+  *a = *b;
+  *b = t >> 13 ^ *b >> 10 ^ *b ^ t;
+  return (float)(*b >> 9) * 0x1p-23f;
 }
 
 /* ---- live changes ---- */

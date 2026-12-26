@@ -7099,6 +7099,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
 #define LE_INST_FX_CORPUS 39 /* le_ifx_corpus_param */
 #define LE_INST_FX_BEAT_REPEAT 40 /* le_ifx_beat_repeat_param */
+#define LE_INST_FX_SPECTRAL_RESONATOR 41 /* le_ifx_spectral_resonator_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8252,6 +8253,33 @@ typedef enum le_ifx_beat_repeat_param {
   LE_IFX_BRP_REPEAT, /* at once, and until it is off again, 0 */
   LE_IFX_BRP_PARAMS
 } le_ifx_beat_repeat_param;
+
+/* LE_INST_FX_SPECTRAL_RESONATOR's parameters: each one's range, then its
+ * default. */
+typedef enum le_ifx_spectral_resonator_param {
+  LE_IFX_SRS_ON = 0,
+  LE_IFX_SRS_NOTES, /* tuned by notes, of which none come, 0 */
+  LE_IFX_SRS_POLY, /* with NOTES, heard only while one is held, 0 */
+  LE_IFX_SRS_GATE, /* the same without POLY, 0 */
+  LE_IFX_SRS_VOICES, /* 2, 4, 8 or 16, 1..4; 3 */
+  LE_IFX_SRS_BY_NOTE, /* tuned by NOTE, 0 */
+  LE_IFX_SRS_FREQUENCY, /* 8.2..2000 Hz, 110 */
+  LE_IFX_SRS_NOTE, /* 0..96, 45 */
+  LE_IFX_SRS_SHIFT, /* of the sound against the sines, -48..48 semitones, 0 */
+  LE_IFX_SRS_STRETCH, /* between the harmonics, -1..1, 0 */
+  LE_IFX_SRS_DECAY, /* 0.001..20 s, 0.222 */
+  LE_IFX_SRS_HIGH_DAMP, /* 0..1, 0 */
+  LE_IFX_SRS_LOW_DAMP, /* 0..1, 0 */
+  LE_IFX_SRS_MODE, /* none, chorus, wander or granular, 0..3; 0 */
+  LE_IFX_SRS_RATE, /* 0..1, 0.1 */
+  LE_IFX_SRS_PITCH, /* how far MODE moves it, 0..4 semitones, 0 */
+  LE_IFX_SRS_HARMONICS, /* 1..256, 256 */
+  LE_IFX_SRS_UNISON, /* 1, 2, 4 or 8 sines a harmonic, 0..3; 0 */
+  LE_IFX_SRS_UNISON_AMOUNT, /* between them, 0..1 semitones, 0.1 */
+  LE_IFX_SRS_INPUT, /* -24..24 dB, 0 */
+  LE_IFX_SRS_DRY_WET, /* 0..1, 1 */
+  LE_IFX_SRS_PARAMS
+} le_ifx_spectral_resonator_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240
