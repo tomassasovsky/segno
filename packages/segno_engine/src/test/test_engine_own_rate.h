@@ -925,6 +925,49 @@ static void test_own_rate_lanes(void) {
   own_pair_free(&p);
 }
 
+/* A lane count that lands on any track while a session is being opened leaves
+ * the images already imported alone, before their history is finished and
+ * after, until the commit starts the track. */
+static void test_own_rate_lanes_during_an_import(void) {
+  printf("test_own_rate_lanes_during_an_import\n");
+  static float pcm[4410], want[4800], got[4800];
+  for (int i = 0; i < 4410; ++i) pcm[i] = own_audio(0, 0, 0, i, 4410);
+  const le_own_source src = own_source(pcm, 4410, 44100, 4800);
+  const int32_t lens[1] = {4800};
+  for (int32_t other = 0; other < 2; ++other) {
+    for (int finished = 0; finished < 2; ++finished) {
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, OWN_CAP) == LE_OK);
+      CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+      drain(e);
+      if (!finished) {
+        CHECK(le_engine_set_lane_count(e, other, 2) == LE_OK);
+        le_engine_process(e, got, pcm, 64); /* published, not drained */
+      }
+      CHECK(le_engine_import_own(e, 0, 0, &src) == LE_OK);
+      CHECK(le_slot_read(e, 0, 0, 0, LE_SLOT_CLEAN, 0, 4800, want, 1));
+      if (finished) {
+        CHECK(le_engine_finalize_history(e, 0, NULL, NULL, NULL, 0, 0, lens,
+                                         1) == LE_OK);
+        CHECK(le_engine_set_lane_count(e, other, 2) == LE_OK);
+        le_engine_process(e, got, pcm, 64);
+      }
+      le_engine_drain_events(e);
+      CHECK(e->lanes_released_at == e->lane_growth_command);
+      CHECK(e->own_count[0] == 1);
+      if (!finished) {
+        CHECK(le_engine_finalize_history(e, 0, NULL, NULL, NULL, 0, 0, lens,
+                                         1) == LE_OK);
+      }
+      CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+      drain(e);
+      CHECK(le_engine_export_track_lane(e, 0, 0, got, 4800) == 4800);
+      CHECK(memcmp(want, got, sizeof(got)) == 0);
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* A press the control thread let through while the live image was an ordinary
  * one finds one at a rate of its own (an Undo overtook it): the callback
  * drops it, and the image stays as it was. */
@@ -1239,6 +1282,12 @@ static void own_capture_dir(char* out, size_t n, const char* name) {
   snprintf(out, n, "%s/own-rate-%s", rr_tmp(), name);
   test_render_mkdir(out);
 }
+/* events.log: a header, then its entries. Two streams share it, and which of
+ * them a cycle of the drain wrote first is a matter of when it ran. */
+enum { OWN_LOG_HEADER = 12, OWN_LOG_ENTRY = 28 };
+static int own_log_order(const void* a, const void* b) {
+  return memcmp(a, b, OWN_LOG_ENTRY);
+}
 static void test_own_rate_performance_capture(void) {
   printf("test_own_rate_performance_capture\n");
   uint64_t id;
@@ -1276,8 +1325,12 @@ static void test_own_rate_performance_capture(void) {
   for (int k = 0; k < 2; ++k) {
     snprintf(path, sizeof(path), "%s/events.log", dirs[k]);
     n[k] = read_binary_file_for_test(path, file[k], sizeof(file[k]));
+    CHECK(n[k] > OWN_LOG_HEADER &&
+          (n[k] - OWN_LOG_HEADER) % OWN_LOG_ENTRY == 0);
+    qsort(file[k] + OWN_LOG_HEADER, (n[k] - OWN_LOG_HEADER) / OWN_LOG_ENTRY,
+          OWN_LOG_ENTRY, own_log_order);
   }
-  CHECK(n[0] > 0 && n[0] == n[1] && memcmp(file[0], file[1], n[0]) == 0);
+  CHECK(n[0] == n[1] && memcmp(file[0], file[1], n[0]) == 0);
   static char json[65536];
   snprintf(path, sizeof(path), "%s/performance.json", dirs[1]);
   const size_t jn =

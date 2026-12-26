@@ -674,10 +674,13 @@ static void le_release_removed_lanes(le_engine* e) {
       continue;
     }
     /* Nothing brings an EMPTY track's audio back from here either: images it
-     * still holds at a rate of their own (SEG-288) go with the lanes. On any
-     * other track the lanes freed below are silent in the one it plays, and
-     * the rest wait for their slots to be handed out. */
-    if (e->own_count[ch] > 0 && le_effective_state(t) == LE_TRACK_EMPTY) {
+     * still holds at a rate of their own (SEG-288) go with the lanes, unless
+     * a session being opened has just put them there (its lanes have a length
+     * by then, and a cleared track's have none). On any other track the lanes
+     * freed below are silent in the one it plays, and the rest wait for their
+     * slots to be handed out. */
+    if (e->own_count[ch] > 0 && le_effective_state(t) == LE_TRACK_EMPTY &&
+        load_i32(&t->lanes[0].a_len) == 0) {
       for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) le_own_drop(e, ch, s);
     }
     for (int32_t l = le_lanes_active(t); l < LE_MAX_LANES; ++l) {

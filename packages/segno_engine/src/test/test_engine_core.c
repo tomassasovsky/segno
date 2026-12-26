@@ -42248,6 +42248,7 @@ int main(void) {
   SHARD(test_own_rate_capture);
   SHARD(test_own_rate_overdub_takes_a_slot);
   SHARD(test_own_rate_lanes);
+  SHARD(test_own_rate_lanes_during_an_import);
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
