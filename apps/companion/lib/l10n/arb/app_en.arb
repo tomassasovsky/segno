@@ -828,6 +828,119 @@
     "@beatHats": {
         "description": "A drum pad"
     },
+    "beatPad": "Pad {number}",
+    "@beatPad": {
+        "description": "A drum pad of a kit with the player's own sounds",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "beatHits": "Your hits play as they arrive, not on the beat.",
+    "@beatHits": {
+        "description": "Beside the level of the drum kit. No longer than two short lines"
+    },
+    "beatKitMuted": "This kit is muted. You can turn it on under Sounds.",
+    "@beatKitMuted": {
+        "description": "Why the pads are not heard"
+    },
+    "beatKitUnheard": "Segno doesn’t play this kit live.",
+    "@beatKitUnheard": {
+        "description": "Why the pads are not heard"
+    },
+    "beatKitRecordingOnly": "You hear this kit only while it records.",
+    "@beatKitRecordingOnly": {
+        "description": "Why the pads are not heard"
+    },
+    "beatSound": "Sound",
+    "@beatSound": {
+        "description": "Over the sounds that a drum kit can have"
+    },
+    "beatAddKit": "Add a drum kit",
+    "@beatAddKit": {
+        "description": "Button: adds a drum kit to Segno's instruments"
+    },
+    "beatNoKit": "Segno has no drum kit yet",
+    "@beatNoKit": {
+        "description": "Where the drum pads would be"
+    },
+    "beatNoRoom": "There is no room for another instrument.",
+    "@beatNoRoom": {
+        "description": "Why no drum kit can be added"
+    },
+    "beatNoInstruments": "This Segno has no instruments",
+    "@beatNoInstruments": {
+        "description": "Where the drum pads would be"
+    },
+    "beatSignature": "Time signature",
+    "@beatSignature": {
+        "description": "Under the time signature, and the title of its dialog"
+    },
+    "beatSignatureLoops": "Set by the loops",
+    "@beatSignatureLoops": {
+        "description": "Why the time signature cannot change"
+    },
+    "beatClick": "Click",
+    "@beatClick": {
+        "description": "Under when the click is heard, and the title of its dialog"
+    },
+    "beatClickOff": "Off",
+    "@beatClickOff": {
+        "description": "When the click is heard: never"
+    },
+    "beatClickFirst": "First loop",
+    "@beatClickFirst": {
+        "description": "When the click is heard"
+    },
+    "beatClickRecording": "Recording",
+    "@beatClickRecording": {
+        "description": "When the click is heard"
+    },
+    "beatClickAlways": "Always",
+    "@beatClickAlways": {
+        "description": "When the click is heard"
+    },
+    "beatClickLevel": "Click level",
+    "@beatClickLevel": {
+        "description": "Over the slider of the click"
+    },
+    "beatTiming": "Record timing",
+    "@beatTiming": {
+        "description": "Under when a press on Record takes effect, and the title of its dialog"
+    },
+    "beatTimingText": "When a press on Record takes effect, once there is a loop.",
+    "@beatTimingText": {
+        "description": "In the dialog of the record timing"
+    },
+    "beatTimingNow": "Immediately",
+    "@beatTimingNow": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingLoop": "Loop start",
+    "@beatTimingLoop": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingBar": "1 bar",
+    "@beatTimingBar": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingHalf": "1/2 note",
+    "@beatTimingHalf": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingQuarter": "1/4 note",
+    "@beatTimingQuarter": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingEighth": "1/8 note",
+    "@beatTimingEighth": {
+        "description": "Choice of the record timing"
+    },
+    "beatTimingSixteenth": "1/16 note",
+    "@beatTimingSixteenth": {
+        "description": "Choice of the record timing"
+    },
     "@@words": "Words",
     "wordsStart": "Start",
     "@wordsStart": {
