@@ -6970,6 +6970,8 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_OLD_CHORUS 20 /* le_ifx_old_chorus_param */
 #define LE_INST_FX_AUTO_PAN 21 /* le_ifx_auto_pan_param */
 #define LE_INST_FX_SHIFTER 22 /* le_ifx_shifter_param */
+#define LE_INST_FX_AUTO_FILTER 23 /* le_ifx_auto_filter_param */
+#define LE_INST_FX_OLD_AUTO_FILTER 24 /* le_ifx_old_auto_filter_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7559,6 +7561,94 @@ typedef enum le_ifx_shifter_param {
   LE_IFX_SHF_FEEDBACK,     /* 0..1.5, 0 */
   LE_IFX_SHF_PARAMS
 } le_ifx_shifter_param;
+
+/* LE_INST_FX_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_auto_filter_param {
+  LE_IFX_AFL_ON = 0,
+  LE_IFX_AFL_TYPE,           /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch,
+                                4 morph, 5 DJ, 6 comb, 7 resampling, 8 notch
+                                and low-pass, 9 vowel; 0 */
+  LE_IFX_AFL_STEEP,          /* 24 dB an octave, not 12; 1 */
+  LE_IFX_AFL_MORPH_SLOPE,    /* the plain morph's: 6, 12, 24 or 48 dB, 0..3; 2 */
+  LE_IFX_AFL_CIRCUIT,        /* of types 0..4: 0 SVF, 1 DFM, 2 MS2, 3 PRD, 4 as
+                                0; 0 */
+  LE_IFX_AFL_FREQUENCY,      /* 20..20000 Hz, 10000 */
+  LE_IFX_AFL_RESONANCE,      /* 0..1, 0 */
+  LE_IFX_AFL_MORPH,          /* 0..1, 0 */
+  LE_IFX_AFL_DRIVE,          /* 0..1, up to 36 dB; 0 */
+  LE_IFX_AFL_DJ_CONTROL,     /* -1..1, 0 */
+  LE_IFX_AFL_PITCH,          /* the vowel's, -36..36 semitones, 0 */
+  LE_IFX_AFL_FORMANT,        /* from a to u, 0..1, 0 */
+  LE_IFX_AFL_LFO_AMOUNT,     /* 0..1, eight octaves; 0 */
+  LE_IFX_AFL_LFO_WAVE,       /* 0..7: sine, triangle, saw, square, ramp up,
+                                ramp down, wander, random; 0 */
+  LE_IFX_AFL_LFO_TIME,       /* 0 Hz, 1 seconds, 2 synced, 3 triplet, 4 dotted,
+                                5 sixteenths; 0 */
+  LE_IFX_AFL_LFO_HZ,         /* 0.1..60, 1 */
+  LE_IFX_AFL_LFO_SECONDS,    /* 0.1..200, 1 */
+  LE_IFX_AFL_LFO_BEATS,      /* 0..21, from 8 bars to 1/64; 4 */
+  LE_IFX_AFL_LFO_SIXTEENTHS, /* 1..64, 16 */
+  LE_IFX_AFL_LFO_PHASE,      /* the right ahead, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_OFFSET,     /* while synced, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_SPIN_ON,    /* 0 */
+  LE_IFX_AFL_LFO_SPIN,       /* 0..0.5, 0 */
+  LE_IFX_AFL_LFO_BEND,       /* -1..1, 0 */
+  LE_IFX_AFL_LFO_SMOOTH,     /* the random wave's, 0..1, 0 */
+  LE_IFX_AFL_LFO_QUANTIZE,   /* 0 off, 1 steps a cycle, 2 a grid; 0 */
+  LE_IFX_AFL_LFO_STEPS,      /* 2..64, 8 */
+  LE_IFX_AFL_LFO_GRID,       /* -6..0, powers of 2 of a whole note; -4 */
+  LE_IFX_AFL_ENV_AMOUNT,     /* -1..1, eight octaves; 0 */
+  LE_IFX_AFL_ATTACK,         /* 0..0.1 s, 0.001 */
+  LE_IFX_AFL_HOLD,           /* 1 */
+  LE_IFX_AFL_RELEASE,        /* 0..3 s, 0.25 */
+  LE_IFX_AFL_ENV_HELD,       /* in steps, 0 */
+  LE_IFX_AFL_ENV_GRID,       /* -6..0, as LFO_GRID; -4 */
+  LE_IFX_AFL_KEY_EQ,         /* before the envelope, 0 */
+  LE_IFX_AFL_KEY_MODE,       /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                                4 band-pass, 5 high-pass; 5 */
+  LE_IFX_AFL_KEY_FREQUENCY,  /* 30..15000 Hz, 200 */
+  LE_IFX_AFL_KEY_Q,          /* 0.1..12, 0.707 */
+  LE_IFX_AFL_KEY_GAIN,       /* -15..15 dB, 0 */
+  LE_IFX_AFL_KEY_MONO,       /* 1 */
+  LE_IFX_AFL_KEY_LISTEN,     /* 0 */
+  LE_IFX_AFL_OUTPUT,         /* 0..1, 1 */
+  LE_IFX_AFL_SOFT_CLIP,      /* 0 */
+  LE_IFX_AFL_DRY_WET,        /* 0..1, 1 */
+  LE_IFX_AFL_PARAMS
+} le_ifx_auto_filter_param;
+
+/* LE_INST_FX_OLD_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_auto_filter_param {
+  LE_IFX_OAF_ON = 0,
+  LE_IFX_OAF_TYPE,         /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch, 4
+                              morph; 0 */
+  LE_IFX_OAF_CIRCUIT,      /* of types 0 and 1: 0 clean, 1 OSR, 2 MS2, 3 SMP, 4
+                              PRD; 0 */
+  LE_IFX_OAF_OSR_CIRCUIT,  /* of the others, 0 */
+  LE_IFX_OAF_STEEP,        /* 24 dB an octave, not 12; 1 */
+  LE_IFX_OAF_CUTOFF,       /* a note, 20..135, 127 */
+  LE_IFX_OAF_LIMIT,        /* the highest note it moves to, 127..135, 135 */
+  LE_IFX_OAF_RESONANCE,    /* 0..1.25, 0 */
+  LE_IFX_OAF_MORPH,        /* 0..1, 0 */
+  LE_IFX_OAF_DRIVE,        /* 0..24 dB, 0 */
+  LE_IFX_OAF_ENV_AMOUNT,   /* -127..127 semitones, 0 */
+  LE_IFX_OAF_ATTACK,       /* 0.1..30 ms, 6 */
+  LE_IFX_OAF_RELEASE,      /* 0.1..400 ms, 200 */
+  LE_IFX_OAF_LFO_AMOUNT,   /* 0..30 semitones, 0 */
+  LE_IFX_OAF_LFO_WAVE,     /* 0..6: sine, square, triangle, saw up, saw down,
+                              random, random together; 0 */
+  LE_IFX_OAF_LFO_RATE,     /* 0.01..10 Hz, 0.11 */
+  LE_IFX_OAF_LFO_SYNC,     /* 0 */
+  LE_IFX_OAF_LFO_BEATS,    /* 0..21, from 1/64 to 8 bars; 4 */
+  LE_IFX_OAF_LFO_SPIN_ON,  /* 0 */
+  LE_IFX_OAF_LFO_SPIN,     /* 0..0.5, 0 */
+  LE_IFX_OAF_LFO_PHASE,    /* the right ahead, 0..360 degrees, 180 */
+  LE_IFX_OAF_LFO_OFFSET,   /* while synced, 0..360 degrees, 0 */
+  LE_IFX_OAF_LFO_ON,       /* 1 */
+  LE_IFX_OAF_LFO_QUANTIZE, /* moves in steps, 0 */
+  LE_IFX_OAF_LFO_GRID,     /* 0..9, from 1/32 to a bar; 2 */
+  LE_IFX_OAF_PARAMS
+} le_ifx_old_auto_filter_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96

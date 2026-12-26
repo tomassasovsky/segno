@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
+| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |
@@ -635,6 +636,23 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 both Auto Filters after an instrument (SEG-109)
+
+- Racks play Live's Auto Filter and the older one: ten kinds of filter, the
+  analogue circuits, the LFO, the envelope and the stepped modes. Of the 810
+  instrument racks Live 12 Suite installs, 475 play, up from 463.
+- Checked against Live's renders at 48 kHz with the LFO and envelope off:
+  -94 dB or better, but for the DFM circuit (-69), whose own hiss is random.
+- Live stops an effect while its input is silent, and its LFO with it. Here
+  both go on, so a filter that moves stands somewhere else after a pause.
+  Moving filters are checked against reference values instead: -84 dB or
+  better, but for DFM presets, a comb preset (-61) and the random waves.
+- While synced, the LFO keeps the tempo but not the place in the song.
+- High quality, an external side chain and the older filter's legacy mode are
+  not played, so a rack that uses one does not play.
+- The plain filters take up to 0.3% of one core of an M-series Mac, the
+  circuits up to 1.5%. They have not been timed on the pedal.
 
 ## December 2026 five more of Live's effects after an instrument (SEG-109)
 
