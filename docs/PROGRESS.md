@@ -637,6 +637,21 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
+
+- Racks play Live's Multiband Dynamics and Grain Delay. Of the 810 instrument
+  racks Live 12 Suite installs, 493 play, up from 475.
+- Checked against Live's renders at 48 kHz: Multiband Dynamics is -73 dB or
+  better. Grain Delay is -88 dB or better where nothing is random and Live has
+  not paused it. Its random grains are checked against reference values with
+  the same random numbers: -92 dB or better, but for one preset (-68).
+- Live stops an effect while its input is silent, and Grain Delay's grains
+  with it. Here they go on, so after a pause a grain starts at another moment.
+- A rack whose Multiband Dynamics listens to another track, or plays what it
+  listens to, does not play.
+- They take 0.5% and 0.1% of one core of an M-series Mac. They have not been
+  timed on the pedal.
+
 ## December 2026 both Auto Filters after an instrument (SEG-109)
 
 - Racks play Live's Auto Filter and the older one: ten kinds of filter, the
