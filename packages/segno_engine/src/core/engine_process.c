@@ -3859,7 +3859,7 @@ static void close_active_capture(le_engine* e, int32_t except_ch,
  * (le_own_open). */
 static int le_capture_refused(le_engine* e, int32_t ch, int32_t initial) {
   le_track* t = &e->tracks[ch];
-  if (le_own_alone(e, ch, load_i32(&t->lanes[0].a_live))) return 1;
+  if (le_own_alone(e, ch, le_live_slot(&t->lanes[0]))) return 1;
   const int punch_in =
       initial == LE_TRACK_STOPPED || initial == LE_TRACK_PLAYING;
   if (punch_in && t->head.reversed) return 1;
@@ -5549,7 +5549,7 @@ static int le_apply_routing(le_engine* e, const le_mix_settings* mix,
                                ? load_i32(&t->lanes[0].a_len)
                                : e->max_loop_frames;
       for (int l = le_lanes_active(t); l < mix->lane_count[ch]; ++l) {
-        const int live = load_i32(&t->lanes[l].a_live);
+        const int live = le_live_slot(&t->lanes[l]);
         /* An image at a rate of its own holds every lane where it is all the
          * slot has (SEG-288). */
         if (le_own_alone(e, ch, live)) continue;
@@ -11543,7 +11543,11 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
     }
     for (int l = 0; l < lane_n[t]; ++l) {
       le_lane* ln = &e->tracks[t].lanes[l];
+#ifdef LE_MIX_OWN_TU
+      const int32_t live = l == 0 ? live_idx[t] : le_live_slot(ln);
+#else
       const int32_t live = l == 0 ? live_idx[t] : load_i32(&ln->a_live);
+#endif
       buf[t][l] = ln->pool[live];
       cap[t][l] = ln->pool_cap[live];
       vol[t][l] = load_f32(&ln->a_vol_bits);

@@ -44,8 +44,7 @@ int le_heard_lane_plays(const le_engine* e, int32_t ch, int32_t l) {
       LE_HEARD_SOURCE_HEARD) {
     return 0;
   }
-  const int32_t live = load_i32(&((le_engine*)e)->tracks[ch].lanes[l].a_live);
-  return le_slot_heard(e, ch, l, live);
+  return le_slot_heard(e, ch, l, le_live_slot(&e->tracks[ch].lanes[l]));
 }
 
 void le_heard_slots_add(le_engine* e, le_heard* h, int32_t d) {

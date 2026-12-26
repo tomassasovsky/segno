@@ -4359,6 +4359,13 @@ static inline void store_i32(_Atomic int32_t* slot, int32_t v) {
   atomic_store_explicit(slot, v, memory_order_relaxed);
 }
 
+/* Lane [ln]'s live slot, for a callback that goes on to read the slot itself
+ * while an Undo may publish one: a slot kept at a rate of its own is given its
+ * buffers just before that (le_own_open, SEG-288). */
+static inline int32_t le_live_slot(const le_lane* ln) {
+  return atomic_load_explicit(&((le_lane*)ln)->a_live, memory_order_acquire);
+}
+
 /* A take's as-played anchor (#854): the master lap, counted from the rig's
  * lap 0 and reduced modulo the take's multiple, that the take's first lap
  * plays on. A track of multiple k reads segment (loop_iteration - start_iter)

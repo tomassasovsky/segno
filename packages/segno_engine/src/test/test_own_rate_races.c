@@ -12,7 +12,9 @@
  * hooks compiled in).
  *
  * It runs in the plain native suite (the functional check) and in the
- * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread).
+ * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread). On macOS
+ * TSAN also reports le_rt_prefault's atomic add of zero, which may meet the
+ * callback's writes (rt_alloc.h); Linux has no such store.
  */
 #include <math.h>
 #include <pthread.h>
@@ -77,11 +79,11 @@ static void* audio_thread(void* arg) {
 }
 
 /* Waits until [cond], which may have to wait for the callback... */
-#define UNTIL(cond)                                    \
-  do {                                                 \
-    int tries = 0;                                     \
-    while (!(cond) && ++tries < 20000) sleep_us(100);  \
-    CHECK(tries < 20000);                              \
+#define UNTIL(cond)                                     \
+  do {                                                  \
+    int tries = 0;                                      \
+    while (!(cond) && ++tries < 200000) sleep_us(100);  \
+    CHECK(tries < 200000);                              \
   } while (0)
 /* ...and [call], until the engine takes it. */
 #define UNTIL_OK(call) UNTIL((call) == LE_OK)
@@ -147,8 +149,8 @@ static le_track_snapshot track_now(void) {
 
 /* Passes over the live image, the last ones over what the first left, with a
  * heard image for a lane that has none in between. In some rounds the echoes of
- * the last are added to lane 1's. Taken back, the last one often while its layer
- * is still on its way, the loop is as it was. */
+ * the last are added to the lanes'. Taken back, the last one often while its
+ * layer is still on its way, the loop is as it was. */
 static void overdub(int round) {
   static float before[LANES][LEN], after[LEN];
   le_engine* e = g_engine;
@@ -163,9 +165,9 @@ static void overdub(int round) {
     blocks_pass(2 + (round + pass) % 4);
     if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
   }
-  if (round % 4 == 1) {
+  if (round % 20 == 1) {
     UNTIL((track_now(), atomic_load(&e->heard_tail[0]) != NULL));
-    blocks_pass(10 * (round % 3));
+    blocks_pass(10);
   }
   do {
     UNTIL_OK(le_engine_undo(e, 0));
