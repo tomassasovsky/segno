@@ -192,6 +192,9 @@ void main() {
     ('es_large', Locale('es'), true),
   ]) {
     testWidgets('Back with unsaved edits, $name', (tester) async {
+      // The sheet lies over a page lighter than itself, so its shadow is drawn
+      // blurred, as the app draws it, and not as the test's solid block.
+      debugDisableShadows = false;
       await tester.runAsync(seedBoardInput);
       await pumpInstruments(tester, rig, locale: locale, largeText: large);
       await openEditor(tester, 'keys');
@@ -201,6 +204,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await shoot(tester, 'editor_leave_$name');
+      debugDisableShadows = true;
     }, skip: !rendersScreenshots);
   }
 
