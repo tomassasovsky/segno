@@ -6,7 +6,7 @@ directory), so this file carries the record the
 [`third_party/README.md`](../../third_party/README.md) convention would
 otherwise hold. Read it before upgrading.
 
-- **Version:** miniaudio **0.11.21** (`MA_VERSION_MAJOR/MINOR/REVISION` near the
+- **Version:** miniaudio **0.11.26** (`MA_VERSION_MAJOR/MINOR/REVISION` near the
   top of [`miniaudio.h`](miniaudio.h)), from
   [mackron/miniaudio](https://github.com/mackron/miniaudio).
 - **License:** dual **Unlicense (public domain)** / **MIT No Attribution**, at
@@ -34,20 +34,20 @@ where they are, this tells you why they must survive an upgrade.
 **On upgrade: re-apply every cluster below, or prove upstream fixed it.** A
 plain drop-in replacement silently reverts all of them.
 
-The 40 markers split 26 / 4 / 7 / 3 across the four clusters below. If you are
+The 35 markers split 27 / 7 / 1 across the three clusters below. If you are
 auditing by hand, that split is the number to check against — a cluster that
 comes up short is a patch that did not survive.
 
-### 1. ALSA duplex hardening (appliance) — 26 markers
+### 1. ALSA duplex hardening (appliance) — 27 markers
 
 Ten markers predate #1516: one `ma_bool8` state field
 (`segnoCaptureFlushPending`) added to the ALSA device struct, plus nine code
 sites across `ma_device_init_by_type__alsa`,
 `ma_device_start__alsa`, `ma_device_wait__alsa`, `ma_device_read__alsa` and
 `ma_device_write__alsa` (two markers each in `read`/`write`, for the arm/flush
-and the two xrun retries). The stalled-transfer reset adds sixteen more (last
-item below). Together they make the direct-ALSA appliance path survive a real
-USB interface:
+and the two xrun retries). The stalled-transfer reset adds sixteen more, and
+the start of playback one (the last two items below). Together they make the
+direct-ALSA appliance path survive a real USB interface:
 
 - a one-shot flush of the startup capture backlog on the first read;
 - waiting on ALSA's own `snd_pcm_wait()` rather than the cached poll descriptors;
@@ -71,7 +71,14 @@ USB interface:
   hardware and software parameters `ma_device_init_by_type__alsa` applied,
   saved in the device struct. The Scarlett 4i4 needs it: after an overload's
   xrun recoveries its capture endpoint can stop completing transfers while
-  ALSA still reads RUNNING, and only a reconfiguration brings it back.
+  ALSA still reads RUNNING, and only a reconfiguration brings it back;
+- playback is **not started explicitly** in `ma_device_start__alsa` (SEG-72),
+  one marker. 0.11.22 added an `snd_pcm_start()` there, on an empty ring, for a
+  `poll()` that could block forever on a stream not yet started. Our
+  `ma_device_wait__alsa` does not poll those descriptors, so it does not need
+  it, and the empty start would skip the start threshold above and make the
+  first write run the slipped-playback resync, a counted dropout on every
+  start.
 
 The start threshold sits outside the data loop, in
 `ma_device_init_by_type__alsa`'s `sw_params` block, and so do nine of the reset's
@@ -92,47 +99,7 @@ function that only runs against a real ALSA device, so nothing on this repo's
 macOS test host can reach it. **This registry is its coverage** — the marker
 count below is the only thing that fails when a re-vendor drops it.
 
-### 2. PulseAudio failure-path `pa_context` leak (#721) — 4 markers
-
-One explanatory block plus three calls, all in
-`ma_init_pa_mainloop_and_pa_context__pulse`. That function has **two** failure
-paths once the `pa_context` exists, and upstream freed the mainloop on both
-while never `pa_context_unref`'ing the context. libpulse backs a `pa_context`'s
-mempool with a `memfd_create("pulseaudio", …)` segment, so each failed
-connection attempt permanently held one descriptor
-(`/memfd:pulseaudio (deleted)`). On a host with no PulseAudio server, anything
-probing on a timer walks the process into its `RLIMIT_NOFILE`.
-
-The two paths are mutually exclusive on any given host, and each carries its own
-patch line — so **check for both**, not just the first:
-
-| path | condition | patch |
-|---|---|---|
-| `pa_context_connect` returns an error | nothing listening at all | `pa_context_unref` |
-| the wait for the connection fails | a server answered, then failed | `pa_context_disconnect` + `pa_context_unref` |
-
-The second needs the disconnect because a connect *was* issued; together they
-match the success teardown in `ma_context_uninit__pulse`.
-
-**Covered by tests?** Yes, both paths, in `src/test/test_engine_core.c`:
-
-- `test_probing_leaks_no_fds` counts `/proc/self/fd` across 64 rounds of probing
-  with no server present — the synchronous-connect-error path;
-- `test_probing_leaks_no_fds_when_the_server_fails_mid_connect` stands up a fake
-  PulseAudio server (a unix socket that accepts and immediately closes) and
-  points `PULSE_SERVER` at it — the wait-failed path. Removing only that path's
-  `pa_context_unref` grows the table by exactly one descriptor per round.
-
-Both run **unpinned** for the same reason: the appliance's ALSA-only pin means
-PulseAudio is never reached, so a pinned test would stay green with this whole
-cluster reverted. The `native-tests` jobs install `libpulse0`, which is what
-makes the first one able to fail at all.
-
-One limit worth knowing: on a host with **no libpulse installed** miniaudio
-never loads the backend and both tests skip (loudly). CI installs it explicitly
-so that cannot happen there.
-
-### 3. Backend-dropout hook (#722) — 7 markers
+### 2. Backend-dropout hook (#722) — 7 markers
 
 A typedef + `extern` declaration next to `ma_device_notification_proc`, the one
 global definition at the top of the implementation section (outside every
@@ -185,37 +152,48 @@ reset` and the `test_cb_timing_*` suite), and the gate-off build is built AND
 run by the `native-tests-telemetry-off` CI job, so the `#if` branches here
 cannot rot silently.
 
-<!-- cspell:ignore postinit ADPCM -->
+<!-- cspell:ignore postinit ADPCM Xing untrimmed -->
 
-### 4. Decoder post-init double uninit (#1200 Part 2 review H1) — 3 markers
+### 3. MP3 Xing/LAME header left unread (SEG-72) — 1 marker
 
-The three `ma_decoder_init_*` paths that open through a backend's own
-`onInitFile`/`onInitMemory` (file, wide-char file, memory) called the
-backend's `onUninit` a second time after `ma_decoder__postinit` failed, and
-passed `&pDecoder->pBackend` (the field's address) instead of its value.
-`ma_decoder__postinit` has already run `ma_decoder_uninit` on that failure,
-so the call is removed. Upstream's version freed a stack or struct address:
-a WAV with 255 or 256 channels (over `MA_MAX_CHANNELS`, so post-init fails)
-aborted the process.
+An `#if 1` turned `#if 0` in `ma_dr_mp3_init_internal`. Since 0.11.23 dr_mp3
+reads the Xing/Info header, takes the frame count in it as the length and
+trims the encoder delay and padding. With it, an imported MP3 changes length
+and start point, two joined files play only the first, and a file cut short
+states a length it does not decode to, which `engine_decode.c` refuses as
+damaged. Off, every MP3 decodes to the samples it did on 0.11.21. Trimming
+is worth having for loops, but it needs those cases handled first.
 
-**Covered by tests?** The app no longer reaches these paths: `engine_decode.c`
-opens files with `ma_decoder_init` and its own callbacks after its own header
-whitelist (which refuses more than two channels). The reproducer
-(`src/test/fixtures/backing/ch256_s16.wav`) is a refusal test there. The patch
-stays as defense in depth for any later caller of `ma_decoder_init_file`.
+**Covered by tests?** Yes: `test_backing_decode_mp3_and_no_flac` and the probe
+test pin the fixture's untrimmed 47232 frames.
+
+### Patches dropped at 0.11.26, because upstream has the fix
+
+- **PulseAudio failure-path `pa_context` leak (#721).** Both failure paths of
+  `ma_init_pa_mainloop_and_pa_context__pulse` now call `pa_context_unref`
+  before freeing the mainloop. Ours also called `pa_context_disconnect` on the
+  second; `pa_context_unref` tears the connection down itself when it drops the
+  last reference. `test_probing_leaks_no_fds` and
+  `test_probing_leaks_no_fds_when_the_server_fails_mid_connect` in
+  `src/test/test_engine_core.c` still cover both paths. They run **unpinned**,
+  because the appliance's ALSA-only pin means PulseAudio is never reached, and
+  they skip (loudly) on a host with no libpulse; CI installs `libpulse0`.
+- **Decoder post-init double uninit (#1200 Part 2 review H1).** The three
+  `ma_decoder_init_*` paths (file, wide-char file, memory) no longer call the
+  backend's `onUninit` after `ma_decoder__postinit` fails.
 
 ### Build-time cuts in `miniaudio_impl.c`
 
-Not markers, but upgrade-relevant: `MA_NO_FLAC` (CVE-2024-41147, an
-out-of-bounds write in the FLAC LPC path, unfixed in 0.11.21; #1235 re-enables
-it with an update) and `MA_DR_MP3_ONLY_MP3` (no MPEG Layer I/II decoding).
+Not markers, but upgrade-relevant: `MA_NO_FLAC` (compiled out for
+CVE-2024-41147, an out-of-bounds write in the FLAC LPC path; 0.11.22 fixed it,
+and turning FLAC on is the rest of SEG-72) and `MA_DR_MP3_ONLY_MP3` (no MPEG
+Layer I/II decoding).
 
-Upstream defects the decoder's whitelist works around, to re-check after an
-update (#1235): the double uninit above; dr_wav's `fact` chunk handler, which
-reads four bytes and subtracts four from a shorter chunk's size, wrapping it
-around into an endless `ma_dr_wav__seek_forward`; and the MS-ADPCM block
-predictor, a file byte used to index a 7-entry coefficient table without a
-bound.
+Upstream defects the decoder's whitelist was written around are fixed in
+0.11.26: the double uninit above; dr_wav's `fact` chunk handler, which now
+refuses a chunk shorter than the bytes it reads; and the MS-ADPCM block
+predictor, now checked against the coefficient tables. The whitelist stays:
+it refuses these files before a decoder sees them.
 
 ## Not upstream's, not ours either
 
@@ -228,8 +206,7 @@ first.
 ## Auditing an upgrade
 
 ```sh
-grep -c "SEGNO PATCH" packages/segno_engine/src/miniaudio/miniaudio.h   # expect 40
+grep -c "SEGNO PATCH" packages/segno_engine/src/miniaudio/miniaudio.h   # expect 35
 ```
 
-with 26 in the ALSA cluster, 4 in the Pulse one, 7 in the dropout hook and 3
-in the decoder uninit.
+with 27 in the ALSA cluster, 7 in the dropout hook and 1 in the MP3 header.
