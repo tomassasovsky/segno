@@ -1535,7 +1535,7 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
 }
 
 /* Advances the COPYING jobs [R2](a) by one shared budget
- * (LE_CACHE_COPY_TICK_FRAMES), by their le_cache_copy_turn and then in slot
+ * (LE_CACHE_COPY_TICK_FRAMES), by their le_cache_job_turn and then in slot
  * order; a job the budget does not reach waits for the next tick. The source
  * pointer is re-resolved per chunk on this same control thread — the only
  * thread that swaps a_live or reallocs pool slots — so a chunk can never
@@ -1657,10 +1657,11 @@ static int32_t le_cache_read_cost(const le_engine* e, int32_t t) {
   return le_own_at(e, t, live) != NULL ? LE_OWN_READ_COST : 1;
 }
 
-/* When a job copies within a tick [B6]: first the renders that tracks that
- * sound are waiting to play, at another pitch or tempo, then those tracks'
- * prints, which only save processor time, then the jobs of silent tracks. */
-static int le_cache_copy_turn(le_engine* e, const le_cache_job* job) {
+/* The order in which jobs are copied and rendered [B6]: first the renders that
+ * tracks that sound are waiting to play, at another pitch or tempo, then those
+ * tracks' prints, which only save processor time, then the jobs of silent
+ * tracks. */
+static int le_cache_job_turn(le_engine* e, const le_cache_job* job) {
   if (!le_cache_track_audible(&e->tracks[job->channel])) return 2;
   return job->kind == LE_CACHE_KIND_SOURCE ? 0 : 1;
 }
@@ -1671,7 +1672,7 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
     le_cache_job* job = &c->jobs[k % LE_CACHE_JOB_SLOTS];
     if (atomic_load_explicit(&job->a_state, memory_order_relaxed) !=
             LE_CACHE_JOB_COPYING ||
-        le_cache_copy_turn(e, job) != k / LE_CACHE_JOB_SLOTS) {
+        le_cache_job_turn(e, job) != k / LE_CACHE_JOB_SLOTS) {
       continue;
     }
     le_track* tr = &e->tracks[job->channel];
@@ -1928,22 +1929,23 @@ int le_cache_source_ready(le_engine* engine, int32_t channel) {
 
 /* ---- the render worker [B6] ---- */
 
-/* Picks the next queued job for a lane currently audible [B6], or NULL with
- * the first queued stopped-lane job in *out_fallback. */
+/* Picks the next queued job of a track that sounds, by le_cache_job_turn and
+ * then in slot order, or NULL with the first queued job of a silent track in
+ * *out_fallback. */
 static le_cache_job* le_cache_pick(le_engine* e, struct le_fx_cache* c,
                                    le_cache_job** out_fallback) {
-  le_cache_job* fallback = NULL;
+  le_cache_job* first[3] = {NULL, NULL, NULL}; /* by turn */
   for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
     le_cache_job* job = &c->jobs[j];
     if (atomic_load_explicit(&job->a_state, memory_order_acquire) !=
         LE_CACHE_JOB_QUEUED) {
       continue;
     }
-    if (le_cache_track_audible(&e->tracks[job->channel])) return job;
-    if (fallback == NULL) fallback = job;
+    const int turn = le_cache_job_turn(e, job);
+    if (first[turn] == NULL) first[turn] = job;
   }
-  *out_fallback = fallback;
-  return NULL;
+  *out_fallback = first[2];
+  return first[0] != NULL ? first[0] : first[1];
 }
 
 /* Renders a Transpose job: each lane's take through the stretch shim as one
