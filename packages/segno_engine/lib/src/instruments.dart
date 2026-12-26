@@ -271,7 +271,13 @@ enum InstrumentEffect {
   autoPan(LE_INST_FX_AUTO_PAN),
 
   /// Shifter (`le_ifx_shifter_param`).
-  shifter(LE_INST_FX_SHIFTER);
+  shifter(LE_INST_FX_SHIFTER),
+
+  /// Auto Filter (`le_ifx_auto_filter_param`).
+  autoFilter(LE_INST_FX_AUTO_FILTER),
+
+  /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER);
 
   new(this.id);
 
@@ -302,6 +308,8 @@ enum InstrumentEffect {
     oldChorus => le_ifx_old_chorus_param.LE_IFX_OCH_PARAMS.value,
     autoPan => le_ifx_auto_pan_param.LE_IFX_APN_PARAMS.value,
     shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
+    autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
+    oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
   };
 }
 

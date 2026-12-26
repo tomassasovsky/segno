@@ -79,9 +79,11 @@ add_library(segno_engine SHARED
   core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
   core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
+  core/instrument_fx_auto_filter.c
   core/instrument_fx_auto_pan.c
   core/instrument_fx_channel_eq.c
   core/instrument_fx_chorus.c
+  core/instrument_fx_circuits.c
   core/instrument_fx_compressor.c
   core/instrument_fx_convolver.c
   core/instrument_fx_delay.c
@@ -93,6 +95,7 @@ add_library(segno_engine SHARED
   core/instrument_fx_hybrid.c
   core/instrument_fx_hybrid_reverbs.c
   core/instrument_fx_limiter.c
+  core/instrument_fx_old_auto_filter.c
   core/instrument_fx_old_chorus.c
   core/instrument_fx_overdrive.c
   core/instrument_fx_pedal.c
@@ -241,15 +244,16 @@ if(NOT MSVC)
   set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_pan.c
-    core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c core/instrument_fx_compressor.c
-    core/instrument_fx_delay.c core/instrument_fx_drum_buss.c
-    core/instrument_fx_echo.c core/instrument_fx_eq_eight.c core/instrument_fx_eq_three.c
-    core/instrument_fx_glue.c core/instrument_fx_hybrid.c core/instrument_fx_hybrid_reverbs.c
-    core/instrument_fx_limiter.c core/instrument_fx_old_chorus.c core/instrument_fx_overdrive.c
-    core/instrument_fx_pedal.c core/instrument_fx_phaser.c core/instrument_fx_redux.c
-    core/instrument_fx_reverb.c core/instrument_fx_saturator.c core/instrument_fx_shifter.c
-    core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_filter.c
+    core/instrument_fx_auto_pan.c core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c
+    core/instrument_fx_circuits.c core/instrument_fx_compressor.c core/instrument_fx_delay.c
+    core/instrument_fx_drum_buss.c core/instrument_fx_echo.c core/instrument_fx_eq_eight.c
+    core/instrument_fx_eq_three.c core/instrument_fx_glue.c core/instrument_fx_hybrid.c
+    core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c
+    core/instrument_fx_old_auto_filter.c core/instrument_fx_old_chorus.c
+    core/instrument_fx_overdrive.c core/instrument_fx_pedal.c core/instrument_fx_phaser.c
+    core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_saturator.c
+    core/instrument_fx_shifter.c core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

@@ -636,6 +636,23 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 both Auto Filters after an instrument (SEG-109)
+
+- Racks play Live's Auto Filter and the older one: ten kinds of filter, the
+  analogue circuits, the LFO, the envelope and the stepped modes. Of the 810
+  instrument racks Live 12 Suite installs, 475 play, up from 463.
+- Checked against Live's renders at 48 kHz with the LFO and envelope off:
+  -94 dB or better, but for the DFM circuit (-69), whose own hiss is random.
+- Live stops an effect while its input is silent, and its LFO with it. Here
+  both go on, so a filter that moves stands somewhere else after a pause.
+  Moving filters are checked against reference values instead: -84 dB or
+  better, but for DFM presets, a comb preset (-61) and the random waves.
+- While synced, the LFO keeps the tempo but not the place in the song.
+- High quality, an external side chain and the older filter's legacy mode are
+  not played, so a rack that uses one does not play.
+- The plain filters take up to 0.3% of one core of an M-series Mac, the
+  circuits up to 1.5%. They have not been timed on the pedal.
+
 ## December 2026 five more of Live's effects after an instrument (SEG-109)
 
 - Racks play Overdrive, Pedal, the old Chorus, Auto Pan and Shifter. Of the

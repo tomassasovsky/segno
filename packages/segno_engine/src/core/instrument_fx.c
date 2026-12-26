@@ -107,6 +107,8 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_old_chorus,
     &le_ifx_auto_pan,
     &le_ifx_shifter,
+    &le_ifx_auto_filter,
+    &le_ifx_old_auto_filter,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {
