@@ -70,6 +70,8 @@ const _enums = {
   'le_ifx_phaser_param',
   'le_ifx_reverb_param',
   'le_ifx_saturator_param',
+  'le_ifx_compressor_param',
+  'le_ifx_drum_buss_param',
   'le_impulse_param',
   'le_impulse_zone_setting',
 };

@@ -95,6 +95,8 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_limiter,
     &le_ifx_eq_eight,
     &le_ifx_utility,
+    &le_ifx_compressor,
+    &le_ifx_drum_buss,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {

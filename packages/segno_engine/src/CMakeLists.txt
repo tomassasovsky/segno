@@ -81,7 +81,9 @@ add_library(segno_engine SHARED
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
   core/instrument_fx_channel_eq.c
   core/instrument_fx_chorus.c
+  core/instrument_fx_compressor.c
   core/instrument_fx_delay.c
+  core/instrument_fx_drum_buss.c
   core/instrument_fx_eq_eight.c
   core/instrument_fx_limiter.c
   core/instrument_fx_phaser.c
@@ -227,8 +229,9 @@ if(NOT MSVC)
   set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/instrument_fx.c core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c
-    core/instrument_fx_delay.c core/instrument_fx_eq_eight.c core/instrument_fx_limiter.c
+  set_source_files_properties(core/instrument_fx.c core/instrument_fx_channel_eq.c
+    core/instrument_fx_chorus.c core/instrument_fx_compressor.c core/instrument_fx_delay.c
+    core/instrument_fx_drum_buss.c core/instrument_fx_eq_eight.c core/instrument_fx_limiter.c
     core/instrument_fx_phaser.c core/instrument_fx_reverb.c core/instrument_fx_saturator.c
     core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

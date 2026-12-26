@@ -6958,6 +6958,8 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_LIMITER 8   /* le_ifx_limiter_param */
 #define LE_INST_FX_EQ_EIGHT 9  /* le_ifx_eq_eight_param */
 #define LE_INST_FX_UTILITY 10  /* le_ifx_utility_param */
+#define LE_INST_FX_COMPRESSOR 11 /* le_ifx_compressor_param */
+#define LE_INST_FX_DRUM_BUSS 12 /* le_ifx_drum_buss_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7213,6 +7215,58 @@ typedef enum le_ifx_utility_param {
   LE_IFX_UTL_OLD,          /* the laws of older versions, 0 */
   LE_IFX_UTL_PARAMS
 } le_ifx_utility_param;
+
+/* LE_INST_FX_COMPRESSOR's parameters: each one's range, then its default. It
+ * plays as late as it looks ahead. */
+typedef enum le_ifx_compressor_param {
+  LE_IFX_CMP_ON = 0,
+  LE_IFX_CMP_THRESHOLD,   /* a gain, 0.000316..1.995, 1 */
+  LE_IFX_CMP_RATIO,       /* from 1, over 100 a limiter, 4 */
+  LE_IFX_CMP_EXPANSION,   /* Expand's ratio, 1..2, 1.15 */
+  LE_IFX_CMP_ATTACK,      /* 0.01..1000 ms, 1 */
+  LE_IFX_CMP_RELEASE,     /* 1..3000 ms, 30 */
+  LE_IFX_CMP_AUTO,        /* the release by the sound, 0 */
+  LE_IFX_CMP_GAIN,        /* -36..36 dB, 0 */
+  LE_IFX_CMP_MAKEUP,      /* 0 */
+  LE_IFX_CMP_DRY_WET,     /* 0..1, 1 */
+  LE_IFX_CMP_MODEL,       /* 0 Peak, 1 RMS, 2 Expand; 0 */
+  LE_IFX_CMP_FEEDBACK,    /* 2: no look-ahead; 0 */
+  LE_IFX_CMP_LOG,         /* the envelope is of the gain in dB, 1; 0: of the level */
+  LE_IFX_CMP_KNEE,        /* half its width, 0..18 dB, 6 */
+  LE_IFX_CMP_LOOKAHEAD,   /* 0..2 for 0, 1 and 10 ms, 0 */
+  LE_IFX_CMP_LISTEN,      /* what the detector hears plays, 0 */
+  LE_IFX_CMP_EQ_ON,       /* the detector's filter, 0 */
+  LE_IFX_CMP_EQ_MODE,     /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                             4 band-pass, 5 high-pass; 5 */
+  LE_IFX_CMP_EQ_FREQ,     /* 30..15000 Hz, 80 */
+  LE_IFX_CMP_EQ_Q,        /* 0.1..12, 0.7071 */
+  LE_IFX_CMP_EQ_GAIN,     /* -15..15 dB, 0 */
+  LE_IFX_CMP_AUTO_FAST,   /* AUTO's times, 0.01..3000 ms: 8 */
+  LE_IFX_CMP_AUTO_SLOW,   /* 250 */
+  LE_IFX_CMP_AUTO_SHORT,  /* 15 */
+  LE_IFX_CMP_AUTO_LONG,   /* 1500 */
+  LE_IFX_CMP_AUTO_SMOOTH, /* 10 */
+  LE_IFX_CMP_PARAMS
+} le_ifx_compressor_param;
+
+/* LE_INST_FX_DRUM_BUSS's parameters: each one's range, then its default. */
+typedef enum le_ifx_drum_buss_param {
+  LE_IFX_DB_ON = 0,
+  LE_IFX_DB_COMPRESS,   /* 0 */
+  LE_IFX_DB_DRIVE,      /* 0..1, 0.2 */
+  LE_IFX_DB_TYPE,       /* 0 Soft, 1 Medium, 2 Hard; 0 */
+  LE_IFX_DB_CRUNCH,     /* 0..1, 0 */
+  LE_IFX_DB_DAMP,       /* 500..20000 Hz, 9200 */
+  LE_IFX_DB_TRANSIENTS, /* -1..1, 0 */
+  LE_IFX_DB_BOOM_FREQ,  /* 30..90 Hz, 50 */
+  LE_IFX_DB_BOOM,       /* 0..1, 0 */
+  LE_IFX_DB_BOOM_DECAY, /* 0..1, 1 */
+  LE_IFX_DB_BOOM_HEAR,  /* only the low end plays, 0 */
+  LE_IFX_DB_TRIM,       /* the input's gain, 0.000316..1, 1 */
+  LE_IFX_DB_OUTPUT,     /* the output's gain, 0.01..1.41, 1 */
+  LE_IFX_DB_DRY_WET,    /* 0..1, 1 */
+  LE_IFX_DB_PARAMS
+} le_ifx_drum_buss_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96

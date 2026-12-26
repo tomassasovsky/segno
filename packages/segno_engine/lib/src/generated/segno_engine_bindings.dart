@@ -4947,7 +4947,11 @@ const int LE_INST_FX_CHANNEL_EQ = 5;
 
 const int LE_INST_FX_CHORUS = 6;
 
+const int LE_INST_FX_COMPRESSOR = 11;
+
 const int LE_INST_FX_DELAY = 3;
+
+const int LE_INST_FX_DRUM_BUSS = 12;
 
 const int LE_INST_FX_EQ_EIGHT = 9;
 
@@ -7624,6 +7628,125 @@ enum le_ifx_chorus_param {
   };
 }
 
+/// LE_INST_FX_COMPRESSOR's parameters: each one's range, then its default. It
+/// plays as late as it looks ahead.
+enum le_ifx_compressor_param {
+  LE_IFX_CMP_ON(0),
+
+  /// a gain, 0.000316..1.995, 1
+  LE_IFX_CMP_THRESHOLD(1),
+
+  /// from 1, over 100 a limiter, 4
+  LE_IFX_CMP_RATIO(2),
+
+  /// Expand's ratio, 1..2, 1.15
+  LE_IFX_CMP_EXPANSION(3),
+
+  /// 0.01..1000 ms, 1
+  LE_IFX_CMP_ATTACK(4),
+
+  /// 1..3000 ms, 30
+  LE_IFX_CMP_RELEASE(5),
+
+  /// the release by the sound, 0
+  LE_IFX_CMP_AUTO(6),
+
+  /// -36..36 dB, 0
+  LE_IFX_CMP_GAIN(7),
+
+  /// 0
+  LE_IFX_CMP_MAKEUP(8),
+
+  /// 0..1, 1
+  LE_IFX_CMP_DRY_WET(9),
+
+  /// 0 Peak, 1 RMS, 2 Expand; 0
+  LE_IFX_CMP_MODEL(10),
+
+  /// 2: no look-ahead; 0
+  LE_IFX_CMP_FEEDBACK(11),
+
+  /// the envelope is of the gain in dB, 1; 0: of the level
+  LE_IFX_CMP_LOG(12),
+
+  /// half its width, 0..18 dB, 6
+  LE_IFX_CMP_KNEE(13),
+
+  /// 0..2 for 0, 1 and 10 ms, 0
+  LE_IFX_CMP_LOOKAHEAD(14),
+
+  /// what the detector hears plays, 0
+  LE_IFX_CMP_LISTEN(15),
+
+  /// the detector's filter, 0
+  LE_IFX_CMP_EQ_ON(16),
+
+  /// 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+  /// 4 band-pass, 5 high-pass; 5
+  LE_IFX_CMP_EQ_MODE(17),
+
+  /// 30..15000 Hz, 80
+  LE_IFX_CMP_EQ_FREQ(18),
+
+  /// 0.1..12, 0.7071
+  LE_IFX_CMP_EQ_Q(19),
+
+  /// -15..15 dB, 0
+  LE_IFX_CMP_EQ_GAIN(20),
+
+  /// AUTO's times, 0.01..3000 ms: 8
+  LE_IFX_CMP_AUTO_FAST(21),
+
+  /// 250
+  LE_IFX_CMP_AUTO_SLOW(22),
+
+  /// 15
+  LE_IFX_CMP_AUTO_SHORT(23),
+
+  /// 1500
+  LE_IFX_CMP_AUTO_LONG(24),
+
+  /// 10
+  LE_IFX_CMP_AUTO_SMOOTH(25),
+  LE_IFX_CMP_PARAMS(26);
+
+  final int value;
+  const le_ifx_compressor_param(this.value);
+
+  static le_ifx_compressor_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CMP_ON,
+    1 => LE_IFX_CMP_THRESHOLD,
+    2 => LE_IFX_CMP_RATIO,
+    3 => LE_IFX_CMP_EXPANSION,
+    4 => LE_IFX_CMP_ATTACK,
+    5 => LE_IFX_CMP_RELEASE,
+    6 => LE_IFX_CMP_AUTO,
+    7 => LE_IFX_CMP_GAIN,
+    8 => LE_IFX_CMP_MAKEUP,
+    9 => LE_IFX_CMP_DRY_WET,
+    10 => LE_IFX_CMP_MODEL,
+    11 => LE_IFX_CMP_FEEDBACK,
+    12 => LE_IFX_CMP_LOG,
+    13 => LE_IFX_CMP_KNEE,
+    14 => LE_IFX_CMP_LOOKAHEAD,
+    15 => LE_IFX_CMP_LISTEN,
+    16 => LE_IFX_CMP_EQ_ON,
+    17 => LE_IFX_CMP_EQ_MODE,
+    18 => LE_IFX_CMP_EQ_FREQ,
+    19 => LE_IFX_CMP_EQ_Q,
+    20 => LE_IFX_CMP_EQ_GAIN,
+    21 => LE_IFX_CMP_AUTO_FAST,
+    22 => LE_IFX_CMP_AUTO_SLOW,
+    23 => LE_IFX_CMP_AUTO_SHORT,
+    24 => LE_IFX_CMP_AUTO_LONG,
+    25 => LE_IFX_CMP_AUTO_SMOOTH,
+    26 => LE_IFX_CMP_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_compressor_param: $value',
+    ),
+  };
+}
+
 /// LE_INST_FX_DELAY's parameters: each one's range, then its default.
 enum le_ifx_delay_param {
   LE_IFX_DELAY_ON(0),
@@ -7734,6 +7857,75 @@ enum le_ifx_delay_param {
     27 => LE_IFX_DELAY_ECO,
     28 => LE_IFX_DELAY_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_delay_param: $value'),
+  };
+}
+
+/// LE_INST_FX_DRUM_BUSS's parameters: each one's range, then its default.
+enum le_ifx_drum_buss_param {
+  LE_IFX_DB_ON(0),
+
+  /// 0
+  LE_IFX_DB_COMPRESS(1),
+
+  /// 0..1, 0.2
+  LE_IFX_DB_DRIVE(2),
+
+  /// 0 Soft, 1 Medium, 2 Hard; 0
+  LE_IFX_DB_TYPE(3),
+
+  /// 0..1, 0
+  LE_IFX_DB_CRUNCH(4),
+
+  /// 500..20000 Hz, 9200
+  LE_IFX_DB_DAMP(5),
+
+  /// -1..1, 0
+  LE_IFX_DB_TRANSIENTS(6),
+
+  /// 30..90 Hz, 50
+  LE_IFX_DB_BOOM_FREQ(7),
+
+  /// 0..1, 0
+  LE_IFX_DB_BOOM(8),
+
+  /// 0..1, 1
+  LE_IFX_DB_BOOM_DECAY(9),
+
+  /// only the low end plays, 0
+  LE_IFX_DB_BOOM_HEAR(10),
+
+  /// the input's gain, 0.000316..1, 1
+  LE_IFX_DB_TRIM(11),
+
+  /// the output's gain, 0.01..1.41, 1
+  LE_IFX_DB_OUTPUT(12),
+
+  /// 0..1, 1
+  LE_IFX_DB_DRY_WET(13),
+  LE_IFX_DB_PARAMS(14);
+
+  final int value;
+  const le_ifx_drum_buss_param(this.value);
+
+  static le_ifx_drum_buss_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_DB_ON,
+    1 => LE_IFX_DB_COMPRESS,
+    2 => LE_IFX_DB_DRIVE,
+    3 => LE_IFX_DB_TYPE,
+    4 => LE_IFX_DB_CRUNCH,
+    5 => LE_IFX_DB_DAMP,
+    6 => LE_IFX_DB_TRANSIENTS,
+    7 => LE_IFX_DB_BOOM_FREQ,
+    8 => LE_IFX_DB_BOOM,
+    9 => LE_IFX_DB_BOOM_DECAY,
+    10 => LE_IFX_DB_BOOM_HEAR,
+    11 => LE_IFX_DB_TRIM,
+    12 => LE_IFX_DB_OUTPUT,
+    13 => LE_IFX_DB_DRY_WET,
+    14 => LE_IFX_DB_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_drum_buss_param: $value',
+    ),
   };
 }
 

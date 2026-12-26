@@ -235,7 +235,13 @@ enum InstrumentEffect {
   eqEight(LE_INST_FX_EQ_EIGHT),
 
   /// Utility (`le_ifx_utility_param`).
-  utility(LE_INST_FX_UTILITY);
+  utility(LE_INST_FX_UTILITY),
+
+  /// Compressor (`le_ifx_compressor_param`).
+  compressor(LE_INST_FX_COMPRESSOR),
+
+  /// Drum Buss (`le_ifx_drum_buss_param`).
+  drumBuss(LE_INST_FX_DRUM_BUSS);
 
   new(this.id);
 
@@ -254,6 +260,8 @@ enum InstrumentEffect {
     limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
     eqEight => le_ifx_eq_eight_param.LE_IFX_EQ8_PARAMS.value,
     utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
+    compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
+    drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
   };
 }
 
