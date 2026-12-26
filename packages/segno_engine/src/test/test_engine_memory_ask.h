@@ -232,6 +232,34 @@ static void test_ask_of_a_performance_copy(void) {
   }
 }
 
+/* An overdub without the memory for its first step says so. On a track that
+ * takes no overdub the reason is another, and no step goes for its effects. */
+static void test_ask_of_an_overdub(void) {
+  printf("test_ask_of_an_overdub\n");
+  le_engine* e = ask_rig(0);
+  /* As right after an overdub: the buffer kept ready for the next is gone. */
+  le_lane_spares* sp = &e->spares[0][0];
+  mem_fill(e);
+  le_free_audio_buffer(e, sp->standby);
+  sp->standby = NULL;
+  ask_full(e);
+  CHECK(mem_record_heard(e, 0) == LE_ERR_CAPACITY);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  CHECK(le_engine_heard_attach(e, 0, 0) == LE_ERR_CAPACITY);
+  mem_rig_close(e);
+
+  e = ask_rig(12);
+  uint64_t id = 0;
+  CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  ask_full(e);
+  CHECK(le_engine_heard_attach(e, 0, 0) == LE_ERR_REVERSED);
+  CHECK(mem_record_heard(e, 0) == LE_ERR_REVERSED);
+  CHECK(e->steps_dropped == 0 && e->tracks[1].undo_count == 12);
+  mem_rig_close(e);
+}
+
 /* A first take that closed on its beat has the take as pressed for its first
  * Undo step. Without the memory for that the loop stands without it. */
 static void test_ask_of_a_snapped_take(void) {
@@ -257,6 +285,7 @@ static void test_ask_of_a_snapped_take(void) {
 }
 
 static void run_memory_ask_tests(void) {
+  test_ask_of_an_overdub();
   test_ask_of_a_snapped_take();
   test_ask_gives_up_the_oldest_steps();
   test_ask_does_not_wait_for_ever();

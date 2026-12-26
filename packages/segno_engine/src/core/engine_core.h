@@ -210,6 +210,11 @@ void le_track_drop_recoverable_if_dead(le_track* t);
 /* Ends every Bounce group that can no longer move whole (#1202). */
 void le_bounce_groups_settle(le_engine* engine);
 
+/* Why a [channel] with a loop takes no overdub: LE_ERR_REVERSED,
+ * LE_ERR_TRANSFORMED (Speed, Transpose, off its span, a rate of its own), or
+ * LE_OK. */
+int32_t le_overdub_refused(le_engine* engine, int32_t channel);
+
 /* How many LAYER entries Peel can still consume (#1164): those above the
  * highest entry that is neither LAYER nor PEEL (the whole stack when there is
  * none). */

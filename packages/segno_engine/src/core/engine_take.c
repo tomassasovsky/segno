@@ -266,7 +266,7 @@ static int le_take_extend(le_engine* e, int32_t ch, int32_t at) {
   const int32_t ahead = LE_TAKE_AHEAD_SECONDS * rate;
   int32_t cap = le_take_cap(e, ch);
   while (over_loop && cap - at < ahead) {
-    const int32_t next = le_take_next(e, ch, 1, cap, 0);
+    const int32_t next = le_take_next(e, ch, 1, cap, (int64_t)cap + 1);
     if (next == 0) return 1;
     if (le_take_fits(e, ch, cap, next, LE_MEM_LAP) != LE_OK) return 0;
     store_i32(&e->a_take_cap[ch], next);
