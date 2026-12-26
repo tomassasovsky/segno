@@ -44,7 +44,7 @@ void main() {
   late NoticesCubit notices;
   late StageEditCubit edits;
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {bool observed = true}) async {
     repository = _Flaky();
     final catalogue = FxCatalogueCubit(repository: repository, log: silentLog);
     addTearDown(catalogue.close);
@@ -61,7 +61,7 @@ void main() {
         ],
         child: MaterialApp(
           navigatorKey: segnoNavigatorKey,
-          navigatorObservers: [segnoRouteStack],
+          navigatorObservers: [if (observed) segnoRouteStack],
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: AppTheme.neon,
@@ -185,6 +185,30 @@ void main() {
       expect(find.text('midi'), findsOneWidget);
       expect(view.value, 'channel');
       expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('routes another navigator left behind close nothing', (
+      tester,
+    ) async {
+      final stale = [
+        for (final _ in [0, 1])
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+      ];
+      segnoRouteStack
+        ..didPush(stale.first, null)
+        ..didPush(stale.last, stale.first);
+      addTearDown(() => segnoRouteStack.didRemove(stale.last, stale.first));
+      await pump(tester, observed: false);
+      repository.broken = false;
+      await openPage(tester, changed: false);
+
+      // With a page over the stage, then with the stage itself on top.
+      for (final asked in [track, const FxDestination.recordedTrack(3)]) {
+        unawaited(openFx(destination: asked));
+        await tester.pumpAndSettle();
+        expect(find.text('stage'), findsOneWidget);
+        expect(edits.state.destination, asked);
+      }
     });
 
     group('a page with changes asks before the effects open', () {

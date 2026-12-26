@@ -46,22 +46,6 @@ final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
 class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
   final List<Route<dynamic>> _stack = [];
 
-  /// What is on top: the stage's own route while nothing is over it.
-  Route<dynamic>? get top => _stack.lastOrNull;
-
-  /// Completes at the next change: whether it took [route] away.
-  Future<bool> leaves(Route<dynamic> route) async {
-    if (!_stack.contains(route)) return true;
-    final left = Completer<bool>();
-    void changed() {
-      removeListener(changed);
-      left.complete(!_stack.contains(route));
-    }
-
-    addListener(changed);
-    return await left.future;
-  }
-
   /// Whether the message bar cannot be read or pressed: something without a
   /// bar of its own is on top. The Library draws one.
   bool get coversMessageBar =>
@@ -191,14 +175,14 @@ final Set<String> _openRoutes = {};
 Future<bool> _catalogueRead(Future<void> Function() open) async {
   final context = segnoNavigatorKey.currentContext;
   if (context == null) return true;
-  final asked = segnoRouteStack.top;
+  final asked = _topRoute();
   final catalogue = context.read<FxCatalogueCubit>()..load();
   final read = catalogue.state.status == FxCatalogueStatus.loading
       ? await catalogue.stream.firstWhere(
           (state) => state.status != FxCatalogueStatus.loading,
         )
       : catalogue.state;
-  if (!context.mounted || segnoRouteStack.top != asked) return false;
+  if (!context.mounted || _topRoute() != asked) return false;
   final notices = context.read<NoticesCubit>();
   _catalogueNotice = null;
   if (read.status == FxCatalogueStatus.loaded) {
@@ -273,23 +257,48 @@ void openBackingPanel() => unawaited(_overStage(StageBackingPanelHost.show));
 /// The pages above the stage close first.
 void openTempoPanel() => unawaited(_overStage(StageTempoPanelHost.show));
 
+/// What is on top of the root navigator: the stage's own route while nothing
+/// is over it. Asked of the navigator itself, so it is never out of date.
+Route<dynamic>? _topRoute() {
+  Route<dynamic>? top;
+  // True for the first route seen, so nothing is popped.
+  segnoNavigatorKey.currentState?.popUntil((route) {
+    top = route;
+    return true;
+  });
+  return top;
+}
+
+/// Whether [page] is gone, now or at the next change over the stage.
+Future<bool> _leaves(Route<dynamic> page) async {
+  if (!page.isActive) return true;
+  final left = Completer<bool>();
+  void changed() {
+    segnoRouteStack.removeListener(changed);
+    left.complete(!page.isActive);
+  }
+
+  segnoRouteStack.addListener(changed);
+  return await left.future;
+}
+
 /// Runs [open] once the pages above the stage are closed. A page with changes
 /// it has not saved asks about them first (`LeaveGuard`), and [open] runs only
 /// if the player leaves it.
 Future<void> _overStage(VoidCallback open) async {
   while (true) {
     final navigator = segnoNavigatorKey.currentState;
-    final page = segnoRouteStack.top;
+    final page = _topRoute();
     if (navigator == null || page == null || page.isFirst) break;
     if (page.popDisposition != RoutePopDisposition.doNotPop) {
       navigator.pop();
       continue;
     }
     await navigator.maybePop();
-    final question = segnoRouteStack.top;
+    final question = _topRoute();
     if (question == null || question == page) return;
     if (await question.popped == null) return;
-    if (!await segnoRouteStack.leaves(page)) return;
+    if (!await _leaves(page)) return;
   }
   open();
 }
