@@ -30,6 +30,8 @@ void main() {
           isSemantics(label: 'Words', isButton: true, isSelected: false),
         );
         expect(find.bySemanticsLabel('Pages'), findsOneWidget);
+        // The tab is kept a moment later.
+        await tester.pump(const Duration(seconds: 1));
       });
 
       testWidgets('fits the Spanish labels of $bar at twice the text size, in '

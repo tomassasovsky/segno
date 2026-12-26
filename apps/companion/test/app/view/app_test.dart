@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:companion/app/app.dart';
+import 'package:companion/app/app_tab.dart';
 import 'package:companion/beat/beat.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/mix.dart';
@@ -9,9 +10,11 @@ import 'package:companion/sounds/sounds.dart';
 import 'package:companion/takes/takes.dart';
 import 'package:companion/words/words.dart';
 import 'package:companion_ui/companion_ui.dart';
+import 'package:console_repository/console_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../connect/test_console.dart';
 import '../../helpers/helpers.dart';
 
 void main() {
@@ -35,10 +38,11 @@ void main() {
         tester,
       ) async {
         tester.useScreen(size);
-        await tester.pumpWholeApp();
+        final console = TestConsole(isKnown: true);
+        await tester.pumpWholeApp(repositories: console.repositories);
 
         expect(find.byType(other), findsNothing);
-        expect(find.byType(MixPage), findsOneWidget);
+        expect(find.byType(MixPage, skipOffstage: false), findsOneWidget);
 
         for (final MapEntry(key: label, value: page) in pages.entries) {
           await tester.tap(
@@ -47,6 +51,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(page), findsOneWidget, reason: label);
         }
+        await console.close(tester);
       });
     }
 
@@ -63,12 +68,64 @@ void main() {
 
       expect(find.byType(CompanionBottomTabs), findsOneWidget);
       expect(find.byType(SongsPage), findsOneWidget);
+      // The tab is kept a moment later.
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('opens with a known console on the tab of the last time, live, '
+        'without a tap', (tester) async {
+      tester.useScreen(tablet);
+      final console = TestConsole(isKnown: true, tab: AppTab.beat);
+      await tester.pumpWholeApp(repositories: console.repositories);
+
+      expect(find.byType(BeatPage), findsOneWidget);
+      expect(find.text('Segno is on'), findsOneWidget);
+      expect(console.screen.calls, [true]);
+
+      await tester.tap(find.text('Songs'));
+      await tester.pumpAndSettle();
+      await console.close(tester);
+      expect(console.documents.documents['songs'], contains('"page":"songs"'));
+      expect(console.screen.calls, [true, false]);
+    });
+
+    testWidgets('measures the link anew when it is on the screen again', (
+      tester,
+    ) async {
+      final console = TestConsole(isKnown: true);
+      console.link.silent = true;
+      await tester.pumpWholeApp(repositories: console.repositories);
+      expect(console.repository.state.link, ConsoleLinkStatus.searching);
+
+      console.link.silent = false;
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await tester.pumpAndSettle();
+      expect(console.repository.state.link, ConsoleLinkStatus.online);
+      await console.close(tester);
+    });
+
+    testWidgets('says that the songs could not be read', (tester) async {
+      final console = TestConsole();
+      console.documents.documents['songs'] = 'broken';
+      await tester.pumpWholeApp(repositories: console.repositories);
+
+      expect(find.textContaining('couldn’t be read'), findsOneWidget);
+      await console.close(tester);
     });
 
     testWidgets('shows a message over any page', (tester) async {
       await tester.pumpWholeApp();
 
-      CompanionToasts.of(tester.element(find.byType(MixPage))).show('Hello');
+      CompanionToasts.of(
+        tester.element(find.byType(MixPage, skipOffstage: false)),
+      ).show('Hello');
       await tester.pump();
 
       expect(find.text('Hello'), findsOneWidget);
@@ -84,7 +141,7 @@ void main() {
       late CompanionScale scale;
       unawaited(
         showCompanionDialog<void>(
-          context: tester.element(find.byType(MixPage)),
+          context: tester.element(find.byType(MixPage, skipOffstage: false)),
           builder: (context) {
             scale = context.scale;
             return const SizedBox();
@@ -104,7 +161,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       await tester.pumpWholeApp();
 
-      final context = tester.element(find.byType(MixPage));
+      final context = tester.element(find.byType(MixPage, skipOffstage: false));
       expect(context.l10n.localeName, 'es');
       expect(MaterialLocalizations.of(context).cancelButtonLabel, 'Cancelar');
     });

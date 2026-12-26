@@ -183,6 +183,334 @@
     "@connectTitle": {
         "description": "Title of the page that finds and pairs a console"
     },
+    "connectFind": "Find my Segno",
+    "@connectFind": {
+        "description": "Button: opens the page that finds and pairs a console"
+    },
+    "connectFirstText": "Your Segno and this device have to be on the same Wi-Fi. Songs and words work without it.",
+    "@connectFirstText": {
+        "description": "On the pages that need a console, before one was ever chosen"
+    },
+    "connectTry": "Try it without a console",
+    "@connectTry": {
+        "description": "Button: the app plays a console itself"
+    },
+    "connectNotReal": "Not a real Segno",
+    "@connectNotReal": {
+        "description": "In place of 'Segno is on' while the app plays the console itself. It shows on every page"
+    },
+    "connectNotRealText": "The app is playing the console itself, so you can try everything. You hear nothing, and no Segno changes.",
+    "@connectNotRealText": {
+        "description": "About the console that the app plays itself"
+    },
+    "connectLeave": "Leave the try-out",
+    "@connectLeave": {
+        "description": "Button: stops playing the console"
+    },
+    "connectConnecting": "Connecting…",
+    "@connectConnecting": {
+        "description": "While the link to the console opens"
+    },
+    "connectConnectingTo": "Connecting to {name}",
+    "@connectConnectingTo": {
+        "description": "Title while the link to the console called {name} opens",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectQuiet": "Segno isn’t answering",
+    "@connectQuiet": {
+        "description": "The link is open and the console says nothing. Also after a tap that could not be sent"
+    },
+    "connectNot": "Not connected",
+    "@connectNot": {
+        "description": "In place of 'Segno is off' when the console does not take this device"
+    },
+    "connectSilent": "Segno has no sound right now",
+    "@connectSilent": {
+        "description": "The console is on and its audio does not run"
+    },
+    "connectForgottenTitle": "This device was removed",
+    "@connectForgottenTitle": {
+        "description": "The console forgot this device"
+    },
+    "connectForgottenText": "Somebody removed it on {name}. Pair again to use it.",
+    "@connectForgottenText": {
+        "description": "The console called {name} forgot this device",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectPairAgain": "Pair again",
+    "@connectPairAgain": {
+        "description": "Button: asks for the console's code"
+    },
+    "connectConsoleOldTitle": "Segno needs an update",
+    "@connectConsoleOldTitle": {
+        "description": "The console speaks an older version than the app"
+    },
+    "connectConsoleOldText": "This app is newer than your Segno. Update Segno, then try again.",
+    "@connectConsoleOldText": {
+        "description": "The console speaks an older version than the app"
+    },
+    "connectAppOldTitle": "This app needs an update",
+    "@connectAppOldTitle": {
+        "description": "The console speaks a newer version than the app"
+    },
+    "connectAppOldText": "Your Segno is newer than this app. Update the app, then try again.",
+    "@connectAppOldText": {
+        "description": "The console speaks a newer version than the app"
+    },
+    "connectAgain": "Try again",
+    "@connectAgain": {
+        "description": "Button: links with the console again"
+    },
+    "connectReplacedTitle": "Connected somewhere else",
+    "@connectReplacedTitle": {
+        "description": "Another copy of this app has the link"
+    },
+    "connectReplacedText": "Another copy of this app is using Segno.",
+    "@connectReplacedText": {
+        "description": "Another copy of this app has the link"
+    },
+    "connectHere": "Connect here",
+    "@connectHere": {
+        "description": "Button: takes the link from the other copy of this app"
+    },
+    "connectFullTitle": "Four devices are connected",
+    "@connectFullTitle": {
+        "description": "The console takes no more devices"
+    },
+    "connectFullText": "Segno takes four at a time. Close the app on one of them and this one connects by itself.",
+    "@connectFullText": {
+        "description": "The console takes no more devices"
+    },
+    "connectTurnedOffTitle": "Phones and tablets is off",
+    "@connectTurnedOffTitle": {
+        "description": "The setting on the console that lets this app in is off"
+    },
+    "connectTurnedOffText": "On Segno, open Settings, Network, Phones and tablets, and turn it on. This device connects by itself.",
+    "@connectTurnedOffText": {
+        "description": "The setting on the console that lets this app in is off"
+    },
+    "connectMisunderstoodTitle": "Segno can’t be understood",
+    "@connectMisunderstoodTitle": {
+        "description": "The console keeps saying what the app does not understand"
+    },
+    "connectMisunderstoodText": "It keeps answering in a way this app doesn’t know. Restart Segno, then try again.",
+    "@connectMisunderstoodText": {
+        "description": "The console keeps saying what the app does not understand"
+    },
+    "connectOnText": "This device is connected to {name}.",
+    "@connectOnText": {
+        "description": "The console called {name} is on",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectOffText": "{name} doesn’t answer. It connects by itself when Segno is on and on the same Wi-Fi.",
+    "@connectOffText": {
+        "description": "The console called {name} is off",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectOffTextUnknown": "Nothing answers there. It connects by itself when Segno is on and on the same Wi-Fi.",
+    "@connectOffTextUnknown": {
+        "description": "The console that was chosen is off and has not said its name yet"
+    },
+    "connectRoundTrip": "There and back: {ms} ms",
+    "@connectRoundTrip": {
+        "description": "How long a message to the console takes. Only in the development app",
+        "placeholders": {
+            "ms": {
+                "type": "String"
+            }
+        }
+    },
+    "connectConsoles": "Your consoles",
+    "@connectConsoles": {
+        "description": "Over the list of consoles that this device is paired with and those on the network"
+    },
+    "connectPaired": "Paired",
+    "@connectPaired": {
+        "description": "Under the name of a console this device is paired with"
+    },
+    "connectConnected": "Connected",
+    "@connectConnected": {
+        "description": "Under the name of the console that is on"
+    },
+    "connectNew": "On this network",
+    "@connectNew": {
+        "description": "Under the name of a console that this device is not paired with yet"
+    },
+    "connectForget": "Forget {name}",
+    "@connectForget": {
+        "description": "Button: ends the pairing with the console called {name}",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectForgetText": "You need a new code from Segno to connect again.",
+    "@connectForgetText": {
+        "description": "Asks before the pairing with a console ends"
+    },
+    "connectForgetDo": "Forget",
+    "@connectForgetDo": {
+        "description": "Button: ends the pairing"
+    },
+    "connectLooking": "Looking for Segno on this network…",
+    "@connectLooking": {
+        "description": "No console announced itself yet"
+    },
+    "connectNoneFound": "No Segno found. Is it on, and on the same Wi-Fi as this device? Some networks hide it: type its address instead.",
+    "@connectNoneFound": {
+        "description": "No console announced itself for ten seconds"
+    },
+    "connectLocalNetwork": "If Segno is on: open Settings, Privacy & Security, Local Network, and allow Segno.",
+    "@connectLocalNetwork": {
+        "description": "On an iPhone or iPad when nothing was found: the system may keep the app off the network"
+    },
+    "connectAddress": "Address",
+    "@connectAddress": {
+        "description": "Label of the field for a console's address"
+    },
+    "connectAddressHint": "192.168.1.20",
+    "@connectAddressHint": {
+        "description": "Examples in the field for a console's address"
+    },
+    "connectDo": "Connect",
+    "@connectDo": {
+        "description": "Button: connects to the typed address, or with the typed code"
+    },
+    "connectCodeTitle": "Type the code",
+    "@connectCodeTitle": {
+        "description": "Title while the console's code is asked for"
+    },
+    "connectCodeText": "On {name}, open Settings, Network, Phones and tablets. It shows six digits.",
+    "@connectCodeText": {
+        "description": "Where the code of the console called {name} is",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectCode": "Code",
+    "@connectCode": {
+        "description": "Label of the field for the console's code"
+    },
+    "connectBack": "Back to the list",
+    "@connectBack": {
+        "description": "Button: from the code to the list of consoles"
+    },
+    "connectBadAddress": "That isn’t an address. Try segno.local, or the numbers Segno shows.",
+    "@connectBadAddress": {
+        "description": "What was typed is no address"
+    },
+    "connectNoAnswer": "Nothing answers there. Is Segno on, and on the same Wi-Fi as this device?",
+    "@connectNoAnswer": {
+        "description": "Nothing answers at the console's address"
+    },
+    "connectTurnedOff": "That Segno lets no phone in. On Segno, open Settings, Network, Phones and tablets, and turn it on.",
+    "@connectTurnedOff": {
+        "description": "The console is there and the setting that lets this app in is off"
+    },
+    "connectNotSegno": "Something else answers there, not a Segno.",
+    "@connectNotSegno": {
+        "description": "Something that is no console answers at the address"
+    },
+    "connectWrongCode": "That isn’t the code. Look again: it changes every two minutes.",
+    "@connectWrongCode": {
+        "description": "The typed code is wrong"
+    },
+    "connectNoCodeShown": "Segno shows no code now. Open Phones and tablets on it, then type the code.",
+    "@connectNoCodeShown": {
+        "description": "The page with the code is not open on the console"
+    },
+    "connectTooFast": "Segno needs a moment. Wait a second, then try again.",
+    "@connectTooFast": {
+        "description": "Two codes were sent in one second"
+    },
+    "connectNotKept": "This device couldn’t save the connection. Restart it, then try again.",
+    "@connectNotKept": {
+        "description": "The system's store for secrets does not work"
+    },
+    "connectDone": "Connected to {name}",
+    "@connectDone": {
+        "description": "Toast after the player chose the console called {name}",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connectTabletName": "Android tablet",
+    "@connectTabletName": {
+        "description": "What the console calls this device in its list"
+    },
+    "connectPhoneName": "Android phone",
+    "@connectPhoneName": {
+        "description": "What the console calls this device in its list"
+    },
+    "connectRefusedLate": "That came too late. Try again.",
+    "@connectRefusedLate": {
+        "description": "Toast: a command reached the console too late, or was meant for the session before"
+    },
+    "connectRefusedInterrupt": "Not now: it would stop what is playing or recording",
+    "@connectRefusedInterrupt": {
+        "description": "Toast: the console did not do it because it would end a recording or the music"
+    },
+    "connectRefusedBusy": "Segno is opening a session",
+    "@connectRefusedBusy": {
+        "description": "Toast: the console is busy with a session"
+    },
+    "connectRefusedLocked": "That is locked on Segno right now",
+    "@connectRefusedLocked": {
+        "description": "Toast: what the player tried to change is locked"
+    },
+    "connectRefusedClock": "Another device sets the tempo",
+    "@connectRefusedClock": {
+        "description": "Toast: the tempo follows an external clock"
+    },
+    "connectRefusedGone": "That isn’t on Segno any more",
+    "@connectRefusedGone": {
+        "description": "Toast: the console does not have it"
+    },
+    "connectRefusedRoom": "Segno has no room for that",
+    "@connectRefusedRoom": {
+        "description": "Toast: the console cannot take one more"
+    },
+    "connectRefusedNotReady": "Segno can’t do that right now",
+    "@connectRefusedNotReady": {
+        "description": "Toast: the console cannot do it at this moment"
+    },
+    "connectRefusedNotSaved": "Segno couldn’t save that",
+    "@connectRefusedNotSaved": {
+        "description": "Toast: a change could not be saved on the console"
+    },
+    "connectRefusedFailed": "That didn’t work on Segno",
+    "@connectRefusedFailed": {
+        "description": "Toast: the console failed to do it"
+    },
+    "connectSongsUnread": "Your songs couldn’t be read. They are set aside on this device, and the list starts empty.",
+    "@connectSongsUnread": {
+        "description": "Toast at launch: the file with the songs is broken"
+    },
+    "connectSongsUnkept": "This device couldn’t save your songs. Is it full?",
+    "@connectSongsUnkept": {
+        "description": "Toast: a change to the songs could not be saved"
+    },
     "@@playing": "Playing",
     "playingPrevious": "Song before",
     "@playingPrevious": {

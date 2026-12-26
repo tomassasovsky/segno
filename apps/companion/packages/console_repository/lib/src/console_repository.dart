@@ -80,6 +80,8 @@ class ConsoleRepository {
 
   ConsoleState _state = const ConsoleState();
   ConsoleAccess? _access;
+  CompanionPage _page = CompanionPage.none;
+  String? _board;
   Watch _watch = const Watch(CompanionPage.none);
 
   /// The console to stay linked with. Null when none is chosen, and when the
@@ -162,10 +164,25 @@ class ConsoleRepository {
   /// changed since is theirs: the step before it is taken back instead.
   Future<void> undo() => _commands.undo();
 
-  /// Tells the console what the player looks at: a [page], and the [board] of a
-  /// track or an input with its pedals. It sends more of that.
-  void show(CompanionPage page, {String? board}) {
-    final watch = Watch(page, board: board);
+  /// Tells the console which [page] the player looks at. It sends more of that.
+  void show(CompanionPage page) {
+    _page = page;
+    _lookAt();
+  }
+
+  /// Chooses the [board] of a track or an input, a [BoardPlace.text], whose
+  /// pedals the console sends while [CompanionPage.sounds] shows. It stays
+  /// chosen while another page does.
+  void showBoard(String? board) {
+    _board = board;
+    _lookAt();
+  }
+
+  void _lookAt() {
+    final watch = Watch(
+      _page,
+      board: _page == CompanionPage.sounds ? _board : null,
+    );
     if (watch == _watch) return;
     _watch = watch;
     if (_link case _OpenLink(boot: String(), :final link)) link.send(watch);

@@ -869,10 +869,12 @@ void main() {
     group('show', () {
       test('tells each link what the player looks at', () {
         inFakeTime((rig) {
-          rig.app.show(CompanionPage.sounds, board: 'track:0');
+          rig.app
+            ..show(CompanionPage.sounds)
+            ..showBoard('track:0');
           rig.link();
           rig.app
-            ..show(CompanionPage.sounds, board: 'track:0')
+            ..showBoard('track:0')
             ..show(CompanionPage.mix);
           List<Watch> watched() => [
             ...rig.console.link.sent.whereType<Watch>(),
@@ -888,6 +890,24 @@ void main() {
           expect(watched(), const [Watch(CompanionPage.mix)]);
         });
       });
+
+      test(
+        'keeps the chosen board for Sounds, and asks for none beside it',
+        () {
+          inFakeTime((rig) {
+            rig.link();
+            rig.app
+              ..show(CompanionPage.mix)
+              ..showBoard('input:1')
+              ..show(CompanionPage.sounds);
+
+            expect(rig.console.link.sent.whereType<Watch>(), const [
+              Watch(CompanionPage.mix),
+              Watch(CompanionPage.sounds, board: 'input:1'),
+            ]);
+          });
+        },
+      );
     });
 
     group('found', () {

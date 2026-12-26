@@ -2,11 +2,13 @@ import 'package:companion/app/view/app_shell.dart';
 import 'package:companion/beat/beat.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/edit/edit.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/songs/songs.dart';
 import 'package:companion/sounds/sounds.dart';
 import 'package:companion/takes/takes.dart';
 import 'package:companion/words/words.dart';
+import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -110,12 +112,23 @@ class const EditRoute({required final String takeId})
 
   @override
   Widget build(BuildContext context, GoRouterState state) =>
-      EditPage(takeId: takeId);
+      PretendFrame(child: EditPage(takeId: takeId));
 }
 
+/// A card over the page it is opened from, so it is pushed, never gone to.
 @TypedGoRoute<ConnectRoute>(path: '/connect')
 class const ConnectRoute() extends GoRouteData with $ConnectRoute {
   @override
-  Widget build(BuildContext context, GoRouterState state) =>
-      const ConnectPage();
+  Page<void> buildPage(BuildContext context, GoRouterState state) =>
+      CustomTransitionPage(
+        key: state.pageKey,
+        opaque: false,
+        barrierDismissible: true,
+        barrierColor: context.colors.scrim,
+        barrierLabel: context.l10n.close,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        transitionsBuilder: (_, _, _, child) => child,
+        child: const ConnectPage(),
+      );
 }
