@@ -10,327 +10,348 @@ issue: SEG-288
 ## Overview
 
 A session with audio saved at one sample rate is refused on a device running at
-another (`SessionSampleRateMismatch`). This plan converts the audio to the
-device's rate while the session opens, so it plays at the same pitch and tempo
-and keeps its loops, layers and Undo.
+another (`SessionSampleRateMismatch`). This plan makes it open.
+
+The session is not converted when it opens. The engine keeps every recording
+exactly as it was recorded and converts it while it plays. The audio always runs
+at the device's rate, and new takes and overdubs are recorded at it.
+
+What follows from that:
+
+- **It fits in memory.** The loops take what they took when the session was
+  saved, whatever the device's rate. A session made on the console fits on the
+  console.
+- **There is nothing to answer or read, and no added wait.** No conversion runs
+  first, so there is no progress, question or notice.
+- **The recordings never change.** The files on the drive are not rewritten.
+  Opened again at its first rate, the session plays its original samples.
 
 The buffer size needs no work. A session does not store it and Open does not
 check it.
 
-An Open never refuses a session for memory (owner, 2026-12-25). "Memory" below
-says how.
+A prototype of the engine part works on a Mac ("The trial"). Nothing is built in
+the app, and nothing has run on the console yet.
 
-It ships as four pull requests:
+### Rejected
 
-1. **Engine.** A sample-rate converter for loops, a loader that reads a
-   recording from its file straight into the engine, and a call that frees the
-   loops of a cleared rig. Nothing changes for the player.
-2. **Open without copies.** Open uses the loader at the same rate. Large
-   sessions need less memory than today.
-3. **Open at another rate.** Conversion, the choice of rate, the kept original
-   and the notice.
-4. **The outgoing session.** The save that an Open or a New session makes first
-   writes one recording at a time.
+Converting the session while it opens. From 44.1 to 96 kHz the audio grows 2.2
+times, so a large session may not fit. The owner rejected every way around that
+on 2026-12-25: a message, running the device at the session's rate, a lower rate
+for what does not fit, and keeping loops or Undo layers on the drive.
 
-Nothing here is built or measured yet. The facts under "What the code does
-today" were read from master at `a9a85ba57`.
+## What the player sees
 
-## Decisions for the owner
+Open works the same for every session. The loops play at the same pitch and
+tempo. Recording, overdubbing, Undo, Redo, Peel, Reverse, Speed, Transpose, the
+length edits, Bounce and Save work as they do now.
 
-- **Q1. Convert without asking.** Open converts and says so afterwards. The
-  alternative is a question before every such Open. Proposed: no question,
-  because opening does not change the saved session.
-- **Q2. Keep the original recordings at the first save.** The first save after
-  a conversion writes the session at the new rate. The recordings at the old
-  rate stay inside the session's folder, so the session takes about twice the
-  space or more. Only the first original is kept. No screen restores it; it can
-  be recovered from the files, as with sessions converted from an older Segno.
-  Proposed: keep it.
-- **Q3. The notice.** The existing notice after an Open, with new text: title
-  "Session opened", detail "Converted from 44.1 to 48 kHz." No new screen.
-- **Q4. Memory: decided.** No message. The session always opens. When the
-  converted session would not fit, the audio runs at the session's own rate
-  until another session is opened.
+The text that refuses a session at another rate goes, in both languages.
 
-## What the code does today
+## How it works
 
-- `SessionRepository.open` reads the manifest, compares its `sampleRate` with
-  the engine's, and throws when they differ and the session has tracks. A
-  session without audio opens at any rate.
-- The engine already has a band-limited converter, `le_resample_offline`
-  (`engine_decode.c`), used for backing tracks and the Library preview. It does
-  not fit loops as it is: it reads silence outside the file, so both ends of a
-  loop would be wrong at the loop point. It also refuses a reduction below one
-  half, which 96 to 44.1 kHz is.
-- The recall checks lengths exactly:
-  - In Multi a track is as long as the loop. In Sync and Band it is 1/2, 1, 2
-    or 4 loops (`le_mode_span_fits`).
-  - Every image on a history stack has the length its nearest length edit
-    gives, and each lane has the same lengths (`le_engine_finalize_history`).
-  - A heard image is as long as its clean take.
-  - After a tempo change is recalled, the loop must be exactly
-    `baseLengthFrames` long (`LooperRepository._retimeSession`). The engine
-    computes that length from the bars, the tempo and the rate, so a scaled
-    value can differ from it by a frame or two.
-- Opening a session does not make it count as changed: the fingerprint is taken
-  after the Open. Leaving without an edit therefore writes nothing.
-- An Open holds the audio several times over: the decoded files in the app, a
-  temporary copy for each import, and the engine's own copy. The previous
-  session's loop buffers also stay allocated after they are cleared
-  (`le_engine_clear` empties the tracks; only a configure or a removed lane
-  frees the buffers). They are locked in RAM and the console has no swap.
-- A save copies every recording into the app before it writes the first
-  (`_capture`), so it needs the session's size again.
-- When the interface does not run at the rate the engine asks for, miniaudio
-  converts between the two (`converterConfig` in `ma_device__post_init_setup`).
-- A save replaces the bundle. It keeps an original only when the manifest is of
-  an older schema (`_originalManifests`).
+### A loop keeps its rate
 
-## Memory
+Each image of a track (the live take, every Undo and Redo layer, and what each
+was heard as) carries the rate it was recorded at and its own number of frames.
+The song clock, the lengths and the playheads stay in the device's frames, so
+nothing else in the engine has to know.
 
-The console has 8 GB of RAM. Three rules make an Open fit:
+An image of `N` frames that stands for a loop of `L` device frames is read at
+position `p * N / L`. Using the two lengths, not the two rates, closes the loop
+exactly. The pitch is off by the rounding of `L`, at most half a frame a loop.
 
-1. **One session at a time.** The files are checked first, without keeping
-   their audio. The outgoing session is saved, cleared and its buffers freed.
-   Only then is the new one loaded.
-2. **No copies.** Each recording is read from its file in blocks, converted if
-   needed, and written into the engine's buffer. The extra memory is the block
-   and the filter, a few megabytes whatever the session's size.
-3. **The session's own rate when the converted one is too large.** Its size is
-   known before loading: frames after conversion, times four bytes, for each
-   clean channel and two more for each heard take. After step 1 frees the old
-   session, that size is compared with the available memory less
-   `LE_MEM_RESERVE_BYTES`. When it does not fit, the engine is reopened at the
-   session's rate and nothing is converted.
+### The read
 
-At its own rate a session needs the memory it took while it was being played,
-since the engine held the same buffers then. That is why the last rule has no
-further case to refuse. Only a conversion to a higher rate grows a session, so
-the fallback always runs at a lower rate than the device's setting, where
-effects cost less too.
+- A windowed sinc filter, the one `le_resample_offline` uses, 32 frames to each
+  side. It is wider when the device's rate is the lower one, to remove what lies
+  above its band.
+- The loop is a circle to the filter: the frame before the first is the last.
+- One table per recorded rate, made on the control thread when a session opens.
+- The coefficients are worked out once per track and frame, and used for all its
+  inputs.
+- An image at the device's rate, of the loop's length, is read by today's code.
+  A session at the device's rate plays exactly as it does now.
 
-The same fallback is used when the session's effects do not fit the budget at
-the device's rate but do at its own. Otherwise some would be switched off.
+### Overdub, Undo and Redo
 
-The device's rate setting is not changed. The next Open or New session goes
-back to it. If the interface cannot run at the session's rate, miniaudio
-converts at the interface. That conversion is of lower quality than ours and
-adds a little latency; it is reached only when both conditions hold.
+An image at another rate is never written. When a pass starts on one:
 
-### What this does not cover
+1. The pass's new buffer, at the device's rate, becomes the live image at once.
+   The original becomes the pass's Undo image. It is complete from the start.
+2. The new buffer is filled from the original in pieces of 32 frames. A write
+   fills its own piece first. The rest is filled a little in every block.
+3. A read of a piece that is not filled yet takes it from the original, through
+   the filter.
 
-- Missing or damaged recordings are still reported, with the repair sheet
-  (SEG-58).
-- A session made on a computer with more memory than the console can be larger
-  than the console's memory. Segno is only released for the console.
-- A Save pressed by the player still copies every recording first. A very large
-  session can run out of memory there today. That is a separate issue.
+Nothing waits for the fill, so Record and Undo answer as fast as today. A pass
+fills what it writes, so the fill is done within one lap. A pass that wrote
+nothing puts the original back.
 
-## Part 1: the engine converts and loads a loop
+The control thread allocates and clears the list of filled pieces together with
+the pass's buffer. The fill stays inside the part of the buffer that
+`engine_prefault.h` has made ready.
 
-### The converter
+### Everything else that reads a loop
 
-```c
-/* Converts one cycle of a loop, `in_frames` interleaved frames of `channels`
- * (1 or 2), to exactly `out_frames` frames. The input repeats: the frame
- * before the first is the last. */
-int32_t le_resample_loop(const float* in, int32_t in_frames, int32_t channels,
-                         float* out, int32_t out_frames);
-```
+One function, `le_slot_read`, returns any range of an image at the device's
+rate, whatever its own rate. Everything outside the mixer uses it:
 
-- Output frame `t` reads input position `t * in_frames / out_frames`, wrapped.
-  Using the two lengths instead of the two rates makes the loop close exactly.
-  The pitch error is the length's rounding: under one frame a loop.
-- The filter is the one `le_resample_offline` uses (Kaiser-windowed sinc, half
-  width 32, beta 10.06), widened for a reduction. The lengths give too many
-  phases for an exact table, so it uses a fixed table and interpolates between
-  neighbouring phases. 4096 phases are proposed; the test below decides.
-- Ratios from 1/4 to 4 are accepted, which covers every pair of engine rates.
-- Loops shorter than the filter wrap more than once.
-- A block form converts any range of the output from the matching range of the
-  input. The loader uses it, and its result equals the whole conversion.
+| Where | What |
+|---|---|
+| `engine_commands.c` | layer staging, length edits, the take kept at a punch-in, Bounce |
+| `engine_cache.c` | the copy a print is made from, the assembly of a whole track |
+| `engine_render.c`, `perf_render.c` | the renders |
+| `engine_heard.c`, `engine_heard_tail.c` | a heard image made from a take, its tail |
+| `engine_process.c` | the crossfades between a loop and its copies |
+| `engine_session.c` | the export of a track as it plays |
 
-### The loader
+A length edit or a Bounce of such a loop writes its result at the device's rate.
+The waveform is drawn from what plays, so it does not change.
 
-It fills one image of an empty track from a session's WAV, in three steps:
+### Transposed and tempo-changed tracks
 
-1. **Reserve**, on the control thread: the checks `le_engine_import_layer`
-   makes, and the buffers for the clean image and its heard image.
-2. **Fill**, on a worker isolate: read, convert and write in blocks. Nothing
-   else reads the buffer until the session is committed.
-3. **Seal**, on the control thread: mark the image staged, or drop it when the
-   fill failed.
+These play from copies made in the background, kept within 192 MB
+(`LE_CACHE_DEFAULT_CAP_BYTES`). At a higher rate the copies would be larger. One
+that no longer fitted would leave its track at the recorded pitch, with a
+message.
 
-`le_engine_finalize_history` and `le_engine_commit_session` do not change.
-
-### Freeing a cleared rig
-
-`le_engine_release_loops` frees every track's buffers, spares and heard images
-once the clear has been applied by the audio thread. It refuses while any track
-holds or can restore a take. `applySession` calls it after `_awaitCleared`.
-
-### Tests (native)
-
-- A whole number of sine cycles converts to the same sine at the new length.
-  The largest error over the whole cycle, the loop point included, is at least
-  90 dB below the signal, for every pair of 44.1, 48, 88.2 and 96 kHz.
-- On a reduction, a tone above the new band is at least 75 dB down.
-- Rotating the input by a whole number of frames that maps to whole output
-  frames rotates the output: no frame is special.
-- One frame, a loop shorter than the filter, equal lengths (an exact copy), and
-  each refused argument.
-- The two channels of a stereo loop equal two mono conversions.
-- The loader's result equals a whole conversion, for block sizes that do not
-  divide the loop, and equals the file at the same rate.
-- After a clear and a release, no loop buffer is allocated. A release during a
-  take, or with a Clear that can be undone, is refused.
-- A fill in progress when the engine is stopped or destroyed (ASan and TSan).
-
-## Part 2: Open without copies
-
-`SessionBundle` and `SessionRig` carry each recording's file and length instead
-of its samples. `SessionRepository.open` checks lengths from the identities, or
-from the WAV headers of a session saved before identities. The looper
-repository imports through the loader, at most three fills at a time, so one
-core stays free for the audio.
-
-Tests: the existing Open tests pass with files; the memory used by an Open,
-beyond the engine's buffers, stays under 64 MB for a session of 1 GB.
-
-## Part 3: Open at another rate
+So a copy is made and kept at the loop's own rate and read through the filter.
+It takes the memory it took before. The renderer already takes its rate and
+lengths from the job (`le_cache_render_source`).
 
 ### Lengths
 
-One pure function in `session_repository` maps every length, so equal lengths
-stay equal. For a clock of `C` frames (the loop, or a take's own span) at
-ratio `r`:
+Images do not change, but the lengths in the manifest count frames at the rate
+of the save. One pure function in `session_repository` maps them, so equal
+lengths stay equal. For a clock of `C` frames (the loop, or a track's own span)
+and `r` = device rate / saved rate:
 
-1. The unit `U` is `C / 2` when any image on that clock is an odd number of
-   half loops, else `C`.
-2. `U` becomes `floor(U * r)`, at least 1.
-3. A length that is a whole multiple of `U` becomes the same multiple of the
-   new `U`. Any other length becomes `floor(length * r)`, at least 1.
-
-Rounding down keeps a loop at the 600-second limit inside it.
+1. The unit `U` is `C / 2` when an image on that clock is an odd number of half
+   loops, else `C`.
+2. `U` becomes `U * r`, rounded, at least 1, and at most what keeps the longest
+   image inside 600 seconds.
+3. If an image recorded at the device's rate holds a whole number of frames per
+   unit within one frame of that, its number is used. This is what makes a
+   return to the first rate exact.
+4. A length that is `k` units stays `k` units. Any other length is scaled and
+   rounded.
 
 | Field | Becomes |
 |---|---|
-| Each clean and heard image | the mapped length, by the converter |
-| `recordedLengthFrames`, `spanFrames`, track `lengthFrames` | the mapped length |
-| `baseLengthFrames` | the mapped length; with a recorded pair, scaled and rounded |
+| `recordedLengthFrames`, `spanFrames`, track `lengthFrames`, `baseLengthFrames` | the mapped length |
 | History entry `start` | mapped like a length, keeping its sign |
-| `sampleRate` | the device's rate |
+| `sampleRate` | the device's rate, at the next save |
 | Tempo, beats, bars, anchor lap, fades, chains | unchanged |
 
-The clock for a track is its span when it has one, else the recorded length
-when the session has one, else the base length. In Free and Song each track is
-its own clock.
+The clock of a track is its span when it has one, else the recorded length when
+the session has one, else the base length. In Free and Song each track is its
+own clock. Two clocks of the same length are one clock.
 
-`_retimeSession` accepts a loop within 2 frames of `baseLengthFrames` and also
-checks that the tempo is the session's, so a refused tempo change still fails.
+After a tempo change the engine works out the loop's length itself, and it can
+differ from the mapped one by a few frames. So `_retimeSession` checks that the
+tempo is the session's instead of comparing the length; a refused change still
+fails. A loop at the 600 second limit can come out a few frames past it by that
+rounding. `le_retime_length` then stops at the limit instead of refusing.
 
-### Order of an Open
+### The saved session
 
-1. Read and check the manifest, then every recording (SEG-58), as today.
-   Damaged audio is still reported against the original files.
-2. Check the stored lengths against the mode, on the original values, and map
-   them to the device's rate.
-3. Save the outgoing session, clear it and free its loops.
-4. Choose the rate ("Memory"), and reopen the engine if it changes. The same
-   step returns the engine to the device's setting when the last Open left it
-   at another rate.
-5. Load, finalize and commit, as today.
+The manifest already names each recording's own rate and frames
+(`SessionAudioIdentity`). Schema 30 allows them to differ from the session's
+rate, and gives such a recording the length it stands for. An older Segno then
+says the session is from a newer version, instead of reading it wrongly. A
+session of schema 29 needs no change beyond the number.
 
-Steps 1 and 2 can refuse, and leave the current session as it was. After step 3
-a failure means a file could not be read a second time or the interface was
-lost. The outgoing session is saved by then, and today's handling of a failed
-apply is kept.
+An unchanged recording keeps its file in the next save, as today.
 
-`SessionSampleRateMismatch` and its texts go. Nothing replaces them.
+### Memory
 
-### Keeping the original
+Keeping the rate is not enough today. An Open holds the audio several times: the
+decoded files in the app, a copy for each import, the engine's own copy, and the
+previous session's buffers, which a clear does not free. A save copies every
+recording before it writes the first. So:
 
-`_originalManifests` also returns the bundle's own manifest when the save is at
-another rate, the manifest has tracks, and no kept original in the bundle is
-already from a rate change. The existing `_keepOriginals` then moves it, with
-its recordings, into `session.v<N>/`. The recordings are linked, not copied.
+1. **One session at a time.** The files are checked first, without keeping their
+   audio. The outgoing session is saved, cleared and its buffers freed. Then the
+   new one is loaded.
+2. **No copies.** Each recording is read from its file in blocks straight into
+   the engine's buffer.
+3. **A save holds one recording at a time.**
 
-Going back to the first rate later converts the converted audio. The kept
-original is not used for that, because it lacks everything recorded since.
+The engine without loops takes 100 MB at 44.1 kHz and 102 MB at 96 kHz.
 
-### The app
+## The trial
 
-- `SessionState` carries the two rates of a converted Open, beside
-  `conversion`. The notice in `tracks_commands.dart` adds the detail of Q3. A
-  session that is also of an older schema shows both details.
-- After a fallback the detail reads "Playing at 44.1 kHz." Setup shows the rate
-  in use, as it does today.
-- The refusal texts for another sample rate go, in both languages.
+Two engines ran in step with the same commands and input, one with the loop at
+the device's rate and one with it at its own. Everything they played and
+exported was compared. The files and the figures are in the owner's notes,
+`segno/2026-12-25-loop-rate-trial/`.
 
-### Tests
+- Playing, Reverse, double speed, overdubs over several passes, every Undo and
+  Redo and every exported layer match to 116 dB below the signal or better, for
+  every pair of 44.1, 48 and 96 kHz and for 88.2 kHz recordings.
+- After undoing everything the original is back, sample for sample.
+- 320 runs of random Record, Undo, Redo, Stop and Play presses match, but for
+  two, where today's engine is the one that loses something. One loses an Undo
+  step when Record is pressed again before the last pass has finished. The other
+  is a separate fault: Stop during an overdub, Record within about 11 ms, then
+  Undo does not bring the loop back.
+- The engine's own core tests pass with the prototype in place.
+- The filter's worst error is 99 dB below a tone at 19 kHz.
 
-- Length mapping: Multi; Sync with 1/2, 1, 2 and 4 loops; an odd base length
-  with a half track; spans after a tempo change; Free and Song; Undo and Redo
-  with length edits; the 600-second limit. Every result passes the engine's own
-  checks for each pair of rates.
-- Round trip through the native engine: save at 44.1 kHz, open at 48 kHz, then
-  Undo, Redo, Multiply and Divide, save, and open again.
-- Open and leave without an edit: the bundle is byte for byte the same.
-- First save keeps the original; a second save and a second rate change do not
-  add another. A power cut at each step of the save recovers as it does today.
-- Converted size over the available memory (set by the test): the session opens
-  at its own rate, the device's setting is unchanged, and the next Open goes
-  back to it.
-- Effects over the budget at the device's rate only: the same.
-- The notice, in the cubit and view tests, with a screenshot in the pull
-  request.
+Not covered: Transpose and tempo-changed tracks, prints, length edits, Bounce,
+the performance capture, loops shorter than the filter, and the session files.
 
-## Part 4: the outgoing session
+## Cost
 
-The save an Open or a New session makes first exports one recording at a time:
-copy it, take its digest, link the file the bundle already has or write a new
-one, and release it. The mixdown is summed as the live images pass. New takes
-are held off while it runs, so the recordings cannot change under it. The
-bundle is written beside the old one and swapped, as today.
+The conversion takes processor time while such loops play. Measured on a Mac
+(M4 Pro), the whole audio callback, for a 44.1 kHz session on a device at
+96 kHz, in points of one core:
 
-Tests: the bundle equals the one a Save writes, byte for byte; its memory use
-beyond the engine stays under one recording plus the mixdown.
+| Tracks and inputs | On average | In the most expensive block |
+|---|---|---|
+| 8 tracks, 1 input, dry | +1 | +2 |
+| 8 tracks, 1 input, recorded with effects | +2 | +4 |
+| 8 tracks, 2 inputs, recorded with effects | +4 | +7 |
+| 8 tracks, 8 inputs, dry | +4 | +10 |
+| 8 tracks, 8 inputs, recorded with effects | +14 | +14 to +30 |
 
-## Check on the console
+At 48 kHz it is about half. The most expensive block includes a Record press.
 
-The time a large session takes is not known. Before Part 3 merges:
+**The console is not measured.** Where its figures can be compared with this
+Mac's, it takes 1.2 to 2.6 times as long for the engine's own work, and up to
+6.8 times for some effects. At 2.6 times the first four rows add 3 to 10 % of
+its audio core on average. Part 0 measures it before anything is built.
 
-- Open a session with eight tracks of several layers, at 48 kHz from 44.1 kHz
-  and from 96 kHz. Record how long it takes, the lowest available memory, and
-  the xruns. More than about 10 seconds needs a progress display, which this
-  plan does not include.
-- Record a session at 44.1 kHz until about 1 GB is available, save it, and open
-  it with the device set to 96 kHz while another large session is loaded. It
-  must open at 44.1 kHz.
-- Repeat the fallback with an interface fixed at 48 kHz, to test miniaudio's
-  conversion with the console's exclusive ALSA setup.
+If it is too high, there are cheaper steps, in this order:
 
-Listen to a sustained note across the loop point, and compare with the same
-session opened at its own rate.
+1. The level meter of a track that plays its recorded effects uses today's
+   simple read. That saves a third on those tracks.
+2. 24 frames to each side: still 97 dB up to 19 kHz, a fifth cheaper.
+3. 16 frames to each side: about half the cost. Only sound above 18 kHz suffers.
+
+A loop stops costing anything extra once an overdub has replaced it.
+
+## Parts
+
+Each part is merged on its own and leaves the app working. Loops at another rate
+exist only from Part 3 on.
+
+### Part 0: the console check
+
+With the owner's go-ahead, because Segno stops for a few minutes: build the
+trial's cost programs for the console, as the engine's `bench_*` tools are, and
+run them there at 48 and 96 kHz, with 32 and 64 frame blocks.
+
+The bar: 8 tracks with 2 inputs each, recorded with effects, at 96 kHz and 64
+frames, add at most 20 % of a block at the 99th percentile, a Record press
+included. Missing it even with the steps above brings the plan back to the
+owner.
+
+### Part 1: the engine
+
+Three stacked pull requests:
+
+- **p1** The read, an image's own rate, the import of one, and `le_slot_read`
+  everywhere in the table above.
+- **p2** Overdub, Undo, Redo and Clear on such an image.
+- **p3** Copies for Transpose and tempo at the loop's own rate.
+
+Tests (native):
+
+- The trial's comparison and its random presses, with Clear, Undo Clear, Peel,
+  length edits, Bounce, Speed and Reverse added.
+- Loops shorter than the filter, down to one frame.
+- Transposed and tempo-changed tracks at each pair of rates. With the copies at
+  the cap at 44.1 kHz, none is refused at 96 kHz.
+- A session at the device's rate gives the same output as before, bit for bit.
+- A stop, a configure and a destroy during a fill, with the address and thread
+  sanitizers.
+
+### Part 2: Open without copies
+
+- **The loader**, in three steps. Reserve, on the control thread: the checks
+  `le_engine_import_layer` makes, and the buffers. Fill, on a worker: read the
+  file in blocks into them. Seal, on the control thread: mark the image staged,
+  or drop it when the fill failed.
+- `le_engine_release_loops` frees every track's buffers once the clear has been
+  applied. It refuses while a track holds a take or can restore one.
+  `applySession` calls it after `_awaitCleared`.
+- `SessionBundle` and `SessionRig` carry each recording's file and length
+  instead of its samples.
+
+Tests: the existing Open tests pass with files. An Open of a 1 GB session uses
+under 64 MB beyond the engine's buffers. After a clear and a release no loop
+buffer is allocated.
+
+### Part 3: Open at another rate
+
+- `SessionRepository.open` checks each image's length and the 600 second limit
+  at its own rate, then maps the lengths.
+- Schema 30 and its step in `session_migration.dart`. A recording repaired with
+  silence takes its own rate (`_trackWithout`).
+- `SessionSampleRateMismatch`, `SessionError.sampleRateMismatch` and their texts
+  go.
+- The effects' budget (`fxBudgetNs`) leaves out what the conversion takes,
+  charged as Part 0 measured it.
+- The mixdown is summed from the tracks as they play, at the device's rate.
+
+Tests:
+
+- Length mapping: Multi; Sync with 1/2, 1, 2 and 4 loops; an odd length with a
+  half track; spans after a tempo change; Free and Song; history with length
+  edits; the 600 second limit, also after a tempo change. Every result passes
+  the engine's own checks for each pair of rates.
+- Save at 44.1 kHz, open at 96 kHz, save, open at 44.1 kHz: the same samples and
+  the same lengths. The same with an overdub made at 96 kHz.
+- Open and leave without an edit: the saved session is byte for byte the same.
+
+### Part 4: a save holds one recording at a time
+
+Every save copies one recording, takes its digest, links the file the session
+already has or writes a new one, and releases it. The mixdown is summed as the
+live images pass.
+
+An overdub can start while a save runs. Each recording is found by its content
+key (SEG-138). One that moved to the Undo stack meanwhile is read from there. If
+its key is gone, the save starts again.
+
+Tests: the saved session is byte for byte the one today's save writes. Memory
+beyond the engine stays under one recording plus the mixdown. A save with
+overdubs, Undo and Clear during it.
+
+## Limits that remain
+
+- **Effects.** They cost more at a higher rate. A take recorded with effects
+  plays its recorded sound and costs nothing. Effects added later, and those on
+  live inputs, can need more than the processor has. Today's rule then switches
+  off what does not fit and names it. This plan does not change that rule. The
+  conversion takes some of the same room: by the estimate, up to a sixth of it
+  for 8 tracks with one input each, recorded with effects, at 96 kHz.
+- **Recording more.** A new take at 96 kHz needs 2.2 times the memory of one at
+  44.1 kHz. What happens when the RAM is full does not change.
+- **Missing or damaged recordings** are still reported, with the repair sheet
+  (SEG-58).
 
 ## Not in this plan
 
-- Changing the device's rate while loops are loaded still clears them. The same
-  conversion could keep them; that is a separate issue if wanted.
+- Changing the device's rate while loops are loaded still clears them. After
+  this plan they could be kept; that is a separate issue if wanted.
 - Performance recordings and backing tracks. Backing tracks are already
   converted when they load.
-- Restoring a kept original from a screen.
 
 ## Acceptance criteria
 
-- [ ] A session saved at 44.1, 48, 88.2 or 96 kHz opens at each of the others,
-      at the same pitch and tempo.
-- [ ] No click at the loop point in any converted track.
-- [ ] Undo, Redo, heard takes, half-length tracks and tempo-changed sessions
-      open and behave as at the original rate.
-- [ ] Opening alone leaves the saved session unchanged.
-- [ ] The first save keeps the original recordings, once.
-- [ ] No Open is refused for memory or for the sample rate, on the console, with
-      a session made on the console.
-- [ ] A session that cannot be converted for memory opens at its own rate, and
-      the device's setting is kept.
+- [ ] A session saved at 44.1, 48, 88.2 or 96 kHz opens at each of 44.1, 48 and
+      96 kHz, at the same pitch and tempo, with no message or question, and in
+      the time it takes at its own rate.
+- [ ] The audio runs at the device's rate throughout.
+- [ ] The loops of an opened session take the memory they took when it was
+      saved.
+- [ ] On the console, a session that nearly fills the RAM, recorded at 44.1 kHz,
+      opens at 96 kHz while another large session is loaded.
+- [ ] Undo, Redo, heard takes, half-length tracks, transposed tracks and
+      tempo-changed sessions behave as at the first rate.
+- [ ] No click at the loop point, or after a press of Record or Undo.
+- [ ] Opened at its first rate again, a session plays its original samples.
+- [ ] On the console, 8 tracks from a 44.1 kHz session play for ten minutes at
+      96 kHz, with overdubs and Undo, without a dropout.
