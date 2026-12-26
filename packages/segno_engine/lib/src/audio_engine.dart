@@ -2060,9 +2060,11 @@ abstract interface class InstrumentHost {
   /// Plays instrument [slot] through [effects], in that order, from the next
   /// block; none takes its effects away. Whatever the slot plays goes through
   /// them, and they fade in over 5 ms from the effects before. The first
-  /// value of every effect is On.
+  /// value of every effect is On. An effect's sound is copied, and takes the
+  /// shape the values give it now.
   /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
-  /// wrong count of values or a NaN (nothing changed);
+  /// wrong count of values, a NaN or a sound the effect cannot take (nothing
+  /// changed);
   /// [EngineResult.capacity] when memory runs out;
   /// [EngineResult.notRunning] before the engine is configured.
   EngineResult setInstrumentEffects({
