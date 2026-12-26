@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
@@ -1596,7 +1597,8 @@ class SetupSlider extends StatefulWidget {
     this.labelOf,
     this.onDoubleTap,
     this.onStep,
-    this.jumpsToTouch = true,
+    this.onDragBy,
+    this.widestLabels = const [],
     super.key,
   });
 
@@ -1606,7 +1608,7 @@ class SetupSlider extends StatefulWidget {
   /// The value in words.
   final String label;
 
-  /// Moves it; null shows it as a readout.
+  /// Moves it; null, with no [onDragBy], shows it as a readout.
   final ValueChanged<double>? onChanged;
 
   /// Told when a drag ends.
@@ -1642,10 +1644,14 @@ class SetupSlider extends StatefulWidget {
   /// this slider; null to move by [step].
   final ValueChanged<int>? onStep;
 
-  /// Whether it goes to where the finger is. False for a value a stray touch
-  /// must not change: then a tap does nothing, and a drag moves it by the
-  /// distance dragged.
-  final bool jumpsToTouch;
+  /// Told how far a drag has gone, as a share of the track, in place of
+  /// [onChanged], for a value a stray touch must not change; a tap then does
+  /// nothing.
+  final ValueChanged<double>? onDragBy;
+
+  /// The widest words [label] takes, which it keeps room for, so the track is
+  /// as wide at every value.
+  final List<String> widestLabels;
 
   @override
   State<SetupSlider> createState() => _SetupSliderState();
@@ -1655,8 +1661,9 @@ class _SetupSliderState extends State<SetupSlider> {
   /// Whether a drag has started and not yet ended.
   bool _dragging = false;
 
-  /// The value and the finger's place when the drag started.
-  ({double value, double at}) _dragFrom = (value: 0, at: 0);
+  /// Where the finger was when the drag started and how wide the track was,
+  /// in pixels.
+  ({double at, double width}) _dragStart = (at: 0, width: 1);
 
   @override
   void dispose() {
@@ -1674,22 +1681,44 @@ class _SetupSliderState extends State<SetupSlider> {
     final onDoubleTap = widget.onDoubleTap;
     final labelOf = widget.labelOf;
     final onChanged = widget.onChanged;
+    final onDragBy = widget.onDragBy;
+    final enabled = onChanged != null || onDragBy != null;
     // A readout ends no change either.
-    final onChangeEnd = onChanged == null ? null : widget.onChangeEnd;
+    final onChangeEnd = enabled ? widget.onChangeEnd : null;
     void set(double to) => onChanged?.call(to.clamp(0, 1));
     final low = widget.low;
     final high = widget.high;
-    final stepped = onChanged == null ? null : labelOf;
+    final stepped = enabled ? labelOf : null;
     void step(int by) {
       final onStep = widget.onStep;
       if (onStep != null) {
-        if (onChanged != null) onStep(by);
+        if (enabled) onStep(by);
         return;
       }
       final to = value + by * widget.step;
       set(to);
       onChangeEnd?.call(to.clamp(0, 1));
     }
+
+    final labelStyle = TextStyle(
+      fontSize: 24,
+      fontWeight: FontWeight.w700,
+      color: context.setupPalette.ink,
+      height: 1.2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final labelWidth = [
+      70.0,
+      for (final words in widget.widestLabels)
+        TextPainter.computeMaxIntrinsicWidth(
+          text: TextSpan(
+            text: words,
+            style: DefaultTextStyle.of(context).style.merge(labelStyle),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        ).ceilToDouble(),
+    ].reduce(math.max);
 
     return Semantics(
       container: true,
@@ -1711,8 +1740,8 @@ class _SetupSliderState extends State<SetupSlider> {
             children: [
               Expanded(
                 child: Focus(
-                  canRequestFocus: onChanged != null,
-                  skipTraversal: onChanged == null,
+                  canRequestFocus: enabled,
+                  skipTraversal: !enabled,
                   onKeyEvent: (_, event) {
                     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
                       return KeyEventResult.ignored;
@@ -1732,15 +1761,10 @@ class _SetupSliderState extends State<SetupSlider> {
                   child: Builder(
                     builder: (context) {
                       double at(Offset local) => local.dx / context.size!.width;
-                      void dragTo(Offset local) => set(
-                        widget.jumpsToTouch
-                            ? at(local)
-                            : _dragFrom.value + at(local) - _dragFrom.at,
-                      );
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onDoubleTap: onChanged == null ? null : onDoubleTap,
-                        onTapUp: widget.jumpsToTouch
+                        onDoubleTap: enabled ? onDoubleTap : null,
+                        onTapUp: onDragBy == null
                             ? (details) {
                                 set(at(details.localPosition));
                                 onChangeEnd?.call(
@@ -1750,19 +1774,23 @@ class _SetupSliderState extends State<SetupSlider> {
                             : null,
                         onHorizontalDragStart: (details) {
                           _dragging = true;
-                          _dragFrom = (
-                            value: value,
-                            at: at(details.localPosition),
+                          _dragStart = (
+                            at: details.localPosition.dx,
+                            width: context.size!.width,
                           );
-                          if (widget.jumpsToTouch) {
-                            dragTo(details.localPosition);
+                          if (onDragBy == null) {
+                            set(at(details.localPosition));
                           }
                         },
-                        onHorizontalDragUpdate: (details) =>
-                            dragTo(details.localPosition),
+                        onHorizontalDragUpdate: (details) => onDragBy == null
+                            ? set(at(details.localPosition))
+                            : onDragBy(
+                                (details.localPosition.dx - _dragStart.at) /
+                                    _dragStart.width,
+                              ),
                         onHorizontalDragEnd: (_) {
                           _dragging = false;
-                          if (onChanged == null) {
+                          if (!enabled) {
                             // Turned off under the finger.
                             widget.onChangeCancel?.call();
                           } else {
@@ -1781,20 +1809,14 @@ class _SetupSliderState extends State<SetupSlider> {
               ),
               const SizedBox(width: 16),
               ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 70),
+                constraints: BoxConstraints(minWidth: labelWidth),
                 // The slider's value already says it.
                 child: ExcludeSemantics(
                   child: Text(
                     label,
                     textAlign: TextAlign.right,
                     maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      color: context.setupPalette.ink,
-                      height: 1.2,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    style: labelStyle,
                   ),
                 ),
               ),

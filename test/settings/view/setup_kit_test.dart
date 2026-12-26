@@ -144,9 +144,9 @@ void main() {
       expect(calls, isEmpty);
     });
 
-    testWidgets('without jumpsToTouch a tap does nothing and a drag moves it '
-        'by its distance', (tester) async {
-      final values = <double>[];
+    testWidgets('with onDragBy a tap does nothing and a drag tells its '
+        'distance, whatever the label does', (tester) async {
+      final shares = <double>[];
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.neon,
@@ -154,11 +154,13 @@ void main() {
             body: Center(
               child: SizedBox(
                 width: 600,
-                child: SetupSlider(
-                  value: 0.5,
-                  label: 'half',
-                  jumpsToTouch: false,
-                  onChanged: values.add,
+                child: StatefulBuilder(
+                  builder: (context, setState) => SetupSlider(
+                    value: 0.5,
+                    label: shares.isEmpty ? '1' : 'a much longer label',
+                    onChanged: null,
+                    onDragBy: (share) => setState(() => shares.add(share)),
+                  ),
                 ),
               ),
             ),
@@ -169,15 +171,14 @@ void main() {
       final near = Offset(box.left + 20, box.center.dy);
       await tester.tapAt(near);
       await tester.pump(const Duration(milliseconds: 400));
-      expect(values, isEmpty);
+      expect(shares, isEmpty);
 
       final finger = await tester.startGesture(near);
-      await finger.moveBy(const Offset(30, 0));
-      await tester.pump();
-      values.clear();
       await finger.moveBy(Offset(box.width / 10, 0));
       await tester.pump();
-      expect(values.last, closeTo(0.6 + 30 / box.width, 0.001));
+      await finger.moveBy(Offset(box.width / 10, 0));
+      await tester.pump();
+      expect(shares.last, closeTo(0.2, 1e-9));
       await finger.up();
     });
   });

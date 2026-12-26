@@ -2036,7 +2036,7 @@ void main() {
       expect(
         tester
             .widget<SetupSlider>(find.byKey(const Key('loop_tempo_slider')))
-            .onChanged,
+            .onDragBy,
         isNull,
       );
       final slider = find.byKey(const Key('loop_tempo_slider'));
@@ -2074,7 +2074,7 @@ void main() {
       states.add(rig(ClockState.waiting));
       await tester.pump();
       await tester.pump();
-      expect(shown().onChanged, isNull);
+      expect(shown().onDragBy, isNull);
       await drag.up();
       await tester.pump(const Duration(seconds: 1));
       expect(shown().label, '124 BPM');
@@ -2753,31 +2753,57 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('a drag that starts away from the value moves it by the '
-        'distance dragged (SEG-146)', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
-      final track = find.descendant(
-        of: find.byKey(const Key('loop_tempo_slider')),
-        matching: find.byType(SetupSliderTrack),
-      );
-      await tester.ensureVisible(track);
-      await tester.pumpAndSettle();
-      final box = tester.getRect(track);
-      final perBpm = box.width / 270;
-      final drag = await tester.startGesture(
-        Offset(box.right - 40, box.center.dy),
-      );
-      await drag.moveBy(const Offset(-20, 0));
-      await tester.pump();
-      await drag.moveBy(Offset(-10 * perBpm, 0));
-      await tester.pump();
-      await drag.up();
-      await tester.pump(const Duration(milliseconds: 400));
-      final set =
-          verify(() => repository.setTempo(captureAny())).captured.single
-              as double;
-      expect(set, inInclusiveRange(107, 116));
-    });
+    for (final (name, state, bpm, set) in [
+      ('moves the tempo by the whole BPM dragged', exact, -10.0, 114.5),
+      ('of under half a BPM sets nothing', exact, 0.4, null),
+      (
+        'with no tempo set starts from 120',
+        const LooperState(
+          tracks: [Track()],
+          transport: TransportState(deviceRunning: true),
+        ),
+        5.0,
+        125.0,
+      ),
+    ]) {
+      testWidgets('a drag $name, and the track keeps its width (SEG-146)', (
+        tester,
+      ) async {
+        await pump(tester, initial: LoopSettingsTab.tempo, state: state);
+        if (state != exact) {
+          when(repository.clearTempo).thenReturn(EngineResult.ok);
+          await tempo.clearTempo();
+          await tester.pumpAndSettle();
+        }
+        clearInteractions(repository);
+        final slider = find.byKey(const Key('loop_tempo_slider'));
+        final track = find.descendant(
+          of: slider,
+          matching: find.byType(SetupSliderTrack),
+        );
+        await tester.ensureVisible(track);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(track);
+        final before = tester.widget<SetupSlider>(slider).label;
+        final drag = await tester.startGesture(
+          Offset(box.right - 40, box.center.dy),
+        );
+        // The first move only starts the drag.
+        await drag.moveBy(const Offset(-20, 0));
+        await tester.pump();
+        expect(tester.widget<SetupSlider>(slider).label, before);
+        await drag.moveBy(Offset(bpm * box.width / 270, 0));
+        await tester.pump();
+        expect(tester.getRect(track), box);
+        await drag.up();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (set == null) {
+          verifyNever(() => repository.setTempo(any()));
+        } else {
+          verify(() => repository.setTempo(set)).called(1);
+        }
+      });
+    }
   });
 
   group('playback', () {
