@@ -70,7 +70,6 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/pending_step.dart';
 import 'package:segno/looper/model/record_start.dart';
-import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart'
@@ -437,10 +436,6 @@ class ControlCubit({
       ?_instruments?.holdChanges.listen((_) {
         if (!isClosed) _pushProjected();
       }),
-      // Fade's Undo and Clear glow only while its times can be used.
-      fadeSettings.changes.listen((_) {
-        if (!isClosed) _pushProjected();
-      }),
     ];
     _eventsSub = _pedal.events.listen(_handleEvent);
     _statusSub = _pedal.statusChanges.listen(_onLinkStatus);
@@ -455,8 +450,6 @@ class ControlCubit({
         .map((_) => _projectBacking())
         .distinct()
         .listen(_onBackingProjection);
-    // Whether the click and the count-in can change lights their pedals.
-    _tempoSub = _tempo?.stream.listen((_) => _pushProjected());
     _looper.setFxReach(fxReachOf(state));
     _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
@@ -1557,7 +1550,6 @@ class ControlCubit({
   );
   late final StreamSubscription<TunerPreferences> _tunerSub;
   StreamSubscription<Object?>? _backingSub;
-  StreamSubscription<TempoState>? _tempoSub;
 
   // The player's failure count last told on the stage.
   int _toldBackingFailures = 0;
@@ -5577,8 +5569,6 @@ class ControlCubit({
       openFill: _sessionsOpenFill(),
       pressed: {..._pressedButtons.keys, if (_floorPickLit) ?_floorPicked},
       clearFilling: _clearFills.keys.toSet(),
-      fadeDurations: _footFadeActions.durations,
-      tempoSettings: _tempo?.state ?? const TempoState(),
       overdubRed: _overdubRed,
     );
     if (_floorPicked case final picked? when !_floorPickLit) {
@@ -5634,18 +5624,18 @@ class ControlCubit({
       return const {};
     }
     _syncCustomSession();
-    final result = <int, bool>{};
-    for (var channel = 0; channel < PedalStateFrame.trackCount; channel++) {
-      final button = kTrackSwitches[channel % ControlState.tracksPerBank];
-      result[channel] = _customFunctionFor(
-        button,
-        channel ~/ ControlState.tracksPerBank,
-        looper,
-      );
-    }
-    return result;
+    return {
+      for (var channel = 0; channel < PedalStateFrame.trackCount; channel++)
+        channel: ?_customFunctionFor(
+          kTrackSwitches[channel % ControlState.tracksPerBank],
+          channel ~/ ControlState.tracksPerBank,
+          looper,
+        ),
+    };
   }
 
+  /// Whether what each Custom pedal switches is on. A pedal with no on and
+  /// off, or with nothing to switch, is left out.
   Map<PedalButton, bool> _physicalCustomStates(
     LooperState looper,
     Map<int, bool> logical,
@@ -5656,13 +5646,15 @@ class ControlCubit({
     return {
       for (final button in PedalButton.values)
         if (button != PedalButton.mode && button != PedalButton.bank)
-          button: PedalBindingKey.isBankKeyed(button)
-              ? logical[state.bankBaseChannel + _trackIndex(button)] ?? false
+          button: ?PedalBindingKey.isBankKeyed(button)
+              ? logical[state.bankBaseChannel + _trackIndex(button)]
               : _customFunctionFor(button, state.activeBank, looper),
     };
   }
 
-  bool _customFunctionFor(PedalButton button, int bank, LooperState looper) {
+  /// Whether what [button] switches in [bank] is on, or null when neither its
+  /// Press nor its Hold has an on and off now.
+  bool? _customFunctionFor(PedalButton button, int bank, LooperState looper) {
     final key = PedalBindingKey(
       button: button,
       bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
@@ -5677,15 +5669,13 @@ class ControlCubit({
         )) {
       return true;
     }
-    final assigned = pair.press ?? pair.hold;
-    if (assigned == null || assigned is UnavailableAction) return false;
-    bool? isOn(ControlAction? action) => action == null
+    bool? isOn(ControlAction? action) =>
+        action == null || !state.rig.actionResolves(action)
         ? null
         : _customActionIsOn(action, _channelsForAction(action), looper);
     // A Press with no on and off, such as Stop, leaves the light to the Hold.
-    final own = isOn(assigned) ?? isOn(pair.hold);
-    // Nothing to be on or off: the pedal only glows, as one that can be used.
-    if (own == null) return false;
+    final own = isOn(pair.press) ?? isOn(pair.hold);
+    if (own == null) return null;
     final last = _customLastActions[key];
     if (last == null ||
         (last.action != pair.press && last.action != pair.hold)) {
@@ -5703,37 +5693,43 @@ class ControlCubit({
         own;
   }
 
-  /// Whether what [action] switches is on, or null for an action with no on
-  /// and off, such as Stop or opening a mode.
+  /// Whether what [action] switches is on, or null for one with nothing to
+  /// switch off: Stop, opening a mode, a track not selected, a note that
+  /// sounds only while held, or a track with nothing recorded.
   bool? _customActionIsOn(
     ControlAction action,
     List<int> channels,
     LooperState looper,
   ) {
-    bool everyTrack(bool Function(Track) enabled) =>
-        channels.isNotEmpty &&
-        channels.every(
-          (channel) =>
-              channel >= 0 &&
-              channel < looper.tracks.length &&
-              enabled(looper.tracks[channel]),
-        );
-    // Empty tracks cannot fade or turn around, so only recorded scope members
-    // count; at least one must hold material.
-    bool everyRecorded(bool Function(Track) enabled) {
-      final recorded = [
-        for (final channel in channels)
-          if (channel >= 0 &&
-              channel < looper.tracks.length &&
-              looper.tracks[channel].hasContent)
-            looper.tracks[channel],
-      ];
-      return recorded.isNotEmpty && recorded.every(enabled);
+    final recorded = [
+      for (final channel in channels)
+        if (channel >= 0 &&
+            channel < looper.tracks.length &&
+            looper.tracks[channel].hasContent)
+          looper.tracks[channel],
+    ];
+    // An empty track can be muted, and that shows; one that is not has
+    // nothing to be off.
+    bool? everyTrack(bool Function(Track) enabled) {
+      final on =
+          channels.isNotEmpty &&
+          channels.every(
+            (channel) =>
+                channel >= 0 &&
+                channel < looper.tracks.length &&
+                enabled(looper.tracks[channel]),
+          );
+      return on || recorded.isNotEmpty ? on : null;
     }
 
+    // Empty tracks cannot fade or turn around, so only recorded scope members
+    // count; at least one must hold material.
+    bool? everyRecorded(bool Function(Track) enabled) =>
+        recorded.isEmpty ? null : recorded.every(enabled);
+
     return switch (action) {
-      SelectTrackAction() =>
-        channels.isNotEmpty && state.cursor == channels.first,
+      SelectTrackAction(:final channel) =>
+        state.cursor == channel ? true : null,
       TrackOperationAction(operation: TrackOperation.mute) => everyTrack(
         (track) => track.muted,
       ),
@@ -5749,7 +5745,8 @@ class ControlCubit({
       CommandAction(command: ControlCommand.recordPerformance) =>
         _performanceArmed,
       // On while it sounds, which [_customFunctionFor] has read already.
-      InstrumentAction() => false,
+      InstrumentAction(:final hold) =>
+        hold == InstrumentHold.latch ? false : null,
       _ => null,
     };
   }
@@ -5907,7 +5904,6 @@ class ControlCubit({
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
     await _backingSub?.cancel();
-    await _tempoSub?.cancel();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();

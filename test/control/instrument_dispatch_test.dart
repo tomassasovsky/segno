@@ -150,7 +150,7 @@ void main() {
     test('its light goes dark when its instrument is removed, with nothing '
         'else happening', () async {
       control.link.hello();
-      await custom(ControlGesturePair(press: note(InstrumentHold.held)));
+      await custom(ControlGesturePair(press: note(InstrumentHold.latch)));
       expect(control.link.lastFrame!.isDim(PedalButton.track1), isTrue);
       await rig.settings.remove(keys);
       await pump();

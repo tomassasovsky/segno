@@ -278,7 +278,7 @@ final List<ControlInvariant> controlInvariants = [
       final available = pair.press != null || pair.hold != null;
       final lit = c.frame.isLit(button);
       // What is on lights, and what has no assignment is dark. Between the
-      // two a pedal may glow, or show the loop.
+      // two a pedal may be dim, or show the loop.
       if (c.pressed.contains(button) ||
           available && (c.physicalCustomStates[button] ?? false)) {
         if (!lit) return 'custom ${button.name} is on but its light is dark';

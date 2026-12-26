@@ -171,7 +171,7 @@ class FootTempoProjection extends Equatable {
   };
 
   /// Whether [action] would change something now, by the tempo panel's
-  /// rules: what a card, and a pedal's light, says of it.
+  /// rules: what a card says of it.
   bool available(FootTempoAction action) {
     if (refusalOf(action) != null) return false;
     final (min, max) = kTempoRange;
@@ -192,9 +192,8 @@ class FootTempoProjection extends Equatable {
     };
   }
 
-  /// Whether a press or a hold of [button] does something now: the screen's
-  /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here (`usablePedals`).
+  /// Whether a press or a hold of [button] does something now: what the
+  /// screen's card reads. Rec/Play and Stop do their looper jobs here.
   bool usable(PedalButton button) {
     final role = pedalRoles[button]!;
     final hold = role.hold;

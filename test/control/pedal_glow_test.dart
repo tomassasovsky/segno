@@ -5,11 +5,11 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_backing.dart';
+import 'package:segno/control/model/foot_bounce.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/model/tempo_state.dart';
-import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/pedal_lights.dart';
 
@@ -75,16 +75,10 @@ PedalStateFrame _frame(
   LooperState looper,
   ControlState overlay, {
   Set<PedalButton> pressed = const {},
-  TempoState tempoSettings = const TempoState(
-    clickModeReady: true,
-    recordStartReady: true,
-  ),
 }) => projectFrame(
   looper,
   overlay,
   pressed: pressed,
-  fadeDurations: FadeDurations(),
-  tempoSettings: tempoSettings,
   backing: overlay.mode == InteractionMode.backing
       ? FootBackingProjection(
           identical(looper, _empty) ? const BackingState() : _files,
@@ -93,7 +87,7 @@ PedalStateFrame _frame(
 );
 
 /// The ten pedals as they stand on the floor's list (Rec/Play, Stop, Undo,
-/// Mode, tracks 1 to 4, Clear, Bank): `#` on, `o` glowing, `.` dark.
+/// Mode, tracks 1 to 4, Clear, Bank): `#` on, `o` dim, `.` dark.
 String _floor(PedalStateFrame frame) => [
   for (final button in PedalButton.values)
     if (frame.isOn(button)) '#' else if (frame.isDim(button)) 'o' else '.',
@@ -120,25 +114,25 @@ ControlState _in(InteractionMode mode) => switch (mode) {
 };
 
 void main() {
-  group('on, glowing or dark', () {
+  group('on, dim or dark', () {
     for (final (mode, empty, recorded) in const [
-      (InteractionMode.record, 'o..##ooo.o', '#oo##ooooo'),
-      (InteractionMode.mute, '...#.....o', '#oo##oo.oo'),
-      (InteractionMode.fx, 'o..#.....o', '#oo##o...o'),
-      (InteractionMode.custom, 'ooo#ooo.oo', '#oo#ooo.oo'),
-      (InteractionMode.mixer, 'o..##....o', 'ooo##oo.oo'),
-      (InteractionMode.fade, 'o.o#....oo', 'ooo#ooo.oo'),
-      (InteractionMode.reverse, 'o..#.....o', 'oo.#ooo..o'),
-      (InteractionMode.speed, 'o..#......', 'oo##oooo..'),
-      (InteractionMode.tempo, 'o.o#ooo.o.', 'ooo#ooo.o.'),
-      (InteractionMode.transpose, '#..#.....o', '#oo##oo.oo'),
-      (InteractionMode.bounce, '...#....#o', '...#ooo.#o'),
-      (InteractionMode.backing, '...#......', '#oo##o..oo'),
-      (InteractionMode.peel, 'o..#.....o', 'oo.##....o'),
-      (InteractionMode.tuner, '.oo#oo..o.', '.oo#oo..o.'),
-      (InteractionMode.multiply, 'o..#oooo.o', 'ooo##ooooo'),
-      (InteractionMode.divide, 'o..#oooo.o', 'ooo##ooooo'),
-      (InteractionMode.sessions, 'o.o#......', 'ooo#......'),
+      (InteractionMode.record, '...##.....', '#..##.....'),
+      (InteractionMode.mute, '...#......', '#..##oo...'),
+      (InteractionMode.fx, '...#......', '#..##o....'),
+      (InteractionMode.custom, '...#......', '#..#......'),
+      (InteractionMode.mixer, '...##.....', '...##.....'),
+      (InteractionMode.fade, '...#......', '...#ooo...'),
+      (InteractionMode.reverse, '...#......', '...#ooo...'),
+      (InteractionMode.speed, '...#......', '...##.....'),
+      (InteractionMode.tempo, '...#.oo...', '...#.oo...'),
+      (InteractionMode.transpose, '#..#......', '#..##.....'),
+      (InteractionMode.bounce, '...#....#.', '...#....#.'),
+      (InteractionMode.backing, '...#......', '#..##.....'),
+      (InteractionMode.peel, '...#......', '...##.....'),
+      (InteractionMode.tuner, '.o.##.....', '.o.##.....'),
+      (InteractionMode.multiply, '...#......', '...##.....'),
+      (InteractionMode.divide, '...#......', '...##.....'),
+      (InteractionMode.sessions, '...#......', '...#......'),
     ]) {
       test(mode.name, () {
         expect(_floor(_frame(_empty, _in(mode))), empty);
@@ -147,56 +141,111 @@ void main() {
     }
   });
 
-  test('Tempo: the click and the count-in are on, and a locked tempo or '
-      'setting is dark', () {
-    const running = EngineStatus(isConnected: true, devicePresent: true);
-    LooperState at(double bpm, [TempoFollowState? follow]) => LooperState(
-      status: running,
-      transport: TransportState(
-        tempoBpm: bpm,
-        tempoSource: TempoSource.manual,
-        clickMode: ClickMode.playRec,
-        countInBars: 2,
-      ),
-      tempoFollow: follow ?? TempoFollowState.free,
-    );
+  test('Tempo: the click and the count-in are full while on, dim while '
+      'off', () {
     const overlay = ControlState(mode: InteractionMode.tempo);
-    expect(_floor(_frame(at(120), overlay)), 'o.o#o##oo.');
-    // At a limit the pedal's other gesture still works.
-    expect(_floor(_frame(at(300), overlay)), 'o.o#o##oo.');
-    expect(_floor(_frame(at(30), overlay)), 'o..#o##oo.');
-    expect(
-      _floor(_frame(at(120, TempoFollowState.busy), overlay)),
-      'o..#.##...',
+    LooperState at(ClickMode click, int bars) => LooperState(
+      transport: TransportState(clickMode: click, countInBars: bars),
     );
-    expect(
-      _floor(
-        _frame(
-          const LooperState(status: running),
-          overlay,
-          tempoSettings: const TempoState(),
-        ),
-      ),
-      'o.o#o...o.',
+    expect(_floor(_frame(at(ClickMode.playRec, 0), overlay)), '...#.#o...');
+    expect(_floor(_frame(at(ClickMode.off, 2), overlay)), '...#.o#...');
+  });
+
+  test('Fade and Reverse: a track faded out or turned around is full', () {
+    const looper = LooperState(
+      tracks: [
+        Track(state: TrackState.playing, lengthFrames: 48000, reversed: true),
+        Track(channel: 1, state: TrackState.overdubbing, lengthFrames: 48000),
+        Track(channel: 2, state: TrackState.recording, lengthFrames: 48000),
+      ],
     );
-    // Stopped, only what the app itself keeps still changes.
+    expect(_floor(_frame(looper, _in(InteractionMode.reverse))), '...##o....');
+    expect(_floor(_frame(looper, _in(InteractionMode.fade))), '...#oo....');
+  });
+
+  test('Mute: a stopped track is dim while others play and while it would '
+      'not come back, and full while it would', () {
+    const looper = LooperState(
+      tracks: [Track(state: TrackState.stopped, lengthFrames: 48000)],
+    );
+    const parked = ControlState(mode: InteractionMode.mute);
+    expect(_frame(looper, parked).isDim(PedalButton.track1), isTrue);
     expect(
-      _floor(
-        _frame(
-          const LooperState(
-            transport: TransportState(
-              tempoBpm: 120,
-              tempoSource: TempoSource.manual,
-            ),
-          ),
-          overlay,
-        ),
-      ),
-      'o..#.oo...',
+      _frame(
+        looper,
+        const ControlState(mode: InteractionMode.mute, parkedResume: {0}),
+      ).isOn(PedalButton.track1),
+      isTrue,
     );
   });
 
-  test('a glow is dimmer than the same pedal on or held', () {
+  test('Transpose: Rec/Play is dim while Transpose is off', () {
+    final frame = _frame(
+      const LooperState(transposeBypass: true),
+      _in(InteractionMode.transpose),
+    );
+    expect(frame.isDim(PedalButton.recPlay), isTrue);
+  });
+
+  test('Bounce: Clear is dim while its option is off, and dark once done', () {
+    PedalStateFrame at(FootBounceStep step) => _frame(
+      _recorded,
+      ControlState(
+        mode: InteractionMode.bounce,
+        footBounce: FootBounceSelection(step: step, keepSources: false),
+      ),
+    );
+    expect(at(FootBounceStep.destination).isDim(PedalButton.clear), isTrue);
+    expect(at(FootBounceStep.bouncing).isLit(PedalButton.clear), isFalse);
+    expect(at(FootBounceStep.done).isLit(PedalButton.clear), isFalse);
+  });
+
+  group('FX: a bound Clear', () {
+    PedalStateFrame frame(FxTargetReading? press, {FxTargetReading? hold}) {
+      final reading = (
+        lit: false,
+        stale: press == null,
+        press: press,
+        hold: hold,
+      );
+      return projectFrame(
+        _recorded,
+        ControlState(
+          mode: InteractionMode.fx,
+          globalBindings: PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.clear),
+              target: const FxChainTarget(FxAddress(stage: FxStage.input))
+                  .canonicalString(),
+              holdTarget: const FxChainTarget(FxAddress(stage: FxStage.track))
+                  .canonicalString(),
+            ),
+          ]),
+          fxSwitches: {PedalButton.clear: reading},
+        ),
+        boundSwitches: {PedalButton.clear: reading},
+      );
+    }
+
+    test('is dim while its effects are off or not heard', () {
+      expect(
+        frame((on: false, sounds: false)).isDim(PedalButton.clear),
+        isTrue,
+      );
+      expect(frame((on: true, sounds: false)).isDim(PedalButton.clear), isTrue);
+    });
+
+    test('follows its Hold when the Press target is gone, and is dark with '
+        'both gone', () {
+      expect(
+        frame(null, hold: (on: false, sounds: false)).isDim(PedalButton.clear),
+        isTrue,
+      );
+      expect(frame(null).isLit(PedalButton.clear), isFalse);
+    });
+  });
+
+  test('a dim light is dimmer than the same pedal on or held', () {
     for (final mode in InteractionMode.values) {
       final frame = _frame(_recorded, _in(mode));
       final held = _frame(
@@ -218,48 +267,17 @@ void main() {
     }
   });
 
-  test('a glow is half the colour the pedal lights in, chosen ones '
+  test('a dim light is half the colour the pedal lights in, chosen ones '
       'included', () {
     const chosen = PedalColor(200, 40, 0);
     final overlay = ControlState(
+      mode: InteractionMode.mute,
       pedalSetup: const PedalSetup().copyWith(
-        leds: const PedalLedMap().withColour(PedalLight.selected, chosen),
+        leds: const PedalLedMap().withColour(PedalLight.playing, chosen),
       ),
     );
     final frame = _frame(_recorded, overlay);
     expect(frame.colorFor(PedalButton.track1), chosen);
     expect(frame.colorFor(PedalButton.track2), const PedalColor(100, 20, 0));
-  });
-
-  test('Record: Clear is dark for a track only armed, and glows for one '
-      'undone to empty', () {
-    PedalStateFrame frame(Track track) =>
-        _frame(LooperState(tracks: [track]), const ControlState());
-    expect(frame(const Track(pending: true)).isLit(PedalButton.clear), isFalse);
-    expect(frame(const Track(redoDepth: 1)).isDim(PedalButton.clear), isTrue);
-  });
-
-  test('Record: Undo glows for a layer to bring back too', () {
-    final frame = _frame(
-      const LooperState(
-        tracks: [
-          Track(state: TrackState.playing, lengthFrames: 48000, redoDepth: 1),
-        ],
-      ),
-      const ControlState(),
-    );
-    expect(frame.isDim(PedalButton.undo), isTrue);
-  });
-
-  test('Record: Stop is dark once the armed track is stopped and muted', () {
-    final frame = _frame(
-      const LooperState(
-        tracks: [
-          Track(state: TrackState.stopped, lengthFrames: 48000, muted: true),
-        ],
-      ),
-      const ControlState(),
-    );
-    expect(frame.isLit(PedalButton.stop), isFalse);
   });
 }

@@ -137,14 +137,12 @@ class FootFxPedal extends Equatable {
     final press => isOwnChain(press) && effects.isEmpty,
   };
 
-  /// Whether the press or the hold switches something now: not an empty
-  /// chain, nor a target that is gone, which only answers with its notice.
-  bool get usable => switch (role) {
-    FootFxRole.exit || FootFxRole.bank => true,
-    FootFxRole.looper || FootFxRole.inert => false,
-    FootFxRole.binding || FootFxRole.trackChain =>
-      press?.reading != null && !emptyChain || hold?.reading != null,
-  };
+  /// Whether the press or the hold switches something that is not heard now:
+  /// not an empty chain, nor a target that is gone.
+  bool get switchesOff => [
+    if (!emptyChain) press?.reading,
+    hold?.reading,
+  ].nonNulls.any((reading) => !reading.sounds);
 
   @override
   List<Object?> get props => [button, role, press, hold, channel, effects];

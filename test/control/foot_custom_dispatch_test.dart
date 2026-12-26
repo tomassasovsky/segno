@@ -431,12 +431,9 @@ void main() {
         expect(rig.store.values['pedal.setup'], PedalSetup.fresh.encode());
         rig.control.setMode(InteractionMode.custom);
         await _pump();
-        // Every editable switch is published to the face; none is lit
-        // until a contact or the state its action shows.
-        expect(rig.control.state.customLit.keys.toSet(), {
-          for (final button in PedalButton.values)
-            if (!PedalBindingKey.unbindable.contains(button)) button,
-        });
+        // The default map only acts once or opens modes: nothing is on or
+        // off.
+        expect(rig.control.state.customLit, isEmpty);
       } finally {
         await rig.close();
       }
@@ -580,7 +577,7 @@ void main() {
         }
       }
 
-      expect(rig.control.state.customLit[PedalButton.clear], isFalse);
+      expect(rig.control.state.customLit[PedalButton.clear], isNull);
       expectParity();
       await rig.stomp(PedalButton.clear);
       expect(rig.control.state.cursor, 1);
@@ -588,7 +585,7 @@ void main() {
       expectParity();
       rig.control.selectTrack(0);
       await _pump();
-      expect(rig.control.state.customLit[PedalButton.clear], isFalse);
+      expect(rig.control.state.customLit[PedalButton.clear], isNull);
       expectParity();
       // Outside Custom the face is gone and nothing is published.
       rig.control.setMode(InteractionMode.record);

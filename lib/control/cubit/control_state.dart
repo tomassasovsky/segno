@@ -245,7 +245,8 @@ class ControlState extends Equatable {
 
   /// Which Custom switches are on: what the cubit projects the switch LEDs
   /// from in Custom mode, published so the face cannot disagree with the
-  /// plate (#1229). Empty outside Custom mode. Derived by the cubit
+  /// plate (#1229). A switch with no on and off is left out. Empty outside
+  /// Custom mode. Derived by the cubit
   /// on every projection, never edited.
   final Map<PedalButton, bool> customLit;
 
