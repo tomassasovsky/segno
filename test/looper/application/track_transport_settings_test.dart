@@ -12,7 +12,10 @@ class _Store extends FakeKeyValueStore {
 
   @override
   Future<void> setString(String key, String value) async {
-    if (fail) throw StateError('disk full');
+    if (fail) {
+      await pumpEventQueue();
+      throw StateError('disk full');
+    }
     return await super.setString(key, value);
   }
 }
@@ -67,6 +70,15 @@ void main() {
     store.fail = true;
     expect(await settings.setStop(TrackStop.fade), isFalse);
     expect(settings.live.stop, TrackStop.end);
+  });
+
+  test('a failed write leaves the other settings alone', () async {
+    store.fail = true;
+    final stop = settings.setStop(TrackStop.fade);
+    store.fail = false;
+    expect(await settings.setStart(TrackStart.aligned), isTrue);
+    expect(await stop, isFalse);
+    expect(settings.live, const TrackTransport(start: TrackStart.aligned));
   });
 
   test('the cubit shows each change and leaves the owner open', () async {

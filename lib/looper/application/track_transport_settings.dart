@@ -96,33 +96,44 @@ class TrackTransportSettings {
   /// Sets how a stopped track starts. Completes false, with the previous
   /// value restored, when the write fails; so do the two below.
   Future<bool> setStart(TrackStart start) => _write(
-    _live.copyWith(start: start),
-    () => _settings.saveTrackStart(start.name),
+    start,
+    read: (live) => live.start,
+    apply: (live, value) => live.copyWith(start: value),
+    save: () => _settings.saveTrackStart(start.name),
   );
 
   /// Sets when a track that is stopped falls silent.
   Future<bool> setStop(TrackStop stop) => _write(
-    _live.copyWith(stop: stop),
-    () => _settings.saveTrackStop(stop.name),
+    stop,
+    read: (live) => live.stop,
+    apply: (live, value) => live.copyWith(stop: value),
+    save: () => _settings.saveTrackStop(stop.name),
   );
 
   /// Sets what STOP does in Tracks mode.
   Future<bool> setStopInTracks(StopInTracks stopInTracks) => _write(
-    _live.copyWith(stopInTracks: stopInTracks),
-    () => _settings.saveStopInTracks(stopInTracks.name),
+    stopInTracks,
+    read: (live) => live.stopInTracks,
+    apply: (live, value) => live.copyWith(stopInTracks: value),
+    save: () => _settings.saveStopInTracks(stopInTracks.name),
   );
 
-  Future<bool> _write(TrackTransport next, Future<void> Function() save) async {
+  Future<bool> _write<T>(
+    T value, {
+    required T Function(TrackTransport live) read,
+    required TrackTransport Function(TrackTransport live, T value) apply,
+    required Future<void> Function() save,
+  }) async {
     if (_closed) return false;
-    if (next == _live) return true;
-    final previous = _live;
-    _set(next);
+    final previous = read(_live);
+    if (value == previous) return true;
+    _set(apply(_live, value));
     try {
       await save();
       return true;
     } on Object {
-      // Only undo our own value: a later accepted write stays.
-      if (_live == next) _set(previous);
+      // Only undo our own value: a later write, of this one or another, stays.
+      if (read(_live) == value) _set(apply(_live, previous));
       return false;
     }
   }
