@@ -5,6 +5,7 @@
  * The wave moves every 16 frames and the gain in a straight line between.
  */
 #include "instrument_fx_dsp.h"
+#include "instrument_fx_lfo.h"
 
 enum { APN_EVERY = 16, APN_WAVE = 512 };
 
@@ -30,12 +31,6 @@ typedef struct auto_pan {
   apn_side side[2];
   float wave[APN_WAVE + 1];
 } auto_pan;
-
-/* Beats a cycle. */
-static const float kApnBeats[22] = {
-    1.0f / 16.0f, 1.0f / 12.0f, 1.0f / 8.0f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 2.0f / 3.0f,
-    0.75f,        1.0f,         1.25f,       4.0f / 3.0f, 1.5f,  2.0f,        3.0f, 4.0f,
-    6.0f,         8.0f,         12.0f,       16.0f,       24.0f, 32.0f};
 
 static size_t apn_size(int32_t sample_rate) {
   (void)sample_rate;
@@ -107,7 +102,7 @@ static void apn_coefficients(auto_pan* d) {
   const float* v = d->v.now;
   float left = v[LE_IFX_APN_RATE], right = left;
   if (apn_is(d, LE_IFX_APN_SYNC)) {
-    left = right = d->beats / kApnBeats[(int)v[LE_IFX_APN_BEATS]];
+    left = right = d->beats / kFxLfoBeats[(int)v[LE_IFX_APN_BEATS]];
   } else if (apn_is(d, LE_IFX_APN_SPIN_ON)) {
     right = left + left * v[LE_IFX_APN_SPIN];
   }

@@ -6,6 +6,7 @@
  */
 #include "instrument_fx_circuits.h"
 #include "instrument_fx_dsp.h"
+#include "instrument_fx_lfo.h"
 
 enum { OAF_FILTER_EVERY = 10, OAF_WAVE_EVERY = 100, OAF_WAVE = 512 };
 enum { OAF_CLEAN, OAF_OSR, OAF_MS2, OAF_SMP, OAF_PRD };
@@ -135,11 +136,7 @@ static int oaf_is(const old_auto_filter* d, int32_t p) { return d->v.now[p] >= 0
 
 /* ---- the settings ---- */
 
-/* Beats a cycle, and between the takes of the held wave. */
-static const float kOafBeats[22] = {
-    1.0f / 16.0f, 1.0f / 12.0f, 1.0f / 8.0f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.5f, 2.0f / 3.0f,
-    0.75f,        1.0f,         1.25f,       4.0f / 3.0f, 1.5f,  2.0f,        3.0f, 4.0f,
-    6.0f,         8.0f,         12.0f,       16.0f,       24.0f, 32.0f};
+/* Beats between the takes of the held wave. */
 static const float kOafGrid[10] = {0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
 
 static int oaf_quantizes(const old_auto_filter* d) {
@@ -150,7 +147,7 @@ static void oaf_rates(old_auto_filter* d) {
   const float* v = d->v.now;
   const int sync = oaf_is(d, LE_IFX_OAF_LFO_SYNC);
   const float hz =
-      sync ? d->beats / kOafBeats[(int)v[LE_IFX_OAF_LFO_BEATS]] : v[LE_IFX_OAF_LFO_RATE];
+      sync ? d->beats / kFxLfoBeats[(int)v[LE_IFX_OAF_LFO_BEATS]] : v[LE_IFX_OAF_LFO_RATE];
   const float steps = d->rate / (float)OAF_WAVE_EVERY;
   const float spin = !sync && oaf_is(d, LE_IFX_OAF_LFO_SPIN_ON) ? v[LE_IFX_OAF_LFO_SPIN] : 0.0f;
   d->by[0] = (float)OAF_WAVE * hz / steps;
@@ -227,32 +224,6 @@ static void oaf_step(old_auto_filter* d) {
 
 /* ---- the wave ---- */
 
-/* Where a table of the wave has it, in 512 steps a cycle. */
-static float oaf_point(int kind, int32_t i) {
-  const float x = (float)i;
-  switch (kind) {
-    case 0:
-      return le_sinf(0.012271847f * x);
-    case 1:
-      return i < 256 || i == OAF_WAVE ? 1.0f : -1.0f;
-    case 2:
-      return i < 256 ? -1.0f + x / 128.0f : 1.0f - (x - 256.0f) / 128.0f;
-    case 3:
-      return i >= OAF_WAVE - 1 ? -1.0f : -1.0f + 0.0039138943f * x;
-    default:
-      return i >= OAF_WAVE - 1 ? 1.0f : 1.0f - 0.0039138943f * x;
-  }
-}
-
-static float oaf_draw(oaf_channel* c) {
-  c->seed = c->seed * 0x19660Du + 0x3C6EF35Fu;
-  const union {
-    uint32_t i;
-    float f;
-  } u = {0x3F800000u | (c->seed & 0x007FFFFFu)};
-  return 2.0f * u.f - 3.0f;
-}
-
 /* What side `k`'s wave says. */
 static float oaf_wave(const old_auto_filter* d, int k) {
   const int kind = (int)d->v.now[LE_IFX_OAF_LFO_WAVE];
@@ -261,8 +232,8 @@ static float oaf_wave(const old_auto_filter* d, int k) {
   if (kind == OAF_RANDOM) return c->drawn;
   int32_t i = (int32_t)c->phase;
   if (i > OAF_WAVE - 1) i = OAF_WAVE - 1;
-  const float a = oaf_point(kind, i);
-  return a + (c->phase - (float)i) * (oaf_point(kind, i + 1) - a);
+  const float a = fx_lfo_point(kind, i);
+  return a + (c->phase - (float)i) * (fx_lfo_point(kind, i + 1) - a);
 }
 
 /* The next value of side `k`'s wave. */
@@ -274,7 +245,7 @@ static float oaf_wave_next(old_auto_filter* d, int k) {
   c->clock += 4.0f * d->by[k] / (float)OAF_WAVE;
   if (c->clock > 1.0f) {
     c->clock -= floorf(c->clock);
-    c->drawn = oaf_draw(c);
+    c->drawn = fx_white(&c->seed);
   }
   return oaf_wave(d, k);
 }

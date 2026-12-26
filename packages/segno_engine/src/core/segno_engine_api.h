@@ -7048,6 +7048,10 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_TUBE 28 /* le_ifx_tube_param */
 #define LE_INST_FX_VINYL 29 /* le_ifx_vinyl_param */
 #define LE_INST_FX_GATE 30 /* le_ifx_gate_param */
+#define LE_INST_FX_OLD_FLANGER 31 /* le_ifx_old_flanger_param */
+#define LE_INST_FX_OLD_PHASER 32 /* le_ifx_old_phaser_param */
+#define LE_INST_FX_OLD_REDUX 33 /* le_ifx_old_redux_param */
+#define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7840,6 +7844,110 @@ typedef enum le_ifx_gate_param {
   LE_IFX_GAT_EQ_GAIN, /* -15..15 dB, 0 */
   LE_IFX_GAT_PARAMS
 } le_ifx_gate_param;
+
+/* LE_INST_FX_OLD_FLANGER's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_flanger_param {
+  LE_IFX_OFL_ON = 0,
+  LE_IFX_OFL_TIME, /* 0.1..7 ms, 2.5 */
+  LE_IFX_OFL_FEEDBACK, /* 0..0.99, 0.9 */
+  LE_IFX_OFL_POSITIVE, /* the feedback, 1 */
+  LE_IFX_OFL_DRY_WET, /* 0..1, 1 */
+  LE_IFX_OFL_HIGH_PASS, /* 20..5000 Hz, 100 */
+  LE_IFX_OFL_HIGH_QUALITY, /* the delay is never under 8 frames, 0 */
+  LE_IFX_OFL_ENV_AMOUNT, /* how far the level moves it, -1..1, 0 */
+  LE_IFX_OFL_ATTACK, /* 0.1..30 ms, 6 */
+  LE_IFX_OFL_RELEASE, /* 0.1..400 ms, 200 */
+  LE_IFX_OFL_LFO_AMOUNT, /* 0..1, 1 */
+  LE_IFX_OFL_LFO_WAVE, /* sine, square, triangle, saw up or down, random, sine, 0..6; 0 */
+  LE_IFX_OFL_LFO_RATE, /* 0.01..90 Hz, 1 */
+  LE_IFX_OFL_LFO_SYNC, /* at the tempo, 0 */
+  LE_IFX_OFL_LFO_BEATS, /* a cycle, 1/64 to 8 bars, 0..21; 4 */
+  LE_IFX_OFL_LFO_SPIN_ON, /* the right side at another rate, not another phase; 0 */
+  LE_IFX_OFL_LFO_SPIN, /* how much faster, 0..0.5, 0 */
+  LE_IFX_OFL_LFO_PHASE, /* of the right side, 0..360 degrees, 180 */
+  LE_IFX_OFL_LFO_OFFSET, /* of a cycle at the tempo, 0..360 degrees, 0 */
+  LE_IFX_OFL_LFO_ON, /* 1 */
+  LE_IFX_OFL_LFO_WIDTH, /* of the random wave, 0..1, 0.5 */
+  LE_IFX_OFL_PARAMS
+} le_ifx_old_flanger_param;
+
+/* LE_INST_FX_OLD_PHASER's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_phaser_param {
+  LE_IFX_OPH_ON = 0,
+  LE_IFX_OPH_POLES, /* 1..8, 4 */
+  LE_IFX_OPH_SPACE, /* all-passes of two poles, not one; 1 */
+  LE_IFX_OPH_FREQUENCY, /* 70..18500 Hz, 1000 */
+  LE_IFX_OPH_COLOR, /* 0..1, 0.5 */
+  LE_IFX_OPH_FEEDBACK, /* 0..0.99, 0 */
+  LE_IFX_OPH_DRY_WET, /* 0..1, 1 */
+  LE_IFX_OPH_ENV_AMOUNT, /* how far the level moves it, -1..1, 0 */
+  LE_IFX_OPH_ATTACK, /* 0.1..30 ms, 6 */
+  LE_IFX_OPH_RELEASE, /* 0.1..400 ms, 200 */
+  LE_IFX_OPH_LFO_AMOUNT, /* 0..1, 0 */
+  LE_IFX_OPH_LFO_WAVE, /* sine, square, triangle, saw up or down, random, sine, 0..6; 0 */
+  LE_IFX_OPH_LFO_RATE, /* 0.01..90 Hz, 1 */
+  LE_IFX_OPH_LFO_SYNC, /* at the tempo, 0 */
+  LE_IFX_OPH_LFO_BEATS, /* a cycle, 1/64 to 8 bars, 0..21; 4 */
+  LE_IFX_OPH_LFO_SPIN_ON, /* the right side at another rate, not another phase; 0 */
+  LE_IFX_OPH_LFO_SPIN, /* how much faster, 0..0.5, 0 */
+  LE_IFX_OPH_LFO_PHASE, /* of the right side, 0..360 degrees, 180 */
+  LE_IFX_OPH_LFO_OFFSET, /* of a cycle at the tempo, 0..360 degrees, 0 */
+  LE_IFX_OPH_LFO_ON, /* 1 */
+  LE_IFX_OPH_LFO_WIDTH, /* of the random wave, 0..1, 0.5 */
+  LE_IFX_OPH_PARAMS
+} le_ifx_old_phaser_param;
+
+/* LE_INST_FX_OLD_REDUX's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_redux_param {
+  LE_IFX_ORX_ON = 0,
+  LE_IFX_ORX_BITS_ON, /* 0 */
+  LE_IFX_ORX_BITS, /* 1..16, 16 */
+  LE_IFX_ORX_HARD_ON, /* holds whole frames, 1 */
+  LE_IFX_ORX_HARD, /* frames, 1..200, 1 */
+  LE_IFX_ORX_SOFT, /* frames and parts of one, 1..20, 1 */
+  LE_IFX_ORX_PARAMS
+} le_ifx_old_redux_param;
+
+/* LE_INST_FX_FILTER_DELAY's parameters: each one's range, then its default. */
+typedef enum le_ifx_filter_delay_param {
+  LE_IFX_FDL_ON = 0,
+  LE_IFX_FDL_IN_1, /* the tap hears its side */
+  LE_IFX_FDL_FILTER_1, /* 1 */
+  LE_IFX_FDL_FREQUENCY_1, /* 50..18000 Hz */
+  LE_IFX_FDL_WIDTH_1, /* 0.5..9 octaves, 4 */
+  LE_IFX_FDL_SYNC_1, /* at the tempo, 1 */
+  LE_IFX_FDL_BEATS_1, /* 1 to 6, 8 or 16 sixteenths, 0..7 */
+  LE_IFX_FDL_SWING_1, /* a part of that time, -0.333..0.333, 0 */
+  LE_IFX_FDL_TIME_1, /* 1..999 ms, 10 */
+  LE_IFX_FDL_FEEDBACK_1, /* 0..1 */
+  LE_IFX_FDL_PAN_1, /* -1..1 */
+  LE_IFX_FDL_VOLUME_1, /* an amplitude, 0..1.995, 1.585 */
+  LE_IFX_FDL_IN_2, /* as the first, of both sides */
+  LE_IFX_FDL_FILTER_2, /* 1 */
+  LE_IFX_FDL_FREQUENCY_2, /* 50..18000 Hz */
+  LE_IFX_FDL_WIDTH_2, /* 0.5..9 octaves, 4 */
+  LE_IFX_FDL_SYNC_2, /* at the tempo, 1 */
+  LE_IFX_FDL_BEATS_2, /* 1 to 6, 8 or 16 sixteenths, 0..7 */
+  LE_IFX_FDL_SWING_2, /* a part of that time, -0.333..0.333, 0 */
+  LE_IFX_FDL_TIME_2, /* 1..999 ms, 10 */
+  LE_IFX_FDL_FEEDBACK_2, /* 0..1 */
+  LE_IFX_FDL_PAN_2, /* -1..1 */
+  LE_IFX_FDL_VOLUME_2, /* an amplitude, 0..1.995, 1.585 */
+  LE_IFX_FDL_IN_3, /* and of the right */
+  LE_IFX_FDL_FILTER_3, /* 1 */
+  LE_IFX_FDL_FREQUENCY_3, /* 50..18000 Hz */
+  LE_IFX_FDL_WIDTH_3, /* 0.5..9 octaves, 4 */
+  LE_IFX_FDL_SYNC_3, /* at the tempo, 1 */
+  LE_IFX_FDL_BEATS_3, /* 1 to 6, 8 or 16 sixteenths, 0..7 */
+  LE_IFX_FDL_SWING_3, /* a part of that time, -0.333..0.333, 0 */
+  LE_IFX_FDL_TIME_3, /* 1..999 ms, 10 */
+  LE_IFX_FDL_FEEDBACK_3, /* 0..1 */
+  LE_IFX_FDL_PAN_3, /* -1..1 */
+  LE_IFX_FDL_VOLUME_3, /* an amplitude, 0..1.995, 1.585 */
+  LE_IFX_FDL_DRY, /* an amplitude, 0..1.995, 1.585 */
+  LE_IFX_FDL_MODE, /* how a new time is reached: a tape, a fade or a jump, 0..2; 1 */
+  LE_IFX_FDL_PARAMS
+} le_ifx_filter_delay_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 96
