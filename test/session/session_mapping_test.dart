@@ -12,6 +12,7 @@ import 'package:instrument_repository/instrument_repository.dart'
         AbletonSound,
         ChainPad,
         ChainRange,
+        ChainRests,
         ComputerKeys,
         Instrument,
         InstrumentsWorkingCopy,
@@ -1969,6 +1970,10 @@ void main() {
                   presetName: 'Kick',
                   values: {'Volume': 1},
                 ),
+                noteEffects: [
+                  AbletonEffect(device: 'MidiPitcher', values: {'Pitch': 12}),
+                ],
+                rests: ChainRests(modulation: 0.5, pressure: 0, slide: 1),
                 pad: ChainPad(note: 36, plays: 60, choke: 1),
                 output: 0,
                 sends: [0, 0.5],
