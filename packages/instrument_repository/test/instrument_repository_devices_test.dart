@@ -884,6 +884,173 @@ void main() {
     });
   });
 
+  group('a rack', () {
+    final held = <String>{};
+    late InstrumentRepository player;
+    late StreamController<EngineSnapshot> ticks;
+
+    setUp(() {
+      held
+        ..clear()
+        ..addAll(['Samples/Kick.wav', 'Samples/Hall.wav']);
+      ticks = StreamController<EngineSnapshot>();
+      player = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        samples: (place) async => held.contains(place)
+            ? LiveSample(channels: 2, sampleRate: 44100, int16: Int16List(8))
+            : null,
+        wavetables: (name) async => Float32List(kWavetableFrame),
+      );
+    });
+
+    tearDown(() async {
+      await player.dispose();
+      await ticks.close();
+    });
+
+    Future<void> settle() async {
+      ticks.add(engine.snapshot());
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    AbletonSound device(
+      String name, {
+      List<SampleZone> zones = const [],
+      List<String> wavetables = const [],
+    }) => AbletonSound(
+      device: name,
+      presetName: '',
+      values: {
+        for (final range in abletonDevices[name]!.parameters)
+          range.name: range.min,
+      },
+      zones: zones,
+      wavetables: wavetables,
+    );
+    SampleZone zone(String device, String place) => SampleZone(
+      place: place,
+      values: {
+        for (final range in abletonDevices[device]!.zoneParameters)
+          range.name: range.max,
+      },
+    );
+    AbletonSound kit() => AbletonSound(
+      device: 'DrumGroupDevice',
+      presetName: 'Kit',
+      values: const {},
+      chains: [
+        AbletonChain(
+          sound: device(
+            'MultiSampler',
+            zones: [zone('MultiSampler', 'Samples/Kick.wav')],
+          ),
+          pad: const ChainPad(note: 36, plays: 60),
+          output: 0,
+        ),
+        AbletonChain(
+          sound: device(
+            'InstrumentImpulse',
+            zones: [
+              zone('InstrumentImpulse', 'Samples/Kick.wav'),
+              zone('InstrumentImpulse', 'Samples/Lost.wav'),
+            ],
+          ),
+        ),
+        AbletonChain(
+          sound: device('InstrumentVector', wavetables: const ['', 'Saw']),
+        ),
+      ],
+      returns: [
+        AbletonReturn(
+          effects: [
+            AbletonEffect(
+              device: 'Hybrid',
+              values: effectOf('Hybrid').values,
+              samples: const ['Samples/Hall.wav'],
+            ),
+          ],
+        ),
+      ],
+      effects: [effectOf('Reverb')],
+    );
+
+    test('is handed over with all it plays, once', () async {
+      final sound = kit();
+      expect(player.plays(sound), isTrue);
+      expect(player.apply(copyOf(sound)), EngineResult.ok);
+      await settle();
+      expect(engine.simulatedDevice(2), InstrumentDevice.rack);
+      expect(engine.simulatedEffects(2), hasLength(1));
+      final [kick, pads, table, hall] = engine.simulatedRack(2);
+      expect(kick.zones.single.int16, hasLength(8));
+      expect(kick.samples, isEmpty);
+      expect(kick.out, 0);
+      expect(pads.zones, isEmpty);
+      expect(pads.samples, hasLength(1));
+      expect(
+        [for (final table in table.wavetables) table.length],
+        [0, kWavetableFrame],
+      );
+      expect(hall.effects.single.sound!.frames, 4);
+      engine.instrumentCalls.clear();
+      await settle();
+      player.apply(copyOf(sound));
+      await settle();
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentRack')));
+
+      // A sample copied in later.
+      await player.retryMissingSamples();
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentRack')));
+      held.add('Samples/Lost.wav');
+      await player.retryMissingSamples();
+      await settle();
+      expect(engine.simulatedRack(2)[1].samples, hasLength(2));
+
+      // An engine that starts over is handed it again.
+      engine.resetSimulatedInstruments();
+      await settle();
+      expect(engine.instrumentCalls, contains('setInstrumentRack'));
+
+      // A slot that plays another device lets it go.
+      player.apply(copyOf(driftSound()));
+      await settle();
+      expect(engine.simulatedRack(2), isEmpty);
+    });
+
+    test('asked for while another is read, the last stands', () async {
+      await settle();
+      final first = kit();
+      final second = AbletonSound(
+        device: 'InstrumentGroupDevice',
+        presetName: 'Two',
+        values: const {},
+        chains: [AbletonChain(sound: driftSound())],
+      );
+      player
+        ..apply(copyOf(first))
+        ..apply(copyOf(second));
+      await settle();
+      expect(engine.simulatedRack(2), hasLength(1));
+    });
+
+    test('with a part this build does not play is silent', () async {
+      const wrong = AbletonSound(
+        device: 'DrumGroupDevice',
+        presetName: 'Kit',
+        values: {'On': 1},
+      );
+      expect(player.plays(wrong), isFalse);
+      player.apply(copyOf(wrong));
+      await settle();
+      expect(engine.simulatedDevice(2), isNull);
+      expect(player.state.unavailable, {'a'});
+    });
+  });
+
   test('drafts are refused where they do not belong', () async {
     repository.apply(copyOf(driftSound()));
     await pump();
