@@ -90,6 +90,8 @@ import 'package:segno_engine/segno_engine.dart'
         TrackEffectType,
         TrackHistory,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         encodeTrackEffects,
         fxPreCount,
@@ -3319,6 +3321,8 @@ class LooperRepository {
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
               pendingTrigger: ArmTrigger.fromCode(s.tracks[i].pendingTrigger),
+              wait: s.tracks[i].wait?.toRepo,
+              waitProgress: s.tracks[i].waitProgress,
               lengthPresetBars: _effectiveLengthPreset(i),
               lengthPresetOverride: _trackLengthPreset[i],
               recordTimingOverride: _trackRecordTiming[i],
@@ -4940,6 +4944,27 @@ class LooperRepository {
   EngineResult stopTrack({int channel = 0}) =>
       _engine.stopTrack(channel: channel).toRepo;
 
+  /// Stops track [channel] alone: now, at the end of its pass, or faded out
+  /// over [fadeSeconds], after which its own Fade is back. A second call
+  /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
+  ///
+  /// With [all] every running track stops with it, on the same frame. In
+  /// Sync the primary track always takes the others along. A track stopped
+  /// alone stays stopped when the rig later starts again from a full stop.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => _engine
+      .stopTrackWhen(
+        when.toEngine,
+        channel: channel,
+        fadeSeconds: fadeSeconds,
+        all: all,
+      )
+      .toRepo;
+
   /// The Rec-mode Stop's mute (#1773, [AudioEngine.spareTail]): the next
   /// mute of track [channel], landing on it stopped, lets the Post tail its
   /// Stop set ringing drain. It reserves room for the [following] commands
@@ -4951,8 +4976,11 @@ class LooperRepository {
     return _engine.spareTail(channel: channel, following: following).toRepo;
   }
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0}) {
+  /// Resumes playback of track [channel], in phase with the loop. With
+  /// [aligned] it plays from its own beginning instead, and waits for the
+  /// loop's next top while the loop runs ([Track.wait]); a second call while
+  /// it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false}) {
     if (_transportReserved) return EngineResult.notReady;
     final tracks = _engine.snapshot().tracks;
     if (channel >= 0 &&
@@ -4964,7 +4992,7 @@ class LooperRepository {
     // Play waits for an admitted pair; an owed pair never blocks playback.
     return !recordStartSettingsSettled
         ? EngineResult.notReady
-        : _engine.play(channel: channel).toRepo;
+        : _engine.play(channel: channel, aligned: aligned).toRepo;
   }
 
   /// Erases track [channel] (resets the master if all tracks empty), leaving a

@@ -67,6 +67,8 @@ class Track extends Equatable {
     this.pending = false,
     this.pendingLaunch,
     this.pendingTrigger,
+    this.wait,
+    this.waitProgress = 0,
     this.lengthPresetBars = 0,
     this.lengthPresetOverride,
     this.recordTimingOverride,
@@ -176,6 +178,13 @@ class Track extends Equatable {
 
   /// What that arm waits for, or `null` while nothing is pending.
   final ArmTrigger? pendingTrigger;
+
+  /// The start or the stop waiting on this track, or `null`. A track that
+  /// waits to start is still stopped, and one that waits to stop still plays.
+  final TrackWait? wait;
+
+  /// How much of [wait] has gone, from 0 to below 1.
+  final double waitProgress;
 
   /// Track length in whole base loops (`>= 1`); `> 1` for a loop multiple.
   final int multiple;
@@ -360,6 +369,8 @@ class Track extends Equatable {
     pending,
     pendingLaunch,
     pendingTrigger,
+    wait,
+    waitProgress,
     lengthPresetBars,
     lengthPresetOverride,
     recordTimingOverride,

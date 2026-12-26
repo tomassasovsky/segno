@@ -1635,6 +1635,17 @@ external int le_engine_peel(ffi.Pointer<le_engine> engine, int channel);
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_play(ffi.Pointer<le_engine> engine, int channel);
 
+/// Track start: Aligned (SEG-201). As le_engine_play, but the stopped track
+/// plays from its own beginning, and on a running shared loop it waits for
+/// that loop's next top (le_track_snapshot.transport_wait). It starts at once
+/// where there is no top to wait for: on a held rig, whose other tracks start
+/// with it, also from their beginnings, and in Free. Song's sections start
+/// from the top as it is. A Band section waits for a sounding one as in
+/// le_engine_play, and lands from its beginning. A second Play calls the wait
+/// off, as do a Record, a Stop and le_engine_cancel_arm.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_play_aligned(ffi.Pointer<le_engine> engine, int channel);
+
 /// Posts a command into the engine's SPSC ring (drained by the audio thread).
 /// Returns LE_OK, LE_ERR_NOT_RUNNING, or LE_ERR_INVALID (ring full / bad args).
 @ffi.Native<
@@ -3652,6 +3663,37 @@ external int le_engine_stop_record_park(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 
+/// Stops track `channel` alone (SEG-201). `when` is a le_stop_when; `seconds`
+/// is the fade-out's time from full level and is read with LE_STOP_FADE only.
+/// The track's own Fade is untouched: it comes back once the track is silent.
+/// A second call while the stop waits stops the track now, and
+/// le_engine_play calls it off. A track whose Play waits stays stopped.
+///
+/// A first take or an overdub ends first, on its record-timing grid when it
+/// has one; an overdub stopped with LE_STOP_END records to the end of its
+/// pass. A take stops there whatever `when` says. A running count-in is
+/// cancelled instead.
+///
+/// `all` stops every running track with this one, on the same frame. In Sync
+/// the primary track always does. A track stopped alone stays stopped when a
+/// later start brings a stopped rig back.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Int32,
+  )
+>()
+external int le_engine_stop_track_when(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int when,
+  double seconds,
+  int all,
+);
+
 /// Registers a tap; two taps set the tempo from their interval (intervals
 /// outside the 30..300 BPM window are ignored, so a stale first tap never
 /// yields an absurd tempo). Sets tempo_source = tapped on success; taps are
@@ -3675,7 +3717,9 @@ external int le_engine_timing_track_gate(
 );
 
 /// Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
-/// the opposite target on the callback, with a 0.5..30 second full traversal.
+/// the opposite target on the callback, with a full traversal of [seconds]:
+/// finite, at least 0.01 and as long as asked, so a fade over several passes
+/// of a long loop is never cut short.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
 /// Both use bounded receipt storage and leave the image unchanged on refusal.
 @ffi.Native<
@@ -6555,6 +6599,10 @@ enum le_command_code {
   /// keeping the audio (#1936, le_engine_scale_loop_bars). Never logged.
   LE_CMD_SCALE_LOOP_BARS(146),
 
+  /// Stop one track now, at the end of its pass, or faded out (SEG-201,
+  /// le_engine_stop_track_when). The LE_CMD_STOP it ends in is logged.
+  LE_CMD_STOP_TRACK(147),
+
   /// render recipe (#1202): the callback records
   /// every source's read law; never raw-posted
   LE_CMD_RENDER_FREEZE(112),
@@ -6688,6 +6736,7 @@ enum le_command_code {
     144 => LE_CMD_HEARD_ATTACH,
     145 => LE_CMD_SPARE_TAIL,
     146 => LE_CMD_SCALE_LOOP_BARS,
+    147 => LE_CMD_STOP_TRACK,
     112 => LE_CMD_RENDER_FREEZE,
     113 => LE_CMD_BOUNCE,
     114 => LE_CMD_BOUNCE_RECOVER,
@@ -10106,6 +10155,27 @@ final class le_snapshot extends ffi.Struct {
   external int tap_tempo_refusals;
 }
 
+/// How le_engine_stop_track_when stops a track (SEG-201).
+enum le_stop_when {
+  LE_STOP_NOW(0),
+
+  /// at the end of the pass it plays
+  LE_STOP_END(1),
+
+  /// after fading out
+  LE_STOP_FADE(2);
+
+  final int value;
+  const le_stop_when(this.value);
+
+  static le_stop_when fromValue(int value) => switch (value) {
+    0 => LE_STOP_NOW,
+    1 => LE_STOP_END,
+    2 => LE_STOP_FADE,
+    _ => throw ArgumentError('Unknown value for le_stop_when: $value'),
+  };
+}
+
 /// Instrument families, in catalogue order.
 enum le_synth_family {
   LE_SYNTH_KEYS(0),
@@ -10872,6 +10942,17 @@ final class le_track_snapshot extends ffi.Struct {
   /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
+
+  /// Trailing (SEG-201): the start or the stop that waits on this track (a
+  /// le_track_transport_wait), and how much of the wait has gone, 0..1. The
+  /// progress stays below 1: the wait ends by landing. A Song or Band section
+  /// waiting for another one is le_snapshot's song_queued_track, and a stop
+  /// waiting for its capture's end reads as that armed end (`pending`).
+  @ffi.Int32()
+  external int transport_wait;
+
+  @ffi.Float()
+  external double transport_wait_progress;
 }
 
 /// Per-track state machine, mirrored in le_snapshot.track_state.
@@ -10898,6 +10979,33 @@ enum le_track_state {
     3 => LE_TRACK_PLAYING,
     4 => LE_TRACK_STOPPED,
     _ => throw ArgumentError('Unknown value for le_track_state: $value'),
+  };
+}
+
+/// What le_track_snapshot.transport_wait says (SEG-201).
+enum le_track_transport_wait {
+  LE_TRACK_WAIT_NONE(0),
+
+  /// a Play waits for the loop's next top
+  LE_TRACK_WAIT_START(1),
+
+  /// a stop waits for the end of the pass
+  LE_TRACK_WAIT_END(2),
+
+  /// a stop fades the track out
+  LE_TRACK_WAIT_FADE(3);
+
+  final int value;
+  const le_track_transport_wait(this.value);
+
+  static le_track_transport_wait fromValue(int value) => switch (value) {
+    0 => LE_TRACK_WAIT_NONE,
+    1 => LE_TRACK_WAIT_START,
+    2 => LE_TRACK_WAIT_END,
+    3 => LE_TRACK_WAIT_FADE,
+    _ => throw ArgumentError(
+      'Unknown value for le_track_transport_wait: $value',
+    ),
   };
 }
 
