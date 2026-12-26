@@ -102,6 +102,11 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_glue,
     &le_ifx_eq_three,
     &le_ifx_hybrid,
+    &le_ifx_overdrive,
+    &le_ifx_pedal,
+    &le_ifx_old_chorus,
+    &le_ifx_auto_pan,
+    &le_ifx_shifter,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {
