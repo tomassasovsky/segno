@@ -381,6 +381,7 @@ void main() {
 
     test('Fade offers Default and all fixed tracks only when loaded', () {
       final durations = FadeDurations(
+        unit: FadeUnit.seconds,
         defaultMs: 8000,
         overrides: const {2: 500},
       );

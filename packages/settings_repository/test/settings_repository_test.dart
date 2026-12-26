@@ -134,7 +134,11 @@ void main() {
         final read = repository.readFadeDurationsCheckpoint();
         store.boolWrite!.complete();
         await Future.wait([mute, fade]);
-        expect(await read, '{"defaultMs":4000,"overrides":{"0":4000}}');
+        expect(
+          await read,
+          '{"unit":"loops","defaultMs":4000,"overrides":{"0":4000},'
+          '"defaultPasses":1.0,"passOverrides":{}}',
+        );
         const original = '{ "overrides": {}, "defaultMs":500 }';
         await repository.restoreFadeDurationsCheckpoint(original);
         expect(await repository.readFadeDurationsCheckpoint(), original);
@@ -152,7 +156,8 @@ void main() {
       await repository.saveFadeDurations(FadeDurations(defaultMs: 30000));
       expect(
         await repository.readFadeDurationsCheckpoint(),
-        '{"defaultMs":30000,"overrides":{}}',
+        '{"unit":"loops","defaultMs":30000,"overrides":{},'
+        '"defaultPasses":1.0,"passOverrides":{}}',
       );
     });
   });

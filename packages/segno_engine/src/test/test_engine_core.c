@@ -42112,6 +42112,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_wavetable.h"
 #include "test_engine_sampler.h"
 #include "test_engine_impulse.h"
+#include "test_engine_instrument_fx.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
@@ -42254,6 +42255,7 @@ int main(void) {
   SHARD(run_wavetable_tests);
   SHARD(run_sampler_tests);
   SHARD(run_impulse_tests);
+  SHARD(run_instrument_fx_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42303,6 +42305,7 @@ int main(void) {
   SHARD(test_fade_clear_superseded_retirement);
   SHARD(test_fade_samples);
   SHARD(test_fade_retrigger_and_stopped);
+  SHARD(test_fade_any_length);
   SHARD(test_fade_images_and_receipts);
   SHARD(test_fade_independent_tracks_and_capture);
   SHARD(test_fade_lane_cache_and_tails);

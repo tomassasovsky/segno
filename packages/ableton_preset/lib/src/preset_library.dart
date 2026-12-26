@@ -32,7 +32,8 @@ final class LibraryEntry {
   /// The folders between the library's root and the file, outermost first.
   final List<String> folderPath;
 
-  /// The preset as read; null when the file could not be read.
+  /// The preset as read; null when the file could not be read. A rack is
+  /// only named: its [AbletonPreset.rack] is null.
   final AbletonPreset? preset;
 
   /// Why the file could not be read; null when [preset] was read.
@@ -327,6 +328,7 @@ LibraryEntry _decode(_Read read) {
           bytes,
           name: read.name,
           folderPath: read.folders,
+          rackContents: false,
         ),
       );
     } on AbletonPresetException catch (error) {

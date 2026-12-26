@@ -222,9 +222,10 @@ class SettingsOwner<V extends Object, C> {
       update((_) => value, address: address, edit: edit);
 
   /// Ordinary intent computed from the live value when the write runs, so a
-  /// queued edit composes with the one admitted before it.
+  /// queued edit composes with the one admitted before it. A null value is no
+  /// change: it is applied without a write.
   Future<SettingOutcome> update(
-    V Function(V live) change, {
+    V? Function(V live) change, {
     Object? address,
     Object? edit,
   }) => _admit(
@@ -533,7 +534,9 @@ class SettingsOwner<V extends Object, C> {
       final V durable;
       final before = _family.live;
       try {
-        value = write.change(before);
+        final changed = write.change(before);
+        if (changed == null) return const SettingOutcome(SettingStatus.applied);
+        value = changed;
         durable = _family.durableAfter(
           _family.durable,
           write.released?.call(value) ?? value,
@@ -844,7 +847,7 @@ final class _Write<V> {
     this.edit,
     this.ordinary = false,
   });
-  final V Function(V live) change;
+  final V? Function(V live) change;
   final Object? address;
   final SettingLifetime lifetime;
   final int? revision;

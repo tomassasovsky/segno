@@ -11,6 +11,7 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// One target an external event changed: its name, its value, and the
 /// track it belongs to with its name on that track's column (SEG-230).
@@ -26,14 +27,15 @@ typedef ExternalFeedbackRow = ({
 /// A multi-target event has a concise heading; a single action or target
 /// keeps its existing top-bar wording. Every changed target is a row, so a
 /// track's value can show on its column. An effect or a value is named from
-/// [rig], as the control catalogue names it.
+/// [rig], as the control catalogue names it; a Fade time reads in [fadeUnit].
 ({String title, String? body, List<ExternalFeedbackRow> rows})
 externalFeedbackText(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlRig rig,
-  ExternalFeedback feedback,
-) {
+  ExternalFeedback feedback, {
+  required FadeUnit fadeUnit,
+}) {
   final rows = <ExternalFeedbackRow>[
     for (final MapEntry(key: target, :value) in feedback.powers.entries)
       (
@@ -45,7 +47,7 @@ externalFeedbackText(
     for (final MapEntry(key: target, :value) in feedback.values.entries)
       (
         label: _valueName(l10n, trackNames, rig, target),
-        value: controlValueReadout(l10n, target, value),
+        value: controlValueReadout(l10n, target, value, fadeUnit: fadeUnit),
         channel: _valueTrack(target),
         short: expressionRowName(l10n, trackNames, rig, target),
       ),

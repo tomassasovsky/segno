@@ -200,6 +200,56 @@ const int kMaxInstrumentRemaps = LE_INST_MAX_REMAPS;
 /// Notes one remap plays, mirroring the native `LE_INST_REMAP_NOTES`.
 const int kMaxRemapNotes = LE_INST_REMAP_NOTES;
 
+/// The most effects one instrument slot takes (`LE_INST_FX_MAX`).
+const int kInstrumentEffectsMax = LE_INST_FX_MAX;
+
+/// An effect an instrument slot plays through (SEG-109). Mirrors the native
+/// `LE_INST_FX_*` ids; [params] is the effect's parameter count, its native
+/// `le_ifx_<effect>_param` order being the order its values go in, On first.
+enum InstrumentEffect {
+  /// A chain's volume and pan (`le_ifx_mixer_param`).
+  mixer(LE_INST_FX_MIXER),
+
+  /// Saturator (`le_ifx_saturator_param`).
+  saturator(LE_INST_FX_SATURATOR),
+
+  /// Delay (`le_ifx_delay_param`).
+  delay(LE_INST_FX_DELAY),
+
+  /// Reverb (`le_ifx_reverb_param`).
+  reverb(LE_INST_FX_REVERB);
+
+  new(this.id);
+
+  /// The native effect id.
+  final int id;
+
+  /// How many parameters the effect takes.
+  int get params => switch (this) {
+    mixer => le_ifx_mixer_param.LE_IFX_MIXER_PARAMS.value,
+    saturator => le_ifx_saturator_param.LE_IFX_SAT_PARAMS.value,
+    delay => le_ifx_delay_param.LE_IFX_DELAY_PARAMS.value,
+    reverb => le_ifx_reverb_param.LE_IFX_REVERB_PARAMS.value,
+  };
+}
+
+/// An effect and the value of each of its parameters.
+@immutable
+final class InstrumentEffectValues {
+  /// [effect] with [values].
+  const new(this.effect, this.values);
+
+  /// The effect.
+  final InstrumentEffect effect;
+
+  /// Its parameters, in its native order, On first.
+  final List<double> values;
+
+  /// Whether [values] is one number for each of the effect's parameters.
+  bool get isComplete =>
+      values.length == effect.params && !values.any((v) => v.isNaN);
+}
+
 /// A device an instrument slot plays instead of a patch (SEG-109): a
 /// synthesizer with its own parameters, rendered in stereo. Mirrors the
 /// native `LE_INST_DEVICE_*` ids; [params] is the device's parameter count,

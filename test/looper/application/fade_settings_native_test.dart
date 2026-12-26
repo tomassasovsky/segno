@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno/control/foot_fade_actions.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show PumpedNativeEngine;
@@ -88,6 +90,7 @@ void main() {
       addTearDown(repository.dispose);
       addTearDown(owner.close);
       await owner.load();
+      await owner.setUnit(FadeUnit.seconds);
       expect(
         repository.startEngine(
           const EngineConfig(
@@ -111,7 +114,7 @@ void main() {
       final before = engine.snapshot().tracks[0];
       final first = repository.toggleFade(
         channel: 0,
-        seconds: owner.confirmed.effectiveMs(0) / 1000,
+        seconds: owner.confirmed.valueOf(0) / 1000,
       );
       engine.pump(frames: 8000);
       expect(await first, EngineResult.ok);
@@ -124,7 +127,7 @@ void main() {
       expect(engine.snapshot().tracks[0].fade.fullTravelSeconds, 4);
       final second = repository.toggleFade(
         channel: 0,
-        seconds: owner.confirmed.effectiveMs(0) / 1000,
+        seconds: owner.confirmed.valueOf(0) / 1000,
       );
       engine.pump(frames: 8000);
       expect(await second, EngineResult.ok);
@@ -141,6 +144,78 @@ void main() {
       expect(after.volume, before.volume);
       expect(after.undoDepth, before.undoDepth);
       expect(engine.exportTrack(0), everyElement(.5));
+    });
+
+    test('in Loops a fade lasts passes of the track as it plays when it '
+        'starts', () async {
+      final engine = PumpedNativeEngine();
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      final repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      final states = repository.looperState.listen((_) {});
+      addTearDown(states.cancel);
+      final owner = FadeSettings(
+        log: silentLog,
+        repository: repository,
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+        blocked: () => false,
+        sessionBlocked: () => false,
+      );
+      final actions = FootFadeActions(repository: repository, settings: owner);
+      addTearDown(repository.dispose);
+      addTearDown(owner.close);
+      await owner.load();
+      repository.startEngine(
+        const EngineConfig(
+          sampleRate: 8000,
+          inputChannels: 1,
+          outputChannels: 1,
+          maxLoopFrames: 80000,
+        ),
+      );
+      engine.pump(frames: 0);
+      expect(engine.setLooperMode(le.LooperMode.sync), le.EngineResult.ok);
+      engine.pump(frames: 0);
+      // Track 1 is one second, track 2 two of them; track 3 is empty.
+      for (final (channel, frames) in [(0, 8000), (1, 16000)]) {
+        expect(
+          engine.importTrack(
+            channel,
+            Float32List.fromList(List.filled(frames, .5)),
+          ),
+          le.EngineResult.ok,
+        );
+      }
+      expect(engine.commitSession(8000, loopBeats: 0), le.EngineResult.ok);
+      expect(engine.play(), le.EngineResult.ok);
+      engine.pump(frames: 0);
+      ticks.add(null);
+      expect(repository.passSeconds(0), 1);
+      expect(repository.passSeconds(1), 2);
+      expect(repository.passSeconds(2), isNull);
+
+      Future<double> fade(int channel) async {
+        final receipt = actions.toggle(channel);
+        engine.pump(frames: 8);
+        expect(await receipt, EngineResult.ok);
+        return engine.snapshot().tracks[channel].fade.fullTravelSeconds;
+      }
+
+      expect(await fade(0), 1);
+      expect(await fade(1), 2);
+      expect(await actions.toggle(2), EngineResult.invalid);
+      await owner.setDefault(0.5);
+      await owner.setOverride(1, 8);
+      expect(await fade(0), 0.5);
+      expect(await fade(1), 16);
+
+      // Half speed: a pass is twice as long, for the next fade only.
+      final slower = repository.setSpeed(SpeedFactor.half);
+      engine.pump(frames: 800);
+      expect(await slower, EngineResult.ok);
+      expect(engine.snapshot().tracks[1].fade.fullTravelSeconds, 16);
+      expect(await fade(0), 1);
+      expect(await fade(1), 32);
     });
   });
 }

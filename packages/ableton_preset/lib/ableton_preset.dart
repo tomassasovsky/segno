@@ -8,6 +8,7 @@
 library;
 
 export 'src/ableton_preset.dart';
+export 'src/ableton_rack.dart';
 export 'src/analog_schema.dart';
 export 'src/collision_schema.dart';
 export 'src/device_schema.dart';
