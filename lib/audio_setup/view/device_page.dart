@@ -13,6 +13,7 @@ import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -782,6 +783,10 @@ class _SignalBlock extends StatelessWidget {
       return outputs > 0 &&
           List.generate(outputs, looper.isOutputEnabled).every((on) => !on);
     });
+    // Sound needs the factory effects; pressing its row reads them again.
+    final effectsFailed = context.select<FxCatalogueCubit, bool>(
+      (cubit) => cubit.state.status == FxCatalogueStatus.failed,
+    );
     return SetupBlock(
       title: l10n.setupIoSignal,
       help: silent ? l10n.audioNoOutputsBanner : null,
@@ -797,7 +802,9 @@ class _SignalBlock extends StatelessWidget {
         SetupLinkRow(
           key: const Key('audio_routing_row'),
           label: l10n.setupIoRouting,
-          sub: l10n.setupIoRoutingSub,
+          sub: effectsFailed
+              ? l10n.fxCatalogueFailedRow
+              : l10n.setupIoRoutingSub,
           onTap: () => unawaited(openSound()),
         ),
         SetupLinkRow(

@@ -177,6 +177,24 @@
     "sessionDuplicate": "Duplicate",
     "sessionDuplicateTitle": "Duplicate as…",
     "sessionUnsaved": "Unsaved",
+    "sessionEdited": "Edited",
+    "stageSessionMenuLabel": "Save or rename the session",
+    "a11yStageSession": "Session: {name}",
+    "@a11yStageSession": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yStageSessionEdited": "Session: {name}, edited",
+    "@a11yStageSessionEdited": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionNewTitle": "Save as new session",
     "sessionRenameTitle": "Rename session",
     "sessionNameHint": "Session name",
@@ -3091,14 +3109,6 @@
     "loopTempoBpmUnit": "BPM",
     "@loopTempoBpmUnit": {
         "description": "Unit under the tempo readout."
-    },
-    "loopTempoStepWhole": "1 BPM",
-    "@loopTempoStepWhole": {
-        "description": "Tempo step: whole beats."
-    },
-    "loopTempoStepFine": "0.01 BPM",
-    "@loopTempoStepFine": {
-        "description": "Tempo step: hundredths."
     },
     "loopTempoTap": "Tap tempo",
     "@loopTempoTap": {
@@ -7069,6 +7079,14 @@
     "footFxUnavailable": "This pedal's effect is no longer available. Reassign it.",
     "@footFxUnavailable": {
         "description": "FX face: a stomp on a binding whose chain or effect is gone."
+    },
+    "fxCatalogueFailed": "Effects could not be loaded",
+    "@fxCatalogueFailed": {
+        "description": "Notice: a tap that opens the effects or Sound found the factory effects unreadable. Its action is Try again (consoleTryAgain)."
+    },
+    "fxCatalogueFailedRow": "Effects could not be loaded. Try again.",
+    "@fxCatalogueFailedRow": {
+        "description": "Under a row that leads to the effects or to Sound, when the factory effects could not be read. Pressing the row tries again."
     },
     "footFxFailure": "The effect could not be switched. Try again.",
     "@footFxFailure": {
@@ -11533,10 +11551,6 @@
     "setupLoopModeFree": "Each track loops on its own",
     "@setupLoopModeFree": {
         "description": "Setup > Loop: the Free mode card's line"
-    },
-    "setupLoopTempoHelp": "Set by the first loop until you change it.",
-    "@setupLoopTempoHelp": {
-        "description": "Setup > Loop: the help under the Tempo block's title"
     },
     "setupLoopSignatureLocked": "Clear all tracks to change the time signature.",
     "@setupLoopSignatureLocked": {

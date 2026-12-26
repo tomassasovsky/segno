@@ -250,6 +250,7 @@ void main() {
     LooperState looper = const LooperState(status: _open),
     bool loadRecordStart = true,
     bool sharedPort = false,
+    bool effectsFailed = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -328,6 +329,10 @@ void main() {
                 create: (_) => RecordOptionsCubit(settings: options),
               ),
               BlocProvider.value(value: tempo),
+              BlocProvider(
+                create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+                lazy: false,
+              ),
             ],
             child: const DevicePage(),
           ),
@@ -342,6 +347,18 @@ void main() {
 
   SetupMorphButton button(WidgetTester tester, Key key) =>
       tester.widget<SetupMorphButton>(find.byKey(key));
+
+  testWidgets('Routing says when the effects could not be loaded', (
+    tester,
+  ) async {
+    SetupLinkRow routing() =>
+        tester.widget<SetupLinkRow>(find.byKey(const Key('audio_routing_row')));
+    await pump(tester, effectsFailed: true);
+    await tester.pump();
+    final l10n = l10nOf(tester);
+    expect(routing().sub, l10n.fxCatalogueFailedRow);
+    expect(routing().onTap, isNotNull);
+  });
 
   // ------------------------------------------------------------- the header
 

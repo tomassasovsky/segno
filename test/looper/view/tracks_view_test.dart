@@ -68,6 +68,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/settings/view/setup_sheet.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -149,6 +150,7 @@ void main() {
   late LooperRepository repository;
   late SettingsRepository settings;
   late SessionCubit session;
+  late StorageCubit storage;
   late InstrumentRepository instruments;
   late MidiDeviceRepository midi;
   late PerformanceRepository performance;
@@ -336,6 +338,7 @@ void main() {
     instruments = stageMenuInstruments();
     midi = stageMenuMidi();
     session = _MockSessionCubit();
+    storage = mockStorageCubit();
     when(() => session.state).thenReturn(const SessionState());
     when(session.save).thenAnswer((_) async {});
     when(session.refreshSessions).thenAnswer((_) async {});
@@ -441,6 +444,7 @@ void main() {
                 BlocProvider<AppearanceCubit>.value(value: appearance),
                 BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
+                BlocProvider<StorageCubit>.value(value: storage),
                 BlocProvider<BackingCubit>.value(value: backing),
                 BlocProvider<BackingMixCubit>.value(value: backingMix),
                 BlocProvider<PerformanceRecorderCubit>.value(
@@ -3290,6 +3294,27 @@ void main() {
       expect(tester.widget<AppText>(key('stage_tempo_note')).data, isNot(why));
     });
 
+    testWidgets('holding minus at a tempo the engine refuses asks once '
+        '(SEG-146)', (tester) async {
+      when(() => tempo.setTempo(any()))
+          .thenAnswer((_) async => EngineResult.capacity);
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_tempo_minus')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await hold.up();
+      await tester.pump();
+      verify(() => tempo.setTempo(any())).called(1);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
     testWidgets('a step whose result never arrives stops standing in after '
         'a second', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));
@@ -5472,6 +5497,34 @@ void main() {
         expect(title.bottom, lessThanOrEqualTo(bar.center.dy + 16));
       });
 
+      testWidgets('the title and the foot mode chip 6 under it are centred as '
+          'a pair, and without the chip the title keeps the 6 ($at)', (
+        tester,
+      ) async {
+        seed(const LooperState(tracks: [Track()]));
+        name('Set');
+        // The band's row is scaled down in a window narrower than it.
+        final scale = StageTopBar.rowScale(size.width);
+        await pump(tester, size: size);
+        final bar = rectOf(tester, 'stage_top_bar');
+        final middle = bar.top + (bar.height - StageTopBar.rule) / 2;
+        var title = rectOf(tester, 'stage_session_name');
+        expect(title.center.dy, moreOrLessEquals(middle - 3 * scale));
+
+        control.setMode(InteractionMode.mute);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        title = rectOf(tester, 'stage_session_name');
+        final chip = rectOf(tester, 'stage_foot_mode');
+        expect(chip.top, moreOrLessEquals(title.bottom + 6 * scale));
+        expect((title.top + chip.bottom) / 2, moreOrLessEquals(middle));
+        // The chip takes its own touches, over the foot of the name's button.
+        await tester.tapAt(chip.topCenter + const Offset(0, 1));
+        await tester.pump();
+        expect(control.state.mode, InteractionMode.record);
+        expect(find.byKey(const Key('stage_session_menu')), findsNothing);
+      });
+
       testWidgets('a long title is ellipsized, clear of the trailing groups '
           '($at)', (tester) async {
         seed(const LooperState(tracks: [Track()]));
@@ -7311,6 +7364,502 @@ void main() {
       final edge = (frame.decoration! as BoxDecoration).border! as Border;
       expect(edge.top.color, StagePalette.standard.overdub);
       expect(edge.top.width, 3);
+    });
+  });
+
+  group('the session name opens Save, Save as… and Rename (SEG-193)', () {
+    Finder key(String name) => find.byKey(Key(name));
+
+    const evening = SessionSummary(id: 's-1', name: 'Evening loop');
+    const night = SessionSummary(id: 's-2', name: 'Night set');
+    const saved = SessionState(
+      currentSessionId: 's-1',
+      currentSessionName: 'Evening loop',
+      sessions: [evening, night],
+    );
+    const unsaved = SessionState(sessions: [evening, night]);
+    late StreamController<SessionState> states;
+
+    /// Sets the session on screen.
+    Future<void> show(WidgetTester tester, SessionState state) async {
+      states.add(state);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    Future<void> start(
+      WidgetTester tester, {
+      SessionState state = saved,
+      Locale? locale,
+      List<NavigatorObserver> observers = const [],
+    }) async {
+      states = StreamController<SessionState>.broadcast(sync: true);
+      addTearDown(states.close);
+      whenListen(session, states.stream, initialState: state);
+      when(() => session.renameSession(any(), any())).thenAnswer((_) async {});
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester, locale: locale, navigatorObservers: observers);
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(key('stage_session_name'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    Future<void> choose(WidgetTester tester, String action) async {
+      await open(tester);
+      await tester.tap(key('stage_session_$action'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> type(WidgetTester tester, String text) async {
+      for (var i = 0; i < 20; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      }
+      for (final character in text.split('')) {
+        await tester.sendKeyEvent(
+          LogicalKeyboardKey.keyA,
+          character: character,
+        );
+      }
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+    }
+
+    String nameIn(WidgetTester tester) =>
+        tester.widget<AppText>(key('stage_session_name')).data!;
+
+    double markOf(WidgetTester tester, String name) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: key(name), matching: find.byType(AnimatedOpacity)),
+        )
+        .opacity;
+
+    testWidgets('it opens under the name, over the stage, with no route', (
+      tester,
+    ) async {
+      final pushed = <Route<dynamic>>[];
+      await start(tester, observers: [_PushObserver(pushed.add)]);
+      pushed.clear();
+      expect(key('stage_session_menu'), findsNothing);
+      await open(tester);
+
+      expect(pushed, isEmpty);
+      final menu = tester.getRect(key('stage_session_menu'));
+      final band = tester.getRect(key('stage_top_bar'));
+      expect(menu.left, tester.getRect(key('stage_session_name')).left);
+      // Clear of the band, where a message that needs an answer stands.
+      expect(menu.top, greaterThan(band.bottom));
+      expect(key('stage_track_run'), findsOneWidget);
+      for (final label in ['Save', 'Save as…', 'Rename']) {
+        expect(find.text(label), findsOneWidget);
+      }
+    });
+
+    testWidgets('the name, a tap outside and Lock close it', (tester) async {
+      await start(tester);
+      final ways = <Future<void> Function()>[
+        () => tester.tap(key('stage_session_name')),
+        () => tester.tapAt(const Offset(1500, 900)),
+        () async =>
+            tester.element(key('stage_top_bar')).read<StageLockCubit>().lock(),
+      ];
+      for (final close in ways) {
+        await open(tester);
+        expect(key('stage_session_menu'), findsOneWidget);
+        await close();
+        await tester.pumpAndSettle();
+        expect(key('stage_session_menu'), findsNothing);
+      }
+      verifyNever(session.save);
+    });
+
+    testWidgets('another panel takes its place', (tester) async {
+      await start(tester);
+      await open(tester);
+      await tester.tap(key('stage_band_tempo'));
+      await tester.pumpAndSettle();
+      expect(key('stage_session_menu'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+    });
+
+    testWidgets('a locked stage does not open it, by touch or by key', (
+      tester,
+    ) async {
+      await start(tester);
+      tester.element(key('stage_top_bar')).read<StageLockCubit>().lock();
+      await tester.pumpAndSettle();
+      await tester.tap(key('stage_session_name'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(key('stage_session_menu'), findsNothing);
+      Actions.invoke(
+        tester.element(key('stage_session_button')),
+        const ActivateIntent(),
+      );
+      await tester.pumpAndSettle();
+      expect(key('stage_session_menu'), findsNothing);
+    });
+
+    for (final (name, state) in [('saved', saved), ('unsaved', unsaved)]) {
+      testWidgets('Save saves at once and closes it ($name)', (tester) async {
+        await start(tester, state: state);
+        await open(tester);
+        await tester.tap(key('stage_session_save'));
+        // A second tap while it closes.
+        await tester.tap(key('stage_session_save'), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        verify(session.save).called(1);
+        expect(key('stage_session_menu'), findsNothing);
+        expect(key('console_rename_sheet'), findsNothing);
+      });
+    }
+
+    testWidgets('a save says one message, and no session reads Unsaved', (
+      tester,
+    ) async {
+      await start(tester, state: unsaved);
+      when(() => repository.holdsBounce).thenReturn(false);
+      expect(nameIn(tester), 'Unsaved');
+      expect(markOf(tester, 'stage_session_edited'), 0);
+      when(session.save).thenAnswer((_) async {
+        states
+          ..add(unsaved.copyWith(status: SessionStatus.working))
+          ..add(
+            saved.copyWith(
+              status: SessionStatus.success,
+              outcome: SessionOutcome.savedAs,
+            ),
+          );
+      });
+      await open(tester);
+      await tester.tap(key('stage_session_save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Saved as Evening loop'), findsOneWidget);
+      expect(nameIn(tester), 'Evening loop');
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+
+    testWidgets('Save as asks for a name and saves under it', (tester) async {
+      await start(tester);
+      await choose(tester, 'save_as');
+      expect(key('console_rename_sheet'), findsOneWidget);
+      await type(tester, 'Bridge');
+      verify(() => session.saveAs('Bridge')).called(1);
+      expect(key('console_rename_sheet'), findsNothing);
+      expect(key('stage_session_name'), findsOneWidget);
+    });
+
+    testWidgets('Rename starts from the name and renames the open session', (
+      tester,
+    ) async {
+      await start(tester);
+      await choose(tester, 'rename');
+      expect(
+        tester.widget<Text>(key('console_rename_field')).data,
+        contains('Evening loop'),
+      );
+      await type(tester, 'Morning loop');
+      verify(() => session.renameSession('s-1', 'Morning loop')).called(1);
+      verifyNever(() => session.saveAs(any()));
+    });
+
+    testWidgets('Rename on a session that was never saved saves it under the '
+        'name', (tester) async {
+      await start(tester, state: unsaved);
+      await choose(tester, 'rename');
+      await type(tester, 'Bridge');
+      verify(() => session.saveAs('Bridge')).called(1);
+      verifyNever(() => session.renameSession(any(), any()));
+    });
+
+    for (final action in ['save_as', 'rename']) {
+      testWidgets('an empty name and a taken one are refused in the sheet '
+          '($action)', (tester) async {
+        await start(tester);
+        await choose(tester, action);
+        await type(tester, '');
+        expect(key('console_rename_sheet'), findsOneWidget);
+        await type(tester, 'Night set');
+        expect(key('console_rename_sheet'), findsOneWidget);
+        expect(
+          find.text('A session named “Night set” already exists.'),
+          findsOneWidget,
+        );
+        verifyNever(() => session.saveAs(any()));
+        verifyNever(() => session.renameSession(any(), any()));
+      });
+    }
+
+    testWidgets('a Save as that fails says so in the sheet only', (
+      tester,
+    ) async {
+      await start(tester);
+      when(() => session.saveAs(any())).thenAnswer((_) async {
+        states
+          ..add(saved.copyWith(status: SessionStatus.working))
+          ..add(
+            saved.copyWith(
+              status: SessionStatus.failure,
+              error: SessionError.saveFailed,
+            ),
+          );
+      });
+      await choose(tester, 'save_as');
+      await type(tester, 'Bridge');
+      expect(key('console_rename_error'), findsOneWidget);
+      expect(notices.state.message, isNull);
+    });
+
+    for (final action in ['save_as', 'rename']) {
+      testWidgets('one that fails after its sheet was closed is said in the '
+          'band ($action)', (tester) async {
+        await start(tester);
+        final written = Completer<void>();
+        Future<void> fail(Invocation _) async {
+          states.add(saved.copyWith(status: SessionStatus.working));
+          await written.future;
+          states.add(
+            saved.copyWith(
+              status: SessionStatus.failure,
+              error: SessionError.saveFailed,
+            ),
+          );
+        }
+
+        when(() => session.saveAs(any())).thenAnswer(fail);
+        when(() => session.renameSession(any(), any())).thenAnswer(fail);
+        await choose(tester, action);
+        await type(tester, 'Bridge');
+        expect(key('console_rename_sheet'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(key('console_rename_sheet'), findsNothing);
+
+        written.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(notices.state.message?.notice.id, AppNoticeId.session);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      });
+    }
+
+    testWidgets('an edit marks the name and moves nothing; a save takes the '
+        'mark away', (tester) async {
+      await start(tester);
+      expect(markOf(tester, 'stage_session_edited'), 0);
+      expect(markOf(tester, 'stage_session_edited_word'), 0);
+      final name = tester.getRect(key('stage_session_name'));
+      final menu = tester.getRect(key('stage_menu_button'));
+
+      await show(tester, saved.copyWith(edited: true));
+      expect(markOf(tester, 'stage_session_edited'), 1);
+      expect(markOf(tester, 'stage_session_edited_word'), 1);
+      expect(tester.getRect(key('stage_session_name')), name);
+      expect(tester.getRect(key('stage_menu_button')), menu);
+      expect(
+        tester.getCenter(key('stage_session_edited_word')).dy,
+        moreOrLessEquals(
+          tester.getCenter(key('stage_session_edited')).dy,
+          epsilon: 1,
+        ),
+      );
+      // The foot mode's chip lifts the name, and the word with it.
+      control.setMode(InteractionMode.mute);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        tester.getCenter(key('stage_session_edited_word')).dy,
+        moreOrLessEquals(
+          tester.getCenter(key('stage_session_edited')).dy,
+          epsilon: 1,
+        ),
+      );
+      control.setMode(InteractionMode.record);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.bySemanticsLabel('Session: Evening loop, edited'), findsOne);
+
+      await show(tester, saved.copyWith(edited: false));
+      expect(markOf(tester, 'stage_session_edited'), 0);
+      expect(find.bySemanticsLabel('Session: Evening loop'), findsOne);
+    });
+
+    testWidgets('a New session that is not on disk yet is marked', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        state: const SessionState(
+          currentSessionId: 's-9',
+          currentSessionName: 'New session 9',
+          sessions: [evening],
+        ),
+      );
+      expect(markOf(tester, 'stage_session_edited'), 1);
+    });
+
+    testWidgets('a long name keeps the dot and leaves the word out where it '
+        'does not fit', (tester) async {
+      final long = 'A very long session name for the band ' * 4;
+      final state = SessionState(
+        currentSessionId: 's-1',
+        currentSessionName: long,
+        sessions: [SessionSummary(id: 's-1', name: long)],
+      );
+      await start(tester, state: state, locale: const Locale('es'));
+      final name = tester.getRect(key('stage_session_name'));
+      notices.show(Notice(id: 'said', title: (_) => 'A long message ' * 8));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await show(tester, state.copyWith(edited: true));
+      expect(tester.takeException(), isNull);
+      expect(markOf(tester, 'stage_session_edited'), 1);
+      expect(key('stage_session_edited_word'), findsNothing);
+      expect(tester.getRect(key('stage_session_name')), name);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+
+    for (final (locale, warned) in const [
+      (Locale('en'), false),
+      (Locale('en'), true),
+      (Locale('es'), false),
+      (Locale('es'), true),
+    ]) {
+      testWidgets('beside every readout in the narrowest band the name gives '
+          'up its dot and chevron first (${locale.languageCode}, warnings '
+          '$warned)', (tester) async {
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Groove in A'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 72 * 48000,
+                frames: 220 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        when(() => performanceRecorder.state).thenReturn(
+          PerformanceRecorderArmed(
+            elapsed: const Duration(minutes: 3, seconds: 42),
+            overrun: warned,
+            lowDiskWarning: warned,
+          ),
+        );
+        states = StreamController<SessionState>.broadcast(sync: true);
+        addTearDown(states.close);
+        whenListen(
+          session,
+          states.stream,
+          initialState: saved.copyWith(edited: true),
+        );
+        seed(
+          const LooperState(
+            transport: TransportState(
+              tempoBpm: 124,
+              tempoSource: TempoSource.external,
+              clock: ClockStatus(state: ClockState.synced, bpm: 124),
+              countingIn: true,
+              countInBeatsLeft: 4,
+            ),
+            tracks: [Track()],
+          ),
+        );
+        await pump(tester, locale: locale, size: const Size(1200, 800));
+        for (final readout in [
+          'stage_band_clock',
+          'stage_count_in',
+          'stage_rec_timer',
+          'stage_backing_pill',
+        ]) {
+          expect(key(readout), findsOneWidget, reason: readout);
+        }
+
+        // Of the chevron and the dot, what each wider band shows.
+        final shown = <int>[];
+        for (var width = 1200.0; width <= 2800; width += 10) {
+          tester.view.physicalSize = Size(width, 800);
+          await tester.pump();
+          // A row wider than its room throws here.
+          expect(tester.takeException(), isNull, reason: 'at $width');
+          final chevron = tester.any(key('stage_session_chevron'));
+          final dot = tester.any(key('stage_session_edited'));
+          expect(dot && !chevron, isFalse, reason: 'at $width');
+          if (chevron) {
+            expect(
+              tester.getSize(key('stage_session_name')).width,
+              greaterThan(40),
+              reason: 'at $width',
+            );
+          }
+          shown.add((chevron ? 1 : 0) + (dot ? 1 : 0));
+        }
+        expect(shown.toSet(), {0, 1, 2});
+        expect(shown, [...shown]..sort());
+      });
+    }
+
+    testWidgets('it looks for edits while the stage is up', (tester) async {
+      await start(tester);
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 3));
+      verify(session.followEdits).called(3);
+      await tester.pumpWidget(const SizedBox());
+      clearInteractions(session);
+      await tester.pump(const Duration(seconds: 3));
+      verifyNever(session.followEdits);
+    });
+
+    testWidgets('the encoder opens it, moves through it and saves', (
+      tester,
+    ) async {
+      await start(tester);
+      // The name is a stop of its own.
+      final stop = Focus.of(tester.element(key('stage_session_button')))
+        ..requestFocus();
+      await tester.pump();
+      expect(stop.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_session_menu'), findsOneWidget);
+
+      BuildContext focused() => FocusManager.instance.primaryFocus!.context!;
+      String? within() {
+        String? found;
+        (focused() as Element).visitAncestorElements((element) {
+          final key = element.widget.key;
+          if (key is ValueKey<String> &&
+              key.value.startsWith('stage_session_')) {
+            found = key.value;
+            return false;
+          }
+          return true;
+        });
+        return found;
+      }
+
+      final order = <String?>[];
+      for (var turn = 0; turn < 3; turn++) {
+        Actions.invoke(focused(), const StageEncoderTurnIntent(1));
+        await tester.pump();
+        order.add(within());
+      }
+      expect(order, [
+        'stage_session_save',
+        'stage_session_save_as',
+        'stage_session_rename',
+      ]);
+      Actions.invoke(focused(), const StageEncoderTurnIntent(-2));
+      await tester.pump();
+      Actions.invoke(focused(), const StageEncoderPressIntent());
+      await tester.pumpAndSettle();
+      verify(session.save).called(1);
     });
   });
 }
