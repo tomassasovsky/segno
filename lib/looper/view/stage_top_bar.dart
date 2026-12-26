@@ -23,6 +23,7 @@ import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -940,10 +941,6 @@ class _TempoBlockState extends State<_TempoBlock> {
     unawaited(openLoopSettings(initial: LoopSettingsTab.tempo));
   }
 
-  static String _figure(double bpm) => bpm == bpm.roundToDouble()
-      ? bpm.toStringAsFixed(0)
-      : bpm.toStringAsFixed(1);
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -956,7 +953,7 @@ class _TempoBlockState extends State<_TempoBlock> {
         tsDen: transport.tsDen,
       );
     });
-    final bpm = tempo.hasTempo ? _figure(tempo.bpm) : '—';
+    final bpm = tempoFigure(tempo.hasTempo ? tempo.bpm : 0);
     final signature = '${tempo.tsNum}/${tempo.tsDen}';
     return OverlayPortal(
       controller: _panel,

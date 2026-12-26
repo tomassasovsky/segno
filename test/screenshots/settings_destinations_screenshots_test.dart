@@ -90,7 +90,7 @@ void main() {
       factsClient: _BoardFactsClient(),
       looperState: const LooperState(
         transport: TransportState(
-          tempoBpm: 84,
+          tempoBpm: 128.47,
           tempoSource: TempoSource.external,
         ),
         status: EngineStatus(
