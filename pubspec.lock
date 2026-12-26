@@ -56,7 +56,7 @@ packages:
     source: hosted
     version: "2.13.1"
   audio_values:
-    dependency: transitive
+    dependency: "direct main"
     description:
       path: "packages/audio_values"
       relative: true
@@ -186,6 +186,27 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.19.1"
+  companion_protocol:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_protocol"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_repository:
+    dependency: "direct main"
+    description:
+      path: "packages/companion_repository"
+      relative: true
+    source: path
+    version: "0.1.0"
+  companion_server_client:
+    dependency: transitive
+    description:
+      path: "packages/companion_server_client"
+      relative: true
+    source: path
+    version: "0.1.0"
   console_facts_client:
     dependency: "direct dev"
     description:

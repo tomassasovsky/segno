@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:audio_values/audio_values.dart' show mixerTravelFor;
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/rendering.dart';
@@ -31,7 +32,6 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 void main() {
@@ -66,7 +65,6 @@ void main() {
       expect(gain.toDomain(gain.fromDomain(1)), closeTo(1, 1e-12));
       expect(const LaneVolumeTarget(0, 1).toDomain(0.5), gain.toDomain(0.5));
       expect(const MonitorVolumeTarget(0).fromDomain(1), 1);
-      expect(mixerGainAt(1), closeTo(2, 1e-12));
 
       for (final target in <MixValueTarget>[
         const TrackPanTarget(0),

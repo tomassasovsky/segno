@@ -1,0 +1,30 @@
+{
+  "key": "instruments",
+  "value": {
+    "kits": [
+      {
+        "id": "kit-1",
+        "input": 32,
+        "name": "Drums",
+        "sound": "drum-808",
+        "pads": [
+          {
+            "note": 36,
+            "kind": "kick"
+          },
+          {
+            "note": 60,
+            "kind": "pad1"
+          }
+        ]
+      }
+    ],
+    "sounds": [
+      {
+        "id": "drum-808",
+        "name": "808"
+      }
+    ],
+    "canAdd": true
+  }
+}

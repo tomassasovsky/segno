@@ -1,0 +1,20 @@
+name: companion_protocol
+description: >-
+  What a Segno console and the companion app say to each other: the messages,
+  the state, the commands, the bodies of the HTTP routes, their JSON and the
+  clock sync. Pure Dart, used by both sides.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  audio_values:
+    path: ../audio_values
+  equatable: ^3.0.0
+
+dev_dependencies:
+  path: ^1.9.1
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0

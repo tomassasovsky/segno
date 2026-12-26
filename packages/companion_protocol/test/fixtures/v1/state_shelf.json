@@ -1,0 +1,40 @@
+{
+  "key": "shelf",
+  "value": {
+    "groups": [
+      {
+        "name": "Drive",
+        "looks": [
+          {
+            "look": "Overdrive",
+            "name": "Overdrive"
+          }
+        ]
+      }
+    ],
+    "families": [
+      {
+        "name": "Vocal",
+        "sounds": [
+          {
+            "id": "vocal-close-reverb",
+            "name": "Close Reverb",
+            "looks": [
+              {
+                "look": "Reverb",
+                "on": true
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "saved": [
+      {
+        "id": "mine-1",
+        "name": "My voice",
+        "looks": []
+      }
+    ]
+  }
+}

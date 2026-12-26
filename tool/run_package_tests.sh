@@ -128,6 +128,9 @@ systemd_notify_client dart    100
 brightness_repository dart    100
 console_facts_client  dart    92
 kernel_facts_client   dart    100
+companion_protocol    dart    100
+companion_server_client dart  100
+companion_repository  dart    100
 local_storage_client  flutter 99
 midi_device_repository flutter 98
 routing_graph         flutter 98

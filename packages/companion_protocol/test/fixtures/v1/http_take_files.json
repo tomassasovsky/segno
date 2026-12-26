@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "name": "stems/wet/track_1.wav",
+      "bytes": 1024,
+      "etag": "\"1024-1766700000000000\"",
+      "frames": 256
+    },
+    {
+      "name": "events.log",
+      "bytes": 96,
+      "etag": "\"96-1766700000000001\""
+    }
+  ],
+  "sampleRate": 48000
+}

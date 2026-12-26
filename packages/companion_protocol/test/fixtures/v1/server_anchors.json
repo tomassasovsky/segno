@@ -1,0 +1,24 @@
+{
+  "t": "anchors",
+  "at": 81200344,
+  "loop": {
+    "p": 0.25,
+    "us": 8000000,
+    "run": true,
+    "rev": false
+  },
+  "tracks": {
+    "0": {
+      "p": 0.125,
+      "us": 16000000,
+      "run": true,
+      "rev": false
+    },
+    "2": {
+      "p": 0.5,
+      "us": 4000000,
+      "run": false,
+      "rev": true
+    }
+  }
+}
