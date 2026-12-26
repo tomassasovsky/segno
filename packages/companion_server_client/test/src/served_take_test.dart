@@ -4,30 +4,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/companion_server_client.dart';
 import 'package:test/test.dart';
 
-class _NoRequests implements CompanionRequests {
-  @override
-  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
-  group(HttpCompanionServerClient, () {
-    test('says why it has no server instead of breaking', () async {
-      await expectLater(
-        const HttpCompanionServerClient().bind(
-          port: 0,
-          requests: _NoRequests(),
-        ),
-        throwsA(
-          isA<CompanionBindException>().having(
-            (e) => '$e',
-            'text',
-            contains('no server yet'),
-          ),
-        ),
-      );
-    });
-  });
-
   group(ServedTake, () {
     ServedTake take({int bytes = 1024}) => ServedTake(
       sampleRate: 48000,

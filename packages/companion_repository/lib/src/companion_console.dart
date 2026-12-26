@@ -8,27 +8,35 @@ abstract interface class CompanionConsole {
   /// given over an older one is not run.
   int get revision;
 
-  /// Something in [view] may have changed.
+  /// Something in [view] or the [revision] may have changed.
   Stream<void> get changes;
 
   /// The state for one link: the boards of [boards], each a
   /// `BoardPlace.text`, the texts in [language], and the [shelf] when asked.
+  ///
+  /// It is read up to 30 times a second and compared with the last one, so a
+  /// value that did not change is best the same object.
   Map<String, StateValue> view({
     required Set<String> boards,
     required String language,
     required bool shelf,
   });
 
-  /// The highest levels since the last call.
+  /// The highest levels since the last call. All links share one call.
   LiveLevels levels();
 
-  /// Where the playheads are, or null when what was said before still holds.
+  /// Where the playheads are, or null when what the last call that was not
+  /// null said still holds. All links share one call, 30 times a second.
   Anchors? anchors();
 
   /// The picture of the loop of track [channel], or null when there is none.
   Wave? wave(int channel);
 
-  /// Runs [command] for [deviceId]. Whether it is too old was checked before.
+  /// Runs [command] for [deviceId]. Whether it is too old, and whether the
+  /// link was given the key of an `UndoEdit`, was checked before.
+  ///
+  /// When it completes, [view] shows what the command did: the answer goes out
+  /// right after that state.
   Future<CommandAnswer> run(Command command, {required String deviceId});
 
   /// The files of a take, or null when there is no such take.

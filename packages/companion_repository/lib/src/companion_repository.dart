@@ -1,33 +1,358 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer';
+import 'dart:math';
+
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_repository/src/companion_console.dart';
+import 'package:companion_repository/src/companion_device_store.dart';
 import 'package:companion_repository/src/companion_state.dart';
+import 'package:companion_repository/src/device_link.dart';
+import 'package:companion_repository/src/live_feed.dart';
+import 'package:companion_repository/src/pairing_codes.dart';
+import 'package:companion_server_client/companion_server_client.dart';
+import 'package:crypto/crypto.dart';
 
 /// Pairs phones and tablets, and runs the session of each connected one.
-abstract class CompanionRepository {
+///
+/// Nothing that a device or the network does makes it throw: a server that
+/// does not start is a state, and what breaks goes to the log.
+class CompanionRepository {
+  /// Creates a [CompanionRepository]. Devices see the console as
+  /// [_consoleName]. Its time is [now], in µs, which never goes back.
+  new({
+    required CompanionServerClient server,
+    required this._store,
+    required this._consoleName,
+    Random? random,
+    int Function()? now,
+    void Function(String message)? log,
+  }) : _client = server,
+       _random = random ?? Random.secure(),
+       _now = now ?? _timelineNow,
+       _log = log ?? _logNothing;
+
+  static int _timelineNow() => Timeline.now;
+
+  static void _logNothing(String _) {}
+
+  static const int _maxLinks = 4;
+
+  final CompanionServerClient _client;
+  final CompanionDeviceStore _store;
+  final String _consoleName;
+  final Random _random;
+  final int Function() _now;
+  final void Function(String message) _log;
+
+  late final PairingCodes _codes = PairingCodes(
+    random: _random,
+    now: _now,
+    onChanged: _publish,
+  );
+  late final String _consoleBoot = _hex(8);
+
+  final StreamController<CompanionState> _states = StreamController.broadcast();
+  CompanionState _state = const CompanionState();
+  CompanionSettings _settings = const CompanionSettings();
+
+  CompanionConsole? _console;
+  late LiveFeed _feed;
+
+  /// The last link of each device, by its id.
+  final Map<String, DeviceLink> _links = {};
+
+  Future<void>? _loading;
+  Future<void> _saving = Future.value();
+  Future<void> _settling = Future.value();
+  CompanionServer? _server;
+  bool _startFailed = false;
+  bool _closed = false;
+
   /// How things are now.
-  CompanionState get state;
+  CompanionState get state => _state;
 
   /// Each new [state].
-  Stream<CompanionState> get states;
+  Stream<CompanionState> get states => _states.stream;
 
   /// Reads the paired devices and whether the server is on.
-  Future<void> load();
+  Future<void> load() => _loading ??= _load();
 
-  /// Turns the server on or off.
-  Future<void> setEnabled({required bool enabled});
+  Future<void> _load() async {
+    try {
+      _settings = await _store.load();
+    } on Object catch (error) {
+      _log('companion: the devices could not be read: $error');
+    }
+    // It is saved with the first change, which turning the server on is.
+    if (_settings.consoleId == null) _change();
+    _publish();
+    unawaited(_settle());
+  }
+
+  /// Turns the server on or off. Turning it on once more tries again after it
+  /// failed.
+  Future<void> setEnabled({required bool enabled}) async {
+    await load();
+    _startFailed = false;
+    _change(enabled: enabled);
+    _publish();
+    await Future.wait([_save(), _settle()]);
+  }
 
   /// Shows a code, and a new one when it is used up, until [closePairing].
-  void openPairing();
+  void openPairing() {
+    _codes.open();
+    // The network may have given the console another address since.
+    _publish();
+  }
 
   /// Ends the code.
-  void closePairing();
+  void closePairing() => _codes.close();
 
   /// Forgets a device and ends its link.
-  Future<void> forget(String deviceId);
+  Future<void> forget(String deviceId) async {
+    await load();
+    _change(
+      devices: [
+        for (final device in _settings.devices)
+          if (device.id != deviceId) device,
+      ],
+    );
+    _publish();
+    await Future.wait([_save(), ?_links[deviceId]?.end(ByeReason.forgotten)]);
+  }
 
   /// Gives the console to the devices. The server starts now when it is
   /// enabled.
-  void attach(CompanionConsole console);
+  void attach(CompanionConsole console) {
+    _console = console;
+    _feed = LiveFeed(console: console, log: _log);
+    unawaited(_settle());
+  }
 
   /// Refuses new commands, says goodbye to every device and frees the port.
-  Future<void> close();
+  Future<void> close() async {
+    _closed = true;
+    unawaited(_endLinks());
+    _codes.close();
+    await _settle();
+    await _saving;
+    await _states.close();
+  }
+
+  // The server.
+
+  bool get _wanted =>
+      _settings.enabled && _console != null && !_startFailed && !_closed;
+
+  /// Makes the server what the player wants, one time after another.
+  Future<void> _settle() => _settling = _settling.then((_) async {
+    if (_wanted == (_server != null)) return;
+    if (_server case final server?) {
+      await _stop(server);
+    } else {
+      await _start();
+    }
+  });
+
+  Future<void> _start() async {
+    try {
+      _server = await _client.bind(
+        port: kCompanionPort,
+        requests: _Requests(this),
+      );
+    } on Object catch (error) {
+      _log('companion: the server did not start: $error');
+      _startFailed = true;
+    }
+    _publish();
+  }
+
+  Future<void> _stop(CompanionServer server) async {
+    await _endLinks();
+    try {
+      await server.close();
+    } on Object catch (error) {
+      _log('companion: the server did not close: $error');
+    }
+    _server = null;
+    _publish();
+  }
+
+  // The links.
+
+  /// Why no link may go on now, or null when it may.
+  ByeReason? get _leaving {
+    if (_closed) return ByeReason.shuttingDown;
+    return _settings.enabled ? null : ByeReason.turnedOff;
+  }
+
+  Future<void> _endLinks() =>
+      Future.wait([for (final link in _links.values) link.end(_leaving)]);
+
+  bool _mayConnect(String deviceId) =>
+      _leaving == null &&
+      (_links.containsKey(deviceId) || _links.length < _maxLinks);
+
+  void _connected(CompanionConnection connection) {
+    final id = connection.deviceId;
+    final link = DeviceLink(
+      connection: connection,
+      console: _console!,
+      welcome: Welcome(
+        consoleId: _settings.consoleId!,
+        consoleName: _consoleName,
+        boot: _consoleBoot,
+      ),
+      now: _now,
+      onGreeted: (link) {
+        _feed.add(link);
+        _publish();
+      },
+      log: _log,
+    );
+    unawaited(_links[id]?.end(ByeReason.replaced));
+    _links[id] = link;
+    unawaited(_follow(link));
+    // The device may be gone since its token was checked.
+    final isKnown = _settings.devices.any((device) => device.id == id);
+    if (_leaving ?? (isKnown ? null : ByeReason.forgotten) case final reason?) {
+      unawaited(link.end(reason));
+    }
+  }
+
+  Future<void> _follow(DeviceLink link) async {
+    await link.run();
+    _feed.remove(link);
+    if (identical(_links[link.deviceId], link)) _links.remove(link.deviceId);
+    _publish();
+  }
+
+  // The devices.
+
+  Future<PairReply> _pair(PairAsk ask) async {
+    if (_codes.refusalOf(ask) case final refusal?) return PairRefused(refusal);
+    final token = base64UrlEncode(_bytes(32));
+    final others = [
+      for (final device in _settings.devices)
+        if (device.installId != ask.installId) device,
+    ];
+    final before = _settings.devices
+        .where((device) => device.installId == ask.installId)
+        .firstOrNull;
+    final device = CompanionDevice(
+      id: before?.id ?? _hex(16),
+      installId: ask.installId,
+      name: ask.deviceName,
+      pairedAt: DateTime.now(),
+      tokenHash: _hashOf(token),
+    );
+    _change(devices: [...others, device]);
+    _publish();
+    await _save();
+    return PairAccepted(
+      consoleId: _settings.consoleId!,
+      consoleName: _consoleName,
+      deviceId: device.id,
+      token: token,
+    );
+  }
+
+  String? _deviceOf(String token) {
+    final hash = _hashOf(token);
+    return _settings.devices
+        .where((device) => device.tokenHash == hash)
+        .firstOrNull
+        ?.id;
+  }
+
+  static String _hashOf(String token) =>
+      sha256.convert(utf8.encode(token)).toString();
+
+  List<int> _bytes(int count) => [
+    for (var i = 0; i < count; i++) _random.nextInt(256),
+  ];
+
+  String _hex(int count) =>
+      [for (final byte in _bytes(count)) byte.toRadixString(16).padLeft(2, '0')]
+          .join();
+
+  void _change({bool? enabled, List<CompanionDevice>? devices}) =>
+      _settings = CompanionSettings(
+        enabled: enabled ?? _settings.enabled,
+        consoleId: _settings.consoleId ?? _hex(16),
+        devices: devices ?? _settings.devices,
+      );
+
+  /// Saves the newest settings, one time after another. What cannot be saved
+  /// holds until the console starts again.
+  Future<void> _save() => _saving = _saving.then((_) async {
+    try {
+      await _store.save(_settings);
+    } on Object catch (error) {
+      _log('companion: the devices could not be saved: $error');
+    }
+  });
+
+  void _publish() {
+    final status = switch (_server) {
+      _ when _closed || !_settings.enabled => CompanionStatus.off,
+      _? => CompanionStatus.on,
+      null when _startFailed => CompanionStatus.failed,
+      null => CompanionStatus.starting,
+    };
+    final next = CompanionState(
+      status: status,
+      addresses: status == CompanionStatus.on ? _server!.addresses : const [],
+      code: _codes.code,
+      codeEndsAt: _codes.endsAt,
+      devices: _settings.devices,
+      connected: {
+        for (final MapEntry(key: id, value: link) in _links.entries)
+          if (link.isOnline) id,
+      },
+    );
+    if (next == _state) return;
+    _state = next;
+    if (!_states.isClosed) _states.add(next);
+  }
+}
+
+/// What the server asks a [CompanionRepository], apart from what the app may.
+class _Requests implements CompanionRequests {
+  const new(this._repository);
+
+  final CompanionRepository _repository;
+
+  CompanionConsole get _console => _repository._console!;
+
+  @override
+  HelloReply hello() => HelloReply(
+    consoleId: _repository._settings.consoleId!,
+    consoleName: _repository._consoleName,
+    pairing: _repository._codes.code != null,
+  );
+
+  @override
+  Future<PairReply> pair(PairAsk ask) => _repository._pair(ask);
+
+  @override
+  Future<String?> deviceOf(String token) async => _repository._deviceOf(token);
+
+  @override
+  bool mayConnect(String deviceId) => _repository._mayConnect(deviceId);
+
+  @override
+  void connected(CompanionConnection connection) =>
+      _repository._connected(connection);
+
+  @override
+  Future<ServedTake?> files(String takeId) => _console.takeFiles(takeId);
+
+  @override
+  Future<PeaksReply> peaks(String takeId) => _console.takePeaks(takeId);
+
+  @override
+  Stream<bool> get downloadsPaused => _console.takeArmed;
 }

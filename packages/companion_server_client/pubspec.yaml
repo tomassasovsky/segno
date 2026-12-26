@@ -11,6 +11,7 @@ environment:
 dependencies:
   companion_protocol:
     path: ../companion_protocol
+  crypto: ^3.0.8
   equatable: ^3.0.0
 
 dev_dependencies:

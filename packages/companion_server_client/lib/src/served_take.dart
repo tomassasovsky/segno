@@ -46,7 +46,8 @@ class ServedFile extends Equatable {
   /// What a request calls it, with `/` between folders.
   final String name;
 
-  /// Where it is on the console. This never leaves the console.
+  /// Where it is on the console: [name] below the take's folder. This never
+  /// leaves the console.
   final String path;
 
   /// Its size.
