@@ -388,7 +388,12 @@ class SettingsRepository {
     );
     if (legacy == null) return null;
     final migrated = legacy + _startThresholdDeltaFrames(bufferFrames);
-    await _store.setInt(key, migrated);
+    try {
+      await _store.setInt(key, migrated);
+    } on KeyValueStoreException {
+      // The value is right without its new key, and the next load migrates it
+      // again. Failing here would have it measured anew, without the cable.
+    }
     return migrated;
   }
 

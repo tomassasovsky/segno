@@ -109,6 +109,16 @@ Future<void> _stageOrLog<V extends Object, C>(
   }
 }
 
+/// Runs a [save] of the start, or logs that [what] was not saved. The rest of
+/// the start goes on, audio included, and the next start saves it again.
+Future<void> _saveOrLog(String what, Future<void> Function() save) async {
+  try {
+    await save();
+  } on KeyValueStoreException catch (error) {
+    AppLog.error('audio auto-start: $what was not saved: $error');
+  }
+}
+
 Future<AutoStartResult> _tryAutoStartEngine({
   required LooperRepository repository,
   required SettingsRepository settings,
@@ -192,13 +202,16 @@ Future<AutoStartResult> _tryAutoStartEngine({
       // Persist empty ids so we don't retry a broken pin every boot; the next
       // heal only runs while both ids stay empty, and first-run-style pin
       // happens again once a duplex is present and openable.
-      await settings.saveAudioConfig(
-        StoredAudioConfig(
-          sampleRate: saved.sampleRate,
-          bufferFrames: saved.bufferFrames,
-          inputChannels: saved.inputChannels,
-          outputChannels: saved.outputChannels,
-          maxLoopMinutes: saved.maxLoopMinutes,
+      await _saveOrLog(
+        'the audio setup',
+        () => settings.saveAudioConfig(
+          StoredAudioConfig(
+            sampleRate: saved.sampleRate,
+            bufferFrames: saved.bufferFrames,
+            inputChannels: saved.inputChannels,
+            outputChannels: saved.outputChannels,
+            maxLoopMinutes: saved.maxLoopMinutes,
+          ),
         ),
       );
     }
@@ -262,15 +275,18 @@ Future<AutoStartResult> _tryAutoStartEngine({
     );
   }
   if (consolePinned) {
-    await settings.saveAudioConfig(
-      StoredAudioConfig(
-        sampleRate: saved.sampleRate,
-        bufferFrames: saved.bufferFrames,
-        inputChannels: saved.inputChannels,
-        outputChannels: saved.outputChannels,
-        maxLoopMinutes: saved.maxLoopMinutes,
-        playbackDeviceId: playbackId,
-        captureDeviceId: captureId,
+    await _saveOrLog(
+      'the audio setup',
+      () => settings.saveAudioConfig(
+        StoredAudioConfig(
+          sampleRate: saved.sampleRate,
+          bufferFrames: saved.bufferFrames,
+          inputChannels: saved.inputChannels,
+          outputChannels: saved.outputChannels,
+          maxLoopMinutes: saved.maxLoopMinutes,
+          playbackDeviceId: playbackId,
+          captureDeviceId: captureId,
+        ),
       ),
     );
   }
@@ -509,7 +525,7 @@ Future<AutoStartResult> _tryAutoStartEngine({
     return (started: false, recoveryConfig: null);
   }
   for (final save in mintedChains) {
-    await save();
+    await _saveOrLog('an effect chain', save);
   }
 
   // Restore the structural output gate. Only explicitly-disabled outputs were
@@ -644,16 +660,19 @@ Future<bool> _firstRunAutoStart({
     );
   }
   final status = repository.state.status;
-  await settings.saveAudioConfig(
-    StoredAudioConfig(
-      sampleRate: status.sampleRate > 0
-          ? status.sampleRate
-          : AudioSetupState.defaultSampleRate,
-      bufferFrames: status.bufferFrames > 0
-          ? status.bufferFrames
-          : AudioSetupState.defaultBufferFrames,
-      playbackDeviceId: playbackId,
-      captureDeviceId: captureId,
+  await _saveOrLog(
+    'the audio setup',
+    () => settings.saveAudioConfig(
+      StoredAudioConfig(
+        sampleRate: status.sampleRate > 0
+            ? status.sampleRate
+            : AudioSetupState.defaultSampleRate,
+        bufferFrames: status.bufferFrames > 0
+            ? status.bufferFrames
+            : AudioSetupState.defaultBufferFrames,
+        playbackDeviceId: playbackId,
+        captureDeviceId: captureId,
+      ),
     ),
   );
   return true;

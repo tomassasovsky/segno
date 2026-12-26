@@ -1,6 +1,7 @@
 name: local_storage_client
 description: >-
-  Local key-value persistence for Segno, backed by shared_preferences.
+  Local key-value persistence for Segno, backed by shared_preferences, and by
+  a crash-safe file of the same format on Linux.
 version: 0.1.0
 publish_to: none
 
@@ -11,10 +12,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  path_provider_linux: ^2.2.1
   shared_preferences: ^2.3.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  shared_preferences_linux: ^2.4.1
   shared_preferences_platform_interface: ^2.4.0
   very_good_analysis: ^11.0.0
+  xdg_directories: ^1.1.0

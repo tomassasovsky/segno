@@ -535,6 +535,31 @@ void main() {
     );
 
     blocTest<UpdateCubit, UpdateState>(
+      'is shown when it cannot be saved',
+      setUp: () {
+        when(() => updates.currentVersion()).thenAnswer((_) async => installed);
+        when(() => updates.recover())
+            .thenAnswer((_) async => UpdateRecovery(rolledBack: staged));
+        when(
+          () => settings.saveUpdateRollback(
+            attempted: staged,
+            restored: installed,
+          ),
+        ).thenAnswer(
+          (_) async => throw const KeyValueStoreException('full', 'drive'),
+        );
+        when(() => settings.loadUpdateAutoCheck())
+            .thenAnswer((_) async => false);
+      },
+      build: build,
+      act: (cubit) => cubit.load(),
+      expect: () => [
+        isA<UpdateState>().having((s) => s.rollback, 'rollback', isNotNull),
+      ],
+      errors: () => [isA<KeyValueStoreException>()],
+    );
+
+    blocTest<UpdateCubit, UpdateState>(
       'already-running (no rollback reported): no notice',
       setUp: () =>
           when(() => settings.loadUpdateAutoCheck())
@@ -679,6 +704,22 @@ void main() {
         verify(() => settings.saveUpdateChannel('experimental')).called(1);
       },
     );
+
+    test('a channel that cannot be saved is not switched', () async {
+      when(() => settings.saveUpdateChannel(any())).thenAnswer(
+        (_) async => throw const KeyValueStoreException('full', 'drive'),
+      );
+      final cubit = build();
+      addTearDown(cubit.close);
+
+      await expectLater(
+        cubit.setExperimentalChannel(
+          value: cubit.state.channel == 'production',
+        ),
+        throwsA(isA<KeyValueStoreException>()),
+      );
+      verifyNever(() => updates.setChannel(any()));
+    });
 
     blocTest<UpdateCubit, UpdateState>(
       'is a no-op while downloading',

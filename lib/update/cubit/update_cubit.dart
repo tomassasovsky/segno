@@ -86,15 +86,17 @@ class UpdateCubit({
     if (rollback != null && !(rollback.attempted > current)) {
       // The build that did not start is running now: the notice is stale.
       rollback = null;
-      await _settings.clearUpdateRollback();
+      await _saveOrReport(_settings.clearUpdateRollback);
     }
     final rolledBack = recovery.rolledBack;
     if (rolledBack != null) {
       // Reported once by the helper, so kept until the notice is dismissed.
       rollback = (attempted: rolledBack, restored: current);
-      await _settings.saveUpdateRollback(
-        attempted: rolledBack,
-        restored: current,
+      await _saveOrReport(
+        () => _settings.saveUpdateRollback(
+          attempted: rolledBack,
+          restored: current,
+        ),
       );
     }
     var interrupted = recovery.interrupted;
@@ -385,6 +387,16 @@ class UpdateCubit({
     emit(state.copyWith(phase: UpdatePhase.idle, clearInterrupted: true));
   }
 
+  /// Runs a [save] of [load]'s, reporting one that fails: the page still
+  /// shows what was found.
+  Future<void> _saveOrReport(Future<void> Function() save) async {
+    try {
+      await save();
+    } on KeyValueStoreException catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
+    }
+  }
+
   /// Dismisses the rolled-back notice for good.
   Future<void> dismissRollback() async {
     if (state.rollback == null) return;
@@ -416,11 +428,12 @@ class UpdateCubit({
     if (state.installInFlight) return;
     final channel = value ? 'experimental' : 'production';
     if (channel == state.channel) return;
+    // Saved first: a save that fails leaves the channel as the page shows it.
+    await _settings.saveUpdateChannel(channel);
     if (state.phase == UpdatePhase.interrupted) {
       await _updates.clearInterrupted();
     }
     await _updates.setChannel(channel);
-    await _settings.saveUpdateChannel(channel);
     if (isClosed) return;
     emit(
       state.copyWith(

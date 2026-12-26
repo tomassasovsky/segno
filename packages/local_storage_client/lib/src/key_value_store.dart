@@ -33,3 +33,19 @@ abstract interface class KeyValueStore {
   /// Removes all values.
   Future<void> clear();
 }
+
+/// The store could not be read or written. A change that fails with it is not
+/// in the store: the value from before is.
+class KeyValueStoreException implements Exception {
+  /// Creates a [KeyValueStoreException] for what [cause] stopped.
+  const new(this.message, this.cause);
+
+  /// What the store could not do.
+  final String message;
+
+  /// Why, usually a `FileSystemException`.
+  final Object cause;
+
+  @override
+  String toString() => 'KeyValueStoreException: $message: $cause';
+}

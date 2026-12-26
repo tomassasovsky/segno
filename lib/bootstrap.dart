@@ -6,6 +6,8 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:bloc/bloc.dart';
 import 'package:flutter/widgets.dart';
 import 'package:segno/logging/app_log.dart';
+import 'package:settings_repository/settings_repository.dart'
+    show KeyValueStoreException;
 
 class AppBlocObserver extends BlocObserver {
   const new();
@@ -37,6 +39,19 @@ Future<void> initAppLogging() async {
   );
 }
 
+/// Logs an error nothing caught, and returns whether the app can go on.
+///
+/// It can after a setting that was not saved: most controls apply a choice at
+/// once and save it without waiting, and the choice still holds for this run.
+bool handleUncaughtError(Object error, StackTrace stack) {
+  if (error is KeyValueStoreException) {
+    AppLog.error('a setting was not saved', error: error, stack: stack);
+    return true;
+  }
+  AppLog.error('PlatformDispatcher', error: error, stack: stack);
+  return false;
+}
+
 Future<void> bootstrap(FutureOr<Widget> Function() builder) async {
   FlutterError.onError = (details) {
     log(details.exceptionAsString(), stackTrace: details.stack);
@@ -49,10 +64,7 @@ Future<void> bootstrap(FutureOr<Widget> Function() builder) async {
 
   // Return false so fatal isolate errors still tear down the process —
   // segno.service Restart=always then brings the kiosk back cleanly.
-  PlatformDispatcher.instance.onError = (error, stack) {
-    AppLog.error('PlatformDispatcher', error: error, stack: stack);
-    return false;
-  };
+  PlatformDispatcher.instance.onError = handleUncaughtError;
 
   Bloc.observer = const AppBlocObserver();
 

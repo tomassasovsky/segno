@@ -21,7 +21,13 @@ class _InMemoryStore implements KeyValueStore {
   Future<int?> getInt(String key) async => values[key] as int?;
 
   @override
-  Future<void> setInt(String key, int value) async => values[key] = value;
+  Future<void> setInt(String key, int value) async {
+    if (failNextKey == key) {
+      failNextKey = null;
+      throw const KeyValueStoreException('full', 'drive');
+    }
+    values[key] = value;
+  }
 
   @override
   Future<String?> getString(String key) async {
@@ -515,6 +521,16 @@ void main() {
         expect(await load(appliance), 608);
       },
     );
+
+    test('a migrated offset that cannot be saved is still returned', () async {
+      store
+        ..values['latency_offset.Scarlett.96000.64'] = 480
+        ..failNextKey = 'latency_offset.Scarlett.96000.64.p8';
+
+      final appliance = SettingsRepository(store: store, alsaPeriods: 8);
+      expect(await load(appliance), 608);
+      expect(store.values, {'latency_offset.Scarlett.96000.64': 480});
+    });
 
     test('an existing period-qualified value wins over legacy', () async {
       store.values['latency_offset.Scarlett.96000.64'] = 480;
