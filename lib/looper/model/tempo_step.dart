@@ -13,14 +13,6 @@ double liveTempoOf(LooperState state) =>
     ? 0
     : state.transport.tempoBpm;
 
-/// [bpm] as the tempo panel and the Tempo foot mode print it: whole, or with
-/// one decimal, and a dash with no tempo.
-String tempoFigure(double bpm) => bpm <= 0
-    ? '—'
-    : bpm == bpm.roundToDouble()
-    ? bpm.toStringAsFixed(0)
-    : bpm.toStringAsFixed(1);
-
 /// Changes the tempo from the live one, held inside [kTempoRange]. Quick
 /// steps, halves and doubles build on each other ([PendingStep]).
 class TempoSteps {

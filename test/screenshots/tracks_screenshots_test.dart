@@ -816,7 +816,7 @@ void main() {
           transport: empty
               ? const TransportState()
               : TransportState(
-                  tempoBpm: scene == 'limit' ? 300 : 120.5,
+                  tempoBpm: scene == 'limit' ? 300 : 128.47,
                   tempoSource: scene == 'clock'
                       ? TempoSource.external
                       : TempoSource.manual,
@@ -2692,8 +2692,9 @@ void main() {
           outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
-              : const TransportState(
-                  tempoBpm: 84,
+              : TransportState(
+                  // The widest a tempo gets, as it is changed.
+                  tempoBpm: scene == 'spanish' ? 128.47 : 84,
                   tempoSource: TempoSource.manual,
                 ),
           // Locked: a take recorded off the bar grid used the tempo. First:
