@@ -57,6 +57,9 @@ typedef struct le_inst_fx {
   /* where the song is, before a block; NULL for an effect that only plays at
    * its tempo */
   void (*set_beat)(void* d, const le_inst_beat* beat);
+  /* whether it counts the frames to what it does next, and so has to run
+   * through silence too */
+  int counts;
   /* forgets the sound so far, on the audio thread, a bounded piece a call:
    * 1 once all of it is gone. NULL for an effect that keeps none */
   int (*reset)(void* d);
@@ -90,6 +93,9 @@ int32_t le_fx_strip_keeps(const le_fx_strip* s);
 /* The frames it plays behind what it was handed, at the values it was built
  * with; NULL is none. */
 int32_t le_fx_strip_latency(const le_fx_strip* s);
+
+/* Whether one of its effects `counts`; 0 for NULL. */
+int le_fx_strip_counts(const le_fx_strip* s);
 
 /* Off the audio thread; NULL is nothing. */
 void le_fx_strip_free(le_fx_strip* s);

@@ -624,6 +624,7 @@ const le_inst_fx le_ifx_beat_repeat = {
     .init = brp_init,
     .set_values = brp_set_values,
     .set_beat = brp_set_beat,
+    .counts = 1,
     .reset = brp_reset,
     .process = brp_process,
 };

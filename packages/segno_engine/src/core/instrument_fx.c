@@ -168,6 +168,7 @@ struct le_fx_strip {
   int32_t fade; /* the frames a change fades over (5 ms) */
   int32_t latency; /* of its effects that were on when it was built */
   int32_t keeps;   /* le_fx_strip_keeps */
+  int counts;      /* le_fx_strip_counts */
   fx_entry e[]; /* `count`, then the instances */
 };
 
@@ -180,6 +181,8 @@ void le_fx_strip_free(le_fx_strip* s) {
 }
 
 int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
+
+int le_fx_strip_counts(const le_fx_strip* s) { return s != NULL && s->counts; }
 
 int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
 
@@ -242,6 +245,7 @@ int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t cou
     /* those of ten seconds at the most share them */
     if (e->fx->reset != NULL && strip->keeps == 0) strip->keeps = KEEPS_SECONDS * sample_rate;
     if (e->fx->holds != NULL) strip->keeps += e->fx->holds(sample_rate, v);
+    strip->counts |= e->fx->counts;
     e->fx->init(e->d, sample_rate, v);
     if (sounds != NULL && sounds[i].frames > 0) {
       e->loaded = e->fx->load(sample_rate, v, &sounds[i]);
