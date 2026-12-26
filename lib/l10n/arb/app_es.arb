@@ -2072,6 +2072,8 @@
     "powerUnplugToApply": "Desenchufá el cable de alimentación 5 segundos y volvé a enchufarlo",
     "weakChargerToast": "Este cargador ofrece {watts} W",
     "weakChargerBody": "Usá un cargador USB-C de 100 W",
+    "lowPowerTitle": "Energía insuficiente",
+    "lowPowerBody": "Usá el cargador de la consola o quitá los USB",
     "consoleLedsTitle": "Luces de la consola",
     "consoleLedsManual": "Fija",
     "consoleLedsAutomatic": "Seguir la luz de la sala",

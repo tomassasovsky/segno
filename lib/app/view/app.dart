@@ -22,6 +22,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/app/cubit/low_power_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
@@ -1078,6 +1079,10 @@ class _AppState extends State<App> {
               facts: context.read<ConsoleFactsRepository>(),
             ),
           ),
+          BlocProvider(
+            create: (context) =>
+                LowPowerCubit(facts: context.read<ConsoleFactsRepository>()),
+          ),
         ],
         child: const _AppView(),
       ),
@@ -1099,6 +1104,9 @@ class _AppViewState extends State<_AppView> {
 
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
+
+  /// Dismissing the low-power message holds until the supply recovers.
+  bool _lowPowerDismissed = false;
 
   /// A build landed staged and the player has not been told yet.
   bool _updateReadyWaiting = false;
@@ -1644,8 +1652,37 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             _powerCycleDismissed = true;
             _notices.clear(AppNoticeId.powerCycle);
+            _showLowPower();
           },
         ),
+      ),
+    );
+  }
+
+  /// The Pi measures too little voltage, which has made the recordings' disk
+  /// reset (SEG-102). It blocks nothing, and clears itself once the supply
+  /// recovers.
+  ///
+  /// One message for one cause: while the power-cycle message stands, that
+  /// names the exact fix and this waits behind it; the weak charger's passing
+  /// message gives way to this one, which is measured, not judged by watts.
+  void _showLowPower() {
+    final low = context.read<LowPowerCubit>().state;
+    if (!low) _lowPowerDismissed = false;
+    if (low) _notices.clear(AppNoticeId.weakCharger);
+    final supply = context.read<PedalCubit>().state.powerSupply;
+    final cycleSaysIt =
+        (supply?.needsPowerCycle ?? false) && !_powerCycleDismissed;
+    if (!low || _lowPowerDismissed || cycleSaysIt) {
+      _notices.clear(AppNoticeId.lowPower);
+      return;
+    }
+    _notices.raise(
+      lowPowerNotice(
+        onDismiss: () {
+          _lowPowerDismissed = true;
+          _notices.clear(AppNoticeId.lowPower);
+        },
       ),
     );
   }
@@ -1660,7 +1697,7 @@ class _AppViewState extends State<_AppView> {
     if (supply == null || !supply.contracted) return;
     final before = _chargerWatts;
     _chargerWatts = supply.offeredWatts;
-    if (!chargerIsWeak(supply)) return;
+    if (!chargerIsWeak(supply) || context.read<LowPowerCubit>().state) return;
     if (before != null && supply.offeredWatts >= before) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
@@ -2223,8 +2260,10 @@ class _AppViewState extends State<_AppView> {
           listener: (_, state) {
             _showPowerCycle(state.powerSupply);
             _showWeakCharger(state.powerSupply);
+            _showLowPower();
           },
         ),
+        BlocListener<LowPowerCubit, bool>(listener: (_, _) => _showLowPower()),
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
           listenWhen: (previous, current) =>
               previous.openFailures != current.openFailures,
