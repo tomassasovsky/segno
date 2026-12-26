@@ -6956,6 +6956,8 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
 #define LE_INST_FX_PHASER 7    /* le_ifx_phaser_param */
 #define LE_INST_FX_LIMITER 8   /* le_ifx_limiter_param */
+#define LE_INST_FX_EQ_EIGHT 9  /* le_ifx_eq_eight_param */
+#define LE_INST_FX_UTILITY 10  /* le_ifx_utility_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7159,8 +7161,61 @@ typedef enum le_ifx_limiter_param {
   LE_IFX_LIM_PARAMS
 } le_ifx_limiter_param;
 
+/* One band's settings in LE_INST_FX_EQ_EIGHT. */
+typedef enum le_ifx_eq_eight_band_param {
+  LE_IFX_EQ8_BAND_ON = 0,
+  LE_IFX_EQ8_BAND_TYPE, /* 0 low cut 48 dB, 1 low cut 12 dB, 2 low shelf, 3 bell,
+                           4 notch, 5 high shelf, 6 high cut 12 dB, 7 high cut
+                           48 dB */
+  LE_IFX_EQ8_BAND_FREQ, /* 10..22000 Hz */
+  LE_IFX_EQ8_BAND_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_EQ8_BAND_Q,    /* 0.1..18, 0.7071 */
+  LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_band_param;
+
+/* LE_INST_FX_EQ_EIGHT's parameters: each one's range, then its default. Each
+ * of the eight bands has two settings, one after the other: the first for
+ * left and right, for left or for the middle, the second for right or for
+ * the sides. With OVERSAMPLE it plays 16 frames late below 88.2 kHz. */
+typedef enum le_ifx_eq_eight_param {
+  LE_IFX_EQ8_ON = 0,
+  LE_IFX_EQ8_OVERSAMPLE,       /* 0; nothing from 88.2 kHz up */
+  LE_IFX_EQ8_CHANNELS,         /* 0 left and right, 1 each of them, 2 middle
+                                  and sides; 0 */
+  LE_IFX_EQ8_GAIN,             /* -12..12 dB, 0 */
+  LE_IFX_EQ8_SCALE,            /* of the bands' gains, -2..2, 1 */
+  LE_IFX_EQ8_ADAPTIVE,         /* a bell narrows as its gain grows, 1 */
+  LE_IFX_EQ8_ADAPTIVE_FACTOR,  /* how much a dB, 0.5..2, 1.12 */
+  LE_IFX_EQ8_ADAPTIVE_SHELVES, /* so do the shelves, 0 */
+  LE_IFX_EQ8_OLD_SHELVES,      /* the shelves of older versions, 0 */
+  LE_IFX_EQ8_BANDS,            /* band 1's first setting, and on from it */
+  LE_IFX_EQ8_PARAMS = LE_IFX_EQ8_BANDS + 8 * 2 * LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_param;
+
+/* LE_INST_FX_UTILITY's parameters: each one's range, then its default. */
+typedef enum le_ifx_utility_param {
+  LE_IFX_UTL_ON = 0,
+  LE_IFX_UTL_INVERT_LEFT,  /* 0 */
+  LE_IFX_UTL_INVERT_RIGHT, /* 0 */
+  LE_IFX_UTL_CHANNELS,     /* 0 left, 1 both, 2 right, 3 swapped; 1 */
+  LE_IFX_UTL_WIDTH,        /* 0..4, 1 */
+  LE_IFX_UTL_MID_SIDE,     /* 0 middle, 1 both, 2 sides; 1 */
+  LE_IFX_UTL_MID_SIDE_ON,  /* MID_SIDE plays instead of WIDTH, 0 */
+  LE_IFX_UTL_MONO,         /* 0 */
+  LE_IFX_UTL_BASS_MONO,    /* 0 */
+  LE_IFX_UTL_BASS_FREQ,    /* 50..500 Hz, 120 */
+  LE_IFX_UTL_BASS_HEAR,    /* only what is below it plays, 0 */
+  LE_IFX_UTL_BALANCE,      /* -1..1, 0 */
+  LE_IFX_UTL_GAIN,         /* 0..56.23, 1 */
+  LE_IFX_UTL_OLD_GAIN,     /* with OLD, -35..35 dB, 0 */
+  LE_IFX_UTL_MUTE,         /* 0 */
+  LE_IFX_UTL_DC,           /* takes out what does not move, 0 */
+  LE_IFX_UTL_OLD,          /* the laws of older versions, 0 */
+  LE_IFX_UTL_PARAMS
+} le_ifx_utility_param;
+
 /* The most parameters any effect takes. */
-#define LE_INST_FX_MAX_PARAMS 48
+#define LE_INST_FX_MAX_PARAMS 96
 
 /* Reads the value each parameter of effect `effect` (LE_INST_FX_*) starts at
  * into `out`: `count` floats, exactly the effect's parameter count. A pure

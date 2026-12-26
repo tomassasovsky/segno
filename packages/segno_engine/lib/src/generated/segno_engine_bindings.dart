@@ -4949,11 +4949,13 @@ const int LE_INST_FX_CHORUS = 6;
 
 const int LE_INST_FX_DELAY = 3;
 
+const int LE_INST_FX_EQ_EIGHT = 9;
+
 const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
 
-const int LE_INST_FX_MAX_PARAMS = 48;
+const int LE_INST_FX_MAX_PARAMS = 96;
 
 const int LE_INST_FX_MIXER = 1;
 
@@ -4962,6 +4964,8 @@ const int LE_INST_FX_PHASER = 7;
 const int LE_INST_FX_REVERB = 4;
 
 const int LE_INST_FX_SATURATOR = 2;
+
+const int LE_INST_FX_UTILITY = 10;
 
 const int LE_INST_MAX_REMAPS = 32;
 
@@ -7733,6 +7737,61 @@ enum le_ifx_delay_param {
   };
 }
 
+/// LE_INST_FX_EQ_EIGHT's parameters: each one's range, then its default. Each
+/// of the eight bands has two settings, one after the other: the first for
+/// left and right, for left or for the middle, the second for right or for
+/// the sides. With OVERSAMPLE it plays 16 frames late below 88.2 kHz.
+enum le_ifx_eq_eight_param {
+  LE_IFX_EQ8_ON(0),
+
+  /// 0; nothing from 88.2 kHz up
+  LE_IFX_EQ8_OVERSAMPLE(1),
+
+  /// 0 left and right, 1 each of them, 2 middle
+  /// and sides; 0
+  LE_IFX_EQ8_CHANNELS(2),
+
+  /// -12..12 dB, 0
+  LE_IFX_EQ8_GAIN(3),
+
+  /// of the bands' gains, -2..2, 1
+  LE_IFX_EQ8_SCALE(4),
+
+  /// a bell narrows as its gain grows, 1
+  LE_IFX_EQ8_ADAPTIVE(5),
+
+  /// how much a dB, 0.5..2, 1.12
+  LE_IFX_EQ8_ADAPTIVE_FACTOR(6),
+
+  /// so do the shelves, 0
+  LE_IFX_EQ8_ADAPTIVE_SHELVES(7),
+
+  /// the shelves of older versions, 0
+  LE_IFX_EQ8_OLD_SHELVES(8),
+
+  /// band 1's first setting, and on from it
+  LE_IFX_EQ8_BANDS(9),
+  LE_IFX_EQ8_PARAMS(89);
+
+  final int value;
+  const le_ifx_eq_eight_param(this.value);
+
+  static le_ifx_eq_eight_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_EQ8_ON,
+    1 => LE_IFX_EQ8_OVERSAMPLE,
+    2 => LE_IFX_EQ8_CHANNELS,
+    3 => LE_IFX_EQ8_GAIN,
+    4 => LE_IFX_EQ8_SCALE,
+    5 => LE_IFX_EQ8_ADAPTIVE,
+    6 => LE_IFX_EQ8_ADAPTIVE_FACTOR,
+    7 => LE_IFX_EQ8_ADAPTIVE_SHELVES,
+    8 => LE_IFX_EQ8_OLD_SHELVES,
+    9 => LE_IFX_EQ8_BANDS,
+    89 => LE_IFX_EQ8_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_eq_eight_param: $value'),
+  };
+}
+
 /// LE_INST_FX_LIMITER's parameters: each one's range, then its default. It
 /// plays 64 to 262 frames late up to 80 kHz, with its look-ahead.
 enum le_ifx_limiter_param {
@@ -8199,6 +8258,85 @@ enum le_ifx_saturator_param {
     _ => throw ArgumentError(
       'Unknown value for le_ifx_saturator_param: $value',
     ),
+  };
+}
+
+/// LE_INST_FX_UTILITY's parameters: each one's range, then its default.
+enum le_ifx_utility_param {
+  LE_IFX_UTL_ON(0),
+
+  /// 0
+  LE_IFX_UTL_INVERT_LEFT(1),
+
+  /// 0
+  LE_IFX_UTL_INVERT_RIGHT(2),
+
+  /// 0 left, 1 both, 2 right, 3 swapped; 1
+  LE_IFX_UTL_CHANNELS(3),
+
+  /// 0..4, 1
+  LE_IFX_UTL_WIDTH(4),
+
+  /// 0 middle, 1 both, 2 sides; 1
+  LE_IFX_UTL_MID_SIDE(5),
+
+  /// MID_SIDE plays instead of WIDTH, 0
+  LE_IFX_UTL_MID_SIDE_ON(6),
+
+  /// 0
+  LE_IFX_UTL_MONO(7),
+
+  /// 0
+  LE_IFX_UTL_BASS_MONO(8),
+
+  /// 50..500 Hz, 120
+  LE_IFX_UTL_BASS_FREQ(9),
+
+  /// only what is below it plays, 0
+  LE_IFX_UTL_BASS_HEAR(10),
+
+  /// -1..1, 0
+  LE_IFX_UTL_BALANCE(11),
+
+  /// 0..56.23, 1
+  LE_IFX_UTL_GAIN(12),
+
+  /// with OLD, -35..35 dB, 0
+  LE_IFX_UTL_OLD_GAIN(13),
+
+  /// 0
+  LE_IFX_UTL_MUTE(14),
+
+  /// takes out what does not move, 0
+  LE_IFX_UTL_DC(15),
+
+  /// the laws of older versions, 0
+  LE_IFX_UTL_OLD(16),
+  LE_IFX_UTL_PARAMS(17);
+
+  final int value;
+  const le_ifx_utility_param(this.value);
+
+  static le_ifx_utility_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_UTL_ON,
+    1 => LE_IFX_UTL_INVERT_LEFT,
+    2 => LE_IFX_UTL_INVERT_RIGHT,
+    3 => LE_IFX_UTL_CHANNELS,
+    4 => LE_IFX_UTL_WIDTH,
+    5 => LE_IFX_UTL_MID_SIDE,
+    6 => LE_IFX_UTL_MID_SIDE_ON,
+    7 => LE_IFX_UTL_MONO,
+    8 => LE_IFX_UTL_BASS_MONO,
+    9 => LE_IFX_UTL_BASS_FREQ,
+    10 => LE_IFX_UTL_BASS_HEAR,
+    11 => LE_IFX_UTL_BALANCE,
+    12 => LE_IFX_UTL_GAIN,
+    13 => LE_IFX_UTL_OLD_GAIN,
+    14 => LE_IFX_UTL_MUTE,
+    15 => LE_IFX_UTL_DC,
+    16 => LE_IFX_UTL_OLD,
+    17 => LE_IFX_UTL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_utility_param: $value'),
   };
 }
 
