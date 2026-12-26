@@ -12,7 +12,7 @@
     "updateBannerNotNow": "Ahora no",
     "audioDeviceFallbackName": "Interfaz de audio",
     "deviceLostNamedBanner": "{device} desconectada",
-    "sharedPortTitle": "Conecta {device} al otro puerto USB",
+    "sharedPortTitle": "Conectá {device} al otro puerto USB",
     "sharedPortBody": "Este puerto puede cortar el sonido.",
     "deviceLostBannerAction": "Configuración",
     "deviceRestoredClearedBanner": "El dispositivo volvió a {sampleRate} Hz, no a {previousRate} Hz",

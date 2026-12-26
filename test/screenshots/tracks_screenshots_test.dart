@@ -4161,11 +4161,9 @@ void main() {
             final l10n = lookupAppLocalizations(locale);
             expect(words.didExceedMaxLines, isFalse);
             expect(
-              words.text.toPlainText(),
-              allOf(
-                contains(l10n.sharedPortTitle(device)),
-                contains(l10n.sharedPortBody),
-              ),
+              // Each on its own line, or flowing over the two.
+              words.text.toPlainText().split(RegExp(r'\n|  ')),
+              [l10n.sharedPortTitle(device), l10n.sharedPortBody],
             );
             expect(find.byKey(const Key('sharedPort_dismiss')), findsOneWidget);
             if (rendersScreenshots && device == 'Scarlett 4i4 USB') {
