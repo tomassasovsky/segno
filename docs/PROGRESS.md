@@ -37,7 +37,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-295 | A companion app for phones and tablets (`docs/brainstorm/2026-12-25-companion-app-brainstorm-doc.md`): live control without bending down, the link and its latency, proposed functions. Waits on the owner's direction | brainstorm | needs-plan-approval | PR #2330 |
+| SEG-295 | A companion app for phones and tablets (`docs/plan/2026-12-26-feat-companion-app-plan.md`): live control without bending down, words, songs, takes and an editor, over Wi-Fi to the real console. Direction and design approved 2026-12-26. Built as eight stacked draft PRs and one image change; the hardware checks are in the plan | build | needs-hardware | `feat/companion-*` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |

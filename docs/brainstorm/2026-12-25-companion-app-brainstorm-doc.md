@@ -2,7 +2,7 @@
 issue: SEG-295
 date: 2026-12-25
 topic: companion-app
-status: draft, waiting on the owner's direction
+status: direction and design approved 2026-12-26, see docs/plan/2026-12-26-feat-companion-app-plan.md
 ---
 
 <!-- cspell:words unquantised AWDL NODELAY setlist Bandmate Infineon Sweetwater NIME -->
@@ -12,8 +12,10 @@ status: draft, waiting on the owner's direction
 ## What We're Building
 
 A [working demo](https://claude.ai/artifact/SHHXF1pWNG2NYztVTMMMbj) shows the app
-on a tablet and a phone against a pretend console. It is for choosing a
-direction and is not an approved design.
+on a tablet and a phone against a pretend console. The owner approved it as the
+drawing on 2026-12-26: the look of the console's Sound page (dark ground, drawn
+pedals and cables, words as buttons), with one colour per track. What the
+console cannot do yet stays out of the first version; the plan lists it.
 
 The owner rejected four earlier mock-ups: the first had gimmicks, the second did
 not match the console's design, the third copied the console's stage onto the
