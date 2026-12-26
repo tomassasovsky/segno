@@ -1714,6 +1714,8 @@ void main() {
       await repository.saveVisibleArea(DisplayRole.main, area);
       expect(await repository.loadVisibleArea(DisplayRole.main), area);
       expect(await repository.loadVisibleArea(DisplayRole.track), kWholePanel);
+      await repository.restoreVisibleArea(DisplayRole.main, kWholePanel);
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
     });
 
     test('is saved in range', () async {

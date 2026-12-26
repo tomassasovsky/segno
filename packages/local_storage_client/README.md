@@ -42,10 +42,15 @@ Future<void> rememberBufferSize(KeyValueStore store) async {
   a failed write the store tries again with the next change and every 5 s, so
   the last values are saved once there is room.
 - `setAll` makes several changes as one: the file has all of them or none.
-- A caller that tells the player of a failed save uses `save`, which waits for
-  the drive and, when it refuses, puts the old values back and throws a
-  `KeyValueStoreException`. `flush` waits for every change so far and leaves
-  them in place when it throws.
+- `save` is for a caller that waits to tell the player, with nothing in force
+  yet. It waits for the drive and, when it refuses, puts the old values back
+  and throws a `KeyValueStoreException`. Of saves that overlap on a key, a
+  refused one leaves the last value that was not refused.
+- `flush` waits for every change so far and leaves them in place when it
+  throws. Neither waits more than 4 s: a drive that hangs counts as one that
+  refuses. A write that ends after that is followed by one with what the store
+  has then.
+- Anything already in force uses the ordinary setters.
 - `JsonFileKeyValueStore` moves a file whose content cannot be read to
   `shared_preferences.unreadable-1.json` (then `-2`, and so on), logs it and
   starts empty.

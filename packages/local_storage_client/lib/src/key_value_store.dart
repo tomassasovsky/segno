@@ -55,8 +55,9 @@ abstract class KeyValueStore {
     }
   }
 
-  /// [setAll] for a caller that tells the player of a failed save: completes
-  /// when [values] are on the drive, or throws and has the old ones back.
+  /// [setAll] for a caller that waits to tell the player, with nothing in
+  /// force yet: completes when [values] are on the drive, or throws and has
+  /// the old ones back.
   Future<void> save(Map<String, Object?> values) => setAll(values);
 
   /// Completes when every change made so far is on the drive, or throws. The

@@ -16,6 +16,10 @@ import 'package:xdg_directories/xdg_directories.dart';
 /// Where a write fails, in the order it goes.
 enum _Step { create, write, flush, rename }
 
+/// Where a write hangs: before each step, and at the folder entry, when the
+/// new file is in place already.
+enum _Hang { create, write, flush, rename, folder }
+
 /// The drive under the store: real files, with failures on request.
 final class _Drive extends IOOverrides {
   _Step? failAt;
@@ -26,6 +30,23 @@ final class _Drive extends IOOverrides {
   /// Holds each write until completed.
   Completer<void>? gate;
   int writes = 0;
+
+  /// The step that does not end, until [answer].
+  _Hang? hangAt;
+  Completer<void>? _hanging;
+
+  /// Whether a write hangs now.
+  bool get hangs => _hanging != null;
+
+  Future<void> reach(_Hang step) async {
+    if (hangAt == step) await (_hanging ??= Completer()).future;
+  }
+
+  void answer() {
+    hangAt = null;
+    _hanging?.complete();
+    _hanging = null;
+  }
 
   void check(_Step step, String path) {
     if (failAt == step) {
@@ -74,12 +95,18 @@ class _DriveFile extends Fake implements File {
     expect(flush, isTrue, reason: 'the bytes must be on the drive');
     _drive.writes++;
     await _drive.gate?.future;
+    await _drive.reach(_Hang.create);
     _drive.check(_Step.create, path);
     if (_drive.failAt == _Step.write) {
       await _file.writeAsBytes(bytes.sublist(0, bytes.length ~/ 2));
     }
     _drive.check(_Step.write, path);
+    if (_drive.hangAt == _Hang.write) {
+      await _file.writeAsBytes(bytes.sublist(0, bytes.length ~/ 2));
+      await _drive.reach(_Hang.write);
+    }
     await _file.writeAsBytes(bytes, flush: flush);
+    await _drive.reach(_Hang.flush);
     _drive.check(_Step.flush, path);
     return this;
   }
@@ -87,12 +114,34 @@ class _DriveFile extends Fake implements File {
   @override
   Future<File> rename(String newPath) async {
     _drive.check(_Step.rename, path);
+    await _drive.reach(_Hang.rename);
     return await _file.rename(newPath);
   }
 
   @override
   Future<FileSystemEntity> delete({bool recursive = false}) =>
       _file.delete(recursive: recursive);
+}
+
+/// A timer that ends only when it is told to.
+class _Wait implements Timer {
+  new(this._run);
+
+  final void Function() _run;
+
+  @override
+  bool isActive = true;
+
+  void run() {
+    isActive = false;
+    _run();
+  }
+
+  @override
+  void cancel() => isActive = false;
+
+  @override
+  int get tick => 0;
 }
 
 final Matcher _notSaved = throwsA(isA<KeyValueStoreException>());
@@ -119,7 +168,10 @@ void main() {
     final directory = root;
     return JsonFileKeyValueStore(
       directory: () async => directory,
-      syncDirectory: (path) async => synced.add(path),
+      syncDirectory: (path) async {
+        synced.add(path);
+        await drive.reach(_Hang.folder);
+      },
       log: log.add,
     );
   }
@@ -127,30 +179,36 @@ void main() {
   Future<T> onDrive<T>(Future<T> Function() body) =>
       IOOverrides.runWithIOOverrides(body, drive);
 
-  /// Runs [body] with a function that ends the stores opened so far, as a
-  /// restart does: the writes they planned never happen.
-  Future<void> withRestarts(
-    Future<void> Function(void Function() restart) body,
+  /// Runs [body] with a function that waits for the drive to hang and ends
+  /// every wait for it, as time does. Nothing else happens by time.
+  Future<void> withoutTime(
+    Future<void> Function(Future<void> Function() giveUp) body,
   ) async {
-    final planned = <Timer>[];
-    void restart() {
-      for (final timer in planned) {
-        timer.cancel();
+    final waits = <_Wait>[];
+    Future<void> giveUp() async {
+      while (!drive.hangs) {
+        await Future<void>.delayed(Duration.zero);
       }
-      planned.clear();
+      for (final wait in [...waits]) {
+        if (wait.isActive) wait.run();
+      }
+      waits.clear();
+      await pumpEventQueue();
     }
 
     await runZoned(
-      () => body(restart),
+      () => body(giveUp),
       zoneSpecification: ZoneSpecification(
         createTimer: (_, parent, zone, delay, run) {
-          final timer = parent.createTimer(zone, delay, run);
-          planned.add(timer);
-          return timer;
+          if (delay == Duration.zero) {
+            return parent.createTimer(zone, delay, run);
+          }
+          final wait = _Wait(run);
+          if (delay == JsonFileKeyValueStore.waitLimit) waits.add(wait);
+          return wait;
         },
       ),
     );
-    restart();
   }
 
   List<String> names() =>
@@ -434,7 +492,8 @@ void main() {
           },
           zoneSpecification: ZoneSpecification(
             createTimer: (self, parent, zone, duration, run) {
-              if (duration == Duration.zero) {
+              if (duration == Duration.zero ||
+                  duration == JsonFileKeyValueStore.waitLimit) {
                 return parent.createTimer(zone, duration, run);
               }
               timers.add((duration, run));
@@ -526,6 +585,51 @@ void main() {
       });
     });
 
+    test('leaves the last value not refused to the ones over it', () async {
+      await onDrive(() async {
+        final store = open();
+        await store.save({'name': 'old', 'size': 1});
+        drive.failAt = _Step.flush;
+        final refused = [
+          for (final name in ['one', 'two', 'three'])
+            expectLater(store.save({'name': name}), _notSaved),
+        ];
+        await Future.wait(refused);
+        expect(await store.getString('name'), 'old');
+
+        // A change between two saves is what the later one goes back to.
+        final first = expectLater(store.save({'name': 'one'}), _notSaved);
+        await store.setString('name', 'chosen');
+        final second = expectLater(store.save({'name': 'two'}), _notSaved);
+        await first;
+        await second;
+        expect(await store.getString('name'), 'chosen');
+
+        drive.failAt = null;
+        await store.flush();
+        expect(jsonDecode(file.readAsStringSync()), {
+          'name': 'chosen',
+          'size': 1,
+        });
+      });
+    });
+
+    test('for a value that cannot be stored leaves the save under it '
+        'as it was', () async {
+      await onDrive(() async {
+        final store = open();
+        await store.save({'name': 'old'});
+        drive.failAt = _Step.flush;
+        final under = expectLater(store.save({'name': 'one'}), _notSaved);
+        await expectLater(
+          store.save({'name': double.nan}),
+          throwsArgumentError,
+        );
+        await under;
+        expect(await store.getString('name'), 'old');
+      });
+    });
+
     test('is none when the file held the values already', () async {
       await onDrive(() async {
         final store = open();
@@ -534,6 +638,51 @@ void main() {
         await store.setDouble('fader', 0.5);
         await store.save({'name': 'old', 'absent': null});
       });
+    });
+  });
+
+  group('a drive that hangs', () {
+    for (final step in _Hang.values) {
+      test('at ${step.name} refuses a save, and its late write does not '
+          'stand', () async {
+        await onDrive(
+          () => withoutTime((giveUp) async {
+            final store = open();
+            await store.save({'name': 'old'});
+            drive.hangAt = step;
+            final refused = [
+              for (final name in ['one', 'two'])
+                expectLater(store.save({'name': name}), _notSaved),
+            ];
+            await giveUp();
+            await Future.wait(refused);
+            expect(await store.getString('name'), 'old');
+
+            drive.answer();
+            await store.flush();
+            expect(jsonDecode(file.readAsStringSync()), {'name': 'old'});
+          }),
+        );
+      });
+    }
+
+    test('ends a flush, and gets the changes when it answers', () async {
+      await onDrive(
+        () => withoutTime((giveUp) async {
+          final store = open();
+          drive.hangAt = _Hang.flush;
+          await store.setInt('fader', 1);
+          final refused = expectLater(store.flush(), _notSaved);
+          await giveUp();
+          await refused;
+          await store.setInt('fader', 2);
+          expect(await store.getInt('fader'), 2);
+
+          drive.answer();
+          await store.flush();
+          expect(jsonDecode(file.readAsStringSync()), {'fader': 2});
+        }),
+      );
     });
   });
 
@@ -626,73 +775,91 @@ void main() {
 
   test('the file is always a state the store was in', () async {
     await onDrive(
-      () => withRestarts((restart) async {
+      () => withoutTime((giveUp) async {
         final random = Random(303);
         var store = open();
-        // What a reader of the running store sees, and what the file holds.
         var now = <String, Object?>{};
         var saved = <String, Object?>{};
-        var failures = 0;
+        var refusals = 0;
+        var hangs = 0;
 
-        Object value(int round) => switch (random.nextInt(4)) {
-          0 => round,
-          1 => round / 4,
-          2 => true,
-          _ => 'v$round',
+        Map<String, Object?> changes(int round) => {
+          for (var k = 0; k <= random.nextInt(3); k++)
+            'key${random.nextInt(6)}': switch (random.nextInt(5)) {
+              0 => null,
+              1 => round,
+              2 => round / 4,
+              3 => true,
+              _ => 'v${random.nextInt(3)}',
+            },
         };
 
-        for (var round = 0; round < 400; round++) {
-          drive.failAt = random.nextInt(3) == 0
-              ? _Step.values[random.nextInt(_Step.values.length)]
-              : null;
+        for (var round = 0; round < 600; round++) {
           // A restart, or a power cut: what was not on the drive is lost.
           if (random.nextInt(20) == 0) {
-            restart();
             store = open();
             now = {...saved};
           }
+          // Read first, so a save made below holds from its call on.
+          await store.getInt('absent');
 
-          final asSaved = random.nextInt(3) == 0;
-          for (var i = 0; i <= random.nextInt(4); i++) {
-            if (random.nextInt(12) == 0) {
-              await store.clear();
-              now = {};
-              continue;
+          final trouble = random.nextInt(4);
+          drive
+            ..failAt = trouble == 0
+                ? _Step.values[random.nextInt(_Step.values.length)]
+                : null
+            ..hangAt = trouble == 1
+                ? _Hang.values[random.nextInt(_Hang.values.length)]
+                : null;
+
+          // Changes and saves over each other, none waited for. A refused
+          // save is as if it had never been.
+          final made = <(Map<String, Object?>, Future<bool>)>[];
+          for (var i = 0; i <= random.nextInt(6); i++) {
+            final values = changes(round);
+            if (random.nextBool()) {
+              made.add((values, store.setAll(values).then((_) => true)));
+            } else {
+              made.add((
+                values,
+                store
+                    .save(values)
+                    .then(
+                      (_) => true,
+                      onError: (Object error) {
+                        expect(error, isA<KeyValueStoreException>());
+                        return false;
+                      },
+                    ),
+              ));
             }
-            final changes = <String, Object?>{
-              for (var k = 0; k <= random.nextInt(3); k++)
-                'key${random.nextInt(6)}': random.nextInt(4) == 0
-                    ? null
-                    : value(round),
-            };
-            final after = {...now, ...changes}
-              ..removeWhere((_, value) => value == null);
-            if (!asSaved) {
-              await store.setAll(changes);
-              now = after;
-              continue;
+            if (random.nextBool()) await pumpEventQueue(times: 3);
+          }
+          final flushed = store.flush().then(
+            (_) => true,
+            onError: (Object _) => false,
+          );
+          var ended = false;
+          final all = Future.wait([for (final (_, done) in made) done, flushed])
+              .whenComplete(() => ended = true);
+          while (!ended) {
+            if (drive.hangs) {
+              hangs++;
+              await giveUp();
             }
-            try {
-              await store.save(changes);
-              now = after;
-              if (drive.failAt == null) saved = {...now};
-            } on KeyValueStoreException {
-              failures++;
-              expect(drive.failAt, isNotNull);
+            await Future<void>.delayed(Duration.zero);
+          }
+          final kept = await all;
+          for (final (i, (values, _)) in made.indexed) {
+            if (kept[i]) {
+              now = {...now, ...values}
+                ..removeWhere((_, value) => value == null);
+            } else {
+              refusals++;
+              expect(trouble, lessThan(2), reason: 'round $round');
             }
           }
-          try {
-            await store.flush();
-            saved = {...now};
-          } on KeyValueStoreException {
-            failures++;
-            expect(drive.failAt, isNotNull);
-          }
 
-          final onDisk = file.existsSync()
-              ? jsonDecode(file.readAsStringSync())
-              : <String, Object?>{};
-          expect(onDisk, saved, reason: 'round $round');
           for (var i = 0; i < 6; i++) {
             final key = 'key$i';
             final read = switch (now[key]) {
@@ -703,8 +870,21 @@ void main() {
             };
             expect(read, now[key], reason: 'round $round, $key');
           }
+
+          // Whatever a late write left in the file, the next one agrees with
+          // the store.
+          drive.answer();
+          if (trouble == 1 || kept.last) {
+            await store.flush();
+            saved = {...now};
+          }
+          final onDisk = file.existsSync()
+              ? jsonDecode(file.readAsStringSync())
+              : <String, Object?>{};
+          expect(onDisk, saved, reason: 'round $round');
         }
-        expect(failures, greaterThan(50));
+        expect(refusals, greaterThan(100));
+        expect(hangs, greaterThan(50));
         expect(log.where((line) => line.contains('unreadable')), isEmpty);
       }),
     );

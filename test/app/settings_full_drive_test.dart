@@ -16,6 +16,9 @@ import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/monitor_migration.dart';
+import 'package:segno/appliance/cubit/visible_area_cubit.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -241,7 +244,7 @@ void main() {
   test('a fader does not wait for a drive that hangs', () async {
     await start();
     hung = Completer();
-    final saved = settings.saveTunerReferenceHz(442);
+    final saved = settings.saveConsoleName('1', 'Stage');
     await held.future;
 
     final moved = mix.setTrackVolume(0.3);
@@ -252,6 +255,148 @@ void main() {
     await saved;
     await settings.flush();
   });
+
+  for (final (name, stopDrive) in [
+    ('takes nothing', () => fillDrive().deleteSync),
+    ('hangs', () => (hung = Completer<void>()).complete),
+  ]) {
+    group('on a drive that $name', () {
+      // Shorter than the store waits for the drive.
+      Future<T> atOnce<T>(Future<T> change) =>
+          change.timeout(const Duration(seconds: 1));
+
+      const key = PedalBindingKey(button: PedalButton.track1, bank: 0);
+      final bindings = PedalBindingSet([
+        PedalBinding(
+          key: key,
+          target: const FxChainTarget(FxAddress(stage: FxStage.allTracks))
+              .canonicalString(),
+        ),
+      ]);
+
+      test('the first start loads the controls', () async {
+        final restore = stopDrive();
+        await start();
+        final (runtime, _) = await startApp();
+        await atOnce(runtime.control.load());
+        expect(runtime.control.state.pedalSetupUnavailable, isFalse);
+        restore();
+        await settings.flush();
+      });
+
+      test('pedal bindings, colours and MIDI hold, and are saved once there '
+          'is room', () async {
+        await start();
+        final (runtime, _) = await startApp();
+        await settings.flush();
+        final restore = stopDrive();
+        final control = runtime.control;
+
+        await atOnce(control.setGlobalBindings(bindings));
+        control.changePedalColours(
+          (colours) => colours.withColour(
+            PedalButton.stop,
+            const PedalColor(34, 211, 238),
+          ),
+        );
+        await pumpEventQueue();
+        final midi = await atOnce(
+          control.setMidiControlEnabled(enabled: false),
+        );
+
+        expect(control.state.globalBindings, bindings);
+        expect(
+          control.state.pedalSetup.colours.of(PedalButton.stop),
+          const PedalColor(34, 211, 238),
+        );
+        expect(midi.saved, isTrue);
+        expect(control.state.midiControlEnabled, isFalse);
+
+        final setup = control.state.pedalSetup;
+        restore();
+        await settings.flush();
+        final reopened = SettingsRepository(
+          store: JsonFileKeyValueStore(
+            directory: () async => root,
+            syncDirectory: (_) async {},
+            log: (_) {},
+          ),
+        );
+        expect(await reopened.loadPedalBindings(), bindings.encode());
+        expect(await reopened.loadPedalSetup(), setup.encode());
+        expect(
+          await reopened.loadMidiConfiguration(),
+          contains('"enabled":false'),
+        );
+      });
+
+      // The two saves of the pedalboard, in its order.
+      test(
+        'an effect moved from a jack to a pedal is on that pedal only',
+        () async {
+          await start();
+          final (runtime, _) = await startApp();
+          final control = runtime.control;
+          FxFootswitches now() => FxFootswitches(
+            control.state.globalBindings,
+            control.state.pedalSetup.external,
+          );
+          Future<void> jacks(FxFootswitches next) => control.changePedalSetup(
+            (setup) => setup.copyWith(external: next.external),
+          );
+          const target = FxChainTarget(FxAddress(stage: FxStage.allTracks));
+          const jack = JackFootswitch(PedalCtrlJack.ctrl1, 0);
+          const pedal = ConsoleFootswitch(key);
+          await jacks(now().moved(target, jack));
+          expect(now().of(target), [jack]);
+          await settings.flush();
+          final restore = stopDrive();
+
+          final next = now().moved(target, pedal);
+          await atOnce(control.setGlobalBindings(next.bindings));
+          await atOnce(jacks(next));
+          expect(now().of(target), [pedal]);
+          restore();
+          await settings.flush();
+        },
+      );
+
+      test('the visible area can be put back', () async {
+        const old = (left: 3, top: 0, right: 0, bottom: 0);
+        await settings.saveVisibleArea(DisplayRole.main, old);
+        final areas = VisibleAreaCubit(settings: settings);
+        addTearDown(areas.close);
+        await areas.load();
+        const next = (left: 9, top: 0, right: 0, bottom: 0);
+        await areas.keep(DisplayRole.main, next);
+        final restore = stopDrive();
+
+        await atOnce(areas.putBack(DisplayRole.main, old));
+        expect(areas.state.main, old);
+        expect(await settings.loadVisibleArea(DisplayRole.main), old);
+        restore();
+        await settings.flush();
+      });
+
+      test('Segno goes off with a MIDI save made just before', () async {
+        await start();
+        final (runtime, _) = await startApp();
+        await settings.flush();
+        final restore = stopDrive();
+        final saved = runtime.control.setMidiControlEnabled(enabled: false);
+
+        final watch = Stopwatch()..start();
+        await runtime.prepareShutdown(retry: false);
+        expect(
+          watch.elapsed,
+          lessThan(AppRuntime.settingsWriteLimit + const Duration(seconds: 1)),
+        );
+        await saved;
+        restore();
+        await settings.flush();
+      });
+    });
+  }
 
   test('a session opens and plays', () async {
     await start();

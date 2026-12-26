@@ -186,7 +186,7 @@ class SettingsRepository {
 
   /// Completes when every setting changed so far is on the drive, or throws.
   /// The changes hold for this run either way, and are written once they can
-  /// be.
+  /// be. A drive that hangs counts as one that refuses, after a moment.
   ///
   /// Only for a caller that tells the player of a failed save: the audio
   /// never waits for the drive.
@@ -523,7 +523,7 @@ class SettingsRepository {
   }) async {
     if (id.isEmpty) throw ArgumentError.value(id, 'id', 'Must not be empty');
     final raw = jsonEncode({'id': id, 'name': name});
-    await _store.save({_midiInputDeviceKey: raw});
+    await _store.setString(_midiInputDeviceKey, raw);
     if (await _store.getString(_midiInputDeviceKey) != raw) {
       throw StateError('Saved MIDI input device was not confirmed');
     }
@@ -559,48 +559,48 @@ class SettingsRepository {
   Future<void> saveMidiSync(MidiSyncSettings settings) =>
       _saveConfirmed(_midiSyncKey, settings.encode());
 
-  /// Outside [_serialize]: the mix's writes must not wait for the drive.
-  Future<void> _saveConfirmed(String key, String encoded) async {
-    final String? checkpoint;
-    try {
-      checkpoint = await _store.getString(key);
-    } on Object catch (error, trace) {
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: false),
-        trace,
-      );
-    }
-    try {
-      await _store.save({key: encoded});
-      if (await _store.getString(key) != encoded) {
-        throw StateError('$key write was not retained');
-      }
-    } on Object catch (error, trace) {
-      try {
-        if (checkpoint == null) {
-          await _store.remove(key);
-        } else {
-          await _store.setString(key, checkpoint);
+  Future<void> _saveConfirmed(String key, String encoded) =>
+      _serialize(() async {
+        final String? checkpoint;
+        try {
+          checkpoint = await _store.getString(key);
+        } on Object catch (error, trace) {
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: false),
+            trace,
+          );
         }
-        if (await _store.getString(key) != checkpoint) {
-          throw StateError('$key checkpoint was not restored');
+        try {
+          await _store.setString(key, encoded);
+          if (await _store.getString(key) != encoded) {
+            throw StateError('$key write was not retained');
+          }
+        } on Object catch (error, trace) {
+          try {
+            if (checkpoint == null) {
+              await _store.remove(key);
+            } else {
+              await _store.setString(key, checkpoint);
+            }
+            if (await _store.getString(key) != checkpoint) {
+              throw StateError('$key checkpoint was not restored');
+            }
+          } on Object catch (restoreError, restoreTrace) {
+            Error.throwWithStackTrace(
+              MidiSettingsSaveException(
+                cause: error,
+                checkpointRestored: false,
+                restoreFailure: restoreError,
+              ),
+              restoreTrace,
+            );
+          }
+          Error.throwWithStackTrace(
+            MidiSettingsSaveException(cause: error, checkpointRestored: true),
+            trace,
+          );
         }
-      } on Object catch (restoreError, restoreTrace) {
-        Error.throwWithStackTrace(
-          MidiSettingsSaveException(
-            cause: error,
-            checkpointRestored: false,
-            restoreFailure: restoreError,
-          ),
-          restoreTrace,
-        );
-      }
-      Error.throwWithStackTrace(
-        MidiSettingsSaveException(cause: error, checkpointRestored: true),
-        trace,
-      );
-    }
-  }
+      });
 
   static const String _pedalLongPressMsKey = 'pedal.long_press_ms';
 
@@ -611,7 +611,7 @@ class SettingsRepository {
 
   /// Saves how long a pedal is held for its Hold.
   Future<void> savePedalHoldTime(PedalHoldTime time) =>
-      _store.save({_pedalLongPressMsKey: time.milliseconds});
+      _store.setInt(_pedalLongPressMsKey, time.milliseconds);
 
   static const String _tunerReferenceHzKey = 'tuner.reference_hz';
   static const String _tunerInputKey = 'tuner.input';
@@ -633,9 +633,10 @@ class SettingsRepository {
           .clamp(tunerReferenceMinHz, tunerReferenceMaxHz);
 
   /// Saves the tuner's A4 reference, clamped to 420–460 Hz.
-  Future<void> saveTunerReferenceHz(int hz) => _store.save({
-    _tunerReferenceHzKey: hz.clamp(tunerReferenceMinHz, tunerReferenceMaxHz),
-  });
+  Future<void> saveTunerReferenceHz(int hz) => _store.setInt(
+    _tunerReferenceHzKey,
+    hz.clamp(tunerReferenceMinHz, tunerReferenceMaxHz),
+  );
 
   /// Loads the hardware input the tuner listens to, or `-1` for "the first
   /// one available" (the default). An appliance preference, not Session
@@ -647,7 +648,7 @@ class SettingsRepository {
 
   /// Saves the tuner's input; any negative value stores `-1`.
   Future<void> saveTunerInput(int input) =>
-      _store.save({_tunerInputKey: input < 0 ? -1 : input});
+      _store.setInt(_tunerInputKey, input < 0 ? -1 : input);
 
   static const String _pedalSetupKey = 'pedal.setup';
 
@@ -663,7 +664,7 @@ class SettingsRepository {
 
   /// Saves the built-in footswitch setup blob, restoring the exact prior value
   /// if a store reports failure after writing.
-  Future<void> savePedalSetup(String encoded) async {
+  Future<void> savePedalSetup(String encoded) => _serialize(() async {
     final String? checkpoint;
     try {
       checkpoint = await _store.getString(_pedalSetupKey);
@@ -674,7 +675,7 @@ class SettingsRepository {
       );
     }
     try {
-      await _store.save({_pedalSetupKey: encoded});
+      await _store.setString(_pedalSetupKey, encoded);
       if (await _store.getString(_pedalSetupKey) != encoded) {
         throw Exception('pedal setup write was not retained');
       }
@@ -703,7 +704,7 @@ class SettingsRepository {
         saveStackTrace,
       );
     }
-  }
+  });
 
   static const String _pedalClearFadeMsKey = 'pedal.clear_fade_ms';
 
@@ -882,9 +883,17 @@ class SettingsRepository {
       decodeVisibleArea(await _store.getString(_visibleAreaKey(role)));
 
   /// Saves how much of [role]'s panel the metal covers, each side clamped
-  /// into range.
+  /// into range. A drive that does not take it leaves the old area.
   Future<void> saveVisibleArea(DisplayRole role, VisibleArea area) => _store
       .save({_visibleAreaKey(role): encodeVisibleArea(clampVisibleArea(area))});
+
+  /// Puts [area] back as what the metal covers of [role]'s panel. It holds
+  /// whether or not the drive takes it now.
+  Future<void> restoreVisibleArea(DisplayRole role, VisibleArea area) =>
+      _store.setString(
+        _visibleAreaKey(role),
+        encodeVisibleArea(clampVisibleArea(area)),
+      );
 
   static const String _idleDimKey = 'ui.idle_dim_seconds';
 
@@ -994,10 +1003,8 @@ class SettingsRepository {
   Future<String?> loadPedalBindings() => _store.getString(_pedalBindingsKey);
 
   /// Saves the global pedal remap as its [encoded] string.
-  Future<void> savePedalBindings(String encoded) async {
-    await _store.setString(_pedalBindingsKey, encoded);
-    await _store.flush();
-  }
+  Future<void> savePedalBindings(String encoded) =>
+      _store.setString(_pedalBindingsKey, encoded);
 
   /// The key the recent-plugin order lives under.
   ///

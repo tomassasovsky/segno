@@ -40,6 +40,10 @@ class JsonFileKeyValueStore extends KeyValueStore {
   /// How long after a failed write the next try is, with no change before it.
   static const Duration retryDelay = Duration(seconds: 5);
 
+  /// How long [save] and [flush] wait. A drive that hangs past it counts as
+  /// one that refuses.
+  static const Duration waitLimit = Duration(seconds: 4);
+
   /// The file's name without `.json`, as `shared_preferences_linux` has it.
   static const String _name = 'shared_preferences';
 
@@ -55,6 +59,12 @@ class JsonFileKeyValueStore extends KeyValueStore {
 
   /// The changes over [_saved] that are not on the drive; null removes a key.
   final Map<String, Object?> _unsaved = {};
+
+  /// The [save] each key's value came from, while it can be refused.
+  final Map<String, _Save> _from = {};
+
+  /// The saves the drive has not answered.
+  final Set<_Save> _saves = {};
 
   /// Whether the file's content is unreadable and still in its place.
   bool _damaged = false;
@@ -114,31 +124,78 @@ class JsonFileKeyValueStore extends KeyValueStore {
         throw ArgumentError.value(value, key, 'cannot be stored');
       }
     }
-    _unsaved.addAll(values);
-    _next ??= Timer(writeDelay, () => flush().ignore());
+    values.keys.forEach(_from.remove);
+    _change(values);
   }
 
-  /// Saves that overlap on a key and fail give back each its own old value,
-  /// the last one's for good.
+  void _change(Map<String, Object?> values) {
+    _unsaved.addAll(values);
+    _next ??= Timer(writeDelay, () => _written().ignore());
+  }
+
+  /// Of saves that overlap on a key, a refused one leaves the value of the
+  /// last that was not. A write that ends after its save was given up is
+  /// followed by one with what the store has then.
   @override
   Future<void> save(Map<String, Object?> values) async {
-    final before = {for (final key in values.keys) key: await _get(key)};
-    await setAll(values);
+    if (_saved == null) await _inTime(_load());
+    // From here to the flush nothing else runs, so this is what it replaces.
+    final save = _Save({
+      for (final key in values.keys) key: (value: _now(key), from: _from[key]),
+    });
+    final changed = setAll(values);
+    _saves.add(save);
+    for (final key in values.keys) {
+      _from[key] = save;
+    }
     try {
+      await changed;
       await flush();
-    } on KeyValueStoreException {
+    } on Object catch (error) {
       // What the file held already is saved, whatever failed beside it.
-      if (!values.keys.any(_unsaved.containsKey)) return;
-      for (final MapEntry(:key, :value) in values.entries) {
-        // A later change stays.
-        if (_same(_now(key), value)) _unsaved[key] = before[key];
+      if (error is KeyValueStoreException &&
+          !values.keys.any(_unsaved.containsKey)) {
+        return;
       }
+      _putBack(save);
       rethrow;
+    } finally {
+      _saves.remove(save);
+      _from.removeWhere((_, from) => from == save);
     }
   }
 
+  /// Takes a refused [save]'s values out. A later change of a key stays, and
+  /// a later save of it no longer has the refused value to go back to.
+  void _putBack(_Save save) {
+    final back = <String, Object?>{};
+    for (final MapEntry(:key, value: old) in save.before.entries) {
+      for (final later in _saves) {
+        if (later.before[key]?.from == save) later.before[key] = old;
+      }
+      if (_from[key] != save) continue;
+      back[key] = old.value;
+      if (old.from case final from? when _saves.contains(from)) {
+        _from[key] = from;
+      }
+    }
+    if (back.isNotEmpty) _change(back);
+  }
+
   @override
-  Future<void> flush() {
+  Future<void> flush() => _inTime(_written());
+
+  /// [answer], or a failure once the drive has had [waitLimit].
+  Future<T> _inTime<T>(Future<T> answer) => answer.timeout(
+    waitLimit,
+    onTimeout: () => throw KeyValueStoreException(
+      'the drive did not answer',
+      TimeoutException(null, waitLimit),
+    ),
+  );
+
+  /// Ends when every change made so far is in the file, or throws.
+  Future<void> _written() {
     final write = _writes.then((_) => _write());
     _writes = write.then((_) {}, onError: (_) {});
     return write;
@@ -175,7 +232,7 @@ class JsonFileKeyValueStore extends KeyValueStore {
     } on Object catch (error, stack) {
       if (!_failing) _log('settings: not saved: $error');
       _failing = true;
-      _retry = Timer(retryDelay, () => flush().ignore());
+      _retry = Timer(retryDelay, () => _written().ignore());
       Error.throwWithStackTrace(
         error is KeyValueStoreException
             ? error
@@ -267,4 +324,12 @@ class JsonFileKeyValueStore extends KeyValueStore {
     _damaged = false;
     _log('settings: the unreadable file is kept as ${aside()}');
   }
+}
+
+/// A [JsonFileKeyValueStore.save] and what each key held before it, with the
+/// save that value came from.
+class _Save {
+  new(this.before);
+
+  final Map<String, ({Object? value, _Save? from})> before;
 }
