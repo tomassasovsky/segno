@@ -73,6 +73,7 @@ typedef struct shifter {
   float follow, coarse, fine, sweep; /* the mode's own of each */
   float drive;
   double phase[2], by[2]; /* the wave's */
+  double lean;            /* added to a step, to stay with the song */
   float offset, ahead;
   fx_song song;
   float before;           /* where the wave was a step ago */
@@ -272,14 +273,17 @@ static void shf_wave_settings(shifter* d) {
 }
 
 /* A wave at the tempo goes where the song is, `i` frames on, when that has
- * moved or it has strayed. */
+ * moved, and otherwise leans towards it for a step. */
 static void shf_to_song(shifter* d, int32_t i) {
+  d->lean = 0.0;
   if (!shf_is(d, LE_IFX_SHF_LFO_SYNC)) return;
   const float* v = d->v.now;
   const double whole = v[LE_IFX_SHF_LFO_WAVE] == (float)SHF_HELD ? 1.0 : 4.0;
   const double beats = whole * (double)kShfNotes[(int)v[LE_IFX_SHF_LFO_BEATS]];
-  const double strayed = fx_song_turn(&d->song, i, beats) - d->phase[0];
-  if (!d->song.moved && fabs(strayed - round(strayed)) <= 0.002) return;
+  if (!d->song.moved) {
+    d->lean = fx_song_lean(&d->song, i, beats, d->phase[0], SHF_EVERY) * SHF_EVERY;
+    return;
+  }
   d->phase[0] = (double)(float)fx_song_turn(&d->song, i, beats);
   d->phase[1] = d->phase[0] + (double)d->ahead;
   if (d->phase[1] >= 1.0) d->phase[1] -= 1.0;
@@ -410,7 +414,9 @@ static void shf_set_values(void* p, const float* v) {
   shifter* d = (shifter*)p;
   const int32_t mode = d->mode;
   const float ahead = d->ahead;
-  d->song.moved |= d->v.now[LE_IFX_SHF_LFO_SYNC] != v[LE_IFX_SHF_LFO_SYNC];
+  d->song.moved |= d->v.now[LE_IFX_SHF_LFO_SYNC] != v[LE_IFX_SHF_LFO_SYNC] ||
+                   d->v.now[LE_IFX_SHF_LFO_BEATS] != v[LE_IFX_SHF_LFO_BEATS] ||
+                   d->v.now[LE_IFX_SHF_LFO_WAVE] != v[LE_IFX_SHF_LFO_WAVE];
   fx_glide_to(&d->v, v, shf_jumps);
   d->mode = (int32_t)v[LE_IFX_SHF_MODE];
   shf_coefficients(d);
@@ -499,7 +505,7 @@ static void shf_modulation(shifter* d, float out[2]) {
   for (int k = 0; k < 2; ++k) {
     x[k] = d->offset + (float)d->phase[k];
     x[k] -= (float)(int32_t)x[k];
-    d->phase[k] += d->by[k];
+    d->phase[k] += d->by[k] + d->lean;
     if (d->phase[k] >= 1.0) d->phase[k] -= 1.0;
   }
   if (kind >= SHF_RANDOM) {

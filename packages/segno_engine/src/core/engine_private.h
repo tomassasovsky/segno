@@ -3125,6 +3125,8 @@ struct le_engine {
    * reopen). */
   uint8_t inst_dev_used[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
   int32_t inst_dev_rate;
+  /* audio thread: the last tempo there was, which they keep without one */
+  float inst_tempo;
   /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
   int32_t inst_device[LE_MAX_INSTRUMENTS];
   /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a

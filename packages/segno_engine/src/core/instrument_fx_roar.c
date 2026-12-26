@@ -129,6 +129,7 @@ typedef struct roar_filter {
 typedef struct roar_wave {
   float turn, ease; /* a frame */
   float phase, out;
+  float lean; /* added to each step at the tempo, to stay with the song */
 } roar_wave;
 
 /* What the sound and what is fed back go through after the stages, and
@@ -614,10 +615,10 @@ static void roa_choose(roar* d) {
 
 static const int32_t kTimes[3] = {LE_IFX_ROA_LFO1_TIME, LE_IFX_ROA_LFO2_TIME, LE_IFX_ROA_NOISE_TIME};
 
-/* The waves at the tempo go where the song is when that has moved, and the
- * LFOs when they have strayed: unless the matrix moves their rate, which does
- * that. */
-static void roa_to_song(roar* d) {
+/* The waves at the tempo go where the song is when that has moved, and
+ * otherwise the LFOs lean towards it for the next `frames`: unless the matrix
+ * moves their rate. */
+static void roa_to_song(roar* d, int32_t frames) {
   roar_wave* waves[3] = {&d->wave[0], &d->wave[1], &d->noise};
   int own[3] = {0, 0, 1};
   for (int32_t m = 0; m < d->movings; ++m) {
@@ -626,13 +627,15 @@ static void roa_to_song(roar* d) {
   }
   for (int n = 0; n < 3; ++n) {
     const double beats = roa_beats(d, kTimes[n]);
+    roar_wave* w = waves[n];
+    w->lean = 0.0f;
     if (beats == 0.0) continue;
     if (d->song.moved) {
-      if (n < 2) waves[n]->out = 0.0f;
-    } else if (own[n] || !fx_song_strays(&d->song, beats, (double)waves[n]->phase)) {
-      continue;
+      if (n < 2) w->out = 0.0f;
+      w->phase = (float)fx_song_turn(&d->song, 0, beats);
+    } else if (!own[n]) {
+      w->lean = (float)fx_song_lean(&d->song, 0, beats, (double)w->phase, frames);
     }
-    waves[n]->phase = (float)fx_song_turn(&d->song, 0, beats);
   }
 }
 
@@ -690,7 +693,12 @@ static void roa_init(void* p, int32_t sample_rate, const float* v) {
 
 static void roa_set_values(void* p, const float* v) {
   roar* d = (roar*)p;
-  for (int n = 0; n < 3; ++n) d->song.moved |= d->v.now[kTimes[n]] != v[kTimes[n]];
+  for (int n = 0; n < 3; ++n) {
+    /* its unit, note value and sixteenths, but for its rate in Hz */
+    for (int32_t p = kTimes[n]; p < kTimes[n] + 4; ++p) {
+      d->song.moved |= p != kTimes[n] + 1 && d->v.now[p] != v[p];
+    }
+  }
   fx_glide_to(&d->v, v, roa_jumps);
   roa_choose(d);
   roa_settle(d);
@@ -715,7 +723,7 @@ static float roa_triangle(float p) { return 1.0f - fabsf(2.0f - fabsf(4.0f * p -
 /* A wave's value, before its phase goes on by a frame. */
 static float roa_wave(roar_wave* w, int32_t kind, float morph) {
   const float p = w->phase;
-  w->phase += w->turn;
+  w->phase += w->turn + w->lean;
   if (w->phase >= 1.0f) w->phase -= 1.0f;
   float y;
   if (kind == 1) {
@@ -1015,7 +1023,7 @@ static void roa_frame(roar* d, float* left, float* right) {
 
 static void roa_process(void* p, float* left, float* right, int32_t frames) {
   roar* d = (roar*)p;
-  roa_to_song(d);
+  roa_to_song(d, frames);
   d->song.moved = 0;
   for (int32_t at = 0; at < frames;) {
     int moved;

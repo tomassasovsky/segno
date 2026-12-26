@@ -383,6 +383,7 @@ void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames
     s->fading = 1;
     s->leave_pos = 0;
     s->playing = atomic_exchange_explicit(&s->pending, NULL, memory_order_acq_rel);
+    if (s->playing != NULL && s->leaving != NULL) s->playing->song = s->leaving->song;
   }
   if (s->playing == NULL) return;
   for (int32_t f0 = 0; f0 < frames; f0 += FX_CHUNK) {

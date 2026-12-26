@@ -651,6 +651,7 @@ rules follow the Looper X.
 - In a signature of eighths the tempo counts eighths. Instruments, racks and
   their effects now take that as eighths. Before, they took it as quarters, and
   their note values lasted half as long as they should.
+- With the tempo cleared, all of them keep the last one there was.
 - The effects' renders match Live's as before or better: a synced Flanger now
   has no difference, from -57 dB.
 

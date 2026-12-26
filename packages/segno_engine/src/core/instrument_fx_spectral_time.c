@@ -813,6 +813,8 @@ static void spt_init(void* p, int32_t sample_rate, const float* v) {
 
 static void spt_set_values(void* p, const float* v) {
   spectral_time* d = (spectral_time*)p;
+  /* its beats stand still without */
+  d->song.moved |= d->v.now[LE_IFX_SPT_INTERVAL_SYNC] != v[LE_IFX_SPT_INTERVAL_SYNC];
   fx_glide_to(&d->v, v, spt_jumps);
   spt_choose(d);
 }

@@ -83,11 +83,16 @@ static inline double fx_song_turn(const fx_song* s, int32_t i, double beats) {
   return fmax(x - floor(x + 1e-7), 0.0); /* the place is a sum: just short of a cycle is one */
 }
 
-/* Whether a wave at `phase` of a cycle of `beats`, which adds up its own
- * steps, has come to be audibly off the song's. */
-static inline int fx_song_strays(const fx_song* s, double beats, double phase) {
-  const double off = fx_song_turn(s, 0, beats) - phase;
-  return fabs(off - round(off)) > 0.002;
+/* What each of the next `frames` frames adds to a wave at `phase` of a cycle
+ * of `beats`, whose own steps have added up to be off the song's: it goes up
+ * to a tenth faster or slower until it is there. */
+static inline double fx_song_lean(const fx_song* s, int32_t i, double beats, double phase,
+                                  int32_t frames) {
+  double off = fx_song_turn(s, i, beats) - phase;
+  off -= round(off);
+  if (fabs(off) <= 0.002) return 0.0;
+  const double most = 0.1 * s->frame / beats;
+  return fmax(-most, fmin(off / (double)frames, most));
 }
 
 /* Whether a cycle of `beats` has started since the one numbered `cycle`, NAN

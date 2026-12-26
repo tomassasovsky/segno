@@ -2679,6 +2679,31 @@ static void test_engine_instrument_fx_signature(void) {
   CHECK(memcmp(l[0], l[2], sizeof(l[0])) != 0);
 }
 
+/* Without a tempo an effect keeps the last one, and so do the song's beats. */
+static void test_engine_instrument_fx_no_tempo(void) {
+  printf("test_engine_instrument_fx_no_tempo\n");
+  enum { N = 48000 };
+  static float l[2][N], r[2][N];
+  const int32_t fx[] = {LE_INST_FX_AUTO_PAN};
+  float v[LE_IFX_APN_PARAMS];
+  CHECK(le_inst_fx_defaults(fx[0], v, LE_IFX_APN_PARAMS) == LE_OK);
+  v[LE_IFX_APN_SYNC] = v[LE_IFX_APN_AMOUNT] = 1.0f;
+  v[LE_IFX_APN_BEATS] = 13.0f; /* two beats */
+  for (int k = 0; k < 2; ++k) {
+    le_engine* e = ins_engine(INS_SR);
+    CHECK(le_engine_set_instrument_effects(e, 0, fx, 1, v, NULL) == LE_OK);
+    CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+    CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+    drift_run(e, 512, 64, 0, l[k], r[k]);
+    if (k == 1) CHECK(le_engine_clear_tempo(e) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+    drift_run(e, N, 64, 0, l[k], r[k]);
+    CHECK(drift_peak(l[k], N) > 0.01f);
+    le_engine_destroy(e);
+  }
+  CHECK(memcmp(l[0], l[1], sizeof(l[0])) == 0 && memcmp(r[0], r[1], sizeof(r[0])) == 0);
+}
+
 /* A delay taken at a tempo of its own plays its first echo in time and in
  * tune: the pulse comes back whole, an eighth note later. */
 static void test_instrument_fx_delay_tempo(void) {
@@ -4226,10 +4251,118 @@ static void test_instrument_fx_follow_the_song(void) {
   }
 }
 
+/* Set to other note values as it plays, an effect plays as one that had them
+ * all along, and a new list of effects goes on in the same lap of a loop. */
+static void test_instrument_fx_changes_in_the_song(void) {
+  printf("test_instrument_fx_changes_in_the_song\n");
+  enum { N = 36000 };
+  static const struct {
+    int32_t fx;
+    ifx_setting set[8];
+    ifx_setting from;
+  } kinds[] = {
+      /* the wave held at each half note, and at each sixteenth before */
+      {LE_INST_FX_AUTO_FILTER,
+       {{LE_IFX_AFL_LFO_TIME, 2}, {LE_IFX_AFL_LFO_BEATS, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.5f},
+        {LE_IFX_AFL_FREQUENCY, 800}, {LE_IFX_AFL_LFO_QUANTIZE, 2}, {LE_IFX_AFL_LFO_GRID, -1}},
+       {LE_IFX_AFL_LFO_GRID, -4}},
+      {LE_INST_FX_PHASER,
+       {{LE_IFX_PHA_SYNC, 1}, {LE_IFX_PHA_SYNCED, 6}, {LE_IFX_PHA_AMOUNT, 1}},
+       {LE_IFX_PHA_SYNCED, 3}},
+      {LE_INST_FX_ROAR,
+       {{LE_IFX_ROA_LFO1_TIME, 1}, {LE_IFX_ROA_LFO1_SYNC, 0}, {LE_IFX_ROA_COMPRESSION, 0},
+        {LE_IFX_ROA_MATRIX, 0.5f}},
+       {LE_IFX_ROA_LFO1_SYNC, 1}},
+      {LE_INST_FX_ECHO,
+       {{LE_IFX_ECHO_MOD_RATE, 6}, {LE_IFX_ECHO_SYNC_L, 0}, {LE_IFX_ECHO_SYNC_R, 0},
+        {LE_IFX_ECHO_TIME_L, 0.02f}, {LE_IFX_ECHO_TIME_R, 0.02f}, {LE_IFX_ECHO_FEEDBACK, 0},
+        {LE_IFX_ECHO_MOD_TIME, 0.1f}},
+       {LE_IFX_ECHO_MOD_RATE, 3}},
+  };
+  static le_fx_slot s;
+  float v[LE_INST_FX_MAX_PARAMS], w[LE_INST_FX_MAX_PARAMS];
+  ifx_two_tones(48000, N, g_ifx_in);
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    const int32_t fx = kinds[k].fx;
+    const int32_t params = le_inst_fx_find(fx)->params;
+    CHECK(le_inst_fx_defaults(fx, v, params) == LE_OK);
+    for (int i = 0; i < 8 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    memcpy(w, v, sizeof(v));
+    w[kinds[k].from.p] = kinds[k].from.to;
+    CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+    ifx_at_beat(&s, 9.3, 0.0, 1, N, g_ifx_out);
+    ifx_at_beat(&s, 10.8, 0.0, 1, N, g_ifx_ref);
+    le_fx_slot_clear(&s);
+    CHECK(le_fx_slot_set(&s, 48000, &fx, 1, w, NULL) == LE_OK);
+    ifx_at_beat(&s, 9.3, 0.0, 1, N, g_ifx_out);
+    CHECK(le_fx_slot_set_params(&s, 0, fx, v) == LE_OK);
+    ifx_at_beat(&s, 10.8, 0.0, 1, N, g_ifx_out);
+    /* once the song's twelfth beat has come, for the held wave */
+    const float apart = ifx_apart(g_ifx_out, g_ifx_ref, 30000, N);
+    if (!(apart < 0.02f)) printf("  effect %d: %g apart\n", fx, apart);
+    CHECK(apart < 0.02f);
+    le_fx_slot_clear(&s);
+  }
+  /* freezes at each half note, set to that from a time in seconds */
+  const int32_t spt = LE_INST_FX_SPECTRAL_TIME;
+  int32_t loud[2] = {0, 0};
+  for (int k = 0; k < 2; ++k) {
+    const le_inst_fx* e = le_inst_fx_find(spt);
+    void* d = calloc(1, e->size(48000));
+    CHECK(d != NULL);
+    CHECK(le_inst_fx_defaults(spt, v, e->params) == LE_OK);
+    v[LE_IFX_SPT_FREEZER] = v[LE_IFX_SPT_FREEZE] = v[LE_IFX_SPT_RETRIGGER] = 1.0f;
+    v[LE_IFX_SPT_RETRIGGER_SYNC] = v[LE_IFX_SPT_INTERVAL_SYNC] = v[LE_IFX_SPT_DRY_WET] = 1.0f;
+    v[LE_IFX_SPT_DELAY] = 0.0f;
+    v[LE_IFX_SPT_INTERVAL_NOTE] = 13.0f;
+    v[LE_IFX_SPT_INTERVAL] = 10.0f;
+    memcpy(w, v, sizeof(v));
+    if (k == 1) w[LE_IFX_SPT_INTERVAL_SYNC] = 0.0f;
+    e->init(d, 48000, w);
+    float l[64], r[64];
+    /* quiet, and loud from the song's eleventh beat on: heard once it is
+     * frozen, at the twelfth */
+    for (int32_t i = 0; i < 6 * 24000; i += 64) {
+      const le_inst_beat beat = {.bpm = 120.0f, .frame = 1.0 / 24000, .bar = 4.0,
+                                 .at = 8.3 + i / 24000.0, .running = 1};
+      if (i == 64 * 562) e->set_values(d, v);
+      const float g = beat.at > 11.0 ? 0.5f : 0.01f;
+      for (int j = 0; j < 64; ++j) {
+        l[j] = r[j] = g * (float)sin(6.283185307179586 * 440.0 * (i + j) / 48000.0);
+      }
+      e->set_tempo(d, 120.0f);
+      e->set_beat(d, &beat);
+      e->process(d, l, r, 64);
+      for (int j = 0; j < 64 && loud[k] == 0; ++j) {
+        if (fabsf(l[j]) > 0.2f) loud[k] = i + j;
+      }
+    }
+    free(d);
+  }
+  if (abs(loud[1] - loud[0]) > 2048) printf("  frozen at %d and %d\n", loud[0], loud[1]);
+  CHECK(loud[0] > 0 && abs(loud[1] - loud[0]) <= 2048);
+  /* a pan of four bars in a loop of one: the second bar is the second still */
+  const int32_t pan = LE_INST_FX_AUTO_PAN, both[2] = {pan, LE_INST_FX_MIXER};
+  CHECK(le_inst_fx_defaults(pan, v, LE_IFX_APN_PARAMS) == LE_OK);
+  v[LE_IFX_APN_SYNC] = v[LE_IFX_APN_AMOUNT] = 1.0f;
+  v[LE_IFX_APN_BEATS] = 19.0f;
+  CHECK(le_inst_fx_defaults(both[1], v + LE_IFX_APN_PARAMS, 3) == LE_OK);
+  CHECK(le_fx_slot_set(&s, 48000, &pan, 1, v, NULL) == LE_OK);
+  ifx_at_beat(&s, 5.6, 0.0, 1, N, g_ifx_ref);
+  le_fx_slot_clear(&s);
+  CHECK(le_fx_slot_set(&s, 48000, &pan, 1, v, NULL) == LE_OK);
+  for (int k = 0; k < 4; ++k) ifx_at_beat(&s, 0.1 + k * 1.375, 4.0, 1, 33000, g_ifx_out);
+  CHECK(le_fx_slot_set(&s, 48000, both, 2, v, NULL) == LE_OK);
+  ifx_at_beat(&s, 5.6, 4.0, 1, N, g_ifx_out);
+  CHECK(ifx_apart(g_ifx_out, g_ifx_ref, N / 2, N) < 0.01f);
+  le_fx_slot_clear(&s);
+}
+
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
   test_engine_instrument_fx_cut();
   test_engine_instrument_fx_signature();
+  test_engine_instrument_fx_no_tempo();
   test_instrument_fx_delay_tempo();
   test_instrument_fx_strip();
   test_instrument_fx_latency();
@@ -4288,6 +4421,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_beat_repeat();
   test_instrument_fx_beat_repeat_song();
   test_instrument_fx_follow_the_song();
+  test_instrument_fx_changes_in_the_song();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();

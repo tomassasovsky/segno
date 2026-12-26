@@ -49,6 +49,8 @@ typedef struct phaser {
   /* the oscillators: [0] left, [1] right */
   double phase1[2], inc1[2];
   float phase2[2], inc2;
+  double lean1; /* added to each step of those at the tempo, to stay with the song */
+  float lean2;
   float turn; /* the right side's offset, in turns */
   float duty, blend;
   float analog_a;
@@ -243,15 +245,19 @@ static void pha_to_song(phaser* h, int32_t i) {
   }
 }
 
-/* Whether either has strayed; one that spins does so by itself. */
-static int pha_strays(const phaser* h) {
+/* For the next `frames`; one that spins goes by itself. */
+static void pha_lean(phaser* h, int32_t frames) {
   const float* v = h->v.now;
   const double beats = 4.0 * (double)kPhaNotes[(int32_t)v[LE_IFX_PHA_SYNCED]];
   const double beats_2 = 4.0 * (double)kPhaNotes[(int32_t)v[LE_IFX_PHA_SYNCED_2]];
-  return !h->spin &&
-         ((v[LE_IFX_PHA_SYNC] != 0.0f && fx_song_strays(&h->song, beats, h->phase1[0])) ||
-          (v[LE_IFX_PHA_SYNC_2] != 0.0f &&
-           fx_song_strays(&h->song, beats_2, (double)h->phase2[0])));
+  h->lean1 = h->lean2 = 0.0f;
+  if (h->spin || !h->awake) return;
+  if (v[LE_IFX_PHA_SYNC] != 0.0f) {
+    h->lean1 = fx_song_lean(&h->song, 0, beats, h->phase1[0], frames);
+  }
+  if (v[LE_IFX_PHA_SYNC_2] != 0.0f) {
+    h->lean2 = (float)fx_song_lean(&h->song, 0, beats_2, (double)h->phase2[0], frames);
+  }
 }
 
 /* What a mode change and a wake forget. */
@@ -345,8 +351,9 @@ static void pha_init(void* d, int32_t sample_rate, const float* v) {
 
 static void pha_set_values(void* d, const float* v) {
   phaser* h = (phaser*)d;
-  h->song.moved |= h->v.now[LE_IFX_PHA_SYNC] != v[LE_IFX_PHA_SYNC] ||
-                   h->v.now[LE_IFX_PHA_SYNC_2] != v[LE_IFX_PHA_SYNC_2];
+  static const int32_t times[4] = {LE_IFX_PHA_SYNC, LE_IFX_PHA_SYNCED, LE_IFX_PHA_SYNC_2,
+                                   LE_IFX_PHA_SYNCED_2};
+  for (int i = 0; i < 4; ++i) h->song.moved |= h->v.now[times[i]] != v[times[i]];
   fx_glide_to(&h->v, v, pha_jumps);
   pha_coefficients(h);
 }
@@ -440,14 +447,14 @@ static inline float pha_wave(phaser* h, int s) {
 
 static inline void pha_turn_1(phaser* h) {
   for (int s = 0; s < 2; ++s) {
-    h->phase1[s] += h->inc1[s];
+    h->phase1[s] += h->inc1[s] + h->lean1;
     if (h->phase1[s] >= 1.0) h->phase1[s] -= 1.0;
   }
 }
 
 static inline void pha_turn_2(phaser* h) {
   for (int s = 0; s < 2; ++s) {
-    h->phase2[s] += h->inc2;
+    h->phase2[s] += h->inc2 + h->lean2;
     if (h->phase2[s] >= 1.0f) h->phase2[s] -= 1.0f;
   }
 }
@@ -569,8 +576,9 @@ static float pha_frame(phaser* h, float* left, float* right) {
 static void pha_process(void* d, float* left, float* right, int32_t frames) {
   phaser* h = (phaser*)d;
   const int32_t rest = (int32_t)(PHA_SECONDS * h->fs);
-  if (h->awake && (h->song.moved || pha_strays(h))) pha_to_song(h, 0);
+  if (h->awake && h->song.moved) pha_to_song(h, 0);
   h->song.moved = 0; /* asleep, it goes there as it wakes */
+  pha_lean(h, frames);
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t n = fx_glide_run(&h->v, frames - at, &moved);
