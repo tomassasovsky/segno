@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <string.h>
 
+#include "engine_fx_simd.h"
 #include "le_math.h"
 #include "meld_dsp.h"
 #include "meld_shapers.h"
@@ -1192,8 +1193,8 @@ static void modal_m2(le_meld_filter* f, float m2) {
 
 /* The control update: the modes' frequencies (f times the ratios) when the
  * frequency or ratio changed, then each mode's coefficients: muted at or
- * past 0 Hz and half the rate, g the tangent warp of its frequency, k =
- * 1 / (T ((1 - d) f + 100 d)). */
+ * past 0 Hz and half the rate, G half the tangent warp of its frequency, k
+ * = 1 / (T ((1 - d) f + 100 d)). */
 static void modal_control(le_meld_filter* f) {
   const float rate = f->rate;
   if (f->s.modal.freq_dirty) {
@@ -1215,8 +1216,12 @@ static void modal_control(le_meld_filter* f) {
       const int on = F > 0.0f && nyq > F;
       const float Fv = on ? F : 1.0f;
       f->s.modal.amp[n] = on ? 0.0125f : 0.0f;
-      f->s.modal.k[n] = 1.0f / (T * (d100 + d1 * Fv));
-      f->s.modal.g[n] = mm_tan_warp((Fv * MF_TWO_PI) / rate);
+      const float k = 1.0f / (T * (d100 + d1 * Fv));
+      const float G = mm_tan_warp((Fv * MF_TWO_PI) / rate) * 0.5f;
+      const float Gk = G + k;
+      f->s.modal.g[n] = G;
+      f->s.modal.gk[n] = Gk;
+      f->s.modal.h[n] = G / (G * Gk + 1.0f);
     }
     f->s.modal.coef_dirty = 0;
   }
@@ -1229,18 +1234,18 @@ static float modal_tick(le_meld_filter* f, float x) {
     modal_control(f);
     f->s.modal.countdown = 32;
   }
-  float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-  for (int n = 0; n < LE_MELD_MODES; ++n) {
-    const float G = f->s.modal.g[n] * 0.5f;
-    const float Gk = G + f->s.modal.k[n];
-    const float h = G / (G * Gk + 1.0f);
-    const float s1 = f->s.modal.s1[n], s2 = f->s.modal.s2[n];
-    const float d = x - s2;
-    const float vb = h * (d - Gk * s1);
-    const float vl = h * (s1 + G * d);
-    f->s.modal.s1[n] = s1 + (vb + vb);
-    f->s.modal.s2[n] = s2 + (vl + vl);
-    acc[n & 3] = acc[n & 3] + f->s.modal.amp[n] * (s1 + vb);
+  le_f4 acc = le_f4_set1(0.0f);
+  for (int n = 0; n < LE_MELD_MODES; n += 4) {
+    const le_f4 G = le_f4_load(&f->s.modal.g[n]);
+    const le_f4 Gk = le_f4_load(&f->s.modal.gk[n]);
+    const le_f4 h = le_f4_load(&f->s.modal.h[n]);
+    const le_f4 s1 = le_f4_load(&f->s.modal.s1[n]), s2 = le_f4_load(&f->s.modal.s2[n]);
+    const le_f4 d = x - s2;
+    const le_f4 vb = h * (d - Gk * s1);
+    const le_f4 vl = h * (s1 + G * d);
+    le_f4_store(&f->s.modal.s1[n], s1 + (vb + vb));
+    le_f4_store(&f->s.modal.s2[n], s2 + (vl + vl));
+    acc = acc + le_f4_load(&f->s.modal.amp[n]) * (s1 + vb);
   }
   return (acc[0] + acc[1]) + (acc[2] + acc[3]);
 }

@@ -15,7 +15,6 @@ enum { OVD_LATE = 5 };
 typedef struct ovd_channel {
   float low[4], high[4]; /* the band's two filters: in, in, out, out */
   float low_out;         /* the low-pass's, a frame ago */
-  fx_over4 over;
   float dc_in[2], dc_out[2];
   float tone_in, tone_out;
   float dry[OVD_LATE];
@@ -32,6 +31,7 @@ typedef struct overdrive {
   double attack, release, envelope;
   float dc;
   int32_t at;
+  fx_over4 over;
   ovd_channel ch[2];
 } overdrive;
 
@@ -97,10 +97,10 @@ static int ovd_reset(void* p) {
   const float offset = 0.25f, shaped = 0.24768518f;
   d->envelope = 0.0;
   d->at = 0;
+  fx_over4_rest(&d->over, offset, shaped);
   for (int k = 0; k < 2; ++k) {
     ovd_channel* c = &d->ch[k];
     memset(c, 0, sizeof(*c));
-    fx_over4_rest(&c->over, offset, shaped);
     c->dc_in[0] = shaped;
   }
   return 1;
@@ -128,19 +128,20 @@ static void ovd_set_values(void* p, const float* v) {
 
 /* ---- the shaper, at four times the rate ---- */
 
-static const fx_over4_design kOvdOver = {.even = {0.07986642f, 0.54535365f},
-                                         .odd = {0.28382933f, 0.8344119f}};
+static const fx_over4_design kOvdOver =
+    FX_OVER4_DESIGN(0.07986642f, 0.54535365f, 0.28382933f, 0.8344119f);
 
-static inline float ovd_shape(float v) {
-  v = fx_clamp(v, -1.5f, 1.5f);
+static inline le_f4 ovd_shape(le_f4 v) {
+  v = le_f4_min(le_f4_max(v, le_f4_set1(-1.5f)), le_f4_set1(1.5f));
   return v - v * v * v * 0.14814815f;
 }
 
-static float ovd_shaped(ovd_channel* c, float x) {
-  float four[4];
-  fx_over4_up(&c->over, &kOvdOver, x, four);
-  for (int k = 0; k < 4; ++k) four[k] = ovd_shape(four[k]);
-  return fx_over4_down(&c->over, &kOvdOver, four);
+/* Left and right, in lanes 0 and 2. */
+static le_f4 ovd_shaped(overdrive* d, float left, float right) {
+  le_f4 four[2];
+  fx_over4_up(&d->over, &kOvdOver, (le_f4){left, left, right, right}, four);
+  for (int k = 0; k < 2; ++k) four[k] = ovd_shape(four[k]);
+  return fx_over4_down(&d->over, &kOvdOver, four);
 }
 
 /* ---- the effect ---- */
@@ -161,8 +162,8 @@ static float ovd_gain(overdrive* d, float left, float right) {
   return d->makeup * le_exp2f(fx_clamp(by, -31.0f, 31.0f));
 }
 
-static float ovd_channel_run(overdrive* d, ovd_channel* c, float x, float band, float gain) {
-  float y = ovd_shaped(c, band * gain * d->drive + 0.25f);
+/* What the shaper gave, `y`, over the dry sound `x`. */
+static float ovd_channel_run(overdrive* d, ovd_channel* c, float x, float y, float gain) {
   for (int k = 0; k < 2; ++k) {
     const float out = c->dc_out[k] * d->dc + (y - c->dc_in[k]);
     c->dc_in[k] = y;
@@ -188,8 +189,10 @@ static void ovd_process(void* p, float* left, float* right, int32_t frames) {
       const float l = ovd_band(d, &d->ch[0], left[i]);
       const float r = ovd_band(d, &d->ch[1], right[i]);
       const float gain = ovd_gain(d, l, r);
-      left[i] = ovd_channel_run(d, &d->ch[0], left[i], l, gain);
-      right[i] = ovd_channel_run(d, &d->ch[1], right[i], r, gain);
+      const le_f4 y =
+          ovd_shaped(d, l * gain * d->drive + 0.25f, r * gain * d->drive + 0.25f);
+      left[i] = ovd_channel_run(d, &d->ch[0], left[i], y[0], gain);
+      right[i] = ovd_channel_run(d, &d->ch[1], right[i], y[2], gain);
       d->at = d->at + 1 < OVD_LATE ? d->at + 1 : 0;
     }
     at += n;

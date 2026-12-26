@@ -4,8 +4,8 @@
  *
  * A voice runs every sample: its envelopes and LFOs, the matrix, the two
  * oscillators and the sub oscillator, the two filters and the Amp envelope.
- * The note sources (the bend, the mod wheel and pressure) move linearly over
- * a control block of 32 samples.
+ * What a sample needs of the settings is worked out once and kept until a
+ * value or the matrix moves it: a voice is heavy, and most of it stands still.
  */
 #include "wavetable_voice.h"
 
@@ -353,7 +353,10 @@ static void env_release(le_wt_env* e, const env_def* p) {
   env_enter(e, ENV_RELEASE, p);
 }
 
-static float env_step(le_wt_env* e, const env_def* p) {
+static env_def env_settings(const le_wavetable* d, const le_wt_voice* v, int32_t i);
+
+static void env_step(const le_wavetable* d, le_wt_voice* v, int32_t i) {
+  le_wt_env* e = &v->env[i];
   const float x = e->x;
   if (e->left != 0) {
     e->left--;
@@ -361,7 +364,9 @@ static float env_step(le_wt_env* e, const env_def* p) {
   }
   const float start = e->start, delta = e->delta;
   const float c = env_curve(e, x);
-  if (e->left == 0) {
+  if (e->left == 0 && e->stage != ENV_SUSTAIN && e->stage != ENV_IDLE) {
+    /* only here do its settings matter: at the end of a stage */
+    const env_def now = env_settings(d, v, i), *p = &now;
     switch (e->stage) {
       case ENV_ATTACK: env_enter(e, ENV_DECAY, p); break;
       case ENV_DECAY: env_enter(e, env_after_decay(p->loop), p); break;
@@ -377,7 +382,7 @@ static float env_step(le_wt_env* e, const env_def* p) {
       default: break;
     }
   }
-  return e->y = fmaf(delta, c, start);
+  e->y = fmaf(delta, c, start);
 }
 
 /* A knob's position p = ((v - min) / range)^(1/e) and back: the matrix's
@@ -571,19 +576,33 @@ static void lfo_tick(le_wavetable* d, le_wt_voice* v, int32_t l) {
   const int32_t base = LE_WT_LFO1 + l * LE_WT_LFO_FIELDS;
   const int32_t t = l == 0 ? T_LFO1 : T_LFO2;
   le_wt_lfo* o = &v->lfo[l];
-  const float p = o->phase;
-  const float hz = lfo_hz(d, l, v->mod.add[t + 2]);
-  const float np = p + hz / (float)d->sample_rate;
+  const float p = o->phase, sum = v->mod.add[t + 2];
+  if (!o->fresh || sum != o->sum) {
+    o->sum = sum;
+    o->step = lfo_hz(d, l, sum) / (float)d->sample_rate;
+  }
+  const float np = p + o->step;
   o->phase = np < 1.0f ? np : np + -1.0f;
-  const lfo_bend k = lfo_bend_of(
-      clampf(vf(d, base + LE_WT_LFO_SHAPING) + v->mod.add[t + 1], -1.0f, 1.0f));
-  const float y = lfo_shape(o, vi(d, base + LE_WT_LFO_TYPE), p, &k);
+  const float shaping = clampf(vf(d, base + LE_WT_LFO_SHAPING) + v->mod.add[t + 1], -1.0f, 1.0f);
+  if (!o->fresh || shaping != o->shaping) {
+    const lfo_bend to = lfo_bend_of(shaping);
+    o->shaping = shaping;
+    o->bend[0] = to.a;
+    o->bend[1] = to.b;
+  }
+  o->fresh = 1;
+  const int32_t type = vi(d, base + LE_WT_LFO_TYPE);
+  const int used = (d->cells.uses >> (S_LFO1 + l)) & 1;
+  const lfo_bend k = {shaping, o->bend[0], o->bend[1]};
+  /* one nothing listens to still draws its random values */
+  const float y = used || type == 4 ? lfo_shape(o, type, p, &k) : 0.0f;
   o->last_phase = p;
   const float fade = o->fade;
   if (o->fade_left != 0) {
     o->fade_left--;
     o->fade = o->fade_to - o->fade_step * (float)o->fade_left;
   }
+  if (!used) return;
   const float amount = clamp01(vf(d, base + LE_WT_LFO_AMOUNT) + v->mod.add[t]) * v->mod.mul[t];
   const float a = fade * amount;
   const float yb = y * a;
@@ -595,8 +614,40 @@ static void lfo_tick(le_wavetable* d, le_wt_voice* v, int32_t l) {
 
 /* ---- the matrix ---- */
 
+/* Goes through the amounts once, when a value changes. */
+static void find_cells(le_wavetable* d) {
+  le_wt_cells* c = &d->cells;
+  const float depth = vf(d, LE_WT_MOD_AMOUNT_ALL);
+  int32_t n = 0;
+  c->targets = c->uses = 0;
+  for (int32_t t = 0; t < LE_WT_MOD_TARGETS; ++t) {
+    const float* amt = &d->values[LE_WT_MOD_INDEX(t, 0)];
+    const int32_t before = n;
+    for (int32_t s = 0; s < LE_WT_MOD_SOURCES; ++s) {
+      if (amt[s] == 0.0f) continue;
+      const float a = amt[s] * (t == T_MOD_AMOUNT ? 1.0f : depth);
+      c->at[n].amount = a;
+      c->at[n].over = fmaxf(a, 0.0f);
+      c->at[n++].source = s;
+      c->uses |= 1 << s;
+    }
+    if (n == before) continue;
+    c->of[c->targets].target = t;
+    c->of[c->targets++].end = n;
+  }
+}
+
 static void eval_matrix(le_wavetable* d, le_wt_voice* v, float note, float bend, float wheel,
                         float pressure) {
+  if (v->clear) {
+    v->clear = 0;
+    for (int32_t t = 0; t < LE_WT_MOD_TARGETS; ++t) {
+      v->mod.add[t] = 0.0f;
+      v->mod.mul[t] = 1.0f;
+    }
+  }
+  const le_wt_cells* c = &d->cells;
+  if (c->targets == 0) return;
   float sb[LE_WT_MOD_SOURCES], su[LE_WT_MOD_SOURCES];
   for (int32_t e = 0; e < 3; ++e) sb[S_AMP + e] = su[S_AMP + e] = v->env[e].y;
   for (int32_t l = 0; l < 2; ++l) {
@@ -614,18 +665,16 @@ static void eval_matrix(le_wavetable* d, le_wt_voice* v, float note, float bend,
   su[S_RANDOM] = v->random;
   sb[S_NOTE_BEND] = su[S_NOTE_BEND] = 0.0f;
   sb[S_SLIDE] = su[S_SLIDE] = d->slide;
-  const float depth = vf(d, LE_WT_MOD_AMOUNT_ALL);
-  for (int32_t t = 0; t < LE_WT_MOD_TARGETS; ++t) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < c->targets; ++i) {
     float add = 0.0f, mul = 1.0f;
-    const float* amt = &d->values[LE_WT_MOD_INDEX(t, 0)];
-    for (int32_t s = 0; s < LE_WT_MOD_SOURCES; ++s) {
-      if (amt[s] == 0.0f) continue;
-      const float a = amt[s] * (t == T_MOD_AMOUNT ? 1.0f : depth);
-      add += a * sb[s];
-      mul *= fmaxf(0.0f, (su[s] * a + 1.0f) - fmaxf(a, 0.0f));
+    for (; n < c->of[i].end; ++n) {
+      const float a = c->at[n].amount;
+      add += a * sb[c->at[n].source];
+      mul *= fmaxf(0.0f, (su[c->at[n].source] * a + 1.0f) - c->at[n].over);
     }
-    v->mod.add[t] = add;
-    v->mod.mul[t] = mul;
+    v->mod.add[c->of[i].target] = add;
+    v->mod.mul[c->of[i].target] = mul;
   }
 }
 
@@ -713,21 +762,64 @@ static float wave_read(const le_wt_uvoice* u, double phase) {
  * (its width pw, the rest reading the wave's start), from the front for a
  * positive Effect 1 and from the back for a negative one; Effect 2 syncs
  * the read phase to s cycles a cycle. */
-static double classic_phase(double p, float fx1, float fx2) {
-  double q = p;
+typedef struct classic {
+  int32_t side; /* of the cycle that is squeezed: 1, -1 or 0 */
+  double pw, sync;
+} classic;
+
+static classic classic_of(float fx1, float fx2) {
+  classic c = {0, 1.0, 1.0 + (double)fx2 * 7.0};
   if (fx1 > 0.0f) {
-    const double pw = 1.0 - (double)fx1 * 0.99;
-    q = p < pw ? p / pw : 0.0;
+    c.side = 1;
+    c.pw = 1.0 - (double)fx1 * 0.99;
   } else if (fx1 < 0.0f) {
-    const double pw = -(1.0 + (double)fx1 * 0.99);
-    q = p > pw + 1.0 ? ((pw + 1.0) - p) / pw : 0.0;
+    c.side = -1;
+    c.pw = -(1.0 + (double)fx1 * 0.99);
   }
-  const double sync = 1.0 + (double)fx2 * 7.0;
-  if (sync != 1.0) {
-    q = q * sync;
+  return c;
+}
+
+static double classic_phase(const classic* c, double p) {
+  double q = p;
+  if (c->side > 0) q = p < c->pw ? p / c->pw : 0.0;
+  else if (c->side < 0) q = p > c->pw + 1.0 ? ((c->pw + 1.0) - p) / c->pw : 0.0;
+  if (c->sync != 1.0) {
+    q = q * c->sync;
     q -= floor(q);
   }
   return q;
+}
+
+/* Lays the unison voices out for an amount: each one's detune and pan. */
+static void osc_spread(le_wt_osc* s, int32_t mode, int32_t count, float amount) {
+  for (int32_t k = 0; k < count; ++k) {
+    le_wt_uvoice* u = &s->u[k];
+    float det, pan;
+    unison_layout(count, k, &det, &pan);
+    u->ratio = mode >= 1 && mode <= 3 ? mm_exp2(det * amount * (0.5f / 12.0f)) : 1.0f;
+    const float a = (pan + 1.0f) * 0.125f; /* a quarter turn across */
+    u->gl = mm_sin(a + 0.25f);
+    u->gr = mm_sin(a);
+  }
+  s->share = 1.0f / sqrtf((float)count);
+  s->spread = amount;
+  s->moved = 1;
+}
+
+/* The pan: a balance of the stereo pair. */
+static void osc_pan(le_wt_osc* s, float pan) {
+  s->panned = pan;
+  s->m[0] = s->m[3] = 1.0f;
+  s->m[1] = s->m[2] = 0.0f;
+  if (pan > 0.0f) {
+    const float q = pan * 2.0f + -1.0f;
+    s->m[0] = mm_sin((1.0f - q) * 0.125f);
+    s->m[2] = mm_sin((q + 1.0f) * 0.125f);
+  } else {
+    const float q = pan * 2.0f + 1.0f;
+    s->m[1] = mm_sin((1.0f - q) * 0.125f);
+    s->m[3] = mm_sin((q + 1.0f) * 0.125f);
+  }
 }
 
 static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, float* out_l,
@@ -744,11 +836,12 @@ static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, fl
   if (note != s->note_cache) {
     s->note_cache = note;
     s->hz = note_hz(note);
+    s->harmonics = (int32_t)fminf(512.0f, (float)d->sample_rate / (2.0f * s->hz)) + 1;
+    s->moved = 1;
   }
   const float hz = s->hz;
   const float sr = (float)d->sample_rate;
-  float hmax = sr / (2.0f * hz);
-  int32_t harmonics = (int32_t)fminf(512.0f, hmax) + 1;
+  const int32_t harmonics = s->harmonics;
   const int32_t mode = vi(d, LE_WT_UNISON_MODE);
   const int32_t count = mode == 0 ? 1 : vi(d, LE_WT_UNISON_VOICES);
   const float amount = clamp01(vf(d, LE_WT_UNISON_AMOUNT) + v->mod.add[T_UNISON_AMOUNT]);
@@ -774,29 +867,36 @@ static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, fl
     }
     s->rebuild_slot = k + 1 < count ? k + 1 : 0;
   }
+  if (amount != s->spread) osc_spread(s, mode, count, amount);
+  if (s->moved) {
+    s->moved = 0;
+    for (int32_t k = 0; k < count; ++k) s->u[k].inc = (double)(hz * s->u[k].ratio) / (double)sr;
+  }
+  classic how = {0, 1.0, 1.0};
+  double mratio = 0.0, depth = 0.0;
+  if (fx_mode == 2) {
+    how = classic_of(fx1, fx2);
+  } else if (fx_mode == 1) {
+    mratio = 1.0 + floor((double)fx2 * 8.0);
+    depth = (double)(fx1 * 0.5f + 0.5f);
+  }
   float l = 0.0f, r = 0.0f;
   for (int32_t k = 0; k < count; ++k) {
     le_wt_uvoice* u = &s->u[k];
     if (!u->built) build_wave(tab, u, pos, harmonics, 0);
-    float det = 0.0f, pan = 0.0f;
-    unison_layout(count, k, &det, &pan);
-    float ratio = 1.0f;
-    if (mode >= 1 && mode <= 3) ratio = mm_exp2(det * amount * (0.5f / 12.0f));
-    const double inc = (double)(hz * ratio) / (double)sr;
     const double p = u->phase;
     double q = p;
-    if (fx_mode == 2) q = classic_phase(p, fx1, fx2);
-    float y = wave_read(u, q);
-    if (fx_mode == 1) {
+    if (fx_mode == 2) {
+      q = classic_phase(&how, p);
+    } else if (fx_mode == 1) {
       /* FM: a sine at a ratio of the pitch moves the read phase */
-      const double mratio = 1.0 + floor((double)fx2 * 8.0);
-      s->fm_phase += inc * mratio;
+      s->fm_phase += u->inc * mratio;
       s->fm_phase -= floor(s->fm_phase);
-      double fq = p + (double)(fx1 * 0.5f + 0.5f) * (double)mm_sin((float)s->fm_phase) * 0.5;
-      fq -= floor(fq);
-      y = wave_read(u, fq);
+      q = p + depth * (double)mm_sin((float)s->fm_phase) * 0.5;
+      q -= floor(q);
     }
-    double np = p + inc;
+    const float y = wave_read(u, q);
+    double np = p + u->inc;
     if (np >= 1.0) np -= 1.0;
     u->phase = np;
     if (u->x_left > 0) {
@@ -806,31 +906,20 @@ static void osc_tick(le_wavetable* d, le_wt_voice* v, int32_t o, float pitch, fl
     if (count == 1) {
       l = r = y * 0.70710677f;
     } else {
-      const float a = (pan + 1.0f) * 0.125f; /* a quarter turn across */
-      l += y * mm_sin(a + 0.25f);
-      r += y * mm_sin(a);
+      l += y * u->gl;
+      r += y * u->gr;
     }
   }
   if (count > 1) {
-    const float g = 1.0f / sqrtf((float)count);
-    l *= g;
-    r *= g;
+    l *= s->share;
+    r *= s->share;
   }
-  /* the pan: a balance of the stereo pair, then the gain */
+  /* the pan, then the gain */
   const float pan = clampf(vf(d, base + LE_WT_OSC_PAN) + v->mod.add[t + TO_PAN], -1.0f, 1.0f);
   if (pan != 0.0f) {
-    float m00 = 1.0f, m01 = 0.0f, m10 = 0.0f, m11 = 1.0f;
-    if (pan > 0.0f) {
-      const float q = pan * 2.0f + -1.0f;
-      m00 = mm_sin((1.0f - q) * 0.125f);
-      m10 = mm_sin((q + 1.0f) * 0.125f);
-    } else {
-      const float q = pan * 2.0f + 1.0f;
-      m01 = mm_sin((1.0f - q) * 0.125f);
-      m11 = mm_sin((q + 1.0f) * 0.125f);
-    }
-    const float nl = l * m00 + r * m01;
-    const float nr = l * m10 + r * m11;
+    if (pan != s->panned) osc_pan(s, pan);
+    const float nl = l * s->m[0] + r * s->m[1];
+    const float nr = l * s->m[2] + r * s->m[3];
     l = nl;
     r = nr;
   }
@@ -849,9 +938,6 @@ static float sub_tick(le_wavetable* d, le_wt_voice* v, float pitch) {
   if (note != s->note_cache) {
     s->note_cache = note;
     s->hz = fmaxf(0.0f, fminf(note_hz(note), sr / 2.001f));
-    const float c = (float)tan(WT_PI * fmin(20.0, (double)sr * 0.45) / (double)sr);
-    s->hp_g = 1.0f / (1.0f + c);
-    s->hp_c = (c - 1.0f) / (c + 1.0f);
   }
   const float x = mm_sin((float)s->phase);
   s->phase += (double)s->hz / (double)sr;
@@ -859,7 +945,7 @@ static float sub_tick(le_wavetable* d, le_wt_voice* v, float pitch) {
   const float y = (x + 0.3f) * 2.0f;
   const float tt = fmaxf(fabsf(y * 0.625f) - 0.5f, -0.5f);
   const float w = copysignf((tt + (0.75f - tt * tt)) * 0.9216685f, y);
-  const float h = -s->h1 * s->hp_c + (w - s->w1) * s->hp_g;
+  const float h = -s->h1 * d->sub_c + (w - s->w1) * d->sub_g;
   s->h1 = h;
   s->w1 = w;
   const float tone = clamp01(vf(d, LE_WT_SUB_TONE) + v->mod.add[T_SUB_TONE]);
@@ -882,63 +968,69 @@ static int32_t filter_circuit(const le_wavetable* d, int32_t base) {
                    : vi(d, base + LE_WT_FILTER_CIRCUIT_BPNOMO);
 }
 
-static void filter_tick(le_wavetable* d, le_wt_voice* v, int32_t i, double* l, double* r) {
-  const int32_t base = LE_WT_FILTER1 + i * LE_WT_FILTER_FIELDS;
-  const int32_t t = i == 0 ? T_F1 : T_F2;
-  le_wt_filter* f = &v->filter[i];
-  if (!vi(d, base + LE_WT_FILTER_ON)) return;
+/* Sets filter i up for the values and the matrix of now. */
+static void filter_set(const le_wavetable* d, le_wt_filter* f, int32_t base, const float* add) {
   const int32_t type = vi(d, base + LE_WT_FILTER_TYPE);
   const int32_t slope = vi(d, base + LE_WT_FILTER_SLOPE);
   const int32_t circuit = filter_circuit(d, base);
   const float sr = (float)d->sample_rate;
   /* the frequency on a ten-octave knob from 20 Hz, the matrix moving it */
-  const float fpos = log2f(vf(d, base + LE_WT_FILTER_FREQUENCY) / 20.0f) / 10.0f;
-  const float hz = 20.0f * exp2f(clamp01(fpos + v->mod.add[t]) * 10.0f);
-  const float res = clampf(vf(d, base + LE_WT_FILTER_RESONANCE) + v->mod.add[t + 1] * 1.25f, 0.0f,
-                           1.25f);
-  const float drive_db = clampf(vf(d, base + LE_WT_FILTER_DRIVE) + v->mod.add[t + 2] * 24.0f, 0.0f,
-                                24.0f);
-  const float morph = clamp01(vf(d, base + LE_WT_FILTER_MORPH) + v->mod.add[t + 3]);
+  if (!f->fresh) f->place = log2f(vf(d, base + LE_WT_FILTER_FREQUENCY) / 20.0f) / 10.0f;
+  f->fresh = 1;
+  memcpy(f->add, add, sizeof f->add);
+  const float hz = 20.0f * exp2f(clamp01(f->place + add[0]) * 10.0f);
+  const float res = clampf(vf(d, base + LE_WT_FILTER_RESONANCE) + add[1] * 1.25f, 0.0f, 1.25f);
+  const float drive_db = clampf(vf(d, base + LE_WT_FILTER_DRIVE) + add[2] * 24.0f, 0.0f, 24.0f);
+  const float morph = clamp01(vf(d, base + LE_WT_FILTER_MORPH) + add[3]);
   const int32_t key = ((circuit * 8 + type) * 2 + slope) + 1;
+  const int fresh = f->key != key;
+  f->key = key;
   if (circuit != LE_CIRC_CLEAN) {
     const float drive = mm_db_gain(drive_db);
-    if (f->key != key) {
-      f->key = key;
-      for (int32_t c = 0; c < 2; ++c) {
-        le_circuit_init(&f->circ[c], (double)sr, type, circuit, slope, 0.5f);
-        le_circuit_set(&f->circ[c], hz, res, drive, 0.0f);
-        if (type == 4) le_circuit_set_morph(&f->circ[c], morph, 0.0f);
-        le_circuit_reset(&f->circ[c]);
-      }
-    } else {
-      for (int32_t c = 0; c < 2; ++c) {
-        le_circuit_set(&f->circ[c], hz, res, drive, 0.0f);
-        if (type == 4) le_circuit_set_morph(&f->circ[c], morph, 0.0f);
-      }
+    for (int32_t c = 0; c < 2; ++c) {
+      if (fresh) le_circuit_init(&f->circ[c], (double)sr, type, circuit, slope, 0.5f);
+      le_circuit_set(&f->circ[c], hz, res, drive, 0.0f);
+      if (type == 4) le_circuit_set_morph(&f->circ[c], morph, 0.0f);
+      if (fresh) le_circuit_reset(&f->circ[c]);
     }
-    *l = (double)le_circuit_tick(&f->circ[0], (float)*l);
-    *r = (double)le_circuit_tick(&f->circ[1], (float)*r);
     return;
   }
-  if (f->key != key) {
-    f->key = key;
-    memset(f->s, 0, sizeof f->s);
-  }
+  if (fresh) memset(f->s, 0, sizeof f->s);
   const double w = fmin(2.0 * WT_PI * (double)hz / (double)sr, 3.1337);
-  const double g = tan_p(w * 0.5);
   const double q = fmin(fmax((double)res, 0.0), 0.99);
-  const double k1 = 2.0 * (1.0 - q), k2 = 2.0 * (1.0 - q * 0.5);
+  f->g = tan_p(w * 0.5);
+  f->k[0] = 2.0 * (1.0 - q);
+  f->k[1] = 2.0 * (1.0 - q * 0.5);
+  for (int32_t st = 0; st < 2; ++st) f->h[st] = f->g / (f->g * (f->g + f->k[st]) + 1.0);
   /* the morph's weights: low, band, high */
   const float u = morph * 4.0f;
   const float cl = clamp01(fabsf(u - 1.5f) - 0.5f);
   const float ch = clamp01(1.5f - fabsf(u - 2.5f));
   const float sw = cl + ch;
-  const float wl = cl, wb = sqrtf(fmaxf(0.0f, 1.0f - sw * sw)), wh = ch;
+  f->w[0] = (double)cl;
+  f->w[1] = (double)sqrtf(fmaxf(0.0f, 1.0f - sw * sw));
+  f->w[2] = (double)ch;
+}
+
+static void filter_tick(le_wavetable* d, le_wt_voice* v, int32_t i, double* l, double* r) {
+  const int32_t base = LE_WT_FILTER1 + i * LE_WT_FILTER_FIELDS;
+  const float* add = &v->mod.add[i == 0 ? T_F1 : T_F2];
+  le_wt_filter* f = &v->filter[i];
+  if (!vi(d, base + LE_WT_FILTER_ON)) return;
+  if (!f->fresh || f->key == 0 || memcmp(add, f->add, sizeof f->add) != 0) {
+    filter_set(d, f, base, add);
+  }
+  if (filter_circuit(d, base) != LE_CIRC_CLEAN) {
+    *l = (double)le_circuit_tick(&f->circ[0], (float)*l);
+    *r = (double)le_circuit_tick(&f->circ[1], (float)*r);
+    return;
+  }
+  const int32_t type = vi(d, base + LE_WT_FILTER_TYPE);
+  const int32_t stages = vi(d, base + LE_WT_FILTER_SLOPE) ? 2 : 1;
+  const double g = f->g;
   double* io[2] = {l, r};
-  const int32_t stages = slope ? 2 : 1;
   for (int32_t st = 0; st < stages; ++st) {
-    const double k = st == 0 ? k1 : k2;
-    const double h = g / (g * (g + k) + 1.0);
+    const double k = f->k[st], h = f->h[st];
     for (int32_t c = 0; c < 2; ++c) {
       double* s = f->s[st][c];
       const double x = *io[c];
@@ -955,7 +1047,7 @@ static void filter_tick(le_wavetable* d, le_wt_voice* v, int32_t i, double* l, d
         case 1: y = high; break;
         case 2: y = band; break;
         case 3: y = low + high; break;
-        default: y = (double)wl * low + (double)wb * band + (double)wh * high; break;
+        default: y = f->w[0] * low + f->w[1] * band + f->w[2] * high; break;
       }
       *io[c] = y;
     }
@@ -1075,16 +1167,26 @@ int32_t le_wavetable_init(le_wavetable* d, int32_t sample_rate) {
   d->voice_limit = LE_WT_VOICE_SLOTS;
   d->rng = 0x1234567u;
   for (int32_t p = 0; p < LE_WT_PARAMS; ++p) d->values[p] = le_wavetable_default(p);
+  const double sr = (double)(float)sample_rate;
+  const float c = (float)tan(WT_PI * fmin(20.0, sr * 0.45) / sr);
+  d->sub_g = 1.0f / (1.0f + c);
+  d->sub_c = (c - 1.0f) / (c + 1.0f);
+  d->rev = 1;
+  find_cells(d);
   return 0;
 }
 
 void le_wavetable_set_values(le_wavetable* d, const float* values) {
   if (d == NULL || values == NULL) return;
   for (int32_t p = 0; p < LE_WT_PARAMS; ++p) d->values[p] = le_wavetable_clamp(p, values[p]);
+  ++d->rev;
+  find_cells(d);
 }
 
 void le_wavetable_set_tempo(le_wavetable* d, float bpm) {
-  if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
+  if (d == NULL || !(bpm > 0.0f) || bpm == d->bpm) return;
+  d->bpm = bpm;
+  ++d->rev;
 }
 
 static void held_remove(le_wavetable* d, uint32_t origin) {
@@ -1269,10 +1371,7 @@ int32_t le_wavetable_fading(const le_wavetable* d) {
 static void voice_sample(le_wavetable* d, le_wt_voice* v, float bend, float wheel, float pressure,
                          double* out_l, double* out_r) {
   /* the envelopes and the LFOs, then the matrix */
-  for (int32_t e = 0; e < 3; ++e) {
-    const env_def p = env_settings(d, v, e);
-    (void)env_step(&v->env[e], &p);
-  }
+  for (int32_t e = 0; e < 3; ++e) env_step(d, v, e);
   for (int32_t l = 0; l < 2; ++l) lfo_tick(d, v, l);
   if (v->glide_left > 0) {
     v->pitch += v->glide_step;
@@ -1322,19 +1421,38 @@ static void voice_sample(le_wavetable* d, le_wt_voice* v, float bend, float whee
   if (v->env[0].stage == ENV_IDLE && v->state == V_RELEASED) v->state = V_FREE;
 }
 
+/* What a voice keeps from sample to sample, to be worked out again once a
+ * value has changed. */
+static void voice_refresh(const le_wavetable* d, le_wt_voice* v) {
+  if (v->rev == d->rev) return;
+  v->rev = d->rev;
+  v->clear = 1;
+  for (int32_t i = 0; i < 2; ++i) {
+    v->lfo[i].fresh = v->filter[i].fresh = 0;
+    v->osc[i].spread = -1.0f;
+    v->osc[i].panned = 0.0f;
+  }
+}
+
 void le_wavetable_render(le_wavetable* d, float* left, float* right, int32_t frames) {
   if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
   take_tables(d);
   const float volume = vf(d, LE_WT_VOLUME);
-  for (int32_t i = 0; i < frames; ++i) {
-    double l = 0.0, r = 0.0;
+  /* a voice at a time: each is large, and none hears another */
+  for (int32_t from = 0; from < frames; from += LE_WT_BLOCK) {
+    const int32_t n = frames - from < LE_WT_BLOCK ? frames - from : LE_WT_BLOCK;
+    double l[LE_WT_BLOCK] = {0.0}, r[LE_WT_BLOCK] = {0.0};
     for (int32_t k = 0; k < LE_WT_VOICE_SLOTS; ++k) {
       le_wt_voice* v = &d->voices[k];
-      if (v->state == V_FREE) continue;
-      voice_sample(d, v, d->bend, d->mod_wheel, d->pressure, &l, &r);
+      if (v->state != V_FREE) voice_refresh(d, v);
+      for (int32_t i = 0; i < n && v->state != V_FREE; ++i) {
+        voice_sample(d, v, d->bend, d->mod_wheel, d->pressure, &l[i], &r[i]);
+      }
     }
-    left[i] = (float)(l * (double)volume);
-    right[i] = (float)(r * (double)volume);
+    for (int32_t i = 0; i < n; ++i) {
+      left[from + i] = (float)(l[i] * (double)volume);
+      right[from + i] = (float)(r[i] * (double)volume);
+    }
   }
   d->clock += (uint64_t)frames;
 }

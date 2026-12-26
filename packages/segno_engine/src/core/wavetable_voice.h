@@ -53,13 +53,18 @@ typedef struct le_wt_lfo {
   float fade, fade_to, fade_step;
   int32_t fade_left;
   uint32_t rng[2];
+  /* what stands until a value or the matrix moves it */
+  float sum, step;        /* the rate's part from the matrix, and a sample's turn */
+  float shaping, bend[2]; /* and its curve's two numbers */
+  int32_t fresh;          /* they stand for the values of now */
 } le_wt_lfo;
 
 /* One unison voice of an oscillator: its phase and step, its pan gains, and
  * the wave it reads: two lanes it crossfades between as frames are rebuilt. */
 typedef struct le_wt_uvoice {
   double phase;
-  float inc, ratio, gl, gr, detune;
+  double inc;                /* a sample */
+  float ratio, gl, gr;
   float pos;              /* the frame position this voice's lanes were built at */
   float wave[LE_WT_FRAME][2];
   float x, x_to, x_step;  /* the lanes' crossfade */
@@ -77,11 +82,16 @@ typedef struct le_wt_osc {
   le_wt_uvoice u[LE_WT_UNISON_MAX];
   /* the Classic effect's phase distortion and sync, the FM's modulator */
   double fm_phase;
+  /* what stands until a value moves */
+  float spread;       /* the unison amount the voices are laid out for; < 0: none */
+  int32_t moved;      /* hz has moved since their steps were worked out */
+  float share;        /* 1 / sqrt(count) */
+  float panned, m[4]; /* the pan its gains stand for, and those */
 } le_wt_osc;
 
 typedef struct le_wt_sub {
   double phase;
-  float hz, note_cache, w1, h1, hp_c, hp_g;
+  float hz, note_cache, w1, h1;
 } le_wt_sub;
 
 /* A filter: the Clean state-variable filter on both channels, or a circuit
@@ -89,8 +99,11 @@ typedef struct le_wt_sub {
 typedef struct le_wt_filter {
   int32_t key; /* type, circuit and slope it was built for; 0: not yet */
   double s[2][2][2]; /* Clean: [stage][channel] band, low */
-  double g, k1, k2;
-  float w[3];
+  double g, k[2], h[2]; /* and its coefficients, k and h a stage */
+  double w[3];
+  float add[4];         /* the matrix's part they stand for */
+  int32_t fresh;        /* and the values of now */
+  float place;          /* the frequency's, on its knob */
   le_circuit circ[2];
 } le_wt_filter;
 
@@ -112,6 +125,8 @@ typedef struct le_wt_voice {
   le_wt_env env[3];
   le_wt_lfo lfo[2];
   le_wt_mod mod;
+  uint32_t rev;  /* the values what it keeps stands for */
+  int32_t clear; /* the targets no cell moves are to be cleared */
   le_wt_osc osc[2];
   le_wt_sub sub;
   le_wt_filter filter[2];
@@ -125,6 +140,20 @@ typedef struct le_wt_key {
   float velocity;
   uint32_t origin;
 } le_wt_key;
+
+/* The matrix's cells that do anything, target by target: worked out when a
+ * value changes, as a voice goes through them every sample. */
+typedef struct le_wt_cells {
+  int32_t targets;
+  struct {
+    int32_t target, end; /* its cells end before `end` */
+  } of[LE_WT_MOD_TARGETS];
+  struct {
+    float amount, over; /* the amount, and its part above 0 */
+    int32_t source;
+  } at[LE_WT_MOD_TARGETS * LE_WT_MOD_SOURCES];
+  int32_t uses; /* a bit for each source */
+} le_wt_cells;
 
 typedef struct le_wavetable {
   int32_t sample_rate;
@@ -144,6 +173,9 @@ typedef struct le_wavetable {
   uint64_t clock; /* samples rendered: the free-running LFOs' time */
   float last_note; /* the glide's source */
   int32_t has_last;
+  uint32_t rev; /* counts the changes of `values` and `bpm` */
+  le_wt_cells cells;
+  float sub_g, sub_c; /* the sub oscillator's high-pass */
   le_wt_voice voices[LE_WT_VOICE_SLOTS];
   /* the wavetables: two sets an oscillator, the live one and the one the
    * setter builds (le_wavetable_prepare_table) */

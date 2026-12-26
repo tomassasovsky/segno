@@ -364,6 +364,7 @@ static double cir_ms2(const fx_circuit_shape* shape, fx_circuit_section* c, cons
   const double vin = high ? 0.0 : line_on(cir_coupled(t->big, s[0]), uc);
   const line out = cir_coupled(t->big, s[3]);
   double x = 0.0, n1 = 0.0, n2 = 0.0;
+  const double lo = curve_on(&kBufferA, -4.0 * limit), hi = curve_on(&kBufferA, 4.0 * limit);
   for (int pass = 0; pass < 2; ++pass) {
     const line i1 = cir_current(g, scale, 0.015, at[MS2_D1]);
     const line i2 = cir_current(g, scale, 0.01, at[MS2_D2]);
@@ -381,7 +382,6 @@ static double cir_ms2(const fx_circuit_shape* shape, fx_circuit_section* c, cons
     x = cir_limit(line_meets(line_at(diode, line_plus(line_by(o, feedback), 0.009))), -limit, limit);
     at[MS2_B1] = cir_limit(line_on(b1, x), -4.0 * limit, 4.0 * limit);
     at[MS2_B2] = cir_limit(line_on(b2, at[MS2_B1]), -4.0 * limit, 4.0 * limit);
-    const double lo = curve_on(&kBufferA, -4.0 * limit), hi = curve_on(&kBufferA, 4.0 * limit);
     n1 = cir_limit(line_on(b1n, at[MS2_B1]), lo, hi);
     n2 = cir_limit(line_on(b2n, at[MS2_B2]), lo, hi);
     at[MS2_OUT] = line_on(out, n2);
@@ -414,6 +414,7 @@ static double cir_osr(const fx_circuit_shape* shape, fx_circuit_section* c, cons
   const double w = cir_amp(most * in);
   const double vin = line_on(cir_coupled(t->big, s[0]), w);
   double n1 = 0.0, n2 = 0.0;
+  const double lo = curve_on(&kBufferB, -4.0 * limit), hi = curve_on(&kBufferB, 4.0 * limit);
   for (int pass = 0; pass < 2; ++pass) {
     const line i1 = cir_current(g, scale, 0.0, at[OSR_D]);
     const line i2 = cir_current(g, scale, 0.0, at[OSR_N1]);
@@ -425,7 +426,6 @@ static double cir_osr(const fx_circuit_shape* shape, fx_circuit_section* c, cons
     const line taken = line_add(line_add(line_by(first, damping), line_at(diode, first)), second);
     at[OSR_D] = cir_limit(line_meets(line_plus(line_by(taken, -1.0), vin)), -limit, limit);
     at[OSR_B1] = cir_limit(line_on(b1, at[OSR_D]), -limit, limit);
-    const double lo = curve_on(&kBufferB, -4.0 * limit), hi = curve_on(&kBufferB, 4.0 * limit);
     n1 = cir_limit(line_on(b1n, at[OSR_B1]), lo, hi);
     at[OSR_B2] = cir_limit(line_on(b2, n1), -limit, limit);
     n2 = cir_limit(line_on(b2n, at[OSR_B2]), lo, hi);
@@ -459,11 +459,11 @@ static double cir_smp(const fx_circuit_shape* shape, fx_circuit_section* c, cons
   const double w = cir_amp(most * in);
   const double vin = line_on(cir_coupled(t->big, s[0]), w);
   double n0 = 0.0, n1 = 0.0, n2 = 0.0;
+  const double lo = curve_on(&kBufferA, -4.0 * limit), hi = curve_on(&kBufferA, 4.0 * limit);
   for (int pass = 0; pass < 2; ++pass) {
     const line i1 = cir_current(g, scale, 0.0, at[SMP_D1]);
     const line i2 = cir_current(g, scale, 0.0, at[SMP_D2]);
     const line b1n = curve_line(&kBufferA, at[SMP_B1]), b2n = curve_line(&kBufferA, at[SMP_B2]);
-    const double lo = curve_on(&kBufferA, -4.0 * limit), hi = curve_on(&kBufferA, 4.0 * limit);
     const double y2 = 1.0 / (gc + i2.k * b2n.k);
     if (high) {
       const line diode = curve_line(&kDiodeA, feedback * at[SMP_D2] * -1.0);
