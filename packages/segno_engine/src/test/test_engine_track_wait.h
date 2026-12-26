@@ -1162,8 +1162,9 @@ static void test_track_start_after_fade(void) {
  * off; a track plays in phase with the shared loop; a result of LE_OK was
  * applied; and once the presses end nothing goes on waiting. Each script runs
  * a second time with tracks 1 and 2, and 3 and 4, exchanged, and must give the
- * exchanged result. SEGNO_TRACK_WAIT_RUNS sets how many scripts run a mode;
- * SEGNO_TRACK_WAIT_SEED, with SEGNO_TRACK_WAIT_MODE, runs one and prints it. */
+ * exchanged result. SEGNO_TRACK_WAIT_RUNS sets how many scripts run a mode,
+ * SEGNO_TRACK_WAIT_MODE runs one mode alone, and SEGNO_TRACK_WAIT_SEED runs
+ * one script and prints it. */
 #define TW_TRACKS 5
 
 enum { TW_PLAY, TW_ALIGNED, TW_NOW, TW_END, TW_FADE_OUT, TW_ALL_NOW, TW_ALL_END,
@@ -1185,7 +1186,8 @@ typedef struct tw_rig {
   uint32_t spared;
   int unread; /* the last press shares this one's block, so what the engine
                * shows is older than both */
-  int uneven; /* tw_same */
+  int uneven; /* channel order decides from here on (tw_same) */
+  int settling; /* a stopped track has its own Fade back in one rig alone */
   int faults;
   const char* fault;
 } tw_rig;
@@ -1209,12 +1211,42 @@ static int tw_runs(const tw_rig* r, int c) {
          tw_state(r->e, tw_ch(r, c)) != LE_TRACK_STOPPED;
 }
 
+static int tw_sections(le_engine* e) {
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  return mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_BAND;
+}
+
+static int tw_running_sections(const tw_rig* r) {
+  int n = 0;
+  for (int c = 0; c < TW_TRACKS; ++c) n += tw_runs(r, c);
+  return n;
+}
+
+/* Whether a take or an overdub runs: Song and Band refuse a request then. */
+static int tw_captures(const tw_rig* r) {
+  for (int c = 0; c < TW_TRACKS; ++c) {
+    const int32_t st = tw_state(r->e, tw_ch(r, c));
+    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+  }
+  return 0;
+}
+
 /* What the tracks do now: a track that no longer runs has stopped, and one
  * that runs under a stop of all tracks owes it one. */
-static void tw_look(tw_rig* r) {
+static void tw_look(tw_rig* r, int moved) {
   le_engine* e = r->e;
   const int waiting = e->stop_all.w.kind != LE_WAIT_NONE;
   if (!waiting) r->lead = -1;
+  if (waiting && r->lead < 0) { /* of the presses that shared a block */
+    r->lead = tw_ch(r, e->stop_all.lead);
+    r->spared = 0;
+    for (int c = 0; c < TW_TRACKS; ++c) {
+      if (e->stop_all.spared & (1u << tw_ch(r, c))) r->spared |= 1u << c;
+    }
+  }
+  int arms = 0;
+  for (int c = 0; c < TW_TRACKS; ++c) arms += e->tracks[c].pending_record != 0;
+  if (arms > 1 || (tw_sections(e) && tw_running_sections(r) > 1)) r->uneven = 1;
   for (int c = 0; c < TW_TRACKS; ++c) {
     if (!tw_runs(r, c)) {
       r->own[c] = r->all[c] = 0;
@@ -1223,7 +1255,7 @@ static void tw_look(tw_rig* r) {
     }
     const int ch = tw_ch(r, c);
     const int32_t len = load_i32(&e->tracks[ch].lanes[0].a_len);
-    if (e->clock.length <= 0 || len <= 0 ||
+    if (!moved || e->clock.length <= 0 || len <= 0 ||
         tw_state(e, ch) != LE_TRACK_PLAYING || e->trk_play_gain[ch] <= 0) {
       continue;
     }
@@ -1238,7 +1270,7 @@ static void tw_frames(tw_rig* r, int frames) {
   while (frames > 0) {
     const int n = frames < 13 ? frames : 13;
     tw_run(r->e, n);
-    tw_look(r);
+    tw_look(r, 1);
     frames -= n;
   }
 }
@@ -1272,7 +1304,8 @@ static void tw_do(tw_rig* r, const tw_press* p) {
   const int ran = tw_runs(r, c);
   /* Whether what a press does can be told from the track before and after:
    * not when a stop may land meanwhile. */
-  const int told = !r->unread && e->waits == e->start_waits;
+  const int told = !r->unread && e->waits == e->start_waits &&
+                   !(tw_sections(e) && !ran && tw_captures(r));
   const int unread = r->unread, may_run = ran || unread;
   r->unread = p->frames == 0;
   if (unread && (p->op == TW_PLAY || p->op == TW_ALIGNED ||
@@ -1303,7 +1336,10 @@ static void tw_do(tw_rig* r, const tw_press* p) {
       if (rc != LE_OK || p->frames == 0) break;
       drain(e);
       tw_run(e, 1);
-      if (told && tw_word(r, c) == was) tw_fault(r, "a Record did nothing");
+      /* A first take may go on to its bar's end. */
+      if (told && st != LE_TRACK_RECORDING && tw_word(r, c) == was) {
+        tw_fault(r, "a Record did nothing");
+      }
       break;
     }
     case TW_CLEAR:
@@ -1343,7 +1379,7 @@ static void tw_do(tw_rig* r, const tw_press* p) {
       const int all = p->op >= TW_ALL_NOW;
       const int when = (p->op - (all ? TW_ALL_NOW : TW_NOW));
       CHECK(le_engine_stop_track_when(e, ch, when, 0.011f, all) == LE_OK);
-      const int primary = ran &&
+      const int primary = ran && !unread &&
                           load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SYNC &&
                           load_i32(&e->a_primary_track) == ch;
       if (all || primary || r->lead == c) {
@@ -1352,7 +1388,7 @@ static void tw_do(tw_rig* r, const tw_press* p) {
         for (int o = 0; o < TW_TRACKS; ++o) {
           if (tw_runs(r, o) && !(r->spared & (1u << o))) r->all[o] = 1;
         }
-      } else if (ran) {
+      } else if (ran && !unread) {
         r->own[c] = 1;
       }
       break;
@@ -1360,7 +1396,7 @@ static void tw_do(tw_rig* r, const tw_press* p) {
   }
   if (p->frames == 0) return;
   drain(e);
-  tw_look(r);
+  tw_look(r, 0);
   tw_frames(r, p->frames);
 }
 
@@ -1424,17 +1460,29 @@ static int tw_rising(const le_fade* f) {
   return f->amount != f->target && f->seconds <= LE_FADE_MIN_SECONDS;
 }
 
-/* A stopped track's own Fade comes back one track a block, in channel order,
- * so a track that plays again within those blocks may still rise to it for
- * 10 ms in one rig alone. The two are not compared from there on. */
+/* Four things go by channel order, and the two rigs are not compared after
+ * one: which of two Records armed for one grid starts, which of two sounding
+ * sections a request follows, which of two passes that end together an End of
+ * the whole rig follows, and in which of the blocks after a stop a track takes
+ * its own Fade back, which shows for 10 ms if it plays again by then. */
 static int tw_same(tw_rig* a, const tw_rig* b) {
   for (int c = 0; c < TW_TRACKS && !a->uneven; ++c) {
     const le_fade* x = &a->e->tracks[tw_ch(a, c)].fade;
     const le_fade* y = &b->e->tracks[tw_ch(b, c)].fade;
     a->uneven = tw_runs(a, c) && x->amount != y->amount &&
-                (tw_rising(x) || tw_rising(y));
+                (a->settling || tw_rising(x) || tw_rising(y));
+  }
+  if (a->e->stop_all.w.kind == LE_WAIT_END &&
+      b->e->stop_all.w.kind == LE_WAIT_END &&
+      tw_ch(a, a->e->stop_all.follow) != tw_ch(b, b->e->stop_all.follow)) {
+    a->uneven = 1;
   }
   if (a->uneven) return 1;
+  a->settling = 0;
+  for (int c = 0; c < TW_TRACKS; ++c) {
+    a->settling |= a->e->tracks[tw_ch(a, c)].fade.amount !=
+                   b->e->tracks[tw_ch(b, c)].fade.amount;
+  }
   for (int c = 0; c < TW_TRACKS; ++c) {
     const int32_t x = tw_ch(a, c), y = tw_ch(b, c);
     if (tw_word(a, c) != tw_word(b, c) ||
@@ -1510,6 +1558,7 @@ static void test_track_wait_random(void) {
   printf("test_track_wait_random\n");
   const char* runs = getenv("SEGNO_TRACK_WAIT_RUNS");
   const char* one = getenv("SEGNO_TRACK_WAIT_SEED");
+  const char* only = getenv("SEGNO_TRACK_WAIT_MODE");
   const int n = runs ? atoi(runs) : 40;
   le_engine* rigs[2];
   for (int i = 0; i < 2; ++i) {
@@ -1519,11 +1568,9 @@ static void test_track_wait_random(void) {
   int bad = 0;
   for (int32_t mode = LE_LOOPER_MODE_MULTI; mode <= LE_LOOPER_MODE_FREE;
        ++mode) {
+    if (only && atoi(only) != mode) continue;
     if (one) {
-      const char* m = getenv("SEGNO_TRACK_WAIT_MODE");
-      if (!m || atoi(m) == mode) {
-        bad += !tw_script(rigs, mode, (uint32_t)atoi(one), 1);
-      }
+      bad += !tw_script(rigs, mode, (uint32_t)atoi(one), 1);
       continue;
     }
     for (int i = 0; i < n && bad < 40; ++i) {
@@ -1549,6 +1596,72 @@ static void test_track_wait_found(void) {
   tw_run(e, 10);
   for (int c = 0; c < 2; ++c) CHECK(tw_state(e, c) == LE_TRACK_STOPPED);
   le_engine_destroy(e);
+
+  /* An Undo that empties the track an Aligned Play starts, in the block of
+   * the stop: the others still start with the loop. */
+  e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 3);
+  tw_run(e, 45);
+  CHECK(le_engine_stop_track_when(e, 2, LE_STOP_NOW, 0, 1) == LE_OK);
+  CHECK(le_engine_play_aligned(e, 2) == LE_OK);
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  tw_run(e, 10);
+  for (int c = 0; c < 2; ++c) {
+    CHECK(tw_state(e, c) == LE_TRACK_PLAYING);
+    CHECK(e->trk_play_pos[c] == e->clock.position - 1);
+  }
+  le_engine_destroy(e);
+
+  /* An End of the whole rig follows another track from the press that spares
+   * the one it followed, in the last frame of the pass too. */
+  for (int ch = 0; ch < 3; ++ch) {
+    e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 3);
+    tw_run(e, 10);
+    CHECK(le_engine_stop_track_when(e, 5, LE_STOP_END, 0, 1) == LE_OK);
+    tw_run(e, 89);
+    CHECK(le_engine_play(e, ch) == LE_OK);
+    tw_run(e, 2);
+    for (int c = 0; c < 3; ++c) {
+      CHECK(tw_state(e, c) ==
+            (c == ch ? LE_TRACK_PLAYING : LE_TRACK_STOPPED));
+    }
+    le_engine_destroy(e);
+  }
+
+  /* A track's own End and the rig's on one frame: the track was stopped
+   * alone, so it stays stopped when the rest start again. */
+  for (int ch = 0; ch < 2; ++ch) {
+    e = tw_engine(LE_LOOPER_MODE_MULTI, lens, 3);
+    tw_run(e, 10);
+    CHECK(le_engine_stop_track_when(e, ch, LE_STOP_END, 0, 0) == LE_OK);
+    CHECK(le_engine_stop_track_when(e, 1 - ch, LE_STOP_END, 0, 1) == LE_OK);
+    CHECK(le_engine_play(e, 2) == LE_OK);
+    tw_run(e, 100);
+    CHECK(tw_state(e, 2) == LE_TRACK_PLAYING);
+    CHECK(le_engine_stop_track(e, 2) == LE_OK);
+    tw_run(e, 10);
+    CHECK(le_engine_play(e, 2) == LE_OK);
+    tw_run(e, 5);
+    CHECK(tw_state(e, ch) == LE_TRACK_STOPPED);
+    CHECK(tw_state(e, 1 - ch) == LE_TRACK_PLAYING);
+    le_engine_destroy(e);
+  }
+
+  /* Free: a Stop on a first take that runs on for its seam holds when
+   * another track's Record ends the take first. */
+  for (int stop = 0; stop < 2; ++stop) {
+    e = tw_engine_over(LE_LOOPER_MODE_FREE, lens, 0, TW_BASE);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    tw_run(e, 1000);
+    CHECK((stop ? le_engine_stop_track_when(e, 0, LE_STOP_NOW, 0, 0)
+                : le_engine_record(e, 0)) == LE_OK);
+    tw_run(e, 5);
+    CHECK(tw_state(e, 0) == LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    tw_run(e, 5);
+    CHECK(tw_state(e, 0) == (stop ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+    CHECK(tw_state(e, 1) == LE_TRACK_RECORDING);
+    le_engine_destroy(e);
+  }
 
   const int32_t one[] = {1};
   e = tw_engine(LE_LOOPER_MODE_FREE, one, 1);

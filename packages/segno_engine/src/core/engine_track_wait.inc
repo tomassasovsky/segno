@@ -171,7 +171,10 @@ static void le_stop_all_land(le_engine* e, uint64_t frame) {
   le_handoff_drop(e);
   le_start_waits_drop(e);
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (le_stop_all_takes(e, c)) le_stop_land_one(e, c, c == follow, frame);
+    if (!le_stop_all_takes(e, c)) continue;
+    /* One with a stop of its own was stopped alone, whichever lands first. */
+    if (e->waits & (1u << c)) e->stops_landed |= 1u << c;
+    le_stop_land_one(e, c, c == follow, frame);
   }
 }
 
@@ -257,6 +260,19 @@ static int32_t le_stop_all_follow(le_engine* e) {
     }
   }
   return follow;
+}
+
+/* The track an End of the whole rig follows is out of it: another one is.
+ * After a block's commands too, so that a press in a pass's last frame leaves
+ * the others the end they are about to reach. */
+static void le_stop_all_refollow(le_engine* e) {
+  const int32_t f = e->stop_all.follow;
+  if (e->stop_all.w.kind != LE_WAIT_END ||
+      (f >= 0 && le_stop_all_takes(e, f) &&
+       le_state_sounds(load_i32(&e->tracks[f].a_state)))) {
+    return;
+  }
+  e->stop_all.follow = le_stop_all_follow(e);
 }
 
 static void le_stop_all_begin(le_engine* e, int32_t when, float seconds,
@@ -416,12 +432,8 @@ static void le_stops_step(le_engine* e, uint64_t frame) {
         le_stop_all_begin(e, w.when, w.seconds, frame);
       }
     } else if (w.kind == LE_WAIT_END) {
-      const int32_t f = e->stop_all.follow;
-      if (!le_stop_all_takes(e, f) ||
-          !le_state_sounds(load_i32(&e->tracks[f].a_state))) {
-        e->stop_all.follow = le_stop_all_follow(e);
-        if (e->stop_all.follow < 0) le_stop_all_land(e, frame);
-      }
+      le_stop_all_refollow(e);
+      if (e->stop_all.follow < 0) le_stop_all_land(e, frame);
     } else if (!(level > 0)) {
       le_stop_all_land(e, frame);
     }
@@ -450,8 +462,7 @@ static int32_t le_start_late(le_engine* e) {
  * when it starts now instead: the rig is held at the top, the top has only
  * just passed, or no loop is shared (Free and Song). */
 static int le_start_wait(le_engine* e, int32_t ch, uint64_t frame) {
-  if (!e->wait[ch].from_top || e->launch_committing || e->clock.length <= 0 ||
-      load_i32(&e->tracks[ch].lanes[0].a_len) <= 0) {
+  if (!e->wait[ch].from_top || e->launch_committing || e->clock.length <= 0) {
     return 0;
   }
   if (le_transport_held(e)) {
@@ -459,6 +470,7 @@ static int le_start_wait(le_engine* e, int32_t ch, uint64_t frame) {
     if (e->clock.position != 0) le_transport_park(e, frame);
     return 0;
   }
+  if (load_i32(&e->tracks[ch].lanes[0].a_len) <= 0) return 0;
   if (le_start_late(e) >= 0) return 0;
   if (le_section(e, ch)) {
     /* One section starts: the last one asked for. */

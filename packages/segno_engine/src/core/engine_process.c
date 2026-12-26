@@ -3758,6 +3758,12 @@ static void close_active_capture(le_engine* e, int32_t except_ch,
         continue;
       }
       if (e->clock.length == 0) {
+        /* A Stop that waits for the beat, the bar or the seam still stops
+         * it. */
+        const int stops =
+            tr->bar_end_state == LE_TRACK_STOPPED + 1 ||
+            (tr->snap_end > 0 && tr->snap_end_state == LE_TRACK_STOPPED) ||
+            (tr->xfade_capture > 0 && tr->xfade_end_state == LE_TRACK_STOPPED);
         /* Hand-off is immediate (one capturer): if this master was mid seam-
          * crossfade deferral, lock its intended length and finalize now without
          * the crossfade rather than keep it recording alongside the new track. */
@@ -3771,7 +3777,11 @@ static void close_active_capture(le_engine* e, int32_t except_ch,
          * per-take deferral reset here is exhaustive by CONSTRUCTION rather
          * than by that argument, which no assertion holds up. */
         tr->seam_capture = 0;
-        finalize_master(e, tr, LE_TRACK_PLAYING, frame); /* defines the master loop */
+        finalize_master(e, tr, stops ? LE_TRACK_STOPPED : LE_TRACK_PLAYING,
+                        frame); /* defines the master loop */
+        if (stops) {
+          le_plog_push(e, frame, (le_command){.code = LE_CMD_STOP, .arg_i = t});
+        }
       } else {
         finalize_new_track(e, tr, LE_TRACK_PLAYING, frame, 1); /* round up to whole loops */
       }
@@ -13906,6 +13916,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     }
   }
 
+  le_stop_all_refollow(e);
   le_stop_fades_settle(e, perf_frame_base);
 
   /* Instruments (#1197): parameter changes and the note rings in posting
