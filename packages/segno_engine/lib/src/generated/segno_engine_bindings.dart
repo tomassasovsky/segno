@@ -5145,6 +5145,8 @@ const int LE_INST_FX_SATURATOR = 2;
 
 const int LE_INST_FX_SHIFTER = 22;
 
+const int LE_INST_FX_SPECTRAL_TIME = 36;
+
 const int LE_INST_FX_TUBE = 28;
 
 const int LE_INST_FX_UTILITY = 10;
@@ -10540,7 +10542,7 @@ enum le_ifx_roar_param {
   /// the tone is undone after the stages, 0
   LE_IFX_ROA_COLOR(4),
 
-  /// single, serial, parallel, multi band, mid side, feedback, 0..5; 0
+  /// single, serial, parallel, multi band, mid side, feedback, 0..5; 3
   LE_IFX_ROA_ROUTING(5),
 
   /// of the first two stages, 0..1, 0.5
@@ -11153,6 +11155,144 @@ enum le_ifx_shifter_param {
     34 => LE_IFX_SHF_FEEDBACK,
     35 => LE_IFX_SHF_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_shifter_param: $value'),
+  };
+}
+
+/// LE_INST_FX_SPECTRAL_TIME's parameters: each one's range, then its
+/// default.
+enum le_ifx_spectral_time_param {
+  LE_IFX_SPT_ON(0),
+
+  /// it can freeze the sound, 0
+  LE_IFX_SPT_FREEZER(1),
+
+  /// it is frozen, 0
+  LE_IFX_SPT_FREEZE(2),
+
+  /// it waits for a strike to be over, 0
+  LE_IFX_SPT_AVOID_ONSETS(3),
+
+  /// frozen anew again and again, 0
+  LE_IFX_SPT_RETRIGGER(4),
+
+  /// at each strike or at intervals, 0, 1; 0
+  LE_IFX_SPT_RETRIGGER_SYNC(5),
+
+  /// seconds or a note value, 0, 1; 0
+  LE_IFX_SPT_INTERVAL_SYNC(6),
+
+  /// 0.02..10 s, 0.5
+  LE_IFX_SPT_INTERVAL(7),
+
+  /// 1/64 to 8 bars, 0..21, 6
+  LE_IFX_SPT_INTERVAL_NOTE(8),
+
+  /// into the next, or in and out, 0, 1; 0
+  LE_IFX_SPT_FADE(9),
+
+  /// 0.002..10 s, 0.002
+  LE_IFX_SPT_FADE_IN(10),
+
+  /// of the interval, 0..1, 0
+  LE_IFX_SPT_CROSSFADE(11),
+
+  /// 0.02..10 s, 0.04
+  LE_IFX_SPT_FADE_OUT(12),
+
+  /// to strikes, 0..1, 0.5
+  LE_IFX_SPT_SENSITIVITY(13),
+
+  /// 1
+  LE_IFX_SPT_DELAY(14),
+
+  /// seconds, a note value, sixteenths, triplet or dotted ones, 0..4; 0
+  LE_IFX_SPT_TIME_UNIT(15),
+
+  /// 0.01..3 s, 0.25
+  LE_IFX_SPT_TIME(16),
+
+  /// 1/64 to 8 bars, 0..21, 15
+  LE_IFX_SPT_TIME_NOTE(17),
+
+  /// 1..16, 3
+  LE_IFX_SPT_SIXTEENTHS(18),
+
+  /// 0..1, 0
+  LE_IFX_SPT_FEEDBACK(19),
+
+  /// high or low sound comes later, -2..2 s, 0
+  LE_IFX_SPT_TILT(20),
+
+  /// 0..0.4 s, 0
+  LE_IFX_SPT_SPRAY(21),
+
+  /// keeps both from low or high sound, -1..1, 0
+  LE_IFX_SPT_MASK(22),
+
+  /// 0..1, 0
+  LE_IFX_SPT_SPREAD(23),
+
+  /// -400..400 Hz, 0
+  LE_IFX_SPT_SHIFT(24),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DELAY_DRY_WET(25),
+
+  /// what goes in, 0..1, 1
+  LE_IFX_SPT_INPUT(26),
+
+  /// 0..3, 1
+  LE_IFX_SPT_RESOLUTION(27),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DRY_WET(28),
+
+  /// the dry sound does not wait for the other, 0
+  LE_IFX_SPT_DRY_AT_ONCE(29),
+
+  /// 0
+  LE_IFX_SPT_DELAY_FIRST(30),
+  LE_IFX_SPT_PARAMS(31);
+
+  final int value;
+  const le_ifx_spectral_time_param(this.value);
+
+  static le_ifx_spectral_time_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_SPT_ON,
+    1 => LE_IFX_SPT_FREEZER,
+    2 => LE_IFX_SPT_FREEZE,
+    3 => LE_IFX_SPT_AVOID_ONSETS,
+    4 => LE_IFX_SPT_RETRIGGER,
+    5 => LE_IFX_SPT_RETRIGGER_SYNC,
+    6 => LE_IFX_SPT_INTERVAL_SYNC,
+    7 => LE_IFX_SPT_INTERVAL,
+    8 => LE_IFX_SPT_INTERVAL_NOTE,
+    9 => LE_IFX_SPT_FADE,
+    10 => LE_IFX_SPT_FADE_IN,
+    11 => LE_IFX_SPT_CROSSFADE,
+    12 => LE_IFX_SPT_FADE_OUT,
+    13 => LE_IFX_SPT_SENSITIVITY,
+    14 => LE_IFX_SPT_DELAY,
+    15 => LE_IFX_SPT_TIME_UNIT,
+    16 => LE_IFX_SPT_TIME,
+    17 => LE_IFX_SPT_TIME_NOTE,
+    18 => LE_IFX_SPT_SIXTEENTHS,
+    19 => LE_IFX_SPT_FEEDBACK,
+    20 => LE_IFX_SPT_TILT,
+    21 => LE_IFX_SPT_SPRAY,
+    22 => LE_IFX_SPT_MASK,
+    23 => LE_IFX_SPT_SPREAD,
+    24 => LE_IFX_SPT_SHIFT,
+    25 => LE_IFX_SPT_DELAY_DRY_WET,
+    26 => LE_IFX_SPT_INPUT,
+    27 => LE_IFX_SPT_RESOLUTION,
+    28 => LE_IFX_SPT_DRY_WET,
+    29 => LE_IFX_SPT_DRY_AT_ONCE,
+    30 => LE_IFX_SPT_DELAY_FIRST,
+    31 => LE_IFX_SPT_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_spectral_time_param: $value',
+    ),
   };
 }
 
