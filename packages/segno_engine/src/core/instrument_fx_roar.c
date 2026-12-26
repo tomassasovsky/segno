@@ -162,6 +162,7 @@ typedef struct roar {
   roar_wave wave[2], noise;
   float noise_to, noise_from, noise_pace, noise_low;
   uint32_t seed;
+  fx_song song;
   float tone[2][3], dc_in[2], dc_out[2];
   float band_state[2][2][2], heard_state[2][2][2];
   float cross[7][2][2], dry_cross[2][2][2];
@@ -500,6 +501,14 @@ static float roa_hz(const roar* d, int32_t p) {
   return d->tempo / (240.0f * fx_exp2(v[2]) * roa_note(v[0]));
 }
 
+/* The beats of a cycle at the tempo; 0 for a free one. */
+static double roa_beats(const roar* d, int32_t p) {
+  const float* v = &d->v.now[p];
+  if (v[0] == 0.0f) return 0.0;
+  if (v[0] == 4.0f) return 0.25 * (double)v[3];
+  return 4.0 * (double)fx_exp2(v[2]) * (double)roa_note(v[0]);
+}
+
 /* Seconds. */
 static float roa_feedback_time(const roar* d) {
   const float* v = d->v.now;
@@ -603,18 +612,37 @@ static void roa_choose(roar* d) {
 
 /* ---- starting over ---- */
 
+static const int32_t kTimes[3] = {LE_IFX_ROA_LFO1_TIME, LE_IFX_ROA_LFO2_TIME, LE_IFX_ROA_NOISE_TIME};
+
+/* The waves at the tempo go where the song is when that has moved, and the
+ * LFOs when they have strayed: unless the matrix moves their rate, which does
+ * that. */
+static void roa_to_song(roar* d) {
+  roar_wave* waves[3] = {&d->wave[0], &d->wave[1], &d->noise};
+  int own[3] = {0, 0, 1};
+  for (int32_t m = 0; m < d->movings; ++m) {
+    own[0] |= d->moving[m] == TO_RATE_1;
+    own[1] |= d->moving[m] == TO_RATE_2;
+  }
+  for (int n = 0; n < 3; ++n) {
+    const double beats = roa_beats(d, kTimes[n]);
+    if (beats == 0.0) continue;
+    if (d->song.moved) {
+      if (n < 2) waves[n]->out = 0.0f;
+    } else if (own[n] || !fx_song_strays(&d->song, beats, (double)waves[n]->phase)) {
+      continue;
+    }
+    waves[n]->phase = (float)fx_song_turn(&d->song, 0, beats);
+  }
+}
+
 static int roa_reset(void* p) {
   roar* d = (roar*)p;
   for (int n = 0; n < STAGES; ++n) {
     roar_shaper_reset(&d->shaper[n]);
     filter_clear(&d->filter[n]);
   }
-  static const int32_t times[2] = {LE_IFX_ROA_LFO1_TIME, LE_IFX_ROA_LFO2_TIME};
-  for (int n = 0; n < 2; ++n) {
-    if (d->v.now[times[n]] == 0.0f) continue; /* it goes on */
-    d->wave[n].phase = d->wave[n].out = 0.0f;
-  }
-  if (d->v.now[LE_IFX_ROA_NOISE_TIME] != 0.0f) d->noise.phase = 0.0f;
+  d->song.moved = 1;
   memset(d->tone, 0, sizeof(d->tone));
   memset(d->dc_in, 0, sizeof(d->dc_in));
   memset(d->dc_out, 0, sizeof(d->dc_out));
@@ -653,6 +681,7 @@ static void roa_init(void* p, int32_t sample_rate, const float* v) {
     mem += 2 * d->filter[n].line.frames;
     roar_shaper_init(&d->shaper[n], rate, 0x9E3779B9u * (uint32_t)(n + 1));
   }
+  fx_song_init(&d->song, sample_rate);
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_ROA_PARAMS);
   roa_choose(d);
   roa_settle(d);
@@ -661,6 +690,7 @@ static void roa_init(void* p, int32_t sample_rate, const float* v) {
 
 static void roa_set_values(void* p, const float* v) {
   roar* d = (roar*)p;
+  for (int n = 0; n < 3; ++n) d->song.moved |= d->v.now[kTimes[n]] != v[kTimes[n]];
   fx_glide_to(&d->v, v, roa_jumps);
   roa_choose(d);
   roa_settle(d);
@@ -672,6 +702,10 @@ static void roa_set_tempo(void* p, float bpm) {
   if (bpm == d->tempo) return;
   d->tempo = bpm;
   roa_settle(d);
+}
+
+static void roa_set_beat(void* p, const le_inst_beat* beat) {
+  fx_song_set(&((roar*)p)->song, beat);
 }
 
 /* ---- what moves the settings ---- */
@@ -981,6 +1015,8 @@ static void roa_frame(roar* d, float* left, float* right) {
 
 static void roa_process(void* p, float* left, float* right, int32_t frames) {
   roar* d = (roar*)p;
+  roa_to_song(d);
+  d->song.moved = 0;
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t n = fx_glide_run(&d->v, frames - at, &moved);
@@ -988,6 +1024,7 @@ static void roa_process(void* p, float* left, float* right, int32_t frames) {
     for (int32_t i = at; i < at + n; ++i) roa_frame(d, &left[i], &right[i]);
     at += n;
   }
+  fx_song_pass(&d->song, frames);
 }
 
 const le_inst_fx le_ifx_roar = {
@@ -999,6 +1036,7 @@ const le_inst_fx le_ifx_roar = {
     .init = roa_init,
     .set_values = roa_set_values,
     .set_tempo = roa_set_tempo,
+    .set_beat = roa_set_beat,
     .reset = roa_reset,
     .process = roa_process,
     .latency = roa_latency,

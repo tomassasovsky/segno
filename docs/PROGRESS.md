@@ -73,7 +73,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser` (#2372), Live's note effects on `feat/ableton-note-effects` (#2381), and its Arpeggiator and Note Length on `feat/ableton-arpeggiator` (#2383), Roar on `feat/ableton-roar` (#2387), and Spectral Time on `feat/ableton-spectral-time` (#2388), `feat/ableton-parallel-effects` (#2389), Simpler's warped samples on `feat/ableton-warped-samples` (#2396), and Vocoder, Resonators, Corpus and Beat Repeat on `feat/ableton-last-effects`, stacked in that order | build | needs-merge | `feat/ableton-last-effects` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser` (#2372), Live's note effects on `feat/ableton-note-effects` (#2381), and its Arpeggiator and Note Length on `feat/ableton-arpeggiator` (#2383), Roar on `feat/ableton-roar` (#2387), and Spectral Time on `feat/ableton-spectral-time` (#2388), `feat/ableton-parallel-effects` (#2389), Simpler's warped samples on `feat/ableton-warped-samples` (#2396), and Vocoder, Resonators, Corpus and Beat Repeat on `feat/ableton-last-effects` (#2397), and synced LFOs that follow the song on `feat/ableton-synced-lfos`, stacked in that order | build | needs-merge | `feat/ableton-synced-lfos` |
 
 ---
 
@@ -637,6 +637,23 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 An effect's synced LFO follows the song (SEG-109)
+
+- After an instrument, a wave set to a note value stands where the song does:
+  the same bar place gives the same sound each time. This holds for Auto Pan,
+  both Auto Filters, Flanger, both Phasers, Shifter, Echo and Roar, and for the
+  intervals Spectral Time freezes at. Before, a wave kept the tempo and began
+  its cycle when the sound did.
+- It goes on through a loop that starts over, so a wave longer than the loop
+  is not cut short. It goes to the new place when the song jumps, and without a
+  song it counts on at the tempo. One that spins, or that Roar's matrix speeds
+  up, takes its place at a start or a jump and runs freely from there.
+- In a signature of eighths the tempo counts eighths. Instruments, racks and
+  their effects now take that as eighths. Before, they took it as quarters, and
+  their note values lasted half as long as they should.
+- The effects' renders match Live's as before or better: a synced Flanger now
+  has no difference, from -57 dB.
+
 ## December 2026 Vocoder, Resonators, Corpus and Beat Repeat (SEG-109)
 
 - An instrument's effects include four more of Live's: the Vocoder, with its
@@ -866,7 +883,6 @@ rules follow the Looper X.
   both go on, so a filter that moves stands somewhere else after a pause.
   Moving filters are checked against reference values instead: -84 dB or
   better, but for DFM presets, a comb preset (-61) and the random waves.
-- While synced, the LFO keeps the tempo but not the place in the song.
 - High quality, an external side chain and the older filter's legacy mode are
   not played, so a rack that uses one does not play.
 - The plain filters take up to 0.3% of one core of an M-series Mac, the
@@ -940,8 +956,6 @@ rules follow the Looper X.
   Live's; its two random waves differ in every render of Live's too.
 - Limiter plays 64 to 262 frames late, its look-ahead. Live makes up for that
   against other tracks; Segno does not.
-- A synced Phaser-Flanger follows the tempo, but starts its cycle when the
-  sound starts, not from the bar.
 
 ## December 2026 Live's instrument racks play (SEG-109)
 

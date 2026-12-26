@@ -74,6 +74,7 @@ typedef struct shifter {
   float drive;
   double phase[2], by[2]; /* the wave's */
   float offset, ahead;
+  fx_song song;
   float before;           /* where the wave was a step ago */
   float rounder[2], rounder_k;
   float held[2], goal[2], ramp[2];
@@ -270,6 +271,20 @@ static void shf_wave_settings(shifter* d) {
   d->offset -= (float)(int32_t)d->offset;
 }
 
+/* A wave at the tempo goes where the song is, `i` frames on, when that has
+ * moved or it has strayed. */
+static void shf_to_song(shifter* d, int32_t i) {
+  if (!shf_is(d, LE_IFX_SHF_LFO_SYNC)) return;
+  const float* v = d->v.now;
+  const double whole = v[LE_IFX_SHF_LFO_WAVE] == (float)SHF_HELD ? 1.0 : 4.0;
+  const double beats = whole * (double)kShfNotes[(int)v[LE_IFX_SHF_LFO_BEATS]];
+  const double strayed = fx_song_turn(&d->song, i, beats) - d->phase[0];
+  if (!d->song.moved && fabs(strayed - round(strayed)) <= 0.002) return;
+  d->phase[0] = (double)(float)fx_song_turn(&d->song, i, beats);
+  d->phase[1] = d->phase[0] + (double)d->ahead;
+  if (d->phase[1] >= 1.0) d->phase[1] -= 1.0;
+}
+
 static void shf_delay_settings(shifter* d) {
   const float* v = d->v.now;
   const float seconds =
@@ -351,6 +366,7 @@ static int shf_reset(void* p) {
   d->phase[0] = 0.0;
   d->phase[1] = (double)d->ahead;
   if (d->phase[1] >= 1.0) d->phase[1] -= 1.0;
+  d->song.moved = 1;
   d->before = 2.0f; /* so the first step draws */
   d->rounder[0] = d->rounder[1] = 0.0f;
   d->held[0] = d->held[1] = shf_random(d);
@@ -383,6 +399,7 @@ static void shf_init(void* p, int32_t sample_rate, const float* v) {
     d->ch[k].taps = (shf_line){.mem = d->mem + k * window, .frames = window};
     d->ch[k].delay = (shf_line){.mem = d->mem + 2 * window + k * delay, .frames = delay};
   }
+  fx_song_init(&d->song, sample_rate);
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_SHF_PARAMS);
   d->mode = (int32_t)v[LE_IFX_SHF_MODE];
   shf_coefficients(d);
@@ -393,6 +410,7 @@ static void shf_set_values(void* p, const float* v) {
   shifter* d = (shifter*)p;
   const int32_t mode = d->mode;
   const float ahead = d->ahead;
+  d->song.moved |= d->v.now[LE_IFX_SHF_LFO_SYNC] != v[LE_IFX_SHF_LFO_SYNC];
   fx_glide_to(&d->v, v, shf_jumps);
   d->mode = (int32_t)v[LE_IFX_SHF_MODE];
   shf_coefficients(d);
@@ -412,6 +430,10 @@ static void shf_set_tempo(void* p, float bpm) {
   shf_delay_settings(d);
   /* before the first frame there is nothing to glide from */
   if (d->ch[0].delay.held == 0) d->delay = d->delay_goal;
+}
+
+static void shf_set_beat(void* p, const le_inst_beat* beat) {
+  fx_song_set(&((shifter*)p)->song, beat);
 }
 
 /* ---- what moves it ---- */
@@ -564,9 +586,11 @@ static void shf_set_pitch(shifter* d, int k, float before) {
   c->step = ((c->control == 0.0f ? 0.0f : 1.0f) - c->level) / (float)frames;
 }
 
-/* The step every 32 frames. */
-static void shf_control(shifter* d) {
+/* The step every 32 frames, at frame `i` of the block. */
+static void shf_control(shifter* d, int32_t i) {
   float wave[2];
+  shf_to_song(d, i);
+  d->song.moved = 0;
   shf_modulation(d, wave);
   const float follow = d->follow * d->envelope;
   float before[2];
@@ -715,11 +739,11 @@ static void shf_delay_read(shifter* d, float s[2]) {
   s[1] *= by;
 }
 
-static void shf_frame(shifter* d, float gain[2], float* left, float* right) {
+static void shf_frame(shifter* d, float gain[2], float* left, float* right, int32_t i) {
   float* io[2] = {left, right};
   const float in[2] = {*left, *right};
   if (d->count == 0) {
-    shf_control(d);
+    shf_control(d, i);
     if (d->mode == SHF_FREQUENCY) {
       /* a decibel down for each kilohertz up */
       for (int k = 0; k < 2; ++k) gain[k] = 2.0f * le_exp10f(-d->ch[k].control / 20000.0f);
@@ -754,9 +778,10 @@ static void shf_process(void* p, float* left, float* right, int32_t frames) {
     int moved;
     const int32_t n = fx_glide_run(&d->v, frames - at, &moved);
     if (moved) shf_coefficients(d);
-    for (int32_t i = at; i < at + n; ++i) shf_frame(d, gain, &left[i], &right[i]);
+    for (int32_t i = at; i < at + n; ++i) shf_frame(d, gain, &left[i], &right[i], i);
     at += n;
   }
+  fx_song_pass(&d->song, frames);
 }
 
 const le_inst_fx le_ifx_shifter = {
@@ -768,6 +793,7 @@ const le_inst_fx le_ifx_shifter = {
     .init = shf_init,
     .set_values = shf_set_values,
     .set_tempo = shf_set_tempo,
+    .set_beat = shf_set_beat,
     .reset = shf_reset,
     .process = shf_process,
 };

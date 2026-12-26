@@ -176,13 +176,14 @@ static void ifx_run(int32_t fx, const float* v, const float* then, int32_t rate,
   static float quiet[2][1024];
   memset(quiet, 0, sizeof(quiet));
   le_inst_beat beat = {
-      .bpm = bpm, .frame = bpm / 60.0 / rate, .bar = 4.0, .at = 2.25, .running = bpm > 0.0f};
+      .bpm = bpm, .frame = (bpm > 0.0f ? bpm : 120.0) / 60.0 / rate, .bar = 4.0, .at = 4.0,
+      .running = bpm > 0.0f};
   le_fx_slot_process(&s, quiet[0], quiet[1], rate / 200, &beat); /* its fade in */
   for (int32_t at = 0; at < n;) {
     const int32_t stop = at < n / 2 ? n / 2 : n;
     const int32_t m = stop - at < block ? stop - at : block;
     if (at == n / 2 && then != NULL) CHECK(le_fx_slot_set_params(&s, 0, fx, then) == LE_OK);
-    beat.at = 2.25 + (rate / 200 + at) * beat.frame;
+    beat.at = 4.0 + (rate / 200 + at) * beat.frame;
     le_fx_slot_process(&s, out[0] + at, out[1] + at, m, &beat);
     at += m;
   }
@@ -2651,6 +2652,33 @@ static void test_engine_instrument_fx_cut(void) {
   le_engine_destroy(e);
 }
 
+/* The tempo counts the signature's beat, an effect's note values quarter
+ * notes: 240 eighths a minute are 120 of those. */
+static void test_engine_instrument_fx_signature(void) {
+  printf("test_engine_instrument_fx_signature\n");
+  enum { N = 24000 };
+  static float l[3][N], r[3][N];
+  static const struct {
+    float bpm;
+    int32_t num, den;
+  } songs[] = {{120.0f, 4, 4}, {240.0f, 6, 8}, {240.0f, 4, 4}};
+  const int32_t fx[] = {LE_INST_FX_DELAY};
+  for (int k = 0; k < 3; ++k) {
+    le_engine* e = ins_engine(INS_SR);
+    CHECK(le_engine_set_time_signature(e, songs[k].num, songs[k].den) == LE_OK);
+    CHECK(le_engine_set_tempo(e, songs[k].bpm) == LE_OK);
+    drift_run(e, 512, 64, 0, l[k], r[k]);
+    CHECK(le_engine_set_instrument_effects(e, 0, fx, 1, NULL, NULL) == LE_OK);
+    CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRIFT, NULL) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+    drift_run(e, N, 64, 0, l[k], r[k]);
+    CHECK(drift_peak(l[k], N) > 0.01f);
+    le_engine_destroy(e);
+  }
+  CHECK(memcmp(l[0], l[1], sizeof(l[0])) == 0 && memcmp(r[0], r[1], sizeof(r[0])) == 0);
+  CHECK(memcmp(l[0], l[2], sizeof(l[0])) != 0);
+}
+
 /* A delay taken at a tempo of its own plays its first echo in time and in
  * tune: the pulse comes back whole, an eighth note later. */
 static void test_instrument_fx_delay_tempo(void) {
@@ -4007,7 +4035,7 @@ static void test_instrument_fx_beat_repeat(void) {
 }
 
 /* The first frame that is a repeat's, in the place of a steady sound, or -1. */
-static int32_t ifx_first_repeat(void* d, const le_inst_fx* e, double beat, double lap, int running,
+static int32_t ifx_first_repeat(le_fx_slot* s, double beat, double lap, int running,
                                 int32_t frames) {
   float l[64], r[64];
   for (int32_t i = 0; i < frames; i += 64) {
@@ -4017,8 +4045,7 @@ static int32_t ifx_first_repeat(void* d, const le_inst_fx* e, double beat, doubl
     b.running = running;
     if (lap > 0.0) b.at = fmod(b.at, lap);
     for (int j = 0; j < 64; ++j) l[j] = r[j] = 0.5f;
-    e->set_beat(d, &b);
-    e->process(d, l, r, 64);
+    le_fx_slot_process(s, l, r, 64, &b);
     for (int j = 0; j < 64; ++j) {
       if (l[j] < 0.3f) return i + j;
     }
@@ -4031,59 +4058,178 @@ static int32_t ifx_first_repeat(void* d, const le_inst_fx* e, double beat, doubl
  */
 static void test_instrument_fx_beat_repeat_song(void) {
   printf("test_instrument_fx_beat_repeat_song\n");
-  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_BEAT_REPEAT);
+  const int32_t fx = LE_INST_FX_BEAT_REPEAT;
+  static le_fx_slot s;
   float v[LE_IFX_BRP_PARAMS];
-  CHECK(le_inst_fx_defaults(LE_INST_FX_BEAT_REPEAT, v, LE_IFX_BRP_PARAMS) == LE_OK);
+  CHECK(le_inst_fx_defaults(fx, v, LE_IFX_BRP_PARAMS) == LE_OK);
   v[LE_IFX_BRP_MIX] = 1.0f;
   v[LE_IFX_BRP_VOLUME] = 0.1f;
   v[LE_IFX_BRP_INTERVAL] = 5.0f; /* 4 beats */
   v[LE_IFX_BRP_GRID] = 7.0f;     /* a quarter of one */
   v[LE_IFX_BRP_GATE] = 3.0f;
-  void* d = calloc(1, e->size(48000));
-  CHECK(d != NULL);
-  e->init(d, 48000, v);
   /* a beat before the bar: a beat and a slice until the first repeat */
-  int32_t at = ifx_first_repeat(d, e, 3.0, 0.0, 1, 60000);
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+  int32_t at = ifx_first_repeat(&s, 3.0, 0.0, 1, 60000);
   CHECK(at > 24000 + 5900 && at < 24000 + 6100);
   /* the song jumps from a bar's second beat to half a beat before another */
-  CHECK(e->reset(d) == 1);
-  CHECK(ifx_first_repeat(d, e, 1.0, 0.0, 1, 12000) == -1);
-  at = ifx_first_repeat(d, e, 11.5, 0.0, 1, 60000);
+  le_fx_slot_clear(&s);
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+  CHECK(ifx_first_repeat(&s, 1.0, 0.0, 1, 12000) == -1);
+  at = ifx_first_repeat(&s, 11.5, 0.0, 1, 60000);
   CHECK(at > 12000 + 5900 && at < 12000 + 6100);
   /* a loop of six beats, from its fifth: the eighth beat of the song is two
    * into the second lap */
-  CHECK(e->reset(d) == 1);
-  at = ifx_first_repeat(d, e, 5.0, 6.0, 1, 120000);
+  le_fx_slot_clear(&s);
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+  at = ifx_first_repeat(&s, 5.0, 6.0, 1, 120000);
   CHECK(at > 3 * 24000 + 5900 && at < 3 * 24000 + 6100);
-  free(d);
   /* without a song it starts at once, and again after every interval */
-  d = calloc(1, e->size(48000));
-  CHECK(d != NULL);
-  e->init(d, 48000, v);
-  at = ifx_first_repeat(d, e, 0.0, 0.0, 0, 60000);
+  le_fx_slot_clear(&s);
+  CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+  at = ifx_first_repeat(&s, 0.0, 0.0, 0, 60000);
   CHECK(at > 5900 && at < 6100);
   /* turned to hold, it repeats until it is let go */
+  const le_inst_beat none = {.frame = 2.0 / 48000.0, .bar = 4.0};
   v[LE_IFX_BRP_REPEAT] = 1.0f;
   v[LE_IFX_BRP_CHANCE] = 0.0f;
-  e->set_values(d, v);
+  CHECK(le_fx_slot_set_params(&s, 0, fx, v) == LE_OK);
   float l[512], r[512], most = 0.0f;
   for (int i = 0; i < 400; ++i) {
     for (int j = 0; j < 512; ++j) l[j] = r[j] = 0.5f;
-    e->process(d, l, r, 512);
+    le_fx_slot_process(&s, l, r, 512, &none);
     for (int j = 0; j < 512 && i > 60; ++j) most = fmaxf(most, l[j]);
   }
   CHECK(most < 0.3f);
   v[LE_IFX_BRP_REPEAT] = 0.0f;
-  e->set_values(d, v);
+  CHECK(le_fx_slot_set_params(&s, 0, fx, v) == LE_OK);
   for (int j = 0; j < 512; ++j) l[j] = r[j] = 0.5f;
-  e->process(d, l, r, 512);
+  le_fx_slot_process(&s, l, r, 512, &none);
   CHECK(l[511] == 0.5f);
-  free(d);
+  le_fx_slot_clear(&s);
+}
+
+/* `n` frames of the burst through `fx`, at 120 to the minute: the song at
+ * beat `at`, or going on by itself unless it `runs`; `lap` as in a beat. */
+static void ifx_at_beat(le_fx_slot* s, double at, double lap, int runs, int32_t n,
+                        float out[2][IFX_LONG]) {
+  memcpy(out[0], g_ifx_in[0], sizeof(float) * (size_t)n);
+  memcpy(out[1], g_ifx_in[1], sizeof(float) * (size_t)n);
+  for (int32_t i = 0; i < n; i += 64) {
+    le_inst_beat beat = ifx_beat(48000, i);
+    beat.at += at;
+    beat.lap = lap;
+    beat.running = runs;
+    if (lap > 0.0) beat.at = fmod(beat.at, lap);
+    le_fx_slot_process(s, out[0] + i, out[1] + i, n - i < 64 ? n - i : 64, &beat);
+  }
+}
+
+/* How far apart two outputs are from `from` on, at the most. */
+static float ifx_apart(float a[2][IFX_LONG], float b[2][IFX_LONG], int32_t from, int32_t n) {
+  float most = 0.0f;
+  for (int32_t i = from; i < n; ++i) {
+    most = fmaxf(most, fmaxf(fabsf(a[0][i] - b[0][i]), fabsf(a[1][i] - b[1][i])));
+  }
+  return most;
+}
+
+/* What moves an effect at the tempo has its place in the song: the same for
+ * every pass of the same bar, however the song came to it, and another in
+ * between. */
+static void test_instrument_fx_follow_the_song(void) {
+  printf("test_instrument_fx_follow_the_song\n");
+  enum { N = 36000 }; /* a beat and a half */
+  /* Each set to a wave of a bar at the tempo, wide and without feedback, or
+   * to act once a bar. `same`: how close two passes come; 0 for one with a
+   * tone of its own, which only plays alike from its start. */
+  static const struct {
+    int32_t fx;
+    ifx_setting set[8];
+    float same;
+  } kinds[] = {
+      {LE_INST_FX_AUTO_PAN,
+       {{LE_IFX_APN_SYNC, 1}, {LE_IFX_APN_BEATS, 15}, {LE_IFX_APN_AMOUNT, 1}}, 1e-5f},
+      {LE_INST_FX_OLD_AUTO_FILTER,
+       {{LE_IFX_OAF_LFO_SYNC, 1}, {LE_IFX_OAF_LFO_BEATS, 15}, {LE_IFX_OAF_CUTOFF, 70},
+        {LE_IFX_OAF_LFO_AMOUNT, 24}}, 1e-3f},
+      {LE_INST_FX_OLD_FLANGER,
+       {{LE_IFX_OFL_LFO_SYNC, 1}, {LE_IFX_OFL_LFO_BEATS, 15}, {LE_IFX_OFL_LFO_AMOUNT, 1},
+        {LE_IFX_OFL_FEEDBACK, 0}, {LE_IFX_OFL_DRY_WET, 1}}, 1e-3f},
+      {LE_INST_FX_OLD_PHASER,
+       {{LE_IFX_OPH_LFO_SYNC, 1}, {LE_IFX_OPH_LFO_BEATS, 15}, {LE_IFX_OPH_LFO_AMOUNT, 1},
+        {LE_IFX_OPH_FEEDBACK, 0}, {LE_IFX_OPH_DRY_WET, 1}}, 1e-3f},
+      {LE_INST_FX_PHASER,
+       {{LE_IFX_PHA_SYNC, 1}, {LE_IFX_PHA_SYNCED, 6}, {LE_IFX_PHA_AMOUNT, 1}}, 1e-3f},
+      {LE_INST_FX_AUTO_FILTER,
+       {{LE_IFX_AFL_LFO_TIME, 2}, {LE_IFX_AFL_LFO_BEATS, 6}, {LE_IFX_AFL_LFO_AMOUNT, 0.5f},
+        {LE_IFX_AFL_FREQUENCY, 800}}, 1e-3f},
+      {LE_INST_FX_ROAR,
+       {{LE_IFX_ROA_LFO1_TIME, 1}, {LE_IFX_ROA_LFO1_SYNC, 0}, {LE_IFX_ROA_COMPRESSION, 0},
+        {LE_IFX_ROA_MATRIX, 0.5f}}, 1e-3f},
+      {LE_INST_FX_ECHO,
+       {{LE_IFX_ECHO_MOD_RATE, 6}, {LE_IFX_ECHO_SYNC_L, 0}, {LE_IFX_ECHO_SYNC_R, 0},
+        {LE_IFX_ECHO_TIME_L, 0.02f}, {LE_IFX_ECHO_TIME_R, 0.02f}, {LE_IFX_ECHO_FEEDBACK, 0},
+        {LE_IFX_ECHO_MOD_TIME, 1}}, 1e-3f},
+      {LE_INST_FX_SHIFTER,
+       {{LE_IFX_SHF_LFO_SYNC, 1}, {LE_IFX_SHF_LFO_BEATS, 6}, {LE_IFX_SHF_MODE, 1},
+        {LE_IFX_SHF_LFO_HZ, 2000}}, 0.0f},
+      {LE_INST_FX_SPECTRAL_TIME,
+       {{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_DELAY, 0},
+        {LE_IFX_SPT_RETRIGGER, 1}, {LE_IFX_SPT_RETRIGGER_SYNC, 1}, {LE_IFX_SPT_INTERVAL_SYNC, 1},
+        {LE_IFX_SPT_INTERVAL_NOTE, 15}, {LE_IFX_SPT_DRY_WET, 1}}, 0.0f},
+  };
+  ifx_two_tones(48000, N, g_ifx_in);
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    const int32_t fx = kinds[k].fx;
+    const le_inst_fx* e = le_inst_fx_find(fx);
+    static le_fx_slot s;
+    static float fourth[2][IFX_LONG], first[2][IFX_LONG];
+    float v[LE_INST_FX_MAX_PARAMS];
+    CHECK(e->set_beat != NULL);
+    CHECK(le_inst_fx_defaults(fx, v, e->params) == LE_OK);
+    for (int i = 0; i < 8 && kinds[k].set[i].p != 0; ++i) v[kinds[k].set[i].p] = kinds[k].set[i].to;
+    CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+    ifx_at_beat(&s, 9.0, 0.0, 1, N, g_ifx_ref); /* from a bar's second beat */
+    if (kinds[k].same == 0.0f) {
+      CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+      ifx_at_beat(&s, 21.0, 0.0, 1, N, g_ifx_out);
+      CHECK(ifx_apart(g_ifx_out, g_ifx_ref, N / 2, N) < 1e-5f);
+      CHECK(le_fx_slot_set(&s, 48000, &fx, 1, v, NULL) == LE_OK);
+      ifx_at_beat(&s, 3.0, 0.0, 1, N, fourth);
+      if (!(ifx_apart(fourth, g_ifx_ref, N / 2, N) > 0.05f)) printf("  effect %d stays\n", fx);
+      CHECK(ifx_apart(fourth, g_ifx_ref, N / 2, N) > 0.05f);
+      le_fx_slot_clear(&s);
+      continue;
+    }
+    ifx_at_beat(&s, 21.0, 0.0, 1, N, g_ifx_out); /* another's, by a jump */
+    const float jumped = ifx_apart(g_ifx_out, g_ifx_ref, N / 2, N);
+    ifx_at_beat(&s, 3.0, 0.0, 1, N, fourth);
+    const float other = ifx_apart(fourth, g_ifx_ref, N / 2, N);
+    ifx_at_beat(&s, 8.0, 0.0, 1, N, first);
+    /* a loop of three beats, from its second: the next time round that is
+     * the song's fifth, a bar's first */
+    ifx_at_beat(&s, 1.0, 3.0, 1, N, g_ifx_out);
+    ifx_at_beat(&s, 2.5, 3.0, 1, N, g_ifx_out);
+    ifx_at_beat(&s, 1.0, 3.0, 1, N, g_ifx_out);
+    const float lapped = ifx_apart(g_ifx_out, first, N / 2, N);
+    /* and by itself it goes on, to the bar's fourth */
+    ifx_at_beat(&s, 0.0, 0.0, 0, N, g_ifx_out);
+    ifx_at_beat(&s, 0.0, 0.0, 0, N, g_ifx_out);
+    const float alone = ifx_apart(g_ifx_out, fourth, N / 2, N);
+    /* a wave that adds up its steps may stray by 1/500 of a cycle */
+    const float near = other * 0.4f;
+    if (!(jumped < kinds[k].same && lapped < near && alone < near && other > 0.05f)) {
+      printf("  effect %d: %g %g %g apart, %g\n", fx, jumped, lapped, alone, other);
+    }
+    CHECK(jumped < kinds[k].same && lapped < near && alone < near && other > 0.05f);
+    le_fx_slot_clear(&s);
+  }
 }
 
 static void run_instrument_fx_tests(void) {
   test_instrument_fx_off_and_on();
   test_engine_instrument_fx_cut();
+  test_engine_instrument_fx_signature();
   test_instrument_fx_delay_tempo();
   test_instrument_fx_strip();
   test_instrument_fx_latency();
@@ -4141,6 +4287,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_corpus_changes();
   test_instrument_fx_beat_repeat();
   test_instrument_fx_beat_repeat_song();
+  test_instrument_fx_follow_the_song();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();

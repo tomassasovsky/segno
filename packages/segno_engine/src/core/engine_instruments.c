@@ -1331,7 +1331,7 @@ static le_inst_beat song_beat(le_engine* e) {
   if (num <= 0) num = 4;
   if (den <= 0) den = 4;
   const double unit = 4.0 / den;
-  le_inst_beat b = {.bpm = set, .frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
+  le_inst_beat b = {.bpm = set * (float)unit, .frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (e->count_in_total > 0) {
     b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;

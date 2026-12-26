@@ -56,6 +56,52 @@ extern const le_inst_fx le_ifx_resonators;
 extern const le_inst_fx le_ifx_corpus;
 extern const le_inst_fx le_ifx_beat_repeat;
 
+/* ---- what an effect keeps of where the song is ---- */
+
+typedef struct fx_song {
+  double at, frame; /* beats, at the next frame, and of one */
+  int moved;        /* a wave at the tempo is to go where the song is */
+} fx_song;
+
+/* At 120 to the minute until it is told. */
+static inline void fx_song_init(fx_song* s, int32_t sample_rate) {
+  *s = (fx_song){.frame = 2.0 / (double)sample_rate, .moved = 1};
+}
+
+static inline void fx_song_set(fx_song* s, const le_inst_beat* beat) {
+  s->at = beat->at;
+  s->frame = beat->frame;
+  s->moved |= beat->jumped;
+}
+
+/* After a block. */
+static inline void fx_song_pass(fx_song* s, int32_t frames) { s->at += (double)frames * s->frame; }
+
+/* How far the song is into a cycle of `beats`, `i` frames on: 0..1. */
+static inline double fx_song_turn(const fx_song* s, int32_t i, double beats) {
+  const double x = (s->at + (double)i * s->frame) / beats;
+  return fmax(x - floor(x + 1e-7), 0.0); /* the place is a sum: just short of a cycle is one */
+}
+
+/* Whether a wave at `phase` of a cycle of `beats`, which adds up its own
+ * steps, has come to be audibly off the song's. */
+static inline int fx_song_strays(const fx_song* s, double beats, double phase) {
+  const double off = fx_song_turn(s, 0, beats) - phase;
+  return fabs(off - round(off)) > 0.002;
+}
+
+/* Whether a cycle of `beats` has started since the one numbered `cycle`, NAN
+ * for a wave that is to go where the song is: then the wave starts over,
+ * `turn` into its cycle. */
+static inline int fx_song_starts(const fx_song* s, int32_t i, double beats, double* cycle,
+                                 double* turn) {
+  const double now = floor((s->at + (double)i * s->frame) / beats + 1e-7);
+  if (now == *cycle) return 0;
+  *turn = *cycle != *cycle ? fx_song_turn(s, i, beats) : 0.0;
+  *cycle = now;
+  return 1;
+}
+
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static inline float fx_switch(float v) { return v >= 0.5f ? 1.0f : 0.0f; }

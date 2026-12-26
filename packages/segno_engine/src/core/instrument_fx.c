@@ -169,6 +169,7 @@ struct le_fx_strip {
   int32_t latency; /* of its effects that were on when it was built */
   int32_t keeps;   /* le_fx_strip_keeps */
   int counts;      /* le_fx_strip_counts */
+  double song;     /* audio thread: the beats at the next frame, as it counts them */
   fx_entry e[]; /* `count`, then the instances */
 };
 
@@ -347,13 +348,28 @@ static void run_entry(fx_entry* e, float* l, float* r, int32_t n, float step) {
   e->clearing = e->on == 0.0f && e->target == 0.0f && e->fx->reset != NULL;
 }
 
+/* Where the song is for the strip's effects in the `n` frames to come. */
+static le_inst_beat follow_song(le_fx_strip* s, const le_inst_beat* beat, int32_t n) {
+  le_inst_beat now = *beat;
+  now.at = s->song;
+  if (beat->running) {
+    const double laps = beat->lap > 0.0 ? round((s->song - beat->at) / beat->lap) : 0.0;
+    now.at = beat->at + laps * beat->lap;
+    now.jumped = fabs(now.at - s->song) > 2.0 * beat->frame;
+    if (now.jumped) now.at = beat->at;
+  }
+  s->song = now.at + (double)n * beat->frame;
+  return now;
+}
+
 void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, const le_inst_beat* beat) {
   const float step = 1.0f / (float)s->fade;
+  const le_inst_beat now = follow_song(s, beat, n);
   for (int32_t i = 0; i < s->count; ++i) {
     fx_entry* e = &s->e[i];
     take_params(e);
     if (beat->bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, beat->bpm);
-    if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, beat);
+    if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, &now);
     run_entry(e, l, r, n, step);
   }
 }
