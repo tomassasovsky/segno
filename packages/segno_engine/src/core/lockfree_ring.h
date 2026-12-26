@@ -130,11 +130,11 @@ typedef struct le_command {
       le_fade_image image;
     } fade;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
-    struct { /* LE_CMD_STOP_TRACK (SEG-201): a le_stop_when, whether every
-              * running track stops too and whether a capture's end waits for
-              * its grid. */
+    struct { /* LE_CMD_STOP_TRACK (SEG-201): a le_stop_when, whether no
+              * other track is heard and whether a capture's end waits for its
+              * grid. */
       int32_t channel;
-      uint8_t when, all, grid, pad;
+      uint8_t when, last, grid, pad;
       float seconds;
     } stop_track;
     struct { /* LE_CMD_REVERSE (#1162): install == 0 toggles, 1 sets target. */

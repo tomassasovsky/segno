@@ -514,6 +514,48 @@ void main() {
     });
   });
 
+  group('a track waiting to start (SEG-201)', () {
+    LooperState rig({double progress = 0.5}) => _stateWith(
+      _tracksWith([
+        const Track(state: TrackState.playing, lengthFrames: 48000),
+        Track(
+          channel: 1,
+          state: TrackState.stopped,
+          lengthFrames: 48000,
+          wait: TrackWait.start,
+          waitProgress: progress,
+        ),
+      ]),
+    );
+
+    test('reads green with its pill filling, in Record and in Mute', () {
+      for (final mode in [InteractionMode.record, InteractionMode.mute]) {
+        final frame = projectFrame(rig(), ControlState(mode: mode, cursor: 1));
+        expect(frame.trackLeds[1], PedalTrackLed.green, reason: mode.name);
+        expect(frame.queuedButton, PedalButton.track2, reason: mode.name);
+        expect(frame.queuedProgress, 127, reason: mode.name);
+      }
+    });
+
+    test('does not count as parked, and shows no fill in other modes', () {
+      final waiting = _stateWith(
+        _tracksWith(const [
+          Track(
+            state: TrackState.stopped,
+            lengthFrames: 48000,
+            wait: TrackWait.start,
+          ),
+        ]),
+      );
+      expect(isParked(waiting), isFalse);
+      final frame = projectFrame(
+        waiting,
+        const ControlState(mode: InteractionMode.fade),
+      );
+      expect(frame.queuedButton, isNull);
+    });
+  });
+
   group('Song queue (#1077, #1323)', () {
     LooperState song({
       int queued = 1,

@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/looper/application/playback_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/record_length.dart';
 import 'package:segno/looper/model/record_timing.dart';
@@ -2818,6 +2819,56 @@ void main() {
           clock.flushMicrotasks();
         }
       }),
+    );
+  });
+
+  group('with Track start Aligned (SEG-201)', () {
+    late TrackTransportSettings transport;
+
+    setUp(() async {
+      transport = TrackTransportSettings(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(transport.close);
+      await transport.setStart(TrackStart.aligned);
+      when(() => repository.play(channel: any(named: 'channel'), aligned: true))
+          .thenReturn(EngineResult.ok);
+    });
+
+    LooperBloc buildAligned() => LooperBloc(
+      fxPersistence: FxChainPersistence(looper: repository),
+      repository: repository,
+      mixSettings: testMixSettings(repository),
+      transport: transport,
+    );
+
+    blocTest<LooperBloc, LooperState>(
+      'LooperPlayPressed waits for the loop',
+      build: buildAligned,
+      act: (bloc) => bloc.add(const LooperPlayPressed(1)),
+      verify: (_) =>
+          verify(() => repository.play(channel: 1, aligned: true)).called(1),
+    );
+
+    blocTest<LooperBloc, LooperState>(
+      'LooperPlayAllPressed leaves a track that already waits to start',
+      build: buildAligned,
+      seed: () => const LooperState(
+        tracks: [
+          Track(state: TrackState.stopped, lengthFrames: 100),
+          Track(
+            channel: 1,
+            lengthFrames: 100,
+            state: TrackState.stopped,
+            wait: TrackWait.start,
+          ),
+        ],
+      ),
+      act: (bloc) => bloc.add(const LooperPlayAllPressed()),
+      verify: (_) {
+        verify(() => repository.play(aligned: true)).called(1);
+        verifyNever(() => repository.play(channel: 1, aligned: true));
+      },
     );
   });
 

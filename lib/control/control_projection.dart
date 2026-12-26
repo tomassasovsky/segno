@@ -36,16 +36,15 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
-/// running. State-based and mute-ignored — keyboard-muting every track does
-/// NOT park (mute silences; only Stop freezes playheads).
+/// running or waiting to start. State-based and mute-ignored —
+/// keyboard-muting every track does NOT park (mute silences; only Stop
+/// freezes playheads).
 bool isParked(LooperState looper) {
   var anyContent = false;
   for (final t in looper.tracks) {
     if (!t.hasContent) continue;
     anyContent = true;
-    if (t.state == TrackState.playing || t.state == TrackState.overdubbing) {
-      return false;
-    }
+    if (t.isRunning || t.waitsToStart) return false;
   }
   return anyContent;
 }
@@ -90,21 +89,38 @@ bool showsSectionQueue(LooperState looper, InteractionMode mode) =>
     (mode == InteractionMode.mute &&
         looper.transport.looperMode == LooperMode.band);
 
-/// The footswitch that shows [queuedSongTrack] and how far its pill has
-/// filled, `0`..`254` of 255. No switch for a section on the other bank: its
-/// pill is not on the plate.
+/// Whether the pedal shows [channel] waiting to start (SEG-201): in Record
+/// and Mute mode, green as a waiting section is, whatever its mute.
+bool showsStartWait(LooperState looper, ControlState overlay, int channel) =>
+    overlay.mode.isPlateState &&
+    (looper.tracks.elementAtOrNull(channel)?.waitsToStart ?? false);
+
+/// The footswitch that shows [queuedSongTrack], or with none the first track
+/// on the plate that waits to start ([showsStartWait]; they all start
+/// together), and how far its pill has filled, `0`..`254` of 255. No switch
+/// for a track on the other bank: its pill is not on the plate.
 ({PedalButton? button, int progress}) queuedSongPill(
   LooperState looper,
   ControlState overlay,
 ) {
-  final queued = queuedSongTrack(looper, overlay);
+  final section = queuedSongTrack(looper, overlay);
+  final queued =
+      section ??
+      looper.tracks
+          .where(
+            (track) =>
+                overlay.bankContains(track.channel) &&
+                showsStartWait(looper, overlay, track.channel),
+          )
+          .firstOrNull
+          ?.channel;
   if (queued == null || !overlay.bankContains(queued)) {
     return (button: null, progress: 0);
   }
-  final progress = (looper.transport.songQueueProgress * 255).floor().clamp(
-    0,
-    254,
-  );
+  final share = section == null
+      ? looper.tracks[queued].waitProgress
+      : looper.transport.songQueueProgress;
+  final progress = (share * 255).floor().clamp(0, 254);
   return (
     button: PedalButton
         .values[PedalButton.track1.index + queued - overlay.bankBaseChannel],
@@ -137,7 +153,8 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// show each section with a take that is not muted. Record mode: the cursor
 /// and any capturing track read red, except a Song or Band section waiting
 /// to start ([queuedSongTrack]), which reads green for a waiting Play and
-/// red for a waiting Record (its pill fills) even on the cursor. FX mode:
+/// red for a waiting Record (its pill fills) even on the cursor. In both, a
+/// track waiting to start reads green ([showsStartWait]). FX mode:
 /// blue = the track's Track-stage chain is engaged. Custom mode: blue = the
 /// pedal has a function, and one that can be off is on.
 ///
@@ -158,6 +175,7 @@ PedalTrackLed projectTrackLed(
   final track = channel >= 0 && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  if (showsStartWait(looper, overlay, channel)) return PedalTrackLed.green;
   switch (overlay.mode) {
     case InteractionMode.mute:
       if (looper.transport.looperMode == LooperMode.song) {
@@ -291,6 +309,7 @@ PedalStateFrame projectFrame(
   FadeDurations? fadeDurations,
   TempoState tempoSettings = const TempoState(),
   bool overdubRed = false,
+  bool stopsTracks = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
   final onSessions = overlay.mode == InteractionMode.sessions;
@@ -346,6 +365,7 @@ PedalStateFrame projectFrame(
     fadeDurations: fadeDurations,
     tempoSettings: tempoSettings,
     backing: backing,
+    stopsTracks: stopsTracks,
   );
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
@@ -486,6 +506,7 @@ List<PedalLedState?> projectPedalLights(
           ? PedalLedState.recording
           : PedalLedState.playing;
     }
+    if (showsStartWait(looper, overlay, channel)) return PedalLedState.playing;
     return switch (mode) {
       // The armed track keeps its colour whatever it is doing; another one
       // lights only while it captures.
@@ -709,6 +730,7 @@ Set<PedalButton> usablePedals(
   FadeDurations? fadeDurations,
   TempoState tempoSettings = const TempoState(),
   FootBackingProjection? backing,
+  bool stopsTracks = false,
 }) {
   final mode = overlay.mode;
   final bank = overlay.activeBank;
@@ -716,7 +738,7 @@ Set<PedalButton> usablePedals(
     PedalButton.recPlay =>
       // Mute mode's only brings loops back.
       mode != InteractionMode.mute || looper.hasContent,
-    PedalButton.stop => _stopActs(looper, overlay),
+    PedalButton.stop => _stopActs(looper, overlay, stopsTracks: stopsTracks),
     PedalButton.undo =>
       looper.canUndo(overlay.cursor) ||
           (looper.tracks.elementAtOrNull(overlay.cursor)?.canRedo ?? false),
@@ -816,20 +838,33 @@ Set<PedalButton> usablePedals(
   return PedalButton.values.where(usable).toSet();
 }
 
-/// Whether Stop has something to stop: in Record mode the armed track, and
-/// anywhere else every running loop.
-bool _stopActs(LooperState looper, ControlState overlay) {
+/// Whether Stop has something to stop: in Record mode the armed track, which
+/// it mutes or, with [stopsTracks], stops; anywhere else every running loop.
+bool _stopActs(
+  LooperState looper,
+  ControlState overlay, {
+  required bool stopsTracks,
+}) {
   if (looper.transport.countingIn) return true;
   if (overlay.mode != InteractionMode.record) {
     return looper.songWaitingSection != null ||
-        looper.tracks.any((track) => track.hasContent && track.isRunning);
+        looper.tracks.any(
+          (track) =>
+              track.hasContent && (track.isRunning || track.waitsToStart),
+        );
   }
   final track = looper.tracks.elementAtOrNull(overlay.cursor);
   return track != null &&
-      (track.isCapturing ||
-          track.pending ||
+      (track.pending ||
           track.pendingLaunch != null ||
-          track.hasContent && !track.muted);
+          looper.songWaitingSection == overlay.cursor ||
+          track.wait != null ||
+          (stopsTracks
+              ? track.isActive
+              : track.isCapturing ||
+                    track.hasContent && !track.muted ||
+                    // With nothing heard, it parks the rig.
+                    track.isRunning && !looper.othersHeard(overlay.cursor)));
 }
 
 /// Whether Mute mode's press on [channel] does something: it holds a take or

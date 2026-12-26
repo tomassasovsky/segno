@@ -3007,7 +3007,9 @@ typedef struct le_track_wait {
    * here until the track is silent. `fading` while a stop waits on it. */
   int32_t fade_kept, fading;
   le_fade keep;
-  _Atomic uint32_t a_wait; /* published: progress (24 bits) << 8 | le_track_transport_wait */
+  /* Published: frames left << 32 | progress (24 bits) << 8 |
+   * le_track_transport_wait. */
+  _Atomic uint64_t a_wait;
 } le_track_wait;
 /* The stop of the whole rig. */
 typedef struct le_stop_all {

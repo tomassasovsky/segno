@@ -3725,11 +3725,15 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// pass. A take stops there whatever `when` says. A running count-in is
 /// cancelled instead.
 ///
-/// `all` stops the whole rig on one frame: every track that runs when the stop
-/// lands, one started since the call included, but for those a le_engine_play
-/// or le_engine_record called off meanwhile. A call on `channel` calls all of
-/// it off. `channel` itself may be stopped, empty or about to start. In Sync a
-/// stop of the running primary track is always one of the whole rig. A track
+/// `last` says that no other track is heard. A stop that then lands at once
+/// stops the whole rig: every track that runs, and what was about to start. One
+/// that waits stops `channel` alone, and a stop on a track that does not run
+/// stops nothing else.
+///
+/// In Sync a stop of the running primary track is always one of the whole rig,
+/// on one frame: every track that runs when it lands, one started since the
+/// call included, but for those a le_engine_play or le_engine_record called off
+/// meanwhile. A call on the primary calls all of it off. A track
 /// stopped alone stays stopped when a later start brings a stopped rig back.
 @ffi.Native<
   ffi.Int32 Function(
@@ -3745,7 +3749,7 @@ external int le_engine_stop_track_when(
   int channel,
   int when,
   double seconds,
-  int all,
+  int last,
 );
 
 /// Registers a tap; two taps set the tempo from their interval (intervals
@@ -13568,6 +13572,11 @@ final class le_track_snapshot extends ffi.Struct {
 
   @ffi.Float()
   external double transport_wait_progress;
+
+  /// The frames until it lands, 0 with none: for a stop of the whole rig, to
+  /// the end of the pass that stop plays out, on whichever track that is.
+  @ffi.Int32()
+  external int transport_wait_frames;
 }
 
 /// Per-track state machine, mirrored in le_snapshot.track_state.

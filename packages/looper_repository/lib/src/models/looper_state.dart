@@ -280,12 +280,28 @@ class LooperState extends Equatable {
   /// Whether any track holds recorded audio.
   bool get hasContent => tracks.any((t) => t.hasContent);
 
-  /// Whether music is moving: a track plays, records or overdubs. The
-  /// engine's loop clock advances exactly then and otherwise waits at the
-  /// loop top. Not [TransportState.deviceRunning], which only says the audio
-  /// device is open.
-  bool get isPlaying =>
-      tracks.any((t) => t.state == TrackState.playing || t.isCapturing);
+  /// Whether music is moving: a track plays, records, overdubs or waits to
+  /// start. The engine's loop clock advances exactly then and otherwise waits
+  /// at the loop top. Not [TransportState.deviceRunning], which only says the
+  /// audio device is open.
+  bool get isPlaying => tracks.any((track) => track.isActive);
+
+  /// Whether a track other than [channel] is in the mix ([Track.isHeard]).
+  /// With none, stopping or muting [channel] leaves nothing to hear, and
+  /// stops the rig. A section queued behind [channel] is not in the mix: it
+  /// goes with the rig.
+  bool othersHeard(int channel) =>
+      tracks.any((track) => track.channel != channel && track.isHeard);
+
+  /// Whether [channel] already plays or is about to, so that a Play would call
+  /// something off instead: its own waiting start, its request to follow
+  /// another section, or the request behind a section that sounds.
+  bool playCallsOff(int channel) {
+    final track = tracks[channel];
+    return track.waitsToStart ||
+        channel == songWaitingSection ||
+        (isSection(channel) && track.isActive && track.wait == null);
+  }
 
   /// The tempo the effects follow while a shared loop with a grid plays: the
   /// loop's own, in the signature's beats a minute. Null when they follow
@@ -336,7 +352,8 @@ class LooperState extends Equatable {
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no
   /// content yet but is the section that sounds; else, of [candidates], the
-  /// one sounding now, else the one that sounded last, else the first. A
+  /// one sounding now, else the one that waits to start, else the one that
+  /// sounded last, else the first. A
   /// muted section counts only when every one is muted. Null with no
   /// candidates and no take.
   int? sectionToStart(Iterable<Track> candidates) {
@@ -351,6 +368,7 @@ class LooperState extends Equatable {
     final last = transport.songLastSection;
     Track? pick(Iterable<Track> pool) =>
         pool.where((track) => track.isRunning).firstOrNull ??
+        pool.where((track) => track.waitsToStart).firstOrNull ??
         pool.where((track) => track.channel == last).firstOrNull ??
         pool.firstOrNull;
     return (pick(content.where((track) => !track.muted)) ?? pick(content))

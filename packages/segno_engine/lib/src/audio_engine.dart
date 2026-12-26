@@ -478,13 +478,14 @@ abstract interface class LooperTransport {
   /// after fading out over [fadeSeconds]. The track's own Fade comes back
   /// once it is silent. A second call while the stop waits stops it now, and
   /// [play] calls the stop off. A capture ends first, on its record-timing
-  /// grid when it has one. With [all] every track that runs when the stop
-  /// lands stops with it, as with Sync's running primary track.
+  /// grid when it has one. [last] says no other track is heard: a stop that
+  /// lands at once then stops everything. Sync's running primary track always
+  /// takes the others along.
   EngineResult stopTrackWhen(
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   });
 
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track

@@ -1857,7 +1857,7 @@ static int le_transport_active(le_engine* engine, int32_t except) {
       return 1;
     }
     /* A Play waiting for the loop's top keeps the clock running (SEG-201). */
-    const uint32_t wait = atomic_load_explicit(&engine->wait[c].a_wait,
+    const uint64_t wait = atomic_load_explicit(&engine->wait[c].a_wait,
                                                memory_order_relaxed);
     if (c != except && (wait & 0xFFu) == LE_TRACK_WAIT_START) return 1;
   }
@@ -4880,7 +4880,7 @@ int32_t le_engine_stop_record_park(le_engine* engine, int32_t channel,
 }
 
 int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
-                                  int32_t when, float seconds, int32_t all) {
+                                  int32_t when, float seconds, int32_t last) {
   if (!engine || channel < 0 || channel >= engine->track_count ||
       when < LE_STOP_NOW || when > LE_STOP_FADE ||
       (when == LE_STOP_FADE && (!isfinite(seconds) || seconds < 0.0f))) {
@@ -4906,7 +4906,7 @@ int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
       engine, (le_command){.code = LE_CMD_STOP_TRACK,
                            .stop_track = {.channel = channel,
                                           .when = (uint8_t)when,
-                                          .all = all != 0,
+                                          .last = last != 0,
                                           .grid = (uint8_t)grid,
                                           .seconds = seconds}});
   if (rc != LE_OK) return rc;

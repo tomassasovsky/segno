@@ -641,6 +641,33 @@ class SettingsRepository {
   Future<void> saveTunerInput(int input) =>
       _store.setInt(_tunerInputKey, input < 0 ? -1 : input);
 
+  static const String _trackStartKey = 'transport.track_start';
+  static const String _trackStopKey = 'transport.track_stop';
+  static const String _stopInTracksKey = 'transport.stop_in_tracks';
+
+  /// Loads how a stopped track starts again, as the name the app saved, or
+  /// null for its default. An appliance preference, not Session state
+  /// (SEG-201), as the two below.
+  Future<String?> loadTrackStart() => _store.getString(_trackStartKey);
+
+  /// Saves how a stopped track starts again.
+  Future<void> saveTrackStart(String name) =>
+      _store.setString(_trackStartKey, name);
+
+  /// Loads when a track that is stopped falls silent, or null.
+  Future<String?> loadTrackStop() => _store.getString(_trackStopKey);
+
+  /// Saves when a track that is stopped falls silent.
+  Future<void> saveTrackStop(String name) =>
+      _store.setString(_trackStopKey, name);
+
+  /// Loads what STOP does in Tracks mode, or null.
+  Future<String?> loadStopInTracks() => _store.getString(_stopInTracksKey);
+
+  /// Saves what STOP does in Tracks mode.
+  Future<void> saveStopInTracks(String name) =>
+      _store.setString(_stopInTracksKey, name);
+
   static const String _pedalSetupKey = 'pedal.setup';
 
   /// Loads the persisted built-in footswitch setup blob, or `null` if unset.

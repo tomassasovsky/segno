@@ -629,7 +629,7 @@ class FakePerformanceEngine
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) => EngineResult.ok;
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>

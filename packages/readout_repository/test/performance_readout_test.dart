@@ -24,6 +24,7 @@ void main() {
     songNext: 1,
     songBarsLeft: 2,
     songBeatsLeft: 6,
+    waitBeatsLeft: 2,
     views: ReadoutViews(
       shown: [ReadoutView.selectedTrack, ReadoutView.time],
       startsOn: ReadoutView.time,

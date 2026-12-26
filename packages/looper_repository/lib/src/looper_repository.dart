@@ -2904,6 +2904,23 @@ class LooperRepository {
     return track.lengthFrames / framesPerSecond;
   }
 
+  /// The beats left, at least 1, before the stop at a pass's end that waits on
+  /// track [channel] lands (SEG-201). Counted on the loop's own beats where it
+  /// has them, else on the tempo. `0` with no such stop, or no beat to count.
+  int beatsToPassEnd(int channel) {
+    final snapshot = _engine.snapshot();
+    final track = snapshot.tracks.elementAtOrNull(channel);
+    final looper = state;
+    final bpm = looper.loopBpm ?? looper.transport.tempoBpm;
+    if (track?.wait?.toRepo != TrackWait.end ||
+        bpm <= 0 ||
+        snapshot.sampleRate <= 0) {
+      return 0;
+    }
+    final beats = track!.waitFrames * bpm / (60 * snapshot.sampleRate);
+    return math.max(1, (beats - 1e-6).ceil());
+  }
+
   /// Completes with the exact callback outcome, never queue acceptance alone.
   Future<EngineResult> toggleFade({
     required int channel,
@@ -4952,22 +4969,22 @@ class LooperRepository {
   /// over [fadeSeconds], after which its own Fade is back. A second call
   /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
   ///
-  /// With [all] whatever runs when the stop lands stops on that frame, but
-  /// for the tracks a [play] or [record] called off, and [channel] may be
-  /// stopped itself. Calling off [channel] calls all of it off. In Sync the
-  /// primary track always takes the others along. A track stopped alone stays
-  /// stopped when the rig later starts again from a full stop.
+  /// [last] says no other track is heard. A stop that lands at once then stops
+  /// everything, and one that waits stops [channel] alone. In Sync the running
+  /// primary track always takes along whatever runs when its stop lands, but
+  /// for the tracks a [play] or [record] called off. A track stopped alone
+  /// stays stopped when the rig later starts again from a full stop.
   EngineResult stopTrackWhen(
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) => _engine
       .stopTrackWhen(
         when.toEngine,
         channel: channel,
         fadeSeconds: fadeSeconds,
-        all: all,
+        last: last,
       )
       .toRepo;
 

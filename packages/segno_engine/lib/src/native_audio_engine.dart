@@ -1023,7 +1023,7 @@ class NativeAudioEngine implements AudioEngine {
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -1032,7 +1032,7 @@ class NativeAudioEngine implements AudioEngine {
         channel,
         when.code,
         fadeSeconds,
-        all ? 1 : 0,
+        last ? 1 : 0,
       ),
     );
   }

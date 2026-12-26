@@ -53,6 +53,7 @@ class ReadoutTrack extends Equatable {
     this.captureSeconds = 0,
     this.captureApproxBars = 0,
     this.progress = 0,
+    this.wait = '',
   });
 
   /// Rebuilds a track from [map] as pushed across the window channel.
@@ -69,6 +70,7 @@ class ReadoutTrack extends Equatable {
     captureSeconds: map['captureSeconds'] as int? ?? 0,
     captureApproxBars: map['captureApproxBars'] as int? ?? 0,
     progress: (map['progress'] as num? ?? 0).toDouble(),
+    wait: map['wait'] as String? ?? '',
   );
 
   /// The track's channel, `0`-based; the display shows `channel + 1`.
@@ -113,6 +115,10 @@ class ReadoutTrack extends Equatable {
   /// bar under each track (SEG-237).
   final double progress;
 
+  /// `TrackWait.name` while the track waits to start or stop (SEG-201), else
+  /// empty.
+  final String wait;
+
   /// The take's count while the track records (#1936), else null.
   ReadoutCaptureCount? get captureCount => state == TrackState.recording.name
       ? (
@@ -137,6 +143,7 @@ class ReadoutTrack extends Equatable {
     'captureSeconds': captureSeconds,
     'captureApproxBars': captureApproxBars,
     'progress': progress,
+    'wait': wait,
   };
 
   @override
@@ -153,6 +160,7 @@ class ReadoutTrack extends Equatable {
     captureSeconds,
     captureApproxBars,
     progress,
+    wait,
   ];
 }
 
@@ -208,6 +216,7 @@ class PerformanceReadout extends Equatable {
     this.songNext = -1,
     this.songBarsLeft = 0,
     this.songBeatsLeft = 0,
+    this.waitBeatsLeft = 0,
     this.views = const ReadoutViews(),
     this.tuner,
     this.pedals,
@@ -246,6 +255,7 @@ class PerformanceReadout extends Equatable {
       songNext: map['songNext'] as int? ?? -1,
       songBarsLeft: map['songBarsLeft'] as int? ?? 0,
       songBeatsLeft: map['songBeatsLeft'] as int? ?? 0,
+      waitBeatsLeft: map['waitBeatsLeft'] as int? ?? 0,
       views: ReadoutViews.fromMap(map['views']),
       tuner: ReadoutTuner.fromMap(map['tuner']),
       pedals: ReadoutPedals.fromMap(map['pedals']),
@@ -321,6 +331,17 @@ class PerformanceReadout extends Equatable {
   /// Beats until the waiting section starts, `0` with none waiting.
   final int songBeatsLeft;
 
+  /// Beats until the selected track starts on the loop's top or stops at its
+  /// own end (SEG-201), `0` while it waits for neither.
+  final int waitBeatsLeft;
+
+  /// Whether the waiting Song section starts within the bar.
+  bool get sectionDue =>
+      song && songNext >= 0 && songBeatsLeft > 0 && songBeatsLeft <= tsNum;
+
+  /// Whether the selected track starts or stops within the bar.
+  bool get waitDue => waitBeatsLeft > 0 && waitBeatsLeft <= tsNum;
+
   /// The views the readout swipes through, and the one it starts on.
   final ReadoutViews views;
 
@@ -361,6 +382,7 @@ class PerformanceReadout extends Equatable {
     'songNext': songNext,
     'songBarsLeft': songBarsLeft,
     'songBeatsLeft': songBeatsLeft,
+    'waitBeatsLeft': waitBeatsLeft,
     'views': views.toMap(),
     'tuner': tuner?.toMap(),
     'pedals': pedals?.toMap(),
@@ -389,6 +411,7 @@ class PerformanceReadout extends Equatable {
     songNext,
     songBarsLeft,
     songBeatsLeft,
+    waitBeatsLeft,
     views,
     tuner,
     pedals,

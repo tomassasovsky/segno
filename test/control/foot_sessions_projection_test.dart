@@ -402,6 +402,20 @@ void main() {
         footSessionsInterruption(rig(const [playing]), recording: false),
         FootSessionsInterruption.playback,
       );
+      // One that waits to start keeps the loop going (SEG-201).
+      expect(
+        footSessionsInterruption(
+          rig(const [
+            Track(
+              state: TrackState.stopped,
+              wait: TrackWait.start,
+              lengthFrames: 48000,
+            ),
+          ]),
+          recording: false,
+        ),
+        FootSessionsInterruption.playback,
+      );
     });
 
     test('the recording, over playback', () {

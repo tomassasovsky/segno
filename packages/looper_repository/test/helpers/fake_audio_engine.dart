@@ -522,10 +522,10 @@ class FakeAudioEngine
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) {
     lastChannel = channel;
-    calls.add('stopTrackWhen:${when.name}:$fadeSeconds:$all');
+    calls.add('stopTrackWhen:${when.name}:$fadeSeconds:$last');
     return EngineResult.ok;
   }
 
@@ -2675,6 +2675,7 @@ class _LengthTrack extends TrackSnapshot {
         captureVizPoints: source.captureVizPoints,
         wait: source.wait,
         waitProgress: source.waitProgress,
+        waitFrames: source.waitFrames,
         pendingTrigger: source.pendingTrigger,
         quantizeOverride: engine.lastQuantize == null
             ? source.quantizeOverride

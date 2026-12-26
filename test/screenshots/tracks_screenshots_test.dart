@@ -2358,6 +2358,73 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    // SEG-201: tracks that wait to start and to stop beside the primary.
+    for (final view in TrackView.values) {
+      testWidgets('tracks waiting to start and stop, ${view.name} '
+          '($locale)', (tester) async {
+        const names = ['GUITAR', 'VERSE', 'CHORUS', 'VOX'];
+        for (var i = 0; i < names.length; i++) {
+          await tracks.rename(i, names[i]);
+        }
+        await appearance.choose(appearance.state.copyWith(trackView: view));
+        when(() => repository.playhead)
+            .thenReturn(const Playhead(loop: 0.7, tracks: [0.7, 0, 0.35, 0.7]));
+        when(() => repository.beatsToPassEnd(2)).thenReturn(11);
+        const loop = 96000 * 4;
+        seed(
+          const LooperState(
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              deviceName: 'Segno',
+              sampleRate: 48000,
+              inputChannels: 2,
+              outputChannels: 2,
+            ),
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+              masterLengthFrames: loop,
+              loopBars: 4,
+              loopBeats: 16,
+              primaryTrack: 0,
+              looperMode: LooperMode.sync,
+            ),
+            tracks: [
+              Track(state: TrackState.playing, lengthFrames: loop),
+              Track(
+                channel: 1,
+                state: TrackState.stopped,
+                lengthFrames: loop,
+                wait: TrackWait.start,
+                waitProgress: 0.6,
+              ),
+              Track(
+                channel: 2,
+                state: TrackState.playing,
+                lengthFrames: loop * 2,
+                multiple: 2,
+                wait: TrackWait.end,
+              ),
+              Track(
+                channel: 3,
+                state: TrackState.playing,
+                lengthFrames: loop,
+                wait: TrackWait.fade,
+              ),
+            ],
+          ),
+        );
+        await pump(tester, locale: Locale(locale));
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile('goldens/tracks_waiting_${view.name}_$locale.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
     // SEG-241: the whole loop stopped in Mute.
     testWidgets('Mute with the loop stopped ($locale)', (tester) async {
       const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];

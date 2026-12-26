@@ -27,6 +27,76 @@ void main() {
       }
     });
 
+    test('a track that waits to start is in play, and one that waits to stop '
+        'still is (SEG-201)', () {
+      const starting = Track(
+        state: TrackState.stopped,
+        wait: TrackWait.start,
+        lengthFrames: 10,
+      );
+      const ending = Track(
+        channel: 1,
+        state: TrackState.playing,
+        wait: TrackWait.end,
+        lengthFrames: 10,
+      );
+      const stopped = Track(
+        channel: 2,
+        state: TrackState.stopped,
+        lengthFrames: 10,
+      );
+      expect(starting.isActive, isTrue);
+      expect(ending.isActive, isTrue);
+      expect(stopped.isActive, isFalse);
+      expect(const Track(state: TrackState.recording).isActive, isTrue);
+      expect(const LooperState(tracks: [starting]).isPlaying, isTrue);
+
+      const state = LooperState(tracks: [starting, ending, stopped]);
+      expect(state.othersHeard(0), isTrue);
+      expect(state.othersHeard(1), isTrue);
+      expect(const LooperState(tracks: [starting]).othersHeard(0), isFalse);
+      expect(
+        const LooperState(
+          tracks: [
+            stopped,
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              muted: true,
+              lengthFrames: 10,
+            ),
+          ],
+        ).othersHeard(2),
+        isFalse,
+      );
+    });
+
+    test('a Play calls off a waiting start, and the request behind a section '
+        'that sounds', () {
+      const state = LooperState(
+        transport: TransportState(looperMode: LooperMode.song),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 10),
+          Track(channel: 1, state: TrackState.stopped, lengthFrames: 10),
+        ],
+      );
+      expect(state.playCallsOff(0), isTrue);
+      expect(state.playCallsOff(1), isFalse);
+      const multi = LooperState(
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 10),
+          Track(
+            channel: 1,
+            state: TrackState.stopped,
+            wait: TrackWait.start,
+            lengthFrames: 10,
+          ),
+        ],
+      );
+      expect(multi.playCallsOff(0), isFalse);
+      expect(multi.playCallsOff(1), isTrue);
+    });
+
     test('defaults to all outputs enabled', () {
       const state = LooperState();
       expect(state.outputEnabledMask, 0xFFFFFFFF);

@@ -1495,6 +1495,9 @@ typedef struct le_track_snapshot {
    * waiting for its capture's end reads as that armed end (`pending`). */
   int32_t transport_wait;
   float transport_wait_progress;
+  /* The frames until it lands, 0 with none: for a stop of the whole rig, to
+   * the end of the pass that stop plays out, on whichever track that is. */
+  int32_t transport_wait_frames;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -2772,15 +2775,19 @@ typedef enum le_stop_when {
  * pass. A take stops there whatever `when` says. A running count-in is
  * cancelled instead.
  *
- * `all` stops the whole rig on one frame: every track that runs when the stop
- * lands, one started since the call included, but for those a le_engine_play
- * or le_engine_record called off meanwhile. A call on `channel` calls all of
- * it off. `channel` itself may be stopped, empty or about to start. In Sync a
- * stop of the running primary track is always one of the whole rig. A track
+ * `last` says that no other track is heard. A stop that then lands at once
+ * stops the whole rig: every track that runs, and what was about to start. One
+ * that waits stops `channel` alone, and a stop on a track that does not run
+ * stops nothing else.
+ *
+ * In Sync a stop of the running primary track is always one of the whole rig,
+ * on one frame: every track that runs when it lands, one started since the
+ * call included, but for those a le_engine_play or le_engine_record called off
+ * meanwhile. A call on the primary calls all of it off. A track
  * stopped alone stays stopped when a later start brings a stopped rig back. */
 LE_EXPORT int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
                                             int32_t when, float seconds,
-                                            int32_t all);
+                                            int32_t last);
 /* The Rec-mode Stop's mute (#1773): the next mute of each of track
  * `channel`'s lanes, if it lands while the track is stopped and the lane was
  * unmuted, leaves the lane's tail ringing: the gate stays open, so the Post

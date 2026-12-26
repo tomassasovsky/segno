@@ -161,6 +161,56 @@ void main() {
       expect(find.textContaining('press Track 5 again'), findsOneWidget);
     });
 
+    for (final (wait, words) in const [
+      ('start', 'Verse in'),
+      ('end', 'Verse stops in'),
+    ]) {
+      testWidgets('the selected track counts to its $wait (SEG-201)', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          PerformanceReadout(
+            views: _all,
+            selected: ReadoutTrack(
+              channel: 1,
+              name: 'Verse',
+              state: 'stopped',
+              wait: wait,
+            ),
+            waitBeatsLeft: 3,
+          ),
+          view: ReadoutView.time,
+        );
+        expect(find.text(words, findRichText: true), findsOneWidget);
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('beats'), findsOneWidget);
+      });
+    }
+
+    testWidgets('the selected track that is due counts, not a section that '
+        'waits many beats away (SEG-201)', (tester) async {
+      await pump(
+        tester,
+        const PerformanceReadout(
+          views: _all,
+          song: true,
+          songNext: 2,
+          songBeatsLeft: 40,
+          selected: ReadoutTrack(
+            channel: 1,
+            name: 'Verse',
+            state: 'playing',
+            wait: 'end',
+          ),
+          waitBeatsLeft: 3,
+        ),
+        view: ReadoutView.time,
+      );
+      expect(find.text('Verse stops in', findRichText: true), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+    });
+
     testWidgets('Tuner mode shows the note it hears', (tester) async {
       await pump(
         tester,

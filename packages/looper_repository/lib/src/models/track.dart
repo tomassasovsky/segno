@@ -280,6 +280,19 @@ class Track extends Equatable {
   bool get isRunning =>
       state == TrackState.playing || state == TrackState.overdubbing;
 
+  /// Whether the track is stopped and starts on the loop's next top
+  /// (SEG-201).
+  bool get waitsToStart => wait == TrackWait.start;
+
+  /// Whether the track is in play, muted or not: it runs, records or waits to
+  /// start. One that waits to stop still runs. What a Stop of everything
+  /// stops.
+  bool get isActive =>
+      isRunning || state == TrackState.recording || waitsToStart;
+
+  /// Whether the track is in the mix: active and not muted.
+  bool get isHeard => isActive && !muted;
+
   /// Whether undo would do anything on this track: cancel the take being
   /// recorded, peel an overdub layer, empty a track that holds only its first
   /// take, or put back a take the user cleared. A surface that shows
