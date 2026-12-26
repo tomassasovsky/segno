@@ -6955,6 +6955,7 @@ LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t sl
 #define LE_INST_FX_CHANNEL_EQ 5 /* le_ifx_channel_eq_param */
 #define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
 #define LE_INST_FX_PHASER 7    /* le_ifx_phaser_param */
+#define LE_INST_FX_LIMITER 8   /* le_ifx_limiter_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7137,6 +7138,26 @@ typedef enum le_ifx_phaser_param {
   LE_IFX_PHA_DRY_WET,      /* 0..1, 1 */
   LE_IFX_PHA_PARAMS
 } le_ifx_phaser_param;
+
+/* LE_INST_FX_LIMITER's parameters: each one's range, then its default. It
+ * plays 64 to 262 frames late up to 80 kHz, with its look-ahead. */
+typedef enum le_ifx_limiter_param {
+  LE_IFX_LIM_ON = 0,
+  LE_IFX_LIM_GAIN,          /* the input's, -24..24 dB, 0 */
+  LE_IFX_LIM_CEILING,       /* without Maximize, -24..0 dB, -0.3 */
+  LE_IFX_LIM_RELEASE,       /* 0.01..3000 ms, 100 */
+  LE_IFX_LIM_AUTO_RELEASE,  /* 0 */
+  LE_IFX_LIM_LINK,          /* of left and right, 0..1, 1 */
+  LE_IFX_LIM_LINK_MID_SIDE, /* of middle and sides, 0..1, 0 */
+  LE_IFX_LIM_LOOKAHEAD,     /* 0..2 for 64, 128 and 256 frames, 0 */
+  LE_IFX_LIM_ROUTING,       /* 0 left and right, 1 middle and sides; 0 */
+  LE_IFX_LIM_MODE,          /* 0 Standard, 1 Soft Clip, 2 True Peak; 0 */
+  LE_IFX_LIM_MAXIMIZE,      /* 0 */
+  LE_IFX_LIM_THRESHOLD,     /* Maximize's, -24..0 dB, -0.3 */
+  LE_IFX_LIM_OUTPUT,        /* Maximize's, -24..0 dB, 0 */
+  LE_IFX_LIM_LEGACY,        /* the release of older versions, 0 */
+  LE_IFX_LIM_PARAMS
+} le_ifx_limiter_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 48

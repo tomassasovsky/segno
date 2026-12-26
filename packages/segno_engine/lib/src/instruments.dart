@@ -226,7 +226,10 @@ enum InstrumentEffect {
   chorus(LE_INST_FX_CHORUS),
 
   /// Phaser-Flanger (`le_ifx_phaser_param`).
-  phaser(LE_INST_FX_PHASER);
+  phaser(LE_INST_FX_PHASER),
+
+  /// Limiter (`le_ifx_limiter_param`).
+  limiter(LE_INST_FX_LIMITER);
 
   new(this.id);
 
@@ -242,6 +245,7 @@ enum InstrumentEffect {
     channelEq => le_ifx_channel_eq_param.LE_IFX_CEQ_PARAMS.value,
     chorus => le_ifx_chorus_param.LE_IFX_CHO_PARAMS.value,
     phaser => le_ifx_phaser_param.LE_IFX_PHA_PARAMS.value,
+    limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
   };
 }
 

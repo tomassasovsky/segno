@@ -63,6 +63,7 @@ const _enums = {
   'le_ifx_channel_eq_param',
   'le_ifx_chorus_param',
   'le_ifx_delay_param',
+  'le_ifx_limiter_param',
   'le_ifx_mixer_param',
   'le_ifx_phaser_param',
   'le_ifx_reverb_param',

@@ -206,6 +206,25 @@ const Map<String, AbletonEffectTable> abletonEffects = {
       'DryWet',
     ],
   ),
+  'Limiter': AbletonEffectTable(
+    engine: InstrumentEffect.limiter,
+    parameters: [
+      'On',
+      'Gain',
+      'Ceiling',
+      'Release',
+      'AutoRelease',
+      'LinkAmount',
+      'LinkAmountMidSide',
+      'Lookahead',
+      'Routing',
+      'Mode',
+      'Maximize',
+      'MaximizeThreshold',
+      'MaximizeOutput',
+      'LegacySmoothing',
+    ],
+  ),
 };
 
 /// [effects] as the engine takes them, or null when they are more than a

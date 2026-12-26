@@ -22,6 +22,7 @@ extern const le_inst_fx le_ifx_reverb;
 extern const le_inst_fx le_ifx_channel_eq;
 extern const le_inst_fx le_ifx_chorus;
 extern const le_inst_fx le_ifx_phaser;
+extern const le_inst_fx le_ifx_limiter;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 

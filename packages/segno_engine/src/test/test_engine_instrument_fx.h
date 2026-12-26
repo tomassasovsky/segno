@@ -204,7 +204,7 @@ static float ifx_peak(float x[2][IFX_LONG], int32_t n) {
 
 static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INST_FX_DELAY,
                                   LE_INST_FX_REVERB, LE_INST_FX_CHANNEL_EQ, LE_INST_FX_CHORUS,
-                                  LE_INST_FX_PHASER};
+                                  LE_INST_FX_PHASER, LE_INST_FX_LIMITER};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -285,6 +285,14 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_PHA_RATE] = 9.0f;
         then[LE_IFX_PHA_WAVE] = 8.0f;
         then[LE_IFX_PHA_MODE] = 1.0f;
+        break;
+      case LE_INST_FX_LIMITER:
+        v[LE_IFX_LIM_GAIN] = 18.0f;
+        v[LE_IFX_LIM_ROUTING] = 1.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_LIM_GAIN] = 24.0f;
+        then[LE_IFX_LIM_MODE] = 2.0f;
+        then[LE_IFX_LIM_LOOKAHEAD] = 1.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -531,6 +539,63 @@ static void test_instrument_fx_phaser(void) {
   CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
 }
 
+static void test_instrument_fx_limiter(void) {
+  printf("test_instrument_fx_limiter\n");
+  enum { N = 24000 };
+  float v[LE_IFX_LIM_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  /* under the ceiling the sound passes, its look-ahead late */
+  ifx_burst(N);
+  static const int32_t late[3][2] = {{64, 128}, {64, 64}, {70, 134}};
+  for (int la = 0; la < 3; ++la) {
+    for (int k = 0; k < 6; ++k) {
+      v[LE_IFX_LIM_LOOKAHEAD] = (float)la;
+      v[LE_IFX_LIM_MODE] = (float)(k / 2);
+      v[LE_IFX_LIM_ROUTING] = (float)(k % 2);
+      v[LE_IFX_LIM_GAIN] = -20.0f;
+      ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+      const int32_t by = late[k / 2][k % 2] + (64 << la) - 64;
+      int same = 1;
+      for (int32_t i = by; i < N; ++i) {
+        same &= fabsf(g_ifx_out[0][i] - 0.1f * g_ifx_in[0][i - by]) < 1e-4f &&
+                fabsf(g_ifx_out[1][i] - 0.1f * g_ifx_in[1][i - by]) < 1e-4f;
+      }
+      CHECK(same);
+      /* pushed far over, it never passes the ceiling, and comes close, less
+       * so when it counts what is between the samples */
+      v[LE_IFX_LIM_GAIN] = 24.0f;
+      v[LE_IFX_LIM_CEILING] = -6.0f;
+      ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+      const float peak = ifx_peak(g_ifx_out, N);
+      CHECK(peak < 0.50119f * 1.001f && peak > (k / 2 == 2 ? 0.3f : 0.4f));
+      v[LE_IFX_LIM_CEILING] = -0.3f;
+    }
+  }
+  /* Maximize brings what it holds under the threshold up to the output */
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  v[LE_IFX_LIM_MAXIMIZE] = 1.0f;
+  v[LE_IFX_LIM_THRESHOLD] = -20.0f;
+  ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) <= 1.0f && ifx_peak(g_ifx_out, N) > 0.9f);
+  /* after a peak the gain comes back with the release, in each way it can */
+  CHECK(le_inst_fx_defaults(LE_INST_FX_LIMITER, v, LE_IFX_LIM_PARAMS) == LE_OK);
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = (i < 2400 ? 4.0f : 0.1f) * (i % 2 == 0 ? 1.0f : -1.0f);
+  }
+  v[LE_IFX_LIM_RELEASE] = 50.0f;
+  for (int k = 0; k < 4; ++k) {
+    v[LE_IFX_LIM_AUTO_RELEASE] = (float)(k / 2);
+    v[LE_IFX_LIM_LEGACY] = (float)(k % 2);
+    ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+    CHECK(fabsf(g_ifx_out[0][2700]) < 0.09f);
+    CHECK(fabsf(g_ifx_out[0][N - 1]) > (k < 2 ? 0.099f : 0.07f));
+  }
+  /* silence in, silence out */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  ifx_run(LE_INST_FX_LIMITER, v, NULL, 48000, N, 64, 0.0f, g_ifx_out);
+  CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+}
+
 static void test_instrument_fx_reverb(void) {
   printf("test_instrument_fx_reverb\n");
   enum { N = 48000 };
@@ -665,4 +730,5 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_channel_eq();
   test_instrument_fx_chorus();
   test_instrument_fx_phaser();
+  test_instrument_fx_limiter();
 }

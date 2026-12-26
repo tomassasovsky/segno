@@ -4949,6 +4949,8 @@ const int LE_INST_FX_CHORUS = 6;
 
 const int LE_INST_FX_DELAY = 3;
 
+const int LE_INST_FX_LIMITER = 8;
+
 const int LE_INST_FX_MAX = 24;
 
 const int LE_INST_FX_MAX_PARAMS = 48;
@@ -7728,6 +7730,74 @@ enum le_ifx_delay_param {
     27 => LE_IFX_DELAY_ECO,
     28 => LE_IFX_DELAY_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_delay_param: $value'),
+  };
+}
+
+/// LE_INST_FX_LIMITER's parameters: each one's range, then its default. It
+/// plays 64 to 262 frames late up to 80 kHz, with its look-ahead.
+enum le_ifx_limiter_param {
+  LE_IFX_LIM_ON(0),
+
+  /// the input's, -24..24 dB, 0
+  LE_IFX_LIM_GAIN(1),
+
+  /// without Maximize, -24..0 dB, -0.3
+  LE_IFX_LIM_CEILING(2),
+
+  /// 0.01..3000 ms, 100
+  LE_IFX_LIM_RELEASE(3),
+
+  /// 0
+  LE_IFX_LIM_AUTO_RELEASE(4),
+
+  /// of left and right, 0..1, 1
+  LE_IFX_LIM_LINK(5),
+
+  /// of middle and sides, 0..1, 0
+  LE_IFX_LIM_LINK_MID_SIDE(6),
+
+  /// 0..2 for 64, 128 and 256 frames, 0
+  LE_IFX_LIM_LOOKAHEAD(7),
+
+  /// 0 left and right, 1 middle and sides; 0
+  LE_IFX_LIM_ROUTING(8),
+
+  /// 0 Standard, 1 Soft Clip, 2 True Peak; 0
+  LE_IFX_LIM_MODE(9),
+
+  /// 0
+  LE_IFX_LIM_MAXIMIZE(10),
+
+  /// Maximize's, -24..0 dB, -0.3
+  LE_IFX_LIM_THRESHOLD(11),
+
+  /// Maximize's, -24..0 dB, 0
+  LE_IFX_LIM_OUTPUT(12),
+
+  /// the release of older versions, 0
+  LE_IFX_LIM_LEGACY(13),
+  LE_IFX_LIM_PARAMS(14);
+
+  final int value;
+  const le_ifx_limiter_param(this.value);
+
+  static le_ifx_limiter_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_LIM_ON,
+    1 => LE_IFX_LIM_GAIN,
+    2 => LE_IFX_LIM_CEILING,
+    3 => LE_IFX_LIM_RELEASE,
+    4 => LE_IFX_LIM_AUTO_RELEASE,
+    5 => LE_IFX_LIM_LINK,
+    6 => LE_IFX_LIM_LINK_MID_SIDE,
+    7 => LE_IFX_LIM_LOOKAHEAD,
+    8 => LE_IFX_LIM_ROUTING,
+    9 => LE_IFX_LIM_MODE,
+    10 => LE_IFX_LIM_MAXIMIZE,
+    11 => LE_IFX_LIM_THRESHOLD,
+    12 => LE_IFX_LIM_OUTPUT,
+    13 => LE_IFX_LIM_LEGACY,
+    14 => LE_IFX_LIM_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_limiter_param: $value'),
   };
 }
 
