@@ -50,7 +50,9 @@ class FixturePreset {
   /// Where it was found.
   final String root;
 
-  /// Whether it is a rack (which never plays).
+  /// Whether it is a rack. One for an instrument rack
+  /// (`InstrumentGroupDevice`) holds a Drift and plays, unless [unreadable];
+  /// any other holds nothing.
   final bool rack;
 
   /// Whether one of its values cannot be read.
@@ -158,10 +160,39 @@ PresetScan fixtureScan(
                     'Filter_Frequency': const StoredValue('loud'),
                 },
                 unread: const [],
+                rack: p.rack && p.device == 'InstrumentGroupDevice'
+                    ? _driftRack(parameters, p)
+                    : null,
               ),
             ),
       ]);
     };
+
+/// What the instrument rack [preset] holds: one chain with a Drift.
+RackContents _driftRack(
+  List<AbletonParameter> parameters,
+  FixturePreset preset,
+) => RackContents(
+  values: const {'On': StoredValue('true')},
+  chains: [
+    RackChain(
+      name: '',
+      soloed: false,
+      zone: const {},
+      mixer: const {},
+      devices: [
+        AbletonPreset(
+          device: preset.unreadable ? 'A device Segno lacks' : 'Drift',
+          kind: PresetKind.device,
+          name: '',
+          folderPath: const [],
+          values: driftStored(parameters, shift: preset.shift),
+          unread: const [],
+        ),
+      ],
+    ),
+  ],
+);
 
 /// An Ableton library listing [presets] on Internal and, while [drives]
 /// lists it, on [stageKit].
@@ -218,13 +249,32 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
       device: device,
       folder: '',
     ),
-  // A rack, under a device this build does not play.
+  // A rack that does not play.
   const FixturePreset(
     'Kit One',
     device: 'InstrumentGroupDevice',
     folder: '',
     rack: true,
+    unreadable: true,
   ),
+];
+
+/// Instrument racks, one of them with a device Segno lacks.
+final List<FixturePreset> rackPresets = [
+  for (final (name, plays) in [
+    ('Amber Pad', true),
+    ('Glass Room', true),
+    ('Night Bells', false),
+    ('Slow Tide', true),
+    ('Warm Echo', true),
+  ])
+    FixturePreset(
+      name,
+      device: 'InstrumentGroupDevice',
+      folder: 'Pads',
+      rack: true,
+      unreadable: !plays,
+    ),
 ];
 
 /// A sound of [device] for its editor's screens: every switch on, every
