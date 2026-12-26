@@ -212,6 +212,7 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
     erased = 1;
   }
   if (erased) left = le_mem_free(e); /* nothing says how long they were */
+  int freed = 0;
   for (int32_t c = 0; c < e->track_count && left < bytes; ++c) {
     if (le_mem_track_busy(e, c)) continue;
     le_track* t = &e->tracks[c];
@@ -226,9 +227,14 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
       }
       left += le_mem_slot_bytes(e, c, s, load_i32(&t->lanes[0].a_len));
       le_mem_free_slot(e, c, s);
+      freed = 1;
     }
   }
-  return left;
+  if (!freed || left >= bytes) return left;
+  /* Nor how far a buffer as long as the longest take was filled, once its
+   * track is EMPTY: that one was counted as nothing. */
+  const int64_t now = le_mem_free(e);
+  return now > left ? now : left;
 }
 
 /* ---- the plan ---- */
