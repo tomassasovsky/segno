@@ -31,6 +31,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -46,6 +47,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -2938,6 +2940,13 @@ void main() {
     'backing',
     'backing_panel',
     'backing_panel_es',
+    'backing_panel_es_large',
+    'backing_panel_empty',
+    'backing_panel_long',
+    'backing_panel_drag',
+    'backing_panel_clear',
+    'backing_panel_remove',
+    'backing_panel_remove_es_large',
     'rec',
     'rec_low_space',
     'rec_dropouts',
@@ -2959,7 +2968,34 @@ void main() {
       if (scene.startsWith('backing') ||
           scene.startsWith('menu_backing') ||
           (scene.startsWith('rec') && scene.endsWith('_backing'))) {
-        backing = stageBacking(const BackingCubitState(backing: backingFiles));
+        backing = stageBacking(
+          BackingCubitState(
+            backing: switch (scene) {
+              'backing_panel_empty' => const BackingState(),
+              'backing_panel_long' ||
+              'backing_panel_drag' => backingFiles.copyWith(
+                prepared: const [
+                  groove,
+                  BackingItem(digest: 'b', name: 'Slow blues in E'),
+                  BackingItem(digest: 'c', name: 'Old take'),
+                  BackingItem(
+                    digest: 'd',
+                    name:
+                        'Evening lights, the long version with the '
+                        'strings.wav',
+                  ),
+                  BackingItem(digest: 'e', name: 'Encore'),
+                  BackingItem(digest: 'f', name: 'Walk-out music'),
+                ],
+                lengths: const {
+                  'b': Duration(minutes: 4, seconds: 5),
+                  'd': Duration(minutes: 12, seconds: 30),
+                },
+              ),
+              _ => backingFiles,
+            },
+          ),
+        );
         backingMix = stageBackingMix(
           const BackingMixState(
             mix: BackingMix(outputMask: 0x3),
@@ -2980,7 +3016,7 @@ void main() {
       }
       await pump(
         tester,
-        locale: scene.endsWith('_es') ? const Locale('es') : null,
+        locale: scene.contains('_es') ? const Locale('es') : null,
         largeText: scene.endsWith('_large'),
       );
       if (scene.startsWith('effects_failed')) {
@@ -3012,10 +3048,31 @@ void main() {
         );
       }
       if (scene.startsWith('backing_panel')) {
-        await tester.tap(find.byKey(const Key('stage_backing_pill')));
+        StageBackingPanelHost.show();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      final asks = scene.startsWith('backing_panel_clear')
+          ? 'stage_backing_clear'
+          : scene.startsWith('backing_panel_remove')
+          ? 'stage_backing_remove_1'
+          : null;
+      if (asks != null) {
+        await tester.tap(find.byKey(Key(asks)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      if (scene == 'backing_panel_drag') {
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byType(ReorderGrip).first),
+        );
+        addTearDown(drag.cancel);
+        for (var step = 0; step < 9; step++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await drag.moveBy(const Offset(0, 10));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
       }
       if (scene.startsWith('menu')) {
         // The menu's two cards: Record performance and Backing track.
