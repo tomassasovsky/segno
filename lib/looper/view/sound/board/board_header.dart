@@ -15,6 +15,7 @@ class BoardButton extends StatelessWidget {
     this.glyphSize = 36,
     this.picture = false,
     this.on = false,
+    this.eases = false,
     this.semanticLabel,
     super.key,
   });
@@ -37,6 +38,9 @@ class BoardButton extends StatelessWidget {
   /// Whether it is lit.
   final bool on;
 
+  /// Whether it eases to the width of what it says.
+  final bool eases;
+
   /// What it does.
   final VoidCallback? onTap;
 
@@ -46,6 +50,25 @@ class BoardButton extends StatelessWidget {
     final ink = on
         ? context.soundBoardPalette.onInk
         : context.soundBoardPalette.label;
+    final face = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 14,
+      children: [
+        if (glyph != null)
+          BoardGlyphView(glyph: glyph, color: ink, size: glyphSize),
+        if (!picture)
+          AppText(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              color: ink,
+              fontSize: 26,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+      ],
+    );
     return BoardTap(
       semanticLabel: semanticLabel ?? label,
       selected: on ? true : null,
@@ -59,25 +82,15 @@ class BoardButton extends StatelessWidget {
         height: 80,
         constraints: const BoxConstraints(minWidth: 80),
         padding: EdgeInsets.symmetric(horizontal: picture ? 0 : 22),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 14,
-          children: [
-            if (glyph != null)
-              BoardGlyphView(glyph: glyph, color: ink, size: glyphSize),
-            if (!picture)
-              AppText(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w600,
-                ),
+        // An AnimatedSize that takes no time asks for a layout during its own.
+        child: !eases || MediaQuery.disableAnimationsOf(context)
+            ? face
+            : AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: boardEase,
+                alignment: Alignment.centerLeft,
+                child: face,
               ),
-          ],
-        ),
       ),
     );
   }
@@ -202,7 +215,21 @@ class BoardHeader extends StatelessWidget {
               ),
             ),
             if (footswitch != null)
-              _FootswitchButton(key: footswitch.key, footswitch: footswitch),
+              KeyedSubtree(
+                key: footswitch.key,
+                child: BoardButton(
+                  key: const Key('board_whole_footswitch'),
+                  label: footswitch.name ?? l10n.boardFootswitch,
+                  semanticLabel: [
+                    l10n.boardFootswitch,
+                    ?footswitch.name,
+                  ].join(', '),
+                  glyph: BoardGlyph.footswitch,
+                  on: footswitch.open,
+                  eases: true,
+                  onTap: footswitch.onTap,
+                ),
+              ),
             if (solo != null)
               BoardButton(
                 key: const Key('board_solo'),
@@ -232,35 +259,6 @@ class BoardHeader extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Opens the footswitches of the whole board, and eases to the width of what
-/// it says.
-class _FootswitchButton extends StatelessWidget {
-  const new({required this.footswitch, super.key});
-
-  final BoardWholeFootswitch footswitch;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final button = BoardButton(
-      key: const Key('board_whole_footswitch'),
-      label: footswitch.name ?? l10n.boardFootswitch,
-      semanticLabel: [l10n.boardFootswitch, ?footswitch.name].join(', '),
-      glyph: BoardGlyph.footswitch,
-      on: footswitch.open,
-      onTap: footswitch.onTap,
-    );
-    // An AnimatedSize that takes no time asks for a layout during its own.
-    if (MediaQuery.disableAnimationsOf(context)) return button;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 200),
-      curve: boardEase,
-      alignment: Alignment.centerRight,
-      child: button,
     );
   }
 }
