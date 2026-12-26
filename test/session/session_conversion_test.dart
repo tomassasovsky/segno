@@ -124,6 +124,7 @@ void main() {
     'v29_rack_sound',
     'v30_rack_chains',
     'v31_loop_quantize',
+    'v32_layers',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -141,7 +142,7 @@ void main() {
       );
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v31') ? isNull : isNotNull,
+        name.startsWith('v32') ? isNull : isNotNull,
       );
     });
   }

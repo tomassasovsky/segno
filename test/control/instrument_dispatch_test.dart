@@ -2,7 +2,7 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart'
-    show SoundFamily;
+    show MidiNoteInput, SoundFamily;
 import 'package:looper_repository/looper_repository.dart' show EngineConfig;
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_availability.dart';
@@ -74,6 +74,44 @@ void main() {
   }
 
   group('a Custom footswitch', () {
+    test('Next and Previous instrument change the one the keyboard plays, and '
+        'are told when there is only one', () async {
+      String? chosen() => rig.instruments.state.chosen?.name;
+      const usb = MidiNoteInput(enabled: true, deviceId: 'usb');
+      await rig.settings.setMidiInput(keys, usb);
+      await custom(
+        const ControlGesturePair(
+          press: CommandAction(ControlCommand.instrumentNext),
+        ),
+      );
+      Future<void> stomp() async {
+        await foot(down: true);
+        await foot(down: false);
+      }
+
+      await stomp();
+      expect(chosen(), 'Electric keys');
+      expect(control.cubit.state.assignedActionFailure, 1);
+
+      await rig.settings.add(soundId: 'pad', name: 'Pad');
+      await rig.settings.setMidiInput(
+        rig.settings.confirmed.instruments.last.id,
+        usb,
+      );
+      await stomp();
+      expect(chosen(), 'Pad');
+      await stomp();
+      expect(chosen(), 'Electric keys');
+      await custom(
+        const ControlGesturePair(
+          press: CommandAction(ControlCommand.instrumentPrevious),
+        ),
+      );
+      await stomp();
+      expect(chosen(), 'Pad');
+      expect(control.cubit.state.assignedActionFailure, 1);
+    });
+
     test('While held sounds the chord until the foot lifts', () async {
       await custom(
         ControlGesturePair(press: note(InstrumentHold.held, [60, 64, 67])),

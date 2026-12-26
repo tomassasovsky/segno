@@ -268,6 +268,7 @@ void main() {
               sound: SessionPatchSound(soundId: 'pad', params: params),
               midi: SessionMidiInput(
                 enabled: true,
+                layer: false,
                 low: 0,
                 high: 127,
                 remaps: remaps,
@@ -340,7 +341,12 @@ void main() {
                   ),
                 ],
               ),
-              midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
+              midi: const SessionMidiInput(
+                enabled: false,
+                layer: false,
+                low: 0,
+                high: 127,
+              ),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
               buttonNotes: const [60],
             ),

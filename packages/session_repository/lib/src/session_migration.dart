@@ -101,6 +101,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   28: _addSoundParts,
   29: _addSoundChains,
   30: _addLoopQuantize,
+  31: _addLayers,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -664,6 +665,22 @@ void _addLoopQuantize(Map<String, dynamic> m, SessionMigrationContext c) {
   });
   _fill(m, c, 'trackLoopQuantizeOverrides', <String, dynamic>{});
   _fill(m, c, 'loopQuantizeBypass', false);
+}
+
+/// 31 → 32: an instrument says whether the keyboard always plays it
+/// (SEG-308). None of an older session's does.
+void _addLayers(Map<String, dynamic> m, SessionMigrationContext c) {
+  final instruments = m['instruments'];
+  if (instruments is! Map<String, dynamic>) return;
+  for (final definition in _list(
+    instruments,
+    'definitions',
+  ).cast<Map<String, dynamic>>()) {
+    final midi = definition['midi'];
+    if (midi is! Map<String, dynamic>) continue;
+    midi['layer'] = false;
+    c.note('instruments[${definition['slot']}].midi.layer', 'defaulted');
+  }
 }
 
 // ---- shared pieces ----

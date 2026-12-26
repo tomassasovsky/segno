@@ -73,6 +73,7 @@ class MidiNoteInput extends Equatable {
   /// Creates a [MidiNoteInput].
   const new({
     this.enabled = false,
+    this.layer = false,
     this.deviceId,
     this.channel,
     this.low = 0,
@@ -83,6 +84,7 @@ class MidiNoteInput extends Equatable {
   /// Decodes [json]; throws [FormatException] when it is malformed.
   factory fromJson(Map<String, dynamic> json) => MidiNoteInput(
     enabled: json['enabled'] == true,
+    layer: json['layer'] == true,
     deviceId: json['deviceId'] as String?,
     channel: json['channel'] as int?,
     low: json['low'] as int? ?? 0,
@@ -95,6 +97,10 @@ class MidiNoteInput extends Equatable {
 
   /// Whether the device plays this instrument at all.
   final bool enabled;
+
+  /// Whether the device always plays this instrument. Without it, only while
+  /// it is the one the keyboard plays (`InstrumentsState.chosen`).
+  final bool layer;
 
   /// The MIDI device (its inventory id), or null for none chosen.
   final String? deviceId;
@@ -114,6 +120,7 @@ class MidiNoteInput extends Equatable {
   /// This input with the named fields replaced.
   MidiNoteInput copyWith({
     bool? enabled,
+    bool? layer,
     String? deviceId,
     int? channel,
     bool clearChannel = false,
@@ -122,6 +129,7 @@ class MidiNoteInput extends Equatable {
     List<NoteRemap>? remaps,
   }) => MidiNoteInput(
     enabled: enabled ?? this.enabled,
+    layer: layer ?? this.layer,
     deviceId: deviceId ?? this.deviceId,
     channel: clearChannel ? null : channel ?? this.channel,
     low: low ?? this.low,
@@ -132,6 +140,7 @@ class MidiNoteInput extends Equatable {
   /// The JSON form.
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
+    'layer': layer,
     if (deviceId != null) 'deviceId': deviceId,
     if (channel != null) 'channel': channel,
     'low': low,
@@ -140,7 +149,15 @@ class MidiNoteInput extends Equatable {
   };
 
   @override
-  List<Object?> get props => [enabled, deviceId, channel, low, high, remaps];
+  List<Object?> get props => [
+    enabled,
+    layer,
+    deviceId,
+    channel,
+    low,
+    high,
+    remaps,
+  ];
 }
 
 /// One computer-key row: a key that plays [notes].

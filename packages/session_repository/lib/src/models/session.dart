@@ -1258,8 +1258,9 @@ class Session {
   /// (SEG-109) a Live device's sound keeps its wavetables, samples and
   /// effects. Since 30 (SEG-109) it keeps the chains and returns of a rack
   /// that plays several side by side, and its effects' samples. Since 31
-  /// (SEG-306) it carries the Quantize settings and their bypass.
-  static const int formatVersion = 31;
+  /// (SEG-306) it carries the Quantize settings and their bypass. Since 32
+  /// (SEG-308) an instrument says whether it is a layer.
+  static const int formatVersion = 32;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';

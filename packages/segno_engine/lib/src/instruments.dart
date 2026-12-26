@@ -660,6 +660,7 @@ class InstrumentRoute {
   /// Creates an [InstrumentRoute].
   const new({
     required this.midiEnabled,
+    this.resting = false,
     this.port = 0,
     this.channel = 0,
     this.low = 0,
@@ -672,6 +673,11 @@ class InstrumentRoute {
 
   /// Whether the slot plays MIDI at all (ordinary notes and remaps).
   final bool midiEnabled;
+
+  /// Whether the slot starts nothing from MIDI for now while the notes it
+  /// already holds go on until they are let go: another instrument has the
+  /// keyboard.
+  final bool resting;
 
   /// The engine MIDI port its ordinary notes come from.
   final int port;
@@ -701,6 +707,7 @@ class InstrumentRoute {
   bool operator ==(Object other) =>
       other is InstrumentRoute &&
       other.midiEnabled == midiEnabled &&
+      other.resting == resting &&
       other.port == port &&
       other.channel == channel &&
       other.low == low &&
@@ -710,6 +717,7 @@ class InstrumentRoute {
   @override
   int get hashCode => Object.hash(
     midiEnabled,
+    resting,
     port,
     channel,
     low,

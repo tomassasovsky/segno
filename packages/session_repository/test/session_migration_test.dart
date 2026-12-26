@@ -35,6 +35,13 @@ const _quantizeOff = <String, dynamic>{
   'loopQuantizeBypass': false,
 };
 
+/// What every schema before 32 (SEG-308) leaves of its three instruments: none
+/// is a layer.
+final List<String> _layerNotes = [
+  for (var slot = 0; slot < 3; slot++)
+    'instruments[$slot].midi.layer: defaulted',
+];
+
 /// The player's settings at open time: what a conversion keeps for the
 /// settings master held as global preferences.
 const _live = SessionSettings(
@@ -133,6 +140,21 @@ void main() {
       'tracks[$channel].transposeSemitones: defaulted to 0',
   ];
 
+  /// [manifest] with no instrument a layer (SEG-308), where the current schema
+  /// writes it.
+  Map<String, dynamic> withoutLayers(Map<String, dynamic> manifest) {
+    final instruments = manifest['instruments'] as Map<String, dynamic>;
+    for (final definition in instruments['definitions'] as List) {
+      final midi = (definition as Map)['midi'] as Map<String, dynamic>;
+      definition['midi'] = {
+        'enabled': midi['enabled'],
+        'layer': false,
+        ...midi,
+      };
+    }
+    return manifest;
+  }
+
   /// [original] as the current schema opens it: every instrument's buttons
   /// play C3, the session carries no pedal map (SEG-197), and it plays at the
   /// recorded speed and pitch.
@@ -144,6 +166,7 @@ void main() {
     for (final definition in instruments['definitions'] as List) {
       (definition as Map)['buttonNotes'] = [60];
     }
+    withoutLayers(converted);
     return withRhythmTrack(atRecordedPitch(converted));
   }
 
@@ -771,6 +794,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -788,7 +812,7 @@ void main() {
       expect(conversion!.fromVersion, 22);
       expect(
         conversion.manifest,
-        withRhythmTrack(atRecordedPitch(original))
+        withRhythmTrack(atRecordedPitch(withoutLayers(original)))
           ..remove('pedalBindings')
           ..['trackNames'] = <String, dynamic>{}
           ..['trackMonitorThrough'] = <String, dynamic>{}
@@ -803,6 +827,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
     });
@@ -818,7 +843,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 23);
       expect(conversion.manifest, <String, dynamic>{
-        ...withRhythmTrack(atRecordedPitch(original)),
+        ...withRhythmTrack(atRecordedPitch(withoutLayers(original))),
         'trackNames': {'0': 'Guitar', '4': 'Coro 2'},
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
@@ -831,6 +856,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.trackNames, names);
       final current = await repo().read(copyFixture('v24_track_names'));
@@ -844,7 +870,7 @@ void main() {
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion!.fromVersion, 26);
       expect(conversion.manifest, <String, dynamic>{
-        ...original,
+        ...withoutLayers(original),
         'version': Session.formatVersion,
         'rhythmTracks': [0],
         'defaultFadePasses': 1.0,
@@ -856,6 +882,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.rhythmTracks, {0});
     });
@@ -914,7 +941,7 @@ void main() {
       );
       expect(conversion!.fromVersion, 24);
       expect(conversion.manifest, <String, dynamic>{
-        ...withRhythmTrack(atRecordedPitch(original)),
+        ...withRhythmTrack(atRecordedPitch(withoutLayers(original))),
         'trackMonitorThrough': <String, dynamic>{},
         'version': Session.formatVersion,
       });
@@ -925,6 +952,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
@@ -934,7 +962,7 @@ void main() {
       expect(
         bundle.session.toJson(),
         {
-          ...withRhythmTrack(atRecordedPitch(current)),
+          ...withRhythmTrack(atRecordedPitch(withoutLayers(current))),
           'trackMonitorThrough': <String, dynamic>{},
           'version': Session.formatVersion,
         }..remove('inputSetup'),
@@ -950,7 +978,10 @@ void main() {
       expect(
         conversion.manifest,
         withRhythmTrack(
-          atRecordedPitch({...original, 'version': Session.formatVersion}),
+          atRecordedPitch({
+            ...withoutLayers(original),
+            'version': Session.formatVersion,
+          }),
         ),
       );
       expect(conversion.changes, isEmpty);
@@ -959,6 +990,7 @@ void main() {
         _rhythmNote,
         ..._fadePassNotes,
         ..._quantizeNotes,
+        ..._layerNotes,
       ]);
       expect(bundle.session.speed, SpeedFactor.normal);
       expect(bundle.session.transposeBypass, isFalse);
@@ -974,7 +1006,11 @@ void main() {
         copyFixture('v27_rhythm_tracks'),
       );
       expect(conversion!.fromVersion, 27);
-      expect(conversion.notes, [..._fadePassNotes, ..._quantizeNotes]);
+      expect(conversion.notes, [
+        ..._fadePassNotes,
+        ..._quantizeNotes,
+        ..._layerNotes,
+      ]);
       expect(bundle.session.defaultFadeDurationMs, 6000);
       expect(bundle.session.trackFadeDurationOverrides, {1: 2500});
       expect(bundle.session.defaultFadePasses, 1);
@@ -989,11 +1025,11 @@ void main() {
         final (:bundle, :conversion) = await repo().open(dir);
         expect(conversion!.fromVersion, 28);
         expect(conversion.manifest, {
-          ...original,
+          ...withoutLayers(original),
           ..._quantizeOff,
           'version': Session.formatVersion,
         });
-        expect(conversion.notes, _quantizeNotes);
+        expect(conversion.notes, [..._quantizeNotes, ..._layerNotes]);
         final sound =
             bundle.session.instruments.definitions[2].sound
                 as SessionAbletonSound;
@@ -1009,11 +1045,11 @@ void main() {
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion!.fromVersion, 29);
       expect(conversion.manifest, {
-        ...original,
+        ...withoutLayers(original),
         ..._quantizeOff,
         'version': Session.formatVersion,
       });
-      expect(conversion.notes, _quantizeNotes);
+      expect(conversion.notes, [..._quantizeNotes, ..._layerNotes]);
       final sound =
           bundle.session.instruments.definitions[2].sound
               as SessionAbletonSound;
@@ -1033,22 +1069,44 @@ void main() {
       );
       expect(conversion!.fromVersion, 30);
       expect(conversion.manifest, {
-        ...original,
+        ...withoutLayers(original),
         ..._quantizeOff,
         'version': Session.formatVersion,
       });
-      expect(conversion.notes, _quantizeNotes);
+      expect(conversion.notes, [..._quantizeNotes, ..._layerNotes]);
       expect(bundle.session.defaultLoopQuantize, LoopQuantize.off);
       expect(bundle.session.trackLoopQuantizeOverrides, isEmpty);
       expect(bundle.session.loopQuantizeBypass, isFalse);
     });
 
-    test('the current schema opens with no conversion', () async {
+    test('schema 31 opens with none of its instruments a layer '
+        '(SEG-308)', () async {
       final dir = copyFixture('v31_loop_quantize');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 31);
+      expect(conversion.manifest, {
+        ...withoutLayers(original),
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, _layerNotes);
+      expect(
+        bundle.session.instruments.definitions.map((i) => i.midi.layer),
+        everyElement(isFalse),
+      );
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v32_layers');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
       expect(bundle.session, Session.fromJson(manifestOf(dir)));
+      expect(bundle.session.instruments.definitions.map((i) => i.midi.layer), [
+        false,
+        true,
+        false,
+      ]);
       expect(bundle.session.rhythmTracks, {0, 2});
       expect(bundle.session.defaultFadePasses, 0.5);
       expect(bundle.session.trackFadePassOverrides, {2: 4.0});
@@ -1224,6 +1282,8 @@ void main() {
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
+        (m) => (_first((m['instruments'] as Map)['definitions'])['midi'] as Map)
+            .remove('layer'),
         (m) => m.remove('trackNames'),
         (m) => m['trackNames'] = {'8': 'Out of range'},
         (m) => m['trackNames'] = {'0': 1},
@@ -1238,7 +1298,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v31_loop_quantize'));
+        final manifest = manifestOf(copyFixture('v32_layers'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

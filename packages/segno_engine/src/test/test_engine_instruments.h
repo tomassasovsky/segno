@@ -1369,6 +1369,61 @@ static void test_midi_routing_route_change_clears_expression(void) {
   le_engine_destroy(e);
 }
 
+/* A resting instrument starts nothing, and what it holds goes on to its own
+ * release (SEG-308): the note, the sustain and the wheels let go where they
+ * were taken. */
+static void test_midi_routing_resting_keeps_held_notes(void) {
+  printf("test_midi_routing_resting_keeps_held_notes\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = (le_synth*)e->synth;
+  ins_capture c;
+  ins_attach(e, &c, 0);
+  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
+  CHECK(le_engine_set_instrument(e, 1, syn_patch("keys"), NULL) == LE_OK);
+  le_inst_routes r;
+  memset(&r, 0, sizeof(r));
+  ins_route(&r, 0, 0, 0);
+  ins_route(&r, 1, 0, 0);
+  r.inst[1].resting = 2;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_ERR_INVALID);
+  r.inst[1].resting = 1;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
+  ins_run(e, 64, 64, 0, NULL);
+  ins_send(&c, 0xE0, 0x7F, 0x7F);
+  ins_send(&c, 0xB0, 1, 127);
+  ins_send(&c, 0x90, 60, 100);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(ins_held(e, 0) == 1 && ins_held(e, 1) == 0);
+  /* the keyboard goes to the other: the held note and its bend stay */
+  r.inst[0].resting = 1;
+  r.inst[1].resting = 0;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(ins_held(e, 0) == 1 && s->inst[0].bend > 0.99f);
+  ins_send(&c, 0x90, 64, 100);
+  ins_send(&c, 0xB0, 1, 64); /* a wheel moving is the other's alone */
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(ins_held(e, 0) == 1 && ins_held(e, 1) == 1);
+  CHECK(s->inst[0].mod == 1.0f && s->inst[1].mod > 0.4f);
+  /* let go, the bend reaches both */
+  ins_send(&c, 0xE0, 0, 64);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(s->inst[0].bend == 0.0f && s->inst[0].mod == 1.0f);
+  ins_send(&c, 0x80, 60, 0);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(ins_held(e, 0) == 0 && ins_held(e, 1) == 1);
+  /* back again: it starts from neutral, not from where its wheel was */
+  r.inst[0].resting = 0;
+  r.inst[1].resting = 1;
+  CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(s->inst[0].mod == 0.0f);
+  ins_send(&c, 0x90, 67, 100);
+  ins_run(e, 64, 64, 0, NULL);
+  CHECK(ins_held(e, 0) == 1 && ins_held(e, 1) == 1);
+  le_engine_destroy(e);
+}
+
 /* A held remapped controller suppresses its repeat on that instrument only:
  * another instrument's ordinary handling of the same controller goes on
  * (review L1). */
@@ -1545,6 +1600,7 @@ static void run_instrument_tests(void) {
   test_midi_routing_publish();
   test_instrument_chord_on();
   test_midi_routing_route_change_clears_expression();
+  test_midi_routing_resting_keeps_held_notes();
   test_midi_routing_held_remap_is_per_instrument();
   test_midi_routing_note_meets_patch_posted_before_it();
 }
