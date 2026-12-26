@@ -5113,7 +5113,7 @@ const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
 
-const int LE_INST_FX_MAX_PARAMS = 96;
+const int LE_INST_FX_MAX_PARAMS = 240;
 
 const int LE_INST_FX_MIXER = 1;
 
@@ -5138,6 +5138,8 @@ const int LE_INST_FX_PHASER = 7;
 const int LE_INST_FX_REDUX = 14;
 
 const int LE_INST_FX_REVERB = 4;
+
+const int LE_INST_FX_ROAR = 35;
 
 const int LE_INST_FX_SATURATOR = 2;
 
@@ -10519,6 +10521,390 @@ enum le_ifx_reverb_param {
     32 => LE_IFX_REVERB_DRY_WET,
     33 => LE_IFX_REVERB_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_reverb_param: $value'),
+  };
+}
+
+/// LE_INST_FX_ROAR's parameters: each one's range, then its default.
+enum le_ifx_roar_param {
+  LE_IFX_ROA_ON(0),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_INPUT(1),
+
+  /// less below and more above, -1..1, 0
+  LE_IFX_ROA_TONE(2),
+
+  /// 80..2000 Hz, 180
+  LE_IFX_ROA_TONE_HZ(3),
+
+  /// the tone is undone after the stages, 0
+  LE_IFX_ROA_COLOR(4),
+
+  /// single, serial, parallel, multi band, mid side, feedback, 0..5; 0
+  LE_IFX_ROA_ROUTING(5),
+
+  /// of the first two stages, 0..1, 0.5
+  LE_IFX_ROA_BLEND(6),
+
+  /// 20..5000 Hz, 200
+  LE_IFX_ROA_LOW_HZ(7),
+
+  /// 200..18000 Hz, 2000
+  LE_IFX_ROA_HIGH_HZ(8),
+
+  /// a stage that is off is silent, 1
+  LE_IFX_ROA_ON_1(9),
+
+  /// 1
+  LE_IFX_ROA_SHAPER_ON_1(10),
+
+  /// the curve, 0..11, 0
+  LE_IFX_ROA_SHAPER_1(11),
+
+  /// 0..1, 0
+  LE_IFX_ROA_AMOUNT_1(12),
+
+  /// -1..1, 0
+  LE_IFX_ROA_BIAS_1(13),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_TRIM_1(14),
+
+  /// 1
+  LE_IFX_ROA_FILTER_ON_1(15),
+
+  /// low, band and high pass, notch, peak, morph, comb, resampling, dispersion, 0..8; 0
+  LE_IFX_ROA_FILTER_1(16),
+
+  /// 20..20000 Hz, 16000
+  LE_IFX_ROA_FREQUENCY_1(17),
+
+  /// 0..1, 0.1
+  LE_IFX_ROA_RESONANCE_1(18),
+
+  /// 0..1, 0
+  LE_IFX_ROA_MORPH_1(19),
+
+  /// a gain, 0.25..4, 1
+  LE_IFX_ROA_PEAK_1(20),
+
+  /// before the curve, 0
+  LE_IFX_ROA_FILTER_FIRST_1(21),
+
+  /// as of the first
+  LE_IFX_ROA_ON_2(22),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_2(23),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_2(24),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_2(25),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_2(26),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_2(27),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_2(28),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_2(29),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_2(30),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_2(31),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_2(32),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_2(33),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_2(34),
+
+  /// as of the first
+  LE_IFX_ROA_ON_3(35),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_3(36),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_3(37),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_3(38),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_3(39),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_3(40),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_3(41),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_3(42),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_3(43),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_3(44),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_3(45),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_3(46),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_3(47),
+
+  /// 0..1, 0
+  LE_IFX_ROA_FEEDBACK(48),
+
+  /// a time, a note value, a triplet, a dotted one, a pitch, 0..4; 0
+  LE_IFX_ROA_FEEDBACK_MODE(49),
+
+  /// 0.001..0.5 s, 0.018
+  LE_IFX_ROA_FEEDBACK_TIME(50),
+
+  /// 1/128 to a whole note, -7..0, -4
+  LE_IFX_ROA_FEEDBACK_SYNC(51),
+
+  /// a key, 12..84, 33
+  LE_IFX_ROA_FEEDBACK_NOTE(52),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_FEEDBACK_HZ(53),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_FEEDBACK_WIDTH(54),
+
+  /// 0
+  LE_IFX_ROA_FEEDBACK_INVERT(55),
+
+  /// it dies once the sound has stopped, 1
+  LE_IFX_ROA_FEEDBACK_GATE(56),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO1_TIME(57),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO1_HZ(58),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO1_SYNC(59),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO1_SIXTEENTHS(60),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO1_WAVE(61),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO1_MORPH(62),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO1_SMOOTH(63),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO2_TIME(64),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO2_HZ(65),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO2_SYNC(66),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO2_SIXTEENTHS(67),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO2_WAVE(68),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO2_MORPH(69),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO2_SMOOTH(70),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_NOISE_TIME(71),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_NOISE_HZ(72),
+
+  /// 1/64 to 8 bars, -6..3, -2
+  LE_IFX_ROA_NOISE_SYNC(73),
+
+  /// 1..64, 4
+  LE_IFX_ROA_NOISE_SIXTEENTHS(74),
+
+  /// smooth, wandering, held, brown, 0..3; 0
+  LE_IFX_ROA_NOISE_TYPE(75),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_NOISE_SMOOTH(76),
+
+  /// a gain, 1..63, 1
+  LE_IFX_ROA_ENV_AMOUNT(77),
+
+  /// 0..0.1 s, 0.001
+  LE_IFX_ROA_ENV_ATTACK(78),
+
+  /// 1
+  LE_IFX_ROA_ENV_HOLD(79),
+
+  /// 0.01..3 s, 0.1
+  LE_IFX_ROA_ENV_RELEASE(80),
+
+  /// 0..1, 0
+  LE_IFX_ROA_ENV_THRESHOLD(81),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_ENV_HZ(82),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_ENV_WIDTH(83),
+
+  /// of all four, 0..2, 1
+  LE_IFX_ROA_MODULATION(84),
+
+  /// note values and pitches move in whole steps, 1
+  LE_IFX_ROA_STEPPED(85),
+
+  /// 0..1, 0.25
+  LE_IFX_ROA_COMPRESSION(86),
+
+  /// it does not hear the bass, 1
+  LE_IFX_ROA_COMPRESSOR_PASS(87),
+
+  /// a gain, 0.004..4, 1
+  LE_IFX_ROA_OUTPUT(88),
+
+  /// 0..1, 1
+  LE_IFX_ROA_DRY_WET(89),
+
+  /// the curves run at a higher rate, 0
+  LE_IFX_ROA_HIGH_QUALITY(90),
+
+  /// from here on how much LFO 1, LFO 2, the envelope and the noise each move
+  /// INPUT, TONE, TONE_HZ and BLEND, AMOUNT, BIAS, TRIM, FREQUENCY, RESONANCE,
+  /// MORPH and PEAK of each stage, FEEDBACK, its time, HZ and WIDTH, OUTPUT,
+  /// DRY_WET, the rate and MORPH of each LFO, and the noise's rate: -1..1, 0
+  LE_IFX_ROA_MATRIX(91),
+  LE_IFX_ROA_MATRIX_LAST(234),
+  LE_IFX_ROA_PARAMS(235);
+
+  final int value;
+  const le_ifx_roar_param(this.value);
+
+  static le_ifx_roar_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ROA_ON,
+    1 => LE_IFX_ROA_INPUT,
+    2 => LE_IFX_ROA_TONE,
+    3 => LE_IFX_ROA_TONE_HZ,
+    4 => LE_IFX_ROA_COLOR,
+    5 => LE_IFX_ROA_ROUTING,
+    6 => LE_IFX_ROA_BLEND,
+    7 => LE_IFX_ROA_LOW_HZ,
+    8 => LE_IFX_ROA_HIGH_HZ,
+    9 => LE_IFX_ROA_ON_1,
+    10 => LE_IFX_ROA_SHAPER_ON_1,
+    11 => LE_IFX_ROA_SHAPER_1,
+    12 => LE_IFX_ROA_AMOUNT_1,
+    13 => LE_IFX_ROA_BIAS_1,
+    14 => LE_IFX_ROA_TRIM_1,
+    15 => LE_IFX_ROA_FILTER_ON_1,
+    16 => LE_IFX_ROA_FILTER_1,
+    17 => LE_IFX_ROA_FREQUENCY_1,
+    18 => LE_IFX_ROA_RESONANCE_1,
+    19 => LE_IFX_ROA_MORPH_1,
+    20 => LE_IFX_ROA_PEAK_1,
+    21 => LE_IFX_ROA_FILTER_FIRST_1,
+    22 => LE_IFX_ROA_ON_2,
+    23 => LE_IFX_ROA_SHAPER_ON_2,
+    24 => LE_IFX_ROA_SHAPER_2,
+    25 => LE_IFX_ROA_AMOUNT_2,
+    26 => LE_IFX_ROA_BIAS_2,
+    27 => LE_IFX_ROA_TRIM_2,
+    28 => LE_IFX_ROA_FILTER_ON_2,
+    29 => LE_IFX_ROA_FILTER_2,
+    30 => LE_IFX_ROA_FREQUENCY_2,
+    31 => LE_IFX_ROA_RESONANCE_2,
+    32 => LE_IFX_ROA_MORPH_2,
+    33 => LE_IFX_ROA_PEAK_2,
+    34 => LE_IFX_ROA_FILTER_FIRST_2,
+    35 => LE_IFX_ROA_ON_3,
+    36 => LE_IFX_ROA_SHAPER_ON_3,
+    37 => LE_IFX_ROA_SHAPER_3,
+    38 => LE_IFX_ROA_AMOUNT_3,
+    39 => LE_IFX_ROA_BIAS_3,
+    40 => LE_IFX_ROA_TRIM_3,
+    41 => LE_IFX_ROA_FILTER_ON_3,
+    42 => LE_IFX_ROA_FILTER_3,
+    43 => LE_IFX_ROA_FREQUENCY_3,
+    44 => LE_IFX_ROA_RESONANCE_3,
+    45 => LE_IFX_ROA_MORPH_3,
+    46 => LE_IFX_ROA_PEAK_3,
+    47 => LE_IFX_ROA_FILTER_FIRST_3,
+    48 => LE_IFX_ROA_FEEDBACK,
+    49 => LE_IFX_ROA_FEEDBACK_MODE,
+    50 => LE_IFX_ROA_FEEDBACK_TIME,
+    51 => LE_IFX_ROA_FEEDBACK_SYNC,
+    52 => LE_IFX_ROA_FEEDBACK_NOTE,
+    53 => LE_IFX_ROA_FEEDBACK_HZ,
+    54 => LE_IFX_ROA_FEEDBACK_WIDTH,
+    55 => LE_IFX_ROA_FEEDBACK_INVERT,
+    56 => LE_IFX_ROA_FEEDBACK_GATE,
+    57 => LE_IFX_ROA_LFO1_TIME,
+    58 => LE_IFX_ROA_LFO1_HZ,
+    59 => LE_IFX_ROA_LFO1_SYNC,
+    60 => LE_IFX_ROA_LFO1_SIXTEENTHS,
+    61 => LE_IFX_ROA_LFO1_WAVE,
+    62 => LE_IFX_ROA_LFO1_MORPH,
+    63 => LE_IFX_ROA_LFO1_SMOOTH,
+    64 => LE_IFX_ROA_LFO2_TIME,
+    65 => LE_IFX_ROA_LFO2_HZ,
+    66 => LE_IFX_ROA_LFO2_SYNC,
+    67 => LE_IFX_ROA_LFO2_SIXTEENTHS,
+    68 => LE_IFX_ROA_LFO2_WAVE,
+    69 => LE_IFX_ROA_LFO2_MORPH,
+    70 => LE_IFX_ROA_LFO2_SMOOTH,
+    71 => LE_IFX_ROA_NOISE_TIME,
+    72 => LE_IFX_ROA_NOISE_HZ,
+    73 => LE_IFX_ROA_NOISE_SYNC,
+    74 => LE_IFX_ROA_NOISE_SIXTEENTHS,
+    75 => LE_IFX_ROA_NOISE_TYPE,
+    76 => LE_IFX_ROA_NOISE_SMOOTH,
+    77 => LE_IFX_ROA_ENV_AMOUNT,
+    78 => LE_IFX_ROA_ENV_ATTACK,
+    79 => LE_IFX_ROA_ENV_HOLD,
+    80 => LE_IFX_ROA_ENV_RELEASE,
+    81 => LE_IFX_ROA_ENV_THRESHOLD,
+    82 => LE_IFX_ROA_ENV_HZ,
+    83 => LE_IFX_ROA_ENV_WIDTH,
+    84 => LE_IFX_ROA_MODULATION,
+    85 => LE_IFX_ROA_STEPPED,
+    86 => LE_IFX_ROA_COMPRESSION,
+    87 => LE_IFX_ROA_COMPRESSOR_PASS,
+    88 => LE_IFX_ROA_OUTPUT,
+    89 => LE_IFX_ROA_DRY_WET,
+    90 => LE_IFX_ROA_HIGH_QUALITY,
+    91 => LE_IFX_ROA_MATRIX,
+    234 => LE_IFX_ROA_MATRIX_LAST,
+    235 => LE_IFX_ROA_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_roar_param: $value'),
   };
 }
 

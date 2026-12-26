@@ -7052,6 +7052,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_OLD_PHASER 32 /* le_ifx_old_phaser_param */
 #define LE_INST_FX_OLD_REDUX 33 /* le_ifx_old_redux_param */
 #define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
+#define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -7949,8 +7950,110 @@ typedef enum le_ifx_filter_delay_param {
   LE_IFX_FDL_PARAMS
 } le_ifx_filter_delay_param;
 
+/* LE_INST_FX_ROAR's parameters: each one's range, then its default. */
+typedef enum le_ifx_roar_param {
+  LE_IFX_ROA_ON = 0,
+  LE_IFX_ROA_INPUT, /* a gain, 0.06..15.8, 1 */
+  LE_IFX_ROA_TONE, /* less below and more above, -1..1, 0 */
+  LE_IFX_ROA_TONE_HZ, /* 80..2000 Hz, 180 */
+  LE_IFX_ROA_COLOR, /* the tone is undone after the stages, 0 */
+  LE_IFX_ROA_ROUTING, /* single, serial, parallel, multi band, mid side, feedback, 0..5; 3 */
+  LE_IFX_ROA_BLEND, /* of the first two stages, 0..1, 0.5 */
+  LE_IFX_ROA_LOW_HZ, /* 20..5000 Hz, 200 */
+  LE_IFX_ROA_HIGH_HZ, /* 200..18000 Hz, 2000 */
+  LE_IFX_ROA_ON_1, /* a stage that is off is silent, 1 */
+  LE_IFX_ROA_SHAPER_ON_1, /* 1 */
+  LE_IFX_ROA_SHAPER_1, /* the curve, 0..11, 0 */
+  LE_IFX_ROA_AMOUNT_1, /* 0..1, 0 */
+  LE_IFX_ROA_BIAS_1, /* -1..1, 0 */
+  LE_IFX_ROA_TRIM_1, /* a gain, 0.06..15.8, 1 */
+  LE_IFX_ROA_FILTER_ON_1, /* 1 */
+  LE_IFX_ROA_FILTER_1, /* low, band and high pass, notch, peak, morph, comb, resampling, dispersion, 0..8; 0 */
+  LE_IFX_ROA_FREQUENCY_1, /* 20..20000 Hz, 16000 */
+  LE_IFX_ROA_RESONANCE_1, /* 0..1, 0.1 */
+  LE_IFX_ROA_MORPH_1, /* 0..1, 0 */
+  LE_IFX_ROA_PEAK_1, /* a gain, 0.25..4, 1 */
+  LE_IFX_ROA_FILTER_FIRST_1, /* before the curve, 0 */
+  LE_IFX_ROA_ON_2, /* as of the first */
+  LE_IFX_ROA_SHAPER_ON_2, /* as of the first */
+  LE_IFX_ROA_SHAPER_2, /* as of the first */
+  LE_IFX_ROA_AMOUNT_2, /* as of the first */
+  LE_IFX_ROA_BIAS_2, /* as of the first */
+  LE_IFX_ROA_TRIM_2, /* as of the first */
+  LE_IFX_ROA_FILTER_ON_2, /* as of the first */
+  LE_IFX_ROA_FILTER_2, /* as of the first */
+  LE_IFX_ROA_FREQUENCY_2, /* as of the first */
+  LE_IFX_ROA_RESONANCE_2, /* as of the first */
+  LE_IFX_ROA_MORPH_2, /* as of the first */
+  LE_IFX_ROA_PEAK_2, /* as of the first */
+  LE_IFX_ROA_FILTER_FIRST_2, /* as of the first */
+  LE_IFX_ROA_ON_3, /* as of the first */
+  LE_IFX_ROA_SHAPER_ON_3, /* as of the first */
+  LE_IFX_ROA_SHAPER_3, /* as of the first */
+  LE_IFX_ROA_AMOUNT_3, /* as of the first */
+  LE_IFX_ROA_BIAS_3, /* as of the first */
+  LE_IFX_ROA_TRIM_3, /* as of the first */
+  LE_IFX_ROA_FILTER_ON_3, /* as of the first */
+  LE_IFX_ROA_FILTER_3, /* as of the first */
+  LE_IFX_ROA_FREQUENCY_3, /* as of the first */
+  LE_IFX_ROA_RESONANCE_3, /* as of the first */
+  LE_IFX_ROA_MORPH_3, /* as of the first */
+  LE_IFX_ROA_PEAK_3, /* as of the first */
+  LE_IFX_ROA_FILTER_FIRST_3, /* as of the first */
+  LE_IFX_ROA_FEEDBACK, /* 0..1, 0 */
+  LE_IFX_ROA_FEEDBACK_MODE, /* a time, a note value, a triplet, a dotted one, a pitch, 0..4; 0 */
+  LE_IFX_ROA_FEEDBACK_TIME, /* 0.001..0.5 s, 0.018 */
+  LE_IFX_ROA_FEEDBACK_SYNC, /* 1/128 to a whole note, -7..0, -4 */
+  LE_IFX_ROA_FEEDBACK_NOTE, /* a key, 12..84, 33 */
+  LE_IFX_ROA_FEEDBACK_HZ, /* 50..18000 Hz, 1000 */
+  LE_IFX_ROA_FEEDBACK_WIDTH, /* 0.5..9 octaves, 8 */
+  LE_IFX_ROA_FEEDBACK_INVERT, /* 0 */
+  LE_IFX_ROA_FEEDBACK_GATE, /* it dies once the sound has stopped, 1 */
+  LE_IFX_ROA_LFO1_TIME, /* Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1 */
+  LE_IFX_ROA_LFO1_HZ, /* 0.01..10, 1 */
+  LE_IFX_ROA_LFO1_SYNC, /* 1/64 to 8 bars, -6..3, 0 */
+  LE_IFX_ROA_LFO1_SIXTEENTHS, /* 1..64, 8 */
+  LE_IFX_ROA_LFO1_WAVE, /* sine, triangle, square, ramp up or down, 0..4; 1 */
+  LE_IFX_ROA_LFO1_MORPH, /* -1..1, 0 */
+  LE_IFX_ROA_LFO1_SMOOTH, /* 0..1, 0.05 */
+  LE_IFX_ROA_LFO2_TIME, /* Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1 */
+  LE_IFX_ROA_LFO2_HZ, /* 0.01..10, 1 */
+  LE_IFX_ROA_LFO2_SYNC, /* 1/64 to 8 bars, -6..3, 0 */
+  LE_IFX_ROA_LFO2_SIXTEENTHS, /* 1..64, 8 */
+  LE_IFX_ROA_LFO2_WAVE, /* sine, triangle, square, ramp up or down, 0..4; 1 */
+  LE_IFX_ROA_LFO2_MORPH, /* -1..1, 0 */
+  LE_IFX_ROA_LFO2_SMOOTH, /* 0..1, 0.05 */
+  LE_IFX_ROA_NOISE_TIME, /* Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1 */
+  LE_IFX_ROA_NOISE_HZ, /* 0.01..10, 1 */
+  LE_IFX_ROA_NOISE_SYNC, /* 1/64 to 8 bars, -6..3, -2 */
+  LE_IFX_ROA_NOISE_SIXTEENTHS, /* 1..64, 4 */
+  LE_IFX_ROA_NOISE_TYPE, /* smooth, wandering, held, brown, 0..3; 0 */
+  LE_IFX_ROA_NOISE_SMOOTH, /* 0..1, 0.05 */
+  LE_IFX_ROA_ENV_AMOUNT, /* a gain, 1..63, 1 */
+  LE_IFX_ROA_ENV_ATTACK, /* 0..0.1 s, 0.001 */
+  LE_IFX_ROA_ENV_HOLD, /* 1 */
+  LE_IFX_ROA_ENV_RELEASE, /* 0.01..3 s, 0.1 */
+  LE_IFX_ROA_ENV_THRESHOLD, /* 0..1, 0 */
+  LE_IFX_ROA_ENV_HZ, /* 50..18000 Hz, 1000 */
+  LE_IFX_ROA_ENV_WIDTH, /* 0.5..9 octaves, 8 */
+  LE_IFX_ROA_MODULATION, /* of all four, 0..2, 1 */
+  LE_IFX_ROA_STEPPED, /* note values and pitches move in whole steps, 1 */
+  LE_IFX_ROA_COMPRESSION, /* 0..1, 0.25 */
+  LE_IFX_ROA_COMPRESSOR_PASS, /* it does not hear the bass, 1 */
+  LE_IFX_ROA_OUTPUT, /* a gain, 0.004..4, 1 */
+  LE_IFX_ROA_DRY_WET, /* 0..1, 1 */
+  LE_IFX_ROA_HIGH_QUALITY, /* the curves run at a higher rate, 0 */
+  /* from here on how much LFO 1, LFO 2, the envelope and the noise each move
+   * INPUT, TONE, TONE_HZ and BLEND, AMOUNT, BIAS, TRIM, FREQUENCY, RESONANCE,
+   * MORPH and PEAK of each stage, FEEDBACK, its time, HZ and WIDTH, OUTPUT,
+   * DRY_WET, the rate and MORPH of each LFO, and the noise's rate: -1..1, 0 */
+  LE_IFX_ROA_MATRIX,
+  LE_IFX_ROA_MATRIX_LAST = LE_IFX_ROA_MATRIX + 36 * 4 - 1,
+  LE_IFX_ROA_PARAMS
+} le_ifx_roar_param;
+
 /* The most parameters any effect takes. */
-#define LE_INST_FX_MAX_PARAMS 96
+#define LE_INST_FX_MAX_PARAMS 240
 
 /* Reads the value each parameter of effect `effect` (LE_INST_FX_*) starts at
  * into `out`: `count` floats, exactly the effect's parameter count. A pure

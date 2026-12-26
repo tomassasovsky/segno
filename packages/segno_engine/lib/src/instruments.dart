@@ -307,7 +307,10 @@ enum InstrumentEffect {
   oldRedux(LE_INST_FX_OLD_REDUX),
 
   /// Filter Delay (`le_ifx_filter_delay_param`).
-  filterDelay(LE_INST_FX_FILTER_DELAY);
+  filterDelay(LE_INST_FX_FILTER_DELAY),
+
+  /// Roar (`le_ifx_roar_param`).
+  roar(LE_INST_FX_ROAR);
 
   new(this.id);
 
@@ -350,6 +353,7 @@ enum InstrumentEffect {
     oldPhaser => le_ifx_old_phaser_param.LE_IFX_OPH_PARAMS.value,
     oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
     filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
+    roar => le_ifx_roar_param.LE_IFX_ROA_PARAMS.value,
   };
 }
 
