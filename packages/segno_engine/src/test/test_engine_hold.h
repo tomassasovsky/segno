@@ -325,6 +325,8 @@ static void test_hold_images_at_their_own_rate(void) {
     int32_t n = le_engine_hold_read(e, ids[i], 0, 0, 0, LEN, now, &stamp);
     if (i < IMAGES - 1 && n == LE_ERR_NOT_FOUND) continue;
     CHECK(n == LEN && memcmp(now, was[i], sizeof(was[i])) == 0);
+    CHECK(le_engine_hold_read(e, ids[i], 0, 0, 0, 0, NULL, &stamp) == LEN);
+    CHECK(le_engine_hold_read(e, ids[i], 0, 1, 0, 0, NULL, &stamp) == LEN);
     n = le_engine_hold_read(e, ids[i], 0, 1, 7, LEN, now, &stamp);
     CHECK(n == LEN - 7);
     CHECK(memcmp(now, heard[i] + 14, (size_t)n * 2 * sizeof(float)) == 0);

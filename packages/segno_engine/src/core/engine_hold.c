@@ -224,6 +224,8 @@ static int32_t le_hold_read_image(const struct le_hold* h, int32_t lane,
                                   int32_t frames, float* out,
                                   uint32_t* stamp) {
   if (offset >= h->len || (heard && !le_own_heard(h->image, lane))) return 0;
+  *stamp = h->stamp;
+  if (frames == 0) return h->len; /* the size query */
   const int32_t n = frames < h->len - offset ? frames : h->len - offset;
   const float* pcm[LE_HEARD_PLANES] = {h->image->pcm[lane]};
   for (int p = 0; heard && p < LE_HEARD_PLANES; ++p) {
@@ -231,7 +233,6 @@ static int32_t le_hold_read_image(const struct le_hold* h, int32_t lane,
   }
   const int32_t count = heard ? LE_HEARD_PLANES : 1;
   le_own_read(h->image, pcm, count, offset, n, out, count);
-  *stamp = h->stamp;
   return n;
 }
 
