@@ -2984,6 +2984,39 @@ typedef struct le_clock_send {
   uint32_t thru_begun; /* the last number given to a port's a_thru */
 } le_clock_send;
 
+/* What waits (SEG-201, engine_track_wait.inc). GRID: a stop that waits for a
+ * capture's armed end, and then does `when`. */
+enum {
+  LE_WAIT_NONE = 0,
+  LE_WAIT_START,
+  LE_WAIT_END,
+  LE_WAIT_FADE,
+  LE_WAIT_GRID,
+};
+typedef struct le_wait {
+  int32_t kind;
+  int32_t when; /* GRID: a le_stop_when, and its fade-out's time */
+  float seconds;
+  int64_t elapsed, total; /* frames waited; FADE: the whole fade-out */
+} le_wait;
+typedef struct le_track_wait {
+  le_wait w;
+  int32_t alone;    /* stopped while others ran: le_unpark_stopped skips it */
+  int32_t from_top; /* its next start is from its own beginning */
+  /* A stop's fade-out drives le_track::fade; the track's own Fade is kept
+   * here until the track is silent. `fading` while a stop waits on it. */
+  int32_t fade_kept, fading;
+  le_fade keep;
+  _Atomic uint32_t a_wait; /* published: progress (24 bits) << 8 | le_track_transport_wait */
+} le_track_wait;
+/* The stop of the whole rig. */
+typedef struct le_stop_all {
+  le_wait w;
+  int32_t lead;    /* the track it was asked on */
+  int32_t follow;  /* END: the track whose pass it plays out */
+  uint32_t spared; /* the tracks a press called it off for */
+} le_stop_all;
+
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
    * remembered so le_engine_stop / le_engine_destroy release the device through
@@ -3382,7 +3415,8 @@ struct le_engine {
    * says the request is a Record (its arm waits on the target with
    * pending_trigger 3) rather than a Play. song_elapsed counts the frames
    * the source has sounded with a length since; song_edge latches that
-   * Band's source has reached its lap end. One packed word publishes the
+   * Band's source has reached its lap end, and 2 that it stopped there: the
+   * loop then runs on to the top alone. One packed word publishes the
    * request: bits 0..6 target + 1 (0 = none), bit 7 the Record kind, upper
    * 24 bits the fraction played, so a reader never pairs one request's
    * target with another's kind or progress. */
@@ -4254,6 +4288,15 @@ struct le_engine {
    * (le_fx_monitor_job), which a live track's job waits for. */
   le_live live;
   _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
+  /* Track start and Track stop (SEG-201, engine_track_wait.inc), at the end
+   * so no field the mixer reads moves. waits has a bit for each track with a
+   * wait and one for stop_all, start_waits for the tracks whose Play waits:
+   * the shared clock runs on to the top for them. Callback-owned but for
+   * a_wait. */
+  uint32_t waits, start_waits;
+  uint32_t stops_landed; /* stopped on their own since le_stops_settle */
+  le_stop_all stop_all;
+  le_track_wait wait[LE_MAX_TRACKS];
   /* Four chunk maps (LE_DUB_CHUNK) per track in one block, allocated for the
    * longest loop at configure and cleared by the callback as it takes one into
    * use. Two belong to the undo layers in flight, and each track points to

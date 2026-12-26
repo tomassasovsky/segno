@@ -7656,6 +7656,14 @@
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
     },
+    "lowPowerTitle": "Power supply too weak",
+    "@lowPowerTitle": {
+        "description": "Must-act message while the Pi measures too little voltage from its supply (SEG-102)."
+    },
+    "lowPowerBody": "Use the console's charger or unplug USB gear",
+    "@lowPowerBody": {
+        "description": "Under lowPowerTitle: what to do."
+    },
     "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
         "description": "Title of the Console LEDs page, and the button on the Displays page that opens it: the brightness of the pedal pills and the ring."
@@ -8330,7 +8338,7 @@
     },
     "instrumentsAbletonRackNotSupported": "Something in this rack is not supported yet",
     "@instrumentsAbletonRackNotSupported": {
-        "description": "Why a rack cannot play: it holds a device this version does not have, or plays several side by side."
+        "description": "Why a rack cannot play: it holds a device this version does not have."
     },
     "instrumentsAbletonPartNotSupported": "This preset uses a filter Segno does not have",
     "@instrumentsAbletonPartNotSupported": {
@@ -8348,7 +8356,7 @@
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and racks of one instrument when Segno has their effects. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and instrument and drum racks when Segno has all their devices. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },
@@ -11013,7 +11021,7 @@
         "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
@@ -12817,7 +12825,7 @@
         "description": "The tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },

@@ -331,7 +331,7 @@ void main() {
             ),
           )
           .lines;
-      expect(art(SetupDestination.midi), [strings.setupBpmIn(84)]);
+      expect(art(SetupDestination.midi), [strings.setupBpmIn('84')]);
       expect(
         art(SetupDestination.storage).first,
         strings.setupSessionsCount(2),

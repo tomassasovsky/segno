@@ -242,6 +242,17 @@ abstract final class AbletonPresetReader {
             'BranchSelectorRange/${entry.key}': entry.value,
       },
       mixer: mixer == null ? const {} : _valuesOf(mixer),
+      output: mixer
+          ?.getElement('RoutingHelper')
+          ?.getElement('Routable')
+          ?.getElement('Target')
+          ?.getAttribute('Value'),
+      sends: List.unmodifiable([
+        for (final send
+            in mixer?.getElement('SendInfos')?.childElements ??
+                const <XmlElement>[])
+          _sendOf(send),
+      ]),
       devices: List.unmodifiable([
         for (final preset in presets ?? const <XmlElement>[])
           if (preset.name.local == 'GroupDevicePreset' &&
@@ -255,6 +266,15 @@ abstract final class AbletonPresetReader {
             ),
       ]),
     );
+  }
+
+  /// The gain [send] stores, or null when it is not connected.
+  static double? _sendOf(XmlElement send) {
+    if (send.getElement('EnabledByUser')?.getAttribute('Value') != 'true') {
+      return null;
+    }
+    final gain = send.getElement('Send')?.getElement('Manual');
+    return double.tryParse(gain?.getAttribute('Value') ?? '');
   }
 
   /// The parameters of [element], without Live's bookkeeping.

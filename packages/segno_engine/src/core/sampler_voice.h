@@ -2,8 +2,8 @@
  * sampler_voice.h — the sample player (SEG-109): Simpler's Classic and
  * One-Shot modes, unwarped, which also plays Sampler's zones. A note plays
  * every zone whose key and velocity ranges hold it, each through a reader
- * (none, linear or cubic interpolation) at the note's rate, with Simpler's
- * start, length and sustain loop, then a filter (Clean or one of the analog
+ * (none, linear, cubic or band-limited interpolation) at the note's rate,
+ * with Simpler's start, length and sustain loop, then a filter (Clean or one of the analog
  * circuits), an amp envelope (or the one-shot fades), volume and pan. A
  * filter envelope, a pitch envelope and an LFO move pitch, cutoff, volume
  * and pan at the modulation rate (every 1 to 128 samples). The envelopes
@@ -131,6 +131,10 @@ typedef struct le_smp_voice {
   int64_t detune_end;
   int32_t detune_held;
   int64_t inc;
+  /* the best interpolation's kernel for the rate sinc_inc */
+  int64_t sinc_inc;
+  int32_t sinc_half; /* taps on each side of the middle one */
+  double sinc_gain, sinc_step, sinc_window_step;
   int32_t reverse;   /* the main reader's direction now: 1 backward */
   int32_t backward;  /* the sample's own direction: 1 played backward */
   /* the readers: the main one, and the one a loop's crossfade fades out,

@@ -293,7 +293,7 @@ void main() {
         bpm: 131.5,
         tempoHeld: true,
       );
-      expect(find.textContaining('It is at 131.50 BPM'), findsOneWidget);
+      expect(find.textContaining('It is at 131.5 BPM'), findsOneWidget);
       expect(find.text('124'), findsOneWidget);
       await harness.clock(tester, le.ClockState.lost, losses: 1);
       expect(find.textContaining('keep the last tempo'), findsOneWidget);
