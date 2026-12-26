@@ -1319,6 +1319,46 @@ void le_instruments_apply(le_engine* e) {
   drain_events(e, s);
 }
 
+/* Where the song is at the first frame of the block: in its loop, in the
+ * count-in or the take before it, or on the click. Without any of them
+ * nothing says where a beat is. */
+static le_inst_beat song_beat(le_engine* e) {
+  const double sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  float bpm = load_f32(&e->a_tempo_bpm_bits);
+  if (!(bpm > 0.0f)) bpm = 120.0f;
+  int32_t num = load_i32(&e->a_ts_num), den = load_i32(&e->a_ts_den);
+  if (num <= 0) num = 4;
+  if (den <= 0) den = 4;
+  const double unit = 4.0 / den;
+  le_inst_beat b = {.frame = (double)bpm / 60.0 / sr * unit, .bar = num * unit};
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (e->count_in_total > 0) {
+    b.at = (double)(e->count_in_elapsed - e->count_in_total) * b.frame;
+    b.running = !e->clock_wait;
+    return b;
+  }
+  if (e->clock.length > 0) {
+    /* not the transport_held latch, which clears only after the first frame */
+    if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG || le_transport_held(e)) return b;
+    if (e->grid_total_beats > 0) b.frame = e->grid_total_beats * unit / e->clock.length;
+    b.at = e->clock.position * b.frame;
+    b.lap = e->clock.length * b.frame;
+    b.running = 1;
+    return b;
+  }
+  for (int32_t t = 0; t < e->track_count && !b.running; ++t) {
+    if (load_i32(&e->tracks[t].a_state) != LE_TRACK_RECORDING) continue;
+    b.at = (double)e->tracks[t].record_pos * b.frame;
+    b.running = 1;
+  }
+  if (!b.running && e->click_free_running && e->click_free_fpb > 0) {
+    b.at = (e->click_free_beat + (double)e->click_free_frame / e->click_free_fpb) * unit;
+    b.lap = b.bar;
+    b.running = 1;
+  }
+  return b;
+}
+
 void le_instruments_render(le_engine* e, uint32_t frames) {
   le_synth* s = (le_synth*)e->synth;
   /* The buses hold this block's audio (silence included) unless the block
@@ -1380,6 +1420,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   }
   le_synth_render(s, bus, LE_MAX_INSTRUMENTS, (int32_t)frames);
   const float bpm = load_f32(&e->a_tempo_bpm_bits);
+  const le_inst_beat beat = song_beat(e);
   for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
     float* right = bus[k] + LE_INST_BUS_FRAMES;
     memcpy(right, bus[k], sizeof(float) * (size_t)frames);
@@ -1392,6 +1433,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
       void* d = dev_at(e, i, k);
       if (e->inst_device[k] != dv->id && dv->active(d) == 0 && dv->fading(d) == 0) continue;
       if (bpm > 0.0f) dv->set_tempo(d, bpm);
+      if (dv->id == LE_INST_DEVICE_RACK) le_rack_set_beat((le_rack*)d, &beat);
       float dl[256], dr[256];
       for (uint32_t f0 = 0; f0 < frames; f0 += 256) {
         const uint32_t n = frames - f0 < 256 ? frames - f0 : 256;

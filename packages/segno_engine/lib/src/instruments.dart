@@ -485,7 +485,13 @@ enum InstrumentNoteEffect {
   scale(LE_NOTE_FX_SCALE),
 
   /// Random (`le_nfx_random_param`).
-  random(LE_NOTE_FX_RANDOM);
+  random(LE_NOTE_FX_RANDOM),
+
+  /// Arpeggiator (`le_nfx_arp_param`).
+  arpeggiator(LE_NOTE_FX_ARPEGGIATOR),
+
+  /// Note Length (`le_nfx_length_param`).
+  noteLength(LE_NOTE_FX_LENGTH);
 
   new(this.id);
 
@@ -499,6 +505,8 @@ enum InstrumentNoteEffect {
     pitch => le_nfx_pitch_param.LE_NFX_PITCH_PARAMS.value,
     scale => le_nfx_scale_param.LE_NFX_SCALE_PARAMS.value,
     random => le_nfx_random_param.LE_NFX_RANDOM_PARAMS.value,
+    arpeggiator => le_nfx_arp_param.LE_NFX_ARP_PARAMS.value,
+    noteLength => le_nfx_length_param.LE_NFX_LENGTH_PARAMS.value,
   };
 }
 

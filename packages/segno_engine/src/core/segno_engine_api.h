@@ -8046,12 +8046,14 @@ enum {
   LE_NOTE_FX_PITCH = 3,    /* le_nfx_pitch_param */
   LE_NOTE_FX_SCALE = 4,    /* le_nfx_scale_param */
   LE_NOTE_FX_RANDOM = 5,   /* le_nfx_random_param */
+  LE_NOTE_FX_ARPEGGIATOR = 6, /* le_nfx_arp_param */
+  LE_NOTE_FX_LENGTH = 7,      /* le_nfx_length_param */
 };
 
 /* The most note effects one chain has. */
 #define LE_NOTE_FX_MAX 8
 /* The most parameters any note effect takes. */
-#define LE_NOTE_FX_MAX_PARAMS 18
+#define LE_NOTE_FX_MAX_PARAMS 19
 
 /* Velocities from LOWEST to LOWEST + RANGE, curved, come out from MIN_OUT to
  * MAX_OUT. */
@@ -8107,6 +8109,53 @@ typedef enum le_nfx_random_param {
   LE_NFX_RANDOM_ALTERNATE,  /* 0/1: one after another, not by chance */
   LE_NFX_RANDOM_PARAMS
 } le_nfx_random_param;
+
+/* Plays the keys held one after another, in time with the song. */
+typedef enum le_nfx_arp_param {
+  LE_NFX_ARP_MODE = 0, /* the order: 0 up, 1 down, 2 up and down, 3 down and up, 4
+                        * and 5 those with the ends twice, 6 converge, 7 diverge,
+                        * 8 both, 9 the highest between, 10 and back, 11 the
+                        * lowest between, 12 and back, 13 as struck, 14 all at
+                        * once, 15 random, 16 every key once at random, 17 one
+                        * random order */
+  LE_NFX_ARP_OFFSET,   /* the step it starts at, -8..8 */
+  LE_NFX_ARP_REPEATS,  /* how often it plays, 0..16; 0: on and on */
+  LE_NFX_ARP_SYNC,     /* 0/1: RATE, not TIME, says how long a step is */
+  LE_NFX_ARP_RATE,     /* 1/32 to 4 quarter notes, 0..13 */
+  LE_NFX_ARP_TIME,     /* 10..1000 ms */
+  LE_NFX_ARP_GATE,     /* how much of a step a key lasts, 1..200 % */
+  LE_NFX_ARP_RESTART,  /* the pattern starts again: 0 never, 1 with each new key,
+                        * 2 every RESTART_BEATS */
+  LE_NFX_ARP_RESTART_BEATS, /* a quarter note to 4 bars, 0..14 */
+  LE_NFX_ARP_HOLD,     /* 0/1: it goes on once the keys are let go */
+  LE_NFX_ARP_SCALE,    /* DISTANCE is in 0 semitones, 1 steps of the major scale of
+                        * KEY, 2 of the minor */
+  LE_NFX_ARP_KEY,      /* 0..11 */
+  LE_NFX_ARP_OCTAVES,  /* how often it moves by DISTANCE, 0..8 */
+  LE_NFX_ARP_DISTANCE, /* -24..24 */
+  LE_NFX_ARP_VELOCITY, /* 0/1: velocities go to TARGET over DECAY */
+  LE_NFX_ARP_VELOCITY_RESTART, /* 0/1: and again each time the pattern starts again */
+  LE_NFX_ARP_DECAY,    /* 10..60000 ms */
+  LE_NFX_ARP_TARGET,   /* 0..127 */
+  LE_NFX_ARP_FEWER_OCTAVES, /* 0/1: random never moves a key the last of OCTAVES */
+  LE_NFX_ARP_PARAMS
+} le_nfx_arp_param;
+
+/* Gives every key the same length. */
+typedef enum le_nfx_length_param {
+  LE_NFX_LENGTH_TRIGGER = 0, /* it plays when a key is 0 struck, 1 let go */
+  LE_NFX_LENGTH_LATCH,     /* 0/1: until the first key after all were let go */
+  LE_NFX_LENGTH_SYNC,      /* 0/1: BEATS, not TIME, says how long */
+  LE_NFX_LENGTH_BEATS,     /* 1/16 to 1 quarter notes, 1..9; 0: no notes */
+  LE_NFX_LENGTH_TIME,      /* 10..60000 ms */
+  LE_NFX_LENGTH_GATE,      /* how much of it, 1..200 % */
+  LE_NFX_LENGTH_BALANCE,   /* of a key let go: its velocity then, not when it was
+                            * struck, 0..100 % */
+  LE_NFX_LENGTH_DECAY,     /* softer the longer it was held, 10..60000 ms; the
+                            * most: no softer */
+  LE_NFX_LENGTH_KEY_SCALE, /* and high keys later, -1..1 */
+  LE_NFX_LENGTH_PARAMS
+} le_nfx_length_param;
 
 /* Starts a rack for `slot`, dropping one begun and not committed. */
 LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot);
