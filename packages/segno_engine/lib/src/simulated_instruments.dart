@@ -327,28 +327,35 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
-  /// The pad samples each slot's drum sampler was last handed.
-  final List<List<ImpulseSample>> _impulseSamples = List.generate(
-    kMaxInstruments,
-    (_) => const [],
-  );
+  /// The pad samples each slot's [_padDevices] were last handed.
+  final Map<(InstrumentDevice, int), List<PadSample>> _padSamples = {};
 
-  /// The pad samples [slot]'s drum sampler was last handed.
-  List<ImpulseSample> simulatedImpulseSamples(int slot) =>
-      _impulseSamples[slot];
+  /// The devices that play pad samples.
+  static const Set<InstrumentDevice> _padDevices = {
+    InstrumentDevice.impulse,
+    InstrumentDevice.drumSampler,
+  };
+
+  /// The pad samples [device] of [slot] was last handed.
+  List<PadSample> simulatedPadSamples(
+    int slot, {
+    InstrumentDevice device = InstrumentDevice.impulse,
+  }) => _padSamples[(device, slot)] ?? const [];
 
   @override
-  EngineResult setImpulseSamples({
+  EngineResult setPadSamples({
     required int slot,
-    required List<ImpulseSample> samples,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
   }) {
-    instrumentCalls.add('setImpulseSamples');
+    instrumentCalls.add('setPadSamples');
     if (!_validSlot(slot) ||
-        samples.length > kImpulsePads ||
+        !_padDevices.contains(device) ||
+        samples.length > kPadsMax ||
         samples.any((s) => !s.isValid)) {
       return EngineResult.invalid;
     }
-    _impulseSamples[slot] = List.unmodifiable(samples);
+    _padSamples[(device, slot)] = List.unmodifiable(samples);
     return EngineResult.ok;
   }
 
@@ -531,7 +538,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     if (!_plays(slot)) return EngineResult.noInstrument;
     final family = simulatedCatalogue.byIndex(_patch[slot])?.family;
     if (family == SynthFamily.drums ||
-        _device[slot] == InstrumentDevice.impulse ||
+        _padDevices.contains(_device[slot]) ||
         held.contains(origin)) {
       return EngineResult.ok;
     }

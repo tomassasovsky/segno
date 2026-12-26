@@ -8,6 +8,7 @@
 #include "analog_voice.h"
 #include "collision_voice.h"
 #include "drift_voice.h"
+#include "drum_sampler_voice.h"
 #include "electric_voice.h"
 #include "meld_voice.h"
 #include "operator_voice.h"
@@ -99,6 +100,7 @@ LE_DEVICE_FUNCTIONS(le_collision, le_collision)
 LE_DEVICE_FUNCTIONS(le_wavetable, le_wavetable)
 LE_DEVICE_FUNCTIONS(le_sampler, le_sampler)
 LE_DEVICE_FUNCTIONS(le_impulse, le_impulse)
+LE_DEVICE_FUNCTIONS(le_drum_sampler, le_drum_sampler)
 /* A rack counts what its chains' instruments have. */
 LE_DEVICE_FUNCTIONS_BASE(le_rack, le_rack)
 static void le_rack_set_values_v(void* d, const float* v) { le_rack_set_values((le_rack*)d, v); }
@@ -118,6 +120,8 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_SAMPLER, le_sampler, le_sampler, LE_SAMPLER_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_IMPULSE, le_impulse, le_impulse, LE_IMPULSE_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_RACK, le_rack, le_rack, 0),
+    LE_DEVICE_ENTRY(LE_INST_DEVICE_DRUM_SAMPLER, le_drum_sampler, le_drum_sampler,
+                    LE_DRUM_SAMPLER_PARAMS),
 };
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
@@ -129,14 +133,22 @@ _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_COLLISION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_WT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_SAMPLER_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
-                   (int)LE_IMPULSE_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
+                   (int)LE_IMPULSE_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
+                   (int)LE_DRUM_SAMPLER_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
                "LE_INST_DEVICE_MAX_PARAMS holds every device's parameters");
-_Static_assert(LE_INST_DEVICE_RACK - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
+_Static_assert(LE_INST_DEVICE_DRUM_SAMPLER - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
                "one table entry per device");
 
 const le_inst_device* le_inst_device_find(int32_t id) {
   const int32_t i = id - LE_INST_DEVICE_DRIFT;
   return i >= 0 && i < LE_INST_DEVICE_COUNT ? &le_inst_devices[i] : NULL;
+}
+
+le_pad_samples* le_inst_device_pads(int32_t id, void* d) {
+  if (d == NULL) return NULL;
+  if (id == LE_INST_DEVICE_IMPULSE) return &((le_impulse*)d)->samples;
+  if (id == LE_INST_DEVICE_DRUM_SAMPLER) return &((le_drum_sampler*)d)->samples;
+  return NULL;
 }
 
 LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,

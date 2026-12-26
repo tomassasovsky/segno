@@ -80,7 +80,9 @@ add_library(segno_engine SHARED
   core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
   core/wavetable_voice.c     # the Wavetable device (wavetable_voice.h, SEG-109)
   core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
-  core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
+  core/impulse_voice.c       # the drum pads (impulse_voice.h, SEG-109)
+  core/drum_sampler_voice.c  # Live's Drum Sampler (drum_sampler_voice.h, SEG-109)
+  core/pad_samples.c         # the samples both play (pad_samples.h, SEG-109)
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
   core/instrument_rack.c     # several instruments side by side (SEG-109)
   core/instrument_fx_auto_filter.c
@@ -250,6 +252,7 @@ if(NOT MSVC)
   set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/drum_sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_filter.c
     core/instrument_fx_auto_pan.c core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c
     core/instrument_fx_circuits.c core/instrument_fx_compressor.c

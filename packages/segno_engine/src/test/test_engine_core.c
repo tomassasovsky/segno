@@ -42112,6 +42112,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_wavetable.h"
 #include "test_engine_sampler.h"
 #include "test_engine_impulse.h"
+#include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
 #include "test_engine_device_ranges.h"
@@ -42278,6 +42279,7 @@ int main(void) {
   SHARD(run_wavetable_tests);
   SHARD(run_sampler_tests);
   SHARD(run_impulse_tests);
+  SHARD(run_drum_sampler_tests);
   SHARD(run_instrument_fx_tests);
   SHARD(run_instrument_rack_tests);
   SHARD(test_device_ranges);

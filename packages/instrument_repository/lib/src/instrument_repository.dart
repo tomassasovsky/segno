@@ -171,26 +171,27 @@ class InstrumentRepository {
     const [],
   );
 
-  /// The zones each slot's sample player was handed, or asked for and still
-  /// being read; null when none were.
-  final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+  /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
+  static const Set<InstrumentDevice> _padDevices = {
+    InstrumentDevice.impulse,
+    InstrumentDevice.drumSampler,
+  };
 
-  /// The pad samples each slot's drum sampler was handed, or asked for and
-  /// still being read; null when none were. The engine keeps them apart
-  /// from the sample player's zones.
-  final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+  /// The zones each slot's sample player and [_padDevices] were handed, or
+  /// asked for and still being read; null when none were. The engine keeps
+  /// each device's apart.
+  final Map<InstrumentDevice, List<List<SampleZone>?>> _zonesSent = {
+    for (final device in [InstrumentDevice.sampler, ..._padDevices])
+      device: List.filled(kMaxInstruments, null),
+  };
 
-  /// The samples each slot's zones ([_zonesMissing]) or pads
-  /// ([_padsMissing]) name that this console did not hold when they were
-  /// sent: [retryMissingSamples] sends them again once one can be read.
-  final _zonesMissing = List<Set<String>>.generate(
-    kMaxInstruments,
-    (_) => <String>{},
-  );
-  final _padsMissing = List<Set<String>>.generate(
-    kMaxInstruments,
-    (_) => <String>{},
-  );
+  /// The samples each slot's zones name that this console did not hold when
+  /// they were sent: [retryMissingSamples] sends them again once one can be
+  /// read.
+  final Map<InstrumentDevice, List<Set<String>>> _zonesMissing = {
+    for (final device in [InstrumentDevice.sampler, ..._padDevices])
+      device: List.generate(kMaxInstruments, (_) => <String>{}),
+  };
 
   /// The rack each slot was handed, or asked for and still being read; empty
   /// when it was handed none, and null when it is to be sent again.
@@ -643,12 +644,12 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _effectsSent.fillRange(0, kMaxInstruments, const []);
-      _zonesSent.fillRange(0, kMaxInstruments, null);
-      _padsSent.fillRange(0, kMaxInstruments, null);
+      for (final sent in _zonesSent.values) {
+        sent.fillRange(0, kMaxInstruments, null);
+      }
       _racksSent.fillRange(0, kMaxInstruments, const []);
       for (final places in [
-        ..._zonesMissing,
-        ..._padsMissing,
+        for (final missing in _zonesMissing.values) ...missing,
         ..._effectsMissing,
         ..._racksMissing,
       ]) {
@@ -860,16 +861,9 @@ class InstrumentRepository {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
     // A slot that plays another device lets its samples go.
-    _sendZones(
-      slot,
-      want.device == InstrumentDevice.sampler ? want.saved : null,
-      _zonesSent,
-    );
-    _sendZones(
-      slot,
-      want.device == InstrumentDevice.impulse ? want.saved : null,
-      _padsSent,
-    );
+    for (final device in _zonesSent.keys) {
+      _sendZones(slot, device, want.device == device ? want.saved : null);
+    }
     _sendRack(
       slot,
       want.device == InstrumentDevice.rack
@@ -1080,38 +1074,39 @@ class InstrumentRepository {
   /// How many wavetables are kept read: each is at most 1 MiB.
   static const _tableCacheSize = 16;
 
-  /// Hands [slot]'s sample player ([_zonesSent]) or drum sampler
-  /// ([_padsSent]) the zones [sound] plays, each sample once read; a zone
-  /// whose sample this console does not hold is left out.
-  void _sendZones(
-    int slot,
-    AbletonSound? sound,
-    List<List<SampleZone>?> sentTo,
-  ) {
+  /// Hands [device] of [slot] the zones [sound] plays, each sample once
+  /// read; a zone whose sample this console does not hold is left out.
+  void _sendZones(int slot, InstrumentDevice device, AbletonSound? sound) {
+    final sentTo = _zonesSent[device]!;
     final zones = sound?.zones ?? const <SampleZone>[];
     final sent = sentTo[slot];
     if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
     sentTo[slot] = zones;
-    unawaited(_sendZonesOf(slot, sound, zones, sentTo));
+    unawaited(_sendZonesOf(slot, device, sound, zones));
   }
 
   Future<void> _sendZonesOf(
     int slot,
+    InstrumentDevice device,
     AbletonSound? sound,
     List<SampleZone> zones,
-    List<List<SampleZone>?> sentTo,
   ) async {
+    final sentTo = _zonesSent[device]!;
     final missing = <String>{};
     final read = sound == null
         ? const <(List<double>, LiveSample)>[]
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
-    final result = identical(sentTo, _padsSent)
-        ? _engine.setImpulseSamples(slot: slot, samples: _padSamplesOf(read))
+    final result = _padDevices.contains(device)
+        ? _engine.setPadSamples(
+            slot: slot,
+            device: device,
+            samples: _padSamplesOf(read),
+          )
         : _engine.setInstrumentSamples(slot: slot, zones: _zoneSamplesOf(read));
     if (!result.isOk) sentTo[slot] = null;
-    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
+    _zonesMissing[device]![slot]
       ..clear()
       ..addAll(missing);
   }
@@ -1135,23 +1130,23 @@ class InstrumentRepository {
 
   /// The pads [read] plays, without a sample the engine does not take: it
   /// refuses all of them for one.
-  static List<ImpulseSample> _padSamplesOf(
-    List<(List<double>, LiveSample)> read,
-  ) => [
-    for (final (settings, sample) in read)
-      if (ImpulseSample(
-            pad: settings[0].toInt(),
-            start: settings[1],
-            end: settings[2],
-            int16: sample.int16,
-            float32: sample.float32,
-            channels: sample.channels,
-            sampleRate: sample.sampleRate.round(),
-            markers: sample.markers,
-          )
-          case final pad when pad.isValid)
-        pad,
-  ];
+  static List<PadSample> _padSamplesOf(List<(List<double>, LiveSample)> read) =>
+      [
+        for (final (settings, sample) in read)
+          if (PadSample(
+                pad: settings[0].toInt(),
+                // The Drum Sampler's own settings say which part it plays.
+                start: settings.length > 1 ? settings[1] : 0,
+                end: settings.length > 2 ? settings[2] : 0,
+                int16: sample.int16,
+                float32: sample.float32,
+                channels: sample.channels,
+                sampleRate: sample.sampleRate.round(),
+                markers: sample.markers,
+              )
+              case final pad when pad.isValid)
+            pad,
+      ];
 
   /// The zones [read] plays, as [_padSamplesOf].
   static List<InstrumentSampleZone> _zoneSamplesOf(
@@ -1212,8 +1207,7 @@ class InstrumentRepository {
     final read = sound == null
         ? const <(List<double>, LiveSample)>[]
         : await _readZones(sound, missing);
-    final pads =
-        abletonDevices[sound?.device]?.engine == InstrumentDevice.impulse;
+    final pads = _padDevices.contains(abletonDevices[sound?.device]?.engine);
     final tables = <Float32List>[];
     for (final name in sound?.wavetables ?? const <String>[]) {
       final frames = name.isEmpty ? null : await _readTable(name);
@@ -1232,16 +1226,16 @@ class InstrumentRepository {
     );
   }
 
-  /// Sends again the zones, pads, rack or effects of each slot that was handed
-  /// them without a sample ([_zonesMissing], [_padsMissing],
-  /// [_effectsMissing], [_racksMissing]) that can now be read: after a
+  /// Sends again the zones, rack or effects of each slot that was handed
+  /// them without a sample ([_zonesMissing], [_effectsMissing],
+  /// [_racksMissing]) that can now be read: after a
   /// drive's samples are copied in, say. A slot is sent nothing while its
   /// samples are still missing, since a new set fades the notes it is playing.
   Future<void> retryMissingSamples() async {
     var any = false;
     for (final (List<List<Object>?> sentTo, missing) in [
-      (_zonesSent, _zonesMissing),
-      (_padsSent, _padsMissing),
+      for (final MapEntry(key: device, value: sent) in _zonesSent.entries)
+        (sent, _zonesMissing[device]!),
       (_effectsSent, _effectsMissing),
       (_racksSent, _racksMissing),
     ]) {

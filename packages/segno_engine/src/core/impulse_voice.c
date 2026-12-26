@@ -1,5 +1,5 @@
 /*
- * impulse_voice.c — the drum sampler (impulse_voice.h, SEG-109).
+ * impulse_voice.c — the drum pads (impulse_voice.h, SEG-109).
  *
  * Impulse in a fixed arithmetic, precision and operation order. Per voice:
  * a player that reads the pad's sample in segments (Mode A: the sample's
@@ -18,7 +18,6 @@
 #include <math.h>
 #include <pthread.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "ableton_env.h" /* le_env_tables, le_exp2_linear */
@@ -26,7 +25,7 @@
 
 _Static_assert(LE_IMP_PAD_FIELDS == 25 && LE_IMP_PADS_BASE == 4 &&
                    LE_IMPULSE_PARAMS == LE_IMP_PADS_BASE + LE_IMP_PADS * LE_IMP_PAD_FIELDS &&
-                   LE_IMPULSE_ZONE_SETTINGS == 3,
+                   LE_PAD_SAMPLE_SETTINGS == 3,
                "the drum sampler's parameters keep the presets' order");
 
 /* The keys that play the pads. */
@@ -176,138 +175,21 @@ static float exp10_at(float x) {
   return fmaf(u - (float)i, t[1] - t[0], t[0]);
 }
 
-/* ---- the samples' handover ---- */
+/* ---- the samples ---- */
 
-static void free_set(le_imp_set* s) {
-  if (s == NULL) return;
-  for (int32_t i = 0; i < s->count; ++i) free(s->samples[i].mem);
-  free(s);
-}
-
-/* The setter frees a set the audio thread let go. */
-static void collect(le_impulse* d) {
-  free_set(atomic_exchange_explicit(&d->retired, NULL, memory_order_acq_rel));
-}
-
-int32_t le_impulse_begin_samples(le_impulse* d) {
-  if (d == NULL) return -1;
-  tables_ensure();
-  collect(d);
-  free_set(d->building);
-  d->building = (le_imp_set*)calloc(1, sizeof(le_imp_set));
-  return d->building != NULL ? 0 : -2;
-}
-
-int32_t le_impulse_add_sample(le_impulse* d, const double* zone, const int16_t* int16,
-                              const float* float32, int32_t frames, int32_t channels,
-                              int32_t sample_rate, const int32_t* markers,
-                              int32_t marker_count) {
-  if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
-      frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
-      sample_rate < 1 || sample_rate > 10000000 || marker_count < 0 ||
-      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
-    return -1;
-  }
-  for (int32_t i = 0; i < LE_IMPULSE_ZONE_SETTINGS; ++i) {
-    if (!isfinite(zone[i])) return -1;
-  }
-  const double padf = zone[LE_IMP_ZONE_PAD];
-  if (padf < 0.0 || padf > (double)(LE_IMP_PADS - 1) || padf != floor(padf)) return -1;
-  for (int32_t i = 0; i < marker_count; ++i) {
-    if (markers[i] < 0 || (i > 0 && markers[i] < markers[i - 1])) return -1;
-  }
-  const int32_t pad = (int32_t)padf;
-  le_imp_set* s = d->building;
-  le_imp_sample* z = NULL;
-  for (int32_t i = 0; i < s->count && z == NULL; ++i) {
-    if (s->samples[i].pad == pad) z = &s->samples[i];
-  }
-  if (z == NULL) z = &s->samples[s->count];
-  const size_t span = (size_t)frames + LE_IMP_PAD_FRAMES;
-  const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  const size_t data = span * (size_t)channels * elem;
-  const size_t at = (data + 7u) & ~(size_t)7u;
-  void* mem = calloc(1, at + (size_t)marker_count * sizeof(int32_t) + 1u);
-  if (mem == NULL) return -2;
-  if (z == &s->samples[s->count]) s->count++;
-  else free(z->mem);
-  memset(z, 0, sizeof(*z));
-  z->pad = pad;
-  z->start = zone[LE_IMP_ZONE_START];
-  z->end = zone[LE_IMP_ZONE_END];
-  z->frames = frames;
-  z->channels = channels;
-  z->rate = sample_rate;
-  z->mem = mem;
-  z->is16 = int16 != NULL;
-  for (int32_t c = 0; c < 2; ++c) {
-    const int32_t from = c < channels ? c : 0;
-    if (z->is16) {
-      int16_t* ch = (int16_t*)mem + span * (size_t)from;
-      if (c == from) {
-        for (int32_t f = 0; f < frames; ++f) ch[f] = int16[(size_t)f * (size_t)channels + (size_t)c];
-      }
-      z->i16[c] = ch;
-    } else {
-      float* ch = (float*)mem + span * (size_t)from;
-      if (c == from) {
-        for (int32_t f = 0; f < frames; ++f) ch[f] = float32[(size_t)f * (size_t)channels + (size_t)c];
-      }
-      z->f32[c] = ch;
-    }
-  }
-  int32_t* m = (int32_t*)((char*)mem + at);
-  if (marker_count > 0) memcpy(m, markers, (size_t)marker_count * sizeof(int32_t));
-  z->markers = m;
-  z->marker_count = marker_count;
-  return 0;
-}
-
-int32_t le_impulse_commit_samples(le_impulse* d) {
-  if (d == NULL || d->building == NULL) return -1;
-  collect(d);
-  le_imp_set* s = d->building;
-  d->building = NULL;
-  /* a set committed before and not taken was never read: freed here */
-  free_set(atomic_exchange_explicit(&d->pending, s, memory_order_acq_rel));
-  return 0;
-}
-
-void le_impulse_free_samples(le_impulse* d) {
-  if (d == NULL) return;
-  collect(d);
-  free_set(atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel));
-  free_set(d->building);
-  free_set(d->live);
-  free_set(d->old);
-  d->building = d->live = d->old = NULL;
-}
-
-static int uses_set(const le_impulse* d, const le_imp_set* s) {
-  if (s == NULL) return 0;
+static int uses_old(const le_impulse* d) {
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
     const le_imp_voice* v = &d->voices[i];
-    if (v->sounding && v->sample >= s->samples && v->sample < s->samples + LE_IMP_PADS) return 1;
+    if (v->sounding && le_pad_samples_in_old(&d->samples, v->sample)) return 1;
   }
   return 0;
 }
 
 static void steal(le_impulse* d, le_imp_voice* v);
 
-/* The audio thread's half: a set no voice reads any more goes back to the
- * setter; a committed set is taken once the one before it has gone, and
- * the voices of the set it replaces fade. */
+/* Takes a committed set; the voices of the one it replaces fade. */
 static void take_samples(le_impulse* d) {
-  if (d->old != NULL && !uses_set(d, d->old) &&
-      atomic_load_explicit(&d->retired, memory_order_acquire) == NULL) {
-    atomic_store_explicit(&d->retired, d->old, memory_order_release);
-    d->old = NULL;
-  }
-  if (d->old != NULL) return;
-  le_imp_set* p = atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel);
-  if (p == NULL) return;
-  d->old = d->live;
-  d->live = p;
+  if (!le_pad_samples_take(&d->samples, uses_old(d))) return;
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
     le_imp_voice* v = &d->voices[i];
     if (v->table != ENTRY_FREE) {
@@ -318,26 +200,18 @@ static void take_samples(le_impulse* d) {
   }
 }
 
-static const le_imp_sample* pad_sample(const le_impulse* d, int32_t pad) {
-  const le_imp_set* s = d->live;
-  for (int32_t i = 0; s != NULL && i < s->count; ++i) {
-    if (s->samples[i].pad == pad) return &s->samples[i];
-  }
-  return NULL;
-}
-
 /* ---- the sample's markers ---- */
 
 /* A marker list of fewer than two frames plays slices of 22.5 ms. */
-static int32_t grid_len(const le_imp_sample* z) {
+static int32_t grid_len(const le_pad_sample* z) {
   return (int32_t)((22.5 * (double)z->rate) / 1000.0);
 }
 
 /* The slices less one: the last marker is the sample's end. */
-static int32_t slice_top(const le_imp_sample* z) { return z->marker_count - 1; }
+static int32_t slice_top(const le_pad_sample* z) { return z->marker_count - 1; }
 
 /* The slice frame `frame` falls in. */
-static int32_t slice_at(const le_imp_sample* z, int64_t frame) {
+static int32_t slice_at(const le_pad_sample* z, int64_t frame) {
   if (frame > (int64_t)z->frames) frame = z->frames;
   if (frame < 0) frame = 0;
   const int32_t n = z->marker_count;
@@ -362,7 +236,7 @@ static int32_t slice_at(const le_imp_sample* z, int64_t frame) {
 }
 
 /* Where slice `i` starts. */
-static int32_t slice_pos(const le_imp_sample* z, int32_t i) {
+static int32_t slice_pos(const le_pad_sample* z, int32_t i) {
   if (z->marker_count < 2) return grid_len(z) * i;
   const int32_t top = z->marker_count - 2;
   if (i > top) i = top;
@@ -371,7 +245,7 @@ static int32_t slice_pos(const le_imp_sample* z, int32_t i) {
 }
 
 /* Slice `i`'s length. */
-static int32_t slice_len(const le_imp_sample* z, int32_t i) {
+static int32_t slice_len(const le_pad_sample* z, int32_t i) {
   if (z->marker_count < 2) return grid_len(z);
   return z->markers[i + 1] - z->markers[i];
 }
@@ -391,13 +265,13 @@ static double reader_at(const le_imp_reader* r) {
   return (double)(int32_t)(r->pos >> 32) + (double)(uint32_t)r->pos * (1.0 / FRAC_ONE);
 }
 
-static float sample_at(const le_imp_sample* z, int32_t c, int32_t i) {
+static float sample_at(const le_pad_sample* z, int32_t c, int32_t i) {
   if (i < 0 || i >= z->frames) return 0.0f;
   return z->is16 ? (float)z->i16[c][i] : z->f32[c][i];
 }
 
 /* One sample of each channel from reader r, then its step. */
-static void reader_read(const le_imp_sample* z, le_imp_reader* r, float* l, float* rr) {
+static void reader_read(const le_pad_sample* z, le_imp_reader* r, float* l, float* rr) {
   const float f = (float)((double)(uint32_t)r->pos * (1.0 / FRAC_ONE));
   const int32_t i = (int32_t)(r->pos >> 32);
   const float g = r->gain * 1.0f;
@@ -462,7 +336,7 @@ static void segment(le_imp_voice* v, double from, double to, double fade) {
 
 /* The next slice or grain, from pos + accum / stretch. */
 static void next_segment(le_impulse* d, le_imp_voice* v) {
-  const le_imp_sample* z = v->sample;
+  const le_pad_sample* z = v->sample;
   double from, len;
   if (v->mode == 0) {
     const int32_t s = slice_at(z, (int64_t)(int32_t)(v->pos + v->accum / v->stretch));
@@ -488,7 +362,7 @@ static void next_segment(le_impulse* d, le_imp_voice* v) {
 /* Mode A's first segment: from the start to the slice after the one 40 ms
  * in, unstretched; the stretch then spreads over what is left. */
 static void slices_start(le_imp_voice* v) {
-  const le_imp_sample* z = v->sample;
+  const le_pad_sample* z = v->sample;
   int32_t top = slice_top(z);
   if (top < 2) top = 1;
   top = top - 1;
@@ -744,7 +618,7 @@ static void voice_gains(const le_impulse* d, le_imp_voice* v) {
   }
 }
 
-static void voice_start(le_impulse* d, le_imp_voice* v, const le_imp_sample* z, int32_t pad,
+static void voice_start(le_impulse* d, le_imp_voice* v, const le_pad_sample* z, int32_t pad,
                         uint32_t origin, int32_t note, float vel) {
   memset(&v->sample, 0, sizeof(*v) - offsetof(le_imp_voice, sample));
   v->sample = z;
@@ -940,7 +814,7 @@ int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t
   }
   if (solo >= 0 && solo != pad) return 0;
   if (pv(d, pad, LE_IMP_MUTE) != 0.0f && pv(d, pad, LE_IMP_SOLO) == 0.0f) return 0;
-  const le_imp_sample* z = pad_sample(d, pad);
+  const le_pad_sample* z = le_pad_samples_of(&d->samples, pad);
   if (z == NULL) return 0;
   const int32_t i = allocate(d, note);
   if (i < 0) return 0;
@@ -1084,7 +958,7 @@ void le_impulse_set_tempo(le_impulse* d, float bpm) {
 int32_t le_impulse_init(le_impulse* d, int32_t sample_rate) {
   if (d == NULL || sample_rate <= 0) return -1;
   tables_ensure();
-  memset(d, 0, offsetof(le_impulse, live));
+  memset(d, 0, offsetof(le_impulse, samples));
   d->sample_rate = sample_rate;
   d->voice_limit = LE_IMP_VOICES;
   d->rng = 0x2545f491u;
@@ -1109,7 +983,7 @@ void le_impulse_set_values(le_impulse* d, const float* values) {
 
 static void render_voice(le_impulse* d, le_imp_voice* v, double* accl, double* accr,
                          int32_t n) {
-  const le_imp_sample* z = v->sample;
+  const le_pad_sample* z = v->sample;
   const int mono = z->channels == 1;
   for (int32_t s = 0; s < n; ++s) {
     if (v->env_left == 0) {

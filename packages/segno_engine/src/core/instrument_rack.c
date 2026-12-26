@@ -10,7 +10,6 @@
 #include <math.h>
 #include <string.h>
 
-#include "impulse_voice.h"
 #include "instrument_fx.h"
 #include "rt_alloc.h"
 #include "sampler_voice.h"
@@ -86,9 +85,7 @@ static void free_set(le_rack_set* s) {
     if (c->d != NULL && c->dv->id == LE_INST_DEVICE_SAMPLER) {
       le_sampler_free_samples((le_sampler*)c->d);
     }
-    if (c->d != NULL && c->dv->id == LE_INST_DEVICE_IMPULSE) {
-      le_impulse_free_samples((le_impulse*)c->d);
-    }
+    if (c->d != NULL) le_pad_samples_free(le_inst_device_pads(c->dv->id, c->d));
     le_rt_free(c->d);
     le_rt_free(c->bus);
     le_rt_free(c->line);
