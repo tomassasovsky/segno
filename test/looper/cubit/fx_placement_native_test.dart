@@ -128,18 +128,8 @@ void main() {
                   : null,
             ),
     );
-    final chain = switch (address.stage) {
-      FxStage.input => repository.monitorEffects(address.index),
-      FxStage.track => repository.trackEffects(address.index),
-      _ => repository.laneEffects(address.index, address.lane!),
-    };
-    final group = fxChainGroups(chain).single;
     drive();
-    final result = await cubit.setGroupPlacement(
-      address,
-      fxGroupId(group),
-      FxPlacement.post,
-    );
+    final result = await cubit.setPlacement(address, FxPlacement.post);
     driver?.cancel();
     ticks.add(null);
     return result;

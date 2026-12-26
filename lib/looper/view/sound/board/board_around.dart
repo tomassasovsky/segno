@@ -16,6 +16,7 @@ import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_through.dart';
+import 'package:segno/looper/view/sound/board/board_trails.dart';
 
 /// The inputs an empty [track] will record, each stereo pair once. Watched.
 List<int> watchTrackSources(BuildContext context, int track) =>
@@ -64,6 +65,8 @@ class BoardAround extends StatelessWidget {
     required this.onSource,
     required this.onOutputs,
     required this.onThrough,
+    required this.trails,
+    required this.onTrails,
     required this.onOpen,
     required this.onScroll,
     super.key,
@@ -113,6 +116,12 @@ class BoardAround extends StatelessWidget {
 
   /// Opens Monitor through track.
   final VoidCallback onThrough;
+
+  /// Whether the echoes of a track's pedals ring out, or null with none.
+  final BoardTrails? trails;
+
+  /// Opens Trails.
+  final VoidCallback onTrails;
 
   /// Told which input of the box was tapped.
   final ValueChanged<int> onOpen;
@@ -252,12 +261,18 @@ class BoardAround extends StatelessWidget {
                 edits.setRecords(channel, input, on: on),
           ),
         if (spot.destination.kind == FxDestinationKind.recordedTrack &&
-            !spot.destination.isAllTracks)
+            !spot.destination.isAllTracks) ...[
           BoardThroughLine(
             channel: spot.destination.index,
             refused: edits.throughRefused == spot.destination.index,
             onTap: onThrough,
           ),
+          BoardTrailsLine(
+            key: ValueKey(('board_trails_line', spot)),
+            trails: trails,
+            onTap: onTrails,
+          ),
+        ],
         if (plan.shape == BoardShape.box)
           BoardLoomLabel(
             text: others.length == 1
