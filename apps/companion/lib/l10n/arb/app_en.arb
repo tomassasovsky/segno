@@ -733,6 +733,76 @@
     "@soundsRemove": {
         "description": "Button: takes the pedal away"
     },
+    "soundsKnobOf": "{knob} of {pedal}",
+    "@soundsKnobOf": {
+        "description": "Read by a screen reader for the slider under a pedal",
+        "placeholders": {
+            "knob": {
+                "type": "String"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsRecordsToTrack": "Records to {name}",
+    "@soundsRecordsToTrack": {
+        "description": "Read by a screen reader for the number of a track under “Records to track”",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsNotHeard": "You don’t hear {name} live. It records all the same.",
+    "@soundsNotHeard": {
+        "description": "Over the board of an input whose live sound is off on Segno",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsHeardWhileRecording": "You hear {name} live only while its track is armed or records.",
+    "@soundsHeardWhileRecording": {
+        "description": "Over the board of an input that is heard live only with its tracks",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsWhoseCable": "Whose cable",
+    "@soundsWhoseCable": {
+        "description": "Read by a screen reader for the row that chooses one of the inputs of a track"
+    },
+    "soundsJoinBefore": "{count, plural, one{{names} joins before {pedal}} other{{names} join before {pedal}}}",
+    "@soundsJoinBefore": {
+        "description": "Over the board of a track with several inputs: where the cables of the others join the one that shows",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "names": {
+                "type": "String"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "soundsJoinAtSpeaker": "{count, plural, one{{names} joins at the speaker} other{{names} join at the speaker}}",
+    "@soundsJoinAtSpeaker": {
+        "description": "Over the board of a track with several inputs and no pedal that they share",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "names": {
+                "type": "String"
+            }
+        }
+    },
     "@@beat": "Beat",
     "beatKit": "Kit",
     "@beatKit": {

@@ -1,0 +1,427 @@
+import 'package:companion/l10n/l10n.dart';
+import 'package:companion/sounds/board/board_cables.dart';
+import 'package:companion/sounds/board/pedal_picture.dart';
+import 'package:companion/sounds/board/sound_board.dart';
+import 'package:companion/sounds/cubit/sounds_cubit.dart';
+import 'package:companion/sounds/view/level_line.dart';
+import 'package:companion/sounds/view/sounds_page.dart';
+import 'package:companion/sounds/view/sounds_strip.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_ui/companion_ui.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pedal_art/pedal_art.dart';
+
+import '../pump_sounds.dart';
+import '../sounds_console.dart';
+
+void main() {
+  group(SoundsView, () {
+    late SoundsConsole console;
+
+    setUp(() => console = SoundsConsole());
+
+    Future<void> open(
+      WidgetTester tester, {
+      Size size = const Size(1194, 700),
+      Widget view = const SoundsView(),
+    }) => tester.pumpSounds(console, size: size, view: view);
+
+    Future<void> tapTile(WidgetTester tester, String name) =>
+        tester.tapTile(name);
+
+    Finder control(String label) => find.byWidgetPredicate(
+      (widget) => widget is CompanionDrag && widget.label == label,
+    );
+
+    AppLocalizations l10nOf(WidgetTester tester) =>
+        tester.element(find.byType(SoundsStrip)).l10n;
+
+    group('the strip', () {
+      testWidgets('opens the board of the one that is tapped', (tester) async {
+        await open(tester);
+        await tapTile(tester, 'Track 4');
+
+        expect(console.shown.last, 'track:3');
+        expect(find.text(l10nOf(tester).soundsLoop), findsOneWidget);
+      });
+
+      testWidgets('brings a tile in sight on a phone when it is chosen '
+          'elsewhere', (tester) async {
+        await open(tester, size: const Size(390, 700));
+        final last = find.descendant(
+          of: find.byType(SoundsStrip),
+          matching: find.text('Track 7'),
+        );
+        expect(last, findsNothing);
+
+        tester
+            .element(find.byType(SoundBoard))
+            .read<SoundsCubit>()
+            .choose(const BoardPlace.track(6));
+        await tester.pump();
+        await tester.pump();
+        expect(last.hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('shows how loud each is, and lets it sink', (tester) async {
+        await open(tester);
+        double levelOf(String name) =>
+            (tester
+                        .widget<CustomPaint>(
+                          find.descendant(
+                            of: find.descendant(
+                              of: find.ancestor(
+                                of: find.descendant(
+                                  of: find.byType(SoundsStrip),
+                                  matching: find.text(name),
+                                ),
+                                matching: find.byType(CompanionTap),
+                              ),
+                              matching: find.byType(LevelLine),
+                            ),
+                            matching: find.byType(CustomPaint),
+                          ),
+                        )
+                        .painter!
+                    as LevelLinePainter)
+                .level
+                .value;
+
+        console.loud(const LiveLevels(tracks: [255], inputs: {1: 64}));
+        await tester.pump();
+        expect(levelOf('Track 1'), 1);
+        expect(levelOf('Guitar'), closeTo(.5, .01));
+        expect(levelOf('Track 2'), 0);
+
+        console.loud(const LiveLevels(tracks: [0], inputs: {}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(levelOf('Track 1'), inExclusiveRange(.3, .8));
+        await tester.pumpAndSettle();
+        expect(levelOf('Track 1'), 0);
+      });
+    });
+
+    group('the board', () {
+      testWidgets('has the pedals of the input between it and the speaker', (
+        tester,
+      ) async {
+        await open(tester);
+
+        final pedals = find.descendant(
+          of: find.byType(SoundBoard),
+          matching: find.byType(FxStompPedal),
+        );
+        expect(pedals, findsNWidgets(2));
+        final [reverb, delay] = [
+          tester.getCenter(pedals.first).dx,
+          tester.getCenter(pedals.last).dx,
+        ];
+        expect(reverb, lessThan(delay));
+        expect(
+          delay,
+          lessThan(tester.getCenter(control('Vocal mic level')).dx),
+        );
+        expect(console.shown.last, 'input:0');
+      });
+
+      testWidgets('shows a plugin as a box with its name, and no knob', (
+        tester,
+      ) async {
+        console
+          ..board('track:0', [
+            const BoardRun(
+              chains: ['loop:0:0', 'track:0'],
+              pedals: [SoundsConsole.plugin],
+            ),
+          ])
+          ..knobs('track:0', on: {'p': true});
+        await open(tester);
+        await tapTile(tester, 'Track 1');
+
+        final box = find.byType(PedalSwitch);
+        expect(
+          find.descendant(of: box, matching: find.text('Tape Machine')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: box, matching: find.byType(FxStompPedal)),
+          findsNothing,
+        );
+        expect(find.byType(LevelSlider), findsNothing);
+
+        await tester.tap(box);
+        expect(console.sent, const [
+          SetPedalOn(chain: 'track:0', slot: 'p', on: false),
+        ]);
+      });
+
+      testWidgets('shows the cable of one input of a track with two, and says '
+          'where the other joins it', (tester) async {
+        console.twoCables();
+        await open(tester);
+        await tapTile(tester, 'Track 1');
+
+        final picker = find.byType(CompanionSegmented<int>);
+        expect(find.text('Guitar joins before Tape Machine'), findsOneWidget);
+        expect(control('Mix of Reverb'), findsOneWidget);
+        expect(control('Type of Delay'), findsNothing);
+
+        await tester.tap(
+          find.descendant(of: picker, matching: find.text('Guitar')),
+        );
+        await tester.pump();
+        expect(
+          find.text('Vocal mic joins before Tape Machine'),
+          findsOneWidget,
+        );
+        expect(control('Mix of Reverb'), findsNothing);
+        expect(control('Type of Delay'), findsOneWidget);
+      });
+
+      testWidgets('says that an input is not heard live', (tester) async {
+        await open(tester);
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.soundsNotHeard('Vocal mic')), findsNothing);
+
+        console.input(0, name: 'Vocal mic', heard: InputHeard.off);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(l10n.soundsNotHeard('Vocal mic')), findsOneWidget);
+
+        console.input(0, name: 'Vocal mic', heard: InputHeard.auto);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text(l10n.soundsHeardWhileRecording('Vocal mic')),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('has the buttons for dialogs only when there is something '
+          'to open', (tester) async {
+        await open(tester);
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.soundsAllKnobs), findsNothing);
+        expect(find.bySemanticsLabel(l10n.soundsAddPedal), findsNothing);
+
+        final asked = <Object>[];
+        await open(
+          tester,
+          view: SoundBoard(
+            onAdd: () => asked.add('add'),
+            onAllKnobs: asked.add,
+          ),
+        );
+        await tester.tap(find.bySemanticsLabel(l10n.soundsAddPedal));
+        await tester.tap(find.bySemanticsLabel(l10n.soundsEveryKnob('Delay')));
+        expect(asked, ['add', SoundsConsole.delay]);
+      });
+
+      testWidgets('runs a light along the cables while the music plays, but '
+          'not with reduced motion', (tester) async {
+        await open(tester);
+        expect(tester.binding.transientCallbackCount, 0);
+
+        console.transport();
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester.widget<BoardCables>(find.byType(BoardCables)).isRunning,
+          isTrue,
+        );
+        expect(tester.binding.transientCallbackCount, 1);
+
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, 0);
+      });
+    });
+
+    group('a finger', () {
+      testWidgets('turns the main knob of a pedal, one step to take back', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.drag(control('Mix of Reverb'), const Offset(40, 0));
+
+        final hold = console.holds.single;
+        expect(
+          hold.back,
+          const SetKnob(chain: 'input:0', slot: 'r', index: 4, setting: .25),
+        );
+        expect((hold.turned.last as SetKnob).setting, greaterThan(.3));
+        expect(hold.released, isTrue);
+      });
+
+      testWidgets('stops at the choices of a control that has them', (
+        tester,
+      ) async {
+        await open(tester);
+        // Halfway is the second of three.
+        expect(
+          find.descendant(
+            of: control('Type of Delay'),
+            matching: find.text('Digital'),
+          ),
+          findsOneWidget,
+        );
+        await tester.drag(control('Type of Delay'), const Offset(100, 0));
+        expect((console.holds.single.turned.last as SetKnob).setting, 1);
+      });
+
+      testWidgets('turns the speaker up to 0 dB for an input and past it for '
+          'a track', (tester) async {
+        await open(tester);
+        await tester.drag(
+          control('Vocal mic level'),
+          const Offset(0, -400),
+          warnIfMissed: false,
+        );
+        expect(
+          (console.holds.last.turned.last as SetInputLevel).gain,
+          closeTo(1, .001),
+        );
+
+        await tapTile(tester, 'Track 1');
+        await tester.drag(control('Track 1 level'), const Offset(0, -400));
+        expect(
+          (console.holds.last.turned.last as SetTrackLevel).gain,
+          closeTo(2, .01),
+        );
+      });
+
+      testWidgets('moves the pan', (tester) async {
+        await open(tester);
+        await tester.drag(control('Vocal mic pan'), const Offset(-300, 0));
+        expect(
+          console.holds.single.turned.last,
+          const SetInputPan(input: 0, pan: -1),
+        );
+      });
+    });
+
+    group('a tap', () {
+      testWidgets('on a track number lets the input record there', (
+        tester,
+      ) async {
+        await open(tester);
+        final l10n = l10nOf(tester);
+        final third = find.bySemanticsLabel(
+          l10n.soundsRecordsToTrack('Track 3'),
+        );
+        expect(
+          tester.getSemantics(third),
+          isSemantics(isButton: true, isToggled: true),
+        );
+        await tester.tap(third);
+        await tester.tap(
+          find.bySemanticsLabel(l10n.soundsRecordsToTrack('Track 1')),
+        );
+
+        expect(console.edits.map((edit) => edit.to), const [
+          SetInputRecords(input: 0, channel: 2, on: false),
+          SetInputRecords(input: 0, channel: 0, on: true),
+        ]);
+      });
+
+      testWidgets('mutes an input. A track has no such button here', (
+        tester,
+      ) async {
+        await open(tester);
+        final l10n = l10nOf(tester);
+        await tester.tap(find.text(l10n.soundsMute));
+        expect(
+          console.edits.single.to,
+          const SetInputMute(input: 0, muted: true),
+        );
+
+        console.input(0, name: 'Vocal mic', muted: true);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text(l10n.trackMuted), findsOneWidget);
+
+        await tapTile(tester, 'Track 1');
+        expect(find.text(l10n.soundsMute), findsNothing);
+        expect(find.text(l10n.soundsRecordsTo), findsNothing);
+      });
+
+      testWidgets('switches the effects, and the button says that they are '
+          'off', (tester) async {
+        await open(tester);
+        final l10n = l10nOf(tester);
+        await tester.tap(find.text(l10n.soundsEffectsOff));
+        console.knobs('input:0', on: {'r': false, 'd': false});
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.text(l10n.soundsEffectsAreOff));
+
+        expect(console.sent, const [
+          SetEffectsOn(spot: 'input:0', on: false),
+          SetEffectsOn(spot: 'input:0', on: true),
+        ]);
+      });
+    });
+
+    group('the name of the sound', () {
+      testWidgets('is that of the ready one, or says that it is none', (
+        tester,
+      ) async {
+        console
+          ..board('track:0', [], sound: 'Warm Keys')
+          ..board('track:1', const [BoardRun(chains: [], pedals: [])]);
+        await open(tester);
+        final l10n = l10nOf(tester);
+        expect(find.text(l10n.soundsOwn), findsOneWidget);
+        await tapTile(tester, 'Track 1');
+        expect(find.text('Warm Keys'), findsOneWidget);
+        await tapTile(tester, 'Track 2');
+        expect(find.text(l10n.soundsNone), findsOneWidget);
+      });
+    });
+
+    group('for a screen reader', () {
+      testWidgets('has a name, a value and two steps on each control', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await open(tester);
+
+        for (final label in [
+          'Vocal mic level',
+          'Vocal mic pan',
+          'Mix of Reverb',
+          'Type of Delay',
+        ]) {
+          final data = tester.getSemantics(control(label)).getSemanticsData();
+          expect(data.label, label);
+          expect(data.value, isNotEmpty);
+          expect(data.hasAction(SemanticsAction.increase), isTrue);
+          expect(data.hasAction(SemanticsAction.decrease), isTrue);
+        }
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Reverb')),
+          isSemantics(label: 'Reverb', isButton: true, isToggled: true),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('has targets a finger can hit', (tester) async {
+        final handle = tester.ensureSemantics();
+        await open(tester, size: const Size(390, 720));
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
+    });
+  });
+}
