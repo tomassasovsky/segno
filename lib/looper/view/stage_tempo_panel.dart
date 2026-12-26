@@ -5,7 +5,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
-import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -20,6 +19,7 @@ import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
+import 'package:segno/looper/view/tempo_step_button.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -146,6 +146,9 @@ class _TempoControlsState extends State<_TempoControls> {
   String Function(AppLocalizations l10n)? _refused;
   Timer? _refusedTimer;
 
+  /// How many changes were refused; a new one ends a held step.
+  int _refusals = 0;
+
   /// How long a refusal stays, as a warning in the band does.
   static const Duration _refusedFor = Duration(seconds: 6);
 
@@ -180,6 +183,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final result = await context.read<TempoCubit>().setTempo(bpm);
     if (!mounted || result.isOk) return;
     _steps.reset();
+    setState(() => _refusals++);
     _setRefused(tempoRefusalReason(result));
   }
 
@@ -242,11 +246,13 @@ class _TempoControlsState extends State<_TempoControls> {
         Row(
           spacing: 16,
           children: [
-            _StepButton(
+            TempoStepButton(
               key: const Key('stage_tempo_minus'),
-              label: '−',
-              semanticLabel: l10n.stageTempoSlower,
-              onStep: live && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
+              faster: false,
+              width: 84,
+              height: 96,
+              refusal: _refusals,
+              onStep: _step,
             ),
             Expanded(
               child: StagePanelTap(
@@ -321,11 +327,13 @@ class _TempoControlsState extends State<_TempoControls> {
                 ),
               ),
             ),
-            _StepButton(
+            TempoStepButton(
               key: const Key('stage_tempo_plus'),
-              label: '+',
-              semanticLabel: l10n.stageTempoFaster,
-              onStep: live && bpm < max ? () => _step(1) : null,
+              faster: true,
+              width: 84,
+              height: 96,
+              refusal: _refusals,
+              onStep: _step,
             ),
           ],
         ),
@@ -377,35 +385,6 @@ class _TempoControlsState extends State<_TempoControls> {
       ],
     );
   }
-}
-
-/// A tempo step, 84 × 96, which repeats while held.
-class _StepButton extends StatelessWidget {
-  const new({
-    required this.label,
-    required this.semanticLabel,
-    required this.onStep,
-    super.key,
-  });
-
-  final String label;
-  final String semanticLabel;
-
-  /// One step; null while the tempo cannot move that way.
-  final VoidCallback? onStep;
-
-  @override
-  Widget build(BuildContext context) => HoldToRepeat(
-    onStep: onStep,
-    builder: (context, onTap) => StagePanelButton(
-      label: label,
-      semanticLabel: semanticLabel,
-      width: 84,
-      height: 96,
-      fontSize: 44,
-      onTap: onTap,
-    ),
-  );
 }
 
 typedef _RecordStartFacts = ({
