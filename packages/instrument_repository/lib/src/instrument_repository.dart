@@ -904,12 +904,17 @@ class InstrumentRepository {
     _effectsSent[slot] = effects;
     if (effects.every((effect) => effect.samples.isEmpty)) {
       _handEffects(slot, effects, values, const {});
-    } else {
-      unawaited(_sendEffectsPlaying(slot, effects, values));
+      return;
     }
+    // Reading a file takes a while. What the slot plays now does not wait
+    // for it in the effects of the sound before.
+    if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
+      _handEffects(slot, effects, values, const {});
+    }
+    unawaited(_sendEffectsPlaying(slot, effects, values));
   }
 
-  /// Hands [slot] its [effects] once the responses they play are read. One
+  /// Hands [slot] its [effects] with the responses they play, once read. One
   /// this console does not hold is silent until it does
   /// ([retryMissingSamples]).
   Future<void> _sendEffectsPlaying(
