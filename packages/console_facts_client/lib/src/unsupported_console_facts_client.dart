@@ -21,4 +21,7 @@ class UnsupportedConsoleFactsClient implements ConsoleFactsClient {
 
   @override
   Future<int> retiredBluetoothPairings() async => 0;
+
+  @override
+  Stream<bool> undervoltage() => const Stream.empty();
 }

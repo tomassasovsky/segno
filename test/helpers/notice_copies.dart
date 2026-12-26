@@ -247,6 +247,12 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.weakChargerBody,
   ),
   _copy(
+    'low power',
+    (l) => l.lowPowerTitle,
+    body: (l) => l.lowPowerBody,
+    secondary: (l) => l.dismiss,
+  ),
+  _copy(
     'update',
     (l) => l.updateBannerTitle('1.62.0'),
     tone: NoticeTone.neutral,
