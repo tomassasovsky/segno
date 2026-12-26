@@ -11,6 +11,7 @@ class TakeEdit extends Equatable {
   const new({
     required this.source,
     required this.sampleRate,
+    required this.frames,
     required this.tracks,
     required this.columns,
     this.bars = 1,
@@ -24,6 +25,10 @@ class TakeEdit extends Equatable {
   /// Frames per second.
   final int sampleRate;
 
+  /// The length of each recording of the take. It is not that of the edit: see
+  /// [length].
+  final int frames;
+
   /// Its tracks: the loops, and then what was played live.
   final List<EditTrack> tracks;
 
@@ -36,13 +41,41 @@ class TakeEdit extends Equatable {
   /// The beats in a bar.
   final int beats;
 
-  /// Whether the player looked at [bars] and [beats].
+  /// Whether [bars] and [beats] are known: the console had a tempo, or the
+  /// player looked at them.
   final bool beatChecked;
+
+  /// How long it plays.
+  int get length => columns.fold(0, (sum, column) => sum + column.length);
+
+  /// The frame at which the column at [column] begins, or the end of the edit
+  /// for the first one past the last.
+  int startOf(int column) =>
+      columns.take(column).fold(0, (sum, column) => sum + column.length);
+
+  /// This edit with other values.
+  TakeEdit copyWith({
+    List<EditTrack>? tracks,
+    List<EditColumn>? columns,
+    int? bars,
+    int? beats,
+    bool? beatChecked,
+  }) => TakeEdit(
+    source: source,
+    sampleRate: sampleRate,
+    frames: frames,
+    tracks: tracks ?? this.tracks,
+    columns: columns ?? this.columns,
+    bars: bars ?? this.bars,
+    beats: beats ?? this.beats,
+    beatChecked: beatChecked ?? this.beatChecked,
+  );
 
   @override
   List<Object?> get props => [
     source,
     sampleRate,
+    frames,
     tracks,
     columns,
     bars,
@@ -91,6 +124,27 @@ class EditTrack extends Equatable {
   /// Whether only it is heard, with the others that are alone.
   final bool alone;
 
+  /// Whether it was played live. A loop comes round again, and this does not.
+  bool get isLive => channel == null;
+
+  /// This track with other values.
+  EditTrack copyWith({
+    double? level,
+    double? pan,
+    int? late,
+    bool? muted,
+    bool? alone,
+  }) => EditTrack(
+    name: name,
+    lanes: lanes,
+    channel: channel,
+    level: level ?? this.level,
+    pan: pan ?? this.pan,
+    late: late ?? this.late,
+    muted: muted ?? this.muted,
+    alone: alone ?? this.alone,
+  );
+
   @override
   List<Object?> get props => [
     name,
@@ -124,30 +178,52 @@ class EditLane extends Equatable {
   List<Object?> get props => [files, dry, pan];
 }
 
-/// One time round the loop.
+/// One time round the loop, or a stretch of the take outside of it: before the
+/// first loop, after the last one, and while everything was stopped.
 class EditColumn extends Equatable {
   /// Creates an [EditColumn].
   const new({
     required this.part,
     required this.name,
+    required this.start,
     required this.length,
     required this.cells,
+    this.roundLength,
   });
 
   /// The part of the song it is in. Neighbours of one part are drawn as one.
   final int part;
 
-  /// The name of that part.
+  /// The name of that part: a letter until the player gives it one, and empty
+  /// where no loop was playing.
   final String name;
+
+  /// The frame of the take that it begins with.
+  final int start;
 
   /// How long it is.
   final int length;
 
+  /// How long one time round is, or null for a stretch without bars. It is more
+  /// than [length] when a stop cut the loop.
+  final int? roundLength;
+
   /// What each track plays in it, in the order of [TakeEdit.tracks].
   final List<EditCell> cells;
 
+  /// This column with other values.
+  EditColumn copyWith({int? part, String? name, List<EditCell>? cells}) =>
+      EditColumn(
+        part: part ?? this.part,
+        name: name ?? this.name,
+        start: start,
+        length: length,
+        roundLength: roundLength,
+        cells: cells ?? this.cells,
+      );
+
   @override
-  List<Object?> get props => [part, name, length, cells];
+  List<Object?> get props => [part, name, start, length, roundLength, cells];
 }
 
 /// What one track plays in one column.
@@ -161,12 +237,17 @@ class EditCell extends Equatable {
     this.fadeTo = 1,
     this.barMap,
     this.dry = false,
+    this.ringing = false,
   });
+
+  /// The bar of a [barMap] that does not sound.
+  static const int silentBar = -1;
 
   /// Whether it sounds.
   final bool on;
 
-  /// The frame of the track's recording that its column starts with.
+  /// The frame of the track's recording that its column starts with. For one
+  /// that is not [on], it is what sounds when it is brought in.
   final int from;
 
   /// How loud it is, on top of the track's level.
@@ -178,14 +259,63 @@ class EditCell extends Equatable {
   /// What a fade ends on, 0 to 1.
   final double fadeTo;
 
-  /// Which bar of the cell sounds in each of its bars, from 0, and -1 for
-  /// silence. Null while each bar is its own.
+  /// Which bar of the cell sounds in each of its bars, from 0, and [silentBar]
+  /// for silence. Null while each bar is its own.
   final List<int>? barMap;
 
   /// Whether it sounds from the dry stems: it was muted when it was played, and
   /// the others have silence there.
   final bool dry;
 
+  /// Whether what rings on from the column before it is heard while it is not
+  /// [on], as it was when it was played: the end of a loop, or an echo.
+  final bool ringing;
+
+  /// Whether it gets louder from its start to its end.
+  bool get fadesIn => fadeFrom < fadeTo;
+
+  /// Whether it gets softer from its start to its end.
+  bool get fadesOut => fadeFrom > fadeTo;
+
+  /// This cell with other values.
+  EditCell copyWith({
+    bool? on,
+    double? gain,
+    double? fadeFrom,
+    double? fadeTo,
+    bool? ringing,
+  }) => EditCell(
+    on: on ?? this.on,
+    from: from,
+    gain: gain ?? this.gain,
+    fadeFrom: fadeFrom ?? this.fadeFrom,
+    fadeTo: fadeTo ?? this.fadeTo,
+    barMap: barMap,
+    dry: dry,
+    ringing: ringing ?? this.ringing,
+  );
+
+  /// This cell with the bars of [barMap].
+  EditCell withBars(List<int>? barMap) => EditCell(
+    on: on,
+    from: from,
+    gain: gain,
+    fadeFrom: fadeFrom,
+    fadeTo: fadeTo,
+    barMap: barMap,
+    dry: dry,
+    ringing: ringing,
+  );
+
   @override
-  List<Object?> get props => [on, from, gain, fadeFrom, fadeTo, barMap, dry];
+  List<Object?> get props => [
+    on,
+    from,
+    gain,
+    fadeFrom,
+    fadeTo,
+    barMap,
+    dry,
+    ringing,
+  ];
 }

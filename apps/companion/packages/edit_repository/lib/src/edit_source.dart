@@ -26,3 +26,15 @@ class EditSourceException implements Exception {
   @override
   String toString() => 'EditSourceException: $takeId';
 }
+
+/// The edit of a take could not be read or written on this device.
+class EditDocumentException implements Exception {
+  /// Creates an [EditDocumentException] about [takeId].
+  const new(this.takeId);
+
+  /// The take.
+  final String takeId;
+
+  @override
+  String toString() => 'EditDocumentException: $takeId';
+}

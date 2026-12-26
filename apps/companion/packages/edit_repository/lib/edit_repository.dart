@@ -11,9 +11,18 @@ export 'package:daw_export/daw_export.dart'
         TakeTimeline,
         TakeTrack;
 
+export 'src/as_played.dart';
+export 'src/beat_moves.dart';
+export 'src/edit_bars.dart';
+export 'src/edit_history.dart';
+export 'src/edit_part.dart';
 export 'src/edit_repository.dart';
 export 'src/edit_run.dart';
+export 'src/edit_sound.dart' show isHeard, runsOf;
 export 'src/edit_source.dart';
 export 'src/edit_take.dart';
 export 'src/mixdown.dart';
+export 'src/part_moves.dart';
+export 'src/square_moves.dart';
 export 'src/take_edit.dart';
+export 'src/track_moves.dart';

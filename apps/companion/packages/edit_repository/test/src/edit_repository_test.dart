@@ -1,211 +1,247 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:console_link_client/console_link_client.dart';
-import 'package:daw_export/daw_export.dart';
+import 'package:document_store_client/document_store_client.dart';
 import 'package:document_store_client/testing.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:take_player_client/testing.dart';
 
-const _source = EditSource(takeId: 'take-1', folder: '/takes/take-1');
+import '../helpers/grid.dart';
+import '../helpers/takes.dart';
 
-const _lanes = [
-  EditLane(files: ['wet.wav'], dry: 'dry.wav'),
-];
-
-TakeEdit _edit({EditCell cell = const EditCell(on: true, from: 0)}) => TakeEdit(
-  source: _source,
-  sampleRate: 48000,
-  tracks: const [EditTrack(name: 'Drums', lanes: _lanes, channel: 0)],
-  columns: [
-    EditColumn(part: 1, name: 'A', length: 96000, cells: [cell]),
-  ],
-);
+class _MockDocumentStore extends Mock implements DocumentStore;
 
 void main() {
-  group(TakeEdit, () {
-    test('is another one when one square differs', () {
-      expect(_edit(), _edit());
-      for (final cell in const [
-        EditCell(on: false, from: 0),
-        EditCell(on: true, from: 0, fadeTo: 0),
-        EditCell(on: true, from: 0, barMap: [0, -1]),
-        EditCell(on: true, from: 0, dry: true),
-      ]) {
-        expect(_edit(), isNot(_edit(cell: cell)));
-      }
-    });
-  });
-
-  group(EditTrack, () {
-    test('is another one when it is nudged', () {
-      const track = EditTrack(name: 'Drums', lanes: _lanes);
-
-      expect(
-        const EditTrack(name: 'Drums', lanes: _lanes, late: 480),
-        isNot(track),
-      );
-    });
-  });
-
-  group(EditLane, () {
-    test('is another one when it is beside its track', () {
-      expect(
-        const EditLane(files: ['wet.wav'], dry: 'dry.wav', pan: 0.5),
-        isNot(_lanes.single),
-      );
-    });
-  });
-
-  group(EditSource, () {
-    test('is another one for another take', () {
-      expect(
-        const EditSource(takeId: 'take-2', folder: '/takes/take-1'),
-        isNot(_source),
-      );
-    });
-  });
-
-  group(EditLoop, () {
-    test('is another one when it ends elsewhere', () {
-      expect(
-        const EditLoop(from: 0, to: 2),
-        isNot(const EditLoop(from: 0, to: 1)),
-      );
-    });
-  });
-
-  group(EditRun, () {
-    test('is another one when it starts elsewhere in the recording', () {
-      EditRun run({int from = 0, bool dry = false}) => EditRun(
-        at: 0,
-        from: from,
-        length: 480,
-        levels: const [(at: 0, gain: 1)],
-        dry: dry,
-      );
-
-      expect(run(), run());
-      expect(run(), isNot(run(from: 1)));
-      expect(run(), isNot(run(dry: true)));
-    });
-  });
-
-  group(EditPicture, () {
-    test('is another one when its peaks differ', () {
-      EditPicture picture(List<int> peaks) =>
-          EditPicture(framesPerPeak: 480, peaks: peaks);
-
-      expect(picture([0, 255]), picture([0, 255]));
-      expect(picture([0, 255]), isNot(picture([0, 128])));
-    });
-  });
-
-  group(Mixdown, () {
-    test('is another one once its files are there', () {
-      expect(
-        const Mixdown(progress: 1, files: ['/out/Paper Lanterns.wav']),
-        isNot(const Mixdown(progress: 1)),
-      );
-    });
-  });
-
-  group(MixdownExistsException, () {
-    test('says which file is there', () {
-      expect(
-        '${const MixdownExistsException('/out/Paper Lanterns.wav')}',
-        contains('/out/Paper Lanterns.wav'),
-      );
-    });
-  });
-
   group(EditRepository, () {
-    late FakeTakePlayer player;
     late FakeDocumentStore documents;
     late EditRepository edits;
 
     setUp(() {
-      player = FakeTakePlayer();
       documents = FakeDocumentStore();
-      edits = EditRepository(documents: documents, player: player);
+      edits = EditRepository(documents: documents, player: FakeTakePlayer());
     });
 
-    test('can lay out no take for now, and says which', () {
-      final refusal = throwsA(
-        isA<EditSourceException>().having(
-          (e) => '$e',
-          'text',
-          contains('take-1'),
-        ),
-      );
+    final notThere = throwsA(isA<EditSourceException>());
 
-      expect(edits.read(_source), refusal);
-      expect(edits.picture(_edit(), track: 0), refusal);
-      expect(
-        edits
-            .render(
-              _edit(),
-              to: '/out',
-              name: 'Paper Lanterns',
-              kind: MixdownKind.song,
-            )
-            .last,
-        refusal,
-      );
-    });
+    group('read', () {
+      test('gives the loops and the files of a take', () async {
+        final take = await edits.read(await writeTake());
 
-    test('plays and keeps nothing for now', () async {
-      await edits.save(_edit());
-      await edits.play(
-        _edit(),
-        fromColumn: 0,
-        loop: const EditLoop(from: 0, to: 1),
-      );
-      await edits.stop();
-
-      await expectLater(edits.column, emitsDone);
-      expect(player.voices, isEmpty);
-      expect(documents.documents, isEmpty);
-      expect(await edits.open(_source), isNull);
-      expect(await edits.hasEdit('take-1'), isFalse);
-    });
-  });
-
-  group('asPlayed and mixOf', () {
-    test('keep the take and its rate, and have no column for now', () async {
-      const take = PretendTake(
-        id: '5e60a7e0000000000000000000000001',
-        name: 'Paper Lanterns',
-        at: '2026-12-20T21:14:00.000Z',
-        bpm: 120,
-        loops: 2,
-        sampleRate: 8000,
-        tracks: [
-          PretendTrack('Drums', loops: {0, 1}),
-        ],
-      );
-      final folder = await Directory.systemTemp.createTemp('edit');
-      addTearDown(() => folder.delete(recursive: true));
-      await writePretendTake(folder, take);
-      final source = EditSource(takeId: take.id, folder: folder.path);
-
-      final timeline = TakeTimelineReader.read(folder.path)!;
-      final played = EditTake(
-        source: source,
-        timeline: timeline,
-        mix: const ['master-001.wav', 'master-002.wav'],
-        tracks: const {0: _lanes},
-        inputs: const {
+        expect(take.timeline.loops, hasLength(4));
+        expect(take.mix, ['master-001.wav', 'master-002.wav']);
+        expect(take.inputs, {
           0: ['input-0-001.wav'],
-        },
-      );
+        });
+        expect(take.tracks[1], const [
+          EditLane(
+            files: ['stems/wet/track1-lane0.wav'],
+            dry: 'stems/dry/track1-lane0.wav',
+            pan: 0.5,
+          ),
+        ]);
+      });
 
-      for (final edit in [asPlayed(played), mixOf(played)]) {
-        expect(edit.source, source);
-        expect(edit.sampleRate, 8000);
-        expect(edit.columns, isEmpty);
-        expect(runsOf(edit, 0), isEmpty);
-      }
+      test('has no tracks when only the mix is here', () async {
+        final source = await writeTake();
+        Directory('${source.folder}/stems/wet').deleteSync(recursive: true);
+
+        final take = await edits.read(source);
+
+        expect(take.tracks, isEmpty);
+        expect(mixOf(take).length, pretendTake.frames);
+      });
+
+      test('takes no path from a console but that of a stem', () async {
+        final source = await writeTake();
+        File('${source.folder}/stems/stems.json').writeAsStringSync('''
+{"lanes": [
+  {"channel": 0, "lane": 0, "wet": "../secret.wav"},
+  {"channel": 1, "lane": 0, "wet": "stems/wet/track1-lane0.wav",
+    "dry": "/etc/passwd"},
+  "no lane"
+]}''');
+
+        final take = await edits.read(source);
+
+        expect(take.tracks.keys, [1]);
+        expect(take.tracks[1]!.single.dry, isNull);
+      });
+
+      test('has no tracks without a readable list of stems', () async {
+        final source = await writeTake();
+        final index = File('${source.folder}/stems/stems.json')
+          ..writeAsStringSync('{');
+
+        expect((await edits.read(source)).tracks, isEmpty);
+        index.deleteSync();
+        expect((await edits.read(source)).tracks, isEmpty);
+      });
+
+      test('says when there is no take', () {
+        expect(edits.read(gridSource), notThere);
+      });
+    });
+
+    group('open and save', () {
+      test('give back every change, without the folder', () async {
+        final edit = gridEdit(['XX.'], live: ['XXX'], parts: 'ABB')
+            .mixTrack(0, level: 0.5, pan: -0.25, late: 12, muted: true)
+            .mixTrack(1, alone: true)
+            .setGain((column: 0, track: 0), EditScope.here, 0.7)
+            .fade((column: 1, track: 0), EditScope.here, EditFade.fadeIn)
+            .fade((column: 0, track: 1), EditScope.here, EditFade.fadeOut)
+            .playBar(
+              (column: 0, track: 0),
+              EditScope.here,
+              bar: 1,
+              source: EditCell.silentBar,
+            )
+            .withCell(
+              2,
+              const EditCell(on: false, from: 4, dry: true, ringing: true),
+            )
+            .namePart(0, 'Verse');
+
+        await edits.save(edit);
+
+        expect(await edits.open(gridSource), edit);
+        expect(documents.documents['edit-take-1'], isNot(contains('/takes/')));
+        const moved = EditSource(takeId: 'take-1', folder: '/elsewhere');
+        expect((await edits.open(moved))!.source, moved);
+      });
+
+      test('know whether there is one', () async {
+        expect(await edits.hasEdit('take-1'), isFalse);
+        expect(await edits.open(gridSource), isNull);
+
+        await edits.save(gridEdit(['X']));
+
+        expect(await edits.hasEdit('take-1'), isTrue);
+      });
+
+      test('set aside what cannot be read, and say so once', () async {
+        for (final broken in [
+          '{',
+          '{"version": 2}',
+          '{"version": 1, "tracks": [], "columns": "none"}',
+          '{"version": 1, "tracks": [], "columns": []}',
+        ]) {
+          documents.documents['edit-take-1'] = broken;
+
+          await expectLater(
+            edits.open(gridSource),
+            throwsA(isA<EditDocumentException>()),
+          );
+          expect(documents.aside['edit-take-1'], broken);
+          expect(await edits.open(gridSource), isNull);
+        }
+      });
+
+      test('say when the store does not work', () async {
+        final store = _MockDocumentStore();
+        const failure = DocumentStoreException('edit-take-1');
+        when(() => store.read(any())).thenThrow(failure);
+        when(() => store.setAside(any())).thenThrow(failure);
+        when(() => store.write(any(), any())).thenThrow(failure);
+        final edits = EditRepository(
+          documents: store,
+          player: FakeTakePlayer(),
+        );
+
+        expect(await edits.hasEdit('take-1'), isFalse);
+        await expectLater(
+          edits.open(gridSource),
+          throwsA(isA<EditDocumentException>()),
+        );
+        await expectLater(
+          edits.save(gridEdit(['X'])),
+          throwsA(isA<EditDocumentException>()),
+        );
+      });
+
+      test('write one after the other, and the last one last', () async {
+        final store = _MockDocumentStore();
+        final levels = <Object?>[];
+        final writes = <Completer<void>>[];
+        when(() => store.write(any(), any())).thenAnswer((call) {
+          final json = call.positionalArguments[1] as Map<String, Object?>;
+          final track = (json['tracks']! as List<Object?>).first;
+          levels.add((track! as Map<String, Object?>)['level']);
+          writes.add(Completer());
+          return writes.last.future;
+        });
+        final edits = EditRepository(
+          documents: store,
+          player: FakeTakePlayer(),
+        );
+
+        TakeEdit leveled(double level) =>
+            gridEdit(['X']).mixTrack(0, level: level);
+        final saved = [
+          for (final level in [0.1, 0.2, 0.3]) edits.save(leveled(level)),
+        ];
+        expect(levels, [0.1]);
+        writes.first.complete();
+        await pumpEventQueue();
+        expect(levels, [0.1, 0.3]);
+        writes.last.complete();
+
+        await saved.wait;
+        expect(levels, [0.1, 0.3]);
+      });
+    });
+
+    group('picture', () {
+      test('has the peaks of the stem', () async {
+        final source = await writeTake();
+        final edit = asPlayed(await edits.read(source));
+
+        final picture = await edits.picture(edit, track: 1);
+
+        final stem = Wav.recorded('${source.folder}/stems/wet/track1-lane0.wav')
+            .samples;
+        expect(picture.framesPerPeak, 80);
+        expect(picture.peaks, hasLength((edit.frames / 80).ceil()));
+        expect(picture.peaks, [
+          for (var at = 0; at < stem.length; at += 80)
+            (stem
+                        .sublist(at, math.min(at + 80, stem.length))
+                        .map((sample) => sample.abs())
+                        .reduce(math.max) *
+                    255)
+                .round(),
+        ]);
+      });
+
+      test('has what was muted from the dry stem', () async {
+        final edit = asPlayed(await edits.read(await writeTake()));
+        final muted = edit.columns[3];
+        expect(muted.cells[1].dry, isTrue);
+
+        int highest(EditPicture picture) => picture.peaks
+            .sublist(
+              muted.start ~/ picture.framesPerPeak + 1,
+              (muted.start + muted.length) ~/ picture.framesPerPeak,
+            )
+            .reduce(math.max);
+
+        expect(highest(await edits.picture(edit, track: 1)), 0);
+        expect(
+          highest(await edits.picture(edit, track: 1, dry: true)),
+          greaterThan(20),
+        );
+      });
+
+      test('says when a file is not there', () async {
+        final edit = asPlayed(await edits.read(await writeTake()));
+
+        expect(edits.picture(gridEdit(['X']), track: 0), notThere);
+        // An input has no dry stem.
+        expect(edits.picture(edit, track: 2, dry: true), notThere);
+      });
     });
   });
 }

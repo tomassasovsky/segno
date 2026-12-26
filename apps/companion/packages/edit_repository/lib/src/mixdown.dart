@@ -24,6 +24,18 @@ class Mixdown extends Equatable {
   List<Object?> get props => [progress, files];
 }
 
+/// The files of a mixdown could not be written, most likely for want of room.
+class MixdownException implements Exception {
+  /// Creates a [MixdownException] about the file at [path].
+  const new(this.path);
+
+  /// Where the file was to be.
+  final String path;
+
+  @override
+  String toString() => 'MixdownException: $path';
+}
+
 /// There is already a file of a name that a mixdown would take.
 class MixdownExistsException implements Exception {
   /// Creates a [MixdownExistsException] about the file at [path].
