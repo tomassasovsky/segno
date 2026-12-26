@@ -623,6 +623,11 @@ void main() {
       expect(await repository.loadTrackNames(), isEmpty);
     });
 
+    test('from a rename are stored as the others are', () async {
+      await repository.saveTrackRename({2: 'VOX'});
+      expect(await repository.loadTrackNames(), {2: 'VOX'});
+    });
+
     test('that cannot be read as names are as good as none', () async {
       await store.setString('track_names', '[1]');
       expect(await repository.loadTrackNames(), isNull);
