@@ -17,8 +17,10 @@
 #include "engine_core.h"    /* le_lanes_active */
 #include "engine_fx.h"      /* le_octaver_latency */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
+#include "engine_instruments.h"
 #include "segno_engine_api.h"
 
 /* SC sequence + SC tuple fields give one bounded, race-free copy. A full
@@ -169,6 +171,10 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->capture_target_frames = active ? load_i32(&tr->a_capture_target) : 0;
   out->capture_viz_points =
       active ? load_i32(&engine->a_cap_viz_filled[tr - engine->tracks]) : 0;
+  const uint32_t wait = atomic_load_explicit(
+      &engine->wait[tr - engine->tracks].a_wait, memory_order_relaxed);
+  out->transport_wait = (int32_t)(wait & 0xFFu);
+  out->transport_wait_progress = (float)(wait >> 8) / 16777216.0f;
   out->pending_trigger =
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
@@ -504,6 +510,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
   le_arms_collect(engine);
+  le_instruments_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;
@@ -906,10 +913,10 @@ void le_engine_get_lane(le_engine* engine, int32_t channel, int32_t lane,
     const le_heard* h = &engine->heard[channel][lane];
     const int32_t live = load_i32(&ln->a_live);
     const int attaching =
-        h->attach[0] != NULL && h->attach_slot == live &&
+        h->attach_slot == live &&
         h->attach_posted !=
             atomic_load_explicit(&h->a_attach_done, memory_order_acquire);
-    out->heard = attaching || le_heard_has(engine, channel, lane, live);
+    out->heard = attaching || le_slot_heard(engine, channel, lane, live);
     out->source = atomic_load_explicit(&h->a_source, memory_order_relaxed) ==
                           LE_HEARD_SOURCE_CLEAN
                       ? LE_LANE_SOURCE_CLEAN

@@ -36,6 +36,8 @@ final class RackChain {
     required this.zone,
     required this.mixer,
     required this.devices,
+    this.output,
+    this.sends = const [],
   });
 
   /// The chain's name; empty when Live names it after its devices.
@@ -56,6 +58,22 @@ final class RackChain {
   /// The chain's devices, in series; a rack among them has its own
   /// [AbletonPreset.rack]. A device's `On` is among its values.
   final List<AbletonPreset> devices;
+
+  /// Where its sound goes, as Live stores it: null or `AudioOut/None` for the
+  /// rack's own sum, or one of the rack's returns ([returnOutput]).
+  final String? output;
+
+  /// The gain it sends each return of its rack, in their order; null for one
+  /// that is not connected.
+  final List<double?> sends;
+
+  /// The return of its rack [output] names, or null when it names none.
+  int? get returnOutput {
+    final match = RegExp(
+      r'^AudioOut/RELATIVE/DeviceIn\.PARENT\.R(\d+),ChainIn$',
+    ).firstMatch(output ?? '');
+    return match == null ? null : int.parse(match[1]!);
+  }
 
   /// The MIDI note a Drum Rack's pad answers; null for another rack's chain,
   /// and for a stored value that is no note.

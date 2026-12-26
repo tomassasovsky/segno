@@ -6,7 +6,7 @@ abstract class WifiClient {
   /// Whether the helper / radio stack is present.
   bool get isSupported;
 
-  /// Current association + addressing.
+  /// Current association + addressing, and the wired link's.
   ///
   /// Throws when the helper fails, does not finish or answers something
   /// unreadable: [WifiStatus.unsupported] only ever means there is no Wi-Fi
@@ -18,7 +18,8 @@ abstract class WifiClient {
 
   /// One event for each change NetworkManager announces: the Wi-Fi device
   /// connecting, connected or dropped, the radio going off, a saved network
-  /// added or removed. Carries no state; read [status] after a burst.
+  /// added or removed, the Ethernet cable going in or out. Carries no state;
+  /// read [status] after a burst.
   ///
   /// Listening starts one long-lived helper process
   /// (`segno-wifi-ctl monitor`), and cancelling stops it. The stream ends
@@ -49,8 +50,11 @@ abstract class WifiClient {
   /// Stores [psk] as the saved network [ssid]'s key without joining it.
   Future<void> changePassword(String ssid, String psk);
 
-  /// Whether the internet answers over the current link.
+  /// Whether the internet answers over Wi-Fi.
   Future<bool> checkConnectivity();
+
+  /// Whether the internet answers over the wired link.
+  Future<bool> checkWiredConnectivity();
 
   /// While [hold] is true, the appliance's background reconnect after a WiFi
   /// drop (`segno-wifi-retry`) neither scans nor joins; it catches up once

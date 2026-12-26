@@ -11,6 +11,7 @@ import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -196,16 +197,13 @@ String _setupWords(AppLocalizations l10n, FootSessionEntry session) {
   final mode = session.looperMode;
   final words = [
     if (mode != null) looperModeLabels(l10n)[mode]!.label,
-    if (session.tempoBpm > 0) l10n.footSessionsTempo(_bpm(session.tempoBpm)),
+    if (session.tempoBpm > 0)
+      l10n.footSessionsTempo(tempoFigure(session.tempoBpm)),
   ];
   return words.isEmpty
       ? l10n.footSessionsTracks(session.trackCount)
       : words.join(' · ');
 }
-
-String _bpm(double bpm) => bpm == bpm.roundToDouble()
-    ? bpm.round().toString()
-    : bpm.toStringAsFixed(1);
 
 /// The line under the loops: `Sessions · page 1 of 3` and how the pedals
 /// work, or why there is nothing to open.
@@ -407,7 +405,7 @@ class _SessionDetails extends StatelessWidget {
       (
         l10n.loopTempoSliderLabel,
         preview.summary.tempoBpm > 0
-            ? '${l10n.footSessionsTempo(_bpm(preview.summary.tempoBpm))}'
+            ? '${l10n.footSessionsTempo(tempoFigure(preview.summary.tempoBpm))}'
                   ' · ${preview.summary.tsNum}/${preview.summary.tsDen}'
             : l10n.footSessionsNoTempo,
       ),

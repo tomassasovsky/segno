@@ -13,6 +13,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -309,16 +310,18 @@ String _summary(BuildContext context, SetupDestination destination) {
       );
       return l10n.setupBrightnessSummary((level * 100).round());
     case SetupDestination.network:
-      final (settled, failed, ssid) = context
-          .select<WifiCubit, (bool, bool, String)>(
+      final (settled, failed, ssid, wired) = context
+          .select<WifiCubit, (bool, bool, String, bool)>(
             (cubit) => (
               cubit.state.settled,
               cubit.state.errorMessage != null,
               cubit.state.status.connected ? cubit.state.status.ssid : '',
+              cubit.state.status.wired?.connected ?? false,
             ),
           );
       if (!settled) return failed ? l10n.setupNotAvailable : l10n.setupChecking;
-      return ssid.isEmpty ? l10n.setupNotConnected : ssid;
+      if (ssid.isNotEmpty) return ssid;
+      return wired ? l10n.networkWiredLabel : l10n.setupNotConnected;
     case SetupDestination.storage:
       final (storage, reading) = context
           .select<ConsoleFactsCubit, (StorageUsage?, bool)>(
@@ -394,7 +397,7 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
             ? bloc.state.transport.tempoBpm
             : null,
       );
-      return [if (clock != null) l10n.setupBpmIn(clock.round())];
+      return [if (clock != null) l10n.setupBpmIn(tempoFigure(clock))];
     case SetupDestination.displays:
       final level = context.select<DisplayBrightnessCubit, double>(
         (cubit) => cubit.state.levelOf(DisplayRole.main),

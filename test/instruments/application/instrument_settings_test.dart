@@ -709,18 +709,28 @@ void main() {
     expect(looper.isSource(kInstrumentSourceBase + 1), isFalse);
   });
 
-  test("Save as sound keeps a rack's effects", () async {
-    const effects = [
-      AbletonEffect(device: 'Reverb', values: {'DryWet': 0.5}),
-    ];
+  test('Save as sound keeps all a rack plays, under its own name', () async {
     const sound = AbletonSound(
-      device: 'Drift',
-      presetName: 'Deep',
+      device: 'DrumGroupDevice',
+      presetName: 'Kit',
       values: {},
-      effects: effects,
+      effects: [
+        AbletonEffect(device: 'Reverb', values: {'DryWet': 0.5}),
+      ],
+      chains: [
+        AbletonChain(
+          sound: AbletonSound(device: 'Drift', presetName: 'Kick', values: {}),
+          pad: ChainPad(note: 36, plays: 60),
+          sends: [0.5],
+        ),
+      ],
+      returns: [AbletonReturn()],
     );
-    expect(await settings.saveSound(name: 'Deep', sound: sound), isTrue);
-    expect(settings.savedSounds.single.sound.effects, effects);
+    expect(await settings.saveSound(name: 'My kit', sound: sound), isTrue);
+    final saved = settings.savedSounds.single.sound;
+    expect(saved, sound.named('My kit'));
+    expect(saved.chains, sound.chains);
+    expect(saved.returns, sound.returns);
   });
 
   test('two quick Save as sound taps keep both copies', () async {

@@ -599,6 +599,10 @@
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
     },
+    "networkWiredLabel": "Por cable",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
+    },
     "networkUnavailableTitle": "El Wi-Fi no está disponible",
     "@networkUnavailableTitle": {
         "description": "Connection card title on a build without the Wi-Fi helper."
@@ -2218,7 +2222,7 @@
     "instrumentsAbletonPresetUnreadable": "No se pudo leer este preset",
     "instrumentsAbletonEmptyTitle": "No se encontraron presets importados",
     "instrumentsAbletonEmptyWhere": "Pon presets de Live (archivos .adv y .adg) en la carpeta presets de Interno, o en una memoria USB y conéctala. Segno busca en todas las carpetas de la memoria.",
-    "instrumentsAbletonEmptyDevices": "Suenan los presets de los instrumentos de Live y los racks de un instrumento cuando Segno tiene sus efectos. Sus samples y wavetables también se copian. Los demás se marcan como todavía no compatibles.",
+    "instrumentsAbletonEmptyDevices": "Suenan los presets de los instrumentos de Live, y los racks de instrumentos y de batería cuando Segno tiene todos sus dispositivos. Sus samples y wavetables también se copian. Los demás se marcan como todavía no compatibles.",
     "instrumentsAbletonLookAgain": "Buscar de nuevo",
     "instrumentsEditSound": "Editar sonido",
     "deviceEditorHarmonic": "Armónico {number}",
@@ -2769,7 +2773,8 @@
     "setupDisplaysCalibrateStage": "Calibrar el escenario",
     "setupDisplaysCalibrationKept": "Calibración guardada",
     "setupDisplaysCalibrationTimedOut": "Se acabó el tiempo. Queda tu calibración anterior.",
-    "setupDisplaysCalibrateHelp": "Si los toques no caen donde apuntas",
+    "setupDisplaysCalibrateUnavailable": "Calibración no disponible",
+    "setupDisplaysCalibrateHelp": "Si los toques se desvían",
     "setupMidiControllers": "Controladores",
     "setupMidiPlugAnother": "Conecta otro para agregarlo",
     "setupMidiListen": "Escuchar MIDI",

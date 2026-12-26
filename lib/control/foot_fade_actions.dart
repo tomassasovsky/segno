@@ -74,10 +74,10 @@ class FootFadeActions {
     return repository.toggleFade(channel: channel, seconds: seconds);
   }
 
-  /// One step shorter (-1) or longer (1); see [FadeSettings.step].
-  Future<void> step(FootFadeSelection selection, int direction) async {
+  /// [steps] shorter (negative) or longer; see [FadeSettings.step].
+  Future<void> step(FootFadeSelection selection, int steps) async {
     if (durations == null) return;
-    await settings.step(steps: direction, channel: selection.timeChannel);
+    await settings.step(steps: steps, channel: selection.timeChannel);
   }
 
   /// A track inherits Default again; Default returns to one pass, or four

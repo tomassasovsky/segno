@@ -152,6 +152,7 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
   le_clock_lock_drop(e);
   if (e->count_in_total > 0) le_count_in_reset(e);
   le_song_cancel(e);
+  le_start_waits_drop(e);
   uint32_t running = 0u, ends = 0u;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -456,6 +457,7 @@ static void le_clock_fade_move(le_engine* e, int32_t c, uint64_t frame) {
 static void le_clock_play(le_engine* e, int32_t c, uint64_t frame) {
   le_track* t = &e->tracks[c];
   store_i32(&t->a_state, LE_TRACK_PLAYING);
+  e->wait[c].alone = 0;
   le_track_gate_mutes(t);
   le_plog_push(e, frame, (le_command){.code = LE_CMD_PLAY, .arg_i = c});
   if (e->trk_play_gain[c] > 0.0f) le_clock_fade_move(e, c, frame);
@@ -511,6 +513,7 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
       mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_BAND;
   const int32_t section = sections ? le_clock_start_section(e) : -1;
   le_song_cancel(e); /* a waiting Record keeps its arm, fired below */
+  le_waits_drop_all(e);
   uint32_t play = 0u;
   /* A Stop cancels a count-in; these stops do not. */
   const int32_t counting = e->count_in_total;
