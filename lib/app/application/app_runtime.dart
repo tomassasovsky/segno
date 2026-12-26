@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
@@ -20,6 +22,7 @@ import 'package:segno/backing/application/backing_player.dart';
 import 'package:segno/backing/application/session_backing.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/companion/application/companion_bridge.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/logging/app_log.dart';
@@ -65,6 +68,8 @@ class AppRuntime {
     required UpdateRepository updates,
     required GuardRegistry guards,
     InstrumentRepository? instruments,
+    ({CompanionRepository repository, FxCatalogueRepository fxCatalogue})?
+    companion,
   }) : _looper = repository {
     fxPersistence = FxChainPersistence(looper: repository);
     fxEdits = FxEdits(
@@ -251,6 +256,30 @@ class AppRuntime {
     );
     backingView = BackingCubit(player: backingPlayer);
     backingMixView = BackingMixCubit(settings: backingSettings);
+    _companion = companion == null
+        ? null
+        : (
+            repository: companion.repository,
+            bridge: CompanionBridge(
+              looper: repository,
+              mix: mix,
+              settings: settings,
+              fxPersistence: fxPersistence,
+              fxEdits: fxEdits,
+              fxCatalogue: companion.fxCatalogue,
+              tempo: tempo,
+              timing: timing,
+              control: control,
+              tracks: tracks,
+              inputs: inputs,
+              instruments: this.instruments,
+              session: session,
+              sessionControls: sessions.controls,
+              performance: performance,
+              takeLocked: () => takeLocked,
+              log: AppLog.sink,
+            ),
+          );
   }
 
   /// Shared durable mix owner supplied by bootstrap.
@@ -326,6 +355,11 @@ class AppRuntime {
   /// Volumes, capacity, eject, and whether a transfer is in flight.
   late final StorageCubit storage;
 
+  /// The phones and tablets, and what shows them this runtime; null without a
+  /// companion repository.
+  late final ({CompanionRepository repository, CompanionBridge bridge})?
+  _companion;
+
   final LooperRepository _looper;
   bool _closing = false;
   Future<void>? _startFuture;
@@ -356,6 +390,22 @@ class AppRuntime {
       ?instruments?.load(),
       control.load(),
     ]).then((_) => session.recordBaseline());
+  }
+
+  /// Lets phones and tablets in, when the player turned them on. Nothing waits
+  /// for it, and it comes after [start] and the first frame.
+  void startCompanion() {
+    if (_closing) return;
+    if (_companion case (:final repository, :final bridge)?) {
+      bridge.start();
+      repository.attach(bridge);
+      unawaited(repository.load());
+    }
+  }
+
+  Future<void> _closeCompanion() async {
+    await _companion?.repository.close();
+    await _companion?.bridge.close();
   }
 
   /// Retires controls, recovers on explicit retry, and confirms durable writes.
@@ -396,14 +446,17 @@ class AppRuntime {
   Future<void> close() {
     if (_closeFuture != null) return _closeFuture!;
     _closing = true;
+    // Runs none of their commands from here on.
+    final companionClosed = _closeCompanion();
     control.retireInput();
     // Cancel delayed halt immediately; Session still needs the live controls.
     final powerClosed = power.close();
     final sessionClosed = session.close();
-    return _closeFuture = _close(powerClosed, sessionClosed);
+    return _closeFuture = _close(companionClosed, powerClosed, sessionClosed);
   }
 
   Future<void> _close(
+    Future<void> companionClosed,
     Future<void> powerClosed,
     Future<void> sessionClosed,
   ) async {
@@ -411,6 +464,8 @@ class AppRuntime {
     StackTrace? firstStack;
     // Always dispose the remaining owners even if one reports a failure.
     for (final dispose in [
+      // First: its commands and its view need every owner below.
+      () => companionClosed,
       () => powerClosed,
       () => sessionClosed,
       control.close,

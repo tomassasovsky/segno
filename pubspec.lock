@@ -201,7 +201,7 @@ packages:
     source: path
     version: "0.1.0"
   companion_server_client:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       path: "packages/companion_server_client"
       relative: true

@@ -69,6 +69,17 @@ void main() {
       });
     });
 
+    test('goes by its new name', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.consoleName = 'Stage left';
+
+        expect(rig.requests.hello().consoleName, 'Stage left');
+        final link = rig.online();
+        expect((link.got.first as Welcome).consoleName, 'Stage left');
+      });
+    });
+
     test('shows a port that is taken, and tries again when asked', () {
       inFakeTime((rig) {
         rig.server.refusal = const CompanionBindException('in use');

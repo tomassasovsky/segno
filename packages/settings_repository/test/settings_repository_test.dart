@@ -120,6 +120,30 @@ void main() {
     repository = SettingsRepository(store: store);
   });
 
+  group('companion settings', () {
+    test('are absent until some are saved', () async {
+      expect(await repository.loadCompanionSettings(), isNull);
+    });
+
+    test('come back as they were saved', () async {
+      final settings = {
+        'enabled': true,
+        'devices': [
+          {'name': 'Tablet'},
+        ],
+      };
+      await repository.saveCompanionSettings(settings);
+      expect(await repository.loadCompanionSettings(), settings);
+    });
+
+    for (final broken in ['{"enabled":', '[]']) {
+      test('are absent when the record is $broken', () async {
+        await store.setString('companion.settings', broken);
+        expect(await repository.loadCompanionSettings(), isNull);
+      });
+    }
+  });
+
   group('Fade duration record', () {
     test(
       'orders after other scalar writes and restores exact bytes or absence',

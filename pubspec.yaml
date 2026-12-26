@@ -95,6 +95,8 @@ dev_dependencies:
   # `run_segno.dart` builds them through each repository's `system.dart`.
   brightness_client:
     path: packages/brightness_client
+  companion_server_client:
+    path: packages/companion_server_client
   console_facts_client:
     path: packages/console_facts_client
   # Test-only: a test checks daw_export's effect names against the console's.

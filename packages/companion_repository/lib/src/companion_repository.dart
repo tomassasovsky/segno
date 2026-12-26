@@ -19,11 +19,11 @@ import 'package:crypto/crypto.dart';
 /// does not start is a state, and what breaks goes to the log.
 class CompanionRepository {
   /// Creates a [CompanionRepository]. Devices see the console as
-  /// [_consoleName]. Its time is [now], in µs, which never goes back.
+  /// [consoleName]. Its time is [now], in µs, which never goes back.
   new({
     required CompanionServerClient server,
     required this._store,
-    required this._consoleName,
+    required this.consoleName,
     Random? random,
     int Function()? now,
     void Function(String message)? log,
@@ -40,7 +40,11 @@ class CompanionRepository {
 
   final CompanionServerClient _client;
   final CompanionDeviceStore _store;
-  final String _consoleName;
+
+  /// What devices call the console. A device that is connected hears of a new
+  /// name when it connects again.
+  String consoleName;
+
   final Random _random;
   final int Function() _now;
   final void Function(String message) _log;
@@ -202,7 +206,7 @@ class CompanionRepository {
       console: _console!,
       welcome: Welcome(
         consoleId: _settings.consoleId!,
-        consoleName: _consoleName,
+        consoleName: consoleName,
         boot: _consoleBoot,
       ),
       now: _now,
@@ -253,7 +257,7 @@ class CompanionRepository {
     await _save();
     return PairAccepted(
       consoleId: _settings.consoleId!,
-      consoleName: _consoleName,
+      consoleName: consoleName,
       deviceId: device.id,
       token: token,
     );
@@ -330,7 +334,7 @@ class _Requests implements CompanionRequests {
   @override
   HelloReply hello() => HelloReply(
     consoleId: _repository._settings.consoleId!,
-    consoleName: _repository._consoleName,
+    consoleName: _repository.consoleName,
     pairing: _repository._codes.code != null,
   );
 

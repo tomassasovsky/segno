@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:brightness_client/brightness_client.dart';
 import 'package:brightness_repository/brightness_repository.dart';
+import 'package:companion_protocol/companion_protocol.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -54,6 +56,7 @@ import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
@@ -68,6 +71,7 @@ import 'package:usb_storage_client/usb_storage_client.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
+import '../../companion/helpers/fake_companion_server.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/link_streams.dart';
 import '../../helpers/open_power.dart';
@@ -881,6 +885,7 @@ void main() {
       PowerKeySource? powerKeySource,
       ConsoleFactsClient? consoleFacts,
       StorageRepository? storage,
+      CompanionRepository? companion,
     }) async {
       final clients = _passedClients(
         performanceRepository,
@@ -911,11 +916,93 @@ void main() {
           backingRepository: testBackingRepository(),
           console: testConsoleServices(powerKey: powerKeySource),
           fxCatalogue: TestFxCatalogue(),
+          companionRepository: companion,
         ),
       );
       watchNotices(tester);
       await tester.pumpAndSettle();
     }
+
+    group('phones and tablets (SEG-295)', () {
+      late FakeCompanionServer server;
+
+      setUp(() => server = FakeCompanionServer());
+
+      /// Lets the settings load, which reads real files.
+      Future<void> started(WidgetTester tester) async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+      }
+
+      testWidgets('open no port until the player turns them on', (
+        tester,
+      ) async {
+        final companion = companionRepository(
+          server: server,
+          settings: await companionSettings(enabled: false),
+        );
+        await pumpApp(tester, _RecordingWindowService(), companion: companion);
+        await started(tester);
+        expect(server.binds, 0);
+
+        unawaited(companion.setEnabled(enabled: true));
+        await tester.pump();
+        expect(server.openPort, kCompanionPort);
+      });
+
+      testWidgets('are let in after the first frame, which waits for nothing', (
+        tester,
+      ) async {
+        server.gate = Completer<void>();
+        final companion = companionRepository(
+          server: server,
+          settings: await companionSettings(),
+        );
+        await pumpApp(tester, _RecordingWindowService(), companion: companion);
+        await started(tester);
+
+        // The stage is up while the port still opens.
+        expect(find.byType(LooperPage), findsOneWidget);
+        expect(server.binds, 1);
+        expect(companion.state.status, CompanionStatus.starting);
+
+        server.gate!.complete();
+        await tester.pump();
+        expect(companion.state.status, CompanionStatus.on);
+        expect(server.openPort, kCompanionPort);
+      });
+
+      testWidgets('see the name that the player gives the console', (
+        tester,
+      ) async {
+        final companion = companionRepository(
+          server: server,
+          settings: await companionSettings(),
+        );
+        await pumpApp(
+          tester,
+          _RecordingWindowService(),
+          companion: companion,
+          consoleFacts: FakeConsoleFactsClient(latency: Duration.zero),
+        );
+        await started(tester);
+
+        final facts = tester
+            .element(find.byType(LooperPage))
+            .read<ConsoleFactsCubit>();
+        await tester.runAsync(() => facts.rename('Stage left'));
+        await started(tester);
+        expect(companion.consoleName, 'Stage left');
+
+        await tester.runAsync(() => facts.rename(''));
+        await started(tester);
+        expect(companion.consoleName, 'VAMP 16');
+      });
+    });
 
     Future<void> pumpAppWithUpdates(
       WidgetTester tester,
