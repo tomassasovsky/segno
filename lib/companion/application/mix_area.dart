@@ -13,6 +13,7 @@ import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
 import 'package:segno/companion/application/peak_levels.dart';
 import 'package:segno/companion/application/playhead_anchors.dart';
+import 'package:segno/companion/application/rig_shows.dart';
 import 'package:segno/companion/application/waiting_edits.dart';
 import 'package:segno/control/control_projection.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
@@ -52,10 +53,6 @@ class MixArea extends BridgeArea {
          looper: _looper,
          fxPersistence: _fxPersistence,
        );
-
-  /// How long a command's answer waits for the rig to show what it did, so
-  /// the state goes out before the answer.
-  static const _showTime = Duration(milliseconds: 500);
 
   /// The most gain a track takes. An input takes no more than 1.
   static const _loudestTrack = 2.0;
@@ -299,7 +296,8 @@ class MixArea extends BridgeArea {
       muted: muted,
     );
     if (result.isOk) {
-      await _shows(
+      await rigShows(
+        _looper,
         (state) => state.tracks.any(
           (track) => track.channel == channel && track.muted == muted,
         ),
@@ -451,7 +449,7 @@ class MixArea extends BridgeArea {
       _log.error('companion tempo save', error: error, stack: stack);
       unsaved = CommandReason.notSaved;
     }
-    await _shows((state) => (liveTempoOf(state) - bpm).abs() < .01);
+    await rigShows(_looper, (state) => (liveTempoOf(state) - bpm).abs() < .01);
     return CommandAnswer.ok(reason: unsaved);
   }
 
@@ -464,7 +462,7 @@ class MixArea extends BridgeArea {
       return const CommandAnswer.refused(CommandReason.notReady);
     }
     _control.resumeAll();
-    return await _shows(_playing)
+    return await rigShows(_looper, _playing)
         ? const CommandAnswer.ok()
         : const CommandAnswer.refused(CommandReason.notReady);
   }
@@ -477,28 +475,11 @@ class MixArea extends BridgeArea {
     }
     if (!_playing(state)) return const CommandAnswer.ok();
     // It stops what the last poll showed, which misses a loop closed since.
-    await _shows((state) => _playing(state) && !_recording(state));
+    await rigShows(_looper, (state) => _playing(state) && !_recording(state));
     _control.parkAll();
-    return await _shows((state) => !_playing(state))
+    return await rigShows(_looper, (state) => !_playing(state))
         ? const CommandAnswer.ok()
         : const CommandAnswer.refused(CommandReason.notReady);
-  }
-
-  /// Whether the rig shows [done] within [_showTime].
-  Future<bool> _shows(bool Function(LooperState state) done) async {
-    final shown = Completer<bool>();
-    final states = _looper.looperState.listen((state) {
-      if (!shown.isCompleted && done(state)) shown.complete(true);
-    });
-    final timer = Timer(_showTime, () {
-      if (!shown.isCompleted) shown.complete(false);
-    });
-    try {
-      return await shown.future;
-    } finally {
-      timer.cancel();
-      await states.cancel();
-    }
   }
 
   List<int> _membersOf(int input) =>

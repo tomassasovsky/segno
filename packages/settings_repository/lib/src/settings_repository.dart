@@ -738,6 +738,28 @@ class SettingsRepository {
   Future<void> saveReadoutViews(ReadoutViewSetup setup) =>
       _store.setString(_readoutViewsKey, jsonEncode(setup.toJson()));
 
+  static const String _companionKey = 'companion.settings';
+
+  /// The phones and tablets paired with the console and whether they may
+  /// connect (SEG-295), as `companion_repository` writes them, or null when
+  /// nothing readable is saved.
+  Future<Map<String, Object?>?> loadCompanionSettings() async {
+    final raw = await _store.getString(_companionKey);
+    if (raw == null) return null;
+    try {
+      return switch (jsonDecode(raw)) {
+        final Map<String, Object?> settings => settings,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Saves the paired phones and tablets.
+  Future<void> saveCompanionSettings(Map<String, Object?> settings) =>
+      _store.setString(_companionKey, jsonEncode(settings));
+
   static const String _fxStopNoticeKey = 'fx.stop_change_notice_shown';
 
   /// Whether the one-time notice that FX mode's Stop no longer switches every

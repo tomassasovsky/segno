@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:companion_repository/companion_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -17,8 +19,9 @@ import 'package:segno/wifi/wifi_network_visibility.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Setup > Network, the SetupNetwork board: the Wi-Fi block (the switch, the
-/// network the console is on and Manage), This console (its name), and
-/// Other networks under them with Scan.
+/// network the console is on and Manage), This console (its name and
+/// the phones and tablets that control it), and Other networks under them
+/// with Scan.
 ///
 /// Owns its [WifiCubit] for as long as it is open, so the radio is followed
 /// and scanned, and the internet checked, only while the page is on screen
@@ -185,6 +188,10 @@ class _NetworkViewState extends State<_NetworkView> {
     final l10n = context.l10n;
     final state = context.watch<WifiCubit>().state;
     final facts = context.watch<ConsoleFactsCubit>().state;
+    // A name hangs off the serial, so a build that read none has no name of
+    // its own to show or change.
+    final hasName = facts.facts.serial.isNotEmpty;
+    final hasCompanion = context.read<CompanionRepository?>() != null;
     final on = state.status.enabled;
     final idle = !state.busy && state.connectingSsid == null;
 
@@ -222,9 +229,7 @@ class _NetworkViewState extends State<_NetworkView> {
                       onRetry: (ssid) => unawaited(_retry(ssid)),
                     ),
                   ),
-                  // A name hangs off the serial, so a build that read none
-                  // has no name of its own to show or change.
-                  if (facts.facts.serial.isNotEmpty) ...[
+                  if (hasName || hasCompanion) ...[
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 10,
@@ -233,15 +238,24 @@ class _NetworkViewState extends State<_NetworkView> {
                         title: l10n.setupThisConsole,
                         gap: 0,
                         children: [
-                          SetupLinkRow(
-                            key: const Key('network_console_name'),
-                            label: l10n.aboutNameRow,
-                            value: facts.consoleName.isEmpty
-                                ? l10n.aboutDefaultName
-                                : facts.consoleName,
-                            last: true,
-                            onTap: () => unawaited(_rename(facts.consoleName)),
-                          ),
+                          if (hasName)
+                            SetupLinkRow(
+                              key: const Key('network_console_name'),
+                              label: l10n.aboutNameRow,
+                              value: facts.consoleName.isEmpty
+                                  ? l10n.aboutDefaultName
+                                  : facts.consoleName,
+                              last: !hasCompanion,
+                              onTap: () =>
+                                  unawaited(_rename(facts.consoleName)),
+                            ),
+                          if (hasCompanion)
+                            SetupLinkRow(
+                              key: const Key('network_companion'),
+                              label: l10n.companionTitle,
+                              last: true,
+                              onTap: () => unawaited(openCompanionSettings()),
+                            ),
                         ],
                       ),
                     ),

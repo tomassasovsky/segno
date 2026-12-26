@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
@@ -49,6 +50,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/motion_first.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -126,6 +128,7 @@ class App extends StatefulWidget {
     required this.fxCatalogue,
     this.instrumentRepository,
     this.abletonLibrary,
+    this.companionRepository,
     this.audioRecoveryConfig,
     this.appliance = false,
     super.key,
@@ -221,6 +224,10 @@ class App extends StatefulWidget {
   /// null runs the app without them (tests that do not need them).
   final AbletonLibraryRepository? abletonLibrary;
 
+  /// The phones and tablets that control the console (SEG-295); null runs the
+  /// app without them (tests that do not need them).
+  final CompanionRepository? companionRepository;
+
   @override
   State<App> createState() => _AppState();
 }
@@ -273,6 +280,13 @@ class _AppState extends State<App> {
       instruments: widget.instrumentRepository,
       updates: widget.updates,
       guards: widget.guards,
+      companion: switch (widget.companionRepository) {
+        final repository? => (
+          repository: repository,
+          fxCatalogue: widget.fxCatalogue,
+        ),
+        null => null,
+      },
     );
     _powerNoticeSubscription = _runtime.power.stream.listen(
       (state) => _notices.setHeld(held: state.isUiUp),
@@ -307,11 +321,26 @@ class _AppState extends State<App> {
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
     _stageEdit = StageEditCubit();
-    unawaited(
-      _runtime.start().catchError((Object error, StackTrace stack) {
-        AppLog.error('settings startup failed', error: error, stack: stack);
-      }),
+    final started = _runtime.start().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      AppLog.error('settings startup failed', error: error, stack: stack);
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_startCompanion(after: started)),
     );
+  }
+
+  /// Lets phones and tablets in [after] the console itself has started. What
+  /// breaks here leaves the console without them.
+  Future<void> _startCompanion({required Future<void> after}) async {
+    await after;
+    try {
+      _runtime.startCompanion();
+    } on Object catch (error, stack) {
+      AppLog.error('companion startup failed', error: error, stack: stack);
+    }
   }
 
   /// Loads the MIDI clock settings after the saved tempo: the engine refuses
@@ -684,6 +713,9 @@ class _AppState extends State<App> {
           RepositoryProvider.value(value: repository),
         if (widget.abletonLibrary case final library?)
           RepositoryProvider.value(value: library),
+        // The paired phones and tablets, for Setup › Network.
+        if (widget.companionRepository case final companion?)
+          RepositoryProvider.value(value: companion),
         // The one guard table (#1198), for the owners the views build: the
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
@@ -862,9 +894,19 @@ class _AppState extends State<App> {
           BlocProvider(
             lazy: false,
             create: (context) {
+              final facts = context.read<ConsoleFactsRepository>();
+              final settings = context.read<SettingsRepository>();
+              final companion = widget.companionRepository;
               final cubit = ConsoleFactsCubit(
-                facts: context.read<ConsoleFactsRepository>(),
-                settings: context.read<SettingsRepository>(),
+                facts: facts,
+                settings: settings,
+                onNamed: companion == null
+                    ? null
+                    : () async =>
+                          companion.consoleName = await companionConsoleName(
+                            facts: facts,
+                            settings: settings,
+                          ),
               );
               unawaited(cubit.load());
               return cubit;

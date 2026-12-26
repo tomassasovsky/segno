@@ -25,11 +25,15 @@ class _FailingClient implements ConsoleFactsClient {
 void main() {
   late SettingsRepository settings;
 
-  ConsoleFactsCubit build({ConsoleFactsClient? client}) => ConsoleFactsCubit(
+  ConsoleFactsCubit build({
+    ConsoleFactsClient? client,
+    void Function()? onNamed,
+  }) => ConsoleFactsCubit(
     facts: ConsoleFactsRepository(
       client: client ?? FakeConsoleFactsClient(latency: Duration.zero),
     ),
     settings: settings,
+    onNamed: onNamed,
   );
 
   setUp(() => settings = SettingsRepository(store: FakeKeyValueStore()));
@@ -101,6 +105,21 @@ void main() {
       await cubit.rename('');
       expect(cubit.state.consoleName, 'VAMP 16');
       expect(await settings.loadConsoleName('VMP-16-0042'), isNull);
+    });
+
+    test('says that it has another name once the settings hold it', () async {
+      final names = <String?>[];
+      final cubit = build(
+        onNamed: () async =>
+            names.add(await settings.loadConsoleName('VMP-16-0042')),
+      );
+      addTearDown(cubit.close);
+      await cubit.load();
+      expect(names, isEmpty);
+
+      await cubit.rename('Stage left');
+      await pumpEventQueue();
+      expect(names, ['Stage left']);
     });
 
     test('a build with no serial has nothing to hang a name off', () async {

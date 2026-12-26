@@ -7,6 +7,7 @@ import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/common/board_page_route.dart';
+import 'package:segno/companion/view/companion_settings_page.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
@@ -130,6 +131,10 @@ const String segnoOutputSetupRouteName = 'segno/settings/device/outputs';
 
 /// Route name for the Network settings page.
 const String segnoNetworkSettingsRouteName = 'segno/settings/network';
+
+/// Route name for Phones and tablets, under Network (SEG-295).
+const String segnoCompanionSettingsRouteName =
+    'segno/settings/network/companion';
 
 /// Route name for the Displays settings page.
 const String segnoDisplaySettingsRouteName = 'segno/settings/displays';
@@ -271,6 +276,7 @@ const Set<String> _setupRoutes = {
   segnoInputSetupRouteName,
   segnoOutputSetupRouteName,
   segnoNetworkSettingsRouteName,
+  segnoCompanionSettingsRouteName,
   segnoDisplaySettingsRouteName,
   segnoAppearanceRouteName,
   segnoPedalColoursRouteName,
@@ -413,6 +419,13 @@ Future<void> openNetworkSettings() => _pushOnce(
   segnoNetworkSettingsRouteName,
   () =>
       (_) => const NetworkSettingsPage(),
+);
+
+/// Pushes Phones and tablets, under Network.
+Future<void> openCompanionSettings() => _pushOnce(
+  segnoCompanionSettingsRouteName,
+  () =>
+      (_) => const CompanionSettingsPage(),
 );
 
 /// Pushes the Displays settings page.

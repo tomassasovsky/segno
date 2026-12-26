@@ -14267,5 +14267,97 @@
                 "type": "String"
             }
         }
+    },
+    "companionTitle": "Phones and tablets",
+    "@companionTitle": {
+        "description": "Row under Network and title of its page: the phones and tablets that control the console."
+    },
+    "companionAllow": "Let phones and tablets connect",
+    "@companionAllow": {
+        "description": "The switch that lets phones and tablets control the console."
+    },
+    "companionAllowHelp": "They need the Segno app and the same network as this console.",
+    "@companionAllowHelp": {
+        "description": "Under the switch that lets phones and tablets connect."
+    },
+    "companionExplain": "A paired phone or tablet can change the mix, the effects and the session, and copy your recordings. The code keeps other people’s phones out. It does not hide what is sent, so use a network you trust.",
+    "@companionExplain": {
+        "description": "What letting phones and tablets connect does, and what the code does not protect."
+    },
+    "companionStarting": "Starting…",
+    "@companionStarting": {
+        "description": "The console is about to answer phones and tablets."
+    },
+    "companionFailed": "Phones and tablets cannot connect: the console could not open its network port.",
+    "@companionFailed": {
+        "description": "The console could not open its network port. Try again is beside it."
+    },
+    "companionAddress": "Address",
+    "@companionAddress": {
+        "description": "The console's network addresses, to type on a phone."
+    },
+    "companionNoAddress": "Not on a network",
+    "@companionNoAddress": {
+        "description": "In place of the address when the console is on no network."
+    },
+    "companionCode": "Code",
+    "@companionCode": {
+        "description": "Title of the block with the six digits that pair a phone."
+    },
+    "companionCodeHelp": "In the app, choose this console and type the code.",
+    "@companionCodeHelp": {
+        "description": "What to do with the code."
+    },
+    "companionCodeChanges": "New code in {time}",
+    "@companionCodeChanges": {
+        "description": "How long the code still holds, as minutes and seconds (1:42).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "companionArrived": "{device} connected",
+    "@companionArrived": {
+        "description": "A phone or tablet just connected.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "companionDevices": "Paired devices",
+    "@companionDevices": {
+        "description": "Title of the list of phones and tablets that may connect."
+    },
+    "companionNoDevices": "None yet.",
+    "@companionNoDevices": {
+        "description": "The list of paired phones and tablets is empty."
+    },
+    "companionPairedOn": "Paired on {date}",
+    "@companionPairedOn": {
+        "description": "The day a phone or tablet was paired.",
+        "placeholders": {
+            "date": {
+                "type": "String"
+            }
+        }
+    },
+    "companionForget": "Forget",
+    "@companionForget": {
+        "description": "Takes a phone's or tablet's access away."
+    },
+    "companionForgetTitle": "Forget “{device}”?",
+    "@companionForgetTitle": {
+        "description": "Asks before forgetting a phone or tablet.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "companionForgetBody": "It disconnects now and needs a new code to connect again.",
+    "@companionForgetBody": {
+        "description": "What forgetting a phone or tablet does."
     }
 }

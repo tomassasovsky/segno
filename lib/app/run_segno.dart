@@ -7,6 +7,8 @@ import 'package:backing_repository/backing_repository.dart';
 import 'package:backing_repository/system.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:brightness_repository/system.dart';
+import 'package:companion_repository/companion_repository.dart';
+import 'package:companion_repository/system.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_facts_repository/system.dart';
 import 'package:console_services_repository/console_services_repository.dart';
@@ -40,6 +42,8 @@ import 'package:segno/app/view/app.dart';
 import 'package:segno/appliance/boot_readiness.dart';
 import 'package:segno/appliance/screen_capture.dart';
 import 'package:segno/bootstrap.dart';
+import 'package:segno/companion/application/companion_console_name.dart';
+import 'package:segno/companion/application/companion_device_store.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/session_directory.dart';
 import 'package:segno/visualizer/visualizer.dart';
@@ -274,6 +278,15 @@ Future<void> runSegno(
     capturesRoot: defaultExportDirectory,
     diskSpace: (path) async => volumes(path),
   );
+  final facts = ConsoleFactsRepository(client: consoleFacts);
+  // Phones and tablets over the network, off until the player turns them on.
+  // It opens no port here: the app starts it after its first frame.
+  final companion = CompanionRepository(
+    server: const HttpCompanionServerClient(log: AppLog.warn),
+    store: SettingsCompanionDeviceStore(settings),
+    consoleName: await companionConsoleName(facts: facts, settings: settings),
+    log: AppLog.warn,
+  );
   // Where a write may go (#1177): Internal and the USB volumes the image's
   // helper mounts and describes. Capacity is the same engine statvfs; the
   // volumes arrive through an inotify watch, never a subprocess (#806).
@@ -376,6 +389,7 @@ Future<void> runSegno(
         backingRepository: backing,
         instrumentRepository: instruments,
         abletonLibrary: abletonLibrary,
+        companionRepository: companion,
         updates: updates,
         wifi: wifi,
         brightness: BrightnessRepository(client: brightness),
@@ -383,7 +397,7 @@ Future<void> runSegno(
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
-        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
+        consoleFacts: facts,
         guards: registry,
         storage: storage,
         appliance: appliance,

@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:companion_repository/companion_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/system_sheet.dart';
+import 'package:segno/companion/view/companion_settings_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/network_settings_page.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -17,6 +20,7 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
+import '../../companion/helpers/fake_companion_server.dart';
 import '../../helpers/standard_palettes.dart';
 
 /// A radio with just enough behaviour to drive the page through pen 29's
@@ -174,6 +178,7 @@ void main() {
     WidgetTester tester, {
     _PageWifiClient? client,
     ConsoleFactsClient? facts,
+    CompanionRepository? companion,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -190,21 +195,26 @@ void main() {
     addTearDown(() => unawaited(consoleFacts.close()));
     await consoleFacts.load();
     await tester.pumpWidget(
-      RepositoryProvider<WifiRepository>.value(
-        value: WifiRepository(client: wifi),
-        child: MaterialApp(
-          theme: _theme(),
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          // The progress bar sweeps while a join runs; held still, a settled
-          // pump means the page is idle rather than mid-animation.
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: child!,
-          ),
-          home: BlocProvider.value(
-            value: consoleFacts,
-            child: const NetworkSettingsPage(),
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider(create: (_) => WifiRepository(client: wifi)),
+          if (companion != null) RepositoryProvider.value(value: companion),
+        ],
+        // Above the navigator, for the page that Network leads to.
+        child: BlocProvider.value(
+          value: consoleFacts,
+          child: MaterialApp(
+            navigatorKey: segnoNavigatorKey,
+            theme: _theme(),
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            // The progress bar sweeps while a join runs; held still, a settled
+            // pump means the page is idle rather than mid-animation.
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: const NetworkSettingsPage(),
           ),
         ),
       ),
@@ -818,6 +828,28 @@ void main() {
 
       expect(find.byKey(const Key('network_console')), findsNothing);
       expect(find.byKey(const Key('network_connection_card')), findsOneWidget);
+    });
+
+    testWidgets('leads to Phones and tablets, also without a serial', (
+      tester,
+    ) async {
+      resetSegnoNavigatorForTest();
+      final companion = companionRepository(
+        server: FakeCompanionServer(),
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(() => unawaited(companion.close()));
+      await pumpPage(
+        tester,
+        facts: const UnsupportedConsoleFactsClient(),
+        companion: companion,
+      );
+
+      expect(find.byKey(const Key('network_console_name')), findsNothing);
+      await tester.tap(find.byKey(const Key('network_companion')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CompanionSettingsPage), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('the password sheet keeps one size whatever it shows', (

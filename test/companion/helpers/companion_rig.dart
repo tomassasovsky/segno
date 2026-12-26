@@ -53,6 +53,31 @@ class CompanionRigEngine extends PumpedNativeEngine {
       ? le.EngineResult.notReady
       : super.setMonitorInputMute(input: input, muted: muted);
 
+  /// The notes that were started and let go on instruments, in order.
+  final notes = <String>[];
+
+  @override
+  le.EngineResult instrumentNoteOn({
+    required int slot,
+    required int origin,
+    required int note,
+    required int velocity,
+  }) {
+    notes.add('on $note at $velocity');
+    return super.instrumentNoteOn(
+      slot: slot,
+      origin: origin,
+      note: note,
+      velocity: velocity,
+    );
+  }
+
+  @override
+  le.EngineResult instrumentRelease(int origin) {
+    notes.add('off');
+    return super.instrumentRelease(origin);
+  }
+
   /// Whether the engine breaks when it is asked how things are.
   bool broken = false;
 
