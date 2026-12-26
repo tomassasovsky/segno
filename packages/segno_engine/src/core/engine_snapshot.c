@@ -17,6 +17,7 @@
 #include "engine_core.h"    /* le_lanes_active */
 #include "engine_fx.h"      /* le_octaver_latency */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
 #include "segno_engine_api.h"
@@ -906,10 +907,10 @@ void le_engine_get_lane(le_engine* engine, int32_t channel, int32_t lane,
     const le_heard* h = &engine->heard[channel][lane];
     const int32_t live = load_i32(&ln->a_live);
     const int attaching =
-        h->attach[0] != NULL && h->attach_slot == live &&
+        h->attach_slot == live &&
         h->attach_posted !=
             atomic_load_explicit(&h->a_attach_done, memory_order_acquire);
-    out->heard = attaching || le_heard_has(engine, channel, lane, live);
+    out->heard = attaching || le_slot_heard(engine, channel, lane, live);
     out->source = atomic_load_explicit(&h->a_source, memory_order_relaxed) ==
                           LE_HEARD_SOURCE_CLEAN
                       ? LE_LANE_SOURCE_CLEAN
