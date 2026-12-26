@@ -662,6 +662,24 @@ SessionRig rigForNewLoop(
   ));
 }
 
+/// What [monitors] of a manifest say of how each input is heard.
+Map<int, InputMonitor> monitorsFromSession(List<SessionMonitor> monitors) => {
+  for (final monitor in monitors) monitor.input: _monitorFromSession(monitor),
+};
+
+InputMonitor _monitorFromSession(SessionMonitor monitor) {
+  final chain = decodeFxChain(monitor.encoded);
+  return InputMonitor(
+    input: monitor.input,
+    mode: _monitorMode(monitor),
+    outputMask: monitor.outputMask,
+    volume: monitor.volume,
+    muted: monitor.muted,
+    effects: chain.entries,
+    chainEnabled: chain.chainEnabled,
+  );
+}
+
 /// Projects one manifest monitor + its decoded chain into the rig's Input-stage
 /// model. The monitor carries routing/mix of its own, so the envelope is
 /// flattened onto it rather than nested (see [SessionRig]'s doc).

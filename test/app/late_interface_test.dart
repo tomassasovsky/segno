@@ -12,6 +12,7 @@ import 'package:segno/app/audio_bootstrap.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
+import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -73,8 +74,8 @@ class _Sessions extends SessionRepository {
   final saved = <SessionId, Session>{};
   int _ids = 0;
 
-  /// Sees each save as it is written.
-  void Function(SessionSettings settings)? onSave;
+  /// Sees each save, with what it writes.
+  void Function(SessionSettings settings, Session written)? onSave;
 
   /// Runs once, while a New session has captured the rig and not applied it.
   void Function()? beforeNewId;
@@ -128,9 +129,21 @@ class _Sessions extends SessionRepository {
     SessionChains chains = const SessionChains(),
     String? name,
     bool Function()? captureStillValid,
+    String? setupOf,
   }) async {
-    onSave?.call(settings);
-    return saved[directory] = liveSession(settings: settings, chains: chains);
+    final live = liveSession(settings: settings, chains: chains);
+    final stored = settings.interfaceKnown
+        ? null
+        : saved[directory] ?? saved[setupOf];
+    final written = stored == null
+        ? live
+        : Session.fromJson({
+            ...live.toJson(),
+            'inputSetup': stored.toJson()['inputSetup'],
+            'outputSetup': stored.toJson()['outputSetup'],
+          });
+    onSave?.call(settings, written);
+    return saved[directory] = written;
   }
 
   @override
@@ -171,6 +184,7 @@ class _Console {
 
   late final sessions = _Sessions(engine);
   late final SessionCubit session;
+  late final MonitorCubit monitors;
   final _owners = <Future<void> Function()>[];
 
   /// Starts the sessions, as the app does once audio has booted.
@@ -240,8 +254,15 @@ class _Console {
         timing: timing,
       ),
     );
+    monitors = MonitorCubit(
+      repository: looper,
+      settings: settings,
+      mixSettings: mix,
+      fxPersistence: fx,
+    );
     _owners.addAll([
       session.close,
+      monitors.close,
       timing.close,
       record.close,
       playback.close,
@@ -249,7 +270,40 @@ class _Console {
       fade.close,
       fx.close,
     ]);
+    final loaded = mix.onInterfaceLoaded;
+    mix.onInterfaceLoaded = (left) {
+      byHand.clear();
+      loaded?.call(left);
+    };
+    await monitors.load();
     await session.recordBaseline();
+  }
+
+  /// The left inputs of the pairs linked by hand since the interface was
+  /// loaded: that changes nothing in how either input is heard.
+  final byHand = <int>{};
+
+  /// The right inputs that are not heard live as the left one of their pair.
+  Map<int, Object> get halfHeard {
+    Object of(int input) => (
+      looper.monitorMode(input),
+      looper.monitorOutput(input),
+      looper.monitorMuted(input),
+      looper.monitorVolume(input),
+    );
+    return {
+      // Until the interface is loaded, its pairs may be on their way.
+      if (mix.interfaceKnown)
+        for (final left in looper.inputSetup.pairs.keys.where(
+          (left) => !byHand.contains(left),
+        ))
+          if (of(left) != of(left + 1)) left: (of(left), of(left + 1)),
+    };
+  }
+
+  bool get unsaved {
+    session.checkUnsavedChanges();
+    return session.state.unsavedChanges;
   }
 
   /// Puts the first track in [state], without audio when it records or is
@@ -625,6 +679,7 @@ void main() {
 
       rig.giveReceipts();
       expect((await rig.mix.recover()).isOk, isTrue);
+      await rig.settle();
       expect(rig.looper.inputSetup.trimDb, {0: 12});
       expect((await rig.mix.setTrackVolume(0.5)).isOk, isTrue);
       expect(await savedTrim('A'), -6);
@@ -705,11 +760,126 @@ void main() {
     await rig.settle();
 
     SessionSettings? written;
-    rig.sessions.onSave = (settings) => written = settings;
+    rig.sessions.onSave = (settings, _) => written = settings;
     await rig.session.saveAs('Set');
     expect(rig.session.state.status, SessionStatus.success);
     expect(written!.interfaceKnown, isFalse);
     expect(written!.inputSetup, const SessionInputSetup());
+  });
+
+  test('Save as while the setup of the interface is not loaded keeps the one '
+      'the open session was saved with', () async {
+    await seedTrims({'A': -6, 'B': 12});
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    await rig.session.saveAs('One');
+    store.refuse = true;
+    rig.plugIn('B');
+    await rig.settle();
+
+    await rig.session.saveAs('Two');
+    expect(rig.session.state.status, SessionStatus.success);
+    expect(rig.sessions.saved.values.last.inputSetup.trimDb, {0: -6});
+  });
+
+  for (final (name, act) in <(String, Future<void> Function(SessionCubit))>[
+    ('New', (session) => session.newLoop()),
+    (
+      'Open',
+      (session) async {
+        final id = session.state.currentSessionId!;
+        await session.saveAs('Other');
+        await session.open(id);
+        expect(session.state.currentSessionId, id);
+      },
+    ),
+  ]) {
+    test('an output or pan edit after $name with no interface is one of the '
+        'session', () async {
+      await seedTrims({'A': -6});
+      for (final output in [true, false]) {
+        final rig = console();
+        await rig.boot(present: false);
+        await rig.startSessions();
+        await rig.session.saveAs('Set $output');
+        await act(rig.session);
+        expect(rig.session.state.status, SessionStatus.success);
+        rig.plugIn('A');
+        await rig.settle();
+        expect(rig.unsaved, isFalse);
+        final edited = output
+            ? await rig.mix.setOutputLevel(bus: 0, level: 0.5)
+            : await rig.mix.setInputPan(input: 3, pan: 0.5);
+        expect(edited.isOk, isTrue);
+        expect(rig.unsaved, isTrue, reason: 'output $output');
+      }
+    });
+  }
+
+  test('Retry that lands an owed mix worked, also when the setup of the '
+      'interface still cannot be read', () async {
+    await seedTrims({'A': -6, 'B': 12});
+    final rig = console();
+    await rig.boot();
+    rig
+      ..holdReceipts()
+      ..plugIn('B');
+    await rig.outlast();
+    expect(rig.mix.recoveryRequired, isTrue);
+    rig.failures.clear();
+
+    store.refuse = true;
+    rig.giveReceipts();
+    expect((await rig.mix.recover()).isOk, isTrue);
+    await rig.settle();
+    expect(rig.mix.recoveryRequired, isFalse);
+    expect(rig.failures.map((f) => f.status), [
+      MixSettingsStatus.storageFailed,
+    ]);
+  });
+
+  test('a pair an interface brings is heard as its left input, and still is '
+      'after a restart', () async {
+    await settings.seedInputSetup('B', (trimDb: {}, pan: {}, pairs: {0: 0}));
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    await rig.monitors.setMode(0, MonitorMode.on);
+    await rig.monitors.setOutputMask(0, 4);
+    await rig.monitors.setVolume(0, 0.5);
+    await rig.monitors.setMute(1, muted: true);
+    await rig.session.saveAs('Set');
+
+    rig.plugIn('B');
+    await rig.settle();
+    expect(rig.looper.inputSetup.pairs, {0: 0});
+    expect(rig.halfHeard, isEmpty);
+    expect(rig.looper.monitorMode(1), MonitorMode.on);
+    expect(rig.looper.monitorOutput(1), 4);
+    expect(rig.looper.monitorVolume(1), 0.5);
+    expect(rig.looper.monitorMuted(1), isFalse);
+    expect(rig.unsaved, isFalse);
+
+    // Heard apart again, and the pair is there before the monitors are read.
+    rig.plugIn('A');
+    await rig.settle();
+    await rig.monitors.setMode(1, MonitorMode.off);
+    await rig.settle();
+    await settings.saveAudioConfig(
+      const StoredAudioConfig(
+        sampleRate: 48000,
+        bufferFrames: 128,
+        playbackDeviceId: 'id B',
+        captureDeviceId: 'id B',
+      ),
+    );
+    final next = console();
+    await next.boot(name: 'B');
+    await next.startSessions();
+    expect(next.looper.inputSetup.pairs, {0: 0});
+    expect(next.halfHeard, isEmpty);
+    expect(next.looper.monitorMode(1), MonitorMode.on);
   });
 
   test('another interface is no edit of the session; an edit made on it '
@@ -949,8 +1119,19 @@ void main() {
         void watch(_Console rig) {
           String open() => rig.looper.state.status.deviceName;
           rig.sessions
-            ..onSave = (settings) {
-              if (open().isEmpty) return;
+            ..onSave = (settings, written) {
+              final current =
+                  rig.sessions.saved[rig.session.state.currentSessionId];
+              if (!settings.interfaceKnown && current != null) {
+                saves.add(() {
+                  expect(
+                    (written.inputSetup, written.outputSetup),
+                    (current.inputSetup, current.outputSetup),
+                    reason: 'the settings of the session saved\n$log',
+                  );
+                });
+              }
+              if (!settings.interfaceKnown || open().isEmpty) return;
               final setup = settings.inputSetup;
               final name = open();
               // Checked after the round: a throw here is a failed save.
@@ -964,6 +1145,7 @@ void main() {
               );
             }
             ..onOpened = (session) {
+              rig.byHand.clear();
               final setup = session.inputSetup;
               for (final value in [
                 ...setup.trimDb.values,
@@ -975,10 +1157,11 @@ void main() {
         }
 
         var rig = _Console(store);
-        run(() => rig.boot());
+        run(() => rig.boot(present: seed.isEven));
         run(() => rig.startSessions());
         watch(rig);
         var edits = 0;
+        var named = 0;
         double unique() => ++edits / 4096;
 
         for (var round = 0; round < 25; round++) {
@@ -1007,7 +1190,7 @@ void main() {
           Completer<void>? gate;
           for (var step = random.nextInt(8) + 1; step > 0; step--) {
             final device = rig.looper.state.status.deviceName;
-            switch (random.nextInt(25)) {
+            switch (random.nextInt(29)) {
               case 0 || 1 || 2:
                 final name = names[random.nextInt(3)];
                 log.add('open $name');
@@ -1062,8 +1245,18 @@ void main() {
                 final balance = random.nextInt(3) == 0 ? null : unique();
                 log.add('pair $left $balance on $device');
                 ((paired[device] ??= {})[left] ??= []).add(balance);
-                outcomes.add(
-                  rig.mix.setInputPair(input: left, paired: balance != null),
+                final linking = rig;
+                final linked = rig.mix.setInputPair(
+                  input: left,
+                  paired: balance != null,
+                );
+                outcomes.add(linked);
+                unawaited(
+                  // Whatever it says: its outcome is that of every edit
+                  // made with it, and an owed one lands with the retry.
+                  linked.then((_) {
+                    if (balance != null) linking.byHand.add(left);
+                  }),
                 );
                 if (balance == null) break;
                 owners[balance] = {device};
@@ -1101,6 +1294,36 @@ void main() {
                 open(name);
                 async.elapse(const Duration(milliseconds: 30));
                 onSession('save', rig.session.save);
+              case 21:
+                onSession(
+                  'save as',
+                  () => rig.session.saveAs('Set ${++named}'),
+                );
+              case 22 || 23 || 24:
+                final input = random.nextInt(4);
+                final members = rig.looper.inputSetup.membersOf(input).toList();
+                log.add('heard $members');
+                switch (random.nextInt(4)) {
+                  case 0:
+                    final mode = MonitorMode
+                        .values[random.nextInt(MonitorMode.values.length)];
+                    unawaited(rig.monitors.setMode(input, mode));
+                  case 1:
+                    unawaited(
+                      rig.monitors.setOutputMask(input, 1 + random.nextInt(15)),
+                    );
+                  case 2:
+                    unawaited(rig.monitors.setVolume(input, unique()));
+                  case _:
+                    final muted = random.nextBool();
+                    for (final member in members) {
+                      unawaited(
+                        rig.monitors
+                            .setMute(member, muted: muted)
+                            .catchError((Object _) {}),
+                      );
+                    }
+                }
               case _:
                 if (device.isEmpty) break;
                 final input = random.nextInt(4);
@@ -1114,6 +1337,7 @@ void main() {
               // The last one outlasts the wait for a receipt.
               Duration(milliseconds: const [0, 15, 30, 700][random.nextInt(4)]),
             );
+            expect(rig.halfHeard, isEmpty, reason: '$log');
           }
           gate?.complete();
           store.readGate = null;
@@ -1129,8 +1353,12 @@ void main() {
           if (rig.recording) rig.track(le.TrackState.empty);
           async.elapse(const Duration(seconds: 1));
           if (rig.mix.recoveryRequired) {
-            log.add('retry');
+            store.refuse = random.nextBool();
+            log.add('retry, unreadable ${store.refuse}');
             expect(run(() => rig.mix.recover()).isOk, isTrue, reason: '$log');
+            async.elapse(const Duration(milliseconds: 100));
+            expect(rig.mix.recoveryRequired, isFalse, reason: '$log');
+            store.refuse = false;
           }
           for (var i = 0; i < 100 && sessionsBusy > 0; i++) {
             async.elapse(const Duration(milliseconds: 100));
@@ -1227,6 +1455,58 @@ void main() {
               model[name]!.pairs,
               reason: 'after the take on $name\n$log',
             );
+          }
+          expect(rig.halfHeard, isEmpty, reason: '$log');
+          if (random.nextInt(3) == 0) {
+            // A session starts with no interface, and one opens after it.
+            if (random.nextBool()) {
+              rig.looper.stopEngine();
+              async.elapse(const Duration(milliseconds: 60));
+            } else {
+              log.add('restart with no interface');
+              rig.abandon(async.elapse);
+              rig = _Console(store);
+              run(() => rig.boot(present: false));
+              run(() => rig.startSessions());
+              watch(rig);
+            }
+            final ids = [
+              for (final id in rig.sessions.saved.keys)
+                if (id != rig.session.state.currentSessionId) id,
+            ];
+            switch (random.nextInt(3)) {
+              case 0 when ids.isNotEmpty:
+                final id = ids[random.nextInt(ids.length)];
+                log.add('open $id with no interface');
+                run(() => rig.session.open(id));
+              case 1:
+                log.add('save as with no interface');
+                run(() => rig.session.saveAs('Set ${++named}'));
+              case _:
+                log.add('new session with no interface');
+                run(rig.session.newLoop);
+            }
+            // Refused when it brings input or output settings: they belong to
+            // an interface.
+            final started = rig.session.state.status == SessionStatus.success;
+            if (!started) {
+              expect(
+                rig.session.state.errorMessage,
+                contains('audio device'),
+                reason: '$log',
+              );
+            }
+            final name = names[random.nextInt(3)];
+            log.add('open $name');
+            rig.plugIn(name);
+            async.elapse(const Duration(milliseconds: 100));
+            if (started) expect(rig.unsaved, isFalse, reason: '$log');
+            final edit = random.nextBool()
+                ? run(() => rig.mix.setOutputLevel(bus: 0, level: unique()))
+                : run(() => rig.mix.setInputPan(input: 5, pan: unique()));
+            expect(edit.isOk, isTrue, reason: '$log');
+            expect(rig.unsaved, isTrue, reason: '$log');
+            expect(rig.halfHeard, isEmpty, reason: '$log');
           }
           final device = rig.looper.state.status.deviceName;
           if (device.isEmpty) continue;

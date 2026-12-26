@@ -68,6 +68,13 @@ void main() {
     final written = (await repository.read(fresh)).session;
     expect(written.tracks, hasLength(2));
     expect(written.inputSetup, const SessionInputSetup());
+
+    // Unless it is told whose to take.
+    final copy = '${tempDir.path}/copy';
+    await repository.save(copy, settings: unknown, setupOf: dir);
+    final copied = (await repository.read(copy)).session;
+    expect(copied.inputSetup, inputs);
+    expect(copied.outputSetup, outputs);
   });
 
   test(

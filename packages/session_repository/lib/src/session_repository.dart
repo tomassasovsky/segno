@@ -2095,6 +2095,9 @@ class SessionRepository {
   /// [name] is the session's display name, written into the manifest; `null`
   /// leaves the manifest without one (the catalog then shows the directory
   /// name).
+  /// When [settings] do not know the interface's setup
+  /// ([SessionSettings.interfaceKnown]), a bundle with none of its own gets
+  /// that of the bundle [setupOf].
   /// [captureStillValid] guards the snapshot boundary after asynchronous
   /// command settlement. Once [_capture] detaches the audio, this save writes
   /// that coherent image even if the device lifecycle changes afterward.
@@ -2104,12 +2107,14 @@ class SessionRepository {
     SessionChains chains = const SessionChains(),
     String? name,
     bool Function()? captureStillValid,
+    String? setupOf,
   }) async => (await _save(
     directory,
     settings: settings,
     chains: chains,
     name: name,
     captureStillValid: captureStillValid,
+    setupOf: setupOf,
   ))!;
 
   /// Saves as [save] does, unless the write would take recorded audio away
@@ -2150,11 +2155,15 @@ class SessionRepository {
     required String? name,
     required bool Function()? captureStillValid,
     bool keepAudio = false,
+    String? setupOf,
   }) async {
     // Capture intent before any asynchronous audio or file work begins.
     final savedSettings = SessionSettings._detached(
       settings,
-      stored: settings.interfaceKnown ? null : _storedSession(directory),
+      stored: settings.interfaceKnown
+          ? null
+          : _storedSession(directory) ??
+                (setupOf == null ? null : _storedSession(setupOf)),
     );
     await _awaitLayersSettled();
     if (captureStillValid?.call() == false) {
@@ -3049,7 +3058,8 @@ class SessionRepository {
         null,
       ).toJson()
       ..remove('inputSetup')
-      ..remove('outputSetup');
+      ..remove('outputSetup')
+      ..remove('monitors');
   }
 
   /// The manifest [save] would build from [settings] and [chains], without

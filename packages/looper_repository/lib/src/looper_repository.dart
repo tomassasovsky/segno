@@ -1204,6 +1204,23 @@ class LooperRepository {
     if (!_mixChanges.isClosed) _mixChanges.add(null);
   }
 
+  /// Has the right input of each pair in [lefts] heard live as the left one is
+  /// ([monitorsInPairs]), apart from its level, which goes with the mix
+  /// ([MixSettingsSnapshot.withPairLevels]).
+  void hearAsPairs(Iterable<int> lefts) {
+    final own = allMonitors();
+    final paired = monitorsInPairs(own, lefts);
+    for (final left in lefts) {
+      final heard = paired[left + 1];
+      if (heard == null || heard == own[left + 1]) continue;
+      // Silence before enabling; unmute only after the destination is ready.
+      if (heard.muted) setMonitorMute(input: heard.input, muted: true);
+      setMonitorOutput(input: heard.input, mask: heard.outputMask);
+      setMonitorInputMode(input: heard.input, mode: heard.mode);
+      if (!heard.muted) setMonitorMute(input: heard.input, muted: false);
+    }
+  }
+
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
     final old = _mixIntent();
     final lanes = <(int, int), StereoMix>{};
@@ -6579,7 +6596,8 @@ class LooperRepository {
       // not just its chain but its enable / routing / mix too, or an input
       // enabled under session A would keep monitoring under session B (the F2
       // leftover class). Reset to the disabled defaults, then apply the rig's.
-      final definedMonitors = {for (final m in rig.monitors) m.input};
+      final monitors = rig.monitorsFor(restoredMix.input);
+      final definedMonitors = {for (final m in monitors) m.input};
       // Snapshot the configured inputs before the reset loop mutates the maps.
       // Resetting a monitor already at the disabled default is a no-op, so the
       // default-omitting `allMonitors()` covers every input that needs
@@ -6599,7 +6617,7 @@ class LooperRepository {
           ),
         );
       }
-      for (final monitor in rig.monitors) {
+      for (final monitor in monitors) {
         // Silence before enabling; unmute only after the destination is ready.
         if (monitor.muted) {
           _requireSessionSetting(
