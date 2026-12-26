@@ -46,4 +46,6 @@ jobs:
       flutter_version: "3.50.x"
       # Zlib and pubspec_lock_parse: as above.
       allowed: "MIT,BSD-3-Clause,BSD-2-Clause,Apache-2.0,Zlib"
-      skip_packages: "pubspec_lock_parse"
+      # dbus is MPL-2.0. bonsoir and wakelock_plus bring it for Linux only, and
+      # the app ships for Android and iOS, so no build contains it.
+      skip_packages: "pubspec_lock_parse,dbus"
