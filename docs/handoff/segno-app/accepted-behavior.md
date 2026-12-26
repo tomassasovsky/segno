@@ -314,6 +314,7 @@ Sources:
    Save whose result is not known; a Save refused because the controls are more
    than the pedals can hold, which keeps the draft and shows until a jack is
    edited; a Save that failed; a saved setup that cannot be read; or Saved.
+   Every page with a Save button asks before Back drops unsaved edits.
    Clear custom assignments covers both banks and gestures, preserves fixed
    controls and LED colors, and offers Restore within the draft. Unrelated
    saves cannot apply unfinished assignments.

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
@@ -24,7 +25,7 @@ import 'package:segno/theme/theme.dart';
 /// (board `InstrMidiInput`) or the computer keys (`InstrKeys`), with the
 /// notes editor of one key or pad (`InstrKeyEdit`), or the notes the pedals
 /// play (`InstrPedalNotes`, that editor without a key). Dismissing the popup
-/// is Cancel; Back on a nested page goes back one page.
+/// is Back, which goes back one page and asks about its edits first.
 Future<void> showControllerEditor(
   BuildContext context, {
   required String instrumentId,
@@ -73,6 +74,40 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
     super.dispose();
   }
 
+  /// Leaves the page in view by Back or a tap outside: at once when nothing
+  /// changed on it, else as the leave sheet is answered. A nested page's
+  /// edits go into the popup's draft, so it asks to apply them.
+  Future<void> _leavePage(ControllerEditorCubit cubit) async {
+    final state = cubit.state;
+    if (!state.changed) return cubit.back();
+    // What is asked about stays as the player last saw it.
+    cubit.stopLearn();
+    final nested = state.page != state.sheet;
+    final choice = await showLeaveSheet(
+      context,
+      canSave: state.canKeepPage,
+      applies: nested,
+    );
+    if (!mounted) return;
+    if (choice == LeaveChoice.save && !cubit.state.canKeepPage) return;
+    switch (choice) {
+      case LeaveChoice.save:
+        switch (state.page) {
+          case ControllerPage.main:
+            await cubit.done();
+          case ControllerPage.remaps:
+            cubit.keepRemaps();
+          case ControllerPage.mapping:
+            cubit.keepMapping();
+        }
+      case LeaveChoice.discard when nested:
+        cubit.back();
+      case LeaveChoice.discard:
+        Navigator.of(context).pop();
+      case null:
+    }
+  }
+
   static bool _learningKey(ControllerEditorState state) =>
       state.kind == ControllerKind.keys &&
       state.editor?.learning == MappingLearn.source;
@@ -90,13 +125,19 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
           listenWhen: (a, b) => !a.dropped && b.dropped,
           listener: (context, _) {
+            // Already closing: there is nothing left to close or to say.
+            final popup = ModalRoute.of(context);
+            if (popup == null || !popup.isActive) return;
             context.read<NoticesCubit>().show(
               Notice(
                 id: AppNoticeId.instruments,
                 title: (l10n) => l10n.instrumentsEditorClosed,
               ),
             );
-            Navigator.of(context).pop();
+            // The question about its edits closes with it.
+            Navigator.of(context)
+              ..popUntil((route) => route == popup)
+              ..pop();
           },
         ),
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
@@ -116,9 +157,9 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
       child: PopScope(
         // While Done's write runs, neither Back nor the barrier closes the
         // popup: the write would land after a close that reads as Cancel.
-        canPop: state.page == state.sheet && !state.saving,
+        canPop: state.page == state.sheet && !state.saving && !state.changed,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !cubit.state.saving) cubit.back();
+          if (!didPop && !cubit.state.saving) unawaited(_leavePage(cubit));
         },
         child: Focus(
           focusNode: _learning,

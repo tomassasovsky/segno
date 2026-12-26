@@ -1607,9 +1607,8 @@ void main() {
     expect(find.text('USB controller'), findsOneWidget);
   });
 
-  testWidgets('device selection discards only the unfinished mapping draft', (
-    tester,
-  ) async {
+  testWidgets('an unfinished mapping stays with its device while another is '
+      'selected or its own is unplugged and back', (tester) async {
     const second = MidiConnection(
       devices: [
         MidiDevice(id: 'usb', name: 'USB controller'),
@@ -1630,10 +1629,16 @@ void main() {
       second.copyWith(selectedId: 'pads', selectedName: 'Drum pads'),
     );
     await tester.pumpAndSettle();
-    expect(control.state.midiEdit, isNull);
-    expect(find.byKey(const Key('midi_no_mappings')), findsOneWidget);
-    expect(control.state.midiMappings.byId('m1'), _mapping());
-    expect(find.byKey(const Key('midi_source_name')), findsNothing);
+    expect(find.text('USB controller'), findsOneWidget);
+    connections
+      ..add(second.copyWith(open: {'pads'}, selectedId: 'pads'))
+      ..add(second.copyWith(selectedId: 'pads'));
+    await tester.pumpAndSettle();
+    expect(control.state.midiEdit?.device, 'usb');
+    await tap(tester, 'midi_save');
+    final saved = control.state.midiMappings.byId('m1')!.source;
+    expect(saved.device, 'usb');
+    expect(saved.channel, isNull);
   });
 
   for (final status in [
