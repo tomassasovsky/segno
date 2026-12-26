@@ -268,6 +268,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(const SessionRig());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(const SessionChains());
     registerFallbackValue(const SessionSettings());
     registerFallbackValue(_conversion);

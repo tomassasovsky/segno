@@ -830,6 +830,31 @@ void main() {
         });
       });
 
+      test('the trims and pairs an older save carries are ignored, and not '
+          'written back (SEG-204)', () {
+        final opened = Session.fromJson({
+          ...withInstruments.toJson(),
+          'inputSetup': const {
+            'trimDb': {'0': -6},
+            'pan': {'2': -0.5},
+            'pairs': {'0': 0.25},
+          },
+        });
+        expect(opened.inputPans, {2: -0.5});
+        expect(opened.toJson()['inputSetup'], {
+          'pan': {'2': -0.5},
+        });
+        expect(
+          Session.fromJson({
+            ...withInstruments.toJson(),
+            'inputSetup': const {
+              'trimDb': {'0': -6},
+            },
+          }).toJson().containsKey('inputSetup'),
+          isFalse,
+        );
+      });
+
       test('a lane route and a live monitor on source 33 round-trip', () {
         final routed = Session.fromJson({
           ...withInstruments.toJson(),
@@ -853,7 +878,7 @@ void main() {
         );
         expect(reloaded.laneInputs, {(0, 1): 33, (1, 0): 39});
         expect(reloaded.monitors.single.input, 33);
-        expect(reloaded.inputSetup.pan, {33: -0.5});
+        expect(reloaded.inputPans, {33: -0.5});
         expect(reloaded, routed);
         expect(
           () => Session.fromJson({

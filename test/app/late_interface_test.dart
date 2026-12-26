@@ -139,8 +139,8 @@ class _Sessions extends SessionRepository {
         ? live
         : Session.fromJson({
             ...live.toJson(),
-            'inputSetup': stored.toJson()['inputSetup'],
-            'outputSetup': stored.toJson()['outputSetup'],
+            for (final key in ['inputSetup', 'outputSetup'])
+              key: ?stored.toJson()[key],
           });
     onSave?.call(settings, written);
     return saved[directory] = written;
@@ -273,11 +273,16 @@ class _Console {
     final loaded = mix.onInterfaceLoaded;
     mix.onInterfaceLoaded = (left) {
       byHand.clear();
+      if (refuseAfterLoad) engine.mixResult = le.EngineResult.notReady;
+      refuseAfterLoad = false;
       loaded?.call(left);
     };
     await monitors.load();
     await session.recordBaseline();
   }
+
+  /// Refuses every mix from when the next interface is loaded.
+  bool refuseAfterLoad = false;
 
   /// The left inputs of the pairs linked by hand since the interface was
   /// loaded: that changes nothing in how either input is heard.
@@ -550,15 +555,16 @@ void main() {
     expect(rig.looper.inputSetup.trimDb, {2: 12});
   });
 
-  test('a pair comes back over a track that records one of its inputs, and '
-      'the track keeps its input', () async {
+  test('a pair comes back over tracks that record one of its inputs, and '
+      'the empty ones record both', () async {
     await settings.seedInputSetup('B', (trimDb: {}, pan: {}, pairs: {0: 0}));
     final rig = console();
     await rig.boot();
     rig.plugIn('B');
     await rig.settle();
     expect(rig.looper.inputSetup.pairs, {0: 0});
-    expect(rig.looper.laneCount(0), 1);
+    expect(rig.looper.laneCount(0), 2);
+    expect((await settings.loadMixSettings('B')).laneCounts[0], 2);
     expect(rig.failures, isEmpty);
   });
 
@@ -716,6 +722,11 @@ void main() {
   test('a New session keeps the setup of the interface that is open, also '
       'when that one failed to load before', () async {
     await seedTrims({'A': -6, 'B': 12});
+    await settings.seedInputSetup('B', (
+      trimDb: {0: 12},
+      pan: {1: 1},
+      pairs: {},
+    ));
     final rig = console();
     await rig.boot();
     await rig.startSessions();
@@ -730,7 +741,7 @@ void main() {
     expect(await savedTrim('B'), 12);
     expect(await savedTrim('A'), -6);
     expect(rig.looper.inputSetup.trimDb, {0: 12});
-    expect(rig.sessions.saved.values.last.inputSetup.trimDb, {0: 12});
+    expect(rig.sessions.saved.values.last.inputPans, {1: 1});
   });
 
   test('a New session started as another interface opens takes nothing from '
@@ -751,7 +762,7 @@ void main() {
 
   test('a session saved while the setup of the interface is not loaded '
       'leaves it out', () async {
-    await seedTrims({'A': -6, 'B': 12});
+    await settings.seedInputSetup('A', (trimDb: {}, pan: {1: 1}, pairs: {}));
     final rig = console();
     await rig.boot();
     await rig.startSessions();
@@ -764,12 +775,12 @@ void main() {
     await rig.session.saveAs('Set');
     expect(rig.session.state.status, SessionStatus.success);
     expect(written!.interfaceKnown, isFalse);
-    expect(written!.inputSetup, const SessionInputSetup());
+    expect(written!.inputPans, isEmpty);
   });
 
   test('Save as while the setup of the interface is not loaded keeps the one '
       'the open session was saved with', () async {
-    await seedTrims({'A': -6, 'B': 12});
+    await seedA();
     final rig = console();
     await rig.boot();
     await rig.startSessions();
@@ -780,7 +791,7 @@ void main() {
 
     await rig.session.saveAs('Two');
     expect(rig.session.state.status, SessionStatus.success);
-    expect(rig.sessions.saved.values.last.inputSetup.trimDb, {0: -6});
+    expect(rig.sessions.saved.values.last.inputPans, {3: 0.5});
   });
 
   for (final (name, act) in <(String, Future<void> Function(SessionCubit))>[
@@ -816,6 +827,31 @@ void main() {
       }
     });
   }
+
+  test('an empty track whose edit for a new pair was refused gets it with the '
+      'next edit, and that is no edit of the session', () async {
+    await settings.seedInputSetup('B', (trimDb: {}, pan: {}, pairs: {0: 0}));
+    final rig = console();
+    await rig.boot();
+    await rig.startSessions();
+    expect((await rig.mix.setTrackVolume(0.5)).isOk, isTrue);
+    await rig.session.saveAs('Set');
+    rig
+      ..refuseAfterLoad = true
+      ..plugIn('B');
+    await rig.settle();
+    expect(rig.looper.inputSetup.pairs, {0: 0});
+    expect(rig.looper.mixSettingsSnapshot.loneSideOf(0, 0), isNotNull);
+    final refused = rig.failures.length;
+    await rig.settle();
+    expect(rig.failures, hasLength(refused), reason: 'not again on its own');
+
+    rig.engine.mixResult = le.EngineResult.ok;
+    expect((await rig.mix.setTrackVolume(0.5)).isOk, isTrue);
+    await rig.settle();
+    expect(rig.looper.mixSettingsSnapshot.loneSideOf(0, 0), isNull);
+    expect(rig.unsaved, isFalse);
+  });
 
   test('Retry that lands an owed mix worked, also when the setup of the '
       'interface still cannot be read', () async {
@@ -884,7 +920,13 @@ void main() {
 
   test('another interface is no edit of the session; an edit made on it '
       'is', () async {
-    await seedTrims({'A': -6, 'B': 12});
+    await seedTrims({'A': -6});
+    // The empty tracks record both sides of its pair.
+    await settings.seedInputSetup('B', (
+      trimDb: {0: 12},
+      pan: {5: 0.5},
+      pairs: {0: 0},
+    ));
     final rig = console();
     await rig.boot(present: false);
     await rig.startSessions();
@@ -902,6 +944,8 @@ void main() {
     expect(rig.sessions.saved, hasLength(1), reason: 'only the new one');
 
     expect((await rig.mix.setInputTrimDb(input: 0, db: 2)).isOk, isTrue);
+    expect(unsaved(), isFalse, reason: 'the console keeps the trims');
+    expect((await rig.mix.setInputPan(input: 1, pan: 0.5)).isOk, isTrue);
     expect(unsaved(), isTrue);
     rig.plugIn('B');
     await rig.settle();
@@ -1051,23 +1095,23 @@ void main() {
           for (final (index, name) in names.indexed)
             name: (
               trims: {0: -3.0 - index},
+              pans: {5: -(index + 1) / 10},
               pairs: {if (index < 2) index * 2: (index + 1) / 10},
               off: {index},
             ),
         };
-        // Every trim and balance is set once, so it tells whose it is.
+        // Every trim, pan and balance is set once, so it tells whose it is.
         final owners = <double, Set<String>>{
           for (final MapEntry(key: name, value: setup) in model.entries)
-            for (final value in [...setup.trims.values, ...setup.pairs.values])
+            for (final value in [
+              ...setup.trims.values,
+              ...setup.pans.values,
+              ...setup.pairs.values,
+            ])
               value: {name},
         };
-        void expectOwned(
-          Map<int, double> trims,
-          Map<int, double> pairs,
-          String name,
-          String what,
-        ) {
-          for (final value in [...trims.values, ...pairs.values]) {
+        void expectOwned(Iterable<double> values, String name, String what) {
+          for (final value in values) {
             // A pair just linked is in the middle.
             if (value == 0) continue;
             expect(
@@ -1082,7 +1126,7 @@ void main() {
           for (final MapEntry(key: name, value: setup) in model.entries) {
             await settings.seedInputSetup(name, (
               trimDb: setup.trims,
-              pan: {},
+              pan: setup.pans,
               pairs: setup.pairs,
             ));
             await settings.saveOutputEnabled(
@@ -1101,13 +1145,18 @@ void main() {
           );
         });
 
-        ({Map<int, double> trims, Map<int, double> pairs, Set<int> off}) saved(
-          String name,
-        ) => run(() async {
+        ({
+          Map<int, double> trims,
+          Map<int, double> pans,
+          Map<int, double> pairs,
+          Set<int> off,
+        })
+        saved(String name) => run(() async {
           final mix = await settings.loadMixSettings(name);
           final off = await _disabledOutputs(settings, name);
           return (
             trims: mix.inputSetup.trimDb,
+            pans: mix.inputSetup.pan,
             pairs: mix.inputSetup.pairs,
             off: off,
           );
@@ -1124,33 +1173,24 @@ void main() {
                   rig.sessions.saved[rig.session.state.currentSessionId];
               if (!settings.interfaceKnown && current != null) {
                 saves.add(() {
+                  final reason = 'the settings of the session saved\n$log';
+                  expect(written.inputPans, current.inputPans, reason: reason);
                   expect(
-                    (written.inputSetup, written.outputSetup),
-                    (current.inputSetup, current.outputSetup),
-                    reason: 'the settings of the session saved\n$log',
+                    written.outputSetup,
+                    current.outputSetup,
+                    reason: reason,
                   );
                 });
               }
               if (!settings.interfaceKnown || open().isEmpty) return;
-              final setup = settings.inputSetup;
+              final pans = settings.inputPans.values;
               final name = open();
               // Checked after the round: a throw here is a failed save.
-              saves.add(
-                () => expectOwned(
-                  setup.trimDb,
-                  setup.pairs,
-                  name,
-                  'a saved session',
-                ),
-              );
+              saves.add(() => expectOwned(pans, name, 'a saved session'));
             }
             ..onOpened = (session) {
               rig.byHand.clear();
-              final setup = session.inputSetup;
-              for (final value in [
-                ...setup.trimDb.values,
-                ...setup.pairs.values,
-              ]) {
+              for (final value in session.inputPans.values) {
                 owners[value]?.add(open());
               }
             };
@@ -1166,6 +1206,7 @@ void main() {
 
         for (var round = 0; round < 25; round++) {
           final submitted = <String, Map<int, List<double>>>{};
+          final panned = <String, List<double>>{};
           final paired = <String, Map<int, List<double?>>>{};
           final toggled = <String, Map<int, bool>>{};
           var sessionsBusy = 0;
@@ -1190,7 +1231,7 @@ void main() {
           Completer<void>? gate;
           for (var step = random.nextInt(8) + 1; step > 0; step--) {
             final device = rig.looper.state.status.deviceName;
-            switch (random.nextInt(29)) {
+            switch (random.nextInt(30)) {
               case 0 || 1 || 2:
                 final name = names[random.nextInt(3)];
                 log.add('open $name');
@@ -1324,6 +1365,13 @@ void main() {
                       );
                     }
                 }
+              case 25:
+                if (device.isEmpty) break;
+                final pan = unique();
+                log.add('pan 5 $pan on $device');
+                (panned[device] ??= []).add(pan);
+                owners[pan] = {device};
+                outcomes.add(rig.mix.setInputPan(input: 5, pan: pan));
               case _:
                 if (device.isEmpty) break;
                 final input = random.nextInt(4);
@@ -1377,9 +1425,26 @@ void main() {
           for (final name in names) {
             final now = saved(name);
             final before = model[name]!;
-            expectOwned(now.trims, now.pairs, name, 'the setup kept');
-            // An opened session replaced the setup, by one [expectOwned] knows.
-            for (var left = 0; left < 4 && !sessionOpened; left += 2) {
+            expectOwned(
+              [...now.trims.values, ...now.pans.values, ...now.pairs.values],
+              name,
+              'the setup kept',
+            );
+            // An opened session replaced the pans, by some [expectOwned] knows.
+            // The trims and pairs are the console's.
+            if (!sessionOpened) {
+              final values = panned[name];
+              expect(
+                now.pans[5],
+                values == null
+                    ? before.pans[5]
+                    : clean
+                    ? values.last
+                    : isIn([before.pans[5], ...values]),
+                reason: 'pan of $name\n$log',
+              );
+            }
+            for (var left = 0; left < 4; left += 2) {
               final values = paired[name]?[left];
               expect(
                 now.pairs[left],
@@ -1391,7 +1456,7 @@ void main() {
                 reason: 'pair $left of $name\n$log',
               );
             }
-            for (var input = 0; input < 4 && !sessionOpened; input++) {
+            for (var input = 0; input < 4; input++) {
               final values = submitted[name]?[input];
               expect(
                 now.trims[input],
@@ -1498,15 +1563,33 @@ void main() {
             }
             final name = names[random.nextInt(3)];
             log.add('open $name');
+            rig.refuseAfterLoad = random.nextBool();
+            if (rig.refuseAfterLoad) log.add('the edits after it are refused');
             rig.plugIn(name);
             async.elapse(const Duration(milliseconds: 100));
+            rig.refuseAfterLoad = false;
+            if (rig.engine.mixResult != le.EngineResult.ok) {
+              // What was refused is no edit of the session either.
+              if (started) expect(rig.unsaved, isFalse, reason: '$log');
+              rig.engine.mixResult = le.EngineResult.ok;
+              // The console's own, so no edit of the session.
+              final db = unique();
+              owners[db] = {name};
+              run(() => rig.mix.setInputTrimDb(input: 1, db: db));
+              async.elapse(const Duration(milliseconds: 100));
+            }
             if (started) expect(rig.unsaved, isFalse, reason: '$log');
+            final value = unique();
+            owners[value] = {name};
             final edit = random.nextBool()
-                ? run(() => rig.mix.setOutputLevel(bus: 0, level: unique()))
-                : run(() => rig.mix.setInputPan(input: 5, pan: unique()));
+                ? run(() => rig.mix.setOutputLevel(bus: 0, level: value))
+                : run(() => rig.mix.setInputPan(input: 5, pan: value));
             expect(edit.isOk, isTrue, reason: '$log');
             expect(rig.unsaved, isTrue, reason: '$log');
             expect(rig.halfHeard, isEmpty, reason: '$log');
+            final now = saved(name);
+            expect(now.pairs, model[name]!.pairs, reason: '$log');
+            model[name] = now;
           }
           final device = rig.looper.state.status.deviceName;
           if (device.isEmpty) continue;
@@ -1515,6 +1598,14 @@ void main() {
             run(() => rig.mix.setTrackVolume(unique())).isOk,
             isTrue,
             reason: '$log',
+          );
+          // It tries again an edit for the pairs that was refused.
+          async.elapse(const Duration(milliseconds: 60));
+          final mix = rig.looper.mixSettingsSnapshot;
+          expect(
+            mix,
+            mix.withWholePairs([for (var c = 0; c < 8; c++) c]),
+            reason: 'a track records one side of a pair\n$log',
           );
           expect(
             rig.looper.inputSetup.trimDb,

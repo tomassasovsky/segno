@@ -94,16 +94,19 @@ void main() {
     });
   });
 
-  test('neither fingerprint holds the input and output settings, which the '
-      'caller compares', () {
+  test('neither fingerprint holds the input pans, output settings and routes, '
+      'which the caller compares', () {
     final repository = SessionRepository(
       engine: FakeSessionEngine(),
       guards: GuardRegistry(),
       syncDirectory: (_) {},
     );
     const settings = SessionSettings(
-      inputSetup: SessionInputSetup(trimDb: {0: 6}, pan: {0: 0.5}),
+      inputPans: {0: 0.5},
       outputSetup: SessionOutputSetup(level: {0: 0.5}),
+      laneInputs: {(3, 0): 1},
+      laneOutputs: {(3, 0): 1},
+      laneCounts: {3: 2},
     );
     expect(
       repository.fingerprint(settings: settings),
