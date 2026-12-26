@@ -25,8 +25,7 @@ void main() {
 
     testWidgets('tabs at $name', (tester) async {
       tester.useScreen(size);
-      await tester.pumpWidget(const App());
-      await tester.pumpAndSettle();
+      await tester.pumpWholeApp();
       await expectLater(
         find.byType(App),
         matchesGoldenFile('goldens/tabs-$name.png'),
@@ -38,8 +37,7 @@ void main() {
     tester.useScreen(const Size(360, 780));
     tester.platformDispatcher.localesTestValue = const [Locale('es')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
-    await tester.pumpWidget(const App());
-    await tester.pumpAndSettle();
+    await tester.pumpWholeApp();
     await tester.tap(find.text('Canciones'));
     await tester.pumpAndSettle();
     await expectLater(

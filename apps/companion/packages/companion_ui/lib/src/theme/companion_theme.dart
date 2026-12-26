@@ -16,7 +16,9 @@ final ThemeData companionTheme = ThemeData(
   focusColor: const Color(0x8038BDF8),
   highlightColor: const Color(0x1CFFFFFF),
   splashFactory: NoSplash.splashFactory,
+  // The font is an asset of this package.
   fontFamily: 'Inter',
+  package: 'companion_ui',
   textTheme: const TextTheme(
     headlineSmall: TextStyle(
       fontSize: 26,

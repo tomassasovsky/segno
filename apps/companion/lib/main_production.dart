@@ -1,6 +1,3 @@
-import 'package:companion/app/app.dart';
-import 'package:companion/bootstrap.dart';
+import 'package:companion/app/run_companion.dart';
 
-Future<void> main() async {
-  await bootstrap(() => const App());
-}
+Future<void> main() => runCompanion();

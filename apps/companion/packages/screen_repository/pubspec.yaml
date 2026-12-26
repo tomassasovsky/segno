@@ -1,0 +1,19 @@
+name: screen_repository
+description: >-
+  Repository for who needs the screen of the device on.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  screen_client:
+    path: ../screen_client
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0

@@ -1,11 +1,8 @@
 import 'package:companion/app/view/app_tab.dart';
 import 'package:companion/app/view/app_tabs.dart';
+import 'package:companion_ui/companion_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// From this width on the tabs are a row at the top and pages show two things
-/// side by side. Below it the tabs are a bar at the bottom.
-const double kWideWidth = 860;
 
 class const AppShell({
   required final StatefulNavigationShell navigationShell,

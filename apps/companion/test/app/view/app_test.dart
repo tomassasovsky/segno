@@ -33,8 +33,7 @@ void main() {
         tester,
       ) async {
         tester.useScreen(size);
-        await tester.pumpWidget(const App());
-        await tester.pumpAndSettle();
+        await tester.pumpWholeApp();
 
         expect(find.byType(other), findsNothing);
         expect(find.byType(MixPage), findsOneWidget);
@@ -53,8 +52,7 @@ void main() {
       tester,
     ) async {
       tester.useScreen(tablet);
-      await tester.pumpWidget(const App());
-      await tester.pumpAndSettle();
+      await tester.pumpWholeApp();
       await tester.tap(find.text('Songs'));
       await tester.pumpAndSettle();
 
@@ -70,8 +68,7 @@ void main() {
     ) async {
       tester.platformDispatcher.localesTestValue = const [Locale('es')];
       addTearDown(tester.platformDispatcher.clearLocalesTestValue);
-      await tester.pumpWidget(const App());
-      await tester.pumpAndSettle();
+      await tester.pumpWholeApp();
 
       final context = tester.element(find.byType(MixPage));
       expect(context.l10n.localeName, 'es');

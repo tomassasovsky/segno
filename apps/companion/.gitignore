@@ -117,3 +117,4 @@ lib/l10n/gen/
 # Rendered by the screenshot tests, never committed. CI uploads them as the
 # companion-screenshots artifact.
 /test/screenshots/goldens/
+/packages/*/test/screenshots/goldens/

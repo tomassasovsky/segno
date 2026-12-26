@@ -1,0 +1,21 @@
+name: songs_repository
+description: >-
+  Repository for the songs of the companion app: the set, the parts, their
+  words and the place in them. They live on this device.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dependencies:
+  document_store_client:
+    path: ../document_store_client
+  equatable: ^3.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mocktail: ^1.0.5
+  very_good_analysis: ^11.0.0

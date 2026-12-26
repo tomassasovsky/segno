@@ -1,0 +1,24 @@
+name: console_link_client
+description: >-
+  Data client for a Segno console on the network: the HTTP routes and the
+  WebSocket of companion_protocol, and a pretend console to try the app
+  without one. Pure Dart.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  companion_protocol:
+    path: ../../../../packages/companion_protocol
+  equatable: ^3.0.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  daw_export:
+    path: ../../../../packages/daw_export
+  test: ^1.25.0
+  very_good_analysis: ^11.0.0
+  wav_codec:
+    path: ../../../../packages/wav_codec
