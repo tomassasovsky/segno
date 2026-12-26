@@ -1077,7 +1077,8 @@ class FxCubit({
       }
       if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
     }
-    // Saved even when it is on already: the last save may have failed.
+    // Saved even when it is on already: the last save may have failed. The
+    // drive is waited for outside the tracked save, which shutdown waits for.
     try {
       await _persistence.trackSave(
         _settings.saveTrackMonitorThrough(
@@ -1085,6 +1086,7 @@ class FxCubit({
           mode == MonitorThrough.off ? null : mode.name,
         ),
       );
+      await _settings.flush();
     } on Object {
       return const FxEditResult(FxEditStatus.unsaved);
     }

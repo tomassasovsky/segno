@@ -60,6 +60,7 @@ void main() {
       if (failKeepArea) throw StateError('read-only');
       kept = area;
     },
+    putBackArea: (area) async => kept = area,
     captureTargets: _capture,
     testTargets: _test,
   );
@@ -442,6 +443,7 @@ void main() {
         panel: _panel,
         keptArea: kept,
         keepArea: (area) async => kept = area,
+        putBackArea: (area) async => kept = area,
         captureTargets: _capture,
         testTargets: const [],
       );
@@ -844,6 +846,21 @@ void main() {
       });
     });
 
+    // The drive filled up between the two.
+    test('the old one comes back when nothing can be saved any more', () {
+      fakeAsync((async) {
+        client.failWrite = true;
+        final c = cubit();
+        captureInside(async, c);
+        passInside(c);
+        c.keep();
+        failKeepArea = true;
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.failed);
+        expect(kept, kWholePanel);
+      });
+    });
+
     test('one that cannot be saved stores no touch calibration', () {
       fakeAsync((async) {
         failKeepArea = true;
@@ -870,6 +887,7 @@ void main() {
       panel: _panel,
       keptArea: kept,
       keepArea: (area) async => kept = area,
+      putBackArea: (area) async => kept = area,
       captureTargets: _capture,
       testTargets: _test,
       readout: ReadoutRepository(link: link),

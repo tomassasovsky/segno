@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-class _InMemoryStore implements KeyValueStore {
+class _InMemoryStore extends KeyValueStore {
   final Map<String, Object> values = {};
   String? failNextKey;
   String? failNextReadKey;
@@ -1714,6 +1714,8 @@ void main() {
       await repository.saveVisibleArea(DisplayRole.main, area);
       expect(await repository.loadVisibleArea(DisplayRole.main), area);
       expect(await repository.loadVisibleArea(DisplayRole.track), kWholePanel);
+      await repository.restoreVisibleArea(DisplayRole.main, kWholePanel);
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
     });
 
     test('is saved in range', () async {

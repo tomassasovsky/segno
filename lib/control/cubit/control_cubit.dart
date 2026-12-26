@@ -1520,6 +1520,9 @@ class ControlCubit({
   Duration get _longPress => state.holdThreshold;
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
+  // Whether an encoder turn of the A4 reference is being stored.
+  bool _tunerTurning = false;
+
   final FootFadeActions _footFadeActions = FootFadeActions(
     repository: looper,
     settings: fadeSettings,
@@ -3724,11 +3727,11 @@ class ControlCubit({
     emit(state.copyWith(footFade: const FootFadeSelection()));
   }
 
-  /// Shortens (-1) or lengthens (1) the selected duration by one step.
-  Future<void> stepFootFadeTime(int direction) async {
+  /// Shortens (negative) or lengthens the selected duration by [steps].
+  Future<void> stepFootFadeTime(int steps) async {
     final fade = _footFadeActions;
     if (!_fadeEditable) return;
-    await _footFadeTimeEdit(() => fade.step(state.footFade, direction));
+    await _footFadeTimeEdit(() => fade.step(state.footFade, steps));
   }
 
   /// A track inherits Default again; Default returns to one pass, or
@@ -3815,7 +3818,9 @@ class ControlCubit({
     );
   }
 
-  /// An encoder detent turn: accumulates into the master output gain.
+  /// An encoder turn of [delta] detents: the selected level in foot Mixer, the
+  /// selected time in Fade, the A4 reference in the Tuner, and the master
+  /// output gain everywhere else.
   void encoderTurned(int delta) {
     _trace('encoder $delta');
     // A stage turn only: with a page or dialog open (the power-off dialog
@@ -3826,6 +3831,14 @@ class ControlCubit({
       for (var step = 0; step < delta.abs(); step++) {
         unawaited(stepFootMixerGain(delta.sign));
       }
+      return;
+    }
+    if (state.mode == InteractionMode.fade) {
+      unawaited(stepFootFadeTime(delta));
+      return;
+    }
+    if (state.mode == InteractionMode.tuner) {
+      if (_tunerEditable) unawaited(_turnTunerReference(delta));
       return;
     }
     final value = (_masterGain + delta * _encoderStep).clamp(0.0, 1.0);

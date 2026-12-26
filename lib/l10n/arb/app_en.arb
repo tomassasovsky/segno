@@ -164,6 +164,24 @@
     "sessionDuplicate": "Duplicate",
     "sessionDuplicateTitle": "Duplicate as…",
     "sessionUnsaved": "Unsaved",
+    "sessionEdited": "Edited",
+    "stageSessionMenuLabel": "Save or rename the session",
+    "a11yStageSession": "Session: {name}",
+    "@a11yStageSession": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yStageSessionEdited": "Session: {name}, edited",
+    "@a11yStageSessionEdited": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "sessionNewTitle": "Save as new session",
     "sessionRenameTitle": "Rename session",
     "sessionNameHint": "Session name",
@@ -1321,6 +1339,10 @@
     "networkWifiLabel": "Wi-Fi",
     "@networkWifiLabel": {
         "description": "The radio switch in the Network page title row."
+    },
+    "networkWiredLabel": "Wired",
+    "@networkWiredLabel": {
+        "description": "Title of the Network page's block for the Ethernet port, shown while a cable is in it."
     },
     "networkUnavailableTitle": "Wi-Fi is not available",
     "@networkUnavailableTitle": {
@@ -3078,14 +3100,6 @@
     "loopTempoBpmUnit": "BPM",
     "@loopTempoBpmUnit": {
         "description": "Unit under the tempo readout."
-    },
-    "loopTempoStepWhole": "1 BPM",
-    "@loopTempoStepWhole": {
-        "description": "Tempo step: whole beats."
-    },
-    "loopTempoStepFine": "0.01 BPM",
-    "@loopTempoStepFine": {
-        "description": "Tempo step: hundredths."
     },
     "loopTempoTap": "Tap tempo",
     "@loopTempoTap": {
@@ -7057,6 +7071,14 @@
     "@footFxUnavailable": {
         "description": "FX face: a stomp on a binding whose chain or effect is gone."
     },
+    "fxCatalogueFailed": "Effects could not be loaded",
+    "@fxCatalogueFailed": {
+        "description": "Notice: a tap that opens the effects or Sound found the factory effects unreadable. Its action is Try again (consoleTryAgain)."
+    },
+    "fxCatalogueFailedRow": "Effects could not be loaded. Try again.",
+    "@fxCatalogueFailedRow": {
+        "description": "Under a row that leads to the effects or to Sound, when the factory effects could not be read. Pressing the row tries again."
+    },
     "footFxFailure": "The effect could not be switched. Try again.",
     "@footFxFailure": {
         "description": "FX face: the rig refused a bound switch's write."
@@ -7633,6 +7655,14 @@
     "weakChargerBody": "Use a 100 W USB-C charger",
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
+    },
+    "lowPowerTitle": "Power supply too weak",
+    "@lowPowerTitle": {
+        "description": "Must-act message while the Pi measures too little voltage from its supply (SEG-102)."
+    },
+    "lowPowerBody": "Use the console's charger or unplug USB gear",
+    "@lowPowerBody": {
+        "description": "Under lowPowerTitle: what to do."
     },
     "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
@@ -8308,7 +8338,7 @@
     },
     "instrumentsAbletonRackNotSupported": "Something in this rack is not supported yet",
     "@instrumentsAbletonRackNotSupported": {
-        "description": "Why a rack cannot play: it holds a device this version does not have, or plays several side by side."
+        "description": "Why a rack cannot play: it holds a device this version does not have."
     },
     "instrumentsAbletonPartNotSupported": "This preset uses a filter Segno does not have",
     "@instrumentsAbletonPartNotSupported": {
@@ -8326,7 +8356,7 @@
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and racks of one instrument when Segno has their effects. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and instrument and drum racks when Segno has all their devices. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },
@@ -10991,7 +11021,7 @@
         "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },
@@ -11283,6 +11313,10 @@
     "@setupDisplaysCalibrateHelp": {
         "description": "Setup > Displays > Touch: the line under a Calibrate row."
     },
+    "setupDisplaysCalibrateUnavailable": "Touch calibration is unavailable",
+    "@setupDisplaysCalibrateUnavailable": {
+        "description": "Setup > Displays > Touch: the line under a faded Calibrate row when touch cannot be calibrated here."
+    },
     "setupMidiControllers": "Controllers",
     "@setupMidiControllers": {
         "description": "Title of the MIDI page's block listing the MIDI controllers."
@@ -11520,10 +11554,6 @@
     "setupLoopModeFree": "Each track loops on its own",
     "@setupLoopModeFree": {
         "description": "Setup > Loop: the Free mode card's line"
-    },
-    "setupLoopTempoHelp": "Set by the first loop until you change it.",
-    "@setupLoopTempoHelp": {
-        "description": "Setup > Loop: the help under the Tempo block's title"
     },
     "setupLoopSignatureLocked": "Clear all tracks to change the time signature.",
     "@setupLoopSignatureLocked": {
@@ -12795,7 +12825,7 @@
         "description": "The tempo of the MIDI clock coming in.",
         "placeholders": {
             "bpm": {
-                "type": "int"
+                "type": "String"
             }
         }
     },

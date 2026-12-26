@@ -112,6 +112,7 @@ typedef struct le_command {
       int32_t value;
       uint32_t sequence;
       int32_t cancel_count_in; /* admission was an owned countdown cancellation */
+      int32_t undo; /* an Undo ends the pass: a stop that waits is kept */
     } clock;
     struct { /* SET_CLOCK_SYNC (#1228): one complete sync vector. */
       int32_t port, follow_transport, loss_policy;
@@ -129,6 +130,13 @@ typedef struct le_command {
       le_fade_image image;
     } fade;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
+    struct { /* LE_CMD_STOP_TRACK (SEG-201): a le_stop_when, whether every
+              * running track stops too and whether a capture's end waits for
+              * its grid. */
+      int32_t channel;
+      uint8_t when, all, grid, pad;
+      float seconds;
+    } stop_track;
     struct { /* LE_CMD_REVERSE (#1162): install == 0 toggles, 1 sets target. */
       int32_t channel, slot, install, target;
     } reverse;

@@ -192,6 +192,9 @@ class TouchCalibrationCubit({
   /// Saves the area once the player keeps the calibration.
   required final Future<void> Function(VisibleArea area) _keepArea,
 
+  /// Puts the area last kept back, when the calibration does not go in.
+  required final Future<void> Function(VisibleArea area) _putBackArea,
+
   /// Where the capture asks for taps, normalized to the layout that is drawn
   /// inside the visible area.
   required final List<TouchPoint> _captureTargets,
@@ -485,7 +488,7 @@ class TouchCalibrationCubit({
     try {
       await _calibration.write(_screen, matrix);
     } on Object {
-      if (moved) await _keepArea(_keptArea);
+      if (moved) await _putBackArea(_keptArea);
       rethrow;
     }
   }

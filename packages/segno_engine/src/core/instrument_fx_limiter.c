@@ -147,6 +147,11 @@ static int lim_reset(void* d) {
   return 1;
 }
 
+/* The look-ahead is in frames, more of them at the higher rates. */
+static int32_t lim_scale(int32_t sample_rate) {
+  return sample_rate <= 80000 ? 1 : sample_rate <= 160000 ? 2 : 4;
+}
+
 static void lim_stage_set(const limiter* l, lim_stage* s, int32_t lookahead, int32_t legacy) {
   int32_t ahead = (64 << lookahead) * l->scale;
   if (ahead > LIM_MAX_AHEAD) ahead = LIM_MAX_AHEAD;
@@ -180,16 +185,6 @@ static void lim_coefficients(limiter* l) {
 }
 
 /* The modified Bessel function of the first kind, order 0. */
-static double lim_bessel(double x) {
-  double sum = 1.0, term = 1.0;
-  for (int k = 1; k < 40; ++k) {
-    const double half = x / (2.0 * k);
-    term *= half * half;
-    sum += term;
-  }
-  return sum;
-}
-
 /* The three points between two samples, by a sinc of 49 points in a Kaiser
  * window for 60 dB. */
 static void lim_make_taps(limiter* l) {
@@ -200,7 +195,7 @@ static void lim_make_taps(limiter* l) {
       const int i = p + 4 * j;
       const double at = 2.0 * i / 48.0 - 1.0;
       const double z = 3.141592653589793 * (i / 4.0 - 6.0);
-      h[j] = lim_bessel(beta * sqrt(1.0 - at * at)) * le_sin(z) / z;
+      h[j] = fx_bessel(beta * sqrt(1.0 - at * at)) * le_sin(z) / z;
       sum += h[j];
     }
     for (int j = 0; j < LIM_TAPS; ++j) l->taps[p][j] = (float)(h[j] / sum);
@@ -210,7 +205,7 @@ static void lim_make_taps(limiter* l) {
 static void lim_init(void* d, int32_t sample_rate, const float* v) {
   limiter* l = (limiter*)d;
   l->fs = (float)sample_rate;
-  l->scale = sample_rate <= 80000 ? 1 : sample_rate <= 160000 ? 2 : 4;
+  l->scale = lim_scale(sample_rate);
   l->a_down = lim_pole(l, 0.11f);
   l->a_up = lim_pole(l, 0.22f);
   l->a_quick = lim_pole(l, 0.0002f);
@@ -370,6 +365,13 @@ static void lim_process(void* d, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t lim_latency(int32_t sample_rate, const float* v) {
+  const int32_t scale = lim_scale(sample_rate);
+  int32_t n = (64 << (int32_t)v[LE_IFX_LIM_LOOKAHEAD]) * scale;
+  if (v[LE_IFX_LIM_ROUTING] == 1.0f && v[LE_IFX_LIM_MODE] != 1.0f) n += 64 * scale;
+  return v[LE_IFX_LIM_MODE] == 2.0f ? n + 6 : n;
+}
+
 const le_inst_fx le_ifx_limiter = {
     .id = LE_INST_FX_LIMITER,
     .params = LE_IFX_LIM_PARAMS,
@@ -380,4 +382,5 @@ const le_inst_fx le_ifx_limiter = {
     .set_values = lim_set_values,
     .reset = lim_reset,
     .process = lim_process,
+    .latency = lim_latency,
 };

@@ -20,7 +20,8 @@
 //
 // PD trigger: the STUSB4500 on the SparkFun board, over J23 (I2C0, GP0 SDA /
 // GP1 SCL, its own pull-ups). At boot the board makes the trigger's NVM hold
-// the console profile (pd_trigger.h) and from then on reports the contract in
+// the console profile (pd_trigger.h), renegotiates a contract that takes less
+// than the source offers (SEG-136), and from then on reports the contract in
 // a PD_STATUS after every HELLO (#1352).
 //
 // Light sensor: an optional VEML7700 on J22 (GP28 SDA, GP15 SCL), read over a
@@ -71,9 +72,13 @@ struct Rgb { uint8_t r, g, b; };
 // VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: the
 // startup lights, from power-up or a STARTING until the app's first frame
 // (SEG-270; still protocol 12). 2.12: speaks to the ring only while the ring
-// is quiet (SEG-273; still protocol 12).
+// is quiet (SEG-273; still protocol 12). 2.13: CTRL 1 and CTRL 2 trade pins,
+// as the console's jacks are wired (SEG-301; still protocol 12). 2.14: a
+// contract that takes less than the source offers is renegotiated by a PD soft
+// reset, so the console takes the charger's full current without a power cycle
+// (SEG-136; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 12;
+static const uint8_t FW_MINOR = 14;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -87,21 +92,23 @@ static const uint8_t FSW_PIN[PEDAL_BTN_COUNT] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 static const uint8_t PIN_RING_TX = 13, PIN_RING_RX = 14;
 static const uint8_t PIN_IND = 18;
 // The CTRL TRS jacks: tip on ADC0/ADC1 with a 10k pull-up, ring feeding 3V3
-// through 1k as the pot's top, sleeve to ground.
-static const uint8_t CTRL_PIN[PEDAL_CTRL_COUNT] = {26, 27};
+// through 1k as the pot's top, sleeve to ground. The console's rear jacks are
+// wired to the opposite headers: the jack labelled CTRL 1 goes to J21 and
+// CTRL 2 to J20, so CTRL 1 is the second pin of each pair (SEG-301).
+static const uint8_t CTRL_PIN[PEDAL_CTRL_COUNT] = {27, 26};
 // The rings, sensed. On a two-switch pedal on one TRS plug (a BOSS FS-6's A&B
 // jack) the second switch shorts the ring to sleeve, which the tip's ADC can
 // never see. Each jack's ring reaches these pins through R19/R20 (4.7k): it
 // sits at ~3V (an expression pedal's pot top, or an open jack) and drops to 0
 // when that switch closes.
-static const uint8_t CTRL_RING_PIN[PEDAL_CTRL_COUNT] = {20, 21};
+static const uint8_t CTRL_RING_PIN[PEDAL_CTRL_COUNT] = {21, 20};
 // Jack presence, from the Neutrik NJ6FD-V's ring-normal contact through
 // R21/R22 (4.7k): the contact ties this pin to the jack's biased ring while
 // the jack is EMPTY and opens the moment a plug goes in, so with the internal
 // pull-down the pin reads HIGH = empty, LOW = plugged. Read through
 // console_presence.h, which keeps the pad's input buffer off between samples
 // (RP2350-E9).
-static const uint8_t CTRL_PRESENT_PIN[PEDAL_CTRL_COUNT] = {19, 22};
+static const uint8_t CTRL_PRESENT_PIN[PEDAL_CTRL_COUNT] = {22, 19};
 static const uint8_t PIN_SMPS_PWM = 23;
 // J22 pins 5 and 4: the light sensor's I2C lines (SEG-134).
 static const uint8_t PIN_ALS_SDA = 28, PIN_ALS_SCL = 15;
@@ -277,6 +284,17 @@ static uint8_t g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
 static uint8_t g_pdQuietHellos = 0;
 static const uint8_t PD_RETRY_HELLOS = 10;
 
+// Makes the NVM hold the console profile and, when it just wrote it, takes
+// the rest of the source's offer now instead of at the next power-up. Only
+// after a write: the chip reloads its live PDOs from NVM at each power-up, so
+// a soft reset on every boot could restart the console in a loop behind a
+// source that answers it with a hard reset. A write takes about a second, a
+// renegotiation up to another.
+static void provisionPdTrigger() {
+  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  if (g_pdProfile == PEDAL_PD_PROFILE_WRITTEN) (void)pd_trigger_renegotiate(&PD_BUS);
+}
+
 // The contract is read live: a multi-port charger can renegotiate under us. A
 // trigger that is not answering is asked again only every tenth hello: with
 // J23 unplugged GP0/GP1 have no pull-ups and every read waits out Wire's
@@ -285,7 +303,7 @@ static void sendPdStatus() {
   pd_trigger_contract c = {};
   if (g_pdProfile == PEDAL_PD_PROFILE_NOT_READ && ++g_pdQuietHellos >= PD_RETRY_HELLOS) {
     g_pdQuietHellos = 0;
-    g_pdProfile = pd_trigger_provision(&PD_BUS);
+    provisionPdTrigger();
   }
   if (g_pdProfile != PEDAL_PD_PROFILE_NOT_READ && pd_trigger_read_contract(&PD_BUS, &c)) {
     g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
@@ -1117,13 +1135,14 @@ void setup() {
   analogReadResolution(12);
   initAmbient();
 
-  // Before the link: an NVM write takes about a second, once per trigger.
+  // Before the link: an NVM write takes about a second, once per trigger, and
+  // a renegotiation up to another.
   Wire.setSDA(PIN_PD_SDA);
   Wire.setSCL(PIN_PD_SCL);
   Wire.setClock(100000);
   Wire.setTimeout(25);
   Wire.begin();
-  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  provisionPdTrigger();
 
   LINK.setTX(PIN_LINK_TX);
   LINK.setRX(PIN_LINK_RX);

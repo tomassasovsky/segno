@@ -72,8 +72,7 @@ enum PresetUnplayable {
   /// yet".
   deviceNotSupported,
 
-  /// It is a rack holding a device this build does not play, or playing
-  /// several side by side.
+  /// It is a rack holding a device this build does not play.
   rackNotSupported,
 
   /// Its device plays, but the preset uses a part of it this build does not

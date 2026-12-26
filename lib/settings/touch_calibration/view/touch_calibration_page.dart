@@ -94,6 +94,7 @@ class TouchCalibrationPage extends StatelessWidget {
         panel: (width: panel.width.round(), height: panel.height.round()),
         keptArea: areas.state.areaOf(role),
         keepArea: (area) => areas.keep(role, area),
+        putBackArea: (area) => areas.putBack(role, area),
         captureTargets: readout ? captureTargets : mainTargets,
         testTargets: readout ? testTargets : const [],
         readout: readout ? context.read<ReadoutRepository>() : null,

@@ -63,6 +63,7 @@ import 'package:wifi_repository/wifi_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import 'screenshot_settings.dart';
 
@@ -190,7 +191,13 @@ class _PreviewWifiClient implements WifiClient {
     this.holdJoins = false,
     this.refuse,
     this.joining = false,
+    this.wired,
+    this.wiredInternet = true,
   });
+
+  /// The Ethernet port, null with no cable in it.
+  final WiredStatus? wired;
+  final bool wiredInternet;
 
   final bool enabled;
   final bool connected;
@@ -225,6 +232,7 @@ class _PreviewWifiClient implements WifiClient {
       signal: -42,
       autoConnect: const {'The Studio': true, 'Venue backstage': false},
       lastSsid: 'The Studio',
+      wired: wired,
     );
   }
 
@@ -276,6 +284,9 @@ class _PreviewWifiClient implements WifiClient {
 
   @override
   Future<bool> checkConnectivity() async => internet;
+
+  @override
+  Future<bool> checkWiredConnectivity() async => wiredInternet;
 
   @override
   Future<void> holdReconnects({required bool hold}) async {}
@@ -697,6 +708,8 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     required Widget page,
+    Locale? locale,
+    bool largeText = false,
     WifiRepository? wifi,
     UsbUpdateState usbUpdate = const UsbUpdateState(),
     ({
@@ -756,65 +769,73 @@ void main() {
       ),
     ]);
     return tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: _theme(),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider.value(
-              value:
-                  wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
-            ),
-            RepositoryProvider(create: (_) => GuardRegistry()),
-            RepositoryProvider<StorageRepository>.value(value: storage),
-            RepositoryProvider<LooperRepository>.value(value: rig.looper),
-            RepositoryProvider.value(
-              value: const DisplayOutputsRepository(
-                client: UnknownDisplayOutputs(),
-              ),
-            ),
-            // The console's panels take a calibration, so the Displays cards
-            // offer Calibrate touch as they do on the console.
-            RepositoryProvider.value(
-              value: TouchCalibrationRepository(
-                client: FakeTouchCalibrationClient(),
-              ),
-            ),
-          ],
-          child: MultiBlocProvider(
+      textSized(
+        large: largeText,
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: _theme(),
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider.value(value: tuner),
-              BlocProvider.value(value: rig.control),
-              if (system == null) BlocProvider.value(value: rig.pedal),
-              BlocProvider.value(value: rig.midi),
-              BlocProvider<LooperBloc>.value(value: rig.bloc),
-              BlocProvider.value(value: rig.tempo),
-              BlocProvider(
-                create: (_) => RecordOptionsCubit(settings: rig.options),
+              RepositoryProvider.value(
+                value:
+                    wifi ??
+                    const WifiRepository(client: UnsupportedWifiClient()),
               ),
-              BlocProvider.value(value: rig.tracks),
-              BlocProvider.value(value: rig.quantize),
-              BlocProvider.value(value: rig.inputs),
-              BlocProvider.value(value: rig.audio),
-              BlocProvider.value(value: rig.monitor),
-              if (system case final s?) ...[
-                BlocProvider.value(value: s.waveform),
-                BlocProvider.value(value: s.contrast),
-                BlocProvider.value(value: s.refresh),
-                BlocProvider.value(value: s.facts),
-                BlocProvider.value(value: s.storage),
-                BlocProvider.value(value: s.destination),
-                BlocProvider<PerformanceRecorderCubit>.value(value: s.recorder),
-                BlocProvider.value(value: s.pedal),
-                BlocProvider.value(value: s.update),
-                BlocProvider<UsbUpdateCubit>.value(value: usb),
-                BlocProvider.value(value: s.brightness),
-                BlocProvider.value(value: s.idle),
-              ],
+              RepositoryProvider(create: (_) => GuardRegistry()),
+              RepositoryProvider<StorageRepository>.value(value: storage),
+              RepositoryProvider<LooperRepository>.value(value: rig.looper),
+              RepositoryProvider.value(
+                value: const DisplayOutputsRepository(
+                  client: UnknownDisplayOutputs(),
+                ),
+              ),
+              // The console's panels take a calibration, so the Displays cards
+              // offer Calibrate touch as they do on the console.
+              RepositoryProvider.value(
+                value: TouchCalibrationRepository(
+                  client: FakeTouchCalibrationClient(),
+                ),
+              ),
             ],
-            child: page,
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider.value(value: tuner),
+                BlocProvider.value(value: rig.control),
+                if (system == null) BlocProvider.value(value: rig.pedal),
+                BlocProvider.value(value: rig.midi),
+                BlocProvider<LooperBloc>.value(value: rig.bloc),
+                BlocProvider.value(value: rig.tempo),
+                BlocProvider(
+                  create: (_) => RecordOptionsCubit(settings: rig.options),
+                ),
+                BlocProvider.value(value: rig.tracks),
+                BlocProvider.value(value: rig.quantize),
+                BlocProvider.value(value: rig.inputs),
+                BlocProvider.value(value: rig.audio),
+                BlocProvider(create: (_) => testFxCatalogueCubit()),
+                BlocProvider.value(value: rig.monitor),
+                if (system case final s?) ...[
+                  BlocProvider.value(value: s.waveform),
+                  BlocProvider.value(value: s.contrast),
+                  BlocProvider.value(value: s.refresh),
+                  BlocProvider.value(value: s.facts),
+                  BlocProvider.value(value: s.storage),
+                  BlocProvider.value(value: s.destination),
+                  BlocProvider<PerformanceRecorderCubit>.value(
+                    value: s.recorder,
+                  ),
+                  BlocProvider.value(value: s.pedal),
+                  BlocProvider.value(value: s.update),
+                  BlocProvider<UsbUpdateCubit>.value(value: usb),
+                  BlocProvider.value(value: s.brightness),
+                  BlocProvider.value(value: s.idle),
+                ],
+              ],
+              child: page,
+            ),
           ),
         ),
       ),
@@ -825,8 +846,10 @@ void main() {
   /// facts read for its This console block.
   Future<void> mountNetwork(
     WidgetTester tester,
-    _PreviewWifiClient client,
-  ) async {
+    _PreviewWifiClient client, {
+    Locale? locale,
+    bool largeText = false,
+  }) async {
     await size(tester);
     final rig = controlProviders(tester);
     final system = systemProviders(
@@ -838,6 +861,8 @@ void main() {
     await pumpPage(
       tester,
       page: const NetworkSettingsPage(),
+      locale: locale,
+      largeText: largeText,
       wifi: WifiRepository(client: client),
       control: rig,
       system: system,
@@ -995,6 +1020,51 @@ void main() {
       matchesGoldenFile('goldens/settings_network_wifi_no_internet.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // The wired connection beside Wi-Fi (SEG-78), in both languages and at
+  // Large text size.
+  for (final language in const ['en', 'es']) {
+    for (final large in const [false, true]) {
+      final suffix = '${language == 'en' ? '' : '_es'}${large ? '_large' : ''}';
+      testWidgets('Network page, wired$suffix', (tester) async {
+        for (final (name, client) in [
+          (
+            'connected',
+            _PreviewWifiClient(
+              wired: const WiredStatus(connected: true, ip: '192.168.1.50'),
+            ),
+          ),
+          (
+            'no_internet',
+            _PreviewWifiClient(
+              enabled: false,
+              wired: const WiredStatus(connected: true, ip: '192.168.100.150'),
+              wiredInternet: false,
+            ),
+          ),
+          (
+            'not_connected',
+            _PreviewWifiClient(wired: const WiredStatus(connected: false)),
+          ),
+        ]) {
+          await tester.pumpWidget(const SizedBox());
+          await mountNetwork(
+            tester,
+            client,
+            locale: Locale(language),
+            largeText: large,
+          );
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(Scaffold),
+            matchesGoldenFile(
+              'goldens/settings_network_wired_$name$suffix.png',
+            ),
+          );
+        }
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   testWidgets('Network page, forget confirm', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());

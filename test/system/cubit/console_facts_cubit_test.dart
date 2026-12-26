@@ -13,6 +13,9 @@ class _FailingClient implements ConsoleFactsClient {
   Future<int> retiredBluetoothPairings() async => 0;
 
   @override
+  Stream<bool> undervoltage() => const Stream.empty();
+
+  @override
   bool get isSupported => true;
 
   @override

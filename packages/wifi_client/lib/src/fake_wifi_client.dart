@@ -41,7 +41,11 @@ class FakeWifiClient implements WifiClient {
     'MyHouseWTF_es_2.4G': true,
   };
 
-  /// What the connectivity check answers. Public so a desktop run can reach
+  /// The Ethernet port, with a cable in. Public so a desktop run can reach
+  /// the port without one (null).
+  WiredStatus? wired = const WiredStatus(connected: true, ip: '192.168.50.213');
+
+  /// What both connectivity checks answer. Public so a desktop run can reach
   /// "Connected · No internet".
   bool internet = true;
 
@@ -86,6 +90,7 @@ class FakeWifiClient implements WifiClient {
       signal: joined ? -42 : 0,
       autoConnect: Map.unmodifiable(_autoConnect),
       lastSsid: _autoConnect.containsKey(_last) ? _last : '',
+      wired: wired,
     );
   }
 
@@ -182,6 +187,9 @@ class FakeWifiClient implements WifiClient {
     await Future<void>.delayed(_actionDelay);
     return internet;
   }
+
+  @override
+  Future<bool> checkWiredConnectivity() => checkConnectivity();
 
   /// Whether reconnects are held, as the last [holdReconnects] left it.
   bool get reconnectsHeld => _reconnectsHeld;

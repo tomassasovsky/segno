@@ -32,6 +32,15 @@ extern const le_inst_fx le_ifx_redux;
 extern const le_inst_fx le_ifx_glue;
 extern const le_inst_fx le_ifx_eq_three;
 extern const le_inst_fx le_ifx_hybrid;
+extern const le_inst_fx le_ifx_overdrive;
+extern const le_inst_fx le_ifx_pedal;
+extern const le_inst_fx le_ifx_old_chorus;
+extern const le_inst_fx le_ifx_auto_pan;
+extern const le_inst_fx le_ifx_shifter;
+extern const le_inst_fx le_ifx_auto_filter;
+extern const le_inst_fx le_ifx_old_auto_filter;
+extern const le_inst_fx le_ifx_multiband;
+extern const le_inst_fx le_ifx_grain_delay;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -74,6 +83,56 @@ static inline float fx_tan_half(float w) {
 static inline float fx_sin(float v) {
   const float s = v * v;
   return v * (((-0.00018284567f * s + 0.008304825f) * s - 0.16664949f) * s + 0.99999833f);
+}
+
+/* `v` as it is up to 0.7, then bent to end at 1 from 2 on. */
+static inline float fx_soft_clip(float v) {
+  float a = fabsf(v);
+  if (a < 0.7079f) return v;
+  if (a > 2.0f) a = 2.0f;
+  const float y = (((1.5589f - 0.2274f * a) * a - 4.0289f) * a + 4.6832f) * a - 1.0843f;
+  return copysignf(y, v);
+}
+
+typedef struct fx_biquad {
+  float b0, b1, b2, a1, a2;
+} fx_biquad;
+
+/* A second-order low or high-pass at `hz`. */
+static inline fx_biquad fx_biquad_design(float hz, float rate, int high) {
+  float w = (1.0f / rate) * (hz * 6.2831855f);
+  if (w > 3.1101768f) w = 3.1101768f;
+  const float c = le_cosf(w), a = le_sinf(w) / 1.414f;
+  const float n = 1.0f / (a + 1.0f);
+  fx_biquad f = {.a1 = c * -2.0f * n, .a2 = (1.0f - a) * n};
+  if (high) {
+    f.b0 = f.b2 = (c + 1.0f) * 0.5f * n;
+    f.b1 = n * -(c + 1.0f);
+  } else {
+    f.b1 = (1.0f - c) * n;
+    f.b0 = f.b2 = f.b1 * 0.5f;
+  }
+  return f;
+}
+
+/* `z`: the last two in, then the last two out. */
+static inline float fx_biquad_run(const fx_biquad* f, float* z, float x) {
+  const float y = f->b0 * x + f->b1 * z[0] + f->b2 * z[1] - f->a1 * z[2] - f->a2 * z[3];
+  z[1] = z[0];
+  z[0] = x;
+  z[3] = z[2];
+  z[2] = y;
+  return y;
+}
+
+/* The Bessel function a Kaiser window is made of, I0. Not on the audio thread. */
+static inline double fx_bessel(double x) {
+  double sum = 1.0, term = 1.0;
+  for (int k = 1; k < 64 && term > 1e-17 * sum; ++k) {
+    term *= (x * 0.5 / k) * (x * 0.5 / k);
+    sum += term;
+  }
+  return sum;
 }
 
 /* `v` as a logarithmic parameter over lo..hi keeps it: through its place in

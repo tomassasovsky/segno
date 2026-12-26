@@ -65,6 +65,25 @@ static inline void le_song_cancel(le_engine* e) {
   atomic_store_explicit(&e->a_song_queue, 0u, memory_order_relaxed);
 }
 
+/* Forgets every waiting start and stop (SEG-201); a track that was fading
+ * out for one has its own Fade back. Lifecycle code, while the callback is
+ * stopped. */
+static inline void le_waits_reset(le_engine* e) {
+  e->waits = 0u;
+  e->start_waits = 0u;
+  e->stops_landed = 0u;
+  e->stop_all.w.kind = LE_WAIT_NONE;
+  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
+    le_track_wait* w = &e->wait[c];
+    if (w->fade_kept) e->tracks[c].fade = w->keep;
+    w->w.kind = LE_WAIT_NONE;
+    w->fade_kept = 0;
+    w->fading = 0;
+    w->alone = 0;
+    atomic_store_explicit(&w->a_wait, 0u, memory_order_relaxed);
+  }
+}
+
 /* Forgets the Song section that sounded last (#1077). Audio thread, or
  * lifecycle code while the callback is stopped. */
 static inline void le_song_forget(le_engine* e) {
@@ -186,13 +205,20 @@ static inline int32_t le_peel_depth(const le_track* t) {
 /* The equal-gain head fold every seam gets (#728): morphs head[0, F) from the
  * continuation of the sample that wraps into it, so the wrap is continuous.
  * Linear weights sum to 1, so correlated material passes at unity. Shared by
- * the finalize fold, its dub-shadow twin and the length edits' halves. */
-static inline void le_seam_fold_head(float* head, const float* continuation,
-                                     int32_t F) {
-  for (int32_t i = 0; i < F; ++i) {
-    const float x = (float)i / (float)F; /* 0..1 across the fade */
+ * the finalize fold, its dub-shadow twin and the length edits' halves, which
+ * take it in parts: [n] frames of it from frame [from], over buffers that
+ * start there. */
+static inline void le_seam_fold_part(float* head, const float* continuation,
+                                     int32_t from, int32_t n, int32_t F) {
+  for (int32_t i = 0; i < n; ++i) {
+    const float x = (float)(from + i) / (float)F; /* 0..1 across the fade */
     head[i] = continuation[i] * (1.0f - x) + head[i] * x;
   }
+}
+
+static inline void le_seam_fold_head(float* head, const float* continuation,
+                                     int32_t F) {
+  le_seam_fold_part(head, continuation, 0, F, F);
 }
 
 /* One buffer's share of the content operations a take's ends get, shared by
@@ -282,17 +308,16 @@ static inline void le_plane_fold(float* b, int32_t cap, float* shadow,
   }
 }
 
-/* Copies `k` frames from `from` on, modulo `len`, from `src` to `dst`
- * (le_dub_stop_tail's shadow copy). */
+/* Copies `k` <= `len` frames from `from` on, modulo `len`, from `src` to the
+ * same places in `dst` (le_dub_copy). */
 static inline void le_plane_copy_wrapped(float* dst, const float* src,
                                          int32_t from, int32_t k,
                                          int32_t len) {
-  if (len <= 0 || from < 0 || from >= len) return;
-  for (int32_t i = 0; i < k; ++i) {
-    int32_t p = from + i;
-    if (p >= len) p -= len;
-    dst[p] = src[p];
-  }
+  if (len <= 0 || from < 0 || from >= len || k <= 0) return;
+  if (k > len) k = len;
+  const int32_t n = k < len - from ? k : len - from;
+  memcpy(dst + from, src + from, (size_t)n * sizeof(float));
+  memcpy(dst, src, (size_t)(k - n) * sizeof(float));
 }
 
 /* Whether a recalled track of `len` frames fits a Session's `base`: a whole
@@ -469,6 +494,28 @@ static inline int le_effective_speed_one(le_engine* e) {
          le_speed_pack(1, 1);
 }
 
+/* Points [t]'s lanes at pool slot [slot], lane 0 LAST, with release: a
+ * callback that observes the new slot there (the acquire load of lane 0's
+ * a_live in mix_tracks_frame, the capture's application boundary, #1143) also
+ * observes the perf.slot_image entry the caller stored for it AND the lanes
+ * 1..n stores above, so no lane can still mix the old slot in the frame lane
+ * 0's fact names. A lane k may still mix the new slot up to one frame BEFORE
+ * that fact (its own relaxed load runs after lane 0's in the same frame); the
+ * fact is exact for lane 0, which is all today's lane-0 renderer consumes. */
+static inline void le_lanes_point(le_track* t, int32_t slot) {
+  const int32_t lanes = le_lanes_active(t);
+  /* The inactive lanes that hold nothing follow too (SEG-96): one may be
+   * joining, its lane count posted and not applied yet, and must land on this
+   * image. The callback reads no inactive lane's a_live. */
+  for (int32_t l = LE_MAX_LANES - 1; l >= 0; --l) {
+    if (l >= lanes && atomic_load_explicit(&t->lanes[l].a_recoverable,
+                                           memory_order_acquire)) {
+      continue;
+    }
+    atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
+  }
+}
+
 /* Publishes pool slot [slot] as every active lane's live buffer AND bumps the
  * track's content revision in the same motion — the STRUCTURAL half of the
  * a_audio_rev bump-site table (engine_private.h): every control-side history
@@ -478,7 +525,6 @@ static inline int le_effective_speed_one(le_engine* e) {
  * the swap. Control thread only (a_live's sole writer). */
 static inline void le_track_publish_live(le_track* t, int32_t slot,
                                          int reuse_key) {
-  const int32_t lanes = le_lanes_active(t);
   /* The outgoing content keeps its key on its slot (#1179, a_src_key). */
   const int32_t old = atomic_load_explicit(&t->lanes[0].a_live,
                                            memory_order_relaxed);
@@ -497,24 +543,7 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
               : atomic_load_explicit(&t->a_slot_key[slot],
                                      memory_order_relaxed);
   }
-  /* Lane 0 is published LAST, with release: a callback that observes the new
-   * slot there (the acquire load of lane 0's a_live in mix_tracks_frame, the
-   * capture's application boundary, #1143) also observes the perf.slot_image
-   * entry the caller stored for it AND the lanes 1..n stores above, so no lane
-   * can still mix the old slot in the frame lane 0's fact names. A lane k may
-   * still mix the new slot up to one frame BEFORE that fact (its own relaxed
-   * load runs after lane 0's in the same frame); the fact is exact for lane 0,
-   * which is all today's lane-0 renderer consumes. */
-  /* The inactive lanes that hold nothing follow too (SEG-96): one may be
-   * joining, its lane count posted and not applied yet, and must land on this
-   * image. The callback reads no inactive lane's a_live. */
-  for (int32_t l = LE_MAX_LANES - 1; l >= 0; --l) {
-    if (l >= lanes && atomic_load_explicit(&t->lanes[l].a_recoverable,
-                                           memory_order_acquire)) {
-      continue;
-    }
-    atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
-  }
+  le_lanes_point(t, slot);
   le_audio_rev_bump_keyed(t, key); /* [R1] a_live now names other audio */
 }
 
@@ -609,6 +638,12 @@ int32_t le_resample_offline(const float* in, int32_t in_stride,
                             int32_t in_frames, int32_t in_rate, float* out,
                             int32_t out_stride, int32_t out_frames,
                             int32_t out_rate);
+/* One row of that converter: the weights of the 2 * [half] inputs around an
+ * output that sits [frac] of the way from input half - 1 of them to the next
+ * (0..1), band-limited to [r] (0..1] of the input rate and summing to 1. An
+ * image kept at its own rate is read through the same ones
+ * (engine_own_rate.c). */
+void le_resample_row(double r, int32_t half, double frac, float* row);
 #ifdef LE_NATIVE_TESTS
 /* Overrides the decoder's MemAvailable reading (bytes; -1 = unknown). */
 extern int64_t (*le_test_mem_available_hook)(void);
@@ -666,9 +701,9 @@ void le_lane_reset_settings(le_lane* ln, int32_t input_channel);
 
 /* Retained reopen (#1140), control-side half — defined in engine_commands.c.
  * With the device closed and the workers joined, files every completed
- * overdub pass the audio thread handed off (events still in the ring, a
- * parked retire, a frozen complete shadow — oldest first) as committed undo
- * layers, completes an applied Clear's restore point, and drops the posted
+ * overdub pass the audio thread handed off (events still in the ring, then the
+ * layers in flight le_engine_reopen_layer names — oldest first) as committed
+ * undo layers, completes an applied Clear's restore point, and drops the posted
  * shadows and queued undo taps. Tracks in `drop_mask` (bit t = track t) are
  * about to be dropped whole and are skipped. Runs BEFORE
  * le_engine_reopen_settle. */
@@ -681,10 +716,13 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask);
  * played past its length (SEG-276), or -1 when there is none. */
 int32_t le_fold_finish_held(le_engine* e, int32_t ch, int32_t slot);
 
-/* The part of le_engine_reopen_file_retired that needs the dub walk (defined
- * in engine_process.c): makes the layer a fold began on channel [ch] complete
- * (SEG-276). Device closed. */
-void le_engine_reopen_fold(le_engine* e, int32_t ch);
+/* The part of le_engine_reopen_file_retired that needs the undo layers' maps
+ * (defined in engine_process.c). Whether channel [ch] has a layer to file, the
+ * oldest in flight: it is whole then, in dub_retire_slot. A pass that was still
+ * going on is not a layer, nor is one that had ended with its layer still to
+ * be filled, unless a newer pass had begun: le_engine_reopen_settle takes the
+ * latest such pass back. Device closed. */
+int le_engine_reopen_layer(le_engine* e, int32_t ch);
 
 /* Handles every event the audio thread has queued (SEG-50), for a capture
  * about to stop its drain: a pass that retired since the last poll is copied
