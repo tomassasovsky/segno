@@ -54,6 +54,7 @@ typedef struct auto_filter {
   int32_t type, circuit;
   int32_t steep, sections;
   double wave_by[2], grid_by, env_by;
+  double lean; /* added to each step of a wave at the tempo, to stay with the song */
   float offset, ahead;
   float random[2], random_from[2], sampled[2], smooth;
   double wave_before;
@@ -69,6 +70,7 @@ typedef struct auto_filter {
   float comb_ease, comb_forward, comb_back, comb_level;
   float formant_hz[AFL_FORMANTS], formant_gain[AFL_FORMANTS];
   int32_t fresh; /* nothing has played since the filter was cleared */
+  fx_song song;
   int32_t frames, at, count;
   afl_channel ch[2];
   float mem[];
@@ -284,6 +286,47 @@ static void afl_rates(auto_filter* d) {
   d->smooth = smooth > 0.0f ? -le_expm1f(-6.9077554f * hz / smooth) : 1.0f;
 }
 
+/* The beats of a cycle of the wave at the tempo; 0 for a free one. */
+static double afl_beats(const auto_filter* d) {
+  const float* v = d->v.now;
+  const double notes = (double)kAflNotes[(int)v[LE_IFX_AFL_LFO_BEATS]];
+  switch ((int)v[LE_IFX_AFL_LFO_TIME]) {
+    case 0:
+    case 1:
+      return 0.0;
+    case 2:
+      return 4.0 * notes;
+    case 3:
+      return 4.0 * notes * 2.0 / 3.0;
+    case 4:
+      return 6.0 * notes;
+    default:
+      return 0.25 * (double)v[LE_IFX_AFL_LFO_SIXTEENTHS];
+  }
+}
+
+/* What is at the tempo goes where the song is. */
+static void afl_to_song(auto_filter* d) {
+  const float* v = d->v.now;
+  const double beats = afl_beats(d);
+  const double grid = 4.0 * (double)fx_exp2(v[LE_IFX_AFL_LFO_GRID]);
+  const double env_grid = 4.0 * (double)fx_exp2(v[LE_IFX_AFL_ENV_GRID]);
+  for (int k = 0; k < 2; ++k) {
+    afl_channel* c = &d->ch[k];
+    if (beats > 0.0) {
+      c->phase = fx_song_turn(&d->song, 0, beats) + (k == 0 ? 0.0 : (double)d->ahead);
+      if (c->phase >= 1.0) c->phase -= 1.0;
+      if (v[LE_IFX_AFL_LFO_QUANTIZE] == 1.0f) {
+        /* the steps are of each side's own cycle */
+        const double at = c->phase * (double)v[LE_IFX_AFL_LFO_STEPS];
+        c->grid.phase = at - floor(at);
+      }
+    }
+    if (v[LE_IFX_AFL_LFO_QUANTIZE] == 2.0f) c->grid.phase = fx_song_turn(&d->song, 0, grid);
+    c->env_grid.phase = fx_song_turn(&d->song, 0, env_grid);
+  }
+}
+
 /* How far a one-pole goes in a frame that takes `frames` to arrive. */
 static float afl_ease(float frames) { return -le_expm1f(-1.0f / fmaxf(frames, 1.0e-6f)); }
 
@@ -465,17 +508,12 @@ static int afl_reset(void* p) {
   afl_clear_filter(d);
   d->wave_before = 1.0;
   for (int n = 0; n < 2; ++n) d->random[n] = d->random_from[n] = d->sampled[n] = 0.0f;
-  /* at the tempo the steps are of each side's own cycle */
-  const int steps = d->v.now[LE_IFX_AFL_LFO_QUANTIZE] == 1.0f && d->v.now[LE_IFX_AFL_LFO_TIME] >= 2.0f;
+  d->song.moved = 1;
   for (int k = 0; k < 2; ++k) {
     afl_channel* c = &d->ch[k];
     c->phase = k == 0 ? 0.0 : (double)d->ahead;
     if (c->phase >= 1.0) c->phase -= 1.0;
     c->grid = c->env_grid = (afl_clock){0.0, 1.0};
-    if (steps) {
-      const double at = c->phase * (double)d->v.now[LE_IFX_AFL_LFO_STEPS];
-      c->grid.phase = at - floor(at);
-    }
     c->wave_held = c->env_held = c->held = c->held_for = c->level = 0.0f;
     c->key[0] = c->key[1] = c->turned = 0.0f;
     c->moved = NAN;
@@ -493,6 +531,7 @@ static void afl_init(void* p, int32_t sample_rate, const float* v) {
   d->hiss_up = afl_ease(0.002f * d->rate);
   d->hiss_down = afl_ease(0.01f * d->rate);
   d->comb_ease = afl_ease(0.005f * d->rate);
+  fx_song_init(&d->song, sample_rate);
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_AFL_PARAMS);
   afl_coefficients(d);
   (void)afl_reset(d);
@@ -502,6 +541,10 @@ static void afl_set_values(void* p, const float* v) {
   auto_filter* d = (auto_filter*)p;
   const int32_t type = d->type, circuit = d->circuit, steep = d->steep, sections = d->sections;
   const float ahead = d->ahead;
+  static const int32_t times[7] = {
+      LE_IFX_AFL_LFO_TIME,  LE_IFX_AFL_LFO_BEATS, LE_IFX_AFL_LFO_SIXTEENTHS, LE_IFX_AFL_LFO_QUANTIZE,
+      LE_IFX_AFL_LFO_STEPS, LE_IFX_AFL_LFO_GRID,  LE_IFX_AFL_ENV_GRID};
+  for (int i = 0; i < 7; ++i) d->song.moved |= d->v.now[times[i]] != v[times[i]];
   const int spun = afl_is(d, LE_IFX_AFL_LFO_SPIN_ON);
   fx_glide_to(&d->v, v, afl_jumps);
   afl_coefficients(d);
@@ -520,6 +563,10 @@ static void afl_set_tempo(void* p, float bpm) {
   if (bpm == d->tempo) return;
   d->tempo = bpm;
   afl_rates(d);
+}
+
+static void afl_set_beat(void* p, const le_inst_beat* beat) {
+  fx_song_set(&((auto_filter*)p)->song, beat);
 }
 
 /* ---- what moves it ---- */
@@ -582,7 +629,7 @@ static void afl_wave(auto_filter* d, float out[2]) {
   for (int k = 0; k < 2; ++k) {
     at[k] = d->ch[k].phase + (double)d->offset;
     if (at[k] >= 1.0) at[k] -= 1.0;
-    d->ch[k].phase += d->wave_by[k];
+    d->ch[k].phase += d->wave_by[k] + d->lean;
     if (d->ch[k].phase >= 1.0) d->ch[k].phase -= 1.0;
   }
   if (kind < AFL_WANDER) {
@@ -631,13 +678,15 @@ static float afl_level(auto_filter* d, afl_channel* c, float x) {
 /* What moves each side's filter; `key` comes back as what was listened to. */
 static void afl_modulation(auto_filter* d, float key[2], float out[2]) {
   float wave[2];
+  /* the steps of a cycle of its own go with the wave */
+  const double steps = d->v.now[LE_IFX_AFL_LFO_QUANTIZE] == 1.0f ? (double)d->v.now[LE_IFX_AFL_LFO_STEPS] : 0.0;
   afl_wave(d, wave);
   if (afl_is(d, LE_IFX_AFL_KEY_MONO)) key[0] = key[1] = (key[0] + key[1]) * 0.5f;
   for (int k = 0; k < 2; ++k) {
     afl_channel* c = &d->ch[k];
     float w = wave[k] * d->amount;
     if (d->v.now[LE_IFX_AFL_LFO_QUANTIZE] > 0.0f) {
-      if (afl_tick(&c->grid, d->grid_by)) c->wave_held = w;
+      if (afl_tick(&c->grid, d->grid_by + steps * d->lean)) c->wave_held = w;
       w = c->wave_held;
     }
     if (afl_is(d, LE_IFX_AFL_KEY_EQ)) key[k] = afl_svf_run(&d->key, c->key, key[k]);
@@ -870,6 +919,13 @@ static float afl_clip(float y) {
 static void afl_process(void* p, float* left, float* right, int32_t frames) {
   auto_filter* d = (auto_filter*)p;
   float* io[2] = {left, right};
+  const double beats = afl_beats(d);
+  if (d->song.moved) afl_to_song(d);
+  d->song.moved = 0;
+  /* one that spins goes by itself */
+  d->lean = beats > 0.0 && !afl_is(d, LE_IFX_AFL_LFO_SPIN_ON)
+                ? fx_song_lean(&d->song, 0, beats, d->ch[0].phase, frames)
+                : 0.0;
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t n = fx_glide_run(&d->v, frames - at, &moved);
@@ -900,6 +956,7 @@ static void afl_process(void* p, float* left, float* right, int32_t frames) {
     }
     at += n;
   }
+  fx_song_pass(&d->song, frames);
 }
 
 const le_inst_fx le_ifx_auto_filter = {
@@ -911,6 +968,7 @@ const le_inst_fx le_ifx_auto_filter = {
     .init = afl_init,
     .set_values = afl_set_values,
     .set_tempo = afl_set_tempo,
+    .set_beat = afl_set_beat,
     .reset = afl_reset,
     .process = afl_process,
 };

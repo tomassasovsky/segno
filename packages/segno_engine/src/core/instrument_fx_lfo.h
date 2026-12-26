@@ -62,6 +62,8 @@ typedef struct fx_lfo {
   float phase[2], in[2], out[2];
   float clock, drawn[2]; /* the random one's */
   uint32_t seed;
+  fx_song song;
+  double cycle; /* of the song's, as fx_song_starts counts them */
 } fx_lfo;
 
 static inline float fx_lfo_default(int32_t s) {
@@ -105,6 +107,9 @@ static inline float fx_lfo_wrap(float p) {
   return p - (float)i + (float)(i & (FX_LFO_WAVE_POINTS - 1));
 }
 
+/* How far a random wave, which draws four times a cycle, is to its next. */
+static inline float fx_lfo_drawn(double turn) { return (float)(4.0 * turn - floor(4.0 * turn)); }
+
 /* `v`: its settings. */
 static inline void fx_lfo_rates(fx_lfo* l, const float* v) {
   const int sync = v[FX_LFO_SYNC] >= 0.5f;
@@ -122,23 +127,25 @@ static inline void fx_lfo_place(fx_lfo* l, const float* v) {
   l->phase[1] = fx_lfo_wrap(l->phase[0] + ahead);
 }
 
-/* A cycle at the tempo starts at its offset. */
-static inline void fx_lfo_start(fx_lfo* l, const float* v) {
+/* A cycle at the tempo starts at its offset; `turn` into it. */
+static inline void fx_lfo_start(fx_lfo* l, const float* v, double turn) {
   const float from = v[FX_LFO_SYNC] >= 0.5f ? v[FX_LFO_OFFSET] : 0.0f;
-  l->phase[0] = fx_lfo_wrap(from * 1.4222223f);
-  l->clock = from / 360.0f;
+  l->phase[0] = fx_lfo_wrap(from * 1.4222223f + (float)(turn * (double)FX_LFO_WAVE_POINTS));
+  l->clock = from / 360.0f + fx_lfo_drawn(turn);
   fx_lfo_place(l, v);
 }
 
 static inline void fx_lfo_reset(fx_lfo* l, const float* v) {
   for (int k = 0; k < 2; ++k) l->in[k] = l->out[k] = l->drawn[k] = 0.0f;
-  fx_lfo_start(l, v);
+  l->cycle = NAN;
+  fx_lfo_start(l, v, 0.0);
 }
 
 static inline void fx_lfo_init(fx_lfo* l, int32_t sample_rate, const float* v) {
   l->ticks = (float)sample_rate / (float)FX_LFO_EVERY;
   l->beats = 2.0f;
   l->seed = 12345u;
+  fx_song_init(&l->song, sample_rate);
   /* jumps are rounded by a low-pass at 150 Hz */
   const float k = 1.0f / le_tanf(fminf(150.0f / l->ticks, 0.5f) * 3.1415927f);
   l->b = 1.0f / (k + 1.0f);
@@ -147,15 +154,15 @@ static inline void fx_lfo_init(fx_lfo* l, int32_t sample_rate, const float* v) {
   fx_lfo_reset(l, v);
 }
 
-/* From the settings `was` to `v`: a cycle at the tempo starts over when it
- * is to start elsewhere, a free one goes on. */
+/* From the settings `was` to `v`: a wave at the tempo goes where the song has
+ * it by them, a free one goes on. */
 static inline void fx_lfo_set(fx_lfo* l, const float* was, const float* v) {
   const int starts = was[FX_LFO_SYNC] != v[FX_LFO_SYNC] || was[FX_LFO_BEATS] != v[FX_LFO_BEATS] ||
                      was[FX_LFO_OFFSET] != v[FX_LFO_OFFSET];
   const int moves =
       was[FX_LFO_PHASE] != v[FX_LFO_PHASE] || was[FX_LFO_SPIN_ON] != v[FX_LFO_SPIN_ON];
   if (starts && v[FX_LFO_SYNC] >= 0.5f) {
-    fx_lfo_start(l, v);
+    l->cycle = NAN;
   } else if (starts || moves) {
     fx_lfo_place(l, v);
   }
@@ -164,6 +171,11 @@ static inline void fx_lfo_set(fx_lfo* l, const float* was, const float* v) {
 static inline void fx_lfo_tempo(fx_lfo* l, float bpm, const float* v) {
   l->beats = (bpm > 0.0f ? bpm : 120.0f) / 60.0f;
   fx_lfo_rates(l, v);
+}
+
+static inline void fx_lfo_beat(fx_lfo* l, const le_inst_beat* beat) {
+  fx_song_set(&l->song, beat);
+  if (beat->jumped) l->cycle = NAN;
 }
 
 /* The random one draws four times a cycle, the sides as unlike as its width. */
@@ -176,18 +188,25 @@ static inline void fx_lfo_draw(fx_lfo* l, float width) {
   l->drawn[1] = fmaf(shared, 1.0f - w, -w * own);
 }
 
-/* A step of both sides, each from -1 to 1 in `out`. */
-static inline void fx_lfo_tick(fx_lfo* l, const float* v) {
+/* A step of both sides, each from -1 to 1 in `out`, at frame `i` of the
+ * block. A wave at the tempo starts over with each of its cycles in the
+ * song. */
+static inline void fx_lfo_tick(fx_lfo* l, const float* v, int32_t i) {
   const int kind = (int)v[FX_LFO_SHAPE], random = kind == FX_LFO_RANDOM;
+  const double beats = (double)kFxLfoBeats[(int)v[FX_LFO_BEATS]];
+  double turn;
+  if (v[FX_LFO_SYNC] >= 0.5f && fx_song_starts(&l->song, i, beats, &l->cycle, &turn)) {
+    fx_lfo_start(l, v, turn);
+  }
   if (random) fx_lfo_draw(l, v[FX_LFO_WIDTH]);
   for (int k = 0; k < 2; ++k) {
     l->phase[k] = fx_lfo_wrap(l->by[k] + l->phase[k]);
-    const int32_t i = (int32_t)l->phase[k];
+    const int32_t at = (int32_t)l->phase[k];
     float x = l->drawn[k];
     if (!random) {
       const int table = kind < FX_LFO_RANDOM ? kind : 0;
-      const float a = fx_lfo_point(table, i);
-      x = fmaf(l->phase[k] - (float)i, fx_lfo_point(table, i + 1) - a, a);
+      const float a = fx_lfo_point(table, at);
+      x = fmaf(l->phase[k] - (float)at, fx_lfo_point(table, at + 1) - a, a);
     }
     if (v[FX_LFO_ON] < 0.5f) x = 0.0f;
     l->out[k] = fmaf(-l->a, l->out[k], fmaf(l->b, x, l->b * l->in[k]));

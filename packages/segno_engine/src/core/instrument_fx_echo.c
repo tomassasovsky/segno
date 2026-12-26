@@ -167,6 +167,8 @@ typedef struct echo {
   float attack, release, smooth;
   int32_t wave;
   float before; /* the phase a frame ago */
+  float lean;   /* added to each step at the tempo, to stay with the song */
+  fx_song song;
   uint32_t random;
   float step[2];
   /* the gate and the ducking */
@@ -901,6 +903,18 @@ static void ec_rate(echo* d) {
   d->rate = fx_clamp(f, 0.0f, d->fs * 0.5f) / d->fs;
 }
 
+/* The beats of a cycle of the modulation at the tempo. */
+static double ec_beats(const echo* d) {
+  return 4.0 * (double)kBars[(int32_t)d->v.now[LE_IFX_ECHO_MOD_RATE]];
+}
+
+/* The modulation at the tempo goes where the song is, `i` frames on. */
+static void ec_to_song(echo* d, int32_t i) {
+  if (d->v.now[LE_IFX_ECHO_MOD_SYNC] == 0.0f) return;
+  d->phase = (float)fx_song_turn(&d->song, i, ec_beats(d));
+  d->before = d->phase > 0.0f ? d->phase - d->rate : 1.0f;
+}
+
 static inline float ec_wave(int32_t wave, float p) {
   switch (wave) {
     case 0:
@@ -934,7 +948,7 @@ static void run_modulation(echo* d, const float x[2], float out[2]) {
     w[1] = ec_wave(d->wave, p);
   }
   d->before = d->phase;
-  d->phase += d->rate;
+  d->phase += d->rate + d->lean;
   if (d->phase >= 1.0f) d->phase -= 1.0f;
   for (int32_t c = 0; c < 2; ++c) {
     ec_channel* h = &d->ch[c];
@@ -1113,6 +1127,7 @@ static void ec_init(void* p, int32_t rate, const float* v) {
   d->random = 0x2545f491u;
   d->seed = 0x9e3779b9u;
   d->repitch = -1;
+  fx_song_init(&d->song, rate);
   fx_glide_init(&d->v, rate, v, LE_IFX_ECHO_PARAMS);
   memcpy(d->v.goal, v, sizeof(float) * LE_IFX_ECHO_PARAMS);
   d->mode = (int32_t)v[LE_IFX_ECHO_CHANNELS];
@@ -1128,6 +1143,8 @@ static void ec_init(void* p, int32_t rate, const float* v) {
 
 static void ec_set_values(void* p, const float* v) {
   echo* d = (echo*)p;
+  d->song.moved |= d->v.now[LE_IFX_ECHO_MOD_SYNC] != v[LE_IFX_ECHO_MOD_SYNC] ||
+                   d->v.now[LE_IFX_ECHO_MOD_RATE] != v[LE_IFX_ECHO_MOD_RATE];
   fx_glide_to(&d->v, v, ec_jumps);
   d->mode = (int32_t)v[LE_IFX_ECHO_CHANNELS];
   ec_coefficients(d);
@@ -1141,6 +1158,10 @@ static void ec_set_tempo(void* p, float bpm) {
   ec_times(d);
   ec_rate(d);
   if (!d->awake) ec_settle(d);
+}
+
+static void ec_set_beat(void* p, const le_inst_beat* beat) {
+  fx_song_set(&((echo*)p)->song, beat);
 }
 
 /* The plate's lines a piece a call; the rest at once, at the end. */
@@ -1248,6 +1269,11 @@ static void run_frame(echo* d, float* left, float* right) {
 
 static void ec_process(void* p, float* left, float* right, int32_t frames) {
   echo* d = (echo*)p;
+  if (d->awake && d->song.moved) ec_to_song(d, 0);
+  d->song.moved = 0; /* asleep, it goes there as it wakes */
+  d->lean = d->awake && d->v.now[LE_IFX_ECHO_MOD_SYNC] != 0.0f
+                ? (float)fx_song_lean(&d->song, 0, ec_beats(d), (double)d->phase, frames)
+                : 0.0f;
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t end = at + fx_glide_run(&d->v, frames - at, &moved);
@@ -1257,12 +1283,14 @@ static void ec_process(void* p, float* left, float* right, int32_t frames) {
       if (!d->awake) {
         if (!hisses && left[at] == 0.0f && right[at] == 0.0f) continue;
         ec_start(d);
+        ec_to_song(d, at);
         d->awake = 1;
       }
       run_frame(d, &left[at], &right[at]);
       if (!hisses && d->quiet_in == d->size && d->quiet_out == d->rest_out) d->awake = 0;
     }
   }
+  fx_song_pass(&d->song, frames);
 }
 
 const le_inst_fx le_ifx_echo = {
@@ -1274,6 +1302,7 @@ const le_inst_fx le_ifx_echo = {
     .init = ec_init,
     .set_values = ec_set_values,
     .set_tempo = ec_set_tempo,
+    .set_beat = ec_set_beat,
     .reset = ec_reset,
     .process = ec_process,
 };

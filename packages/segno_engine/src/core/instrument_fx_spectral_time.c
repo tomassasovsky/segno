@@ -70,6 +70,7 @@ typedef struct spectral_time {
   uint32_t queue, empty; /* a bit a frame, and one a voice */
   double phase, beats;
   float phase_before;
+  fx_song song;
   int32_t first;
   /* the strikes */
   int32_t bands, fluxes, since;
@@ -737,6 +738,11 @@ static size_t spt_place(spectral_time* d, int32_t rate) {
 
 static size_t spt_size(int32_t sample_rate) { return spt_place(NULL, sample_rate); }
 
+/* The beats go on from where the song is, `i` frames on. */
+static void spt_to_song(spectral_time* d, int32_t i) {
+  d->beats = 960.0 * fx_song_turn(&d->song, i, 960.0);
+}
+
 /* Over with a sound, from the start of its cell. */
 static void spt_wake(spectral_time* d) {
   for (int k = 0; k < 2; ++k) {
@@ -747,7 +753,7 @@ static void spt_wake(spectral_time* d) {
   d->at = d->dry_at = d->into = d->cell;
   d->bin = d->started = d->still = d->asleep = 0;
   d->squash[0] = d->squash[1] = 0.0f;
-  d->phase = d->beats = 0.0;
+  d->phase = 0.0;
   d->phase_before = 0.0f;
   d->first = 1;
   d->turned = (spt_bin){1.0f, 0.0f};
@@ -799,6 +805,7 @@ static void spt_init(void* p, int32_t sample_rate, const float* v) {
     d->spray[i] = (float)(b >> 9) * 0x1p-23f;
     d->log[i] = 0.6931472f * fx_log2((float)(i + 1));
   }
+  fx_song_init(&d->song, sample_rate);
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_SPT_PARAMS);
   spt_choose(d);
   spt_levels(d);
@@ -806,6 +813,8 @@ static void spt_init(void* p, int32_t sample_rate, const float* v) {
 
 static void spt_set_values(void* p, const float* v) {
   spectral_time* d = (spectral_time*)p;
+  /* its beats stand still without */
+  d->song.moved |= d->v.now[LE_IFX_SPT_INTERVAL_SYNC] != v[LE_IFX_SPT_INTERVAL_SYNC];
   fx_glide_to(&d->v, v, spt_jumps);
   spt_choose(d);
 }
@@ -814,8 +823,14 @@ static void spt_set_tempo(void* p, float bpm) {
   ((spectral_time*)p)->tempo = bpm > 0.0f ? bpm : 120.0f;
 }
 
+static void spt_set_beat(void* p, const le_inst_beat* beat) {
+  fx_song_set(&((spectral_time*)p)->song, beat);
+}
+
 static void spt_process(void* p, float* left, float* right, int32_t frames) {
   spectral_time* d = (spectral_time*)p;
+  if (d->song.moved) spt_to_song(d, 0);
+  d->song.moved = 0;
   for (int32_t at = 0; at < frames;) {
     int moved;
     const int32_t n = at + fx_glide_run(&d->v, frames - at, &moved);
@@ -830,6 +845,7 @@ static void spt_process(void* p, float* left, float* right, int32_t frames) {
         d->cell = (d->cell + at - from) % CELL;
         if (at == n) break;
         spt_wake(d);
+        spt_to_song(d, at);
       }
       const int32_t rest = d->hop - d->into, m = n - at < rest ? n - at : rest;
       spt_run(d, &left[at], &right[at], m);
@@ -837,6 +853,7 @@ static void spt_process(void* p, float* left, float* right, int32_t frames) {
       at += m;
     }
   }
+  fx_song_pass(&d->song, frames);
 }
 
 const le_inst_fx le_ifx_spectral_time = {
@@ -848,6 +865,7 @@ const le_inst_fx le_ifx_spectral_time = {
     .init = spt_init,
     .set_values = spt_set_values,
     .set_tempo = spt_set_tempo,
+    .set_beat = spt_set_beat,
     .reset = spt_reset,
     .process = spt_process,
     .latency = spt_latency,
