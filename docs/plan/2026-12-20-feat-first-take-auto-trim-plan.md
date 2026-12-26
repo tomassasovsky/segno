@@ -50,7 +50,8 @@ values, and the plan builds them unless the plan review changes them:
 
 - On by default, with the Auto loop detection setting on Setup › Loop.
 - The window: the nearest whole beat, within a third of a beat of the press
-  and no more than 300 ms either way.
+  and no more than 300 ms either way. (Dropped on 2026-12-24; see the end of
+  the "As built" notes.)
 - A late press drops the audio past the beat line. The seam is crossfaded as
   today.
 - Later layers, not in this plan: Free and Song tracks, moving the start to
@@ -157,7 +158,8 @@ The trim is one history entry above the take, built like a length edit
 - Dart: `AudioEngine.setTakeSnap` (native and mock), the regenerated
   bindings, and `TrackSnapshot.takeSnaps`.
 - `LooperRepository.setTakeSnap({required bool enabled})` and
-  `Stream<int> takeSnaps` (the channel), raised when the counter grows, in
+  `Stream<TakeSnap> takeSnaps` (the channel, and whether Undo returns the
+  press), raised when the counter grows, in
   the same snapshot pass as `lengthHistoryRefusals`.
 
 ### The app (part 2)
@@ -187,7 +189,7 @@ board). The new block is `LoopDetectionBlock` in
   Every on/off setting on this page is drawn that way (Second Rec/Play press,
   When the tempo changes), and none uses `SetupSwitch`.
 - Title "Auto loop detection" (`setupLoopDetectionTitle`), options "On" and
-  "Off" (`setupLoopDetectionOn`, `setupLoopDetectionOff`). The help is "Trims
+  "Off" (the shared `toggleOn` and `toggleOff`). The help is "Trims
   a first loop stopped a little early or late to the beat."
   (`setupLoopDetectionHelp`), on or off.
 - While First loop length is Set, the recording stops by itself, so the
@@ -214,8 +216,8 @@ caused shows on that track's column, in place of its meter, inside a dashed
 white ring. When the column is not on screen, the band says it after the
 track's name.
 
-- `TrackNoticeKind.autoLoopDetected` in `LooperNoticesCubit`, from the
-  repository's `takeSnaps`.
+- `TrackNoticeKind.autoLoopDetected` and `autoLoopDetectedNoUndo` in
+  `LooperNoticesCubit`, from the repository's `takeSnaps`.
 - `_showLooperNotice` in `lib/app/view/app.dart` maps it to a `Notice` with a
   new `AppNoticeId.autoLoopDetected` and passes it to `NoticesCubit.showOnTrack`.
   `TrackNotice`, `TrackNoticeRing` and the band already draw the rest,
@@ -226,12 +228,16 @@ track's name.
   second line "Undo keeps your press" (`autoLoopDetectedOverline`,
   `autoLoopDetectedTitle`, `autoLoopDetectedBody`). It leads with the grey undo mark
   (`NoticeIcon.undo`).
-- **The second line and the undo mark show only with Second Rec/Play press on
-  Plays.** On Overdubs, the trim has no Undo entry of its own (Undo peels the overdub,
-  then empties the track), so the line would be false. The engine also skips
-  the entry in rare cases (no free slot or memory), and `take_snaps` rises
-  before the entry is filed. The app cannot see either today. The build
-  settles whether that needs a flag from the engine.
+- **The second line and the undo mark show only when Undo returns the
+  press.** On Overdubs the trim has no Undo entry of its own (Undo peels the
+  overdub, then empties the track), and the engine skips the entry when no
+  slot or memory is free. The engine says which: `take_snap_undos` on the
+  track's snapshot counts the trims whose entry was filed, and `take_snaps`
+  now rises with it, once the entry is settled. The repository's
+  `takeSnaps` carries both facts (`TakeSnap`: the channel and
+  `undoKeepsPress`). The notice therefore comes a moment after the close.
+- The band's time line sits on the band's bottom edge, as the boards draw it.
+  It was drawn against the words for every passing message.
 - Nothing is added to the 7-inch readout.
 
 #### The boards
@@ -249,8 +255,15 @@ NoticePassing and StageFirst boards:
 | [NoticeDetectDub](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectDub) | The same when the second press overdubs, without it |
 | [NoticeDetectBand](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectBand) | The same in the band, for a track in the other bank |
 
-The notice covers the meter for the first 4 s of the new loop, as every
-track message does.
+The notice covers the meter for the first 4 s of the new loop. The bar
+segments and the bars and layers line above it stay visible, as the boards draw
+them. The owner chose this for every track message (2026-12-22).
+
+In the Rings view the ring and its count stay whole and the message sits under
+the ring
+([NoticeDetectRings](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectRings),
+[NoticePassingRings](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticePassingRings)).
+The owner approved both boards for every track message (2026-12-23).
 
 ## Technical Considerations
 
@@ -297,6 +310,35 @@ Task 1 as built: aubio's beat tracker was not used. The worker finds onsets
 in its own spectral-flux curve, timed to 32-frame energy bins, takes a
 coarse beat from a comb over that curve, and fits a line through the
 onsets (`le_analysis_fit_grid`).
+
+Added 2026-12-24, after the owner's first try on the console: a repeating
+pattern. A syncopated part has no even beat, or gives a wrong one (a dotted
+note's), so the beat alone left such takes untrimmed and could trim one to
+the wrong place. The worker now also scores the lengths near the take's head
+by how well their half and quarters bring the same attacks back
+(`le_analysis_pattern_line`). A clear pattern the beat does not agree with
+replaces it: the take closes where the pattern ends, when the press is
+within a third of a beat of it (the beat being the half, quarter and so on
+nearest 120 BPM). A press within 35 ms of the pattern's end stands. With no
+clear pattern, or one the beat agrees with, the beat decides as before.
+
+Changed 2026-12-24 (owner: "Auto trim should not have the 0.3s limit"): the
+press may be any distance from the loop's end. This replaces the windows
+above and in the build steps. The nearest whole beat is taken with no window.
+Far from the end the nearest beat is often not the end, so the pattern is
+looked for first:
+
+- The player has not played for 150 ms: the loop ends at the length, from the
+  last note on, that repeats best without what comes after it. Only silence is
+  dropped, so the usual score (0.4) is enough.
+  The rest at its end is at most a third of the loop, so a long wait changes
+  nothing, and one held note has no pattern.
+- The player is still playing and no pattern ends within 300 ms of the head:
+  the nearest length from two thirds of the take to a fifth more than it, with
+  a score of 0.75, because this drops notes that were played.
+
+A steady strum has no bar in its timing. When the player goes on past the end
+of one, it can close on the nearest beat instead of the bar.
 
 
 1. `le_aubio.c/.h`: the beat flag and position from the tracker step.
@@ -357,14 +399,16 @@ Dart:
 - Part 2: `settings_repository` default and round trip; `RecordSettings`
   applies the saved value at start; `RecordOptionsCubit.setAutoLoopDetection`
   (`blocTest`); `LooperNoticesCubit` says the notice; `app_test.dart` shows it
-  on the track that trimmed, with the second line only when Second Rec/Play
-  press is on Plays; a widget test of the block, including disabled during a
+  on the track that trimmed, with the second line only when Undo returns the
+  press; a widget test of the block, including disabled during a
   take and absent from a track's page; screenshots.
 
 On the console, by the owner, before part 2 merges:
 
 - A set of first takes (strummed guitar, a single-note riff, beatbox, a pad),
-  each closed late, early and on time, captured raw. The replay tool reports
+  each closed late, early and on time, captured raw with Auto loop detection
+  Off (with it on, the capture logs the trimmed length as the close). The
+  replay tool reports
   how far real presses land from the beat, which checks the window.
 - Callback time and worker CPU during a take, by the method of #1724, before
   and after.

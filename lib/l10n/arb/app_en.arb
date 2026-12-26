@@ -7378,6 +7378,18 @@
     "@lengthHistoryRefusedBody": {
         "description": "Under a length Undo or Redo that did nothing (#1168, #1562)."
     },
+    "autoLoopDetectedOverline": "Auto loop detection",
+    "@autoLoopDetectedOverline": {
+        "description": "The short cause over the notice that a first loop was trimmed to its beat (SEG-226)"
+    },
+    "autoLoopDetectedTitle": "Loop trimmed to the beat",
+    "@autoLoopDetectedTitle": {
+        "description": "The notice that Auto loop detection trimmed a first loop"
+    },
+    "autoLoopDetectedBody": "Undo keeps your press",
+    "@autoLoopDetectedBody": {
+        "description": "Under autoLoopDetectedTitle: Undo returns the loop as it was pressed"
+    },
     "footLengthFinishRecordingNote": "Finish recording to change length",
     "@footLengthFinishRecordingNote": {
         "description": "Foot Multiply / Divide: length panel line while the selected track records or is about to."
@@ -11650,6 +11662,18 @@
     "setupLoopFollowOff": "Loops keep their speed",
     "@setupLoopFollowOff": {
         "description": "Setup > Loop: loops keep their recorded speed"
+    },
+    "setupLoopDetectionTitle": "Auto loop detection",
+    "@setupLoopDetectionTitle": {
+        "description": "Setup > Loop: the block that says whether a first loop stopped early or late is trimmed to its beat (SEG-226). The name other loopers use."
+    },
+    "setupLoopDetectionHelp": "Trims a first loop stopped early or late to the beat.",
+    "@setupLoopDetectionHelp": {
+        "description": "Setup > Loop: the help under Auto loop detection"
+    },
+    "setupLoopDetectionHelpSet": "Only with First loop length on Auto.",
+    "@setupLoopDetectionHelpSet": {
+        "description": "Setup > Loop: the help under Auto loop detection while First loop length is Set"
     },
     "loopRhythmTracksTitle": "Rhythm tracks",
     "@loopRhythmTracksTitle": {

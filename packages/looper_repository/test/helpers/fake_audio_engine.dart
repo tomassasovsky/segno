@@ -2647,6 +2647,7 @@ class _LengthTrack extends TrackSnapshot {
         syncDivisor: source.syncDivisor,
         lengthHistoryRefusals: source.lengthHistoryRefusals,
         takeSnaps: source.takeSnaps,
+        takeSnapUndos: source.takeSnapUndos,
         inputMask: source.inputMask,
         outputMask: source.outputMask,
         layerInFlight: source.layerInFlight,

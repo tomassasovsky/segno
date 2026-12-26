@@ -7176,6 +7176,26 @@ static int ana_wait_settled(le_engine* e, int ms) {
   return 0;
 }
 
+/* Runs silence until control has handled a snapped close: its Undo entry is
+ * filed or not, and the close is counted. The cache worker makes the take
+ * readable first, so it gets time. */
+static void snap_settle(le_engine* e) {
+  float zero[64] = {0}, out[128];
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
+    le_engine_drain_events(e);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, out, zero, 64);
+      ana_sleep_us(1000);
+    }
+  }
+  CHECK(handled);
+}
+
 /* A free first take of 2 bars at 70 BPM: its length alone reads as 4 bars
  * at 140 (the power of two nearest 120), and the same length holds 2 bars at
  * 70; the onsets repeat at 70's beat, so the analysis reads 2 bars at 70, the
@@ -7233,17 +7253,19 @@ static int32_t snap_take(double bpm, int32_t off, int32_t after, int on,
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   *pos = s.master_position_frames;
+  const int32_t length = s.master_length_frames;
+  snap_settle(e);
+  le_engine_get_snapshot(e, &s);
   *snaps = s.tracks[0].take_snaps;
   free(x);
   le_engine_destroy(e);
-  return s.master_length_frames;
+  return length;
 }
 
-/* SEG-226: a close within a third of a beat (and 300 ms) of a whole beat
- * lands on it to a millisecond and plays on in time: a late one from the
- * frames past the line, an early one from the top once the take reaches it.
- * One outside that stands as pressed, as does every close with the snap
- * off. */
+/* SEG-226: a close lands on the nearest whole beat, however far it is, to a
+ * millisecond and plays on in time: a late one from the frames past the line,
+ * an early one from the top once the take reaches it. Every close with the
+ * snap off stands as pressed. */
 static void test_take_snap_window(void) {
   printf("test_take_snap_window\n");
   const int sr = 48000;
@@ -7252,33 +7274,28 @@ static void test_take_snap_window(void) {
   const int offs_ms[] = {50, 150, 250};
   for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
     const double beat = 60.0 * sr / tempos[c];
-    double window = beat / 3.0;
-    if (window > 0.3 * sr) window = 0.3 * sr;
     for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
       for (int sign = -1; sign <= 1; sign += 2) {
         const int32_t off = sign * offs_ms[o] * sr / 1000;
         const int32_t press = (int32_t)llround(8 * beat) + off;
         const int32_t line = (int32_t)llround(llround(press / beat) * beat);
-        const int snapped = fabs((double)(press - line)) <= window;
         /* Enough frames for an early press to reach its line, and a few
          * past the close. */
-        const int32_t after = (snapped && line > press ? line - press : 0) +
+        const int32_t after = (line > press ? line - press : 0) +
                               seam + 64;
         int32_t pos = 0;
         uint32_t snaps = 0;
         const int32_t len = snap_take(tempos[c], off, after, 1, &pos, &snaps);
         printf("  %.0f BPM, %+d ms: length %d (line %d), at %d, snaps %u\n",
                tempos[c], sign * offs_ms[o], len, line, pos, snaps);
-        if (snapped) {
-          CHECK(abs(len - line) <= sr / 1000);
-          CHECK(snaps == 1u);
-          /* The clock goes on from the frames the take recorded past its
-           * line and seam, plus one: the seam's last frame ticks it. */
-          CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
-        } else {
-          CHECK(len == press);
-          CHECK(snaps == 0u);
-        }
+        /* Where it ends is the nearest beat, or the eighth, which the player
+         * went past and the pattern still finds. */
+        CHECK(abs(len - line) <= sr / 1000 ||
+              abs(len - (int32_t)llround(8 * beat)) <= sr / 1000);
+        CHECK(snaps == 1u);
+        /* The clock goes on from the frames the take recorded past its line
+         * and seam, plus one: the seam's last frame ticks it. */
+        CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
       }
     }
   }
@@ -7289,6 +7306,113 @@ static void test_take_snap_window(void) {
   CHECK(snap_take(120.0, 2400, seam, 0, &pos, &snaps) == loop + 2400);
   CHECK(snaps == 0u);
   CHECK(pos == 1);
+}
+
+/* SEG-226: strums on the 1st, 4th and 7th of every eight eighth notes (a
+ * syncopated part with no even beat) at [bpm], a few ms off as a player's
+ * are, for [bars] bars of 4/4. */
+static float* ana_syncopated(int sr, double bpm, int bars, int* len) {
+  static const int kHits[3] = {0, 3, 6};
+  const double eighth = 30.0 * sr / bpm;
+  *len = (int)llround(8 * bars * eighth);
+  float* x = (float*)calloc((size_t)*len, sizeof(float));
+  int hit = 0;
+  for (int b = 0; b < bars; ++b) {
+    for (int h = 0; h < 3; ++h, ++hit) {
+      const double push = hit == 0 ? 0.0 : (hit * 7 % 5 - 2) * 0.002 * sr;
+      const int at = (int)llround((8 * b + kHits[h]) * eighth + push);
+      for (int i = 0; i < sr / 5 && at + i < *len; ++i) {
+        x[at + i] += 0.6f * (float)(exp(-i / (0.06 * sr)) *
+                                    sin(2.0 * 3.14159265358979323846 *
+                                        (h == 0 ? 147.0 : 196.0) * i / sr));
+      }
+    }
+  }
+  return x;
+}
+
+/* SEG-226: a syncopated take, whose strums keep no even beat, closes where
+ * its pattern ends when the press is late or early, and stands when the press
+ * is as good as the pattern's own timing. A player who finished and then
+ * pressed gets the same loop however late that was. */
+static void test_take_snap_pattern(void) {
+  printf("test_take_snap_pattern\n");
+  const int sr = 48000;
+  const double tempos[] = {84.0, 97.5, 118.0};
+  const int offs_ms[] = {-250, -60, -15, 0, 15, 60, 280, 700, 6500};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    const int32_t line = (int32_t)llround(16 * 30.0 * sr / tempos[c]);
+    for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
+      le_engine* e = tg_make_engine_cap(sr, sr * 20);
+      le_engine_set_take_snap(e, 1);
+      int len = 0;
+      float* x = ana_syncopated(sr, tempos[c], 6, &len);
+      /* The latest presses follow silence; the others, more of the part. */
+      if (offs_ms[o] >= 700) {
+        memset(x + line - sr / 100, 0,
+               (size_t)(len - line + sr / 100) * sizeof(float));
+      }
+      const int32_t press = line + offs_ms[o] * sr / 1000;
+      CHECK(press <= len);
+      le_engine_record(e, 0);
+      ana_feed(e, x, press);
+      ana_sleep_us(50000); /* the worker's last look */
+      le_engine_record(e, 0);
+      float zero[512] = {0}, out[512];
+      for (int32_t f = 0; f < sr / 4; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      const int32_t got = s.master_length_frames;
+      printf("  %.1f BPM, %+d ms: %+.1f ms\n", tempos[c], offs_ms[o],
+             (got - line) * 1000.0 / sr);
+      if (abs(offs_ms[o]) > 35) {
+        CHECK(abs(got - line) <= sr / 50);
+        if (offs_ms[o] == 6500) {
+          /* Whole loops after its end, it still plays on in time: the take
+           * ran press + seam + what was processed since, less the seam. */
+          int32_t ran = 0;
+          while (ran < sr / 4) ran += 512;
+          CHECK(abs(s.master_position_frames - (press + ran - got) % got) <=
+                sr / 50);
+        }
+      } else {
+        CHECK(got == press);
+      }
+      free(x);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* SEG-226: plucks in free time have no pattern to end, whatever the press. */
+static void test_analysis_pattern_none(void) {
+  printf("test_analysis_pattern_none\n");
+  enum { N = 3750 }; /* 5 s of 1.3 ms bins */
+  static float energy[N], rise[N], curve[N];
+  static double sum[N + 1];
+  uint32_t seed = 7u;
+  int seen = 0, sure = 0;
+  for (int run = 0; run < 100; ++run) {
+    memset(energy, 0, sizeof(energy));
+    for (int at = 0; at < N;) {
+      for (int i = 0; i < 80 && at + i < N; ++i) {
+        energy[at + i] += (float)exp(-i / 25.0);
+      }
+      seed = seed * 1664525u + 1013904223u;
+      at += 90 + (int)((seed >> 16) % 450u);
+    }
+    if (le_analysis_pattern_line(energy, N, N - 225, N + 350, 112, 1, rise,
+                                 curve, sum, &sure) != 0) {
+      ++seen;
+    }
+  }
+  printf("  a pattern in %d of 100\n", seen);
+  CHECK(seen <= 2);
+  memset(energy, 0, sizeof(energy));
+  CHECK(le_analysis_pattern_line(energy, N, N - 225, N + 350, 112, 1, rise,
+                                 curve, sum, &sure) == 0);
 }
 
 /* SEG-226: presses while an early press waits for its beat line. A Stop
@@ -7339,6 +7463,8 @@ static void test_take_snap_wait_presses(void) {
     } else {
       CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
       CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
+      snap_settle(e);
+      le_engine_get_snapshot(e, &s);
       CHECK(s.tracks[0].take_snaps == 1u);
     }
     free(x);
@@ -7366,22 +7492,7 @@ static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
   le_engine_record(e, 0);
   ana_feed(e, x + *press, extra);
   CHECK(ana_wait_settled(e, 3000));
-  /* Until control has handled the close (filed its Undo entry or not). */
-  /* The cache worker makes the take readable first: give it time. */
-  float zero[64] = {0}, out[64];
-  int handled = 0;
-  for (int i = 0; i < 5000 && !handled; ++i) {
-    le_engine_drain_events(e);
-    /* A close in the last block is published at the next block start. */
-    handled = !e->snap_rec_ready &&
-              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
-                                                       memory_order_acquire);
-    if (!handled) {
-      le_engine_process(e, out, zero, 64);
-      ana_sleep_us(1000);
-    }
-  }
-  CHECK(handled);
+  snap_settle(e);
   free(x);
   return e;
 }
@@ -7413,6 +7524,7 @@ static void test_take_snap_undo(void) {
              sb.master_length_frames, sb.tempo_bpm);
       CHECK(sa.master_length_frames == loop);
       CHECK(sa.tracks[0].take_snaps == 1u);
+      CHECK(sa.tracks[0].take_snap_undos == 1u);
       CHECK(sb.master_length_frames == press);
       const float snap_bpm = sa.tempo_bpm;
       le_track* t = &a->tracks[0];
@@ -7499,6 +7611,40 @@ static void test_take_snap_undo_second_track(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-226: what a player does before control has settled the close decides
+ * what is counted. A cleared take counts nothing: no loop is left to say it
+ * about. Another track started keeps the count, with no Undo of the press. */
+static void test_take_snap_moved_on(void) {
+  printf("test_take_snap_moved_on\n");
+  const int sr = 48000;
+  for (int other = 0; other < 2; ++other) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 20);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_clicks(sr, 120.0, 4, &len);
+    const int32_t press = 8 * sr / 2 + 150 * 48;
+    le_engine_record(e, 0);
+    ana_feed(e, x, press);
+    le_engine_record(e, 0);
+    ana_feed(e, x + press, sr / 100 + 64);
+    CHECK(load_i32(&e->a_master_len) == 8 * sr / 2);
+    CHECK(e->take_snaps[0] == 0u);
+    if (other) {
+      CHECK(le_engine_record(e, 1) == LE_OK);
+    } else {
+      CHECK(le_engine_clear(e, 0) == LE_OK);
+    }
+    snap_settle(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].take_snaps == (other ? 1u : 0u));
+    CHECK(s.tracks[0].take_snap_undos == 0u);
+    if (other) CHECK(e->tracks[0].undo_count == 0);
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
 static void test_take_snap_rec_dub(void) {
   printf("test_take_snap_rec_dub\n");
   const int sr = 48000;
@@ -7512,6 +7658,7 @@ static void test_take_snap_rec_dub(void) {
   CHECK(s.master_length_frames == loop);
   CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
   CHECK(s.tracks[0].take_snaps == 1u);
+  CHECK(s.tracks[0].take_snap_undos == 0u);
   le_track* t = &e->tracks[0];
   for (int k = 0; k < t->undo_count; ++k) {
     CHECK(t->undo_stack[k].kind != LE_HIST_LENGTH);
@@ -41991,20 +42138,7 @@ static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
     ana_pace(f);
   }
   CHECK(ana_wait_settled(e, 3000));
-  float zero[64] = {0};
-  int handled = 0;
-  for (int i = 0; i < 5000 && !handled; ++i) {
-    le_engine_drain_events(e);
-    /* A close in the last block is published at the next block start. */
-    handled = !e->snap_rec_ready &&
-              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
-                                                       memory_order_acquire);
-    if (!handled) {
-      le_engine_process(e, o, zero, 64);
-      ana_sleep_us(1000);
-    }
-  }
-  CHECK(handled);
+  snap_settle(e);
   free(x);
   return e;
 }
@@ -42783,10 +42917,13 @@ int main(void) {
   SHARD(test_analysis_grid_no_beat);
   SHARD(test_analysis_fit_grid);
   SHARD(test_take_snap_window);
+  SHARD(test_take_snap_pattern);
+  SHARD(test_analysis_pattern_none);
   SHARD(test_take_snap_no_beat);
   SHARD(test_take_snap_wait_presses);
   SHARD(test_take_snap_undo);
   SHARD(test_take_snap_rec_dub);
+  SHARD(test_take_snap_moved_on);
   SHARD(test_take_snap_undo_second_track);
   SHARD(test_take_snap_undo_heard);
   SHARD(test_analysis_first_take);

@@ -469,6 +469,12 @@ final noticeCopies = <NoticeCopy>[
     body: (l) => l.backupBandShare(100),
   ),
   _copy(
+    'auto loop detection',
+    (l) => l.autoLoopDetectedTitle,
+    tone: NoticeTone.neutral,
+    body: (l) => l.autoLoopDetectedBody,
+  ),
+  _copy(
     'record refused',
     (l) => l.recordRefusedTitle,
     body: (l) => l.recordRefusedBody,

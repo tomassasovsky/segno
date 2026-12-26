@@ -2167,6 +2167,53 @@ void main() {
       await tester.pump();
     });
 
+    for (final undoKeepsPress in [true, false]) {
+      testWidgets('a first loop trimmed to its beat says so on its track, '
+          '${undoKeepsPress ? 'with' : 'without'} the Undo line '
+          '(SEG-226)', (tester) async {
+        final ticks = StreamController<void>.broadcast(sync: true);
+        addTearDown(ticks.close);
+        le.EngineSnapshot rig(int snaps) => engine.nextSnapshot.copyWith(
+          tracks: [
+            le.TrackSnapshot(
+              state: le.TrackState.playing,
+              volume: 1,
+              muted: false,
+              lengthFrames: 48000,
+              undoDepth: 1,
+              rms: 0,
+              peak: 0,
+              takeSnaps: snaps,
+              takeSnapUndos: undoKeepsPress ? snaps : 0,
+            ),
+            for (var channel = 1; channel < 8; channel++)
+              const le.TrackSnapshot.empty(),
+          ],
+        );
+        engine.nextSnapshot = rig(0);
+        repository = LooperRepository(engine: engine, ticker: ticks.stream);
+        addTearDown(repository.dispose);
+        await pumpApp(tester, NoopMainScreenLink());
+        ticks.add(null);
+        await tester.pump();
+        expect(noticeUp(tester, AppNoticeId.autoLoopDetected), isFalse);
+        engine.nextSnapshot = rig(1);
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(noticeTracks(AppNoticeId.autoLoopDetected), [0]);
+        expect(find.text('Loop trimmed to the beat'), findsOneWidget);
+        expect(
+          find.text('Undo keeps your press'),
+          undoKeepsPress ? findsOneWidget : findsNothing,
+        );
+        await tester.pump(const Duration(seconds: 6));
+        expect(noticeUp(tester, AppNoticeId.autoLoopDetected), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      });
+    }
+
     testWidgets('a tapped tempo the audio thread refused says it is too '
         'slow, and a tap refused at once says why (SEG-293)', (tester) async {
       final ticks = StreamController<void>.broadcast(sync: true);

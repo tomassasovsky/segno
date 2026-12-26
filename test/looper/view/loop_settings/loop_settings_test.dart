@@ -501,6 +501,9 @@ void main() {
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
       () =>
+          when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
+              .thenReturn(EngineResult.ok),
+      () =>
           when(() => repository.setRhythmTracks(any()))
               .thenReturn(EngineResult.ok),
       () =>
@@ -1562,6 +1565,8 @@ void main() {
         'loop_recording_sound',
         'loop_recording_play',
         'loop_recording_overdub',
+        'loop_detection_on',
+        'loop_detection_off',
         'loop_length_auto',
         'loop_length_bars',
         for (final timing in RecordTiming.values) 'loop_timing_${timing.name}',
@@ -1598,6 +1603,27 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_recording_overdub')));
       await tester.pumpAndSettle();
       expect(options.state.recDub, isTrue);
+    });
+
+    testWidgets('Auto loop detection turns off, and has nothing to choose with '
+        'a set first loop', (tester) async {
+      await pump(tester);
+      final l10n = l10nOf(tester);
+      final on = find.byKey(const Key('loop_detection_on'));
+      final off = find.byKey(const Key('loop_detection_off'));
+      expect(tester.widget<SetupOption>(on).selected, isTrue);
+      expect(find.text(l10n.setupLoopDetectionHelp), findsOneWidget);
+      await tapIn(tester, off);
+      await tester.pumpAndSettle();
+      expect(options.state.autoLoopDetection, isFalse);
+      expect(tester.widget<SetupOption>(off).selected, isTrue);
+      verify(() => repository.setTakeSnap(enabled: false)).called(1);
+
+      await options.setDefaultLengthBars(4);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupLoopDetectionHelpSet), findsOneWidget);
+      expect(tester.widget<SetupOption>(on).enabled, isFalse);
+      expect(tester.widget<SetupOption>(off).enabled, isFalse);
     });
 
     testWidgets('a set count-in says First sound turns it off', (tester) async {

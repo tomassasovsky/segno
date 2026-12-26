@@ -519,17 +519,24 @@ class _AppState extends State<App> {
           case TrackNoticeKind.inputRequired:
             _showRecordingInputRequired(channel);
           case TrackNoticeKind.recordRefused:
-            _showTrackRefused(channel, _recordRefused);
+            _showOnTrack(channel, _recordRefused);
           case TrackNoticeKind.overdubRefused:
-            _showTrackRefused(channel, _overdubRefused);
+            _showOnTrack(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
-            _showTrackRefused(channel, _speedRecordRefused);
+            _showOnTrack(channel, _speedRecordRefused);
           case TrackNoticeKind.transposeRecordRefused:
-            _showTrackRefused(channel, _transposeRecordRefused);
+            _showOnTrack(channel, _transposeRecordRefused);
           case TrackNoticeKind.fxTakePrinted:
-            _showTrackRefused(channel, _fxTakePrinted);
+            _showOnTrack(channel, _fxTakePrinted);
           case TrackNoticeKind.lengthHistoryRefused:
-            _showTrackRefused(channel, _lengthHistoryRefused);
+            _showOnTrack(channel, _lengthHistoryRefused);
+          case TrackNoticeKind.autoLoopDetected:
+            _showOnTrack(channel, autoLoopDetectedNotice(undoKeepsPress: true));
+          case TrackNoticeKind.autoLoopDetectedNoUndo:
+            _showOnTrack(
+              channel,
+              autoLoopDetectedNotice(undoKeepsPress: false),
+            );
         }
     }
   }
@@ -593,10 +600,11 @@ class _AppState extends State<App> {
     );
   }
 
-  /// A press the engine refused on a track: a fresh capture refused twice
-  /// (#1146), an overdub on a reversed track, or a length Undo or Redo that
-  /// did nothing (#1168). The press is lost, so its track says why.
-  void _showTrackRefused(int channel, Notice notice) {
+  /// Says on its track what became of a press: one the engine refused (a
+  /// fresh capture refused twice, #1146, an overdub on a reversed track, or a
+  /// length Undo or Redo that did nothing, #1168), or a first loop trimmed to
+  /// its beat (SEG-226).
+  void _showOnTrack(int channel, Notice notice) {
     if (!mounted) return;
     _notices.showOnTrack(channel, notice);
   }

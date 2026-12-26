@@ -232,6 +232,8 @@ void main() {
     });
     when(() => repository.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
+        .thenReturn(EngineResult.ok);
     when(() => repository.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => repository.setClickOutput(any())).thenReturn(EngineResult.ok);
     when(() => repository.setClickVolume(any())).thenReturn(EngineResult.ok);

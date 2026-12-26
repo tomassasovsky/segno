@@ -1895,6 +1895,12 @@ void main() {
       expect(await repository.loadRecDub(), isTrue);
       expect((await repository.readRecordStartCheckpoint()).soundStart, isTrue);
     });
+
+    test('Auto loop detection is on until it is turned off', () async {
+      expect(await repository.loadAutoLoopDetection(), isTrue);
+      await repository.saveAutoLoopDetection(value: false);
+      expect(await repository.loadAutoLoopDetection(), isFalse);
+    });
   });
 
   group('track record timing override', () {

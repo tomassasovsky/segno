@@ -1,7 +1,9 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';
@@ -128,6 +130,51 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('track_notice_0')), findsNothing);
     expect(ringOpacity(tester, 0), 0);
+  });
+
+  testWidgets("a mark over the loop hides while its own track's message is up, "
+      'and stays when the message yields', (tester) async {
+    await tester.pumpApp(
+      const Scaffold(
+        body: Row(
+          children: [
+            TrackNoticeYield(
+              channel: 0,
+              yields: false,
+              child: SizedBox.square(key: Key('covered'), dimension: 40),
+            ),
+            TrackNoticeYield(
+              channel: 0,
+              yields: true,
+              child: SizedBox.square(key: Key('yielding'), dimension: 40),
+            ),
+            TrackNoticeYield(
+              channel: 1,
+              yields: false,
+              child: SizedBox.square(key: Key('other'), dimension: 40),
+            ),
+          ],
+        ),
+      ),
+      notices: notices,
+    );
+    double opacityOf(String key) => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(
+            of: find.byKey(Key(key)),
+            matching: find.byType(AnimatedOpacity),
+          ),
+        )
+        .opacity;
+    expect(opacityOf('covered'), 1);
+    notices.showOnTrack(0, _refused());
+    await tester.pump();
+    expect(opacityOf('covered'), 0);
+    expect(opacityOf('yielding'), 1);
+    expect(opacityOf('other'), 1);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(opacityOf('covered'), 1);
   });
 
   testWidgets("a brief confirmation's value shows on its track's column", (
@@ -262,6 +309,131 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
     });
   }
+
+  /// A Rings view column's area, its ring 400 square at the centre.
+  Future<void> pumpRing(
+    WidgetTester tester, {
+    Size size = const Size(420, 840),
+    Locale locale = const Locale('en'),
+    TextScaler textScaler = TextScaler.noScaling,
+  }) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpApp(
+      Scaffold(
+        body: Builder(
+          builder: (context) => Localizations.override(
+            context: context,
+            locale: locale,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox.fromSize(
+                  key: const Key('area'),
+                  size: size,
+                  child: const TrackNotice(
+                    channel: 0,
+                    under: 400,
+                    child: Center(
+                      child: SizedBox.square(key: Key('ring'), dimension: 400),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      notices: notices,
+    );
+  }
+
+  double ringShown(WidgetTester tester) => tester
+      .widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byKey(const Key('ring')),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      )
+      .opacity;
+
+  for (final (locale, scaler) in const [
+    (Locale('en'), TextScaler.noScaling),
+    (Locale('es'), TextScaler.noScaling),
+    (Locale('en'), SmallTextScaler()),
+    (Locale('es'), SmallTextScaler()),
+  ]) {
+    testWidgets('the ring stays whole with the message under it '
+        '(${locale.languageCode}, $scaler)', (tester) async {
+      await pumpRing(tester, locale: locale, textScaler: scaler);
+      final ring = tester.getRect(find.byKey(const Key('ring')));
+      // The longest words at the Large text size are 1 px taller than the
+      // room: line spacing, over the 10 px the ring leaves blank.
+      const slack = 0.5;
+      for (final (notice, mark) in [
+        (autoLoopDetectedNotice(undoKeepsPress: true), true),
+        (
+          Notice(
+            id: 'rec',
+            tone: NoticeTone.warning,
+            overline: (l10n) => l10n.noticeRecRefused,
+            title: (l10n) => l10n.recordRefusedTitle,
+            body: (l10n) => l10n.recordRefusedBody,
+          ),
+          true,
+        ),
+        // The longest message there is: its words fill the room.
+        (
+          Notice(
+            id: 'fx',
+            tone: NoticeTone.warning,
+            overline: (l10n) => l10n.noticeEffectsRecorded,
+            title: (l10n) => l10n.fxTakePrintedTitle,
+            body: (l10n) => l10n.fxTakePrintedBody,
+          ),
+          false,
+        ),
+      ]) {
+        notices.showOnTrack(0, notice);
+        await settle(tester);
+        await settle(tester);
+        final area = tester.getRect(find.byKey(const Key('area')));
+        expect(ringShown(tester), 1);
+        expect(tester.getRect(find.byKey(const Key('ring'))), ring);
+        expect(
+          find.byKey(const Key('notice_glyph')),
+          mark ? findsOneWidget : findsNothing,
+          reason: notice.id,
+        );
+        expect(
+          tester.getRect(find.byKey(const Key('track_notice_overline_0'))).top,
+          greaterThanOrEqualTo(ring.bottom - slack),
+          reason: notice.id,
+        );
+        expect(
+          tester.getRect(find.byKey(const Key('track_notice_body_0'))).bottom,
+          lessThanOrEqualTo(area.bottom + slack),
+          reason: notice.id,
+        );
+        notices.clear(notice.id);
+        await settle(tester);
+      }
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
+
+  testWidgets('with no room under the ring the message takes its place', (
+    tester,
+  ) async {
+    await pumpRing(tester, size: const Size(420, 640));
+    notices.showOnTrack(0, _refused());
+    await settle(tester);
+    expect(ringShown(tester), 0);
+    await tester.pump(const Duration(seconds: 6));
+  });
 
   testWidgets('a tap on the card still reaches it', (tester) async {
     var taps = 0;

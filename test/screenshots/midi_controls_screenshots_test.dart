@@ -259,6 +259,8 @@ void main() {
     ).thenReturn(EngineResult.ok);
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => looper.setTakeSnap(enabled: any(named: 'enabled')))
+        .thenReturn(EngineResult.ok);
     when(() => looper.setRhythmTracks(any())).thenReturn(EngineResult.ok);
     when(() => devices.connection).thenReturn(_connection);
     when(() => devices.sessions)

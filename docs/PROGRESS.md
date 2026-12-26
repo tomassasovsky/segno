@@ -42,7 +42,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |
 | SEG-251 | Smooth animations on the console: still artwork drawn once, the driver and the display program no longer wait on writes nobody reads, the saved refresh rate applied from startup, the Sound page's pictures made ahead and kept, and the instrument presets read once instead of at every start. p2: a page opens and closes as one picture, and the kernel's display driver no longer holds the main screen's pictures for the readout's refresh. p3: Sound's opening frame draws less, and its pedals stand in the picture its page comes in as. p4: a pedal opening close up leaves the bottom row alone, and its sharp picture is taken a strip a frame. p5: Dart clears its memory after a movement and not during it, and a pedal's close-up is prepared unseen while the board is at rest. p6: the GPU driver no longer waits or has memory zeroed in the first pictures of a movement (merged; its first run on the console and the measurement are left) | in-review | agent-merges | `master` |
-| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
+| SEG-226 | Auto loop detection: a free first take stopped late or early is trimmed to the loop the player played (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). The engine is merged (#2127, #2128). The app side is built (#2173): the setting on Setup › Loop and the message on the track. It also follows a repeating pattern with no even beat, since the first try on the console. Left: the owner tries that, more real first takes recorded on the console, and the processor time measured there | in-review | needs-hardware | `feat/auto-loop-detection` |
 | SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Tried on the console and approved, curve kept. Left: the carrier's pull request, and a full image so the console keeps it | in-review | needs-hardware | `feat/veml7700-light-sensor` |
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
@@ -73,6 +73,46 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects, starts with Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter on `feat/ableton-chorus-phaser` | build | needs-merge | `feat/ableton-chorus-phaser` |
+
+---
+
+## December 2026 Auto loop detection trims a first take to its beat (SEG-226)
+
+- A free first take in Multi, Sync or Band now ends on the beat nearest its
+  closing press, however late or early the press is. A take with no clear beat
+  or pattern keeps its press.
+- **Patterns:** a take that repeats with no even beat, or with a beat that does
+  not fit it (syncopated strumming), ends where its pattern does. A press
+  within 35 ms of that point stands. Loops up to 60 s.
+- **Pressing long after the last note:** the loop ends where its pattern does,
+  with the silence dropped. Notes played past the end are dropped only when
+  the pattern is very clear (`LE_ANALYSIS_PAT_FAR_SCORE`); otherwise the
+  nearest beat decides.
+- **Setting:** Setup › Loop, Auto loop detection, on by default. It belongs to
+  the device, not the session (`looper.auto_loop_detection`). It is dimmed
+  while First loop length is Set, where the recording stops by itself.
+- **Notice:** "Loop trimmed to the beat" on the track, or in the band when the
+  track is on the other bank. "Undo keeps your press" shows only when the
+  engine filed the Undo entry (`take_snap_undos` beside `take_snaps`). A close
+  into an overdub, or another track started first, has none. Both counters rise once the entry is settled, so
+  the notice comes a moment after the close.
+- **Undo:** the first Undo returns the take as pressed, with its tempo. The
+  second empties the track.
+- In the Meters view a track's message takes the meter only. The bar segments
+  and the bars and layers line stay up, for every track message (owner,
+  2026-12-22). A brief pedal value sits in the meter too, not over that line.
+- In the Rings view the ring stays whole, with its count, and the message sits
+  in the room under it, for every track message (owner, 2026-12-23). A message
+  whose words fill that room shows without its mark. A window too small to
+  leave the room gives the message the whole area.
+- The Each track block shares its row with Auto loop detection. The row grows
+  with the Large text size, where a track button's second line wraps.
+- A passing message's time line in the band sits on the band's bottom edge. It
+  was drawn against the words.
+- `packages/segno_engine/src/test/bench/take_snap_replay.c` replays recorded
+  takes through the grid and reports how far each press landed from the beat.
+  Record those takes with Auto loop detection Off: with it on, the capture
+  logs the trimmed length, not the press.
 
 ---
 

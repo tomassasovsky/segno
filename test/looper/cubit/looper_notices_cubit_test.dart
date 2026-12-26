@@ -9,10 +9,20 @@ import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
 
+/// The kinds a stream of plain channels brings; the two of Auto loop
+/// detection come from one stream of [TakeSnap]s.
+final Set<TrackNoticeKind> trackKinds = TrackNoticeKind.values
+    .toSet()
+    .difference({
+      TrackNoticeKind.autoLoopDetected,
+      TrackNoticeKind.autoLoopDetectedNoUndo,
+    });
+
 void main() {
   late _MockLooper looper;
   late StreamController<RecoveryRefusal> recoveries;
   late Map<TrackNoticeKind, StreamController<int>> tracks;
+  late StreamController<TakeSnap> snaps;
   late StreamController<List<int>> faults;
   late StreamController<EngineResult> taps;
 
@@ -20,8 +30,7 @@ void main() {
     looper = _MockLooper();
     recoveries = StreamController<RecoveryRefusal>.broadcast();
     tracks = {
-      for (final kind in TrackNoticeKind.values)
-        kind: StreamController<int>.broadcast(),
+      for (final kind in trackKinds) kind: StreamController<int>.broadcast(),
     };
     faults = StreamController<List<int>>.broadcast();
     taps = StreamController<EngineResult>.broadcast();
@@ -44,10 +53,13 @@ void main() {
     when(
       () => looper.lengthHistoryRefusals,
     ).thenAnswer((_) => tracks[TrackNoticeKind.lengthHistoryRefused]!.stream);
+    snaps = StreamController<TakeSnap>.broadcast();
+    when(() => looper.takeSnaps).thenAnswer((_) => snaps.stream);
   });
 
   tearDown(() async {
     await recoveries.close();
+    await snaps.close();
     await faults.close();
     await taps.close();
     for (final controller in tracks.values) {
@@ -113,7 +125,7 @@ void main() {
       ],
     );
 
-    for (final kind in TrackNoticeKind.values) {
+    for (final kind in trackKinds) {
       blocTest<LooperNoticesCubit, LooperNotice?>(
         'says ${kind.name} on its track',
         build: build,
@@ -121,6 +133,26 @@ void main() {
         expect: () => [TrackLooperNotice(serial: 1, kind: kind, channel: 3)],
       );
     }
+
+    blocTest<LooperNoticesCubit, LooperNotice?>(
+      'says a trimmed first loop, and whether Undo returns the press',
+      build: build,
+      act: (_) => snaps
+        ..add((channel: 2, undoKeepsPress: true))
+        ..add((channel: 2, undoKeepsPress: false)),
+      expect: () => const [
+        TrackLooperNotice(
+          serial: 1,
+          kind: TrackNoticeKind.autoLoopDetected,
+          channel: 2,
+        ),
+        TrackLooperNotice(
+          serial: 2,
+          kind: TrackNoticeKind.autoLoopDetectedNoUndo,
+          channel: 2,
+        ),
+      ],
+    );
 
     group('a damaged signal on an output', () {
       late LooperNoticesCubit cubit;
@@ -203,6 +235,7 @@ void main() {
       final cubit = build();
       await cubit.close();
       expect(recoveries.hasListener, isFalse);
+      expect(snaps.hasListener, isFalse);
       expect(faults.hasListener, isFalse);
       expect(
         tracks.values.any((controller) => controller.hasListener),

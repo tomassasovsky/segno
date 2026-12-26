@@ -776,6 +776,7 @@ class TrackSnapshot {
     this.transpose = (stored: 0, effective: 0),
     this.lengthHistoryRefusals = 0,
     this.takeSnaps = 0,
+    this.takeSnapUndos = 0,
     this.followTempoOverride,
     this.pitchModeOverride,
     this.pitchEffectiveCents = 0,
@@ -827,6 +828,7 @@ class TrackSnapshot {
       transpose = (stored: 0, effective: 0),
       lengthHistoryRefusals = 0,
       takeSnaps = 0,
+      takeSnapUndos = 0,
       followTempoOverride = null,
       pitchModeOverride = null,
       pitchEffectiveCents = 0,
@@ -896,6 +898,7 @@ class TrackSnapshot {
     ),
     lengthHistoryRefusals: native.length_history_refusals,
     takeSnaps: native.take_snaps,
+    takeSnapUndos: native.take_snap_undos,
     followTempoOverride: native.follow_override < 0
         ? null
         : native.follow_override != 0,
@@ -937,8 +940,13 @@ class TrackSnapshot {
 
   /// How many free first takes on this track closed on their own beat
   /// rather than where they were pressed (SEG-226). Counted since the engine
-  /// was configured and never reset; the host says each increase once.
+  /// was created and never reset; the host says each increase once. A close is
+  /// counted once its Undo is settled.
   final int takeSnaps;
+
+  /// Those of [takeSnaps] whose first Undo returns the take as pressed. Both
+  /// counts move together.
+  final int takeSnapUndos;
 
   /// This track's Follow tempo override (#1179): null inherits
   /// [EngineSnapshot.followTempo], true follows, false keeps its recorded
@@ -1180,6 +1188,7 @@ class TrackSnapshot {
           transpose == other.transpose &&
           lengthHistoryRefusals == other.lengthHistoryRefusals &&
           takeSnaps == other.takeSnaps &&
+          takeSnapUndos == other.takeSnapUndos &&
           followTempoOverride == other.followTempoOverride &&
           pitchModeOverride == other.pitchModeOverride &&
           pitchEffectiveCents == other.pitchEffectiveCents &&
@@ -1227,6 +1236,7 @@ class TrackSnapshot {
     transpose,
     lengthHistoryRefusals,
     takeSnaps,
+    takeSnapUndos,
     followTempoOverride,
     pitchModeOverride,
     pitchEffectiveCents,

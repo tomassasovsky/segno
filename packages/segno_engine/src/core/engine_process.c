@@ -1809,14 +1809,12 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   le_take_fade_start(e, t, len);
   /* A close that snapped to the take's beat (SEG-226) plays on from the
    * frames a late press recorded past the line, however the close came
-   * (deferred for the seam, or cut short by a hand-off or a freeze): always
-   * less than the loop, which holds at least two beats and the press at
-   * most a third of one. */
+   * (deferred for the seam, or cut short by a hand-off or a freeze). A press
+   * long after the last note can be whole loops past it. */
   int32_t phase = 0;
   if (t->snap_press > len && len == t->snap_cut) phase = t->snap_press - len;
-  if (phase >= len) phase = 0;
+  phase %= len;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
-    atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
     /* What its Undo needs, published at the next block start (once the
      * heard post-pass has folded and saved this block's images). */
     const int32_t ch = (int32_t)(t - e->tracks);
@@ -2594,27 +2592,37 @@ static void request_master_finalize(le_engine* e, le_track* t,
   }
 }
 
+/* SEG-226: a press nearer than this to where the pattern ends is as good as
+ * the pattern's own timing, which a player's hands move by about as much. */
+#define LE_TAKE_LINE_SLACK_S 0.035
+
 /* SEG-226: the length a free first take's close at [t]'s record head snaps
- * to, or 0 when it stands as pressed. The take is one the beat analysis is
- * hearing, the worker has a clear grid for it, and the press lands within a
- * third of a beat and 300 ms of a whole beat count of at least two, which
- * has room for the seam after it. */
+ * to, or 0 when it stands as pressed. A take whose pattern repeats without a
+ * beat that fits it, or was closed far from the pattern's end, closes where
+ * the pattern ends nearest the press. Otherwise a take the worker has a clear
+ * grid for closes on the nearest whole beat count of at least two. However
+ * far the press is off, there is room for the seam after the line. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   if (!load_i32(&e->a_take_snap) || !e->ana_on || e->ana_track != ch ||
       !le_analysis_wanted(e, ch)) {
     return 0;
   }
+  const int32_t press = t->record_pos;
+  const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  int32_t end = 0;
+  if (le_analysis_line(e->analysis, &end)) {
+    if (fabs((double)end - press) < LE_TAKE_LINE_SLACK_S * rate ||
+        (int64_t)end + seam_xfade_frames(e) > e->max_loop_frames) {
+      return 0;
+    }
+    return end;
+  }
   float period = 0.0f;
   if (!le_analysis_grid(e->analysis, &period) || !(period > 0.0f)) return 0;
-  const int32_t press = t->record_pos;
   const int64_t beats = llround((double)press / period);
   if (beats < 2) return 0;
   const int64_t line = llround((double)beats * period);
-  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
-  double window = period / 3.0;
-  if (window > 0.3 * sr) window = 0.3 * sr;
-  const int64_t off = line - press;
-  if (off == 0 || (double)(off < 0 ? -off : off) > window) return 0;
+  if (line == press) return 0;
   if (line + seam_xfade_frames(e) > e->max_loop_frames) return 0;
   return (int32_t)line;
 }

@@ -1029,6 +1029,17 @@ class SettingsRepository {
   Future<void> saveRecDub({required bool value}) =>
       _store.setBool(_recDubKey, value: value);
 
+  static const String _autoLoopDetectionKey = 'looper.auto_loop_detection';
+
+  /// Whether a first loop stopped a little early or late is trimmed to its
+  /// beat (SEG-226). Defaults to `true`.
+  Future<bool> loadAutoLoopDetection() async =>
+      await _store.getBool(_autoLoopDetectionKey) ?? true;
+
+  /// Saves Auto loop detection.
+  Future<void> saveAutoLoopDetection({required bool value}) =>
+      _store.setBool(_autoLoopDetectionKey, value: value);
+
   static const String _rhythmTracksKey = 'looper.rhythm_tracks';
 
   /// Band's rhythm tracks (SEG-203), bit n for track n. Defaults to track 1.

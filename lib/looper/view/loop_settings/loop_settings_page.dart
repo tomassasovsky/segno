@@ -44,8 +44,8 @@ enum LoopSettingsTab {
 /// the top and three rows of three under it. The settings the board does not
 /// draw follow it in the same blocks, a scroll down: the tempo slider, ÷2,
 /// ×2 and Clear tempo, the record timings shorter than a bar, Follow tempo
-/// and Pitch, and Each track, which opens one track's own settings on this
-/// route.
+/// and Pitch, Each track, which opens one track's own settings on this
+/// route, and Auto loop detection (the SetupLoopDetect board).
 ///
 /// Every choice applies as it is made; nothing waits for a Save. A mode
 /// that cannot switch at once asks in the Loop mode sheet.
@@ -375,14 +375,23 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: kLoopBlockGap),
+            // Two lines of help and two in a track's button: the row grows
+            // with them at the Large text size, and is the board's at the
+            // normal one.
             SizedBox(
-              height: kLoopBlockRowHeight,
+              height:
+                  kLoopBlockRowHeight +
+                  4 *
+                      (MediaQuery.textScalerOf(context)
+                              .scale(SetupText.help(context).fontSize!) -
+                          SetupText.help(context).fontSize!),
               child: LoopBlockRow(
                 children: [
                   LoopBlockSpan(
-                    span: 3,
+                    span: 2,
                     child: LoopTracksBlock(onOpen: onTrack),
                   ),
+                  const LoopBlockSpan(child: LoopDetectionBlock()),
                 ],
               ),
             ),

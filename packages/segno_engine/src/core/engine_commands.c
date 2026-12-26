@@ -4365,6 +4365,15 @@ static void le_take_snap_build(float* dst, const float* src, const float* head,
   if (P >= 2 * n) le_seam_fold_head(dst, src + P, n);
 }
 
+/* How many tracks have content, or are about to (control thread). */
+static int le_tracks_with_content(le_engine* e) {
+  int busy = 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) ++busy;
+  }
+  return busy;
+}
+
 /* SEG-226: files the Undo entry of a snapped close (control thread, from the
  * event drain). The callback published the close at the block start after
  * it: the press's length P, the snapped length G, the live slot and the
@@ -4372,7 +4381,9 @@ static void le_take_snap_build(float* dst, const float* src, const float* head,
  * the as-pressed image is built in a free slot and filed as a LENGTH entry
  * that derives the tempo again from its length, so the first Undo returns
  * the take as pressed. A take that changed first (an overdub, a rec/dub
- * close, a Clear), or no free slot, leaves the snap without its entry. */
+ * close, a Clear), another track with content (le_take_snap_prune), or no
+ * free slot, leaves the snap without its entry. A snap whose take is gone
+ * already is not counted: there is no loop left to say it about. */
 static void le_take_snap_collect(le_engine* e) {
   const uint32_t seq =
       atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
@@ -4393,8 +4404,9 @@ static void le_take_snap_collect(le_engine* e) {
       load_i32(&t->lanes[0].a_live) != live ||
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev ||
       P <= 0 || n < 0 || n > e->snap_head_cap ||
-      t->undo_count >= LE_POOL_SLOTS) {
+      t->undo_count >= LE_POOL_SLOTS || le_tracks_with_content(e) > 1) {
     e->snap_rec_seen = seq; /* the take moved on: the snap stands alone */
+    if (st != LE_TRACK_EMPTY && st != LE_TRACK_RECORDING) e->take_snaps[ch]++;
     return;
   }
   /* Not while something is about to write or a tempo answer is pending:
@@ -4405,6 +4417,7 @@ static void le_take_snap_collect(le_engine* e) {
     return;
   }
   e->snap_rec_seen = seq;
+  e->take_snaps[ch]++; /* and take_snap_undos below, if its entry is filed */
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     const le_lane* ln = &t->lanes[l];
@@ -4487,6 +4500,7 @@ static void le_take_snap_collect(le_engine* e) {
   entry.start = 0; /* the playhead keeps its index, wrapped into P */
   entry.retempo = 1;
   t->undo_stack[t->undo_count++] = entry;
+  e->take_snap_undos[ch]++;
   le_publish_undo_depth(t);
 }
 
@@ -4495,11 +4509,7 @@ static void le_take_snap_collect(le_engine* e) {
  * dropped from the top of the Undo stack (its slot, on no stack, is free
  * again), so Undo goes on beneath it as if the snap had none. */
 static void le_take_snap_prune(le_engine* e) {
-  int busy = 0;
-  for (int32_t c = 0; c < e->track_count; ++c) {
-    if (le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) ++busy;
-  }
-  if (busy < 2) return;
+  if (le_tracks_with_content(e) < 2) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     if (t->length_pending || t->undo_count <= 0) continue;

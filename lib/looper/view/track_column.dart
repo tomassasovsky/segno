@@ -325,6 +325,10 @@ class TrackColumn extends StatelessWidget {
       ),
     };
 
+    // A message this track caused takes the meter's or the wave's place for as
+    // long as it is up (#1562), and steps aside for a queued action's cue. The
+    // Meters view keeps its segments, bars and layers, and the Rings view its
+    // whole ring, with the message under it.
     final body = switch (view) {
       TrackView.meters => TrackMeterBody(
         track: track,
@@ -333,25 +337,35 @@ class TrackColumn extends StatelessWidget {
         bars: bars,
         beats: beats,
         selected: selected,
+        queued: queued,
       ),
-      TrackView.waves => ReverseMarked(
-        reversed: track.reversed,
-        child: TrackWaveBody(
-          track: track,
-          state: meterState,
-          colour: colour,
-          bars: bars,
-        ),
-      ),
-      TrackView.rings => ReverseMarked(
-        reversed: track.reversed,
-        child: Center(
-          child: TrackRingBody(
+      TrackView.waves => TrackNotice(
+        channel: track.channel,
+        yields: queued,
+        child: ReverseMarked(
+          reversed: track.reversed,
+          child: TrackWaveBody(
             track: track,
             state: meterState,
             colour: colour,
             bars: bars,
-            beats: beats,
+          ),
+        ),
+      ),
+      TrackView.rings => TrackNotice(
+        channel: track.channel,
+        yields: queued,
+        under: TrackRingBody.size,
+        child: ReverseMarked(
+          reversed: track.reversed,
+          child: Center(
+            child: TrackRingBody(
+              track: track,
+              state: meterState,
+              colour: colour,
+              bars: bars,
+              beats: beats,
+            ),
           ),
         ),
       ),
@@ -458,22 +472,19 @@ class TrackColumn extends StatelessWidget {
                               control.selectTrack(track.channel);
                             }
                           },
-                          // A message this track caused takes the loop's
-                          // place for as long as it is up (#1562), and steps
-                          // aside for a queued action's cue.
-                          child: TrackNotice(
-                            channel: track.channel,
-                            yields: queued,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                body,
-                                // In the loop's corner, not the header: a
-                                // section's word chip leaves no room there.
-                                if (transpose != null)
-                                  Positioned(
-                                    left: gap,
-                                    bottom: gap,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              body,
+                              // In the loop's corner, not the header: a
+                              // section's word chip leaves no room there.
+                              if (transpose != null)
+                                Positioned(
+                                  left: gap,
+                                  bottom: gap,
+                                  child: TrackNoticeYield(
+                                    channel: track.channel,
+                                    yields: queued,
                                     child: TransposeChip(
                                       key: Key(
                                         'tracks_transpose_${track.channel}',
@@ -482,8 +493,8 @@ class TrackColumn extends StatelessWidget {
                                       status: transpose.status,
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -1089,6 +1100,7 @@ class TrackMeterBody extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.selected,
+    required this.queued,
     super.key,
   });
 
@@ -1109,6 +1121,9 @@ class TrackMeterBody extends StatelessWidget {
 
   /// Whether the track is selected, so an empty one shows its input.
   final bool selected;
+
+  /// Whether an action waits on the track: its cue wins over a message.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -1156,39 +1171,46 @@ class TrackMeterBody extends StatelessWidget {
             layers: track.layers,
           ),
         Expanded(
-          child: ReverseMarked(
-            reversed: track.reversed,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: ColoredBox(
-                color: context.stagePalette.well,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // The one part of the column a level tick redraws: the bar
-                    // follows this channel's peak itself (#646/#654/#832).
-                    TrackPeakMeter(
-                      channel: track.channel,
-                      color: gradient.top,
-                      bottomColor: gradient.bottom,
-                      hasContent: track.hasContent,
-                      // A stopped track's well is empty on the board
-                      // (`TrackMeter`: no level while stopped), so the level
-                      // falls with the engine's instead of holding.
-                      frozen: false,
-                      clipColor: looper.recordColor,
-                      source: source,
-                      scale: stageMeterFill,
-                    ),
-                    const MeterMarks(),
-                    if (empty && source == MeterSource.playback)
-                      _EmptyHint(text: l10n.stageTrackEmpty),
-                    if (state == LooperMeterState.stopped)
-                      _StoppedMark(
-                        key: Key('tracks_stopped_${track.channel}'),
-                        text: l10n.stageTrackStopped,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: ColoredBox(
+              color: context.stagePalette.well,
+              // The message takes the well alone (NoticeDetect, SEG-226).
+              child: TrackNotice(
+                channel: track.channel,
+                yields: queued,
+                child: ReverseMarked(
+                  reversed: track.reversed,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // The one part of the column a level tick redraws: the
+                      // bar follows this channel's peak itself
+                      // (#646/#654/#832).
+                      TrackPeakMeter(
+                        channel: track.channel,
+                        color: gradient.top,
+                        bottomColor: gradient.bottom,
+                        hasContent: track.hasContent,
+                        // A stopped track's well is empty on the
+                        // board (`TrackMeter`: no level while stopped),
+                        // so the level falls with the engine's instead
+                        // of holding.
+                        frozen: false,
+                        clipColor: looper.recordColor,
+                        source: source,
+                        scale: stageMeterFill,
                       ),
-                  ],
+                      const MeterMarks(),
+                      if (empty && source == MeterSource.playback)
+                        _EmptyHint(text: l10n.stageTrackEmpty),
+                      if (state == LooperMeterState.stopped)
+                        _StoppedMark(
+                          key: Key('tracks_stopped_${track.channel}'),
+                          text: l10n.stageTrackStopped,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
