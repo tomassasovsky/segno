@@ -8,6 +8,9 @@
  * A frame's bands are worked out two for each frame of sound while the next
  * one comes in, so no block has more to do than another but for the
  * transforms.
+ *
+ * Once all it holds has gone quiet it waits, and starts over with the next
+ * sound: a freezer that is on holds the start of that, not the quiet before.
  */
 #include <pthread.h>
 
@@ -23,7 +26,8 @@
 #define STRIKE_BANDS 192
 #define FLUXES 80
 #define NOTES 22
-#define TINY 1.0e-6f
+#define TINY 1.0e-6f /* quiet */
+#define CELL 32 /* frames; one that starts over does so at a multiple */
 
 enum { V_OFF, V_IN, V_FULL, V_IN_OUT, V_OUT };
 
@@ -53,6 +57,8 @@ typedef struct spectral_time {
   int32_t into;       /* this hop */
   int32_t bin;        /* the next band to work out */
   int32_t started;
+  int32_t asleep, cell; /* waits for a sound, and the frames into a cell */
+  int32_t still;        /* frames both sounds have been quiet for */
   float input, dry, wet, delay_dry, delay_wet, feedback;
   float squash[2], squash_down, squash_up;
   /* the freezer */
@@ -60,6 +66,7 @@ typedef struct spectral_time {
   int32_t voice; /* the one that follows the sound */
   int32_t frozen, asked;
   int32_t freezes; /* its switch as it was */
+  int32_t follows; /* the voice has followed the frame before */
   uint32_t queue, empty; /* a bit a frame, and one a voice */
   double phase, beats;
   float phase_before;
@@ -186,6 +193,16 @@ static int32_t spt_length(int32_t rate, float resolution) {
   return (rate > 48000 ? 1024 : 512) << (int32_t)resolution;
 }
 
+/* The frames after which nothing it holds is still to come. */
+static int32_t spt_quiet(int32_t n) { return KEPT * (n / 4) + n; }
+
+/* A little longer, so that whoever stops running it once it has been quiet
+ * leaves it waiting for the next sound. */
+static int32_t spt_holds(int32_t rate, const float* v) {
+  const int32_t n = spt_length(rate, v[LE_IFX_SPT_RESOLUTION]);
+  return spt_quiet(n) + n;
+}
+
 static int32_t spt_latency(int32_t rate, const float* v) {
   if (v[LE_IFX_SPT_DRY_AT_ONCE] != 0.0f) return 0;
   const int32_t n = spt_length(rate, v[LE_IFX_SPT_RESOLUTION]);
@@ -249,7 +266,7 @@ static void freezer_reset(spectral_time* d) {
   d->fade[1].state = V_FULL;
   d->empty = (1u << VOICES) - 1u;
   d->queue = 0;
-  d->frozen = 0;
+  d->frozen = d->follows = 0;
   d->asked = spt_is(d, LE_IFX_SPT_FREEZE) && !spt_is(d, LE_IFX_SPT_RETRIGGER);
 }
 
@@ -310,6 +327,16 @@ static void unfreeze(spectral_time* d) {
   }
 }
 
+/* Sounds that go in and out end by themselves; one that was held in another
+ * way would stay for good, so it goes out now. */
+static void end_held(spectral_time* d) {
+  const float frames = spt_kept(d, LE_IFX_SPT_FADE_OUT) * d->pace;
+  for (int32_t k = 0; k < VOICES; ++k) {
+    spt_fade* f = &d->fade[k];
+    if (k != d->voice && (f->state == V_FULL || f->state == V_IN)) fade_to(f, 0.0f, frames, V_OUT);
+  }
+}
+
 /* Whether an interval ends with this frame. */
 static int spt_turn(spectral_time* d) {
   const float now = (float)d->phase;
@@ -333,7 +360,9 @@ static int spt_turn(spectral_time* d) {
 static void freezer_frame(spectral_time* d, int struck) {
   const int on = spt_is(d, LE_IFX_SPT_FREEZE), sync = spt_is(d, LE_IFX_SPT_RETRIGGER_SYNC);
   /* what followed the sound through the frame before has it now */
-  if (d->started) d->empty &= ~(1u << d->voice);
+  if (d->follows) d->empty &= ~(1u << d->voice);
+  d->follows = 1;
+  if (spt_is(d, LE_IFX_SPT_RETRIGGER) && spt_is(d, LE_IFX_SPT_FADE)) end_held(d);
   const int turn = spt_turn(d);
   if (!on && d->frozen) unfreeze(d);
   if (on) {
@@ -613,6 +642,10 @@ static void spt_split(spectral_time* d) {
 }
 
 static void spt_hop(spectral_time* d) {
+  if (d->still >= spt_quiet(d->n)) {
+    d->asleep = 1;
+    return;
+  }
   if (d->started) spt_join(d);
   spt_split(d);
   int sharp = 0, struck = 0;
@@ -646,6 +679,7 @@ static void spt_run(spectral_time* d, float* left, float* right, int32_t frames)
   const int32_t late = spt_is(d, LE_IFX_SPT_DRY_AT_ONCE) ? 0 : d->n + d->hop;
   for (int32_t i = 0; i < frames; ++i) {
     float* x[2] = {&left[i], &right[i]};
+    float peak = fmaxf(fabsf(left[i]), fabsf(right[i]));
     const int32_t at = (d->at + i) & ring, dry_at = (d->dry_at + i) & dry_ring;
     for (int k = 0; k < 2; ++k) {
       d->late[dry_at][k] = *x[k];
@@ -656,7 +690,9 @@ static void spt_run(spectral_time* d, float* left, float* right, int32_t frames)
       const float to = -0.999999f * fmaxf(db, 0.0f);
       d->squash[k] += (to < d->squash[k] ? d->squash_down : d->squash_up) * (to - d->squash[k]);
       *x[k] = d->dry * d->late[(dry_at - late) & dry_ring][k] + d->wet * wet * fx_db(d->squash[k]);
+      peak = fmaxf(peak, fabsf(*x[k]));
     }
+    d->still = peak < TINY ? d->still + 1 : 0;
   }
   d->at = (d->at + frames) & ring;
   d->dry_at = (d->dry_at + frames) & dry_ring;
@@ -701,14 +737,15 @@ static size_t spt_place(spectral_time* d, int32_t rate) {
 
 static size_t spt_size(int32_t sample_rate) { return spt_place(NULL, sample_rate); }
 
-static int spt_reset(void* p) {
-  spectral_time* d = (spectral_time*)p;
+/* Over with a sound, from the start of its cell. */
+static void spt_wake(spectral_time* d) {
   for (int k = 0; k < 2; ++k) {
     memset(d->in[k], 0, sizeof(float) * (size_t)d->n);
     memset(d->out[k], 0, sizeof(float) * (size_t)d->n);
   }
   memset(d->late, 0, sizeof(d->late[0]) * 2 * (size_t)d->n);
-  d->at = d->dry_at = d->into = d->bin = d->started = 0;
+  d->at = d->dry_at = d->into = d->cell;
+  d->bin = d->started = d->still = d->asleep = 0;
   d->squash[0] = d->squash[1] = 0.0f;
   d->phase = d->beats = 0.0;
   d->phase_before = 0.0f;
@@ -718,6 +755,12 @@ static int spt_reset(void* p) {
   freezer_reset(d);
   strikes_reset(d);
   delay_reset(d);
+}
+
+static int spt_reset(void* p) {
+  spectral_time* d = (spectral_time*)p;
+  d->asleep = 1;
+  d->cell = 0;
   return 1;
 }
 
@@ -778,8 +821,19 @@ static void spt_process(void* p, float* left, float* right, int32_t frames) {
     const int32_t n = at + fx_glide_run(&d->v, frames - at, &moved);
     if (moved) spt_levels(d);
     while (at < n) {
+      if (d->asleep) {
+        const int32_t from = at;
+        while (at < n && fmaxf(fabsf(left[at]), fabsf(right[at])) < TINY) {
+          left[at] = right[at] = 0.0f;
+          ++at;
+        }
+        d->cell = (d->cell + at - from) % CELL;
+        if (at == n) break;
+        spt_wake(d);
+      }
       const int32_t rest = d->hop - d->into, m = n - at < rest ? n - at : rest;
       spt_run(d, &left[at], &right[at], m);
+      d->cell = (d->cell + m) % CELL;
       at += m;
     }
   }
@@ -797,4 +851,5 @@ const le_inst_fx le_ifx_spectral_time = {
     .reset = spt_reset,
     .process = spt_process,
     .latency = spt_latency,
+    .holds = spt_holds,
 };

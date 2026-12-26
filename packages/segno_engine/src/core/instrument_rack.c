@@ -22,10 +22,8 @@
 /* A chain sleeps, costing nothing until its next note, once what it plays
  * has stayed under this... */
 #define RACK_QUIET 1e-6f
-/* ...for this long, seconds: longer than the gap between two repeats of an
- * effect that keeps sound (a delay). */
+/* ...for this long, seconds, or for as long as its effects keep sound. */
 #define RACK_QUIET_PLAIN 0.1f
-#define RACK_QUIET_KEEPS 10.0f
 /* A return's input holds this many frames, in a ring: the chunk it plays, and
  * after that what a return that runs later plays into it, heard RACK_CHUNK
  * frames late whatever the chunks' lengths. */
@@ -209,8 +207,9 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
   le_fx_strip_free(c->strip);
   c->strip = strip;
   c->latency = le_fx_strip_latency(strip);
-  c->quiet_max = (int32_t)((le_fx_strip_keeps(strip) ? RACK_QUIET_KEEPS : RACK_QUIET_PLAIN) *
-                           (float)r->sample_rate);
+  const int32_t plain = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
+  const int32_t keeps = le_fx_strip_keeps(strip);
+  c->quiet_max = keeps > plain ? keeps : plain;
   return LE_OK;
 }
 

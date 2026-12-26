@@ -650,6 +650,10 @@ rules follow the Looper X.
   a rack holds its other chains back to match. A preset can leave the dry sound
   on time.
 - Intervals in note values start when the sound does, not at the song's place.
+- Once all it holds has long been quiet it waits and starts over with the next
+  sound, so a preset saved frozen holds the first note, not the silence before.
+- A rack's chain stays awake for as long as its effects can still repeat
+  something, 32 seconds with the longest of these delays, not ten.
 - One takes 32 MB, whatever its settings. It has not been timed on the pedal;
   on the Mac it takes under 0.5% of a core.
 

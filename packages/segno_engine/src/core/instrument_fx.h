@@ -52,6 +52,9 @@ typedef struct le_inst_fx {
   /* The frames it plays behind what it is handed, its dry sound with them,
    * at these clamped values; NULL for none. */
   int32_t (*latency)(int32_t sample_rate, const float* values);
+  /* The frames it can play nothing for before sound it keeps comes out, at
+   * these clamped values; NULL where that is never ten seconds. */
+  int32_t (*holds)(int32_t sample_rate, const float* values);
 } le_inst_fx;
 
 /* The entry for `id`, or NULL when it names no effect. */
@@ -67,8 +70,9 @@ typedef struct le_fx_strip le_fx_strip;
 int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
                         const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out);
 
-/* Whether any of its effects keeps sound to play later (a delay). */
-int le_fx_strip_keeps(const le_fx_strip* s);
+/* The frames it can play nothing for before sound it keeps (a delay) comes
+ * out; 0 when none of its effects keeps any. */
+int32_t le_fx_strip_keeps(const le_fx_strip* s);
 
 /* The frames it plays behind what it was handed, at the values it was built
  * with; NULL is none. */

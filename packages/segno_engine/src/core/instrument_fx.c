@@ -139,6 +139,9 @@ LE_EXPORT int32_t le_inst_fx_defaults(int32_t effect, float* out, int32_t count)
 
 /* ---- the strip ---- */
 
+/* Longer than any effect without a `holds` plays nothing before a repeat. */
+#define KEEPS_SECONDS 10
+
 typedef struct fx_entry {
   const le_inst_fx* fx;
   void* d;
@@ -160,6 +163,7 @@ struct le_fx_strip {
   int32_t count;
   int32_t fade; /* the frames a change fades over (5 ms) */
   int32_t latency; /* of its effects that were on when it was built */
+  int32_t keeps;   /* le_fx_strip_keeps */
   fx_entry e[]; /* `count`, then the instances */
 };
 
@@ -171,12 +175,7 @@ void le_fx_strip_free(le_fx_strip* s) {
   le_rt_free(s);
 }
 
-int le_fx_strip_keeps(const le_fx_strip* s) {
-  for (int32_t i = 0; i < s->count; ++i) {
-    if (s->e[i].fx->reset != NULL) return 1;
-  }
-  return 0;
-}
+int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
 
 int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
 
@@ -236,6 +235,9 @@ int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t cou
     }
     e->on = e->target = v[0];
     if (v[0] != 0.0f && e->fx->latency != NULL) strip->latency += e->fx->latency(sample_rate, v);
+    /* those of ten seconds at the most share them */
+    if (e->fx->reset != NULL && strip->keeps == 0) strip->keeps = KEEPS_SECONDS * sample_rate;
+    if (e->fx->holds != NULL) strip->keeps += e->fx->holds(sample_rate, v);
     e->fx->init(e->d, sample_rate, v);
     if (sounds != NULL && sounds[i].frames > 0) {
       e->loaded = e->fx->load(sample_rate, v, &sounds[i]);

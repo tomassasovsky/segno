@@ -3442,6 +3442,93 @@ static void test_instrument_fx_spectral_time_freeze(void) {
   free(d);
 }
 
+/* A freeze that is on before there is any sound holds the start of the first
+ * one, and once that is over and all has long been quiet, of the next. */
+static void test_instrument_fx_spectral_time_waits(void) {
+  printf("test_instrument_fx_spectral_time_waits\n");
+  enum { N = 48000, SPT = LE_INST_FX_SPECTRAL_TIME, PIECE = 256 };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  static const ifx_setting set[] = {
+      {LE_IFX_SPT_DELAY, 0}, {LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}};
+  float v[LE_IFX_SPT_PARAMS];
+  spt_settings(v, set, 3);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  e->init(d, 48000, v);
+  static float want[2][N];
+  for (int turn = 0; turn < 3; ++turn) {
+    /* a tone after half a second of nothing, the last one at once */
+    const int32_t from = turn < 2 ? 24000 : 0;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < 12000; ++i) {
+      g_ifx_in[0][from + i] = g_ifx_in[1][from + i] = 0.4f * cosf((float)i * 0.05f);
+    }
+    for (int32_t at = 0; at < N; at += PIECE) spt_go(d, at, N - at < PIECE ? N - at : PIECE);
+    CHECK(ifx_peak(g_ifx_out, from + 64) < 1e-6f);
+    const double held = ifx_energy(g_ifx_out, 40000, 44000), tone = 4000.0 * 0.16;
+    /* its window was not full yet */
+    CHECK(held > 0.2 * tone && held < 0.5 * tone);
+    if (turn == 0) memcpy(want, g_ifx_out, sizeof(want));
+    if (turn == 1) CHECK(memcmp(want, g_ifx_out, sizeof(want)) == 0);
+    if (turn == 2) {
+      for (int32_t i = 0; i < 24000; i += 97) CHECK(g_ifx_out[0][i] == want[0][24000 + i]);
+    }
+    /* let go of, it falls quiet, and in six seconds it waits again */
+    v[LE_IFX_SPT_FREEZE] = 0.0f;
+    e->set_values(d, v);
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int second = 0; second < 7; ++second) spt_go(d, 0, N);
+    CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+    v[LE_IFX_SPT_FREEZE] = 1.0f;
+    e->set_values(d, v);
+  }
+  free(d);
+}
+
+/* What was held before the freezer was switched off, or in another of its
+ * ways, is not heard again. */
+static void test_instrument_fx_spectral_time_lets_go(void) {
+  printf("test_instrument_fx_spectral_time_lets_go\n");
+  enum { N = 48000, SPT = LE_INST_FX_SPECTRAL_TIME };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  for (int way = 0; way < 3; ++way) {
+    static const ifx_setting set[] = {{LE_IFX_SPT_DELAY, 0}, {LE_IFX_SPT_FREEZER, 1}};
+    float v[LE_IFX_SPT_PARAMS];
+    spt_settings(v, set, 2);
+    v[LE_IFX_SPT_FREEZE] = way > 0;
+    v[LE_IFX_SPT_RETRIGGER] = way > 1;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < 12000; ++i) {
+      g_ifx_in[0][i] = g_ifx_in[1][i] = 0.4f * cosf((float)i * 0.05f);
+    }
+    memset(d, 0, e->size(48000));
+    e->init(d, 48000, v);
+    spt_go(d, 0, 10000);
+    if (way == 0) {
+      /* off within the tone, and on, frozen, after it */
+      v[LE_IFX_SPT_FREEZER] = 0.0f;
+      e->set_values(d, v);
+      spt_go(d, 10000, 10000);
+      v[LE_IFX_SPT_FREEZER] = v[LE_IFX_SPT_FREEZE] = 1.0f;
+      e->set_values(d, v);
+      spt_go(d, 20000, N - 20000);
+      CHECK(ifx_energy(g_ifx_out, 20000, N) < 1e-6);
+      continue;
+    }
+    v[LE_IFX_SPT_RETRIGGER] = v[LE_IFX_SPT_FADE] = 1.0f;
+    e->set_values(d, v);
+    spt_go(d, 10000, 4000);
+    v[LE_IFX_SPT_FREEZE] = 0.0f;
+    e->set_values(d, v);
+    spt_go(d, 14000, N - 14000);
+    CHECK(ifx_energy(g_ifx_out, 1000, 10000) > 100.0);
+    CHECK(ifx_energy(g_ifx_out, 24000, N) < 1e-6);
+  }
+  free(d);
+}
+
 /* Started over, by a reset or by another size of its bands, it plays as a new
  * one does, whatever it held. */
 static void test_instrument_fx_spectral_time_anew(void) {
@@ -3613,6 +3700,8 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_roar_any();
   test_instrument_fx_spectral_time();
   test_instrument_fx_spectral_time_freeze();
+  test_instrument_fx_spectral_time_waits();
+  test_instrument_fx_spectral_time_lets_go();
   test_instrument_fx_spectral_time_anew();
   test_instrument_fx_spectral_time_any();
   test_instrument_fx_convolver();
