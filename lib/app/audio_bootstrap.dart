@@ -144,6 +144,18 @@ Future<AutoStartResult> _tryAutoStartEngine({
       settings: settings,
     );
     AppLog.info('audio auto-start: first run started=$started');
+    if (started) {
+      final setup = await mixSettings.loadInterface();
+      // Audio stays on: nothing is saved for the interface until it loads,
+      // and the next edit tries again.
+      if (!setup.isOk) {
+        AppLog.error(
+          'audio auto-start: saved interface setup not loaded '
+          'status=${setup.status.name} result=${setup.engineResult?.name} '
+          'error=${setup.error}',
+        );
+      }
+    }
     return (started: started, recoveryConfig: null);
   }
   // Console heal: empty persisted ids lock every boot onto the system default.

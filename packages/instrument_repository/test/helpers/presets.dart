@@ -79,18 +79,8 @@ Map<String, String> deviceStored(String device, {double shift = 0}) => {
 
 /// A device preset file's bytes: [device] storing [stored] as `<Manual>`
 /// values, each inside the elements its name's path gives.
-List<int> devicePreset(String device, Map<String, String> stored) {
-  final root = <String, Object>{};
-  for (final MapEntry(:key, :value) in stored.entries) {
-    final path = key.split('/');
-    var group = root;
-    for (final name in path.take(path.length - 1)) {
-      group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
-    }
-    group[path.last] = value;
-  }
-  return _gzipped('<$device><LomId Value="0" />${_markup(root)}</$device>');
-}
+List<int> devicePreset(String device, Map<String, String> stored) =>
+    _gzipped('<$device><LomId Value="0" />${_markup(_tree(stored))}</$device>');
 
 /// A sample player preset file's bytes: [device] storing [stored] as
 /// [devicePreset] does, and one sample zone for each of [zones], storing its
@@ -100,29 +90,30 @@ List<int> samplerPreset(
   Map<String, String> stored,
   List<Map<String, String>> zones,
 ) {
-  Map<String, Object> tree(Map<String, String> values) {
-    final root = <String, Object>{};
-    for (final MapEntry(:key, :value) in values.entries) {
-      final path = key.split('/');
-      var group = root;
-      for (final name in path.take(path.length - 1)) {
-        group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
-      }
-      group[path.last] = value;
-    }
-    return root;
-  }
-
   final parts = [
     for (final zone in zones)
-      '<MultiSamplePart Id="0">${_markup(tree(zone))}</MultiSamplePart>',
+      '<MultiSamplePart Id="0">${_markup(_tree(zone))}</MultiSamplePart>',
   ].join();
-  final body = _markup(tree(stored)).replaceFirst(
+  final body = _markup(_tree(stored)).replaceFirst(
     '<Player>',
     '<Player><MultiSampleMap><SampleParts>$parts</SampleParts>'
         '</MultiSampleMap>',
   );
   return _gzipped('<$device><LomId Value="0" />$body</$device>');
+}
+
+/// [values] as elements, one inside another at each `/` of a name.
+Map<String, Object> _tree(Map<String, String> values) {
+  final root = <String, Object>{};
+  for (final MapEntry(:key, :value) in values.entries) {
+    final path = key.split('/');
+    var group = root;
+    for (final name in path.take(path.length - 1)) {
+      group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
+    }
+    group[path.last] = value;
+  }
+  return root;
 }
 
 /// [group]'s elements; a connection is one element name with its target in
@@ -193,7 +184,7 @@ String rackChain(
 /// A chain's device [device] storing [stored].
 String chainDevice(String device, Map<String, String> stored) =>
     '<AbletonDevicePreset Id="0"><Device><$device Id="0">'
-    '<LomId Value="0" />${_markup(stored)}</$device></Device>'
+    '<LomId Value="0" />${_markup(_tree(stored))}</$device></Device>'
     '</AbletonDevicePreset>';
 
 /// Every parameter of the effect [device] as a preset stores it, invented:

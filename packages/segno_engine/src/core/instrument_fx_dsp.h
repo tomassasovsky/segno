@@ -23,6 +23,20 @@ extern const le_inst_fx le_ifx_channel_eq;
 extern const le_inst_fx le_ifx_chorus;
 extern const le_inst_fx le_ifx_phaser;
 extern const le_inst_fx le_ifx_limiter;
+extern const le_inst_fx le_ifx_eq_eight;
+extern const le_inst_fx le_ifx_utility;
+extern const le_inst_fx le_ifx_compressor;
+extern const le_inst_fx le_ifx_drum_buss;
+extern const le_inst_fx le_ifx_echo;
+extern const le_inst_fx le_ifx_redux;
+extern const le_inst_fx le_ifx_glue;
+extern const le_inst_fx le_ifx_eq_three;
+extern const le_inst_fx le_ifx_hybrid;
+extern const le_inst_fx le_ifx_overdrive;
+extern const le_inst_fx le_ifx_pedal;
+extern const le_inst_fx le_ifx_old_chorus;
+extern const le_inst_fx le_ifx_auto_pan;
+extern const le_inst_fx le_ifx_shifter;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -65,6 +79,25 @@ static inline float fx_tan_half(float w) {
 static inline float fx_sin(float v) {
   const float s = v * v;
   return v * (((-0.00018284567f * s + 0.008304825f) * s - 0.16664949f) * s + 0.99999833f);
+}
+
+/* `v` as it is up to 0.7, then bent to end at 1 from 2 on. */
+static inline float fx_soft_clip(float v) {
+  float a = fabsf(v);
+  if (a < 0.7079f) return v;
+  if (a > 2.0f) a = 2.0f;
+  const float y = (((1.5589f - 0.2274f * a) * a - 4.0289f) * a + 4.6832f) * a - 1.0843f;
+  return copysignf(y, v);
+}
+
+/* The Bessel function a Kaiser window is made of, I0. Not on the audio thread. */
+static inline double fx_bessel(double x) {
+  double sum = 1.0, term = 1.0;
+  for (int k = 1; k < 64 && term > 1e-17 * sum; ++k) {
+    term *= (x * 0.5 / k) * (x * 0.5 / k);
+    sum += term;
+  }
+  return sum;
 }
 
 /* `v` as a logarithmic parameter over lo..hi keeps it: through its place in
