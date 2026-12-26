@@ -190,10 +190,14 @@ void main() {
         InstrumentEffectValues(effect, engine.instrumentEffectDefaults(effect)),
     ];
     expect(effects.every((e) => e.isComplete), isTrue);
-    expect(
-      engine.setInstrumentEffects(slot: 0, effects: effects),
-      EngineResult.ok,
-    );
+    // More than one slot takes: the later ones first, and then the others.
+    final split = effects.length - kInstrumentEffectsMax;
+    for (final some in [effects.sublist(split), effects.sublist(0, split)]) {
+      expect(
+        engine.setInstrumentEffects(slot: 0, effects: some),
+        EngineResult.ok,
+      );
+    }
     expect(
       engine.setInstrumentEffectParams(slot: 0, index: 0, values: effects[0]),
       EngineResult.ok,
