@@ -32,14 +32,7 @@ ReadoutTakeover readoutTakeoverOf(
   PerformanceReadout readout, {
   bool footModeChanged = false,
 }) {
-  final sectionDue =
-      readout.song &&
-      readout.songNext >= 0 &&
-      readout.songBeatsLeft > 0 &&
-      readout.songBeatsLeft <= readout.tsNum;
-  final trackDue =
-      readout.waitBeatsLeft > 0 && readout.waitBeatsLeft <= readout.tsNum;
-  if (readout.countInBeatsLeft > 0 || sectionDue || trackDue) {
+  if (readout.countInBeatsLeft > 0 || readout.sectionDue || readout.waitDue) {
     return ReadoutTakeover.countdown;
   }
   if (readout.mode == 'tuner' && readout.views.follow) {

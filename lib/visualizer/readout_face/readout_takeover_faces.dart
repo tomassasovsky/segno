@@ -24,7 +24,7 @@ class ReadoutCountdown extends StatelessWidget {
     final countIn = readout.countInBeatsLeft > 0;
     // The selected track's own start or stop: a section change that is due
     // says more.
-    final section = readout.songNext >= 0 && readout.songBeatsLeft > 0;
+    final section = readout.sectionDue;
     final waiting = countIn || section ? null : readout.selected;
     final starts = waiting?.wait == TrackWait.start.name;
     final beats = countIn

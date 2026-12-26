@@ -43,7 +43,7 @@ bool isParked(LooperState looper) {
   for (final t in looper.tracks) {
     if (!t.hasContent) continue;
     anyContent = true;
-    if (t.isRunning || t.wait == TrackWait.start) return false;
+    if (t.isRunning || t.waitsToStart) return false;
   }
   return anyContent;
 }
@@ -92,7 +92,7 @@ bool showsSectionQueue(LooperState looper, InteractionMode mode) =>
 /// and Mute mode, green as a waiting section is, whatever its mute.
 bool showsStartWait(LooperState looper, ControlState overlay, int channel) =>
     overlay.mode.isPlateState &&
-    looper.tracks.elementAtOrNull(channel)?.wait == TrackWait.start;
+    (looper.tracks.elementAtOrNull(channel)?.waitsToStart ?? false);
 
 /// The footswitch that shows [queuedSongTrack], or with none the first track
 /// on the plate that waits to start ([showsStartWait]; they all start
@@ -311,6 +311,7 @@ PedalStateFrame projectFrame(
   FadeDurations? fadeDurations,
   TempoState tempoSettings = const TempoState(),
   bool overdubRed = false,
+  bool stopsTracks = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
   final onSessions = overlay.mode == InteractionMode.sessions;
@@ -366,6 +367,7 @@ PedalStateFrame projectFrame(
     fadeDurations: fadeDurations,
     tempoSettings: tempoSettings,
     backing: backing,
+    stopsTracks: stopsTracks,
   );
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
@@ -730,6 +732,7 @@ Set<PedalButton> usablePedals(
   FadeDurations? fadeDurations,
   TempoState tempoSettings = const TempoState(),
   FootBackingProjection? backing,
+  bool stopsTracks = false,
 }) {
   final mode = overlay.mode;
   final bank = overlay.activeBank;
@@ -737,7 +740,7 @@ Set<PedalButton> usablePedals(
     PedalButton.recPlay =>
       // Mute mode's only brings loops back.
       mode != InteractionMode.mute || looper.hasContent,
-    PedalButton.stop => _stopActs(looper, overlay),
+    PedalButton.stop => _stopActs(looper, overlay, stopsTracks: stopsTracks),
     PedalButton.undo =>
       looper.canUndo(overlay.cursor) ||
           (looper.tracks.elementAtOrNull(overlay.cursor)?.canRedo ?? false),
@@ -837,25 +840,29 @@ Set<PedalButton> usablePedals(
   return PedalButton.values.where(usable).toSet();
 }
 
-/// Whether Stop has something to stop: in Record mode the armed track, and
-/// anywhere else every running loop.
-bool _stopActs(LooperState looper, ControlState overlay) {
+/// Whether Stop has something to stop: in Record mode the armed track, which
+/// it mutes or, with [stopsTracks], stops; anywhere else every running loop.
+bool _stopActs(
+  LooperState looper,
+  ControlState overlay, {
+  required bool stopsTracks,
+}) {
   if (looper.transport.countingIn) return true;
   if (overlay.mode != InteractionMode.record) {
     return looper.songWaitingSection != null ||
         looper.tracks.any(
           (track) =>
-              track.hasContent &&
-              (track.isRunning || track.wait == TrackWait.start),
+              track.hasContent && (track.isRunning || track.waitsToStart),
         );
   }
   final track = looper.tracks.elementAtOrNull(overlay.cursor);
   return track != null &&
-      (track.isCapturing ||
-          track.pending ||
+      (track.pending ||
           track.pendingLaunch != null ||
           track.wait != null ||
-          track.hasContent && !track.muted);
+          (stopsTracks
+              ? track.isActive
+              : track.isCapturing || track.hasContent && !track.muted));
 }
 
 /// Whether Mute mode's press on [channel] does something: it holds a take or

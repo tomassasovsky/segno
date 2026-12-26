@@ -335,6 +335,13 @@ class PerformanceReadout extends Equatable {
   /// own end (SEG-201), `0` while it waits for neither.
   final int waitBeatsLeft;
 
+  /// Whether the waiting Song section starts within the bar.
+  bool get sectionDue =>
+      song && songNext >= 0 && songBeatsLeft > 0 && songBeatsLeft <= tsNum;
+
+  /// Whether the selected track starts or stops within the bar.
+  bool get waitDue => waitBeatsLeft > 0 && waitBeatsLeft <= tsNum;
+
   /// The views the readout swipes through, and the one it starts on.
   final ReadoutViews views;
 

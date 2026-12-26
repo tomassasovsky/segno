@@ -2901,14 +2901,16 @@ class LooperRepository {
   }
 
   /// The beats left, at least 1, before track [channel]'s pass ends as it
-  /// plays now: what a stop at its end waits for (SEG-201). `0` without a
-  /// tempo or a length to count.
+  /// plays now: what a stop at its end waits for (SEG-201). Counted on the
+  /// loop's own beats where it has them, else on the tempo. `0` without a
+  /// beat or a length to count.
   int beatsToPassEnd(int channel) {
     final pass = passSeconds(channel);
-    final bpm = state.transport.tempoBpm;
+    final looper = state;
+    final bpm = looper.loopBpm ?? looper.transport.tempoBpm;
     if (pass == null || bpm <= 0) return 0;
     final at = playhead.track(channel);
-    final left = state.tracks[channel].reversed ? at : 1 - at;
+    final left = looper.tracks[channel].reversed ? at : 1 - at;
     return math.max(1, (left * pass * bpm / 60).ceil());
   }
 

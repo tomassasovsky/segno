@@ -736,11 +736,7 @@ Future<void> openWithConfirm(
   final library = context.read<LibraryCubit>();
   final l10n = context.l10n;
   final interrupts = context.read<LooperBloc>().state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.isCapturing ||
-        t.pending ||
-        t.pendingLaunch != null,
+    (t) => t.isActive || t.pending || t.pendingLaunch != null,
   );
   if (interrupts) {
     final confirmed = await showConfirmSheet(

@@ -29,17 +29,7 @@ bool playAllTracks(
       accepted = false;
       continue;
     }
-    // A Play on a track that already waits to start calls that off, and one
-    // on a section that sounds, or waits to follow another, calls off the
-    // request behind it.
-    if (track.wait == TrackWait.start) continue;
-    if (channel == section &&
-        track.wait == null &&
-        (track.isRunning ||
-            track.isCapturing ||
-            channel == state.songWaitingSection)) {
-      continue;
-    }
+    if (state.playCallsOff(channel)) continue;
     if (!looper.play(channel: channel, aligned: aligned).isOk) {
       accepted = false;
     }

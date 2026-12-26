@@ -510,16 +510,11 @@ class ControlTransitionRule {
   final String? Function(LooperTransition t) check;
 }
 
-/// Whether the transport is HELD: no track is playing, recording, or
-/// overdubbing, so the engine's loop clock sits at the top. Deliberately
+/// Whether the transport is HELD: no track is playing, recording, overdubbing
+/// or waiting to start, so the engine's loop clock sits at the top. Deliberately
 /// wider than [_parked] (which ignores `recording` — a lone defining take
 /// reads as "parked" to the LEDs but the transport is very much active).
-bool _transportHeld(LooperState s) => !s.tracks.any(
-  (t) =>
-      t.state == TrackState.playing ||
-      t.state == TrackState.overdubbing ||
-      t.state == TrackState.recording,
-);
+bool _transportHeld(LooperState s) => !s.isPlaying;
 
 bool _running(Track t) =>
     t.state == TrackState.playing ||
