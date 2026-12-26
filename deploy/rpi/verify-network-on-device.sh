@@ -105,6 +105,7 @@ check "NetworkManager lifted the block on wlan" 0 "\$(for d in /sys/class/rfkill
 check "brcmfmac options (firmware-nonfree)" "options brcmfmac roamoff=1 feature_disable=0x282000" "\$(grep -h '^options brcmfmac' /etc/modprobe.d/*.conf)"
 check "no dnsmasq service (Pi OS has only the program)" disabled "\$(systemctl is-enabled dnsmasq 2>/dev/null)"
 check "avahi publishes the workstation (pi-gen)" "publish-workstation=yes" "\$(grep '^publish-workstation=' /etc/avahi/avahi-daemon.conf)"
+check "avahi announces the console to the companion app" yes "\$(journalctl -b -u avahi-daemon -o cat | grep -q '/segno\.service) successfully established' && echo yes || echo no)"
 look "DNS (systemd-resolved; Pi OS has NetworkManager write resolv.conf)" "\$(readlink /etc/resolv.conf) \$(grep '^nameserver' /etc/resolv.conf | tr '\n' ' ')"
 look "saved Wi-Fi networks (name:uuid:autoconnect)" "\$(nmcli -t -f NAME,UUID,TYPE,AUTOCONNECT connection show | awk -F: '\$3 == "802-11-wireless" { print \$1 ":" \$2 ":" \$4 }' | tr '\n' ' ')"
 look "wlan0" "\$(wifi_state)"
@@ -118,7 +119,9 @@ EOF
   key_mgmt=WPA2-PSK while connected. The saved networks are the ones the iwd
   image had, with the same UUIDs (e6f358ff-... MyHouseWTF_es_2.4G,
   9f8d2302-... MyPhoneWTF). The state files include secret_key and
-  timestamps.
+  timestamps. From a computer on the same network,
+  `avahi-browse -rt _segno._tcp` (Linux) or `dns-sd -B _segno._tcp` (Mac)
+  lists the console.
 EXPECT
 }
 
