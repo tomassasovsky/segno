@@ -53,6 +53,7 @@ extern const le_inst_fx le_ifx_roar;
 extern const le_inst_fx le_ifx_spectral_time;
 extern const le_inst_fx le_ifx_vocoder;
 extern const le_inst_fx le_ifx_resonators;
+extern const le_inst_fx le_ifx_corpus;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 

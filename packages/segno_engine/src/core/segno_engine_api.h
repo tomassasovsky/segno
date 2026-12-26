@@ -7097,6 +7097,7 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
 #define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
 #define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
+#define LE_INST_FX_CORPUS 39 /* le_ifx_corpus_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8185,6 +8186,48 @@ typedef enum le_ifx_resonators_param {
   LE_IFX_RSN_GAIN_5 = LE_IFX_RSN_GAIN_2 + 12, /* the others in the same order */
   LE_IFX_RSN_PARAMS
 } le_ifx_resonators_param;
+
+/* LE_INST_FX_CORPUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_corpus_param {
+  LE_IFX_CRP_ON = 0,
+  LE_IFX_CRP_TYPE, /* beam, marimba, string, membrane, plate, pipe, tube, 0..6; 0 */
+  LE_IFX_CRP_QUALITY, /* 4, 16, 30 or 70 modes, 0..3; 2 */
+  LE_IFX_CRP_DECAY, /* 0..1, 0.5 */
+  LE_IFX_CRP_OFF_DECAY, /* while GATE waits for a note, 0..1, 0 */
+  LE_IFX_CRP_MATERIAL, /* -1..1, 0 */
+  LE_IFX_CRP_BRIGHTNESS, /* -1..1, 0 */
+  LE_IFX_CRP_INHARMONICS, /* -1..1, 0 */
+  LE_IFX_CRP_RATIO, /* of a membrane's or plate's sides, 0..1, 0.5 */
+  LE_IFX_CRP_RADIUS, /* a pipe's or tube's, 0..1, 0.5 */
+  LE_IFX_CRP_OPENING, /* a pipe's, 0..1, 1 */
+  LE_IFX_CRP_TUNE, /* 0..1, 0.5 */
+  LE_IFX_CRP_NOTES, /* tuned by notes, of which none come: the lowest; 0 */
+  LE_IFX_CRP_TRANSPOSE, /* with NOTES, -48..48, 0 */
+  LE_IFX_CRP_FINE, /* with NOTES, -50..50 cents, 0 */
+  LE_IFX_CRP_SPREAD, /* one side up and the other down, -1..1, 0 */
+  LE_IFX_CRP_GATE, /* rings only while a note is held, 0 */
+  LE_IFX_CRP_HIT, /* -1..1, 0.5 */
+  LE_IFX_CRP_LISTEN_L, /* -1..1, 0.1 */
+  LE_IFX_CRP_LISTEN_R, /* -1..1, 0.9 */
+  LE_IFX_CRP_BLEED, /* of the sound itself, 0..1, 0 */
+  LE_IFX_CRP_LFO_ON, /* it moves the pitch, 0 */
+  LE_IFX_CRP_LFO_WAVE, /* sine, square, triangle, saw up or down, random held or gliding, 0..6; 0 */
+  LE_IFX_CRP_LFO_SYNC, /* 0 */
+  LE_IFX_CRP_LFO_RATE, /* 0..1, 0.5 */
+  LE_IFX_CRP_LFO_NOTE, /* 8 bars to 1/64, 0..21, 4 */
+  LE_IFX_CRP_LFO_SPIN_ON, /* the sides at two rates, 0 */
+  LE_IFX_CRP_LFO_PHASE, /* between the sides, 0..360, 180 */
+  LE_IFX_CRP_LFO_SPIN, /* 0..0.5, 0 */
+  LE_IFX_CRP_LFO_OFFSET, /* 0..360, 0 */
+  LE_IFX_CRP_LFO_AMOUNT, /* 0..1, 0 */
+  LE_IFX_CRP_FILTER_ON, /* what it hears, 0 */
+  LE_IFX_CRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_CRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_CRP_DRIVE, /* 0..1, 0.5 */
+  LE_IFX_CRP_WIDTH, /* 0..1, 1 */
+  LE_IFX_CRP_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_CRP_PARAMS
+} le_ifx_corpus_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

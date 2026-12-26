@@ -5090,6 +5090,8 @@ const int LE_INST_FX_CHORUS = 6;
 
 const int LE_INST_FX_COMPRESSOR = 11;
 
+const int LE_INST_FX_CORPUS = 39;
+
 const int LE_INST_FX_DELAY = 3;
 
 const int LE_INST_FX_DRUM_BUSS = 12;
@@ -8392,6 +8394,165 @@ enum le_ifx_compressor_param {
     _ => throw ArgumentError(
       'Unknown value for le_ifx_compressor_param: $value',
     ),
+  };
+}
+
+/// LE_INST_FX_CORPUS's parameters: each one's range, then its default.
+enum le_ifx_corpus_param {
+  LE_IFX_CRP_ON(0),
+
+  /// beam, marimba, string, membrane, plate, pipe, tube, 0..6; 0
+  LE_IFX_CRP_TYPE(1),
+
+  /// 4, 16, 30 or 70 modes, 0..3; 2
+  LE_IFX_CRP_QUALITY(2),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DECAY(3),
+
+  /// while GATE waits for a note, 0..1, 0
+  LE_IFX_CRP_OFF_DECAY(4),
+
+  /// -1..1, 0
+  LE_IFX_CRP_MATERIAL(5),
+
+  /// -1..1, 0
+  LE_IFX_CRP_BRIGHTNESS(6),
+
+  /// -1..1, 0
+  LE_IFX_CRP_INHARMONICS(7),
+
+  /// of a membrane's or plate's sides, 0..1, 0.5
+  LE_IFX_CRP_RATIO(8),
+
+  /// a pipe's or tube's, 0..1, 0.5
+  LE_IFX_CRP_RADIUS(9),
+
+  /// a pipe's, 0..1, 1
+  LE_IFX_CRP_OPENING(10),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_TUNE(11),
+
+  /// tuned by notes, of which none come: the lowest; 0
+  LE_IFX_CRP_NOTES(12),
+
+  /// with NOTES, -48..48, 0
+  LE_IFX_CRP_TRANSPOSE(13),
+
+  /// with NOTES, -50..50 cents, 0
+  LE_IFX_CRP_FINE(14),
+
+  /// one side up and the other down, -1..1, 0
+  LE_IFX_CRP_SPREAD(15),
+
+  /// rings only while a note is held, 0
+  LE_IFX_CRP_GATE(16),
+
+  /// -1..1, 0.5
+  LE_IFX_CRP_HIT(17),
+
+  /// -1..1, 0.1
+  LE_IFX_CRP_LISTEN_L(18),
+
+  /// -1..1, 0.9
+  LE_IFX_CRP_LISTEN_R(19),
+
+  /// of the sound itself, 0..1, 0
+  LE_IFX_CRP_BLEED(20),
+
+  /// it moves the pitch, 0
+  LE_IFX_CRP_LFO_ON(21),
+
+  /// sine, square, triangle, saw up or down, random held or gliding, 0..6; 0
+  LE_IFX_CRP_LFO_WAVE(22),
+
+  /// 0
+  LE_IFX_CRP_LFO_SYNC(23),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_LFO_RATE(24),
+
+  /// 8 bars to 1/64, 0..21, 4
+  LE_IFX_CRP_LFO_NOTE(25),
+
+  /// the sides at two rates, 0
+  LE_IFX_CRP_LFO_SPIN_ON(26),
+
+  /// between the sides, 0..360, 180
+  LE_IFX_CRP_LFO_PHASE(27),
+
+  /// 0..0.5, 0
+  LE_IFX_CRP_LFO_SPIN(28),
+
+  /// 0..360, 0
+  LE_IFX_CRP_LFO_OFFSET(29),
+
+  /// 0..1, 0
+  LE_IFX_CRP_LFO_AMOUNT(30),
+
+  /// what it hears, 0
+  LE_IFX_CRP_FILTER_ON(31),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_CRP_FILTER_FREQUENCY(32),
+
+  /// 0.5..9 octaves, 4
+  LE_IFX_CRP_FILTER_WIDTH(33),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DRIVE(34),
+
+  /// 0..1, 1
+  LE_IFX_CRP_WIDTH(35),
+
+  /// 0..1, 0.5
+  LE_IFX_CRP_DRY_WET(36),
+  LE_IFX_CRP_PARAMS(37);
+
+  final int value;
+  const le_ifx_corpus_param(this.value);
+
+  static le_ifx_corpus_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_CRP_ON,
+    1 => LE_IFX_CRP_TYPE,
+    2 => LE_IFX_CRP_QUALITY,
+    3 => LE_IFX_CRP_DECAY,
+    4 => LE_IFX_CRP_OFF_DECAY,
+    5 => LE_IFX_CRP_MATERIAL,
+    6 => LE_IFX_CRP_BRIGHTNESS,
+    7 => LE_IFX_CRP_INHARMONICS,
+    8 => LE_IFX_CRP_RATIO,
+    9 => LE_IFX_CRP_RADIUS,
+    10 => LE_IFX_CRP_OPENING,
+    11 => LE_IFX_CRP_TUNE,
+    12 => LE_IFX_CRP_NOTES,
+    13 => LE_IFX_CRP_TRANSPOSE,
+    14 => LE_IFX_CRP_FINE,
+    15 => LE_IFX_CRP_SPREAD,
+    16 => LE_IFX_CRP_GATE,
+    17 => LE_IFX_CRP_HIT,
+    18 => LE_IFX_CRP_LISTEN_L,
+    19 => LE_IFX_CRP_LISTEN_R,
+    20 => LE_IFX_CRP_BLEED,
+    21 => LE_IFX_CRP_LFO_ON,
+    22 => LE_IFX_CRP_LFO_WAVE,
+    23 => LE_IFX_CRP_LFO_SYNC,
+    24 => LE_IFX_CRP_LFO_RATE,
+    25 => LE_IFX_CRP_LFO_NOTE,
+    26 => LE_IFX_CRP_LFO_SPIN_ON,
+    27 => LE_IFX_CRP_LFO_PHASE,
+    28 => LE_IFX_CRP_LFO_SPIN,
+    29 => LE_IFX_CRP_LFO_OFFSET,
+    30 => LE_IFX_CRP_LFO_AMOUNT,
+    31 => LE_IFX_CRP_FILTER_ON,
+    32 => LE_IFX_CRP_FILTER_FREQUENCY,
+    33 => LE_IFX_CRP_FILTER_WIDTH,
+    34 => LE_IFX_CRP_DRIVE,
+    35 => LE_IFX_CRP_WIDTH,
+    36 => LE_IFX_CRP_DRY_WET,
+    37 => LE_IFX_CRP_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_corpus_param: $value'),
   };
 }
 

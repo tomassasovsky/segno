@@ -108,6 +108,7 @@ const _enums = {
   'le_ifx_spectral_time_param',
   'le_ifx_vocoder_param',
   'le_ifx_resonators_param',
+  'le_ifx_corpus_param',
   'le_impulse_param',
   'le_drum_sampler_param',
   'le_pad_sample_setting',
