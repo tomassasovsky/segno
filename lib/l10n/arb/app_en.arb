@@ -8342,7 +8342,7 @@
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and racks of one instrument with Saturator, Delay and Reverb. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Live's instruments play, and racks of one instrument when Segno has their effects. Their samples and wavetables are copied too. Other presets are marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },
