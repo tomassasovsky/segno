@@ -117,6 +117,7 @@ void main() {
     'v28_fade_passes',
     'v29_rack_sound',
     'v30_rack_chains',
+    'v31_note_effects',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -128,7 +129,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v30') ? isNull : isNotNull,
+        name.startsWith('v31') ? isNull : isNotNull,
       );
     });
   }
