@@ -580,10 +580,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v28) and the grid in beats', () {
+    test('serializes the manifest version (v29) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 28);
+      expect(json['version'], 29);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1024,7 +1024,32 @@ void main() {
         keys: SessionComputerKeys(enabled: false, mappings: []),
         buttonNotes: [60],
       );
-      const instruments = SessionInstruments(definitions: [drift, unknown]);
+      const rack = SessionInstrument(
+        id: 'a1-4',
+        slot: 4,
+        name: 'Rack',
+        sound: SessionAbletonSound(
+          device: 'InstrumentVector',
+          preset: 'Rack',
+          values: {'Volume': 1},
+          wavetables: ['Wavetables/Test/Ramp.wav'],
+          zones: [
+            SessionSampleZone(
+              place: 'Samples/Test/Click.wav',
+              values: {'RootKey': 60},
+            ),
+          ],
+          effects: [
+            SessionSoundEffect(device: 'Saturator', values: {'PreDrive': 6}),
+          ],
+        ),
+        midi: SessionMidiInput(enabled: false, low: 0, high: 127),
+        keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
+      );
+      const instruments = SessionInstruments(
+        definitions: [drift, unknown, rack],
+      );
 
       test('round-trips its device, preset and values as written, a device '
           'this build lacks included', () {
@@ -1093,6 +1118,19 @@ void main() {
             'values': {'Filter_Frequency': 'high'},
           }),
           ableton({'extra': true}),
+          ableton({
+            'wavetables': <Object>[1],
+          }),
+          ableton({
+            'zones': <Object>[
+              {'place': 'Click.wav'},
+            ],
+          }),
+          ableton({
+            'effects': <Object>[
+              {'device': 'Saturator', 'values': 6},
+            ],
+          }),
           {...ableton({})}..['ableton'] = <String, dynamic>{'device': 'Drift'},
         ]) {
           expect(

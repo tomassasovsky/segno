@@ -249,37 +249,36 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }
 
   /// Where the Ableton section opens for [sound]: the folder of the listed
-  /// preset holding exactly its values, picked; else (its values were
-  /// edited) the one preset of its name, picked, or, when several share
-  /// the name, the first one's folder with nothing picked, since which
-  /// file it came from is unknown; its device when none is listed; the
-  /// device list when its device has no presets listed.
+  /// preset holding exactly it, picked; else (its values were edited) the
+  /// one preset it can have come from, picked, or, when there are several,
+  /// the first one's folder with nothing picked; its device when none is
+  /// listed; the device list when its device has no presets listed. A rack is
+  /// listed apart from the device it plays, so every device is looked at.
   AbletonBrowse _browseTo(AbletonSound sound) {
-    final device = state.ableton?.byDevice(sound.device);
-    if (device == null) return const AbletonBrowse();
-    final named = <AbletonPresetEntry>[];
-    for (final folder in device.folders) {
-      for (final entry in folder.presets) {
-        if (entry.sound == sound) {
-          return AbletonBrowse(
-            device: device.device,
-            folder: folder.name,
-            pick: entry.path,
-          );
-        }
-        if (entry.name == sound.presetName) named.add(entry);
-      }
-    }
-    return switch (named) {
-      [] => AbletonBrowse(device: device.device),
-      [final entry] => AbletonBrowse(
-        device: device.device,
-        folder: entry.folder,
-        pick: entry.path,
-      ),
+    final library = state.ableton;
+    final from = [
+      for (final device in library?.devices ?? const <AbletonDeviceGroup>[])
+        for (final folder in device.folders)
+          for (final entry in folder.presets)
+            if (entry.name == sound.presetName &&
+                entry.sound?.withValues(sound.values) == sound)
+              (
+                exact: entry.sound == sound,
+                at: AbletonBrowse(
+                  device: device.device,
+                  folder: folder.name,
+                  pick: entry.path,
+                ),
+              ),
+    ];
+    final exact = from.where((each) => each.exact).firstOrNull;
+    if (exact != null) return exact.at;
+    return switch (from) {
+      [] => AbletonBrowse(device: library?.byDevice(sound.device)?.device),
+      [final one] => one.at,
       [final first, ...] => AbletonBrowse(
-        device: device.device,
-        folder: first.folder,
+        device: first.at.device,
+        folder: first.at.folder,
       ),
     };
   }

@@ -202,12 +202,23 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                 soundId: id,
                 params: params,
               ),
-              AbletonSound(:final device, :final presetName, :final values) =>
-                SessionAbletonSound(
-                  device: device,
-                  preset: presetName,
-                  values: values,
-                ),
+              final AbletonSound sound => SessionAbletonSound(
+                device: sound.device,
+                preset: sound.presetName,
+                values: sound.values,
+                wavetables: sound.wavetables,
+                zones: [
+                  for (final zone in sound.zones)
+                    SessionSampleZone(place: zone.place, values: zone.values),
+                ],
+                effects: [
+                  for (final effect in sound.effects)
+                    SessionSoundEffect(
+                      device: effect.device,
+                      values: effect.values,
+                    ),
+                ],
+              ),
             },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
@@ -247,54 +258,65 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
 /// in are kept as written: the instruments' owner leaves that slot silent
 /// and reports it unavailable, or its device disconnected. A device's sound
 /// is its values, so it opens with the drive it came from removed.
-InstrumentsWorkingCopy instrumentsFromSession(
-  SessionInstruments instruments,
-) => InstrumentsWorkingCopy(
-  instruments: [
-    for (final i in instruments.definitions)
-      Instrument(
-        id: i.id,
-        slot: i.slot,
-        name: i.name,
-        sound: switch (i.sound) {
-          SessionPatchSound(:final soundId, :final params) => PatchSound(
-            id: soundId,
-            params: params,
-          ),
-          SessionAbletonSound(:final device, :final preset, :final values) =>
-            AbletonSound(device: device, presetName: preset, values: values),
-        },
-        midi: MidiNoteInput(
-          enabled: i.midi.enabled,
-          deviceId: i.midi.deviceId,
-          channel: i.midi.channel,
-          low: i.midi.low,
-          high: i.midi.high,
-          remaps: [
-            for (final r in i.midi.remaps)
-              NoteRemap(
-                trigger: RemapTrigger.values.byName(r.trigger),
-                number: r.number,
-                channel: r.channel,
-                notes: r.notes,
+InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
+    InstrumentsWorkingCopy(
+      instruments: [
+        for (final i in instruments.definitions)
+          Instrument(
+            id: i.id,
+            slot: i.slot,
+            name: i.name,
+            sound: switch (i.sound) {
+              SessionPatchSound(:final soundId, :final params) => PatchSound(
+                id: soundId,
+                params: params,
               ),
-          ],
-        ),
-        keys: ComputerKeys(
-          enabled: i.keys.enabled,
-          mappings: [
-            for (final m in i.keys.mappings)
-              KeyMapping(key: m.key, notes: m.notes),
-          ],
-        ),
-        buttonNotes: i.buttonNotes,
-      ),
-  ]..sort((a, b) => a.slot.compareTo(b.slot)),
-  tombstones: [
-    for (final t in instruments.tombstones)
-      Tombstone(slot: t.slot, name: t.name),
-  ],
-);
+              final SessionAbletonSound sound => AbletonSound(
+                device: sound.device,
+                presetName: sound.preset,
+                values: sound.values,
+                wavetables: sound.wavetables,
+                zones: [
+                  for (final zone in sound.zones)
+                    SampleZone(place: zone.place, values: zone.values),
+                ],
+                effects: [
+                  for (final effect in sound.effects)
+                    AbletonEffect(device: effect.device, values: effect.values),
+                ],
+              ),
+            },
+            midi: MidiNoteInput(
+              enabled: i.midi.enabled,
+              deviceId: i.midi.deviceId,
+              channel: i.midi.channel,
+              low: i.midi.low,
+              high: i.midi.high,
+              remaps: [
+                for (final r in i.midi.remaps)
+                  NoteRemap(
+                    trigger: RemapTrigger.values.byName(r.trigger),
+                    number: r.number,
+                    channel: r.channel,
+                    notes: r.notes,
+                  ),
+              ],
+            ),
+            keys: ComputerKeys(
+              enabled: i.keys.enabled,
+              mappings: [
+                for (final m in i.keys.mappings)
+                  KeyMapping(key: m.key, notes: m.notes),
+              ],
+            ),
+            buttonNotes: i.buttonNotes,
+          ),
+      ]..sort((a, b) => a.slot.compareTo(b.slot)),
+      tombstones: [
+        for (final t in instruments.tombstones)
+          Tombstone(slot: t.slot, name: t.name),
+      ],
+    );
 
 /// The manifest form of the looper domain's [setup].
 SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {

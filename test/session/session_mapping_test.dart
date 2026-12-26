@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart'
     show
+        AbletonEffect,
         AbletonSound,
         ComputerKeys,
         Instrument,
@@ -15,6 +16,7 @@ import 'package:instrument_repository/instrument_repository.dart'
         NoteRemap,
         PatchSound,
         RemapTrigger,
+        SampleZone,
         Tombstone;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1932,13 +1934,34 @@ void main() {
             values: {},
           ),
         ),
+        // A rack's sound keeps its wavetables, samples and effects.
+        Instrument(
+          id: 'a-4',
+          slot: 5,
+          name: 'Rack',
+          sound: AbletonSound(
+            device: 'InstrumentVector',
+            presetName: 'Rack',
+            values: {'Volume': 1},
+            wavetables: ['Wavetables/Test/Ramp.wav'],
+            zones: [
+              SampleZone(
+                place: 'Samples/Test/Click.wav',
+                values: {'RootKey': 60},
+              ),
+            ],
+            effects: [
+              AbletonEffect(device: 'Saturator', values: {'PreDrive': 6}),
+            ],
+          ),
+        ),
       ],
       tombstones: [Tombstone(slot: 1, name: 'Electric keys')],
     );
 
     test('a working copy maps to the manifest and back, every field', () {
       final manifest = sessionInstrumentsOf(copy);
-      expect(manifest.definitions.map((i) => i.slot), [0, 2, 3, 4]);
+      expect(manifest.definitions.map((i) => i.slot), [0, 2, 3, 4, 5]);
       expect(
         manifest.definitions[2].sound,
         const SessionAbletonSound(
@@ -1966,7 +1989,7 @@ void main() {
           definitions: sessionInstrumentsOf(copy).definitions.reversed.toList(),
         ),
       );
-      expect(recalled.instruments.map((i) => i.slot), [0, 2, 3, 4]);
+      expect(recalled.instruments.map((i) => i.slot), [0, 2, 3, 4, 5]);
     });
   });
 }

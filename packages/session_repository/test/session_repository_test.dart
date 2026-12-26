@@ -263,6 +263,8 @@ void main() {
       ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
       ..layerInFlightPolls = 1;
     final values = <String, double>{'Filter_Frequency': 440};
+    final drive = <String, double>{'PreDrive': 6};
+    final root = <String, double>{'RootKey': 60};
     final pending = repoFor(engine).save(
       '${tempDir.path}/device',
       settings: SessionSettings(
@@ -276,6 +278,10 @@ void main() {
                 device: 'Drift',
                 preset: 'Bass One',
                 values: values,
+                zones: [SessionSampleZone(place: 'Click.wav', values: root)],
+                effects: [
+                  SessionSoundEffect(device: 'Saturator', values: drive),
+                ],
               ),
               midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
@@ -286,9 +292,13 @@ void main() {
       ),
     );
     values['Filter_Frequency'] = 880;
+    drive['PreDrive'] = 12;
+    root['RootKey'] = 48;
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionAbletonSound;
     expect(sound.values, {'Filter_Frequency': 440});
+    expect(sound.zones.single.values, {'RootKey': 60});
+    expect(sound.effects.single.values, {'PreDrive': 6});
     expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
   });
 

@@ -121,6 +121,7 @@ void main() {
     'v26_speed_transpose',
     'v27_rhythm_tracks',
     'v28_fade_passes',
+    'v29_rack_sound',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -138,7 +139,7 @@ void main() {
       );
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v28') ? isNull : isNotNull,
+        name.startsWith('v29') ? isNull : isNotNull,
       );
     });
   }

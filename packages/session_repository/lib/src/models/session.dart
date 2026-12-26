@@ -1245,8 +1245,10 @@ class Session {
   /// Since 26 (#1179) it carries its Speed, each track's Transpose and the
   /// Transpose bypass. Since 27 (SEG-203) it names Band's rhythm tracks.
   /// Since 28 (SEG-192) it carries the Fade times in loop passes beside those
-  /// in seconds; which of the two is in use is the console's.
-  static const int formatVersion = 28;
+  /// in seconds; which of the two is in use is the console's. Since 29
+  /// (SEG-109) a Live device's sound keeps its wavetables, samples and
+  /// effects.
+  static const int formatVersion = 29;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
