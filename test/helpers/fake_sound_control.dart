@@ -1,6 +1,4 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
-import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 
 /// The control's own state, taking the two changes the page makes to it.
