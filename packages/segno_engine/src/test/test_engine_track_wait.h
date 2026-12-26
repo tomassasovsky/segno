@@ -286,6 +286,29 @@ static void test_track_stop_end(void) {
   le_engine_destroy(e);
 }
 
+/* Fade all takes a track over from a stop that fades it out, in both
+ * directions and at its own pace. */
+static void test_track_stop_fade_all(void) {
+  printf("test_track_stop_fade_all\n");
+  const int32_t lens[] = {TW_BASE, 2 * TW_BASE};
+  const int F = 4800;
+  for (int in = 0; in < 2; ++in) {
+    le_engine* e = tw_engine(LE_LOOPER_MODE_SYNC, lens, 2);
+    uint64_t id;
+    CHECK(le_engine_stop_track_when(e, 1, LE_STOP_FADE, 0.1f, 0) == LE_OK);
+    tw_run(e, F / 2);
+    CHECK(le_engine_fade_to(e, 1, in, 0.2f, &id) == LE_OK);
+    tw_run(e, F / 2);
+    CHECK(fabs(e->tracks[1].fade.amount - (in ? 0.75 : 0.25)) < 0.01);
+    tw_run(e, F / 2 + 10);
+    const le_track_snapshot s = tw_snap(e, 1);
+    CHECK(s.state == LE_TRACK_PLAYING && s.fade.target == (float)in &&
+          s.fade.amount == (float)in);
+    CHECK(e->waits == 0u && !e->wait[1].fade_kept);
+    le_engine_destroy(e);
+  }
+}
+
 /* Fade: down to silence, then stopped, with the player's own Fade as it was. */
 static void test_track_stop_fade(void) {
   printf("test_track_stop_fade\n");
@@ -1709,6 +1732,7 @@ static void run_track_wait_tests(void) {
   test_track_start_rec_stop();
   test_track_stop_end();
   test_track_stop_fade();
+  test_track_stop_fade_all();
   test_track_stop_fade_group();
   test_track_stop_fade_press();
   test_track_stop_armed();

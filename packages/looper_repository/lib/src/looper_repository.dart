@@ -2912,6 +2912,17 @@ class LooperRepository {
     () => _engine.toggleFade(channel: channel, seconds: seconds),
   );
 
+  /// Fades track [channel] to full level ([fadeIn]) or to silence, however
+  /// often it is asked: one already there or on its way keeps its time.
+  /// Completes with the exact callback outcome.
+  Future<EngineResult> fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => _requestReceipt(
+    () => _engine.fadeTo(channel: channel, fadeIn: fadeIn, seconds: seconds),
+  );
+
   /// Restores one coherent image to its observed native material lifetime.
   Future<EngineResult> installFade({
     required int channel,

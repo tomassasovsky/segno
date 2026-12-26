@@ -69,6 +69,12 @@ String footCustomActionLabel(
     scope: SelectedTrackScope(),
   ) =>
     l10n.actionClearTrack,
+  // Nor does "Todas las pistas · Fade".
+  TrackOperationAction(
+    operation: TrackOperation.fade,
+    scope: AllTracksScope(),
+  ) =>
+    l10n.footCustomFadeAll,
   // The Record / Mute switch is no mode: it reads by its plain label.
   ModeAction(mode: InteractionMode.mute) => l10n.actionModeMute,
   ModeAction() => l10n.stageFootModeChip(

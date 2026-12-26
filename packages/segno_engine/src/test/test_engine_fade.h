@@ -111,6 +111,28 @@ static void test_fade_any_length(void) {
   }
 }
 
+/* A fade to a named end (SEG-155): repeated or late, it changes nothing. */
+static void test_fade_to(void) {
+  printf("test_fade_to\n");
+  le_engine* e = fade_fixture(48000);
+  uint64_t a, b;
+  CHECK(le_engine_fade_to(e, 0, 0, 0.5f, &a) == LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 0, 2, &b) == LE_OK); // keeps the first time
+  fade_process(e, 12000, 127, 1, -1.0 / 24000, 0.5f);
+  fade_result(e, a, LE_OK); fade_result(e, b, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 1, &a) == LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 0.5f, &b) == LE_OK);
+  fade_process(e, 24002, 512, 0.5, 1.0 / 48000, 0.5f);
+  fade_result(e, a, LE_OK); fade_result(e, b, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 1, &a) == LE_OK); // already at full level
+  fade_process(e, 256, 127, 1, 0, 0.5f);
+  fade_result(e, a, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 0, 0.009f, &a) == LE_ERR_INVALID && a == 0);
+  CHECK(le_engine_fade_to(e, 1, 0, 1, &a) == LE_OK);
+  drain(e); fade_result(e, a, LE_ERR_INVALID); // an empty track
+  le_engine_destroy(e);
+}
+
 static void test_fade_images_and_receipts(void) {
   printf("test_fade_images_and_receipts\n");
   le_engine* e = fade_fixture(48000);

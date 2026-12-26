@@ -146,6 +146,94 @@ void main() {
       expect(engine.exportTrack(0), everyElement(.5));
     });
 
+    test('fades fired before the engine has answered the last one still leave '
+        'every track at the same level (SEG-155)', () async {
+      final engine = PumpedNativeEngine();
+      final repository = LooperRepository(engine: engine);
+      final owner = FadeSettings(
+        log: silentLog,
+        repository: repository,
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+        blocked: () => false,
+        sessionBlocked: () => false,
+      );
+      final actions = FootFadeActions(repository: repository, settings: owner);
+      addTearDown(repository.dispose);
+      addTearDown(owner.close);
+      await owner.load();
+      repository.startEngine(
+        const EngineConfig(
+          sampleRate: 8000,
+          inputChannels: 1,
+          outputChannels: 1,
+          maxLoopFrames: 80000,
+        ),
+      );
+      engine.pump(frames: 0);
+      for (final channel in [0, 1]) {
+        expect(
+          engine.importTrack(
+            channel,
+            Float32List.fromList(List.filled(8000, .5)),
+          ),
+          le.EngineResult.ok,
+        );
+      }
+      expect(engine.commitSession(8000, loopBeats: 0), le.EngineResult.ok);
+      expect(engine.play(), le.EngineResult.ok);
+      engine.pump(frames: 8);
+
+      Future<List<double>> after(List<Future<Object?>> fades) async {
+        var waiting = true;
+        final all = Future.wait(fades).whenComplete(() => waiting = false);
+        while (waiting) {
+          engine.pump(frames: 8);
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await all;
+        return [
+          for (final channel in [0, 1])
+            engine.snapshot().tracks[channel].fade.target,
+        ];
+      }
+
+      // Track 1 goes out alone; the stomp right after it takes track 2 out.
+      expect(
+        await after([
+          actions.toggle(0),
+          actions.toggleTogether([0, 1]),
+        ]),
+        [0, 0],
+      );
+      // Two stomps in a row: in, and out again.
+      expect(
+        await after([
+          actions.toggleTogether([0, 1]),
+          actions.toggleTogether([0, 1]),
+        ]),
+        [0, 0],
+      );
+      // In, then track 1 out, then the stomp takes track 2 out too.
+      expect(
+        await after([
+          actions.toggleTogether([0, 1]),
+          actions.toggle(0),
+          actions.toggleTogether([0, 1]),
+        ]),
+        [0, 0],
+      );
+      // The audio thread answers nothing for longer than a fade waits: the
+      // next stomp still leaves both tracks at one level, whatever was queued.
+      await Future.wait([
+        actions.toggle(0),
+        actions.toggleTogether([0, 1]),
+      ]);
+      final targets = await after([
+        actions.toggleTogether([0, 1]),
+      ]);
+      expect(targets.toSet(), hasLength(1));
+    });
+
     test('in Loops a fade lasts passes of the track as it plays when it '
         'starts', () async {
       final engine = PumpedNativeEngine();

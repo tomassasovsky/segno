@@ -5973,6 +5973,10 @@
     "@footCustomClearAll": {
         "description": "Foot Custom surface: a switch assigned Clear all tracks, short enough for one line under the pedal."
     },
+    "footCustomFadeAll": "Fade all",
+    "@footCustomFadeAll": {
+        "description": "Foot Custom surface: a switch assigned All tracks · Fade, short enough for one line under the pedal."
+    },
     "footCustomCutSound": "Cut all sound",
     "@footCustomCutSound": {
         "description": "Foot Custom surface: a switch assigned Cut all sound, short enough for one line under the pedal."

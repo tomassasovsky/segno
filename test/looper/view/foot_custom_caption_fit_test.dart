@@ -9,8 +9,9 @@ import '../../helpers/text_fit.dart';
 
 /// A mode or command assigned to a Custom pedal fits its strip cell on one
 /// line, in English and Spanish, in the face the console draws: 26 bold in
-/// a cell a sixth of the strip wide, less its padding. A track operation
-/// names a track, whose name can be any length, and ellipsizes.
+/// a cell a sixth of the strip wide, less its padding. So does All tracks ·
+/// Fade. Another track operation names a track, whose name can be any length,
+/// and ellipsizes.
 void main() {
   setUpAll(loadBundledFonts);
 
@@ -40,7 +41,13 @@ void main() {
       final l10n = await AppLocalizations.delegate.load(locale);
       final captions = [
         for (final action in controlActionCatalogue())
-          if (action is ModeAction || action is CommandAction)
+          if (action is ModeAction ||
+              action is CommandAction ||
+              action ==
+                  const TrackOperationAction(
+                    operation: TrackOperation.fade,
+                    scope: AllTracksScope(),
+                  ))
             footCustomActionLabel(
               l10n,
               const [],

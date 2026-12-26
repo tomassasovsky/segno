@@ -882,6 +882,15 @@ class MockAudioEngine
     request: 0,
   );
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (
+    result: _running ? EngineResult.invalid : EngineResult.notRunning,
+    request: 0,
+  );
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,

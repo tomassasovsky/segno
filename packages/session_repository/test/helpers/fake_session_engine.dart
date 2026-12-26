@@ -723,6 +723,13 @@ class FakeSessionEngine
   }) => (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (result: EngineResult.invalid, request: 0);
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,

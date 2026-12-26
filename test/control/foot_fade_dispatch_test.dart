@@ -27,7 +27,7 @@ import '../helpers/helpers.dart';
 import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
-/// Accepts every toggle and records exactly what Control asked for.
+/// Accepts every fade and records exactly what Control asked for.
 class _Engine extends FakeAudioEngine {
   final toggles = <(int, double)>[];
   final _results = <int, le.EngineResult>{};
@@ -37,6 +37,23 @@ class _Engine extends FakeAudioEngine {
   @override
   RequestAdmission toggleFade({required int channel, required double seconds}) {
     if (refuse) return (result: le.EngineResult.invalid, request: 0);
+    toggles.add((channel, seconds));
+    final request = ++_request;
+    _results[request] = le.EngineResult.ok;
+    return (result: le.EngineResult.ok, request: request);
+  }
+
+  /// The end each track was told to fade to: true for full level.
+  final ends = <int, bool>{};
+
+  @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) {
+    if (refuse) return (result: le.EngineResult.invalid, request: 0);
+    ends[channel] = fadeIn;
     toggles.add((channel, seconds));
     final request = ++_request;
     _results[request] = le.EngineResult.ok;
@@ -842,5 +859,111 @@ void main() {
     } finally {
       await rig.close();
     }
+  });
+
+  group('an assigned all-tracks Fade moves the tracks together (SEG-155)', () {
+    /// Stomps All tracks · Fade over [fades], one per recorded track, and
+    /// returns the end each was told to fade to.
+    Future<Map<int, bool>> stomped(
+      Map<int, le.FadeImage> fades, {
+      Set<int> muted = const {},
+      Set<int> stopped = const {},
+      Set<int> firstTake = const {},
+    }) async {
+      final rig = _Rig(recorded: fades.keys.toSet());
+      try {
+        await rig.fade.load();
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              if (fades[channel] case final fade?)
+                TrackSnapshot(
+                  state: firstTake.contains(channel)
+                      ? le.TrackState.recording
+                      : stopped.contains(channel)
+                      ? le.TrackState.stopped
+                      : le.TrackState.playing,
+                  volume: 1,
+                  muted: muted.contains(channel),
+                  lengthFrames: 48000,
+                  undoDepth: 0,
+                  rms: 0,
+                  peak: 0,
+                  fade: fade,
+                )
+              else
+                const TrackSnapshot.empty(),
+          ],
+        );
+        await rig.control.setPedalSetup(
+          const PedalSetup().withCustom(
+            PedalButton.clear,
+            bank: 0,
+            pair: const ControlGesturePair(
+              press: TrackOperationAction(
+                operation: TrackOperation.fade,
+                scope: AllTracksScope(),
+              ),
+            ),
+          ),
+        );
+        rig.control.setMode(InteractionMode.custom);
+        rig.ticks.add(null);
+        await _pump();
+        rig.link.press(PedalButton.clear, down: true);
+        await _pump(const Duration(milliseconds: 50));
+        rig.link.press(PedalButton.clear, down: false);
+        await _pump();
+        expect(rig.control.state.footFadeFailure, 0);
+        return rig.engine.ends;
+      } finally {
+        await rig.close();
+      }
+    }
+
+    const up = le.FadeImage();
+    const out = le.FadeImage(amount: 0, target: 0);
+    const fadingIn = le.FadeImage(amount: 0.5);
+    const fadingOut = le.FadeImage(amount: 0.5, target: 0);
+
+    test('one up: all go out', () async {
+      expect(await stomped({0: up, 1: out, 4: fadingOut}), {
+        0: false,
+        1: false,
+        4: false,
+      });
+    });
+
+    test('one fading in: all go out', () async {
+      expect(await stomped({0: fadingIn, 1: out}), {0: false, 1: false});
+    });
+
+    test('all out or fading out: all fade in', () async {
+      expect(await stomped({0: out, 1: fadingOut, 4: out}), {
+        0: true,
+        1: true,
+        4: true,
+      });
+    });
+
+    test('muted and stopped tracks fade and count as the others', () async {
+      expect(await stomped({0: up, 1: up, 4: out}, muted: {0}, stopped: {1}), {
+        0: false,
+        1: false,
+        4: false,
+      });
+      expect(await stomped({0: out, 1: out}, muted: {0}, stopped: {1}), {
+        0: true,
+        1: true,
+      });
+    });
+
+    test('a track on its first take is left alone and does not count as '
+        'up', () async {
+      expect(await stomped({0: up, 1: out, 4: out}, firstTake: {0}), {
+        1: true,
+        4: true,
+      });
+    });
   });
 }

@@ -4295,8 +4295,8 @@ class ControlCubit({
       case TrackOperationAction(:final operation):
         if (operation == TrackOperation.fade ||
             operation == TrackOperation.reverse) {
-          // Each recorded track fades or turns around independently; one
-          // stomp, every one. A stomp that reaches no track says so, in any
+          // Recorded tracks fade the same way together; each turns around on
+          // its own. A stomp that reaches no track says so, in any
           // mode: the control is away from the track, so silence would read
           // as a dead pedal.
           final session = _looper.sessionRevision;
@@ -4309,10 +4309,15 @@ class ControlCubit({
                   )
               ? channels.length
               : 0;
-          return Future.wait([
-            for (final channel in channels)
-              Future.value(_runTrackOperation(operation, channel)),
-          ]).then((results) {
+          final fired = operation == TrackOperation.fade
+              ? _footFadeActions
+                    .toggleTogether(channels)
+                    .then((results) => [for (final r in results) r.isOk])
+              : Future.wait([
+                  for (final channel in channels)
+                    Future.value(_runTrackOperation(operation, channel)),
+                ]);
+          return fired.then((results) {
             final accepted = results.any((accepted) => accepted);
             if (!accepted) _reportAssignedRefusal(operation, session, empty);
             return accepted;

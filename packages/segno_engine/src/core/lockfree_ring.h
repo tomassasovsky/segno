@@ -33,6 +33,13 @@ extern "C" {
 /* evt.frame of a retire no armed capture logged. */
 #define LE_RETIRE_UNLOGGED UINT64_MAX
 
+/* What a LE_CMD_FADE does with its image. */
+typedef enum {
+  LE_FADE_TOGGLE,  /* turns the track around, over the image's seconds */
+  LE_FADE_INSTALL, /* takes the whole image */
+  LE_FADE_TO,      /* heads for the image's target, unless it already does */
+} le_fade_op;
+
 typedef struct le_command {
   int32_t code;
   union {
@@ -125,8 +132,8 @@ typedef struct le_command {
       int32_t count;
       int32_t bars[LE_MAX_TRACKS];
     } presets;
-    struct {
-      int32_t channel, slot, install;
+    struct { /* LE_CMD_FADE: op is an le_fade_op. */
+      int32_t channel, slot, op;
       le_fade_image image;
     } fade;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
