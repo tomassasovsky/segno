@@ -10,14 +10,15 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';
 
-/// Refuses every write while [full].
+/// Refuses every save the caller waits for while [full]. The ordinary writes
+/// hold, as on the console.
 class _FullStore extends FakeKeyValueStore {
   bool full = true;
 
   @override
-  Future<void> setString(String key, String value) {
+  Future<void> save(Map<String, Object?> values) async {
     if (full) throw StateError('disk full');
-    return super.setString(key, value);
+    await super.save(values);
   }
 }
 
@@ -49,21 +50,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('Cancel after a refused save leaves the old name (SEG-152)', (
-    tester,
-  ) async {
-    final cubit = TracksCubit(
-      settings: SettingsRepository(store: _FullStore()),
-    );
+  testWidgets('on a full drive a rename says so, and Cancel leaves the old '
+      'name (SEG-152)', (tester) async {
+    final settings = SettingsRepository(store: _FullStore());
+    await settings.saveTrackNames({0: 'VOX'});
+    final cubit = TracksCubit(settings: settings);
     addTearDown(cubit.close);
     await open(tester, cubit);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(error, findsOneWidget);
+    expect(find.text('Could not save this name. Try again.'), findsOneWidget);
     await tester.tap(cancel);
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
-    expect(cubit.state.given, isEmpty);
+    expect(cubit.state.given, {0: 'VOX'});
+    expect(await settings.loadTrackNames(), {0: 'VOX'});
   });
 
   testWidgets('while a session operation holds the rename, Cancel drops it '

@@ -132,7 +132,7 @@ class TracksCubit({
     final saving = Completer<void>();
     _saving = saving.future;
     try {
-      await _settings.saveTrackNames(next.given);
+      await _settings.saveTrackRename(next.given);
       // An install writes the session's own names over it.
       if (replaced()) return TrackRenameResult.dropped;
       emit(next);

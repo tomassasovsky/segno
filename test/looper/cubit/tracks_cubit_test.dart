@@ -151,10 +151,13 @@ void main() {
         when(() => slow.loadConsoleTrackNames(any()))
             .thenAnswer((_) async => {});
         when(slow.loadTrackNames).thenAnswer((_) async => {0: 'Vox'});
-        when(() => slow.saveTrackNames(any())).thenAnswer((call) async {
+        Future<void> save(Invocation call) async {
           written.add(call.positionalArguments.single as Map<int, String>);
           if (written.length == 1) await write.future;
-        });
+        }
+
+        when(() => slow.saveTrackRename(any())).thenAnswer(save);
+        when(() => slow.saveTrackNames(any())).thenAnswer(save);
       });
 
       test(
@@ -308,7 +311,7 @@ void main() {
         },
         expect: () => <TracksState>[],
         errors: () => [isStateError, isStateError],
-        verify: (_) => verifyNever(() => failing.saveTrackNames(any())),
+        verify: (_) => verifyNever(() => failing.saveTrackRename(any())),
       );
 
       blocTest<TracksCubit, TracksState>(
@@ -319,7 +322,7 @@ void main() {
             (_) async =>
                 reads++ == 0 ? throw StateError('io') : {0: 'Vox', 3: 'Keys'},
           );
-          when(() => failing.saveTrackNames(any())).thenAnswer((_) async {});
+          when(() => failing.saveTrackRename(any())).thenAnswer((_) async {});
         },
         build: () => TracksCubit(settings: failing),
         act: (cubit) async {
@@ -335,20 +338,22 @@ void main() {
         ],
         errors: () => [isStateError],
         verify: (_) =>
-            verify(() => failing.saveTrackNames({0: 'Bass', 3: 'Keys'}))
+            verify(() => failing.saveTrackRename({0: 'Bass', 3: 'Keys'}))
                 .called(1),
       );
     });
   });
 }
 
+/// Refuses every save the caller waits for while [full]. The ordinary writes
+/// hold, as on the console.
 class _RefusingStore extends FakeKeyValueStore {
   bool full = true;
 
   @override
-  Future<void> setString(String key, String value) async {
+  Future<void> save(Map<String, Object?> values) async {
     if (full) throw StateError('disk full');
-    await super.setString(key, value);
+    await super.save(values);
   }
 }
 
