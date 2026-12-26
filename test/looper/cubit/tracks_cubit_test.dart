@@ -101,6 +101,27 @@ void main() {
         ],
         errors: () => [isA<StateError>()],
       );
+
+      test('rename says the name was not saved, before the names were read '
+          'and after (SEG-152)', () async {
+        final cubit = TracksCubit(settings: settings);
+        addTearDown(cubit.close);
+        var refused = 0;
+        await cubit.rename(1, 'Guitar', onNotSaved: () => refused++);
+        expect(refused, 1);
+        await cubit.rename(1, 'Bass', onNotSaved: () => refused++);
+        expect(refused, 2);
+      });
+    });
+
+    test('a saved rename does not say otherwise', () async {
+      final cubit = TracksCubit(settings: settings);
+      addTearDown(cubit.close);
+      var refused = 0;
+      await cubit.rename(1, 'Guitar', onNotSaved: () => refused++);
+      await cubit.rename(1, 'Bass', onNotSaved: () => refused++);
+      expect(refused, 0);
+      expect(await settings.loadTrackNames(), {1: 'Bass'});
     });
 
     blocTest<TracksCubit, TracksState>(
@@ -172,7 +193,9 @@ void main() {
         setUp: () => when(failing.loadTrackNames).thenThrow(StateError('io')),
         build: () => TracksCubit(settings: failing),
         act: (cubit) async {
-          await cubit.rename(0, 'Bass');
+          var refused = 0;
+          await cubit.rename(0, 'Bass', onNotSaved: () => refused++);
+          expect(refused, 1);
           await expectLater(cubit.settle(), throwsStateError);
         },
         expect: () => [

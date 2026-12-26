@@ -20,7 +20,7 @@ Future<void> showRenameTrackDialog({
   final l10n = context.l10n;
   // The KeyboardRename board: the track by number, what renaming leaves
   // alone, and caps locked, since tracks are named in capitals.
-  final result = await showConsoleRenameSheet(
+  await showConsoleRenameSheet(
     context,
     title: l10n.keyboardRenameTrackTitle(channel + 1),
     hint: l10n.keyboardRenameTrackHint,
@@ -28,9 +28,11 @@ Future<void> showRenameTrackDialog({
     capsLock: true,
     current: current,
     fieldLabel: l10n.tracksRenameSheetTitle,
+    // A name that could not be saved keeps the sheet open, saying so.
+    onSave: (name) async {
+      var saved = true;
+      await cubit.rename(channel, name, onNotSaved: () => saved = false);
+      return saved ? null : l10n.routingNameSaveFailed;
+    },
   );
-  if (result != null) {
-    final trimmed = result.trim();
-    if (trimmed.isNotEmpty) await cubit.rename(channel, trimmed);
-  }
 }

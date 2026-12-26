@@ -24,7 +24,9 @@ class TracksCubit({
         TracksState(names: List.generate(trackCount, storedDefaultTrackName)),
       );
 
-  Future<void>? _loading;
+  /// The read in flight; false when it failed, or the names given meanwhile
+  /// could not be written with it.
+  Future<bool>? _loading;
 
   /// Whether the state holds the stored names, so writing it loses none.
   bool _known = false;
@@ -40,26 +42,31 @@ class TracksCubit({
 
   /// Restores the names of the last run. A failed read is reported, keeps the
   /// names shown, and is tried again by the next call.
-  Future<void> load() async {
-    if (_known) return;
-    await (_loading ??= _restore());
+  Future<void> load() => _load();
+
+  Future<bool> _load() async {
+    if (_known) return true;
+    final loaded = await (_loading ??= _restore());
     if (!_known) _loading = null;
+    return loaded;
   }
 
-  Future<void> _restore() async {
+  Future<bool> _restore() async {
     try {
       final console = await _settings.loadConsoleTrackNames(state.names.length);
       final names = await _settings.loadTrackNames() ?? console;
-      if (_known || isClosed) return;
+      if (_known || isClosed) return true;
       _known = true;
       emit(
         TracksState(names: _listOf({...names, ..._early}), console: console),
       );
-      if (_early.isEmpty) return;
+      if (_early.isEmpty) return true;
       _early.clear();
       await _settings.saveTrackNames(state.given);
+      return true;
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
+      return false;
     }
   }
 
@@ -86,8 +93,12 @@ class TracksCubit({
   /// names cannot be read, the new one is only shown: it is written with them
   /// once they can. A rename held back while another session's names came in
   /// is dropped: it was for a track of the session that left. A failed save
-  /// keeps the name for this run.
-  Future<void> rename(int channel, String name) async {
+  /// keeps the name for this run and calls [onNotSaved].
+  Future<void> rename(
+    int channel,
+    String name, {
+    void Function()? onNotSaved,
+  }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
     final installs = _installs;
@@ -103,12 +114,14 @@ class TracksCubit({
     );
     if (!_known) {
       _early[channel] = trimmed;
-      return await load();
+      if (!await _load()) onNotSaved?.call();
+      return;
     }
     try {
       await _settings.saveTrackNames(state.given);
     } on Object catch (error, stackTrace) {
       if (!isClosed) addError(error, stackTrace);
+      onNotSaved?.call();
     }
   }
 

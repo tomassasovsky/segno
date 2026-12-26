@@ -1,0 +1,69 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/rename_track_dialog.dart';
+import 'package:settings_repository/settings_repository.dart';
+
+import '../../helpers/helpers.dart';
+import '../../helpers/text_fit.dart';
+
+/// Refuses every write while [full].
+class _FullStore extends FakeKeyValueStore {
+  bool full = true;
+
+  @override
+  Future<void> setString(String key, String value) {
+    if (full) throw StateError('disk full');
+    return super.setString(key, value);
+  }
+}
+
+void main() {
+  setUpAll(loadBundledFonts);
+
+  testWidgets('a name that could not be saved keeps the sheet open saying so, '
+      'and saves on the next try (SEG-152)', (tester) async {
+    final store = _FullStore();
+    final settings = SettingsRepository(store: store);
+    final cubit = TracksCubit(settings: settings);
+    addTearDown(cubit.close);
+    await tester.pumpApp(
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => unawaited(
+            showRenameTrackDialog(
+              context: context,
+              cubit: cubit,
+              channel: 0,
+              current: 'BASS',
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      ),
+      largeText: true,
+    );
+    final sheet = find.byKey(const Key('console_rename_sheet'));
+    final error = find.byKey(const Key('console_rename_error'));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final size = tester.getSize(sheet);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(find.text('Could not save this name. Try again.'), findsOneWidget);
+    expect(tester.getSize(sheet), size);
+    expect(clippedTexts(tester, within: error), isEmpty);
+    expect(await settings.loadTrackNames(), isNull);
+
+    store.full = false;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(await settings.loadTrackNames(), {0: 'BASS'});
+  });
+}
