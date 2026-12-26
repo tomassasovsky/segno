@@ -110,6 +110,8 @@ abstract final class AppNoticeId {
   static const tempoClearRefused = 'tempoClearRefused';
   static const fx = 'fx';
   static const fxPreset = 'fxPreset';
+  static const fxCatalogue = 'fxCatalogue';
+  static const fxCatalogueRetry = 'fxCatalogue_retry';
   static const brightnessSave = 'brightnessSave';
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
@@ -156,6 +158,19 @@ void showStorageFailed(BuildContext context, String id) =>
         title: (l10n) => l10n.storageActionFailed,
       ),
     );
+
+/// The factory effects could not be read, so what a tap asked for did not
+/// open. [retry] asks for it again.
+Notice fxCatalogueFailedNotice(void Function() retry) => Notice(
+  id: AppNoticeId.fxCatalogue,
+  tone: NoticeTone.warning,
+  title: (l10n) => l10n.fxCatalogueFailed,
+  action: NoticeAction(
+    id: AppNoticeId.fxCatalogueRetry,
+    label: (l10n) => l10n.consoleTryAgain,
+    onPressed: retry,
+  ),
+);
 
 /// Whether a MIDI device's loss or return ([connection]) is the audio
 /// interface's own (#860): its own ports go and come back with it, so the
