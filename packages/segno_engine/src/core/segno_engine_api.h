@@ -4589,6 +4589,14 @@ typedef enum le_perf_stop_reason {
  * left a stale drain session still live). */
 LE_EXPORT int32_t le_perf_arm(le_engine* engine, const le_perf_target* target);
 
+/* Says that the bundle has track `channel`'s loop as it was at content revision
+ * `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
+ * le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
+ * other loop, and one that changed since, has its image staged by the capture
+ * itself. LE_ERR_INVALID for an out-of-range channel. Control thread. */
+LE_EXPORT int32_t le_perf_note_loop(le_engine* engine, int32_t channel,
+                                    uint32_t rev);
+
 /* Disarms performance-recording capture: tells the audio thread to stop
  * writing, waits for a published-quiescent handshake to confirm it has (so
  * there is never a use-after-free or an audio-thread free) — mirroring the
@@ -4905,6 +4913,35 @@ LE_EXPORT int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel
 LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
                                               int32_t channel, uint32_t* keys,
                                               int32_t max);
+
+/* Keeps track `channel`'s image at `ordinal` (le_engine_export_layer) readable
+ * while the player plays on, and returns the hold's id, or a negative error.
+ * The image stays the one held whatever Undo, Clear, an overdub or a new take
+ * do to the track. An Undo or Redo step can still be given up when memory runs
+ * short; the image that was the loop when it was held never is. It is gone only
+ * when a Clear ends an overdub over it before the overdub's layer was whole:
+ * then nobody has it any more. An image held twice has one id, released twice.
+ * Release every hold with le_engine_hold_release. For a settled track:
+ * LE_ERR_NOT_READY when an overdub starts just now. Control thread. */
+LE_EXPORT int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
+                                       int32_t ordinal);
+
+/* Copies up to `frames` frames of lane `lane` of a held image, from frame
+ * `offset`, into `out`: mono, or with `heard` the heard image as L, R pairs.
+ * Returns the frames written; 0 past the end or when the lane has none. With
+ * `frames` 0 nothing is copied and the image's length is returned.
+ * `stamp` names the content read: a take's own ending (its seam fold, its
+ * effects' tail) can still be added to a loop that has just closed, and then
+ * the stamp changes and what was read before is to be read again.
+ * LE_ERR_NOT_READY while an overdub moves the image: ask again later.
+ * LE_ERR_NOT_FOUND once the image is gone. Control thread. */
+LE_EXPORT int32_t le_engine_hold_read(le_engine* engine, int32_t hold,
+                                      int32_t lane, int32_t heard,
+                                      int32_t offset, int32_t frames,
+                                      float* out, uint32_t* stamp);
+
+/* Lets go of a hold. LE_ERR_INVALID for an id that is not held. */
+LE_EXPORT int32_t le_engine_hold_release(le_engine* engine, int32_t hold);
 
 /* Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
  * `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the

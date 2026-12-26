@@ -3,16 +3,18 @@
  * thread runs le_engine_process in small blocks. The control thread presses
  * Record, Undo, Redo, Clear, Peel, Stop, Play and the length edits as fast as
  * it can, on three tracks, while the free memory it reads goes up and down, so
- * steps, leftover buffers and erased takes are freed all the time.
+ * steps, leftover buffers and erased takes are freed all the time. A save goes
+ * on meanwhile: images are held, read in blocks and let go.
  *
  * What it proves, under AddressSanitizer (the ASan job runs the whole script)
  * and ThreadSanitizer (the native-tests-tsan job runs it through
  * NATIVE_TESTS_ONLY=races):
  *   - the callback never reads or writes a buffer that was given back. Without
  *     a sanitizer it would crash too: the buffers are unmapped;
- *   - what decides that a buffer may go is synchronised with the blocks that
+ *   - what decides that a buffer may go is synchronized with the blocks that
  *     may still hold it;
- *   - no step that is left has lost its buffer.
+ *   - no step that is left has lost its buffer;
+ *   - a held image is read from memory that is still there.
  * What the loops hold and play then is test_engine_memory.h's part. The
  * presses are the same in every run (fixed seed, or SEGNO_MEMORY_SEED); the
  * interleaving is not.
@@ -44,6 +46,9 @@ const char* __tsan_default_suppressions(void) {
       "race:le_length_build_buffer\n"
       /* A sequence lock: a copy the callback wrote into is thrown away. */
       "race:le_heard_tail_build\n"
+      /* The same: a block of the live image that the callback wrote into while
+       * it was copied is refused, and read again. */
+      "race:le_engine_hold_read\n"
       /* The effects image of a new take is swapped in on an emptied track,
        * while the block that is running may still play or write the old one. */
       "race:le_heard_alloc\n"
@@ -121,6 +126,31 @@ static void check_buffers(le_engine* e) {
   }
 }
 
+/* One step of a save: an image is held, or a block of one is read, or one is
+ * let go. */
+static long g_reads;
+static void save_some(le_engine* e) {
+  static int32_t held[8];
+  int32_t* h = &held[next_rand() % 8u];
+  if (*h == 0) {
+    const int32_t id = le_engine_hold_image(e, (int32_t)(next_rand() % TRACKS),
+                                            (int32_t)(next_rand() % 3u));
+    if (id > 0) *h = id;
+    return;
+  }
+  float out[2 * 256];
+  uint32_t stamp = 0;
+  const int32_t got = le_engine_hold_read(
+      e, *h, 0, (int32_t)(next_rand() % 2u), (int32_t)(next_rand() % CAP), 256,
+      out, &stamp);
+  CHECK(got >= 0 || got == LE_ERR_NOT_READY || got == LE_ERR_NOT_FOUND);
+  if (got > 0) ++g_reads;
+  if (got == LE_ERR_NOT_FOUND || next_rand() % 8u == 0) {
+    CHECK(le_engine_hold_release(e, *h) == LE_OK);
+    *h = 0;
+  }
+}
+
 int main(void) {
   /* SEGNO_MEMORY_SEED runs another set of presses. */
   const char* seed = getenv("SEGNO_MEMORY_SEED");
@@ -133,6 +163,8 @@ int main(void) {
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
   CHECK(le_engine_set_monitor_input_fx(e, 0, 0, LE_FX_REVERB) == LE_OK);
   CHECK(le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK);
+  /* As with a device: a hold waits for what the callback still has to say. */
+  atomic_store(&e->a_running, 1);
   pthread_t audio;
   CHECK(pthread_create(&audio, NULL, audio_thread, e) == 0);
 
@@ -180,19 +212,22 @@ int main(void) {
     rc == LE_OK ? ++taken : ++refused;
     if (next_rand() % 4u) le_engine_drain_events(e); /* the app's poll */
     check_buffers(e);
+    for (int i = 0; i < 4; ++i) save_some(e);
     /* Often no block between two presses, and never too many. */
     if (next_rand() % 3u == 0) wait_blocks((int)(1 + next_rand() % 12u));
   }
   atomic_store_explicit(&g_stop, 1, memory_order_release);
   CHECK(pthread_join(audio, NULL) == 0);
+  atomic_store(&e->a_running, 0);
   printf("  %d presses taken, %d refused, %d undone, %llu steps given up, "
-         "%ld blocks\n",
+         "%ld blocks, %ld held blocks read\n",
          taken, refused, undone, (unsigned long long)e->steps_dropped,
-         (long)atomic_load(&g_blocks));
+         (long)atomic_load(&g_blocks), g_reads);
   /* The interleaving is the scheduler's; these only prove that it was
    * exercised, with margins no machine should miss. */
   CHECK(e->steps_dropped >= 100);
   CHECK(undone >= 100);
+  CHECK(g_reads >= 100);
   CHECK(atomic_load(&g_blocks) >= 1000);
   le_engine_destroy(e);
   le_test_mem_available_hook = NULL;

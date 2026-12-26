@@ -1344,15 +1344,14 @@ void main() {
   });
 }
 
-/// Runs [onExport] once a loop is written, before it hands over what was
-/// heard of it.
+/// Runs [onExport] once a track's loops are written.
 class _PulledEngine extends FakePerformanceEngine {
   void Function()? onExport;
 
   @override
-  Float32List exportTrackLaneHeard(int channel, int lane) {
+  void releaseHold(int hold) {
+    super.releaseHold(hold);
     onExport?.call();
-    return super.exportTrackLaneHeard(channel, lane);
   }
 }
 

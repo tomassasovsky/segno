@@ -28,6 +28,7 @@ import 'package:segno_engine/segno_engine.dart'
         TrackState;
 import 'package:segno_engine/segno_engine.dart' as engine show TrackState;
 import 'package:session_repository/src/engine_contract.dart';
+import 'package:session_repository/src/mixdown_file.dart';
 import 'package:session_repository/src/models/audition_state.dart';
 import 'package:session_repository/src/models/session.dart';
 import 'package:session_repository/src/models/session_audio_repair.dart';
@@ -1569,15 +1570,35 @@ class SessionRepository {
     return track.withLanes(lanes);
   }
 
-  /// Writes [frames] of silence into the bundle at [path], once.
+  /// Writes [frames] of silence into the bundle at [path].
   Future<SessionLayer> _writeSilence(
     String path,
     int frames,
     int sampleRate,
   ) async {
-    final samples = Float32List(frames);
-    final digest = await _storageIo.digestBytesInSteps(
-      Uint8List.sublistView(samples),
+    final (file, digest) = await _writeRecording(
+      path,
+      (to) async {
+        final block = Uint8List(
+          HeldImage.blockSamples * Float32List.bytesPerElement,
+        );
+        final digest = _storageIo.beginDigest();
+        try {
+          for (var left = frames * Float32List.bytesPerElement; left > 0;) {
+            final count = math.min(left, block.length);
+            final bytes = Uint8List.sublistView(block, 0, count);
+            digest.add(bytes);
+            await to.writeFrom(bytes);
+            left -= count;
+          }
+          return digest.finish();
+        } finally {
+          digest.dispose();
+        }
+      },
+      frames: frames,
+      channels: 1,
+      sampleRate: sampleRate,
     );
     final identity = SessionAudioIdentity(
       audioId: 'sha256:$digest',
@@ -1585,10 +1606,6 @@ class SessionRepository {
       sampleRate: sampleRate,
       channels: 1,
     );
-    final file = _audioFileOf(identity);
-    if (!File('$path/$file').existsSync()) {
-      await _writeWav('$path/$file', samples, sampleRate, channels: 1);
-    }
     return SessionLayer(file: file, identity: identity);
   }
 
@@ -2141,12 +2158,75 @@ class SessionRepository {
   }) async {
     // Capture intent before any asynchronous audio or file work begins.
     final savedSettings = SessionSettings._detached(settings);
-    await _awaitLayersSettled();
-    if (captureStillValid?.call() == false) {
-      throw StateError('session changed before save capture');
+    for (var attempt = 1; ; attempt++) {
+      await _awaitLayersSettled();
+      if (captureStillValid?.call() == false) {
+        throw StateError('session changed before save capture');
+      }
+      // The tracks with a loop to save.
+      final channels = <int>{};
+      _Capture? captured;
+      try {
+        captured = _capture(savedSettings, channels);
+        return await _saveHeld(
+          directory,
+          captured,
+          chains,
+          savedSettings,
+          name,
+          keepAudio: keepAudio,
+        );
+      } on HeldImageGone {
+        // An overdub started as the loops were captured. Or a Clear cut off
+        // an overdub over a loop still to be written, so the loop is nowhere
+        // any more: what the rig holds now is saved instead, as a Save pressed
+        // after the Clear does.
+        if (attempt == _captureAttempts) rethrow;
+      } finally {
+        captured?.holds.forEach(_engine.releaseHold);
+      }
+      await _awaitCapturesEnded(channels, captureStillValid);
     }
-    final captured = _capture(savedSettings);
-    if (keepAudio && _wouldLoseAudio(directory, captured)) return null;
+  }
+
+  /// How many times a save starts again before it fails.
+  static const int _captureAttempts = 10;
+
+  static bool _isCapturing(TrackSnapshot track) =>
+      track.state == engine.TrackState.recording ||
+      track.state == engine.TrackState.overdubbing;
+
+  /// Waits until none of the tracks [channels] records or overdubs: a save
+  /// leaves out a track that does, and these had a loop when it was asked for.
+  /// Ends once [stillValid] says no.
+  Future<void> _awaitCapturesEnded(
+    Set<int> channels,
+    bool Function()? stillValid,
+  ) async {
+    bool capturing() {
+      final tracks = _engine.snapshot().tracks;
+      return channels.any((channel) => _isCapturing(tracks[channel]));
+    }
+
+    while (capturing() && stillValid?.call() != false) {
+      await Future<void>.delayed(_clearPollInterval);
+    }
+  }
+
+  /// Writes [captured] to [directory], or with [keepAudio] returns null when
+  /// that would lose recorded audio. Throws a [HeldImageGone] when a loop went
+  /// before it was written; the bundle there is then untouched.
+  Future<Session?> _saveHeld(
+    String directory,
+    _Capture captured,
+    SessionChains chains,
+    SessionSettings settings,
+    String? name, {
+    required bool keepAudio,
+  }) async {
+    bool loses(_Capture captured) =>
+        keepAudio && _wouldLoseAudio(directory, captured);
+    if (loses(captured)) return null;
     // The commit: the guard is taken where the bundle starts to change, and
     // a refusal leaves it untouched.
     final guard = _guards.enter(
@@ -2155,15 +2235,14 @@ class SessionRepository {
       purpose: writePurpose,
     );
     try {
-      final saved = await _saveCaptured(
+      return await _saveCaptured(
         directory,
         captured,
         chains,
-        savedSettings,
+        settings,
         name,
+        loses: loses,
       );
-      _stored[_basename(directory)] = captured.images;
-      return saved;
     } finally {
       guard.release();
     }
@@ -2233,19 +2312,23 @@ class SessionRepository {
     });
   }
 
-  Future<Session> _saveCaptured(
+  /// Null when what was written [loses] audio the bundle there has: a step
+  /// given up for memory while this save ran.
+  Future<Session?> _saveCaptured(
     String directory,
     _Capture captured,
     SessionChains chains,
     SessionSettings savedSettings,
-    String? name,
-  ) async {
+    String? name, {
+    required bool Function(_Capture written) loses,
+  }) async {
     final target = Directory(directory);
     // A new session is written where it goes, its manifest last: until then
     // it is an interrupted save, which every build hides and leaves alone.
     if (!target.existsSync() || target.listSync().isEmpty) {
+      final reserved = target.existsSync();
       try {
-        return await _writeBundle(
+        final (session, written) = await _writeBundle(
           directory,
           null,
           captured,
@@ -2253,8 +2336,12 @@ class SessionRepository {
           savedSettings,
           name,
         );
-      } on Object {
+        _stored[_basename(directory)] = written.images;
+        return session;
+      } on Object catch (error) {
         _deleteStage(target);
+        // The save starts again, and its name stays taken until then.
+        if (error is HeldImageGone && reserved) target.createSync();
         rethrow;
       }
     }
@@ -2270,7 +2357,7 @@ class SessionRepository {
     if (stage.existsSync()) _recoverStage(stage, root: target.parent);
     _staging.add(stage.path);
     try {
-      final session = await _writeBundle(
+      final (session, written) = await _writeBundle(
         stage.path,
         target,
         captured,
@@ -2278,11 +2365,15 @@ class SessionRepository {
         savedSettings,
         name,
       );
+      if (loses(written)) {
+        _deleteStage(stage);
+        return null;
+      }
       _publish(
         stage,
         target,
         // Even when the save then fails: the bundle there is this one.
-        onPlaced: () => _stored[_basename(directory)] = captured.images,
+        onPlaced: () => _stored[_basename(directory)] = written.images,
       );
       return session;
     } on Object {
@@ -2412,7 +2503,12 @@ class SessionRepository {
   /// and not written again. One that is damaged there is written afresh from
   /// the engine's copy. Throws the disk-full [FileSystemException] before
   /// any audio is written when what is new cannot fit.
-  Future<Session> _writeBundle(
+  ///
+  /// The player plays on meanwhile. An Undo or Redo step the engine gives up
+  /// for memory before it is written is left out, with those beyond it; what
+  /// was written is returned with the session. The loops that played at the
+  /// capture come first, and one of them gone throws a [HeldImageGone].
+  Future<(Session, _Capture)> _writeBundle(
     String path,
     Directory? previous,
     _Capture captured,
@@ -2424,97 +2520,128 @@ class SessionRepository {
     _syncDirectory(path, _directorySync);
     await Directory('$path/$audioFolder').create();
     final rate = captured.snapshot.sampleRate;
-    final images = <String, _Image>{};
-    Future<(String, SessionAudioIdentity)> image(
-      Float32List samples,
-      int channels, {
-      required String place,
-    }) async {
-      final digest = await _storageIo.digestBytesInSteps(
-        Uint8List.sublistView(samples),
-      );
-      final identity = SessionAudioIdentity(
-        audioId: 'sha256:$digest',
-        frames: samples.length ~/ channels,
-        sampleRate: rate,
-        channels: channels,
-      );
-      final file = _audioFileOf(identity);
-      images[file] = (identity: identity, samples: samples, place: place);
-      return (file, identity);
-    }
-
-    final tracks = <SessionTrack>[];
-    for (final track in captured.tracks) {
-      final lanes = <SessionLane>[];
-      for (final lane in track.lanes) {
-        final layerPcm = captured.laneStems[(track.channel, lane.lane)]!;
-        final heardPcm = captured.heardStems[(track.channel, lane.lane)];
-        final layers = <SessionLayer>[];
-        for (var o = 0; o < lane.layers.length; o++) {
-          final (file, identity) = await image(
-            layerPcm[o],
-            1,
-            place: lane.layers[o].file,
+    // By the name of its place, what each recording is found to be.
+    final identities = <String, SessionAudioIdentity>{};
+    // The places of the steps that went before they were written.
+    final lost = <String>{};
+    Future<void> each(
+      Future<String?> Function(_Recording recording) digestOf,
+    ) async {
+      for (final recording in captured.recordings) {
+        if (lost.contains(recording.layer)) continue;
+        try {
+          final digest = await digestOf(recording);
+          if (digest == null) continue;
+          identities[recording.place] = SessionAudioIdentity(
+            audioId: 'sha256:$digest',
+            frames: recording.image.frames,
+            sampleRate: rate,
+            channels: recording.image.channels,
           );
-          final heardPlace = lane.layers[o].heard;
-          final (heard, heardIdentity) = heardPlace == null
-              ? (null, null)
-              : await image(heardPcm![o], 2, place: heardPlace);
-          layers.add(
-            SessionLayer(
-              file: file,
-              identity: identity,
-              heard: heard,
-              heardIdentity: heardIdentity,
-            ),
-          );
-        }
-        lanes.add(lane.withLayers(layers));
-      }
-      tracks.add(track.withLanes(lanes));
-    }
-    for (final MapEntry(key: file, value: image)
-        in previous == null
-            ? const <MapEntry<String, _Image>>[]
-            : images.entries.toList()) {
-      // By place, in a bundle saved before its audio was named by content.
-      for (final name in [file, image.place]) {
-        final kept = '${previous!.path}/$name';
-        if (await holdsAudio(_storageIo, kept, image.identity) &&
-            _storageIo.linkFile(kept, '$path/$file')) {
-          images.remove(file);
-          break;
+        } on HeldImageGone {
+          if (recording.live) rethrow;
+          lost.add(recording.layer);
         }
       }
     }
 
-    final mix = _mixdown(captured);
+    await each((recording) => recording.image.read(_storageIo));
+    final files = <String>{};
+    if (previous != null) {
+      for (final MapEntry(key: place, value: identity) in identities.entries) {
+        final file = _audioFileOf(identity);
+        if (files.contains(file)) continue;
+        // By place, in a bundle saved before its audio was named by content.
+        for (final name in [file, place]) {
+          final kept = '${previous.path}/$name';
+          if (await holdsAudio(_storageIo, kept, identity) &&
+              _storageIo.linkFile(kept, '$path/$file')) {
+            files.add(file);
+            break;
+          }
+        }
+      }
+    }
+
+    final mixFrames = _mixFrames(captured);
     _requireSpace(path, [
-      for (final image in images.values) image.samples,
-      mix,
+      for (final MapEntry(key: file, value: identity) in {
+        for (final identity in identities.values)
+          _audioFileOf(identity): identity,
+      }.entries)
+        if (!files.contains(file)) dataBytesOf(identity),
+      if (mixFrames > 0) mixFrames * Float32List.bytesPerElement,
     ]);
-    for (final MapEntry(key: file, value: image) in images.entries) {
-      await _writeWav(
-        '$path/$file',
-        image.samples,
-        rate,
-        channels: image.identity.channels,
+    await each((recording) async {
+      if (files.contains(_audioFileOf(identities[recording.place]!))) {
+        return null;
+      }
+      final image = recording.image;
+      // Named by what was written: an ending can have been added since.
+      final (file, digest) = await _writeRecording(
+        path,
+        (to) => image.read(_storageIo, to: to),
+        frames: image.frames,
+        channels: image.channels,
+        sampleRate: rate,
       );
-    }
+      files.add(file);
+      return digest;
+    });
+
+    final kept = captured.without(lost);
+    final tracks = [
+      for (final track in kept.tracks)
+        track.withLanes([
+          for (final lane in track.lanes)
+            lane.withLayers([
+              for (final layer in lane.layers)
+                SessionLayer(
+                  file: _audioFileOf(identities[layer.file]!),
+                  identity: identities[layer.file],
+                  heard: layer.heard == null
+                      ? null
+                      : _audioFileOf(identities[layer.heard]!),
+                  heardIdentity: identities[layer.heard],
+                ),
+            ]),
+        ]),
+    ];
+    // Of the steps beyond one that went.
+    files
+        .difference({
+          for (final track in tracks)
+            for (final lane in track.lanes)
+              for (final layer in lane.layers) ...[layer.file, ?layer.heard],
+        })
+        .forEach((file) => File('$path/$file').deleteSync());
     _syncDirectory('$path/$audioFolder', _directorySync);
 
     // The mixdown is the saved preview (Listen) and the mixdown export. An
     // empty mix leaves none: a re-save of an emptied rig must not keep audio
     // the session no longer holds.
-    if (mix.isNotEmpty) {
-      await _writeWav('$path/$mixdownName', mix, rate, channels: 1);
+    if (mixFrames > 0) {
+      await writeMixdown(
+        mixdown.path,
+        [
+          for (final (recording, gain) in _mixed(kept))
+            (
+              path: '$path/${_audioFileOf(identities[recording.place]!)}',
+              frames: recording.image.frames,
+              channels: recording.image.channels,
+              gain: gain,
+            ),
+        ],
+        frames: mixFrames,
+        sampleRate: rate,
+      );
+      debugOnSaveWrite?.call(mixdown.path);
     }
     if (previous != null) {
       _carryForeignFiles(from: previous, to: Directory(path));
     }
 
-    final session = _sessionFrom(captured, tracks, chains, settings, name);
+    final session = _sessionFrom(kept, tracks, chains, settings, name);
     // Under its name only once it is whole: that name says the bundle is.
     final manifest = File('$path/${Session.manifestName}.tmp');
     await manifest.writeAsString(
@@ -2523,20 +2650,20 @@ class SessionRepository {
     );
     manifest.renameSync('$path/${Session.manifestName}');
     debugOnSaveWrite?.call('$path/${Session.manifestName}');
-    if (mix.isEmpty) mixdown.deleteSync();
+    if (mixFrames == 0) mixdown.deleteSync();
     _syncDirectory(path, _directorySync);
-    return session;
+    return (session, kept);
   }
 
-  /// Throws what a full disk throws when WAVs of [audio] do not fit on the
-  /// volume of [path]. A volume that cannot say what is free is not held to
-  /// it.
-  void _requireSpace(String path, Iterable<Float32List> audio) {
+  /// Throws what a full disk throws when WAVs of [audio], the bytes of their
+  /// samples, do not fit on the volume of [path]. A volume that cannot say what
+  /// is free is not held to it.
+  void _requireSpace(String path, Iterable<int> audio) {
     final space = _engine.volumeSpace(path);
     if (space == null) return;
     var needed = 0;
-    for (final samples in audio) {
-      needed += WavCodec.headerBytes + samples.lengthInBytes;
+    for (final bytes in audio) {
+      needed += WavCodec.headerBytes + bytes;
     }
     if (needed > space.freeBytes) {
       throw FileSystemException(
@@ -2547,23 +2674,41 @@ class SessionRepository {
     }
   }
 
-  /// Writes [samples] ([channels] interleaved) as the WAV [path], flushed to
-  /// the device.
-  Future<void> _writeWav(
+  /// Writes a recording into the bundle at [path] under the name of what it
+  /// holds. [fill] writes the samples where the file stands and returns their
+  /// digest. Returns the file's name in the bundle and the digest.
+  Future<(String, String)> _writeRecording(
     String path,
-    Float32List samples,
-    int sampleRate, {
+    Future<String> Function(RandomAccessFile to) fill, {
+    required int frames,
     required int channels,
+    required int sampleRate,
   }) async {
-    await File(path).writeAsBytes(
-      WavCodec.encodeFloat32(
-        samples: samples,
+    final part = File('$path/$audioFolder/.part');
+    final String digest;
+    try {
+      digest = await WavCodec.writeFloat32(
+        part,
+        fill,
+        frames: frames,
+        channels: channels,
+        sampleRate: sampleRate,
+      );
+    } on Object {
+      if (part.existsSync()) part.deleteSync();
+      rethrow;
+    }
+    final file = _audioFileOf(
+      SessionAudioIdentity(
+        audioId: 'sha256:$digest',
+        frames: frames,
         sampleRate: sampleRate,
         channels: channels,
       ),
-      flush: true,
     );
-    debugOnSaveWrite?.call(path);
+    part.renameSync('$path/$file');
+    debugOnSaveWrite?.call('$path/$file');
+    return (file, digest);
   }
 
   /// Copies into the staged bundle [to] every file of the previous bundle
@@ -3022,12 +3167,7 @@ class SessionRepository {
       );
     }
     return _sessionFrom(
-      _Capture(
-        snapshot: snapshot,
-        laneStems: const {},
-        tracks: tracks,
-        trackLevels: const {},
-      ),
+      _Capture(snapshot: snapshot, tracks: tracks, trackLevels: const {}),
       tracks,
       chains,
       SessionSettings._detached(settings),
@@ -3045,7 +3185,6 @@ class SessionRepository {
   }) => _sessionFrom(
     _Capture(
       snapshot: _engine.snapshot(),
-      laneStems: const {},
       tracks: const [],
       trackLevels: const {},
     ),
@@ -3410,10 +3549,34 @@ class SessionRepository {
   /// with the entries, never the snapshot's `undoDepth`, which reads 0 while a
   /// Clear restore is in flight. A lane whose live buffer is empty is skipped,
   /// and a track left with no lane is dropped.
-  _Capture _capture(SessionSettings settings) {
+  ///
+  /// No audio is copied: every image is held ([AudioEngine.holdImage]), for
+  /// the save to read while the player plays on. The caller releases the
+  /// [_Capture.holds]; none is left when this throws.
+  ///
+  /// The tracks with a loop to save are added to [channels] first, also when
+  /// this throws.
+  _Capture _capture(SessionSettings settings, Set<int> channels) {
     final snapshot = _engine.snapshot();
-    final laneStems = <(int, int), List<Float32List>>{};
-    final heardStems = <(int, int), List<Float32List>>{};
+    channels.addAll([
+      for (final (channel, track) in snapshot.tracks.indexed)
+        if (!_isCapturing(track) && track.lengthFrames > 0) channel,
+    ]);
+    final holds = <int>[];
+    try {
+      return _captureHeld(snapshot, settings, holds);
+    } on Object {
+      holds.forEach(_engine.releaseHold);
+      rethrow;
+    }
+  }
+
+  _Capture _captureHeld(
+    EngineSnapshot snapshot,
+    SessionSettings settings,
+    List<int> holds,
+  ) {
+    final recordings = <_Recording>[];
     final playsHeard = <(int, int)>{};
     final tracks = <SessionTrack>[];
     final trackLevels = <int, double>{};
@@ -3428,45 +3591,52 @@ class SessionRepository {
       final history = _engine.exportHistory(i).toRepo;
       final undoCount = history.undoCount;
       final total = history.imageCount;
+      final held = <int>[];
+      for (var ordinal = 0; ordinal < total; ordinal++) {
+        final hold = _engine.holdImage(i, ordinal);
+        // At once: the next one can throw.
+        holds.add(hold);
+        held.add(hold);
+      }
       final lanes = <SessionLane>[];
       for (var l = 0; l < track.lanes.length; l++) {
         // The live layer sits at ordinal `undoCount`; skip a lane whose live
         // buffer is empty (nothing recorded on it).
-        final live = _engine.exportLayer(i, l, undoCount);
-        if (live.isEmpty) continue;
-        _checkLength('track $i lane $l live layer', live.length, cap);
-        final layerPcm = <Float32List>[];
-        final layerHeard = <Float32List>[];
+        if (HeldImage(_engine, held[undoCount], lane: l).frames == 0) continue;
+        final ofLane = <_Recording>[];
         final layerFiles = <SessionLayer>[];
-        for (var ordinal = 0; ordinal < total; ordinal++) {
-          final pcm = ordinal == undoCount
-              ? live
-              : _engine.exportLayer(i, l, ordinal);
-          if (pcm.isEmpty) break; // torn history — drop this lane
-          _checkLength('track $i lane $l layer $ordinal', pcm.length, cap);
+        for (final (ordinal, hold) in held.indexed) {
+          final clean = HeldImage(_engine, hold, lane: l);
+          if (clean.frames == 0) break; // torn history — drop this lane
+          _checkLength('track $i lane $l layer $ordinal', clean.frames, cap);
           // The image's heard image (#1713), stereo beside the clean take.
-          final heard = _engine.exportLayerHeard(i, l, ordinal);
+          final heard = HeldImage(_engine, hold, lane: l, heard: true);
           _checkLength(
             'track $i lane $l heard layer $ordinal',
-            heard.length ~/ 2,
+            heard.frames,
             cap,
           );
-          layerPcm.add(pcm);
-          layerHeard.add(heard);
           // By place until the save names each file by what it holds.
           final name = 'track${i}_lane${l}_L$ordinal';
-          layerFiles.add(
-            SessionLayer(
-              file: '$name.wav',
-              heard: heard.isEmpty ? null : '${name}_heard.wav',
-            ),
+          final layer = SessionLayer(
+            file: '$name.wav',
+            heard: heard.frames == 0 ? null : '${name}_heard.wav',
           );
+          layerFiles.add(layer);
+          for (final (place, image) in [
+            (layer.file, clean),
+            if (layer.heard case final place?) (place, heard),
+          ]) {
+            ofLane.add((
+              place: place,
+              layer: layer.file,
+              image: image,
+              live: ordinal == undoCount,
+            ));
+          }
         }
-        if (layerPcm.length != total) continue;
-        laneStems[(i, l)] = layerPcm;
-        if (layerHeard.any((pcm) => pcm.isNotEmpty)) {
-          heardStems[(i, l)] = layerHeard;
-        }
+        if (layerFiles.length != total) continue;
+        recordings.addAll(ofLane);
         final laneSnap = track.lanes[l];
         if (laneSnap.heard && laneSnap.source == LaneSource.heard) {
           playsHeard.add((i, l));
@@ -3512,8 +3682,12 @@ class SessionRepository {
     }
     return _Capture(
       snapshot: snapshot,
-      laneStems: laneStems,
-      heardStems: heardStems,
+      // The loops first: a step can be given up, a loop cannot be missed.
+      recordings: [
+        ...recordings.where((recording) => recording.live),
+        ...recordings.where((recording) => !recording.live),
+      ],
+      holds: holds,
       playsHeard: playsHeard,
       tracks: tracks,
       trackLevels: trackLevels,
@@ -3683,63 +3857,55 @@ class SessionRepository {
     );
   }
 
-  /// Sums every unmuted lane at its part level and balance, with its track
-  /// fader applied once, over
-  /// the session period — the LCM of the lane lengths, so every lane's loop
-  /// closes cleanly. Lanes on independent clocks (Free and Song, or a
-  /// division that does not divide its primary evenly) can have an LCM of
-  /// hours (SEG-107: 453,792 and 435,680 frames share 32, a 24.7 GB mix);
-  /// when the LCM is longer than any loop can be, the mix spans the longest
-  /// lane and the shorter ones repeat within it. Lanes are summed, never
-  /// merged: a two-lane track
-  /// contributes both lanes to the mix. A lane playing its heard image
-  /// (#1713) contributes that, its two sides averaged, so the preview sounds
-  /// as the take plays.
-  Float32List _mixdown(_Capture captured) {
-    final active = <(Float32List, double)>[];
-    for (final track in captured.tracks) {
-      for (final lane in track.lanes) {
-        if (lane.muted) continue;
-        final key = (track.channel, lane.lane);
-        final layerPcm = captured.laneStems[key];
-        if (layerPcm == null) continue;
-        final heardLayers = captured.heardStems[key];
-        final heard = captured.playsHeard.contains(key) && heardLayers != null
-            ? heardLayers[lane.liveIndex]
-            : null;
-        // Mix the live buffer per lane.
-        final pcm = heard != null && heard.isNotEmpty
-            ? _foldToMono(heard)
-            : layerPcm[lane.liveIndex];
-        if (pcm.isEmpty) continue;
-        active.add((
-          pcm,
-          lane.volume * lane.balance * captured.trackLevels[track.channel]!,
-        ));
-      }
-    }
-    if (active.isEmpty) return Float32List(0);
+  /// The images the mixdown of [captured] sums, by place, each with its gain:
+  /// every unmuted lane's live one at its part level and balance, with its
+  /// track fader applied once. Lanes are summed, never merged: a two-lane
+  /// track contributes both. A lane playing its heard image (#1713)
+  /// contributes that, its two sides averaged, so the preview sounds as the
+  /// take plays.
+  static List<(_Recording, double)> _mixed(_Capture captured) {
+    final byPlace = {
+      for (final recording in captured.recordings) recording.place: recording,
+    };
+    return [
+      for (final track in captured.tracks)
+        for (final lane in track.lanes)
+          if (!lane.muted)
+            (
+              byPlace[switch (lane.layers[lane.liveIndex]) {
+                SessionLayer(:final heard?)
+                    when captured.playsHeard.contains((
+                      track.channel,
+                      lane.lane,
+                    )) =>
+                  heard,
+                final layer => layer.file,
+              }]!,
+              lane.volume * lane.balance * captured.trackLevels[track.channel]!,
+            ),
+    ];
+  }
 
+  /// The length of the mixdown of [captured], 0 when nothing sounds: the
+  /// session period, the LCM of the lane lengths, so every lane's loop closes
+  /// cleanly. Lanes on independent clocks (Free and Song, or a division that
+  /// does not divide its primary evenly) can have an LCM of hours (SEG-107:
+  /// 453,792 and 435,680 frames share 32, a 24.7 GB mix); when the LCM is
+  /// longer than any loop can be, the mix spans the longest lane and the
+  /// shorter ones repeat within it.
+  static int _mixFrames(_Capture captured) {
+    final lengths = [
+      for (final (recording, _) in _mixed(captured)) recording.image.frames,
+    ];
+    if (lengths.isEmpty) return 0;
     final cap = _loopCapFrames(captured.snapshot);
     var period = 1;
-    for (final (pcm, _) in active) {
-      period = _lcm(period, pcm.length);
+    for (final frames in lengths) {
+      period = _lcm(period, frames);
       // Past the cap the LCM only grows; stop before it can overflow.
-      if (period > cap) break;
+      if (period > cap) return lengths.reduce(math.max);
     }
-    if (period > cap) {
-      period = active.map((a) => a.$1.length).reduce(math.max);
-    }
-
-    final mix = Float32List(period);
-    for (final (pcm, volume) in active) {
-      final frames = pcm.length;
-      if (frames == 0) continue;
-      for (var f = 0; f < period; f++) {
-        mix[f] += pcm[f % frames] * volume;
-      }
-    }
-    return mix;
+    return period;
   }
 
   /// Waits for queued commands to publish their reports and for no track to
@@ -3765,15 +3931,6 @@ class SessionRepository {
   }
 }
 
-/// The mean of each frame's two sides of interleaved stereo [pcm].
-Float32List _foldToMono(Float32List pcm) {
-  final mono = Float32List(pcm.length ~/ 2);
-  for (var f = 0; f < mono.length; f++) {
-    mono[f] = (pcm[2 * f] + pcm[2 * f + 1]) * 0.5;
-  }
-  return mono;
-}
-
 int _gcd(int a, int b) {
   var x = a;
   var y = b;
@@ -3787,31 +3944,30 @@ int _gcd(int a, int b) {
 
 int _lcm(int a, int b) => (a == 0 || b == 0) ? 0 : (a ~/ _gcd(a, b)) * b;
 
-/// One recorded image a save puts in the bundle, and the name its place
-/// (track, lane, layer) gave it before SEG-58.
-typedef _Image = ({
-  SessionAudioIdentity identity,
-  Float32List samples,
-  String place,
-});
+/// One recorded image a save puts in the bundle: the name its place (track,
+/// lane, layer) gave it before SEG-58, that of the clean image it belongs to
+/// (itself, but for a heard one), and whether it is the loop that plays.
+typedef _Recording = ({String place, String layer, HeldImage image, bool live});
 
 /// The engine state captured once for a save/export.
 class _Capture {
   const new({
     required this.snapshot,
-    required this.laneStems,
     required this.tracks,
     required this.trackLevels,
     this.images = const {},
-    this.heardStems = const {},
+    this.recordings = const [],
+    this.holds = const [],
     this.playsHeard = const {},
   });
 
   final EngineSnapshot snapshot;
-  final Map<(int, int), List<Float32List>> laneStems;
 
-  /// As a [SessionBundle]'s `heardStems`.
-  final Map<(int, int), List<Float32List>> heardStems;
+  /// Every image to save, the loops that play first.
+  final List<_Recording> recordings;
+
+  /// What keeps the [recordings] readable, to be released once.
+  final List<int> holds;
 
   /// The lanes playing their heard image (#1713): the mixdown sums that.
   final Set<(int, int)> playsHeard;
@@ -3821,6 +3977,40 @@ class _Capture {
   /// The key of every image each track holds, saved or not
   /// ([AudioEngine.exportImageKeys]).
   final Map<int, List<int>> images;
+
+  /// This without the steps whose layers are named in [lost], and those
+  /// beyond them. Never a loop that plays.
+  _Capture without(Set<String> lost) {
+    if (lost.isEmpty) return this;
+    final keys = {...images};
+    final tracks = [
+      for (final track in this.tracks)
+        if (TrackWithoutAudio.of(track, lost) case final left?)
+          () {
+            final end = left.first + left.history.imageCount;
+            keys[track.channel] = images[track.channel]!.sublist(
+              left.first,
+              end,
+            );
+            return track.withLanes([
+              for (final lane in track.lanes)
+                lane.withLayers(
+                  lane.layers.sublist(left.first, end),
+                  history: left.history,
+                ),
+            ]);
+          }(),
+    ];
+    return _Capture(
+      snapshot: snapshot,
+      tracks: tracks,
+      trackLevels: trackLevels,
+      images: keys,
+      recordings: recordings,
+      holds: holds,
+      playsHeard: playsHeard,
+    );
+  }
 }
 
 bool _sameLengths(List<int> a, List<int> b) {

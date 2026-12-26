@@ -90,27 +90,18 @@ void main() {
     expect(layer.heardIdentity!.audioId, isNot(layer.identity!.audioId));
   });
 
-  test('a long image is hashed without holding up the event loop', () async {
+  test('a long image is saved without holding up the event loop', () async {
     final pcm = Float32List(4 << 20);
     pcm[pcm.length - 1] = 0.25;
     engine.seedTrack(0, pcm);
-    var hashing = false;
     var turns = 0;
-    final io = _ObservedIo((running) => hashing = running);
-    final ticker = Timer.periodic(Duration.zero, (_) {
-      if (hashing) turns++;
-    });
+    final ticker = Timer.periodic(Duration.zero, (_) => turns++);
 
-    await SessionRepository(
-      guards: GuardRegistry(),
-      engine: engine,
-      syncDirectory: (_) {},
-      storageIo: io,
-    ).save(bundle(), settings: const SessionSettings());
+    await repo().save(bundle(), settings: const SessionSettings());
     ticker.cancel();
 
-    // 16 MiB is 64 windows; other work ran between them.
-    expect(turns, greaterThan(10));
+    // 16 MiB is 64 blocks; other work ran between them.
+    expect(turns, greaterThan(50));
     expect(firstLayer(manifest())['audioId'], idOf(pcm.buffer.asUint8List()));
   });
 
@@ -166,21 +157,4 @@ void main() {
       expect(SessionAudioIdentity.tryParse(null), isNull);
     });
   });
-}
-
-/// The engine's own calls, saying when a digest starts and ends.
-class _ObservedIo extends NativeStorageIo {
-  new(this._onHashing);
-
-  final void Function(bool running) _onHashing;
-
-  @override
-  Future<String> digestBytesInSteps(Uint8List bytes) async {
-    _onHashing(true);
-    try {
-      return await super.digestBytesInSteps(bytes);
-    } finally {
-      _onHashing(false);
-    }
-  }
 }

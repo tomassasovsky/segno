@@ -68,16 +68,15 @@ final class FileUnreadable extends FileDigest {
 /// these beside its `AudioEngine`, and [NativeStorageIo] can be constructed
 /// inside `Isolate.run` to digest a multi-gigabyte file off the UI isolate.
 abstract interface class StorageIo {
+  /// Begins the SHA-256 of bytes that come in parts. Its
+  /// [StorageDigest.dispose] is called in every case.
+  StorageDigest beginDigest();
+
   /// The SHA-256 of [bytes], as 64 lower-case hex digits.
   ///
   /// Hashed through a fixed native window ([NativeStorageIo.windowBytes]),
   /// so a layer of hundreds of megabytes is never copied whole.
   String digestBytes(Uint8List bytes);
-
-  /// [digestBytes] a window at a time, with a turn of the event loop between
-  /// them, so hashing hundreds of megabytes holds up no frame. [bytes] must
-  /// not change until it completes.
-  Future<String> digestBytesInSteps(Uint8List bytes);
 
   /// The SHA-256 of [length] bytes of the file at [path] starting at
   /// [offset]; a null [length] reads to the end of the file.
@@ -167,14 +166,41 @@ abstract interface class StorageIo {
   int fileLength(String path);
 }
 
+/// A digest whose bytes come in parts ([StorageIo.beginDigest]).
+abstract interface class StorageDigest {
+  /// Adds [bytes], which may change once this returns.
+  void add(Uint8List bytes);
+
+  /// The SHA-256 of everything added, as 64 lower-case hex digits. Once.
+  String finish();
+
+  /// Frees what the digest holds. Safe to call again.
+  void dispose();
+}
+
+class _CollectedDigest implements StorageDigest {
+  new(this._io);
+
+  final StorageIo _io;
+  final BytesBuilder _bytes = BytesBuilder();
+
+  @override
+  void add(Uint8List bytes) => _bytes.add(bytes);
+
+  @override
+  String finish() => _io.digestBytes(_bytes.takeBytes());
+
+  @override
+  void dispose() => _bytes.clear();
+}
+
 /// [StorageIo]'s directory and small-file calls, made with `dart:io`: they
 /// need no native code. [NativeStorageIo] uses them, and so can a test's
 /// own [StorageIo].
 mixin DartIoEntries implements StorageIo {
-  /// In one step, for an implementation whose digest is quick.
+  /// Collects the parts for [digestBytes].
   @override
-  Future<String> digestBytesInSteps(Uint8List bytes) async =>
-      digestBytes(bytes);
+  StorageDigest beginDigest() => _CollectedDigest(this);
 
   @override
   FileSystemEntityType typeOf(String path) => FileSystemEntity.typeSync(path);
@@ -240,26 +266,16 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
   static const int windowBytes = 256 << 10;
 
   @override
-  String digestBytes(Uint8List bytes) {
-    final hash = _Hash(bytes);
-    try {
-      while (hash.step()) {}
-      return hash.finish();
-    } finally {
-      hash.free();
-    }
-  }
+  StorageDigest beginDigest() => _Hash();
 
   @override
-  Future<String> digestBytesInSteps(Uint8List bytes) async {
-    final hash = _Hash(bytes);
+  String digestBytes(Uint8List bytes) {
+    final hash = _Hash();
     try {
-      while (hash.step()) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      hash.add(bytes);
       return hash.finish();
     } finally {
-      hash.free();
+      hash.dispose();
     }
   }
 
@@ -420,43 +436,44 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
   }
 }
 
-/// A SHA-256 of [bytes] under way, a [NativeStorageIo.windowBytes] at a time.
-class _Hash {
-  new(this.bytes);
+/// A SHA-256 under way, copied through a native window.
+class _Hash implements StorageDigest {
+  new() {
+    NativeStorageIo._check(
+      le_digest_begin(_state.cast(), LE_DIGEST_STATE_BYTES),
+    );
+  }
 
-  final Uint8List bytes;
   final Pointer<Uint64> _state = calloc<Uint64>(LE_DIGEST_STATE_BYTES ~/ 8);
   final Pointer<Uint8> _window = malloc<Uint8>(NativeStorageIo.windowBytes);
   final Pointer<Uint8> _out = calloc<Uint8>(NativeStorageIo._digestBytes);
-  int _at = 0;
+  bool _disposed = false;
 
-  /// Hashes the next window. Returns whether there is more.
-  bool step() {
-    if (_at == 0) {
-      NativeStorageIo._check(
-        le_digest_begin(_state.cast(), LE_DIGEST_STATE_BYTES),
-      );
-    }
-    final left = bytes.length - _at;
-    final count = left < NativeStorageIo.windowBytes
-        ? left
-        : NativeStorageIo.windowBytes;
-    if (count > 0) {
-      _window.asTypedList(count).setRange(0, count, bytes, _at);
+  @override
+  void add(Uint8List bytes) {
+    for (var at = 0; at < bytes.length;) {
+      final left = bytes.length - at;
+      final count = left < NativeStorageIo.windowBytes
+          ? left
+          : NativeStorageIo.windowBytes;
+      _window.asTypedList(count).setRange(0, count, bytes, at);
       NativeStorageIo._check(
         le_digest_update(_state.cast(), _window.cast(), count),
       );
-      _at += count;
+      at += count;
     }
-    return _at < bytes.length;
   }
 
+  @override
   String finish() {
     NativeStorageIo._check(le_digest_end(_state.cast(), _out));
     return NativeStorageIo._hex(_out);
   }
 
-  void free() {
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     calloc
       ..free(_out)
       ..free(_state);

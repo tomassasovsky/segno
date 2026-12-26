@@ -2041,6 +2041,9 @@ typedef struct le_track {
    * up, filed on its shadow at retire (le_file_pass_key). */
   int32_t pass_timed;
 
+  /* Control-side: how many holds (engine_hold.h) read each slot. */
+  uint16_t held[LE_POOL_SLOTS];
+
   _Atomic int32_t a_state;
   _Atomic int32_t a_undo_depth; /* published PEELABLE layer count — see
                                  * le_publish_undo_depth: a cleared track's
@@ -2446,9 +2449,9 @@ typedef struct le_perf_capture {
    * a_live. Zeroed with the struct at configure and explicitly at every arm. */
   _Atomic uint32_t slot_image[LE_MAX_TRACKS][LE_POOL_SLOTS];
   /* The live slot and content revision each track had when the bundle last
-   * got its image: exported for the arm snapshot, or staged before it was
-   * replaced (SEG-50, le_stage_played_image). exported_*: the same at the
-   * track's last export, for whichever caller, which is how the arm and the
+   * got its image: written with the arm snapshot, or staged before it was
+   * replaced (SEG-50, le_stage_played_image). exported_*: what
+   * le_perf_note_loop last said the bundle has, which is how the arm and the
    * disarm know what their snapshot holds. Control thread only. */
   int32_t played_slot[LE_MAX_TRACKS];
   uint32_t played_rev[LE_MAX_TRACKS];
@@ -4345,6 +4348,11 @@ struct le_engine {
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
   uint64_t steps_dropped; /* for the tests and bench_memory_full */
+  /* The images a save is reading (engine_hold.h). */
+  struct le_hold* holds;
+  int32_t hold_cap;
+  int32_t hold_live; /* entries in use */
+  int32_t hold_next; /* the last id given out */
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

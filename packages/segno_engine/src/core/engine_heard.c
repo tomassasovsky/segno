@@ -164,7 +164,8 @@ int le_heard_prepare_capture(le_engine* e, int32_t ch, uint32_t mask,
       continue;
     }
     const int32_t cap = ln->pool_cap[live];
-    if (!zero && le_heard_has(e, ch, l, live) && h->cap[live] == cap) {
+    if (!zero && t->held[live] == 0 && le_heard_has(e, ch, l, live) &&
+        h->cap[live] == cap) {
       continue; /* a defining capture keeps its planes, as its clean slot */
     }
     le_heard_drop(e, ch, l, live, LE_HEARD_RETIRE);
@@ -193,7 +194,8 @@ int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
   for (int32_t l = 0; l < lanes; ++l) {
     const int32_t live = load_i32(&t->lanes[l].a_live);
     if (!le_heard_has(e, ch, l, live) || !(mask & (1u << l))) continue;
-    if (zero || e->heard[ch][l].cap[live] != t->lanes[l].pool_cap[live]) {
+    if (zero || t->held[live] != 0 ||
+        e->heard[ch][l].cap[live] != t->lanes[l].pool_cap[live]) {
       return 1;
     }
   }

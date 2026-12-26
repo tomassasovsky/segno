@@ -11456,9 +11456,10 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
-/* The exports performance_repository makes of every settled track for the arm
- * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
-static void export_settled_tracks_for_test(le_engine* e) {
+/* What performance_repository says of every settled track, whose loop it has
+ * written with the arm or disarm snapshot, before le_perf_arm and
+ * le_perf_disarm. */
+static void note_settled_tracks_for_test(le_engine* e) {
   if (e == NULL) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -11468,9 +11469,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
         load_i32(&t->a_layer_in_flight) || len <= 0) {
       continue;
     }
-    float* pcm = malloc((size_t)len * sizeof(float));
-    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
-    free(pcm);
+    CHECK(le_perf_note_loop(e, c, le_engine_track_audio_rev(e, c)) == LE_OK);
   }
 }
 
@@ -11479,7 +11478,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;
@@ -15819,7 +15818,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15910,7 +15909,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -16174,7 +16173,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -27339,7 +27338,7 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
 
   /* Export both settled lanes for the disarm snapshot — bit-identical to
    * the engine's own buffers, exactly what performance_repository's real
-   * _captureSettledLanes does at disarm. Track 1's image is loop-position-
+   * _writeSettledLoops does at disarm. Track 1's image is loop-position-
    * indexed against the running master: [0, 0.3, 0.3, 0]. */
   float lane0[8] = {0};
   float lane1[8] = {0};
@@ -28250,7 +28249,7 @@ static void run_perf_render_golden_master_parity(int follow,
 
   /* Export the settled lane for the disarm-snapshot's pcmRef — bit-identical
    * to what the engine actually holds, exactly what performance_repository's
-   * real _captureSettledLanes does at disarm. */
+   * real _writeSettledLoops does at disarm. */
   float exported[8];
   const int32_t exported_n = le_engine_export_track_lane(e, 0, 0, exported, 8);
   CHECK(exported_n == loop_len);
@@ -42083,6 +42082,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
 #include "test_engine_memory.h"
+#include "test_engine_hold.h"
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
@@ -42391,6 +42391,7 @@ int main(void) {
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
   SHARD(run_memory_tests);
+  SHARD(run_hold_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);

@@ -8,6 +8,7 @@ import 'package:segno_engine/src/clock_sync.dart';
 import 'package:segno_engine/src/engine_config.dart';
 import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
+import 'package:segno_engine/src/held_image.dart';
 import 'package:segno_engine/src/history_entry.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/interface_inputs.dart';
@@ -1557,6 +1558,32 @@ abstract interface class SessionIo {
   /// [channel].
   List<int> exportImageKeys(int channel);
 
+  /// Keeps track [channel]'s image at [ordinal] ([exportLayer]) readable while
+  /// the player plays on, and returns the hold's id for [readHeldImage].
+  ///
+  /// It stays the image held whatever Undo, Clear, an overdub or a new take do
+  /// to the track. An Undo or Redo step can still be given up when memory runs
+  /// short; the loop itself is gone only when a Clear cuts off an overdub over
+  /// it. Every hold is given back with [releaseHold]. For a settled track:
+  /// throws a [HeldImageGone] when an overdub starts just now, and a
+  /// [StateError] when there is no such image.
+  int holdImage(int channel, int ordinal);
+
+  /// Reads lane [lane] of the image [hold] keeps, from frame [offset], into
+  /// [into]: the clean image (mono), or with [heard] the heard one
+  /// (interleaved stereo). Without [into] nothing is copied and the frames
+  /// reported are the image's length. `HeldImage` reads one to its end.
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard,
+    int offset,
+    Float32List? into,
+  });
+
+  /// Lets go of [hold].
+  void releaseHold(int hold);
+
   /// Track [channel]'s content revision: it changes on every write to the
   /// track's audio (record, overdub, undo, redo, clear, import), on either
   /// thread, and on nothing else. 0 for an out-of-range [channel]. Cheap and
@@ -1777,6 +1804,13 @@ abstract interface class EnginePerformanceCapture {
   /// PREFERENCE and survives a device change: it is not re-applied on a
   /// (re)start because a (re)start does not clear it.
   EngineResult setPerfFollowOutput({required bool follow});
+
+  /// Says that the bundle has track [channel]'s loop as it was at the content
+  /// revision [rev] ([SessionIo.trackAudioRev], read before the loop was).
+  /// Said right before [perfArm] or [perfDisarm] for each loop written with
+  /// its snapshot: any other loop, and one that changed since, has its image
+  /// staged by the capture itself.
+  void perfNoteLoop(int channel, int rev);
 
   /// Disarms performance-recording capture: signals the audio thread to stop
   /// writing, waits for a quiescent handshake to confirm it has (never a

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -104,6 +105,35 @@ abstract final class WavCodec {
     _writeTag(out, 36, 'data');
     bd.setUint32(40, dataBytes, Endian.little);
     return out;
+  }
+
+  /// Writes the WAV [file] of [frames] frames, flushed to the device: its
+  /// header, then the samples, which [fill] writes, so that they never have to
+  /// be in memory at once. Returns what [fill] does.
+  static Future<T> writeFloat32<T>(
+    File file,
+    Future<T> Function(RandomAccessFile to) fill, {
+    required int frames,
+    required int sampleRate,
+    required int channels,
+  }) async {
+    final dataBytes = frames * channels * 4;
+    checkDataSize(dataBytes);
+    final to = await file.open(mode: FileMode.write);
+    try {
+      await to.writeFrom(
+        float32Header(
+          dataBytes: dataBytes,
+          sampleRate: sampleRate,
+          channels: channels,
+        ),
+      );
+      final result = await fill(to);
+      await to.flush();
+      return result;
+    } finally {
+      await to.close();
+    }
   }
 
   /// Decodes a 32-bit float WAV byte stream. Throws [FormatException] for a

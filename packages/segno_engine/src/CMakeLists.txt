@@ -51,6 +51,7 @@ add_library(segno_engine SHARED
   core/engine_audition.c     # Library audition voice control API (#1178)
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
+  core/engine_hold.c         # images a save reads while the player plays on (SEG-300)
   core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
   core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
