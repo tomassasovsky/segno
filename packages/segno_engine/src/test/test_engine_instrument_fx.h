@@ -2117,6 +2117,31 @@ static void test_instrument_fx_multiband(void) {
   CHECK(fabs(ifx_holds(700.0f, N / 2 + 480, 4800) - before) < 0.05 * before);
 }
 
+/* A split or a solo thrown at the crest of a low tone. */
+static void test_instrument_fx_multiband_switches(void) {
+  printf("test_instrument_fx_multiband_switches\n");
+  enum { N = 48000 };
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.5f * (float)cos(6.283185307179586 * 60.0 * i / 48000.0);
+  }
+  static const int32_t throws[] = {LE_IFX_MBD_LOW_ON, LE_IFX_MBD_HIGH_ON,
+                                   LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_SOLO,
+                                   LE_IFX_MBD_BANDS + LE_IFX_MBD_BAND_PARAMS + LE_IFX_MBD_BAND_SOLO};
+  for (int k = 0; k < 8; ++k) {
+    float v[LE_IFX_MBD_PARAMS], then[LE_IFX_MBD_PARAMS];
+    CHECK(le_inst_fx_defaults(LE_INST_FX_MULTIBAND, v, LE_IFX_MBD_PARAMS) == LE_OK);
+    memcpy(then, v, sizeof(then));
+    v[throws[k / 2]] = (float)(k % 2);
+    then[throws[k / 2]] = 1.0f - v[throws[k / 2]];
+    ifx_run(LE_INST_FX_MULTIBAND, v, then, 48000, N, 64, 0.0f, g_ifx_out);
+    float step = 0.0f;
+    for (int32_t i = N / 2 - 2; i < N / 2 + 2400; ++i) {
+      step = fmaxf(step, fabsf(g_ifx_out[0][i + 1] - g_ifx_out[0][i]));
+    }
+    CHECK(step < 0.008f);
+  }
+}
+
 static void test_instrument_fx_grain_delay(void) {
   printf("test_instrument_fx_grain_delay\n");
   enum { N = 48000, GDL = LE_INST_FX_GRAIN_DELAY };
@@ -2542,6 +2567,7 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_old_auto_filter();
   test_instrument_fx_auto_filter_live();
   test_instrument_fx_multiband();
+  test_instrument_fx_multiband_switches();
   test_instrument_fx_grain_delay();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();

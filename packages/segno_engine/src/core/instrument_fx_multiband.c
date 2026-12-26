@@ -37,8 +37,11 @@ typedef struct multiband {
   float output;
   int32_t peak;
   mbd_band band[MBD_BANDS];
+  mbd_band before[MBD_BANDS];    /* fading out after a switch */
+  float fade, fade_by;           /* how much of them is left; a step of it */
   mbd_half up[2][2], down[2][2]; /* [channel][even or odd] */
   float late[2];                 /* the odd sample waiting for the next pair */
+  float last[2];                 /* what the bands were last made of */
 } multiband;
 
 static size_t mbd_size(int32_t sample_rate) {
@@ -207,33 +210,58 @@ static int mbd_reset(void* p) {
   }
   memset(d->up, 0, sizeof(d->up));
   memset(d->down, 0, sizeof(d->down));
-  d->late[0] = d->late[1] = 0.0f;
+  d->fade = 0.0f;
+  d->late[0] = d->late[1] = d->last[0] = d->last[1] = 0.0f;
   return 1;
 }
 
 static void mbd_init(void* p, int32_t sample_rate, const float* v) {
   multiband* d = (multiband*)p;
   d->rate = (float)sample_rate;
+  d->fade_by = 100.0f / d->rate; /* in 5 ms, two steps a frame */
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_MBD_PARAMS);
   mbd_coefficients(d);
   (void)mbd_reset(d);
 }
 
+/* Starts a band's filters from its `k`-th on as if what reaches them now had
+ * always been there. */
+static void mbd_join(const multiband* d, mbd_band* b, int32_t k) {
+  for (int c = 0; c < 2; ++c) {
+    float x = k == 0 ? d->last[c] : b->z[c][k - 1][2];
+    for (int32_t n = k; n < b->filters; ++n) {
+      const fx_biquad* f = &b->f[n];
+      float* z = b->z[c][n];
+      z[0] = z[1] = x;
+      x *= (f->b0 + f->b1 + f->b2) / (1.0f + f->a1 + f->a2);
+      z[2] = z[3] = x;
+    }
+  }
+}
+
 static void mbd_set_values(void* p, const float* v) {
   multiband* d = (multiband*)p;
   const int32_t peak = d->peak;
-  int32_t filters[MBD_BANDS], plays[MBD_BANDS];
-  for (int n = 0; n < MBD_BANDS; ++n) {
-    filters[n] = d->band[n].filters;
-    plays[n] = d->band[n].plays;
-  }
+  const int low = mbd_is(d, LE_IFX_MBD_LOW_ON);
+  int32_t kept[MBD_BANDS];
+  mbd_band before[MBD_BANDS];
+  memcpy(before, d->band, sizeof(before));
+  for (int n = 0; n < MBD_BANDS; ++n) kept[n] = before[n].plays ? before[n].filters : 0;
   fx_glide_to(&d->v, v, mbd_jumps);
   mbd_coefficients(d);
+  /* the middle band's first filters are of another kind without a low band */
+  if (mbd_is(d, LE_IFX_MBD_LOW_ON) != low) kept[1] = 0;
+  int switched = 0;
   for (int n = 0; n < MBD_BANDS; ++n) {
     mbd_band* b = &d->band[n];
-    /* what the filters last heard was another sound */
-    if (b->filters != filters[n] || (b->plays && !plays[n])) memset(b->z, 0, sizeof(b->z));
+    mbd_join(d, b, kept[n]);
     if (d->peak != peak) b->level = d->peak ? sqrtf(b->level) : b->level * b->level;
+    before[n].level = b->level;
+    switched |= b->plays != before[n].plays || b->filters != before[n].filters;
+  }
+  if (switched) {
+    memcpy(d->before, before, sizeof(before));
+    d->fade = 1.0f;
   }
 }
 
@@ -291,10 +319,10 @@ static float mbd_gain(const multiband* d, mbd_band* b, float l, float r) {
 }
 
 /* One sample of the doubled rate, both sides. */
-static void mbd_run(multiband* d, float* x) {
+static void mbd_run(const multiband* d, mbd_band* bands, float* x) {
   float sum[2] = {0.0f, 0.0f};
   for (int n = 0; n < MBD_BANDS; ++n) {
-    mbd_band* b = &d->band[n];
+    mbd_band* b = &bands[n];
     if (b->plays == 0) continue;
     float y[2] = {x[0], x[1]};
     for (int k = 0; k < b->filters; ++k) {
@@ -317,6 +345,19 @@ static void mbd_run(multiband* d, float* x) {
   x[1] = sum[1];
 }
 
+/* And across a switch. */
+static void mbd_fade(multiband* d, float* x) {
+  float from[2] = {x[0], x[1]};
+  d->last[0] = x[0];
+  d->last[1] = x[1];
+  mbd_run(d, d->band, x);
+  if (d->fade == 0.0f) return;
+  mbd_run(d, d->before, from);
+  d->fade = fmaxf(d->fade - d->fade_by, 0.0f);
+  x[0] += (from[0] - x[0]) * d->fade;
+  x[1] += (from[1] - x[1]) * d->fade;
+}
+
 static void mbd_process(void* p, float* left, float* right, int32_t frames) {
   multiband* d = (multiband*)p;
   float* io[2] = {left, right};
@@ -330,8 +371,8 @@ static void mbd_process(void* p, float* left, float* right, int32_t frames) {
         even[k] = mbd_half_run(&d->up[k][0], kMbdEven, io[k][i]);
         odd[k] = mbd_half_run(&d->up[k][1], kMbdOdd, io[k][i]);
       }
-      mbd_run(d, even);
-      mbd_run(d, odd);
+      mbd_fade(d, even);
+      mbd_fade(d, odd);
       for (int k = 0; k < 2; ++k) {
         const float y = mbd_half_run(&d->down[k][0], kMbdEven, even[k]) +
                         mbd_half_run(&d->down[k][1], kMbdOdd, d->late[k]);
