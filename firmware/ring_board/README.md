@@ -63,8 +63,7 @@ The approved console ring behaviour, now on this board:
   whenever the master level changes between two live states.
 - **`RING_CEILING`** (firmware 1.5, SEG-115) is the brightest duty of all three:
   the breathe's and the arc's peak, 96 before, and the comet's lead, 192 before.
-  The owner picks it after an outdoor test of 128, 192 and 255. The host tests
-  hold for any of them.
+  255 is the owner's choice on the console (2026-12-28).
 - **No total current limit** (firmware 1.5, SEG-115). The earlier channel
   budget, 35 × 3 × 96 = 10,080, is gone. A full-white ring draws about 2.3 A,
   through the ring trunk in segno-hardware's `hardware/segno_wiring.md`.

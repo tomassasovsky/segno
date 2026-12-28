@@ -48,7 +48,7 @@ static uint32_t g_pixels[RING_N];
 // The brightest any pattern draws once the app is up, as a physical channel
 // duty: the breathe's and the gain arc's peak and the comet's lead (SEG-115).
 // The console's LED level (#1564) and the idle dim (#1349) scale everything
-// below it. The owner picks it after an outdoor test of 128, 192 and 255.
+// below it. 255 is the owner's choice on the console (2026-12-28).
 static const uint8_t RING_CEILING = 255;
 
 // ---- link -----------------------------------------------------------------------
