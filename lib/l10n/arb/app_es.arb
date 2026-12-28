@@ -3322,7 +3322,7 @@
     "explainClick": "Cuándo oyes el metrónomo. Primer loop: solo mientras grabas el primero.",
     "explainTakes": "Con un loop en marcha, una grabación nueva espera a este momento después de pisar.",
     "explainStarts": "El primer sonido: pisas y la grabación espera a que toques.",
-    "explainSecondPress": "Qué pasa cuando terminas una grabación: seguir sumando capas o solo reproducir el loop.",
+    "explainSecondPress": "Qué pasa cuando terminas una grabación: seguir sumando capas o solo reproducir el loop. En Multi, solo el primer loop puede seguir sumando capas así.",
     "explainLength": "Con un tempo definido y el clic activado, el primer loop termina solo después de estos compases y empieza a sobregrabar. Si no, lo terminas tú.",
     "explainLayers": "Cuánto baja cada pasada de sobregrabación lo que ya está en el loop. Reproducirlo nunca lo atenúa.",
     "explainBars": "Úsalo si Segno calculó la mitad o el doble de tu tempo real. El loop suena igual.",

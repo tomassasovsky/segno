@@ -79,6 +79,15 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 In Multi, Record on a later take plays (SEG-317)
+
+With the second Rec/Play press set to Overdubs, that press on a later track
+in Multi went from recording into overdub and kept capturing, although the
+loop's length was already set. It now plays (`le_press_end_state`). A later
+take left alone still ends after one loop and goes on into overdub, and the
+first take and the other loop modes are unchanged. The stage's queued cue and
+the setting's help say the same.
+
 ## December 2026 The Volume pedal (SEG-285)
 
 - A Volume pedal: a plain level of -12 to +12 dB (`LE_FX_VOLUME`, a gain that

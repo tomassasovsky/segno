@@ -14084,7 +14084,7 @@
     "@explainStarts": {
         "description": "The bubble behind the ? after Recording starts on."
     },
-    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop.",
+    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop. In Multi, only the first loop can keep adding layers this way.",
     "@explainSecondPress": {
         "description": "The bubble behind the ? after Second Rec/Play press."
     },

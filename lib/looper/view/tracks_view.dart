@@ -558,7 +558,11 @@ class _ChromeState extends Equatable {
         for (final track in state.tracks) _beatsWithoutBars(track, state),
       ],
       quantizeDiv: state.transport.quantizeDiv,
-      recDub: state.transport.recDub,
+      // Only a take that runs beside a loop has a press waiting for the grid,
+      // and in Multi that press always plays (SEG-317).
+      recDub:
+          state.transport.recDub &&
+          state.transport.looperMode != LooperMode.multi,
       looperMode: state.transport.looperMode,
     );
   }

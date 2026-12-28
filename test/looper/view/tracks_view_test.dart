@@ -4792,12 +4792,30 @@ void main() {
           transport: TransportState(
             quantizeDiv: GridDivision.bar,
             recDub: true,
+            looperMode: LooperMode.sync,
           ),
           tracks: [takeEnding],
         ),
       );
       await pump(tester);
       expect(find.text('Overdub'), findsOneWidget);
+    });
+
+    testWidgets('a queued take-end in Multi reads Play under rec/dub', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          transport: TransportState(
+            quantizeDiv: GridDivision.bar,
+            recDub: true,
+          ),
+          tracks: [takeEnding],
+        ),
+      );
+      await pump(tester);
+      expect(find.text('Play'), findsOneWidget);
+      expect(find.text('Overdub'), findsNothing);
     });
 
     testWidgets('absent on a track with no pending arm', (tester) async {

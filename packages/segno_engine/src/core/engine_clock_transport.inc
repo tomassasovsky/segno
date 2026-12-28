@@ -162,7 +162,8 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
     }
     if (!all && t->pending_record &&
         (st == LE_TRACK_OVERDUBBING ||
-         (st == LE_TRACK_RECORDING && !e->rec_dub))) {
+         (st == LE_TRACK_RECORDING &&
+          le_press_end_state(e) == LE_TRACK_PLAYING))) {
       ends |= 1u << c; /* a press has queued its end on the loops' grid */
       continue;
     }

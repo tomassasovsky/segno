@@ -3912,7 +3912,8 @@ struct le_engine {
 
   /* When `rec_dub` is set, finalizing a recording with a record (second) press
    * continues into overdub instead of playback (the second-press "rec/dub"
-   * mode). A stop still ends in playback/stopped. Independently of this flag, a
+   * mode), except on a later take in Multi (le_press_end_state). A stop still
+   * ends in playback/stopped. Independently of this flag, a
    * track recorded over an existing master that auto-finishes (reaches its loop
    * length with no press) always continues into overdub, so layering stays live
    * rather than auto-stopping to playback the moment the loop completes.
@@ -4615,6 +4616,15 @@ static inline int32_t le_effective_multiple(const le_engine* e) {
   const int32_t mode = atomic_load_explicit(
       (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
   return mode == LE_LOOPER_MODE_MULTI ? 1 : 0;
+}
+
+/* The state a Record press ends a running take in. Rec/dub goes on into
+ * overdub, but not from a later take in Multi: its length is set, so the
+ * overdub would only go on capturing the same loop, and the press would seem
+ * to do nothing (SEG-317). Left alone, that take still ends into overdub. */
+static inline int32_t le_press_end_state(const le_engine* e) {
+  const int fixed = e->clock.length > 0 && le_effective_multiple(e) > 0;
+  return e->rec_dub && !fixed ? LE_TRACK_OVERDUBBING : LE_TRACK_PLAYING;
 }
 
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize

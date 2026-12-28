@@ -638,7 +638,8 @@ abstract interface class LooperTransport {
   EngineResult finalizeTake({required int channel});
 
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-  /// with a record press continues into overdub instead of playback.
+  /// with a record press continues into overdub instead of playback. A later
+  /// take in Multi, whose length is already set, plays.
   EngineResult setRecDub({required bool enabled});
 
   /// Sets whether a free first take's close snaps to the take's own beat

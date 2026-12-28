@@ -3286,7 +3286,8 @@ external int le_engine_set_rack_chain_effects(
 );
 
 /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-/// with a record press continues into overdub instead of playback. A stop press
+/// with a record press continues into overdub instead of playback, except on a
+/// later take in Multi, whose length is already set: that one plays. A stop press
 /// always ends in playback/stopped. Independent of this setting, a track recorded
 /// over an existing master that auto-finishes (reaches its loop length with no
 /// press) always continues into overdub, so layering stays live rather than
