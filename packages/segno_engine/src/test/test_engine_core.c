@@ -43370,6 +43370,8 @@ int main(void) {
   SHARD(test_quantize_plans_moves);
   SHARD(test_quantize_keeps_a_note_whole);
   SHARD(test_quantize_leaves_notes_between_lines);
+  SHARD(test_quantize_starts_a_strum_on_its_line);
+  SHARD(test_quantize_allows_for_drift);
   SHARD(test_quantize_moves_stay_apart);
   SHARD(test_quantize_render_moves_attacks);
   SHARD(test_quantize_splice_cuts_seldom);

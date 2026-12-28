@@ -74,13 +74,15 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
 
 /* Turns hits into moves, ordered by src and never overlapping. Hits nearest
  * the same line, or so close that they belong to one note (a word's
- * consonants), make one move and keep their spacing: the strongest lands on
- * the line, counted less the farther it was from it, so an accented off-beat
- * never takes the place of the hit on the beat. A hit more than a quarter of
- * the spacing from its line was not meant for it: it moves in proportion between
- * the moves around it, and keeps its place. A move is cut short where the
- * sound beside it would end up under half or over twice its length. Returns
- * how many moves, 0 when nothing moves, or an error. `cap` is that of the
+ * consonants), make one move and keep their spacing. The strongest decides the
+ * line, counted less the farther it was from one, so an accented off-beat never
+ * takes the place of the hit on the beat; the first strong stroke of those
+ * around it lands there, so a strum starts on the line. A hit more than a
+ * quarter of the spacing from its line, with the drift of the whole loop
+ * allowed for, was not meant for it: it moves in proportion between the moves
+ * around it, and keeps its place. A move is cut short where the sound beside it
+ * would end up under half or over twice its length. Returns how many moves, 0
+ * when nothing moves, or an error. `cap` is that of the
  * hits plus 2. */
 int32_t le_quantize_plan_moves(const le_quantize_grid* grid,
                                const le_quantize_hit* hits, int32_t n,

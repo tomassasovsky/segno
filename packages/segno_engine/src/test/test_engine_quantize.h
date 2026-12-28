@@ -298,6 +298,50 @@ static void test_quantize_leaves_notes_between_lines(void) {
   CHECK(qz_plan(&g, late + 1, 1, mv) == 0);
 }
 
+/* A strum starts on its line, whichever of its strokes was nearest to it. */
+static void test_quantize_starts_a_strum_on_its_line(void) {
+  printf("test_quantize_starts_a_strum_on_its_line\n");
+  le_quantize_move mv[66];
+  const int32_t bar = 4 * QZ_BEAT;
+  const le_quantize_grid g = qz_grid(bar, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+  /* A loud stroke and a softer one 80 ms on, right before the beat. */
+  const le_quantize_hit strum[] = {{QZ_BEAT - 4400, 0.65f},
+                                   {QZ_BEAT - 560, 0.5f}};
+  int32_t n = le_quantize_plan_moves(&g, strum, 2, mv, 66);
+  CHECK(n == 1 && qz_heard(mv, n, strum[0].at, bar) == QZ_BEAT);
+  /* A soft run-up stays ahead of the line. */
+  const le_quantize_hit flam[] = {{QZ_BEAT - 1500, 0.2f},
+                                  {QZ_BEAT + 300, 0.8f}};
+  n = le_quantize_plan_moves(&g, flam, 2, mv, 66);
+  CHECK(n == 1 && qz_heard(mv, n, flam[1].at, bar) == QZ_BEAT);
+  /* The faint end of a late word does not take the word to the next line. */
+  const le_quantize_hit word[] = {{1500, 1.0f},
+                                  {QZ_BEAT + 3800, 0.42f},
+                                  {QZ_BEAT + 10700, 0.2f},
+                                  {2 * QZ_BEAT + 1500, 1.0f}};
+  n = le_quantize_plan_moves(&g, word, 4, mv, 66);
+  CHECK(n == 3 && qz_heard(mv, n, word[1].at, bar) == QZ_BEAT);
+}
+
+/* In a loop played early throughout, a note that much further from its line was
+ * still meant for it. */
+static void test_quantize_allows_for_drift(void) {
+  printf("test_quantize_allows_for_drift\n");
+  le_quantize_move mv[66];
+  const int32_t bar = 4 * QZ_BEAT;
+  const le_quantize_grid g = qz_grid(bar, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+  int32_t at[] = {12000 - 1500, QZ_BEAT - 1400, 2 * QZ_BEAT - 3600,
+                  3 * QZ_BEAT - 1600};
+  int32_t n = qz_plan(&g, at, 4, mv);
+  CHECK(n == 4);
+  CHECK(qz_heard(mv, n, at[2], bar) == 2 * QZ_BEAT);
+  /* Early and late by turns, it is a note between lines. */
+  at[0] += 3000;
+  n = qz_plan(&g, at, 4, mv);
+  CHECK(n == 4);
+  CHECK(qz_heard(mv, n, at[2], bar) < 2 * QZ_BEAT - 1500);
+}
+
 /* Whatever is played, the moves stay in order and no gap ends up under half
  * or over twice its length. */
 static void test_quantize_moves_stay_apart(void) {
