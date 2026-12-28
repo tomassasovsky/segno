@@ -269,6 +269,35 @@ static void test_quantize_keeps_a_note_whole(void) {
   CHECK(qz_heard(mv, t, turn[1].at, 168000) == 7 * 12000);
 }
 
+/* A note nearer the middle between two lines than either of them was not meant
+ * for a line: it moves as the notes around it do, and keeps its place. */
+static void test_quantize_leaves_notes_between_lines(void) {
+  printf("test_quantize_leaves_notes_between_lines\n");
+  le_quantize_move mv[66];
+  const int32_t bar = 4 * QZ_BEAT;
+  const le_quantize_grid g = qz_grid(bar, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+  const int32_t at[] = {400, 16200, 37200};
+  const int32_t n = qz_plan(&g, at, 3, mv);
+  CHECK(n == 3);
+  CHECK(qz_heard(mv, n, at[0], bar) == 0);
+  CHECK(qz_heard(mv, n, at[2], bar) == 36000);
+  const double by = -400.0 - 800.0 * (16200 - 400) / (37200 - 400);
+  CHECK(abs(qz_heard(mv, n, at[1], bar) - at[1] - (int32_t)lround(by)) <= 1);
+  /* Over the loop point, and beside the ends of a loop played once. */
+  const int32_t late[] = {2 * QZ_BEAT + 600, 3 * QZ_BEAT + 4200};
+  const int32_t k = qz_plan(&g, late, 2, mv);
+  CHECK(k == 2);
+  CHECK(qz_heard(mv, k, late[1], bar) == late[1] - 600);
+  le_quantize_grid once = g;
+  once.cyclic = 0;
+  const int32_t m = qz_plan(&once, late, 2, mv);
+  CHECK(qz_heard(mv, m, late[0], bar) == 2 * QZ_BEAT);
+  const int32_t moved = qz_heard(mv, m, late[1], bar) - late[1];
+  CHECK(moved < 0 && moved > -600);
+  /* With nothing near a line, the loop stays as played. */
+  CHECK(qz_plan(&g, late + 1, 1, mv) == 0);
+}
+
 /* Whatever is played, the moves stay in order and no gap ends up under half
  * or over twice its length. */
 static void test_quantize_moves_stay_apart(void) {
@@ -414,6 +443,37 @@ static void test_quantize_splice_cuts_seldom(void) {
   /* Two cuts of 15 ms in each, and 4 ms into each move. */
   CHECK(mixed > 0 && mixed <= 4 * 720 + 2 * 192);
   free(sorted);
+  free(y);
+  free(x);
+}
+
+/* A soft sound inside a gap, too soft to be a hit, is heard once: no cut plays
+ * its start twice or drops it. */
+static void test_quantize_splice_keeps_soft_starts(void) {
+  printf("test_quantize_splice_keeps_soft_starts\n");
+  const int32_t frames = 48000;
+  float* x = (float*)malloc((size_t)frames * sizeof(float));
+  float* y = (float*)malloc((size_t)frames * sizeof(float));
+  const float* in[1] = {x};
+  float* out[1] = {y};
+  for (int32_t at = 14000; at <= 30000; at += 1000) {
+    for (int32_t by = -2400; by <= 2400; by += 4800) {
+      uint32_t seed = 1;
+      for (int32_t i = 0; i < frames; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        x[i] = 0.02f * (float)((double)(seed >> 8) / 16777216.0 - 0.5);
+      }
+      qz_hit(x, frames, at, 0.1f);
+      const le_quantize_move mv[] = {{10000, 2000, 0}, {34000, 2000, by}};
+      CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, mv, 2,
+                               out) == LE_QUANTIZE_OK);
+      int32_t heard = 0;
+      for (int32_t i = 0; i + 240 < frames; ++i) {
+        heard += memcmp(y + i, x + at, 240 * sizeof(float)) == 0;
+      }
+      CHECK(heard == 1);
+    }
+  }
   free(y);
   free(x);
 }

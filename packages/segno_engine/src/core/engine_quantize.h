@@ -76,7 +76,9 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
  * the same line, or so close that they belong to one note (a word's
  * consonants), make one move and keep their spacing: the strongest lands on
  * the line, counted less the farther it was from it, so an accented off-beat
- * never takes the place of the hit on the beat. A move is cut short where the
+ * never takes the place of the hit on the beat. A hit more than a quarter of
+ * the spacing from its line was not meant for it: it moves in proportion between
+ * the moves around it, and keeps its place. A move is cut short where the
  * sound beside it would end up under half or over twice its length. Returns
  * how many moves, 0 when nothing moves, or an error. `cap` is that of the
  * hits plus 2. */
@@ -87,8 +89,9 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* grid,
 /* Renders `channels` planes with `moves` made. The planes are the inputs of
  * one track: every cut falls on the same frame in all of them, so they stay
  * in phase with each other. Between two moves the sound is read as recorded but
- * for a few cuts that drop or repeat a little of it. No out[] plane may share memory with an in[]
- * plane. With no moves the output is the input. */
+ * for a few cuts that drop or repeat a little of it, away from where something
+ * starts to sound. No out[] plane may share memory with an in[] plane. With no
+ * moves the output is the input. */
 int32_t le_quantize_render(const float* const* in, int32_t channels,
                            int32_t frames, int32_t sample_rate, int32_t cyclic,
                            const le_quantize_move* moves, int32_t n,

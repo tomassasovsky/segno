@@ -31,9 +31,9 @@
 #define HIT_OF_SOUND 0.3
 /* From this much of what sounds on, what is stronger than the hit counts as its
  * equal in the mean, so fast loud notes do not hide the soft ones between them.
- * The small sounds inside a guitar note give at most 2.2 and the end of a spoken
- * word 4.1; soft struck notes mostly more. */
-#define HIT_SHARP 4.2
+ * The small sounds inside a guitar note give at most 2.2, soft struck notes 3.7
+ * on. */
+#define HIT_SHARP 3.5
 
 static int32_t hop_frames(int32_t sample_rate) {
   const int32_t bins = (int32_t)lround(HOP_S * sample_rate / ENV_BIN);
@@ -185,6 +185,10 @@ done:
  * long as the group stays under one spacing. */
 #define SAME_NOTE 0.6
 #define SAME_NOTE_NEXT 0.3
+/* A note further than this share of the spacing from its line was not meant for
+ * it: a swung pickup, a note between two lines, the end of a word. It keeps its
+ * place among the notes around it. */
+#define CATCH 0.25
 
 /* Lines to a quarter note. */
 static int32_t lines_per_quarter(int32_t note) {
@@ -288,6 +292,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     double line; /* beats; the loop's start and end are the same line */
     double shift;
     double weight;
+    double off; /* how far from its line, as a share of the spacing */
     int stay;
   } group;
   group* gr = (group*)malloc((size_t)n * sizeof(group));
@@ -306,7 +311,8 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     double space;
     const double at = hits[i].at / per_beat;
     const double line = nearest_line(at, g->beats, bar, step, &space);
-    const double near = 1.0 - 2.0 * fabs(line - at) / space;
+    const double off = fabs(line - at) / space;
+    const double near = 1.0 - 2.0 * off;
     const double weight = hits[i].level * (near > 0.0 ? near : 0.0);
     const double by = line * per_beat - hits[i].at;
     const int stay = !g->cyclic && line >= g->beats - 1e-6;
@@ -321,6 +327,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
         last->line = line;
         last->weight = weight;
         last->shift = by;
+        last->off = off;
         last->stay = stay;
       }
       continue;
@@ -329,6 +336,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     gr[count].first_line = gr[count].line = line;
     gr[count].shift = by;
     gr[count].weight = weight;
+    gr[count].off = off;
     gr[count].stay = stay;
     ++count;
   }
@@ -342,9 +350,44 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
                  step))) {
     group* end = &gr[count - 1];
     end->last = n + gr[0].last;
-    if (gr[0].weight > end->weight) end->shift = gr[0].shift;
+    if (gr[0].weight > end->weight) {
+      end->shift = gr[0].shift;
+      end->off = gr[0].off;
+    }
     memmove(gr, gr + 1, (size_t)(count - 1) * sizeof(group));
     --count;
+  }
+
+  /* A group no line catches moves by what the caught ones around it do, in
+   * proportion to where it is between them. */
+  int32_t caught = 0;
+  for (int32_t i = 0; i < count; ++i) {
+    if (gr[i].stay) gr[i].shift = 0.0;
+    if (gr[i].stay || gr[i].off <= CATCH) ++caught;
+  }
+  if (caught == 0) {
+    m = 0;
+    goto done;
+  }
+  for (int32_t i = 0; i < count; ++i) {
+    if (gr[i].stay || gr[i].off <= CATCH) continue;
+    /* The caught group on each side, or the end of a loop played once. */
+    double at[2] = {-1.0, g->frames}, by[2] = {0.0, 0.0};
+    for (int32_t side = 0; side < 2; ++side) {
+      for (int32_t k = 1; k <= count; ++k) {
+        const int32_t j = side ? i + k : i - k;
+        if (!g->cyclic && (j < 0 || j >= count)) break;
+        const int32_t w = (j + count) % count;
+        if (!gr[w].stay && gr[w].off > CATCH) continue;
+        at[side] = hits[gr[w].first].at +
+                   (j < 0 ? -1.0 : j >= count ? 1.0 : 0.0) * g->frames;
+        by[side] = gr[w].shift;
+        break;
+      }
+    }
+    const double part =
+        (hits[gr[i].first].at - at[0]) / (at[1] - at[0]);
+    gr[i].shift = by[0] + (by[1] - by[0]) * part;
   }
 
   /* The stretch each group keeps. A loop played once also keeps its two ends
@@ -376,7 +419,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     if (keep > post) keep = post;
     out[m].src = (int32_t)start;
     out[m].len = (int32_t)(last + keep - start);
-    shift[m] = gr[i].stay ? 0.0 : gr[i].shift * amount;
+    shift[m] = gr[i].shift * amount;
     ++m;
   }
   if (!g->cyclic) {
@@ -420,6 +463,10 @@ done:
 #define SLACK_S 0.025
 /* Between two places tried for a cut. */
 #define CUT_STEP_S 0.005
+/* The level at a frame is that of this long before it, a cycle of a bass's low
+ * E, taken every LEVEL_STEP_S. Where it rises, something starts to sound. */
+#define LEVEL_S 0.024
+#define LEVEL_STEP_S 0.002
 /* The crossover into the next move, inside its PRE_S. */
 #define CROSS_S 0.004
 /* The search runs on every k-th frame at about this rate, then on each. */
@@ -428,6 +475,8 @@ done:
 typedef struct loop_view {
   const float* const* in;
   const float* sum; /* every plane added: what the search compares */
+  const double* rise; /* how much the level rose up to each step */
+  int32_t rise_step;
   int32_t channels;
   int32_t frames;
   int32_t cyclic;
@@ -486,11 +535,47 @@ static int32_t clamp_i32(int64_t x, int64_t lo, int64_t hi) {
   return (int32_t)(x < lo ? lo : x > hi ? hi : x);
 }
 
+/* How much the level, in power, rises between two frames less than a loop
+ * apart. A cut there would drop the start of a sound or play it twice. */
+static double rises(const loop_view* v, int64_t a, int64_t b) {
+  if (!v->cyclic) {
+    a = a < 0 ? 0 : a;
+    b = b >= v->frames ? v->frames - 1 : b;
+    if (b <= a) return 0.0;
+  }
+  const int64_t wa = wrap(a, v->frames), wb = wrap(b, v->frames);
+  const double d = v->rise[wb / v->rise_step] - v->rise[wa / v->rise_step];
+  return wb >= wa ? d : d + v->rise[(v->frames - 1) / v->rise_step + 1];
+}
+
+/* Fills rise[0..steps] with the running sum of the level's rises. */
+static void find_rises(const loop_view* v, int32_t sample_rate, double* rise) {
+  const int32_t len = (int32_t)(LEVEL_S * sample_rate);
+  const int32_t steps = (v->frames - 1) / v->rise_step + 1;
+  double e = 0.0, before;
+  for (int32_t k = 1; k <= len; ++k) {
+    const double x = view_sum(v, -k);
+    e += x * x;
+  }
+  before = e;
+  rise[0] = 0.0;
+  for (int32_t i = 0; i < steps; ++i) {
+    const int64_t at = (int64_t)i * v->rise_step;
+    for (int32_t k = 0; k < v->rise_step; ++k) {
+      const double in = view_sum(v, at + k);
+      const double out = view_sum(v, at + k - len);
+      e += in * in - out * out;
+    }
+    rise[i + 1] = rise[i] + (e > before ? (e - before) / len : 0.0);
+    before = e;
+  }
+}
+
 /* A cut: output goes on from frame `t` + jump instead of frame t. */
 typedef struct cut {
   int32_t t;
   int32_t jump;
-  double shows; /* mean squared step across it; < 0 when there is no room */
+  double shows; /* how much, per frame of the fade; < 0 when there is no room */
 } cut;
 
 typedef struct cut_search {
@@ -498,6 +583,13 @@ typedef struct cut_search {
   int64_t src;
   int32_t limit, fade, step, by;
 } cut_search;
+
+/* How much a jump of j from frame a shows, summed over the fade. */
+static double shows(const cut_search* s, int64_t a, int32_t j, int32_t by) {
+  return unlikeness(s->v, a, a + j, s->fade, by) +
+         rises(s->v, j < 0 ? a + j : a, (j < 0 ? a : a + j) + s->fade) *
+             s->fade / by;
+}
 
 /* The cut that shows least, with frame t0 read at src + at: in the output from
  * t0 to t1, or later up to t2 when there is no room before that. */
@@ -509,8 +601,7 @@ static cut find_cut(const cut_search* s, int32_t at, int32_t t0, int32_t t1,
     const int32_t from = at + (t - t0);
     for (int32_t j = j0; j <= j1; j += s->by) {
       if (from + j < 0 || from + j + s->fade > s->limit) continue;
-      const double e = unlikeness(s->v, s->src + from, s->src + from + j,
-                                  s->fade, s->by);
+      const double e = shows(s, s->src + from, j, s->by);
       if (best.shows < 0.0 || e < best.shows) best = (cut){t, j, e};
     }
   }
@@ -525,8 +616,7 @@ static cut find_cut(const cut_search* s, int32_t at, int32_t t0, int32_t t1,
     if (j < j0 || j > j1 || from + j < 0 || from + j + s->fade > s->limit) {
       continue;
     }
-    const double e =
-        unlikeness(s->v, s->src + from, s->src + from + j, s->fade, 1);
+    const double e = shows(s, s->src + from, j, 1);
     if (best.shows < 0.0 || e < best.shows) {
       best.jump = j;
       best.shows = e;
@@ -664,14 +754,18 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
   }
 
   int32_t rc = LE_QUANTIZE_ERR_ALLOC;
+  const int32_t rise_step =
+      clamp_i32((int64_t)(LEVEL_STEP_S * sample_rate), 1, frames);
   float* sum = (float*)malloc((size_t)frames * sizeof(float));
+  double* rise =
+      (double*)malloc(((size_t)(frames - 1) / rise_step + 2) * sizeof(double));
   const size_t room = (size_t)longest + (size_t)cross + 1;
   float* gap = (float*)malloc(room * (size_t)channels * sizeof(float));
   float* side =
       (float*)malloc((size_t)(cross + 1) * (size_t)channels * sizeof(float));
   float* sides[LE_STRETCH_MAX_CHANNELS];
   float* gaps[LE_STRETCH_MAX_CHANNELS];
-  if (sum == NULL || gap == NULL || side == NULL) goto done;
+  if (sum == NULL || rise == NULL || gap == NULL || side == NULL) goto done;
   for (int32_t c = 0; c < channels; ++c) {
     gaps[c] = gap + room * (size_t)c;
     sides[c] = side + (size_t)(cross + 1) * (size_t)c;
@@ -681,7 +775,8 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
     for (int32_t c = 0; c < channels; ++c) s += in[c][k];
     sum[k] = s;
   }
-  const loop_view v = {in, sum, channels, frames, cyclic};
+  const loop_view v = {in, sum, rise, rise_step, channels, frames, cyclic};
+  find_rises(&v, sample_rate, rise);
 
   /* The moves as recorded, then each gap up to and across the next one's
    * start. */
@@ -730,6 +825,7 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
 done:
   free(side);
   free(gap);
+  free(rise);
   free(sum);
   return rc;
 }
