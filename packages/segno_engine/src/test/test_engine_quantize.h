@@ -54,9 +54,8 @@ static void test_quantize_finds_hits(void) {
     for (int i = 0; i < 4; ++i) qz_hit(x, frames, at[i], i == 2 ? 0.1f : 0.5f);
     const float* in[1] = {x};
     le_quantize_hit hits[64];
-    const int32_t cap = le_quantize_max_hits(frames, sr);
-    CHECK(cap <= 64);
-    CHECK(le_quantize_find_hits(in, 1, frames, sr, 1, hits, cap) == 4);
+    CHECK(le_quantize_max_hits(frames, sr) >= 4);
+    CHECK(le_quantize_find_hits(in, 1, frames, sr, 1, hits, 64) == 4);
     for (int i = 0; i < 4; ++i) CHECK(abs(hits[i].at - at[i]) <= sr / 500);
     free(x);
   }
@@ -90,6 +89,13 @@ static void test_quantize_finds_hits(void) {
   memset(tone, 0, 96000 * sizeof(float));
   for (int32_t i = 0; i < 16; ++i) qz_hit(tone, 96000, i * 6000, 0.4f);
   CHECK(le_quantize_find_hits(in, 1, 96000, QZ_SR, 1, hits, 64) == 16);
+  memset(tone, 0, 96000 * sizeof(float));
+  /* Both strokes of a flam are, so the strong one can go to the line. */
+  qz_hit(tone, 96000, 30000, 0.1f);
+  qz_hit(tone, 96000, 31440, 0.6f);
+  CHECK(le_quantize_find_hits(in, 1, 96000, QZ_SR, 1, hits, 64) == 2);
+  CHECK(abs(hits[1].at - 31440) <= QZ_SR / 500);
+  CHECK(hits[1].level > hits[0].level);
   memset(tone, 0, 96000 * sizeof(float));
   /* Two inputs are heard as one: a hit in either counts. */
   float* a = (float*)calloc(96000, sizeof(float));
@@ -209,8 +215,6 @@ static void test_quantize_plans_moves(void) {
   }
 }
 
-/* Whatever is played, the moves stay in order and no gap ends up under half
- * or over twice its length. */
 /* The sounds inside one note move together, though they are nearer different
  * lines: a word's consonants, on eighths. */
 static void test_quantize_keeps_a_note_whole(void) {
@@ -234,8 +238,27 @@ static void test_quantize_keeps_a_note_whole(void) {
   CHECK(qz_heard(mv, m, loose[0], bar) == QZ_BEAT);
   CHECK(qz_heard(mv, m, loose[1], bar) == QZ_BEAT + QZ_BEAT / 2);
   CHECK(qz_heard(mv, m, loose[2], bar) == 2 * QZ_BEAT);
+  /* A note over the loop point is one too, by the hit just before its end. */
+  const int32_t over[] = {1500, QZ_BEAT, bar - 8400, bar - 1500};
+  const int32_t k = qz_plan(&g, over, 4, mv);
+  CHECK(k == 2);
+  CHECK((qz_heard(mv, k, over[0], bar) - qz_heard(mv, k, over[3], bar) + bar) %
+            bar ==
+        3000);
+  /* In 7/8 the last quarter of a bar is an eighth long: the next bar's first
+   * beat is a note of its own. */
+  const le_quantize_grid seven =
+      qz_grid(14 * 12000, 14, 7, 8, LE_QUANTIZE_QUARTER, 1.0f);
+  const le_quantize_hit turn[] = {{6 * 12000 - 300, 1.0f},
+                                  {7 * 12000 + 700, 0.3f}};
+  const int32_t t = le_quantize_plan_moves(&seven, turn, 2, mv, 66);
+  CHECK(t == 2);
+  CHECK(qz_heard(mv, t, turn[0].at, 168000) == 6 * 12000);
+  CHECK(qz_heard(mv, t, turn[1].at, 168000) == 7 * 12000);
 }
 
+/* Whatever is played, the moves stay in order and no gap ends up under half
+ * or over twice its length. */
 static void test_quantize_moves_stay_apart(void) {
   printf("test_quantize_moves_stay_apart\n");
   uint32_t rng = 12345;

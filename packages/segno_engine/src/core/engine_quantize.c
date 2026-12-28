@@ -14,10 +14,15 @@
  * take's beat analysis has them (engine_analysis.c). */
 #define HOP_S (512.0 / 48000.0)
 #define ENV_BIN 32
-/* Two hits closer than this are one. */
+/* Two hits closer than this are one, unless the second is this many times the
+ * first: a flam's strokes, or a pick before its string. */
 #define HIT_GAP_S 0.05
-/* A hit rises above this many times the mean around it, over this long. An
- * input with nothing played on it reaches twice its own mean. */
+#define HIT_FLAM 2.0
+#define HIT_FLAM_GAP_S 0.02
+/* A hit rises above this many times the mean around it, over this long to each
+ * side. An input with nothing played on it reaches twice its own mean. Soft
+ * notes between fast loud ones can stay under it: a lower bar also takes the
+ * small sounds inside a guitar note for notes. */
 #define HIT_OVER_MEAN 2.5
 #define HIT_MEAN_S 0.5
 /* and reaches this share of the loop's strongest: the detector reads the hiss
@@ -37,7 +42,7 @@ static int32_t hop_frames(int32_t sample_rate) {
 
 int32_t le_quantize_max_hits(int32_t frames, int32_t sample_rate) {
   if (frames <= 0 || sample_rate <= 0) return 0;
-  return (int32_t)(frames / (HIT_GAP_S * sample_rate)) + 2;
+  return (int32_t)(frames / (HIT_FLAM_GAP_S * sample_rate)) + 2;
 }
 
 /* Frame `k` of the loop's planes summed: wrapped when cyclic, else silence
@@ -100,16 +105,14 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
   }
   const int32_t half = (int32_t)(HIT_MEAN_S * sample_rate / hop);
   const int32_t gap = (int32_t)(HIT_GAP_S * sample_rate);
+  const int32_t flam = (int32_t)(HIT_FLAM_GAP_S * sample_rate);
   int64_t last = INT64_MIN / 2;
   for (int32_t h = 1; h + 1 < hops; ++h) {
     if (!(odf[h] > odf[h - 1] && odf[h] >= odf[h + 1])) continue;
     const int32_t lo = h - half < 0 ? 0 : h - half;
     const int32_t hi = h + half + 1 > hops ? hops : h + half + 1;
-    const double mean = (sum[hi] - sum[lo]) / (hi - lo);
-    if (odf[h] <= HIT_OVER_MEAN * mean || odf[h] < HIT_FLOOR * top ||
-        odf[h] < 1e-6f) {
-      continue;
-    }
+    if (odf[h] < HIT_FLOOR * top || odf[h] < 1e-6f) continue;
+    if (odf[h] <= HIT_OVER_MEAN * (sum[hi] - sum[lo]) / (hi - lo)) continue;
     double heard = 0.0;
     for (int32_t b = (h - 1) * bph; b < (h + 1) * bph; ++b) heard += env[b];
     if (odf[h] < HIT_OF_SOUND * sqrt(heard * 2.0 * hop)) continue;
@@ -129,8 +132,16 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
     if (!(rise > 0.0f)) continue;
     const int64_t at = (int64_t)best * ENV_BIN - (int64_t)lead * hop;
     /* The run-out's hits are the loop's first ones again. */
-    if (at < 0 || at >= frames || at - last < gap) continue;
-    if (cyclic && n > 0 && out[0].at + (int64_t)frames - at < gap) continue;
+    if (at < 0 || at >= frames) continue;
+    if (at - last <
+        (n > 0 && odf[h] >= HIT_FLAM * out[n - 1].level ? flam : gap)) {
+      continue;
+    }
+    if (cyclic && n > 0 &&
+        out[0].at + (int64_t)frames - at <
+            (out[0].level >= HIT_FLAM * odf[h] ? flam : gap)) {
+      continue;
+    }
     if (n >= cap) break;
     out[n].at = (int32_t)at;
     out[n].level = odf[h];
@@ -187,6 +198,17 @@ static double nearest_line(double at, double beats, double bar, double step,
   if (hi > end - 1e-9) hi = end;
   *space = hi - lo;
   return at - lo < hi - at ? lo : hi;
+}
+
+/* Whether a hit belongs to the note that `first` began, with `before` the hit
+ * just before it. All in beats, lines too. Where the two hits' lines are closer
+ * than a step, as the last ones of a 7/8 bar in quarters, that is the measure. */
+static int same_note(double first, double first_line, double before, double at,
+                     double line, double step) {
+  const double lines = line - first_line;
+  const double space = lines > 1e-9 && lines < step ? lines : step;
+  return at - first < SAME_NOTE * space ||
+         (at - before < SAME_NOTE_NEXT * space && at - first < space);
 }
 
 /* Cuts the shifts until every gap between two moves keeps an allowed length.
@@ -247,11 +269,12 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
   const double bar =
       fabs(bars - round(bars)) < 1e-6 ? (double)g->ts_num : g->beats;
 
-  /* One group per note or line: its first and last hit (indexes past n wrap), and how
-   * far it moves. */
+  /* One group per note or line: its first and last hit (indexes past n wrap),
+   * and how far it moves. */
   typedef struct group {
     int32_t first, last;
-    double line; /* frames; the loop's start and end are the same line */
+    double first_line; /* beats: the line nearest its first hit */
+    double line; /* beats; the loop's start and end are the same line */
     double shift;
     double weight;
     int stay;
@@ -262,8 +285,6 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
   int32_t m = LE_QUANTIZE_ERR_ALLOC;
   if (gr == NULL || shift == NULL || gap == NULL) goto done;
 
-  const double space_frames = step * per_beat;
-  const double same = SAME_NOTE * space_frames;
   int32_t count = 0;
   for (int32_t i = 0; i < n; ++i) {
     if (hits[i].at < 0 || hits[i].at >= g->frames ||
@@ -280,9 +301,9 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     const int stay = !g->cyclic && line >= g->beats - 1e-6;
     if (count > 0 &&
         (fabs(gr[count - 1].line - line) < 1e-6 ||
-         hits[i].at - hits[gr[count - 1].first].at < same ||
-         (hits[i].at - hits[i - 1].at < SAME_NOTE_NEXT * space_frames &&
-          hits[i].at - hits[gr[count - 1].first].at < space_frames))) {
+         same_note(hits[gr[count - 1].first].at / per_beat,
+                   gr[count - 1].first_line, hits[i - 1].at / per_beat, at,
+                   line, step))) {
       group* last = &gr[count - 1];
       last->last = i;
       if (weight > last->weight) {
@@ -294,7 +315,7 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
       continue;
     }
     gr[count].first = gr[count].last = i;
-    gr[count].line = line;
+    gr[count].first_line = gr[count].line = line;
     gr[count].shift = by;
     gr[count].weight = weight;
     gr[count].stay = stay;
@@ -304,7 +325,10 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
    * note, or share a line. */
   if (g->cyclic && count > 1 &&
       ((gr[0].line < 1e-6 && gr[count - 1].line >= g->beats - 1e-6) ||
-       hits[0].at + (double)g->frames - hits[gr[count - 1].first].at < same)) {
+       same_note(hits[gr[count - 1].first].at / per_beat,
+                 gr[count - 1].first_line, hits[n - 1].at / per_beat,
+                 hits[0].at / per_beat + g->beats, gr[0].first_line + g->beats,
+                 step))) {
     group* end = &gr[count - 1];
     end->last = n + gr[0].last;
     if (gr[0].weight > end->weight) end->shift = gr[0].shift;
