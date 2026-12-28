@@ -14,6 +14,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
+import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
 import 'package:segno/control/model/foot_backing.dart';
@@ -260,11 +261,8 @@ PedalTrackLed projectTrackLed(
       // A channel the engine does not expose reads dark — there is no chain
       // behind it to stomp.
       if (track == null) return PedalTrackLed.off;
-      // A chain held off for room is silent, so it reads dark.
-      final held = looper.fxHeld.contains(
-        FxAddress(stage: FxStage.track, index: channel),
-      );
-      return track.chainEnabled && !held
+      // Effects held off for room are silent, so they read dark.
+      return trackEffectsOn(track, looper.fxHeld)
           ? PedalTrackLed.blue
           : PedalTrackLed.off;
   }

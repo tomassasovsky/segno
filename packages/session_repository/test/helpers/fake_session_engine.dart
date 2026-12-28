@@ -785,11 +785,19 @@ class FakeSessionEngine
 
   @override
   EngineResult stopTrack({int channel = 0}) => EngineResult.ok;
+
+  @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => EngineResult.ok;
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       EngineResult.ok;
   @override
-  EngineResult play({int channel = 0}) => EngineResult.ok;
+  EngineResult play({int channel = 0, bool aligned = false}) => EngineResult.ok;
   @override
   EngineResult undo({int channel = 0}) => EngineResult.ok;
   @override

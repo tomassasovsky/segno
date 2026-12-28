@@ -390,6 +390,10 @@ static void eq8_process(void* d, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t eq8_latency(int32_t sample_rate, const float* v) {
+  return v[LE_IFX_EQ8_OVERSAMPLE] != 0.0f && sample_rate < 88200 ? EQ8_DELAY / 2 : 0;
+}
+
 const le_inst_fx le_ifx_eq_eight = {
     .id = LE_INST_FX_EQ_EIGHT,
     .params = LE_IFX_EQ8_PARAMS,
@@ -400,4 +404,5 @@ const le_inst_fx le_ifx_eq_eight = {
     .set_values = eq8_set_values,
     .reset = eq8_reset,
     .process = eq8_process,
+    .latency = eq8_latency,
 };

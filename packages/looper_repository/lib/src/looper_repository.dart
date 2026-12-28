@@ -90,6 +90,8 @@ import 'package:segno_engine/segno_engine.dart'
         TrackEffectType,
         TrackHistory,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         encodeTrackEffects,
         fxPreCount,
@@ -997,7 +999,14 @@ class LooperRepository {
   );
 
   /// Validates a detached candidate before durable storage is touched.
-  EngineResult validateMixSettings(MixSettingsSnapshot value) {
+  ///
+  /// An edit may not leave a track recording one input of a pair. With
+  /// [restoring] (a saved setup coming back) that is accepted: the pair and
+  /// the track's inputs were saved apart, and neither may be lost.
+  EngineResult validateMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
     if (!value.isValid) return EngineResult.invalid;
     for (var channel = 0; channel < 8; channel++) {
       final count = value.laneCounts[channel] ?? 1;
@@ -1011,13 +1020,14 @@ class LooperRepository {
       if (sourceChanged && recordingInputsLocked(channel)) {
         return EngineResult.invalid;
       }
+      if (restoring) continue;
+      final live = mixSettingsSnapshot;
       for (final lower in value.inputSetup.pairs.keys) {
-        if (!sourceChanged && _inputSetup.pairs.containsKey(lower)) continue;
-        final selected = {
-          for (var lane = 0; lane < count; lane++)
-            value.laneInputs[(channel, lane)] ?? lane,
-        };
-        if (selected.contains(lower) != selected.contains(lower + 1)) {
+        // A track may hold one side already: a take keeps its inputs.
+        final side = value.loneSideOf(channel, lower);
+        if (side != null &&
+            !(_inputSetup.pairs.containsKey(lower) &&
+                live.loneSideOf(channel, lower) == side)) {
           return EngineResult.invalid;
         }
       }
@@ -1037,8 +1047,12 @@ class LooperRepository {
 
   /// Publishes all live controls in one bounded native command. Recorded
   /// source images are retained from the current confirmed repository.
-  EngineResult applyMixSettings(MixSettingsSnapshot value) {
-    final valid = validateMixSettings(value);
+  /// [restoring] is [validateMixSettings]'s.
+  EngineResult applyMixSettings(
+    MixSettingsSnapshot value, {
+    bool restoring = false,
+  }) {
+    final valid = validateMixSettings(value, restoring: restoring);
     if (!valid.isOk) return _mixFailure(valid);
     return _requestMix(_mixIntentOf(value));
   }
@@ -1188,6 +1202,23 @@ class LooperRepository {
       ..addAll(value.counts);
     changedMonitors.forEach(_monitorChanged);
     if (!_mixChanges.isClosed) _mixChanges.add(null);
+  }
+
+  /// Has the right input of each pair in [lefts] heard live as the left one is
+  /// ([monitorsInPairs]), apart from its level, which goes with the mix
+  /// ([MixSettingsSnapshot.withPairLevels]).
+  void hearAsPairs(Iterable<int> lefts) {
+    final own = allMonitors();
+    final paired = monitorsInPairs(own, lefts);
+    for (final left in lefts) {
+      final heard = paired[left + 1];
+      if (heard == null || heard == own[left + 1]) continue;
+      // Silence before enabling; unmute only after the destination is ready.
+      if (heard.muted) setMonitorMute(input: heard.input, muted: true);
+      setMonitorOutput(input: heard.input, mask: heard.outputMask);
+      setMonitorInputMode(input: heard.input, mode: heard.mode);
+      if (!heard.muted) setMonitorMute(input: heard.input, muted: false);
+    }
   }
 
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
@@ -2252,10 +2283,14 @@ class LooperRepository {
   Map<int, double> get trackLevels => Map.unmodifiable(_trackVolume);
   final Map<(int, int), bool> _laneMute = {};
 
-  /// The lanes whose mute is the one Stop sends in Record mode, as the engine
-  /// marks them (SEG-125): only a lane that was not muted already, and an
-  /// ordinary mute after a restart.
-  final Set<(int, int)> _stopMuted = {};
+  /// The lanes whose mute is the one Stop sent in Record mode (SEG-125): only
+  /// a lane that was not muted already. True while the engine marks it as
+  /// Stop's; a restart puts it back as an ordinary mute there.
+  final Map<(int, int), bool> _stopMuted = {};
+
+  /// The `(channel, lane)` pairs muted by Record mode's Stop and by nothing
+  /// since ([setLaneMute]'s `byStop`), also after a restart.
+  Set<(int, int)> get stopMutedLanes => Set.unmodifiable(_stopMuted.keys);
 
   /// The mix model (accepted design, slice 3). A lane's image is fixed at
   /// record time from its input's setup: [_laneBasePan] is where the input
@@ -3319,6 +3354,8 @@ class LooperRepository {
               pending: s.tracks[i].pending,
               pendingLaunch: s.tracks[i].pendingLaunch?.toRepo,
               pendingTrigger: ArmTrigger.fromCode(s.tracks[i].pendingTrigger),
+              wait: s.tracks[i].wait?.toRepo,
+              waitProgress: s.tracks[i].waitProgress,
               lengthPresetBars: _effectiveLengthPreset(i),
               lengthPresetOverride: _trackLengthPreset[i],
               recordTimingOverride: _trackRecordTiming[i],
@@ -3347,7 +3384,7 @@ class LooperRepository {
                     muted: s.tracks[i].lanes[l].muted,
                     mutedByStop:
                         s.tracks[i].lanes[l].muted &&
-                        _stopMuted.contains((i, l)),
+                        (_stopMuted[(i, l)] ?? false),
                     lengthFrames: s.tracks[i].lanes[l].lengthFrames,
                     effects: _laneEffects[(i, l)] ?? const [],
                     chainEnabled: laneChainEnabled(i, l),
@@ -3968,7 +4005,7 @@ class LooperRepository {
       _mixReplay = false;
       // As before: observe the replay at once, so an edit right after start
       // is not refused behind an already published receipt.
-      _stopMuted.clear();
+      _stopMuted.updateAll((_, _) => false);
       if (mixResult.isOk) _reproject();
       if (!mixResult.isOk) {
         stopEngine();
@@ -4831,7 +4868,7 @@ class LooperRepository {
         if (entry.key.$1 == channel && entry.value) entry.key.$2,
     ];
     _laneMute.removeWhere((key, _) => key.$1 == channel);
-    _stopMuted.removeWhere((key) => key.$1 == channel);
+    _stopMuted.removeWhere((key, _) => key.$1 == channel);
     if (notify) {
       for (final lane in mutedLanes) {
         onLaneChainChanged?.call(channel, lane);
@@ -4940,6 +4977,29 @@ class LooperRepository {
   EngineResult stopTrack({int channel = 0}) =>
       _engine.stopTrack(channel: channel).toRepo;
 
+  /// Stops track [channel] alone: now, at the end of its pass, or faded out
+  /// over [fadeSeconds], after which its own Fade is back. A second call
+  /// while the stop waits ([Track.wait]) stops it now; [play] calls it off.
+  ///
+  /// With [all] whatever runs when the stop lands stops on that frame, but
+  /// for the tracks a [play] or [record] called off, and [channel] may be
+  /// stopped itself. Calling off [channel] calls all of it off. In Sync the
+  /// primary track always takes the others along. A track stopped alone stays
+  /// stopped when the rig later starts again from a full stop.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => _engine
+      .stopTrackWhen(
+        when.toEngine,
+        channel: channel,
+        fadeSeconds: fadeSeconds,
+        all: all,
+      )
+      .toRepo;
+
   /// The Rec-mode Stop's mute (#1773, [AudioEngine.spareTail]): the next
   /// mute of track [channel], landing on it stopped, lets the Post tail its
   /// Stop set ringing drain. It reserves room for the [following] commands
@@ -4951,8 +5011,11 @@ class LooperRepository {
     return _engine.spareTail(channel: channel, following: following).toRepo;
   }
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0}) {
+  /// Resumes playback of track [channel], in phase with the loop. With
+  /// [aligned] it plays from its own beginning instead, and waits for the
+  /// loop's next top while the loop runs ([Track.wait]); a second call while
+  /// it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false}) {
     if (_transportReserved) return EngineResult.notReady;
     final tracks = _engine.snapshot().tracks;
     if (channel >= 0 &&
@@ -4964,7 +5027,7 @@ class LooperRepository {
     // Play waits for an admitted pair; an owed pair never blocks playback.
     return !recordStartSettingsSettled
         ? EngineResult.notReady
-        : _engine.play(channel: channel).toRepo;
+        : _engine.play(channel: channel, aligned: aligned).toRepo;
   }
 
   /// Erases track [channel] (resets the master if all tracks empty), leaving a
@@ -5914,6 +5977,8 @@ class LooperRepository {
   /// own (the re-apply cache is still correctly reset — see the inline doc
   /// above `_primaryTrack = null`).
   ///
+  /// The live trims and pairs stay: a session has none of its own (SEG-204).
+  ///
   /// Clears are applied asynchronously on the audio thread;
   /// [clearPollInterval] / [clearPollAttempts] bound how long the settle wait
   /// polls (tests can shrink them). Throws [StateError] when the engine fails
@@ -5932,7 +5997,7 @@ class LooperRepository {
     if (rig.outputChains.keys.any((bus) => bus < 0 || bus >= kMaxOutputBuses)) {
       throw StateError('session output chains cannot be restored');
     }
-    final mix = MixSettingsSnapshot.fromRig(rig);
+    final mix = MixSettingsSnapshot.fromRig(rig, consoleInputs: _inputSetup);
     if (!mix.isValid) throw StateError('session mix cannot be restored');
     if (rig.loopBars < 0 ||
         rig.loopBars > 0x7fffffff ~/ 15 ||
@@ -5948,8 +6013,7 @@ class LooperRepository {
                   rig.tempoBpm > 300)) {
       throw StateError('session tempo cannot be restored');
     }
-    if (!rig.inputSetup.isValid ||
-        rig.trackPans.entries.any(
+    if (rig.trackPans.entries.any(
           (e) =>
               e.key < 0 ||
               e.key >= 8 ||
@@ -6019,7 +6083,7 @@ class LooperRepository {
       images: const {},
       balances: const {},
       monitorLevels: const {},
-      input: rig.inputSetup,
+      input: mix.inputSetup,
       output: rig.outputSetup.detached(),
       inputs: mix.laneInputs,
       routes: mix.laneOutputs,
@@ -6533,7 +6597,8 @@ class LooperRepository {
       // not just its chain but its enable / routing / mix too, or an input
       // enabled under session A would keep monitoring under session B (the F2
       // leftover class). Reset to the disabled defaults, then apply the rig's.
-      final definedMonitors = {for (final m in rig.monitors) m.input};
+      final monitors = rig.monitorsFor(restoredMix.input);
+      final definedMonitors = {for (final m in monitors) m.input};
       // Snapshot the configured inputs before the reset loop mutates the maps.
       // Resetting a monitor already at the disabled default is a no-op, so the
       // default-omitting `allMonitors()` covers every input that needs
@@ -6553,7 +6618,7 @@ class LooperRepository {
           ),
         );
       }
-      for (final monitor in rig.monitors) {
+      for (final monitor in monitors) {
         // Silence before enabling; unmute only after the destination is ready.
         if (monitor.muted) {
           _requireSessionSetting(
@@ -6582,7 +6647,7 @@ class LooperRepository {
       _fxRestoring = false;
       _admitRig(before: const {}, release: true);
     }
-    // The input setup (slice 3): trims to the engine, pans and balances onto
+    // The input setup: trims to the engine, pans and balances onto
     // the monitors. After the monitors above, so their gains compose with
     // the pairs' balance; before the tracks' lanes are seeded by a later
     // record, which reads it.
@@ -6932,7 +6997,7 @@ class LooperRepository {
 
   /// The default monitor output routing (the first stereo pair) an undefined
   /// monitor resets to on a session apply — matches [monitorOutput]'s default.
-  static const int _defaultMonitorOutputMask = 0x3;
+  static const int _defaultMonitorOutputMask = kDefaultMonitorOutputMask;
 
   /// The ceiling on how many times a session-import retries the posted-clear
   /// ack race (a few audio buffers). Bounds a genuinely-bad stem's failure so a
@@ -7327,39 +7392,20 @@ class LooperRepository {
     if (selected && members.any((input) => !isSource(input))) {
       return null;
     }
-    var count = snapshot.laneCounts[channel] ?? 1;
-    final inputs = Map<(int, int), int>.of(snapshot.laneInputs);
-    final levels = Map<(int, int), double>.of(snapshot.laneLevels);
-    for (final input in members) {
-      final assigned = [
-        for (var lane = 0; lane < count; lane++)
-          if ((inputs[(channel, lane)] ?? lane) == input) lane,
-      ];
-      if (!selected) {
-        for (final lane in assigned) {
-          inputs[(channel, lane)] = -1;
-        }
-        continue;
+    if (selected) {
+      MixSettingsSnapshot? next = snapshot;
+      for (final input in members) {
+        next = next?.withRecordingInput(channel, input);
       }
-      if (assigned.isNotEmpty) continue;
-      var free = -1;
-      for (var lane = 0; lane < count; lane++) {
-        if ((inputs[(channel, lane)] ?? lane) < 0) {
-          free = lane;
-          break;
-        }
-      }
-      if (free < 0) {
-        if (count >= kMaxLanes) return null;
-        free = count++;
-        levels.putIfAbsent((channel, free), () => 1);
-      }
-      inputs[(channel, free)] = input;
+      return next;
     }
     return snapshot.copyWith(
-      laneInputs: inputs,
-      laneLevels: levels,
-      laneCounts: {...snapshot.laneCounts, channel: count},
+      laneInputs: {
+        ...snapshot.laneInputs,
+        for (var lane = 0; lane < (snapshot.laneCounts[channel] ?? 1); lane++)
+          if (members.contains(snapshot.laneInputs[(channel, lane)] ?? lane))
+            (channel, lane): -1,
+      },
     );
   }
 
@@ -7924,7 +7970,7 @@ class LooperRepository {
     if (!muted || !byStop) {
       _stopMuted.remove((channel, lane));
     } else if (!_laneShownMuted(channel, lane)) {
-      _stopMuted.add((channel, lane));
+      _stopMuted[(channel, lane)] = true;
     }
     _laneMute[(channel, lane)] = muted;
     return EngineResult.ok;

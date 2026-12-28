@@ -39,8 +39,10 @@ void le_fx_jobs_run(le_engine* e);
  * tempo at its job's (le_trk_job.time) and the All tracks chains' at
  * le_engine.at_time, and returns the tracks queued; le_engine.trk_jobs_live
  * is then nonzero until le_trk_jobs_end, and le_engine_process mixes the
- * block with mix_tracks_frame_jobs. le_trk_job_run runs track [t]'s job
- * over the block's frames up to [upto] (on a worker or the callback).
+ * block with mix_tracks_frame_jobs, or with mix_tracks_frame_own_jobs while a
+ * track holds an image at a rate of its own (SEG-288). le_trk_job_run runs
+ * track [t]'s job over the block's frames up to [upto] (on a worker or the
+ * callback).
  * le_trk_jobs_flush runs the jobs of [tracks] up to the frame the mixer is
  * at, on the callback, before it changes what they read; a no-op outside
  * such a block. A track that may carry a live input (le_live.tracks) runs

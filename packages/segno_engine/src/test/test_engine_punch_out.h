@@ -213,7 +213,7 @@ static void test_punch_out_half_drains_over_blocks(void) {
     po_dub(e, &c, &m, &in, 64, 0, 0.0f);
     tg_advance(e, 64);
     const le_track* t = &e->tracks[1];
-    CHECK(t->dub_draining && t->dub_count < len);
+    CHECK(layer_filling(t));
     if (reopen) {
       int32_t outcome = -99;
       CHECK(le_engine_reopen_configured(e, 1000, 1, 1, 4 * len, &outcome,
@@ -251,19 +251,19 @@ static void test_punch_out_drain_across_a_retime(void) {
     CHECK(le_engine_record(e, 1) == LE_OK);
     po_dub(e, &c, &m, &in, 10, 0, 0.0f);
     tg_advance(e, 2);
-    const int32_t shadow = e->tracks[1].dub_slot;
+    const int32_t shadow = e->tracks[1].dub_retire_slot;
     CHECK(shadow >= 0);
-    CHECK(e->tracks[1].dub_count > 0 && e->tracks[1].dub_count < c.len);
+    CHECK(layer_filling(&e->tracks[1]));
     CHECK(le_engine_set_tempo(e, tempos[v & 1]) == LE_OK);
     tg_advance(e, 1);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
     CHECK(s.master_length_frames == (v & 1 ? 64000 : 106667 + (kind == 0)));
-    CHECK(e->tracks[1].dub_slot == shadow); /* the copy still runs */
+    CHECK(e->tracks[1].dub_retire_slot == shadow); /* the copy still runs */
     if (v & 2) {
       /* A half has little left; the others go on past the shorter loop. */
       if (kind != 0) tg_advance(e, 128);
-      CHECK(e->tracks[1].dub_draining && e->tracks[1].dub_count < c.len);
+      CHECK(layer_filling(&e->tracks[1]));
       int32_t outcome = -99;
       CHECK(le_engine_reopen_configured(e, 1000, 1, 1, cap, &outcome, NULL) ==
             LE_OK);

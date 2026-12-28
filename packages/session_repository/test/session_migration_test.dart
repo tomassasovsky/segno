@@ -232,7 +232,7 @@ void main() {
         expect(session.trackFadeDurationOverrides, isEmpty);
         expect(session.trackLevels, isEmpty);
         expect(session.trackPans, isEmpty);
-        expect(session.inputSetup, const SessionInputSetup());
+        expect(session.inputPans, isEmpty);
         expect(session.outputSetup, const SessionOutputSetup());
 
         expect(conversion.fromVersion, 7);
@@ -302,7 +302,6 @@ void main() {
         expect(session.trackLengthPresetOverrides, {1: 2});
         expect(session.trackOneShotOverrides, {2: true, 5: true});
         expect(session.defaultLengthPresetBars, 4);
-        expect(session.inputSetup.trimDb, {0: -3});
         expect(session.outputSetup.mono, {1: true});
         expect(session.tempoBpm, 100);
         expect(session.tsNum, 3);
@@ -604,7 +603,8 @@ void main() {
       );
       // And the session writes back byte for byte what schema 19 wrote,
       // apart from the version, the new fields, Later
-      // tracks, which is no longer read (SEG-200), and the pedal map.
+      // tracks, which is no longer read (SEG-200), the input trims, which
+      // are the console's (SEG-204), and the pedal map.
       expect(
         jsonEncode(
           bundle.session.toJson()
@@ -623,6 +623,7 @@ void main() {
               }),
             )
             ..remove('defaultMultiple')
+            ..remove('inputSetup')
             ..remove('pedalBindings'),
         ),
       );
@@ -667,7 +668,7 @@ void main() {
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
-      expect(session.inputSetup.pan, {1: 0.25});
+      expect(session.inputPans, {1: 0.25});
       expect(session.laneInputs, {(3, 0): 1});
 
       // Only a pan on an instrument source: the setup has no pan left.
@@ -680,7 +681,7 @@ void main() {
           .writeAsStringSync(jsonEncode(manifest));
       final opened = await repo().open(only, liveSettings: () => _live);
       expect(opened.conversion!.manifest.containsKey('inputSetup'), isFalse);
-      expect(opened.bundle.session.inputSetup, const SessionInputSetup());
+      expect(opened.bundle.session.inputPans, isEmpty);
     });
 
     test('schema 20 opens with its instruments as they were: every one '
@@ -708,7 +709,11 @@ void main() {
             ..remove('trackNames')
             ..remove('trackMonitorThrough'),
         ),
-        jsonEncode(withButtonNotes(original)..remove('defaultMultiple')),
+        jsonEncode(
+          withButtonNotes(original)
+            ..remove('defaultMultiple')
+            ..remove('inputSetup'),
+        ),
       );
     });
 
@@ -886,13 +891,17 @@ void main() {
       ]);
       expect(bundle.session.trackNames, {0: 'Guitar', 4: 'Coro 2'});
       expect(bundle.session.trackMonitorThrough, isEmpty);
-      // Everything else is what the same rig saved with the setting reads as.
+      // Everything else is what the same rig saved with the setting reads as,
+      // less the input trims (SEG-204).
       final current = manifestOf(copyFixture('v25_monitor_through'));
-      expect(bundle.session.toJson(), {
-        ...withRhythmTrack(atRecordedPitch(current)),
-        'trackMonitorThrough': <String, dynamic>{},
-        'version': Session.formatVersion,
-      });
+      expect(
+        bundle.session.toJson(),
+        {
+          ...withRhythmTrack(atRecordedPitch(current)),
+          'trackMonitorThrough': <String, dynamic>{},
+          'version': Session.formatVersion,
+        }..remove('inputSetup'),
+      );
     });
 
     test('schema 25 opens at the recorded speed and pitch, as it always '
@@ -955,8 +964,27 @@ void main() {
       },
     );
 
-    test('the current schema opens with no conversion', () async {
+    test("schema 29 opens with its rack's sound as saved (SEG-109)", () async {
       final dir = copyFixture('v29_rack_sound');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 29);
+      expect(conversion.manifest, {
+        ...original,
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, isEmpty);
+      final sound =
+          bundle.session.instruments.definitions[2].sound
+              as SessionAbletonSound;
+      expect(sound.effects.single.device, 'Saturator');
+      expect(sound.effects.single.samples, isEmpty);
+      expect(sound.chains, isEmpty);
+      expect(sound.returns, isEmpty);
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v30_rack_chains');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1048,6 +1076,37 @@ void main() {
               values: {'On': 1, 'PreDrive': 6},
             ),
           ],
+          chains: [
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Kick',
+                values: {'Global_Volume': 0.5},
+              ),
+              pad: SessionChainPad(note: 36, plays: 60, choke: 1),
+              sends: [0.5],
+            ),
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Low',
+                values: {},
+              ),
+              keys: SessionChainRange(high: 59, fadeHigh: 48),
+              output: 0,
+            ),
+          ],
+          returns: [
+            SessionSoundReturn(
+              effects: [
+                SessionSoundEffect(
+                  device: 'Hybrid',
+                  values: {'On': 1},
+                  samples: ['Samples/Test/Room.wav'],
+                ),
+              ],
+            ),
+          ],
         ),
       );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
@@ -1106,7 +1165,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v29_rack_sound'));
+        final manifest = manifestOf(copyFixture('v30_rack_chains'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

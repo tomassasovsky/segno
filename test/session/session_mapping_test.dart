@@ -6,8 +6,12 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart'
     show
+        AbletonChain,
         AbletonEffect,
+        AbletonReturn,
         AbletonSound,
+        ChainPad,
+        ChainRange,
         ComputerKeys,
         Instrument,
         InstrumentsWorkingCopy,
@@ -1658,11 +1662,7 @@ void main() {
       syncTempo: false,
       recDub: true,
       autoRecord: true,
-      inputSetup: const SessionInputSetup(
-        trimDb: {0: 3},
-        pan: {0: 0.5},
-        pairs: {0: 1},
-      ),
+      inputPans: const {0: 0.5},
       outputSetup: const SessionOutputSetup(level: {0: 0.5}),
       backing: const SessionBacking(level: 0.5, pan: 0.25, outputMask: 0x3),
       clickPan: -0.5,
@@ -1811,7 +1811,7 @@ void main() {
       expect(rig.laneInputs, opened.laneInputs);
       expect(rig.laneOutputs, opened.laneOutputs);
       expect(rig.laneCounts, opened.laneCounts);
-      expect(rig.inputSetup.trimDb, {0: 3});
+      expect(rig.inputPans, {0: 0.5});
       expect(rig.outputSetup, opened.outputSetup);
       expect(rig.laneChains.keys, [(2, 0)]);
       expect(rig.monitors.single.input, 1);
@@ -1938,7 +1938,8 @@ void main() {
             values: {},
           ),
         ),
-        // A rack's sound keeps its wavetables, samples and effects.
+        // A rack's sound keeps its wavetables, samples, effects and what it
+        // plays side by side.
         Instrument(
           id: 'a-4',
           slot: 5,
@@ -1956,6 +1957,41 @@ void main() {
             ],
             effects: [
               AbletonEffect(device: 'Saturator', values: {'PreDrive': 6}),
+            ],
+            chains: [
+              AbletonChain(
+                sound: AbletonSound(
+                  device: 'Drift',
+                  presetName: 'Kick',
+                  values: {'Volume': 1},
+                ),
+                pad: ChainPad(note: 36, plays: 60, choke: 1),
+                output: 0,
+                sends: [0, 0.5],
+              ),
+              AbletonChain(
+                sound: AbletonSound(
+                  device: 'Drift',
+                  presetName: 'Low',
+                  values: {},
+                ),
+                keys: ChainRange(high: 59, fadeHigh: 48),
+                velocities: ChainRange(low: 2, fadeLow: 40),
+              ),
+            ],
+            returns: [
+              AbletonReturn(
+                effects: [
+                  AbletonEffect(
+                    device: 'Hybrid',
+                    values: {'On': 1},
+                    samples: ['Samples/Test/Room.wav'],
+                  ),
+                ],
+                output: 1,
+                sends: [0, 0.25],
+              ),
+              AbletonReturn(),
             ],
           ),
         ),

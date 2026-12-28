@@ -48,10 +48,11 @@ abstract final class StageLayers {
 /// A panel that hangs from the top band over the stage (SEG-232, `Tempo:
 /// the tempo panel`, `Backing: the backing panel`): the stage under the
 /// band dims to 40% and keeps playing, and the sheet sits 12 px under the
-/// band at its trailing edge, under the control that opened it.
+/// band at its trailing edge, or at the [corner] under the control that
+/// opened it.
 ///
 /// It opens as the stage menu does: in 160 ms, eased out, the sheet fades
-/// in, comes down 24 px and grows from 88% from its top right; it closes
+/// in, comes down 24 px and grows from 88% from its [corner]; it closes
 /// the same way in 120 ms. With reduced motion it only fades. A tap on the
 /// dimmed stage, Escape, Done and locking close it.
 ///
@@ -64,6 +65,7 @@ class StagePanelLayer extends StatefulWidget {
     required this.width,
     required this.builder,
     required this.semanticLabel,
+    this.corner = Alignment.topRight,
     this.panelKey,
     this.scrimKey,
     super.key,
@@ -81,6 +83,9 @@ class StagePanelLayer extends StatefulWidget {
 
   /// What a screen reader calls the panel.
   final String semanticLabel;
+
+  /// The corner of the stage the sheet hangs in and grows from.
+  final Alignment corner;
 
   /// The sheet's key.
   final Key? panelKey;
@@ -233,12 +238,12 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                     left: StagePanelLayer.edge,
                     bottom: StagePanelLayer.edge,
                     child: Align(
-                      alignment: Alignment.topRight,
+                      alignment: widget.corner,
                       // Scaled down as one piece in a window too small
                       // for it.
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: Alignment.topRight,
+                        alignment: widget.corner,
                         child: AnimatedBuilder(
                           animation: _eased,
                           builder: (context, child) {
@@ -251,7 +256,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                                       offset: Offset(0, -24 * (1 - t)),
                                       child: Transform.scale(
                                         scale: 0.88 + 0.12 * t,
-                                        alignment: Alignment.topRight,
+                                        alignment: widget.corner,
                                         child: child,
                                       ),
                                     ),
