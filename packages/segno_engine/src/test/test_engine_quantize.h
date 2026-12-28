@@ -304,11 +304,22 @@ static void test_quantize_starts_a_strum_on_its_line(void) {
   le_quantize_move mv[66];
   const int32_t bar = 4 * QZ_BEAT;
   const le_quantize_grid g = qz_grid(bar, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
-  /* A loud stroke and a softer one 80 ms on, right before the beat. */
-  const le_quantize_hit strum[] = {{QZ_BEAT - 4400, 0.65f},
+  /* A loud stroke and a softer one 70 ms on, right before the beat. */
+  const le_quantize_hit strum[] = {{QZ_BEAT - 3920, 0.65f},
                                    {QZ_BEAT - 560, 0.5f}};
   int32_t n = le_quantize_plan_moves(&g, strum, 2, mv, 66);
   CHECK(n == 1 && qz_heard(mv, n, strum[0].at, bar) == QZ_BEAT);
+  /* A sixteenth before the beat at 170 BPM is a note of its own, not the start
+   * of a strum: the beat stays where it is. */
+  const int32_t fast = 4 * 16940;
+  const le_quantize_grid quick = qz_grid(fast, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+  const le_quantize_hit pickup[] = {{16940 - 4235, 0.8f}, {16940, 0.8f}};
+  CHECK(le_quantize_plan_moves(&quick, pickup, 2, mv, 66) == 0);
+  /* A soft note on the beat is moved whatever a loud off-beat after it does. */
+  const le_quantize_hit accent[] = {{QZ_BEAT + 300, 0.4f},
+                                    {QZ_BEAT + 4800, 1.0f}};
+  n = le_quantize_plan_moves(&g, accent, 2, mv, 66);
+  CHECK(n == 1 && qz_heard(mv, n, accent[0].at, bar) == QZ_BEAT);
   /* A soft run-up stays ahead of the line. */
   const le_quantize_hit flam[] = {{QZ_BEAT - 1500, 0.2f},
                                   {QZ_BEAT + 300, 0.8f}};
@@ -318,9 +329,10 @@ static void test_quantize_starts_a_strum_on_its_line(void) {
   const le_quantize_hit word[] = {{1500, 1.0f},
                                   {QZ_BEAT + 3800, 0.42f},
                                   {QZ_BEAT + 10700, 0.2f},
-                                  {2 * QZ_BEAT + 1500, 1.0f}};
-  n = le_quantize_plan_moves(&g, word, 4, mv, 66);
-  CHECK(n == 3 && qz_heard(mv, n, word[1].at, bar) == QZ_BEAT);
+                                  {2 * QZ_BEAT + 1500, 1.0f},
+                                  {3 * QZ_BEAT + 1500, 1.0f}};
+  n = le_quantize_plan_moves(&g, word, 5, mv, 66);
+  CHECK(n == 4 && qz_heard(mv, n, word[1].at, bar) == QZ_BEAT);
 }
 
 /* In a loop played early throughout, a note that much further from its line was
@@ -335,6 +347,15 @@ static void test_quantize_allows_for_drift(void) {
   int32_t n = qz_plan(&g, at, 4, mv);
   CHECK(n == 4);
   CHECK(qz_heard(mv, n, at[2], bar) == 2 * QZ_BEAT);
+  /* Also when every note is that far off: 40 ms early, on sixteenths. */
+  const le_quantize_grid fine =
+      qz_grid(bar, 4, 4, 4, LE_QUANTIZE_SIXTEENTH, 1.0f);
+  int32_t early[8];
+  for (int32_t i = 0; i < 8; ++i) early[i] = (i + 1) * 12000 - 1920 + i % 3 * 90;
+  n = qz_plan(&fine, early, 8, mv);
+  for (int32_t i = 0; i < 8; ++i) {
+    CHECK(qz_heard(mv, n, early[i], bar) == (i + 1) * 12000 % bar);
+  }
   /* Early and late by turns, it is a note between lines. */
   at[0] += 3000;
   n = qz_plan(&g, at, 4, mv);

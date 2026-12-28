@@ -187,17 +187,24 @@ done:
 #define SAME_NOTE_NEXT 0.3
 /* Strokes this close together are heard as one, that starts at the first of them
  * with this share of the strongest one's level: a strum, or a chord rolled
- * slowly. A softer one before it is only a run-up. */
+ * slowly. A softer one before it is only a run-up, and one further off than this
+ * share of a line's spacing a note of its own. */
 #define STROKE_S 0.09
+#define STROKE_SPACE 0.3
 #define STROKE_STRONG 0.75
-/* A sound under this share of the strongest in its note counts half as much in
- * deciding the note's line: the end of a word. */
+/* A sound under this share of the strongest in its note, and after it, counts
+ * half as much in deciding the note's line: the end of a word. */
 #define SOUND_WEAK 0.5
 /* A note further than this share of the spacing from its line was not meant for
  * it: a swung pickup, a note between two lines, the end of a word. It keeps its
  * place among the notes around it. Where the whole loop is early or late, that
  * much is allowed for. */
 #define CATCH 0.25
+
+/* A loop is early or late as a whole when at least this many notes agree on it
+ * this well: 1 is all by the same amount, 0 is no more one way than another. */
+#define DRIFT_NOTES 4
+#define DRIFT_AGREE 0.6
 
 /* Lines to a quarter note. */
 static int32_t lines_per_quarter(int32_t note) {
@@ -401,62 +408,52 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
     --count;
   }
 
-  /* The groups a line catches as they were played, and how early or late those
-   * are on the whole: nothing, unless most are to the same side. */
+  /* Where each group is heard, and whether a line catches it as it was played. */
   int32_t caught = 0;
-  double drift = 0.0, spread = 0.0;
-  const int32_t reach = (int32_t)(STROKE_S * g->sample_rate);
+  double side = 0.0, front = 0.0;
+  const double strum = STROKE_S * g->sample_rate;
+  const double share = STROKE_SPACE * step * per_beat;
+  const int32_t reach = (int32_t)(strum < share ? strum : share);
   for (int32_t i = 0; i < count; ++i) {
-    float top = 0.0f;
-    for (int32_t k = gr[i].first; k <= gr[i].last; ++k) {
-      if (hits[k % n].level > top) top = hits[k % n].level;
+    int32_t top = gr[i].first;
+    for (int32_t k = top; k <= gr[i].last; ++k) {
+      if (hits[k % n].level > hits[top % n].level) top = k;
     }
     gr[i].weight = -1.0;
     for (int32_t k = gr[i].first; k <= gr[i].last; ++k) {
       double line;
       double weight = counts(g, &hits[k % n], bar, step, &line);
-      if (hits[k % n].level < SOUND_WEAK * top) weight *= 0.5;
+      if (k > top && hits[k % n].level < SOUND_WEAK * hits[top % n].level) {
+        weight *= 0.5;
+      }
       if (weight <= gr[i].weight) continue;
       gr[i].weight = weight;
       gr[i].best = k;
+      gr[i].line = line;
     }
     gr[i].at = heard_at(hits, n, g->frames, gr[i].first, gr[i].last,
                         gr[i].best, reach);
     gr[i].shift = to_line(g, hits, n, gr[i].best, gr[i].at, 0.0, bar, step,
                           &gr[i].caught);
-    if (!gr[i].caught) continue;
-    ++caught;
-    drift += gr[i].shift;
-    spread += gr[i].shift * gr[i].shift;
+    caught += gr[i].caught;
+    /* Its place between two lines, as an angle: a little early and a little
+     * late are neighbours, whichever line is the nearer. */
+    const double off = gr[i].line - hits[gr[i].best % n].at / per_beat;
+    side += sin(2.0 * M_PI * off / step);
+    front += cos(2.0 * M_PI * off / step);
   }
-  if (caught == 0) {
-    m = 0;
-    goto done;
+  /* How early the loop is as a whole, or late when below 0. */
+  double drift = 0.0;
+  const double agree = hypot(side, front) / count;
+  if (count >= DRIFT_NOTES && agree >= DRIFT_AGREE) {
+    const double turn = atan2(side, front);
+    /* Only when that is more than the notes differ among themselves: the
+     * standard deviation of the angles. */
+    const double spread = agree < 1.0 ? sqrt(-2.0 * log(agree)) : 0.0;
+    if (fabs(turn) > spread) drift = turn / (2.0 * M_PI) * step * per_beat;
   }
-  drift /= caught;
-  if (spread / caught > 2.0 * drift * drift) drift = 0.0;
-  /* The others move by what those around them do, in proportion to where they
-   * are between them. */
-  for (int32_t i = 0; i < count; ++i) {
-    if (gr[i].caught) continue;
-    /* The caught group on each side, or the end of a loop played once. */
-    double at[2] = {-1.0, g->frames}, by[2] = {0.0, 0.0};
-    for (int32_t side = 0; side < 2; ++side) {
-      for (int32_t k = 1; k <= count; ++k) {
-        const int32_t j = side ? i + k : i - k;
-        if (!g->cyclic && (j < 0 || j >= count)) break;
-        const group* near = &gr[(j + count) % count];
-        if (!near->caught) continue;
-        at[side] = near->at +
-                   (j < 0 ? -1.0 : j >= count ? 1.0 : 0.0) * g->frames;
-        by[side] = near->shift;
-        break;
-      }
-    }
-    gr[i].shift =
-        by[0] + (by[1] - by[0]) * (gr[i].at - at[0]) / (at[1] - at[0]);
-  }
-  /* The loop's drift can bring one within reach of a line no other is on. */
+  /* With that allowed for, a line may catch more of them, if no other is on
+   * it. */
   for (int32_t i = 0; i < count && drift != 0.0; ++i) {
     if (gr[i].caught) continue;
     int near_line;
@@ -464,16 +461,45 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* g,
                               step, &near_line);
     if (!near_line) continue;
     int taken = 0;
-    for (int32_t side = -1; side <= 1; side += 2) {
-      const int32_t j = i + side;
+    for (int32_t dir = -1; dir <= 1; dir += 2) {
+      const int32_t j = i + dir;
       if (count < 2 || (!g->cyclic && (j < 0 || j >= count))) continue;
       const group* near = &gr[(j + count) % count];
+      if (!near->caught) continue;
       const double lap = j < 0 ? -1.0 : j >= count ? 1.0 : 0.0;
       const double apart =
-          (near->at + near->shift + lap * g->frames - gr[i].at - by) * side;
+          (near->at + near->shift + lap * g->frames - gr[i].at - by) * dir;
       if (apart < step * per_beat / 2.0) taken = 1;
     }
-    if (!taken) gr[i].shift = by;
+    if (taken) continue;
+    gr[i].shift = by;
+    gr[i].caught = 1;
+    ++caught;
+  }
+  if (caught == 0) {
+    m = 0;
+    goto done;
+  }
+  /* The others move by what those around them do, in proportion to where they
+   * are between them. */
+  for (int32_t i = 0; i < count; ++i) {
+    if (gr[i].caught) continue;
+    /* The caught group on each side, or the end of a loop played once. */
+    double at[2] = {-1.0, g->frames}, by[2] = {0.0, 0.0};
+    for (int32_t dir = 0; dir < 2; ++dir) {
+      for (int32_t k = 1; k <= count; ++k) {
+        const int32_t j = dir ? i + k : i - k;
+        if (!g->cyclic && (j < 0 || j >= count)) break;
+        const group* near = &gr[(j + count) % count];
+        if (!near->caught) continue;
+        at[dir] = near->at +
+                  (j < 0 ? -1.0 : j >= count ? 1.0 : 0.0) * g->frames;
+        by[dir] = near->shift;
+        break;
+      }
+    }
+    gr[i].shift =
+        by[0] + (by[1] - by[0]) * (gr[i].at - at[0]) / (at[1] - at[0]);
   }
 
   /* The stretch each group keeps. A loop played once also keeps its two ends
