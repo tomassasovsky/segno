@@ -26,8 +26,10 @@ struct Rgb { uint8_t r, g, b; };
 static const uint8_t FW_MAJOR = 1;
 // 1.1: dims with the screens (#1349). 1.2: the console's LED brightness, the
 // ring link's LEVEL (#1564). 1.3: a dim white comet while the console starts
-// (SEG-270). 1.4: no snapshots while an update arrives (SEG-273).
-static const uint8_t FW_MINOR = 4;
+// (SEG-270). 1.4: no snapshots while an update arrives (SEG-273). 1.5: no total
+// current limit, and the breathe, the gain arc and the comet's lead share one
+// ceiling, RING_CEILING (SEG-115).
+static const uint8_t FW_MINOR = 5;
 
 // Seeed variant pin aliases, matching ring_board.py's D-number pads.
 static const uint8_t PIN_RING = D0, PIN_ENC_A = D1, PIN_ENC_B = D2, PIN_ENC_SW = D3;
@@ -43,8 +45,11 @@ static const uint16_t RING_N = 35;
 // PIO + DMA, so the link and encoder interrupts keep running during a push.
 PanelPixels ring(RING_N, PIN_RING);
 static uint32_t g_pixels[RING_N];
-static const uint8_t RING_AMBIENT_BRIGHTNESS = 96;
-static const uint32_t RING_CHANNEL_BUDGET = RING_N * 3UL * RING_AMBIENT_BRIGHTNESS;
+// The brightest any pattern draws once the app is up, as a physical channel
+// duty: the breathe's and the gain arc's peak and the comet's lead (SEG-115).
+// The console's LED level (#1564) and the idle dim (#1349) scale everything
+// below it. 255 is the owner's choice on the console (2026-12-28).
+static const uint8_t RING_CEILING = 255;
 
 // ---- link -----------------------------------------------------------------------
 static ring_link::Parser g_parser;
@@ -176,20 +181,20 @@ static uint32_t scaled(uint8_t r, uint8_t g, uint8_t b, uint8_t level) {
                                   (uint8_t)((((c >> 8) & 0xFF) * k + 127) / 255),
                                   (uint8_t)(((c & 0xFF) * k + 127) / 255));
 }
-// The breathe and the gain arc run at the ambient brightness; the comet uses
-// its own physical duties for a brighter, localized head.
-static uint32_t ambientRingColor(uint32_t c) {
-  const uint16_t k = RING_AMBIENT_BRIGHTNESS + 1;
-  return Adafruit_NeoPixel::Color(((c >> 16) & 255) * k >> 8,
-                                  ((c >> 8) & 255) * k >> 8,
-                                  (c & 255) * k >> 8);
+// A colour, already gamma-corrected, scaled linearly to RING_CEILING: the
+// breathe and the gain arc.
+static uint32_t ceiled(uint32_t c) {
+  return Adafruit_NeoPixel::Color((((c >> 16) & 255) * RING_CEILING + 127) / 255,
+                                  (((c >> 8) & 255) * RING_CEILING + 127) / 255,
+                                  ((c & 255) * RING_CEILING + 127) / 255);
 }
 
-// Every push shares one full-white current ceiling. Normal patterns fit
-// without dimming; a larger frame is scaled uniformly, keeping its hue. While
-// the console is idle and the screens are dimmed, the output drops to about
-// 20 % (#1349), at once even on a still frame. The console's LED brightness
-// (#1564) scales it first, also at once.
+// Every push goes out as painted: the ring has no total current limit
+// (SEG-115). The ring trunk feeds the 35 pixels at full white, about 2.3 A
+// (segno-hardware hardware/segno_wiring.md). The console's LED brightness
+// (#1564) scales every push, at once; while the console is idle and the
+// screens are dimmed, the output drops to about 20 % (#1349), at once even on
+// a still frame.
 static uint8_t g_shownOutput = ring_link::LEVEL_FULL;
 static bool dimmedNow() { return g_haveState && (g_state.flags & ring_link::FLAG_DIMMED); }
 // The startup comet has its own brightness.
@@ -205,18 +210,8 @@ static void showRing() {
   g_shownOutput = output;
   const uint32_t fading = millis() - g_startingFadeMs;
   if (fading >= ring_link::STARTING_FADE_MS) g_startingFades = false;
-  uint32_t total = 0;
   for (uint16_t i = 0; i < RING_N; ++i) {
     const uint32_t c = g_pixels[i];
-    total += ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
-  }
-  for (uint16_t i = 0; i < RING_N; ++i) {
-    uint32_t c = g_pixels[i];
-    if (total > RING_CHANNEL_BUDGET) {
-      c = Adafruit_NeoPixel::Color(((c >> 16) & 255) * RING_CHANNEL_BUDGET / total,
-                                   ((c >> 8) & 255) * RING_CHANNEL_BUDGET / total,
-                                   (c & 255) * RING_CHANNEL_BUDGET / total);
-    }
     uint8_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
     ring_link::scalePixel(r, g, b, output);
     if (g_startingFades) {
@@ -225,8 +220,7 @@ static void showRing() {
       g = ring_link::startingMix((from >> 8) & 255, g, fading);
       b = ring_link::startingMix(from & 255, b, fading);
     }
-    c = Adafruit_NeoPixel::Color(r, g, b);
-    ring.setPixelColor(i, c);
+    ring.setPixelColor(i, Adafruit_NeoPixel::Color(r, g, b));
   }
   ring.show();
 }
@@ -241,7 +235,8 @@ static const uint32_t BREATHE_MS = 1200;
 static const float BREATHE_FLOOR = 0.35f;
 // The owner-approved sustained-fade profile on the 40-pixel preview: physical
 // channel duties, head first, the last quarter dark. It already describes LED
-// output, so only the hue receives gamma.
+// output, so only the hue receives gamma. It was approved with its lead at 192;
+// paintCometAt draws the same shape with the lead at the peak it is given.
 static const uint16_t APPROVED_N = 40;
 static const uint8_t APPROVED_DUTY[APPROVED_N] = {
   192, 192, 180, 174, 168, 162, 156, 150, 144, 138,
@@ -290,7 +285,7 @@ static void paintCometAt(Rgb c, float phase, uint8_t peak) {
   }
 }
 
-static void paintComet(Rgb c) { paintCometAt(c, g_ringPhase, APPROVED_DUTY[0]); }
+static void paintComet(Rgb c) { paintCometAt(c, g_ringPhase, RING_CEILING); }
 
 static bool settle(uint8_t view, uint8_t keyA, uint32_t keyB) {
   const bool changed = g_ringView != view || g_ringKeyA != keyA || g_ringKeyB != keyB;
@@ -341,7 +336,7 @@ static bool renderRing() {
     const uint8_t lit = (uint8_t)((g_state.gain * RING_N + 254) / 255);
     if (!settle(RING_ARC, lit, activityKey)) return false;
     for (uint16_t i = 0; i < RING_N; i++)
-      g_pixels[i] = i < lit ? ambientRingColor(rgb(c.r, c.g, c.b)) : 0;
+      g_pixels[i] = i < lit ? ceiled(rgb(c.r, c.g, c.b)) : 0;
     return true;
   }
   g_gainArmed = false;
@@ -358,7 +353,7 @@ static bool renderRing() {
     float t = (p < half) ? (p / (float)half) : (1.0f - (p - half) / (float)half);
     t = t * t * (3.0f - 2.0f * t);
     const uint8_t level = (uint8_t)((BREATHE_FLOOR + (1.0f - BREATHE_FLOOR) * t) * 255.0f + 0.5f);
-    const uint32_t green = ambientRingColor(scaled(0, 255, 0, level));
+    const uint32_t green = ceiled(scaled(0, 255, 0, level));
     for (uint16_t i = 0; i < RING_N; i++) g_pixels[i] = green;
     settle(RING_BREATHE, level, 0);
     return true;  // it animates every tick
