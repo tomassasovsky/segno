@@ -41967,7 +41967,6 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_transpose.h"
 #include "test_engine_tempo_follow.h"
 #include "test_engine_pitch_keep.h"
-#include "test_engine_loop_quantize.h"
 #include "test_engine_peel.h"
 #include "test_engine_heard.h"
 
@@ -42051,6 +42050,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_instruments.h"
 #include "test_engine_midi_in.h"
 #include "test_engine_length.h"
+#include "test_engine_loop_quantize.h"
 #include "test_engine_backing.h"
 #include "test_engine_audition.h"
 #include "test_engine_render.h"

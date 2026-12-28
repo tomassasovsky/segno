@@ -253,6 +253,50 @@ static void test_loop_quantize_holds_back_prints(void) {
     rev_process(e, out, 512, 64);
   }
   CHECK(!ever && lq_state(e, 0) == LE_LOOP_QUANTIZE_CORRECTED);
+  /* Off again: after a complete lap as played, the print takes over. */
+  lq_set(e, 0, LE_QUANTIZE_OFF, 100);
+  CHECK(cache_engaged(e, 0, 0) == 0);
+  rev_process(e, out, 2 * LQ_LEN, 64);
+  CHECK(cache_engaged(e, 0, 0) == 1);
+  le_engine_destroy(e);
+}
+
+/* An overdub that starts on a sounding note fades from the corrected copy to
+ * the take, and a length edit leaves no pitch shift behind. */
+static void test_loop_quantize_drops_its_copy(void) {
+  printf("test_loop_quantize_drops_its_copy\n");
+  static float full[LQ_LEN], lap[LQ_LEN];
+  float out[64];
+  le_engine* e = lq_engine(1);
+  const float* in[1] = {lq_take[0]};
+  float* want[1] = {full};
+  lq_want(in, 1, LE_QUANTIZE_QUARTER, 1.0f, 1, want);
+  lq_set(e, 0, LE_QUANTIZE_QUARTER, 100);
+  CHECK(lq_until(e, 0, LE_LOOP_QUANTIZE_CORRECTED));
+  /* The frame of a block start in the second half of the lap where the two
+   * are farthest apart. */
+  int32_t at = LQ_LEN / 2;
+  for (int32_t k = at; k < LQ_LEN; k += 64) {
+    if (fabsf(full[k] - lq_take[0][k]) > fabsf(full[at] - lq_take[0][at])) {
+      at = k;
+    }
+  }
+  CHECK(fabsf(full[at] - lq_take[0][at]) > 0.1f);
+  le_snapshot s;
+  rev_process(e, lap, 1024, 64);
+  le_engine_get_snapshot(e, &s);
+  rev_process(e, lap, (at - s.master_position_frames + LQ_LEN) % LQ_LEN, 64);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  rev_process(e, out, 64, 64);
+  CHECK(e->tracks[0].src_ent[0] == NULL);
+  CHECK(fabsf(out[0] - full[at]) < 0.02f);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  settle_layers(e);
+  CHECK(lq_until(e, 0, LE_LOOP_QUANTIZE_CORRECTED));
+  CHECK(len_edit(e, 0, LE_LENGTH_FIRST_HALF) == LE_OK);
+  le_track_snapshot t;
+  le_engine_get_track(e, 0, &t);
+  CHECK(t.pitch_effective_cents == 0);
   le_engine_destroy(e);
 }
 
@@ -396,6 +440,7 @@ static void run_loop_quantize_tests(void) {
   test_loop_quantize_moves_lanes_together();
   test_loop_quantize_with_transpose();
   test_loop_quantize_holds_back_prints();
+  test_loop_quantize_drops_its_copy();
   test_loop_quantize_after_an_overdub();
   test_loop_quantize_across_a_retime();
   test_loop_quantize_retime_keeps_the_pitch();

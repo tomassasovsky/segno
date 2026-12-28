@@ -5808,6 +5808,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
   }
   t->transpose_eff = 0;
   store_i32(&t->a_transpose_eff, 0);
+  store_i32(&t->a_src_out, 0);
   /* ...and so does a pitch bridge (#1675): the next buffer's
    * le_transpose_select starts it again over the new take, logged. */
   const int was_bridged = le_track_bridge_of(e, t)->on;
@@ -10156,6 +10157,12 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
         atomic_load_explicit(&tr->a_src_key, memory_order_acquire);
     const le_loop_quant quant = le_track_want_quant(e, tr);
     if (quant.set != 0 && !tr->quant_on) le_track_disengage_prints(tr);
+    if (quant.set == 0 && tr->quant_on) {
+      /* The live chains hold corrected notes: a print waits for a complete
+       * lap of the take as played (#939). */
+      tr->bus_run.restart = 1;
+      for (int l = 0; l < LE_MAX_LANES; ++l) tr->lanes[l].run.restart = 1;
+    }
     tr->quant_on = quant.set != 0;
     int engaged = (want != 0 || want_out != take || quant.set != 0) &&
                   lane_n[t] > 0 &&
@@ -10187,8 +10194,14 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
     int32_t len;
     (void)le_track_song_position(e, tr, &len);
     const int32_t F = seam_xfade_frames(e);
+    /* An overdub on a quantized track drops the corrected copy as it starts
+     * (SEG-306), so it fades too. */
+    const int32_t state = load_i32(&tr->a_state);
     const int32_t turn =
-        load_i32(&tr->a_state) == LE_TRACK_PLAYING && len >= 2 * F ? F : 0;
+        (state == LE_TRACK_PLAYING || state == LE_TRACK_OVERDUBBING) &&
+                len >= 2 * F
+            ? F
+            : 0;
     tr->prev_head = tr->head;
     tr->turn_frames = turn;
     tr->turn_left = turn;
