@@ -99,6 +99,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   26: _addRhythmTracks,
   27: _addFadePasses,
   28: _addSoundParts,
+  29: _addSoundChains,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -646,6 +647,11 @@ void _addFadePasses(Map<String, dynamic> m, SessionMigrationContext c) {
 /// 28 → 29: a Live device's sound may carry its wavetables, samples and
 /// effects (SEG-109). An older session never held them, so nothing changes.
 void _addSoundParts(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 29 → 30: a Live device's sound may carry the chains and returns of a rack
+/// that plays several side by side, and its effects' samples (SEG-109). An
+/// older session never held them, so nothing changes.
+void _addSoundChains(Map<String, dynamic> m, SessionMigrationContext c) {}
 
 // ---- shared pieces ----
 

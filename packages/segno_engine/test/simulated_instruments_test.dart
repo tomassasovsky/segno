@@ -440,6 +440,63 @@ void main() {
     expect(InstrumentDevice.sampler.params, 230);
   });
 
+  test('a slot keeps the rack it was handed, and refuses a bad one', () {
+    final drift = InstrumentRackChain(
+      device: InstrumentDevice.drift,
+      values: List.filled(InstrumentDevice.drift.params, 0),
+    );
+    InstrumentRackChain rack({
+      List<double> values = const [],
+      InstrumentPad? pad,
+      InstrumentRange keys = const InstrumentRange(),
+      InstrumentRange velocities = const InstrumentRange(),
+      List<double> sends = const [],
+      List<Float32List> wavetables = const [],
+    }) => InstrumentRackChain(
+      device: InstrumentDevice.rack,
+      values: values,
+      pad: pad,
+      keys: keys,
+      velocities: velocities,
+      sends: sends,
+      wavetables: wavetables,
+    );
+    final chains = [
+      drift,
+      rack(
+        pad: const InstrumentPad(note: 36, plays: 60, choke: 1),
+        sends: const [0.5],
+        wavetables: [Float32List(0), Float32List(kWavetableFrame)],
+      ),
+      const InstrumentRackChain.returning(sends: [0, 1]),
+    ];
+    EngineResult hand(List<InstrumentRackChain> chains, {int slot = 1}) =>
+        engine.setInstrumentRack(slot: slot, chains: chains);
+    expect(hand(chains), EngineResult.ok);
+    expect(engine.instrumentCalls.last, 'setInstrumentRack');
+    expect(engine.simulatedRack(1), chains);
+    for (final bad in [
+      const InstrumentRackChain(device: InstrumentDevice.drift),
+      rack(values: const [1]),
+      rack(pad: const InstrumentPad(note: 128, plays: 60)),
+      rack(pad: const InstrumentPad(note: 36, plays: 60, choke: 17)),
+      rack(keys: const InstrumentRange(low: 5)),
+      rack(velocities: const InstrumentRange(high: 128)),
+      rack(sends: const [5]),
+      rack(sends: List.filled(kRackReturnsMax + 1, 0)),
+      rack(wavetables: [Float32List(3)]),
+    ]) {
+      expect(hand([bad]), EngineResult.invalid);
+    }
+    expect(hand(chains, slot: kMaxInstruments), EngineResult.invalid);
+    expect(hand(List.filled(kRackChainsMax + 1, drift)), EngineResult.invalid);
+    expect(engine.simulatedRack(1), chains);
+    expect(hand(const []), EngineResult.ok);
+    expect(engine.simulatedRack(1), isEmpty);
+    expect(InstrumentDevice.rack.params, 0);
+    engine.stop();
+  });
+
   test('a slot keeps the pad samples it was handed, and refuses bad ones', () {
     final sample = ImpulseSample(
       pad: 2,

@@ -423,7 +423,7 @@ static void test_first_tempo_after_a_loss_mid_overdub(void) {
       store_i32(&e->tracks[0].a_slot_timed[e->tracks[0].dub_slot], 1);
       CHECK(le_push(e, LE_CMD_SET_TEMPO, 0, 90.0f) == LE_OK);
       tf_process(e, NULL, FT_LEN, 0.05f);
-      CHECK(e->tracks[0].dub_count >= e->tracks[0].dub_len);
+      CHECK(layer_waiting(&e->tracks[0]));
     } else {
       ft_overdub(e, 500);
     }

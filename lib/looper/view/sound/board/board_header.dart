@@ -15,6 +15,7 @@ class BoardButton extends StatelessWidget {
     this.glyphSize = 36,
     this.picture = false,
     this.on = false,
+    this.eases = false,
     this.semanticLabel,
     super.key,
   });
@@ -37,6 +38,10 @@ class BoardButton extends StatelessWidget {
   /// Whether it is lit.
   final bool on;
 
+  /// Whether what it says changes: it eases to the width of the words, which
+  /// are cut before they take the title's room.
+  final bool eases;
+
   /// What it does.
   final VoidCallback? onTap;
 
@@ -46,6 +51,31 @@ class BoardButton extends StatelessWidget {
     final ink = on
         ? context.soundBoardPalette.onInk
         : context.soundBoardPalette.label;
+    final face = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      spacing: 14,
+      children: [
+        if (glyph != null)
+          BoardGlyphView(glyph: glyph, color: ink, size: glyphSize),
+        if (!picture)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: eases ? 300 : double.infinity,
+            ),
+            child: AppText(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: ink,
+                fontSize: 26,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
+    );
     return BoardTap(
       semanticLabel: semanticLabel ?? label,
       selected: on ? true : null,
@@ -59,29 +89,30 @@ class BoardButton extends StatelessWidget {
         height: 80,
         constraints: const BoxConstraints(minWidth: 80),
         padding: EdgeInsets.symmetric(horizontal: picture ? 0 : 22),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 14,
-          children: [
-            if (glyph != null)
-              BoardGlyphView(glyph: glyph, color: ink, size: glyphSize),
-            if (!picture)
-              AppText(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w600,
-                ),
+        // An AnimatedSize that takes no time asks for a layout during its own.
+        child: !eases || MediaQuery.disableAnimationsOf(context)
+            ? face
+            : AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: boardEase,
+                alignment: Alignment.centerLeft,
+                child: face,
               ),
-          ],
-        ),
       ),
     );
   }
 }
+
+/// The footswitch of a whole board: its name, or null for none, as the button
+/// says it and in full, whether its menu is open, the button's place
+/// and what it does.
+typedef BoardWholeFootswitch = ({
+  String? shown,
+  String? name,
+  bool open,
+  Key key,
+  VoidCallback onTap,
+});
 
 /// The top of the page: back, what is on show, its sound, and what is done to
 /// all of it.
@@ -92,6 +123,7 @@ class BoardHeader extends StatelessWidget {
     required this.onBack,
     required this.onUndo,
     this.sound,
+    this.footswitch,
     this.solo,
     this.effects,
     this.onLevels,
@@ -111,6 +143,10 @@ class BoardHeader extends StatelessWidget {
   /// to the next. Null where there is none to choose.
   final BoardSoundPill? sound;
 
+  /// The footswitch that turns all the effects. Null where the board has none
+  /// to choose.
+  final BoardWholeFootswitch? footswitch;
+
   /// Plays the track alone, and whether it does. Null where there is no single
   /// track to play.
   final ({bool on, String label, VoidCallback onTap})? solo;
@@ -125,6 +161,7 @@ class BoardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final footswitch = this.footswitch;
     final solo = this.solo;
     final effects = this.effects;
     final onUndo = this.onUndo;
@@ -186,6 +223,22 @@ class BoardHeader extends StatelessWidget {
                 ),
               ),
             ),
+            if (footswitch != null)
+              KeyedSubtree(
+                key: footswitch.key,
+                child: BoardButton(
+                  key: const Key('board_whole_footswitch'),
+                  label: footswitch.shown ?? l10n.boardFootswitch,
+                  semanticLabel: [
+                    l10n.boardFootswitch,
+                    ?footswitch.name,
+                  ].join(', '),
+                  glyph: BoardGlyph.footswitch,
+                  on: footswitch.open,
+                  eases: true,
+                  onTap: footswitch.onTap,
+                ),
+              ),
             if (solo != null)
               BoardButton(
                 key: const Key('board_solo'),
