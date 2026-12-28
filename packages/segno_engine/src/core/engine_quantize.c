@@ -31,9 +31,9 @@
 #define HIT_OF_SOUND 0.3
 /* From this much of what sounds on, what is stronger than the hit counts as its
  * equal in the mean, so fast loud notes do not hide the soft ones between them.
- * Soft struck notes give 5.3 on, the small sounds inside a guitar note at most
- * 2.2. */
-#define HIT_SHARP 5.0
+ * The small sounds inside a guitar note give at most 2.2 and the end of a spoken
+ * word 4.1; soft struck notes mostly more. */
+#define HIT_SHARP 4.2
 
 static int32_t hop_frames(int32_t sample_rate) {
   const int32_t bins = (int32_t)lround(HOP_S * sample_rate / ENV_BIN);

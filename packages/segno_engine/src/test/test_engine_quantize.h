@@ -96,7 +96,7 @@ static void test_quantize_finds_hits(void) {
     for (int32_t k = 0; k < 2000; ++k) {
       rng = rng * 1664525u + 1013904223u;
       tone[(i * 3000 + k) % 96000] +=
-          (i % 2 ? 0.15f : 0.4f) *
+          (i % 2 ? 0.12f : 0.4f) *
           (float)(exp(-k / 400.0) * ((double)(rng >> 8) / 8388608.0 - 1.0));
     }
   }
