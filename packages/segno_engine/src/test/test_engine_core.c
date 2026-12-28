@@ -3987,8 +3987,9 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
 }
 
 /* The #730 rec/dub fixture up to the early stop: a silent 4800-frame master,
- * rec/dub on, and track 1 recorded from the loop top for 4200 frames (one loop in Sync) from the
- * oscillator's peak, then the stop press (queued, not yet drained). */
+ * rec/dub on, and track 1 recorded from the loop top for 4200 frames
+ * (one loop in Sync) from the oscillator's peak, then the stop press (queued,
+ * not yet drained). */
 static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
@@ -34955,6 +34956,56 @@ static void test_primary_re_record_after_clear_forces_one_base_loop(void) {
   le_engine_destroy(e);
 }
 
+/* Rec/dub on, Sync and Band (SEG-317): a primary recorded again beside another
+ * loop is one loop long whatever is played, so the press that ends it plays.
+ * Another track's press sets its length, so that one goes on into overdub. */
+static void test_primary_re_record_second_press_plays(void) {
+  printf("test_primary_re_record_second_press_plays\n");
+  const int modes[2] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
+  float out[64];
+  le_snapshot s;
+  for (int m = 0; m < 2; ++m) {
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+    drain(e);
+    sb_make_primary(e, 1.0f);
+    CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+
+    /* Not the primary: the setting stands. */
+    sb_arm_and_start(e, 1);
+    process_const(e, 2.0f, SB_BASE - 1, out);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[1].length_frames == SB_BASE);
+    CHECK(le_engine_record(e, 1) == LE_OK); /* -> PLAYING */
+    drain(e);
+
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.primary_track == 0);
+    CHECK(s.master_length_frames == SB_BASE);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    for (int k = 0; k < 2 * SB_BASE; ++k) {
+      process_const(e, 3.0f, 1, out);
+      le_engine_get_snapshot(e, &s);
+      if (s.tracks[0].state == LE_TRACK_RECORDING) break;
+    }
+    process_const(e, 3.0f, SB_BASE / 2, out);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].state == LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+    CHECK(s.tracks[0].multiple == 1);
+    CHECK(s.tracks[0].length_frames == SB_BASE);
+    le_engine_destroy(e);
+  }
+}
+
 /* GAP 3: force-arm-to-primary-loop-top was only ever tested from position
  * 0 (a degenerate full-cycle wait, sb_arm_and_start's own precondition).
  * Presses record mid-cycle and asserts the take starts at EXACTLY the
@@ -42521,6 +42572,7 @@ int main(void) {
   SHARD(test_rec_dub_continues_into_overdub);
   SHARD(test_new_track_autofinish_overdubs_with_rec_dub_off);
   SHARD(test_multi_later_take_second_press_plays);
+  SHARD(test_primary_re_record_second_press_plays);
   SHARD(test_rec_dub_first_wrap_is_undoable_layer);
   SHARD(test_new_track_first_wrap_is_undoable_layer);
   SHARD(test_first_wrap_layer_shrinks_to_quantum);

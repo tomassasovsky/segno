@@ -3912,7 +3912,7 @@ struct le_engine {
 
   /* When `rec_dub` is set, finalizing a recording with a record (second) press
    * continues into overdub instead of playback (the second-press "rec/dub"
-   * mode), except on a later take in Multi (le_press_end_state). A stop still
+   * mode), except on a take whose length is set (le_press_end_state). A stop still
    * ends in playback/stopped. Independently of this flag, a
    * track recorded over an existing master that auto-finishes (reaches its loop
    * length with no press) always continues into overdub, so layering stays live
@@ -4618,15 +4618,6 @@ static inline int32_t le_effective_multiple(const le_engine* e) {
   return mode == LE_LOOPER_MODE_MULTI ? 1 : 0;
 }
 
-/* The state a Record press ends a running take in. Rec/dub goes on into
- * overdub, but not from a later take in Multi: its length is set, so the
- * overdub would only go on capturing the same loop, and the press would seem
- * to do nothing (SEG-317). Left alone, that take still ends into overdub. */
-static inline int32_t le_press_end_state(const le_engine* e) {
-  const int fixed = e->clock.length > 0 && le_effective_multiple(e) > 0;
-  return e->rec_dub && !fixed ? LE_TRACK_OVERDUBBING : LE_TRACK_PLAYING;
-}
-
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize
  * should snap to the nearest valid multiple-or-division of the PRIMARY
  * track's length instead of the ordinary auto-round-up / forced-multiple
@@ -4722,6 +4713,27 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
   return load_i32(&e->a_primary_track) == ch;
+}
+
+/* Whether the running take on channel [ch] has its length already, whatever
+ * is played: a later take in Multi, or a primary recorded again beside
+ * another loop (finalize_new_track's one-base-loop rule, whose guard on a
+ * take already longer this repeats). */
+static inline int le_take_length_is_set(le_engine* e, int32_t ch) {
+  if (e->clock.length <= 0) return 0;
+  if (le_effective_multiple(e) > 0) return 1;
+  const le_track* t = &e->tracks[ch];
+  return le_is_reestablishing_primary(e, ch) &&
+         t->record_pos - t->record_start <= e->clock.length;
+}
+
+/* The state a Record press ends channel [ch]'s running take in. Rec/dub goes
+ * on into overdub, but not from a take whose length is set: the overdub would
+ * only go on capturing the same loop, and the press would seem to do nothing
+ * (SEG-317). Left alone, that take still ends into overdub. */
+static inline int32_t le_press_end_state(le_engine* e, int32_t ch) {
+  return e->rec_dub && !le_take_length_is_set(e, ch) ? LE_TRACK_OVERDUBBING
+                                                     : LE_TRACK_PLAYING;
 }
 
 /* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the

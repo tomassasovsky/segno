@@ -80,13 +80,14 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
-## December 2026 In Multi, Record on a later take plays (SEG-317)
+## December 2026 Record plays a take whose length is already set (SEG-317)
 
 With the second Rec/Play press set to Overdubs, that press on a later track
 in Multi went from recording into overdub and kept capturing, although the
-loop's length was already set. It now plays (`le_press_end_state`). A later
-take left alone still ends after one loop and goes on into overdub, and the
-first take and the other loop modes are unchanged. The stage's queued cue and
+loop's length was already set. It now plays (`le_press_end_state`). So does a
+primary recorded again beside another loop in Sync and Band, which is always
+one loop long. A later take left alone still ends after one loop and goes on into overdub, and the
+first take and every other take in the other loop modes are unchanged. The stage's queued cue and
 the setting's help say the same.
 
 ## December 2026 The Volume pedal (SEG-285)

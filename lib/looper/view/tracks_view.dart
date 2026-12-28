@@ -490,7 +490,6 @@ class _TracksBody extends StatelessWidget {
                                       view: view,
                                       bars: barsOf(channel),
                                       quantizeDiv: chrome.quantizeDiv,
-                                      recDub: chrome.recDub,
                                       beats: beatsOf(channel),
                                       looperMode: chrome.looperMode,
                                       clearFill:
@@ -539,7 +538,6 @@ class _ChromeState extends Equatable {
     required this.bars,
     required this.beats,
     required this.quantizeDiv,
-    required this.recDub,
     required this.looperMode,
   });
 
@@ -558,11 +556,6 @@ class _ChromeState extends Equatable {
         for (final track in state.tracks) _beatsWithoutBars(track, state),
       ],
       quantizeDiv: state.transport.quantizeDiv,
-      // Only a take that runs beside a loop has a press waiting for the grid,
-      // and in Multi that press always plays (SEG-317).
-      recDub:
-          state.transport.recDub &&
-          state.transport.looperMode != LooperMode.multi,
       looperMode: state.transport.looperMode,
     );
   }
@@ -581,18 +574,10 @@ class _ChromeState extends Equatable {
   final List<int?> bars;
   final List<int?> beats;
   final GridDivision quantizeDiv;
-  final bool recDub;
   final LooperMode looperMode;
 
   @override
-  List<Object?> get props => [
-    channels,
-    bars,
-    beats,
-    quantizeDiv,
-    recDub,
-    looperMode,
-  ];
+  List<Object?> get props => [channels, bars, beats, quantizeDiv, looperMode];
 }
 
 /// One [TrackColumn], subscribed to nothing but its own [channel]'s [Track].
@@ -612,7 +597,6 @@ class _TrackSlot extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.quantizeDiv,
-    required this.recDub,
     required this.looperMode,
     required this.clearFill,
   });
@@ -628,7 +612,6 @@ class _TrackSlot extends StatelessWidget {
   /// of a sole loop, #1168), else null.
   final int? beats;
   final GridDivision quantizeDiv;
-  final bool recDub;
   final LooperMode looperMode;
 
   final TrackClearHold? clearFill;
@@ -651,6 +634,9 @@ class _TrackSlot extends StatelessWidget {
     );
     final startsAtLoopTop = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.takeStartsAtLoopTop(channel),
+    );
+    final recDub = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.pressEndsInOverdub(channel),
     );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
