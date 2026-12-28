@@ -52,7 +52,8 @@ the ring is quiet, and the ring sends no snapshots during an update.
 The approved console ring behaviour, now on this board:
 
 - **Comet** in the activity colour while the transport is active, one turn every
-  1100 ms. The owner-approved 40-pixel sustained-fade duty profile is resampled
+  900 ms (1100 before firmware 1.6; the owner's choice on the console,
+  2026-12-28). The owner-approved 40-pixel sustained-fade duty profile is resampled
   to the same angles on 35 pixels and scaled so its two-pixel lead is at
   `RING_CEILING` (it was approved with its lead at 192), with the last quarter
   dark. Only the hue gets gamma.

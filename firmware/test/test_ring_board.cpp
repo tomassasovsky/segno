@@ -140,15 +140,15 @@ static void lifecycle() {
   }
   assert(highest == CEILING && lowest * 4 < highest);
 
-  // Activity: one revolution every 1100 ms.
+  // Activity: one revolution every 900 ms.
   const Rgb amber = {255, 235, 0};
   const auto playingState = live(amber, 0, ring_link::FLAG_ACTIVE | ring_link::FLAG_LOADED);
   send(playingState, now += 20);
   g_ringPhase = 0;
   g_ringLastMs = now;
-  hold(playingState, now, 550);
+  hold(playingState, now, 450);
   assert(g_ringView == RING_COMET && std::fabs(g_ringPhase - RING_N / 2.0f) < 0.01f);
-  hold(playingState, now, 550);
+  hold(playingState, now, 450);
   assert(std::fabs(g_ringPhase) < 0.01f || std::fabs(g_ringPhase - RING_N) < 0.01f);
   send(playingState, now += 20);
   uint32_t playing[RING_N];
