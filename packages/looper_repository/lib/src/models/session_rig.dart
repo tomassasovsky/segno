@@ -167,6 +167,9 @@ class SessionRigMonitor {
   final bool chainEnabled;
 }
 
+/// The outputs a monitor plays to until it is given others.
+const int kDefaultMonitorOutputMask = 0x3;
+
 /// Everything a saved session defines, expressed in looper-domain types.
 ///
 /// The bloc layer builds this from a decoded session manifest and hands it to
@@ -223,7 +226,7 @@ class SessionRig {
     this.countInBars = 0,
     this.recDub = false,
     this.autoRecord = false,
-    this.inputSetup = const InputSetup.empty(),
+    this.inputPans = const {},
     this.laneInputs = const {},
     this.laneOutputs = const {},
     this.laneCounts = const {},
@@ -365,9 +368,10 @@ class SessionRig {
   /// Whether an armed take waits for sound.
   final bool autoRecord;
 
-  /// The per-input capture setup the session was saved with (slice 3):
-  /// trims, pans and pairs. Restored on apply; the monitors' pans follow it.
-  final InputSetup inputSetup;
+  /// The pan of each mono input: where its live monitor sits, and its next
+  /// take. Trims and pairs describe what is plugged in, so they are the
+  /// console's and no session carries them (SEG-204).
+  final Map<int, double> inputPans;
 
   /// Content-independent future source assignments, including empty tracks.
   final Map<(int, int), int> laneInputs;

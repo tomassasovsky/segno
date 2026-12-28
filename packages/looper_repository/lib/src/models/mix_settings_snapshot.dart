@@ -32,7 +32,12 @@ class MixSettingsSnapshot extends Equatable {
   /// The live controls a session will restore, excluding recorded images and
   /// temporary Solo. Used before session replacement touches the active rig.
   /// Throws if an explicit active count excludes a saved lane.
-  factory fromRig(SessionRig rig) {
+  ///
+  /// The trims and pairs are [consoleInputs]'s (SEG-204); only the pans are
+  /// the session's. The session may have been saved with other pairs, so its
+  /// empty tracks ([withWholePairs]) and its monitors
+  /// ([SessionRig.monitorsFor]) are fitted to these.
+  factory fromRig(SessionRig rig, {required InputSetup consoleInputs}) {
     for (final track in rig.tracks) {
       final count = rig.laneCounts[track.channel];
       if (count != null && track.lanes.any((lane) => lane.lane >= count)) {
@@ -42,7 +47,7 @@ class MixSettingsSnapshot extends Equatable {
     return MixSettingsSnapshot(
       trackLevels: rig.trackLevels,
       trackPans: rig.trackPans,
-      inputSetup: rig.inputSetup,
+      inputSetup: consoleInputs.copyWith(pan: rig.inputPans),
       outputSetup: rig.outputSetup,
       laneInputs: {
         for (final track in rig.tracks)
@@ -70,9 +75,43 @@ class MixSettingsSnapshot extends Equatable {
             (track.channel, lane.lane): lane.volume,
       },
       monitorLevels: {
-        for (final monitor in rig.monitorsFor(rig.inputSetup))
+        for (final monitor in rig.monitorsFor(consoleInputs))
           monitor.input: monitor.volume,
       },
+    ).withWholePairs([
+      for (var channel = 0; channel < 8; channel++)
+        if (!rig.tracks.any((t) => t.channel == channel && t.lanes.isNotEmpty))
+          channel,
+    ]);
+  }
+
+  /// This mix with [channel] recording [input] too, in its first free lane or
+  /// a new one. A new lane for one side of a pair plays to the outputs of the
+  /// lane that records the other side. Null when every lane is taken.
+  MixSettingsSnapshot? withRecordingInput(int channel, int input) {
+    final count = laneCounts[channel] ?? 1;
+    int inputOf(int lane) => laneInputs[(channel, lane)] ?? lane;
+    var free = count;
+    for (var lane = count - 1; lane >= 0; lane--) {
+      if (inputOf(lane) == input) return this;
+      if (inputOf(lane) < 0) free = lane;
+    }
+    if (free >= kMaxLanes) return null;
+    final left = inputSetup.pairOf(input);
+    final outputs = free < count || left == null
+        ? null
+        : [
+            for (var lane = 0; lane < count; lane++)
+              if (inputOf(lane) == (input == left ? left + 1 : left))
+                laneOutputs[(channel, lane)],
+          ].firstOrNull;
+    return copyWith(
+      laneInputs: {...laneInputs, (channel, free): input},
+      laneOutputs: outputs == null
+          ? null
+          : {...laneOutputs, (channel, free): outputs},
+      laneLevels: free < count ? null : {(channel, free): 1, ...laneLevels},
+      laneCounts: free < count ? null : {...laneCounts, channel: free + 1},
     );
   }
 
@@ -88,6 +127,34 @@ class MixSettingsSnapshot extends Equatable {
       (false, true) => left + 1,
       _ => null,
     };
+  }
+
+  /// This mix with each of [channels] that records one side of a pair
+  /// recording both, as linking the pair does. A track with no lane left for
+  /// the other side stops recording the one it has.
+  ///
+  /// For empty tracks only. A take keeps the inputs it was recorded from: an
+  /// overdub on two sides would leave the first layer in the middle and put
+  /// the new ones left and right.
+  MixSettingsSnapshot withWholePairs(Iterable<int> channels) {
+    var next = this;
+    for (final left in inputSetup.pairs.keys) {
+      for (final channel in channels) {
+        final side = next.loneSideOf(channel, left);
+        if (side == null) continue;
+        next =
+            next.withRecordingInput(channel, side == left ? left + 1 : left) ??
+            next.copyWith(
+              laneInputs: {
+                ...next.laneInputs,
+                for (var lane = 0; lane < next.laneCounts[channel]!; lane++)
+                  if ((next.laneInputs[(channel, lane)] ?? lane) == side)
+                    (channel, lane): -1,
+              },
+            );
+      }
+    }
+    return next;
   }
 
   /// This mix with the right input of each pair in [lefts] at the live level of
