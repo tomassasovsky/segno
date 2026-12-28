@@ -1755,9 +1755,10 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback publication
-/// (a Bounce over a sounding effect tail lands only when the tail has ended),
-/// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
+/// tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
+/// publication (a Bounce over a sounding effect tail lands only when the tail
+/// has ended), INVALID for an absent/consumed/retired id; otherwise OK and
+/// fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
 >()
@@ -2827,7 +2828,8 @@ external int le_engine_set_limiter(
 /// with no grid, a track plays as recorded. [channel] -1 sets the default
 /// (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
 /// default and its amount). An overdub is heard as played until the loop it
-/// leaves is corrected again. LE_ERR_INVALID for a bad channel, note or amount.
+/// leaves is corrected again. LE_ERR_INVALID for a bad channel, note or
+/// amount.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,

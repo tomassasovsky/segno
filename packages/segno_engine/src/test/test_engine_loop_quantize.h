@@ -312,6 +312,40 @@ static void test_loop_quantize_across_a_retime(void) {
   le_engine_destroy(e);
 }
 
+/* A tempo change right after a change of setting: the bridge plays on from the
+ * copy the track sounds, so a transposed one never drops its pitch. */
+static void test_loop_quantize_retime_keeps_the_pitch(void) {
+  printf("test_loop_quantize_retime_keeps_the_pitch\n");
+  float out[64];
+  le_engine* e = lq_engine(1);
+  uint64_t id = tf_follow(e, -1, 1);
+  rev_process(e, out, 64, 64);
+  fade_result(e, id, LE_OK);
+  id = tp_install(e, 0, 3);
+  rev_process(e, out, 64, 64);
+  fade_result(e, id, LE_OK);
+  le_lane_cache_info info;
+  for (int k = 0; k < 4000 && tp_effective(e, 0) != 3; ++k) {
+    le_engine_get_transpose_cache(e, 0, &info);
+    test_sleep_ms(1);
+    rev_process(e, out, 64, 64);
+  }
+  CHECK(tp_effective(e, 0) == 3);
+  lq_set(e, 0, LE_QUANTIZE_QUARTER, 100);
+  CHECK(tp_effective(e, 0) == 3);
+  CHECK(le_engine_set_tempo(e, 100.0f) == LE_OK);
+  int dropped = 0;
+  for (int k = 0; k < 4000 && lq_state(e, 0) != LE_LOOP_QUANTIZE_CORRECTED;
+       ++k) {
+    rev_process(e, out, 64, 64);
+    dropped += tp_effective(e, 0) != 3;
+    le_engine_get_transpose_cache(e, 0, &info);
+    test_sleep_ms(1);
+  }
+  CHECK(dropped == 0 && lq_state(e, 0) == LE_LOOP_QUANTIZE_CORRECTED);
+  le_engine_destroy(e);
+}
+
 /* The recorded effects move with the take: over an empty chain both of the
  * image's sides are the take, so all three planes stay the same. And a track
  * that plays once is corrected as one, its end not joined to its start. */
@@ -364,5 +398,6 @@ static void run_loop_quantize_tests(void) {
   test_loop_quantize_holds_back_prints();
   test_loop_quantize_after_an_overdub();
   test_loop_quantize_across_a_retime();
+  test_loop_quantize_retime_keeps_the_pitch();
   test_loop_quantize_image_and_once();
 }

@@ -10167,11 +10167,12 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
      * refused by the cache cap): the pitch bridge plays the take at its own
      * pitch (#1675), from the track's plain Transpose render when every
      * lane holds one, so a transposed track keeps its pitch too, and one
-     * with Quantize its corrected notes. */
+     * with Quantize its corrected notes (or the ones it sounds now). */
     const int bridge = !engaged && want_out != take && lane_n[t] > 0;
     if (bridge && (want != 0 || quant.set != 0)) {
       engaged =
-          le_src_pick(e, t, lane_n[t], rev, take, want, &quant, take, pick);
+          le_src_pick(e, t, lane_n[t], rev, take, want, &quant, take, pick) ||
+          le_src_keep(e, tr, lane_n[t], rev, take, want, &quant, take, pick);
     }
     le_track_bridge* tb = &e->bridges[t];
     int changed = bridge != tb->on;
