@@ -206,7 +206,7 @@ class SessionSettings {
     this.laneInputs = const {},
     this.laneOutputs = const {},
     this.laneCounts = const {},
-    this.inputSetup = const SessionInputSetup(),
+    this.inputPans = const {},
     this.outputSetup = const SessionOutputSetup(),
     this.interfaceKnown = true,
     this.backing = const SessionBacking(),
@@ -267,13 +267,7 @@ class SessionSettings {
       laneOutputs = Map.unmodifiable(source.laneOutputs),
       laneCounts = Map.unmodifiable(source.laneCounts),
       interfaceKnown = source.interfaceKnown,
-      inputSetup =
-          stored?.inputSetup ??
-          SessionInputSetup(
-            trimDb: Map.unmodifiable(source.inputSetup.trimDb),
-            pan: Map.unmodifiable(source.inputSetup.pan),
-            pairs: Map.unmodifiable(source.inputSetup.pairs),
-          ),
+      inputPans = Map.unmodifiable(stored?.inputPans ?? source.inputPans),
       outputSetup =
           stored?.outputSetup ??
           SessionOutputSetup(
@@ -409,8 +403,8 @@ class SessionSettings {
   /// Active lane counts for tracks whether or not they hold audio.
   final Map<int, int> laneCounts;
 
-  /// Session-owned recording trim, mono pan, and stereo pair balance.
-  final SessionInputSetup inputSetup;
+  /// Session-owned pan of each mono input ([Session.inputPans]).
+  final Map<int, double> inputPans;
 
   /// The Follow tempo default every track inherits (#1179).
   final bool defaultFollowTempo;
@@ -431,7 +425,7 @@ class SessionSettings {
   /// The output setup (slice 3b), persisted session-level.
   final SessionOutputSetup outputSetup;
 
-  /// Whether [inputSetup] and [outputSetup] are the open interface's. When
+  /// Whether [inputPans] and [outputSetup] are the open interface's. When
   /// they are not they are empty, and a save keeps the ones its file has.
   final bool interfaceKnown;
 
@@ -2970,15 +2964,15 @@ class SessionRepository {
 
   /// A fingerprint of everything [save] would write for the live rig, with
   /// no audio exported and no file touched (plan D7), apart from the input
-  /// and output settings. Those follow the audio interface, so the caller
-  /// compares them on their own.
+  /// pans, output settings and tracks' routes. Those follow the audio
+  /// interface, so the caller compares them on their own.
   ///
   /// It is the manifest [save] would build from [settings] and [chains],
   /// except that each lane's layer list is replaced by its
   /// track's content revision ([AudioEngine.trackAudioRev]), which changes
   /// on every write to that track's audio. Two equal fingerprints mean a
   /// save would write the same session; any edit to audio, effects, the
-  /// mix, routing or settings changes it. Only ever
+  /// mix or settings changes it. Only ever
   /// compared with another fingerprint from this method, never with a
   /// manifest.
   String fingerprint({
@@ -3059,6 +3053,9 @@ class SessionRepository {
       ).toJson()
       ..remove('inputSetup')
       ..remove('outputSetup')
+      ..remove('laneInputs')
+      ..remove('laneOutputs')
+      ..remove('laneCounts')
       ..remove('monitors');
   }
 
@@ -3668,7 +3665,7 @@ class SessionRepository {
       laneInputs: settings.laneInputs,
       laneOutputs: settings.laneOutputs,
       laneCounts: settings.laneCounts,
-      inputSetup: settings.inputSetup,
+      inputPans: settings.inputPans,
       outputSetup: settings.outputSetup,
       // The tempo the takes were laid down at (#1179): only with takes, and
       // only when a retime moved the master off it, so an unretimed rig

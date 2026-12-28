@@ -105,6 +105,7 @@ enum _Control {
   soloToggle,
   clearSolo,
   retire,
+  wholePairs,
 }
 
 typedef _Target = (_Control, int, int);
@@ -240,12 +241,13 @@ class MixSettingsCoordinator {
     // What plays now is the setup of the interface that is already open.
     _setup = _OwnSetup(_device());
     _syncControllerTopology();
-    _topologySub = repository.looperState.listen((_) {
+    _topologySub = repository.looperState.listen((state) {
       if (_owedReported && !_repository.mixRecoveryRequired) {
         _owedReported = false;
       }
       _syncControllerTopology();
       _followInterface();
+      _followPairs(state);
     });
     _owedSub = repository.mixSettingsFailures.listen((_) => _reportOwed());
     repository.onMixAdopted = _adoptMix;
@@ -417,6 +419,10 @@ class MixSettingsCoordinator {
   /// the live setup was last an interface's own.
   void Function(MixSettingsSnapshot? left)? onInterfaceLoaded;
 
+  /// Told that the empty `tracks` now record both sides of each pair in
+  /// `inputs` they recorded one side of.
+  void Function(List<int> tracks, InputSetup inputs)? onPairsFollowed;
+
   /// Says that a session put input and output settings live that are not
   /// stored for any interface: the next one that opens loads its own.
   void interfaceReplaced() {
@@ -431,6 +437,63 @@ class MixSettingsCoordinator {
       return;
     }
     unawaited(_startDrain());
+  }
+
+  /// The empty tracks and the input setup [_followPairs] last looked at.
+  (int, InputSetup)? _pairsFollowed;
+
+  /// As [_pairsFollowed], of an edit that did not land, or not yet. One that
+  /// was refused is tried again with the next edit.
+  (int, InputSetup)? _pairsTried;
+
+  /// The tracks that edit is for. It may land when one of them records.
+  List<int> _pairsAsked = const [];
+
+  /// The tracks that hold no take and are not about to record one.
+  List<int> _emptyTracks(LooperState state) => [
+    for (final track in state.tracks)
+      if (track.state == TrackState.empty &&
+          !_repository.recordingInputsLocked(track.channel))
+        track.channel,
+  ];
+
+  /// Has an empty track that records one side of a pair record both: a track
+  /// whose take kept it on one side was cleared, or an interface brought the
+  /// pair back.
+  void _followPairs(LooperState state) {
+    final inputs = state.inputSetup;
+    if (_closed || inputs.pairs.isEmpty) return;
+    final empty = _emptyTracks(state);
+    final looked = (empty.fold(0, (mask, c) => mask | 1 << c), inputs);
+    if (looked == _pairsFollowed) return;
+    if (!acceptingEdits || !settled || _interfaceDue || _device().isEmpty) {
+      return;
+    }
+    final live = _repository.mixSettingsSnapshot;
+    if (live.withWholePairs(empty) == live) {
+      _pairsFollowed = looked;
+      _tellPairs({...empty, ..._pairsAsked});
+      _pairsAsked = const [];
+      return;
+    }
+    if (looked == _pairsTried) return;
+    _pairsTried = looked;
+    _pairsAsked = empty;
+    unawaited(
+      _submit(
+        (_Control.wholePairs, 0, 0),
+        (value) => value.withWholePairs(_emptyTracks(_repository.state)),
+      ).then((_) => _tellPairs(empty)),
+    );
+  }
+
+  /// Tells which of [tracks] record both sides of each pair by now.
+  void _tellPairs(Iterable<int> tracks) {
+    final live = _repository.mixSettingsSnapshot;
+    onPairsFollowed?.call([
+      for (final track in tracks)
+        if (live.withWholePairs([track]) == live) track,
+    ], live.inputSetup);
   }
 
   /// Replaces the live input and output settings with what is saved for the
@@ -455,6 +518,7 @@ class MixSettingsCoordinator {
         : recording.isNotEmpty
         ? _NoSetup(failure: result, recording: recording)
         : _NoSetup(failure: result, failedIn: lifetime);
+    _pairsTried = null;
     if (result.isOk) onInterfaceLoaded?.call(_left);
     return result;
   }
@@ -1027,6 +1091,7 @@ class MixSettingsCoordinator {
       _queuedDevice = device;
     }
     _retryLoad();
+    if (target.$1 != _Control.wholePairs) _pairsTried = null;
     _requeueWaiting();
     // The newest of a controller and an ordinary edit counts.
     if (_kept.isNotEmpty) _ordinaryTargets([target]).forEach(_kept.remove);
@@ -1245,6 +1310,10 @@ class MixSettingsCoordinator {
     } finally {
       _drainOpen = false;
       _draining = null;
+      // An edit in the way of it is done, and the state may not change again.
+      scheduleMicrotask(() {
+        if (!_closed) _followPairs(_repository.state);
+      });
     }
   }
 
@@ -1516,6 +1585,8 @@ class MixSettingsCoordinator {
     });
     void ended() {
       _exclusiveCount--;
+      // It may have replaced the tracks' inputs.
+      _pairsFollowed = _pairsTried = null;
       _followInterface();
     }
 

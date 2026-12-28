@@ -1662,11 +1662,7 @@ void main() {
       syncTempo: false,
       recDub: true,
       autoRecord: true,
-      inputSetup: const SessionInputSetup(
-        trimDb: {0: 3},
-        pan: {0: 0.5},
-        pairs: {0: 1},
-      ),
+      inputPans: const {0: 0.5},
       outputSetup: const SessionOutputSetup(level: {0: 0.5}),
       backing: const SessionBacking(level: 0.5, pan: 0.25, outputMask: 0x3),
       clickPan: -0.5,
@@ -1815,7 +1811,7 @@ void main() {
       expect(rig.laneInputs, opened.laneInputs);
       expect(rig.laneOutputs, opened.laneOutputs);
       expect(rig.laneCounts, opened.laneCounts);
-      expect(rig.inputSetup.trimDb, {0: 3});
+      expect(rig.inputPans, {0: 0.5});
       expect(rig.outputSetup, opened.outputSetup);
       expect(rig.laneChains.keys, [(2, 0)]);
       expect(rig.monitors.single.input, 1);

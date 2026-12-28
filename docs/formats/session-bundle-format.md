@@ -363,6 +363,7 @@ string per chain.
   "trackLengthPresetOverrides": {},
   // "trackPans", "trackLevels", "laneInputs", "laneOutputs", "laneCounts",
   // "inputSetup" and "outputSetup" are written only when non-empty.
+  // "inputSetup" holds only "pan" (see "Input trims and pairs").
   "syncTempo": false,
   "recDub": false,
   "autoRecord": false,
@@ -470,6 +471,17 @@ retime is done, and turns the bypass on last. A transposed track plays at its
 recorded pitch until its render is ready. New session drops all three
 with the takes. The mixdown is the takes as recorded: it leaves Speed and
 Transpose out, as it does Reverse.
+
+### Input trims and pairs
+
+`inputSetup.pan` is the pan of each mono input's live monitor. Until SEG-204 the
+object also held `trimDb` and `pairs`. Those describe what is plugged into the
+console, so the console keeps them, per interface, and a session does not. They
+are no longer written, and an open ignores them. Each lane's own `pan` and
+`balance` say how its take was recorded, so a take from a pair plays the same
+without it. The schema version did not change: every key of `inputSetup` was
+already optional. An older build reads a newer bundle as one saved with no trims
+and no pairs, and applies that.
 
 ## Versioning
 

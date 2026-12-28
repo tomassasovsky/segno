@@ -5,7 +5,9 @@ import 'package:looper_repository/src/models/looper_values.dart';
 
 /// The per-input capture setup the accepted Audio routing pages edit
 /// (Mono input · Pan & trim, Stereo pair · Balance & trim): appliance-wide
-/// like the input names, saved with a session and carried into New session.
+/// like the input names. A session carries only the pans: trims and pairs
+/// describe what is plugged in and stay as they are when one is opened
+/// (SEG-204).
 ///
 /// Inputs are sources, `0`-based. Trim and stereo pairs are physical: they
 /// key hardware channels below [kMaxChannels]. Pan keys any source below
