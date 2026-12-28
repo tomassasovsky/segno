@@ -4191,6 +4191,35 @@ int32_t le_engine_set_pitch_mode(le_engine* e, int32_t channel, int32_t value,
   return le_request_admit(e, &cmd, &cmd.follow.slot, request);
 }
 
+/* Quantize (SEG-306): see le_engine_set_loop_quantize's contract. Settings,
+ * admitted whenever configured, like Follow tempo. */
+int32_t le_engine_set_loop_quantize(le_engine* e, int32_t channel,
+                                    int32_t note, int32_t amount,
+                                    uint64_t* request) {
+  if (request) *request = 0;
+  if (!e || !request || channel < -1 || channel >= e->track_count ||
+      note < (channel < 0 ? LE_QUANTIZE_OFF : -1) ||
+      note > LE_QUANTIZE_SIXTEENTH_TRIPLET || amount < 0 || amount > 100) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) return LE_ERR_NOT_RUNNING;
+  le_command cmd = {.code = LE_CMD_SET_LOOP_QUANTIZE,
+                    .follow = {channel, 0,
+                               note < 0 ? -1
+                                        : le_loop_quant_pack(note, amount)}};
+  return le_request_admit(e, &cmd, &cmd.follow.slot, request);
+}
+
+int32_t le_engine_set_loop_quantize_bypass(le_engine* e, int32_t on,
+                                           uint64_t* request) {
+  if (request) *request = 0;
+  if (!e || !request) return LE_ERR_INVALID;
+  if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) return LE_ERR_NOT_RUNNING;
+  le_command cmd = {.code = LE_CMD_LOOP_QUANTIZE_BYPASS,
+                    .follow = {-1, 0, on != 0}};
+  return le_request_admit(e, &cmd, &cmd.follow.slot, request);
+}
+
 int32_t le_engine_set_transpose_bypass(le_engine* e, int32_t on,
                                        uint64_t* request) {
   if (request) *request = 0;

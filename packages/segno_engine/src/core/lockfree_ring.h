@@ -161,7 +161,8 @@ typedef struct le_command {
       uint32_t index_lo, index_hi;
     } transpose_log;
     struct { /* LE_CMD_SET_FOLLOW_TEMPO (#1179 Part 4a): channel -1 sets the
-              * default (0/1), a track its override (-1 inherits). */
+              * default (0/1), a track its override (-1 inherits). The Pitch
+              * and Quantize settings too. */
       int32_t channel, slot, value;
     } follow;
     struct { /* LE_PLOG_HEAD_SPAN: the span a track's take plays over (0 =

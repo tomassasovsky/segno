@@ -550,6 +550,8 @@ static int le_engine_reset_material(le_engine* engine,
   /* Follow tempo and the recorded tempo are material (#1179 Part 4a). */
   engine->follow_tempo = 0;
   store_i32(&engine->a_follow_tempo, 0);
+  store_i32(&engine->a_loop_quantize, 0); /* SEG-306 */
+  store_i32(&engine->a_loop_quantize_bypass, 0);
   engine->pitch_follows = 0; /* Unchanged (#1179 Part 4a-ii) */
   store_i32(&engine->a_pitch_follows, 0);
   store_f32(&engine->a_recorded_tempo_bits, 0.0f);
@@ -593,6 +595,8 @@ static int le_engine_reset_material(le_engine* engine,
     tr->pass_key = 0;
     tr->follow_override = -1;
     store_i32(&tr->a_follow_override, -1);
+    store_i32(&tr->a_loop_quantize, -1);
+    tr->quant_on = 0;
     tr->pitch_override = -1;
     store_i32(&tr->a_pitch_override, -1);
     store_i32(&tr->a_src_out, 0);
@@ -1983,7 +1987,8 @@ int32_t le_engine_post_command(le_engine* engine, int32_t code, int32_t arg_i,
   if (code == LE_CMD_STOP_TRACK) return LE_ERR_INVALID;
   if (code == LE_CMD_REVERSE) return LE_ERR_INVALID;
   if (code == LE_CMD_SET_SPEED) return LE_ERR_INVALID;
-  if (code == LE_CMD_SET_FOLLOW_TEMPO || code == LE_CMD_SET_PITCH_MODE) {
+  if (code == LE_CMD_SET_FOLLOW_TEMPO || code == LE_CMD_SET_PITCH_MODE ||
+      code == LE_CMD_SET_LOOP_QUANTIZE || code == LE_CMD_LOOP_QUANTIZE_BYPASS) {
     return LE_ERR_INVALID;
   }
   if (code == LE_CMD_TRANSPOSE || code == LE_CMD_TRANSPOSE_BYPASS) {

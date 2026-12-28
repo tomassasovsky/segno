@@ -1755,7 +1755,7 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback publication
 /// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
@@ -2816,6 +2816,44 @@ external int le_engine_set_limiter(
   ffi.Pointer<le_engine> engine,
   int enabled,
   double ceiling,
+);
+
+/// Quantize (SEG-306): moves the notes of a recorded loop onto the beat, by
+/// [amount] percent of the way to the nearest line of [note] (a
+/// le_quantize_note). The take is kept. The cache worker renders a corrected
+/// copy, which the track crossfades to at the same position; until it lands the
+/// take plays as recorded, or the copy of the setting before. The lines divide
+/// the loop itself, so it needs a loop with a beat grid: in Free and Song, and
+/// with no grid, a track plays as recorded. [channel] -1 sets the default
+/// (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
+/// default and its amount). An overdub is heard as played until the loop it
+/// leaves is corrected again. LE_ERR_INVALID for a bad channel, note or amount.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_engine_set_loop_quantize(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int note,
+  int amount,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
+/// Plays every track as recorded ([on] 1), its Quantize setting kept, or
+/// corrected again (0).
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Pointer<ffi.Uint64>)
+>()
+external int le_engine_set_loop_quantize_bypass(
+  ffi.Pointer<le_engine> engine,
+  int on,
+  ffi.Pointer<ffi.Uint64> request,
 );
 
 /// Sets the looper mode (le_looper_mode, 0..4). Values outside the enum
@@ -6829,6 +6867,12 @@ enum le_command_code {
   /// (#1179 Part 4a)
   LE_CMD_SET_FOLLOW_TEMPO(120),
 
+  /// checked internal Quantize setting, and
+  LE_CMD_SET_LOOP_QUANTIZE(148),
+
+  /// its "as played" switch (SEG-306)
+  LE_CMD_LOOP_QUANTIZE_BYPASS(149),
+
   /// checked internal Pitch setting (#1179 Part
   /// 4a-ii); 122-123 are held for #1179
   LE_CMD_SET_PITCH_MODE(121),
@@ -6946,6 +6990,8 @@ enum le_command_code {
     114 => LE_CMD_BOUNCE_RECOVER,
     124 => LE_CMD_SET_CLOCK_SYNC,
     120 => LE_CMD_SET_FOLLOW_TEMPO,
+    148 => LE_CMD_SET_LOOP_QUANTIZE,
+    149 => LE_CMD_LOOP_QUANTIZE_BYPASS,
     121 => LE_CMD_SET_PITCH_MODE,
     96 => LE_CMD_SET_VOICE_LIMIT,
     97 => LE_CMD_INSTRUMENT_RESET,
@@ -12924,6 +12970,18 @@ final class le_snapshot extends ffi.Struct {
   /// le_engine_tap_tempo answered LE_OK; the host reports each increase.
   @ffi.Uint32()
   external int tap_tempo_refusals;
+
+  /// Trailing (SEG-306): the Quantize note value every track inherits (a
+  /// le_quantize_note), its amount in percent, and 1 while every track plays
+  /// as played.
+  @ffi.Int32()
+  external int loop_quantize;
+
+  @ffi.Int32()
+  external int loop_quantize_amount;
+
+  @ffi.Int32()
+  external int loop_quantize_bypass;
 }
 
 /// How le_engine_stop_track_when stops a track (SEG-201).
@@ -13724,6 +13782,19 @@ final class le_track_snapshot extends ffi.Struct {
 
   @ffi.Float()
   external double transport_wait_progress;
+
+  /// Trailing (SEG-306): this track's Quantize note value (-1 inherits
+  /// le_snapshot.loop_quantize and its amount, else a le_quantize_note), its
+  /// amount in percent, and whether what sounds is corrected (a
+  /// le_loop_quantize_state).
+  @ffi.Int32()
+  external int loop_quantize;
+
+  @ffi.Int32()
+  external int loop_quantize_amount;
+
+  @ffi.Int32()
+  external int loop_quantize_state;
 }
 
 /// Per-track state machine, mirrored in le_snapshot.track_state.

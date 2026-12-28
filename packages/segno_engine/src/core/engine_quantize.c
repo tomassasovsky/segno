@@ -843,7 +843,7 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
                            const le_quantize_move* mv, int32_t n,
                            float* const* out) {
   if (in == NULL || out == NULL || channels < 1 ||
-      channels > LE_STRETCH_MAX_CHANNELS || frames < 1 || sample_rate < 1 ||
+      channels > LE_QUANTIZE_MAX_CHANNELS || frames < 1 || sample_rate < 1 ||
       n < 0 || (n > 0 && mv == NULL)) {
     return LE_QUANTIZE_ERR_INVALID;
   }
@@ -875,8 +875,8 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
   float* gap = (float*)malloc(room * (size_t)channels * sizeof(float));
   float* side =
       (float*)malloc((size_t)(cross + 1) * (size_t)channels * sizeof(float));
-  float* sides[LE_STRETCH_MAX_CHANNELS];
-  float* gaps[LE_STRETCH_MAX_CHANNELS];
+  float* sides[LE_QUANTIZE_MAX_CHANNELS];
+  float* gaps[LE_QUANTIZE_MAX_CHANNELS];
   if (sum == NULL || rise == NULL || gap == NULL || side == NULL) goto done;
   for (int32_t c = 0; c < channels; ++c) {
     gaps[c] = gap + room * (size_t)c;
@@ -920,7 +920,7 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
     const int32_t want = span + over;
     splice_gap(&v, from, len, span, want, len + over, sample_rate, gaps);
     if (over > 0) {
-      float* tail[LE_STRETCH_MAX_CHANNELS];
+      float* tail[LE_QUANTIZE_MAX_CHANNELS];
       for (int32_t c = 0; c < channels; ++c) tail[c] = gaps[c] + span;
       load(&v, next, over, sides);
       if (le_stretch_crossfade((const float* const*)tail,
