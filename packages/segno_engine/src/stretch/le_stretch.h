@@ -145,6 +145,14 @@ int32_t le_stretch_render_loop_planar(const float* const* in,
                                       int32_t fold,
                                       float* const* out) LE_STRETCH_NOEXCEPT;
 
+/* Crosses from one version of a sound to another over `frames` frames, holding
+ * the level whether they agree or cancel: the loop point's law. out[] may be
+ * either input. Allocates; never on the audio thread. */
+int32_t le_stretch_crossfade(const float* const* from, const float* const* to,
+                             int32_t channels, int32_t frames,
+                             int32_t sample_rate,
+                             float* const* out) LE_STRETCH_NOEXCEPT;
+
 #ifdef __cplusplus
 }
 #endif
