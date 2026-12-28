@@ -73,7 +73,8 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
                               int32_t cap);
 
 /* Turns hits into moves, ordered by src and never overlapping. Hits nearest
- * the same line make one move and keep their spacing: the strongest lands on
+ * the same line, or so close that they belong to one note (a word's
+ * consonants), make one move and keep their spacing: the strongest lands on
  * the line, counted less the farther it was from it, so an accented off-beat
  * never takes the place of the hit on the beat. A move is cut short where the
  * sound beside it would end up under half or over twice its length. Returns
@@ -83,18 +84,15 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* grid,
                                const le_quantize_hit* hits, int32_t n,
                                le_quantize_move* out, int32_t cap);
 
-/* How the sound between two moves is stretched. */
-#define LE_QUANTIZE_SPLICE 0   /* repeat or skip whole cycles, in time */
-#define LE_QUANTIZE_SPECTRAL 1 /* Signalsmith Stretch with a changing ratio */
-
 /* Renders `channels` planes with `moves` made. The planes are the inputs of
  * one track: every cut falls on the same frame in all of them, so they stay
- * in phase with each other. No out[] plane may share memory with an in[]
+ * in phase with each other. Between two moves the sound is read as recorded but
+ * for a few cuts that drop or repeat a little of it. No out[] plane may share memory with an in[]
  * plane. With no moves the output is the input. */
 int32_t le_quantize_render(const float* const* in, int32_t channels,
                            int32_t frames, int32_t sample_rate, int32_t cyclic,
                            const le_quantize_move* moves, int32_t n,
-                           int32_t method, float* const* out);
+                           float* const* out);
 
 #ifdef __cplusplus
 }

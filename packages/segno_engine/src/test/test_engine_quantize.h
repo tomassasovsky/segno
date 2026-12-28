@@ -288,60 +288,54 @@ static void test_quantize_render_moves_attacks(void) {
   for (int32_t i = 0; i < frames; ++i) mix[i] = 0.4f * tone[i] + hit[i];
   float* o0 = (float*)malloc((size_t)frames * sizeof(float));
   float* o1 = (float*)malloc((size_t)frames * sizeof(float));
-  const int32_t methods[] = {LE_QUANTIZE_SPLICE, LE_QUANTIZE_SPECTRAL};
-  for (int m = 0; m < 2; ++m) {
-    const float* in[1] = {mix};
-    float* out[1] = {o0};
-    CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, mv, n, methods[m],
-                             out) == LE_QUANTIZE_OK);
-    CHECK(stretch_all_finite(o0, frames));
-    /* 30 ms of every attack is the take's own samples. */
-    int same = 1;
-    for (int i = 0; i < 4; ++i) {
-      for (int32_t k = 0; k < 1440; ++k) {
-        if (o0[(i * QZ_BEAT + k) % frames] != mix[at[i] + k]) same = 0;
-      }
-    }
-    CHECK(same);
-    /* The tone alone, moved the same way: its peak stays at 220 Hz and its
-     * level within 1 dB, over each gap. */
-    const float* tin[1] = {tone};
-    CHECK(le_quantize_render(tin, 1, frames, QZ_SR, 1, mv, n, methods[m],
-                             out) == LE_QUANTIZE_OK);
-    for (int i = 0; i < 4; ++i) {
-      const int32_t a = i * QZ_BEAT + 3000, b = (i + 1) * QZ_BEAT - 2000;
-      const double p = stretch_power_at(o0, a, b, 220.0, QZ_SR);
-      CHECK(p > stretch_power_at(o0, a, b, 208.0, QZ_SR));
-      CHECK(p > stretch_power_at(o0, a, b, 233.0, QZ_SR));
-      double e = 0.0;
-      for (int32_t k = a; k < b; ++k) e += (double)o0[k] * o0[k];
-      const double rms = sqrt(e / (b - a)), want = 0.5 / sqrt(2.0);
-      CHECK(rms > want * 0.89 && rms < want * 1.12);
-    }
-    /* No step anywhere larger than the tone's own (with the crossfades). */
-    float worst = 0.0f;
-    for (int32_t k = 0; k < frames; ++k) {
-      const float d = fabsf(o0[(k + 1) % frames] - o0[k]);
-      if (d > worst) worst = d;
-    }
-    CHECK(worst < 0.05f);
-    /* Two inputs stay in phase: the same sound in both is the same after. */
-    const float* two[2] = {mix, mix};
-    float* outs[2] = {o0, o1};
-    CHECK(le_quantize_render(two, 2, frames, QZ_SR, 1, mv, n, methods[m],
-                             outs) == LE_QUANTIZE_OK);
-    float apart = 0.0f;
-    for (int32_t k = 0; k < frames; ++k) {
-      if (fabsf(o0[k] - o1[k]) > apart) apart = fabsf(o0[k] - o1[k]);
-    }
-    /* The stretch library rounds each channel on its own. */
-    CHECK(apart <= (methods[m] == LE_QUANTIZE_SPLICE ? 0.0f : 0.001f));
-  }
-  /* No moves: the take, bit for bit. */
   const float* in[1] = {mix};
   float* out[1] = {o0};
+  CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, mv, n,
+                           out) == LE_QUANTIZE_OK);
+  CHECK(stretch_all_finite(o0, frames));
+  /* 30 ms of every attack is the take's own samples. */
+  int same = 1;
+  for (int i = 0; i < 4; ++i) {
+    for (int32_t k = 0; k < 1440; ++k) {
+      if (o0[(i * QZ_BEAT + k) % frames] != mix[at[i] + k]) same = 0;
+    }
+  }
+  CHECK(same);
+  /* The tone alone, moved the same way: its peak stays at 220 Hz and its
+   * level within 1 dB, over each gap. */
+  const float* tin[1] = {tone};
+  CHECK(le_quantize_render(tin, 1, frames, QZ_SR, 1, mv, n,
+                           out) == LE_QUANTIZE_OK);
+  for (int i = 0; i < 4; ++i) {
+    const int32_t a = i * QZ_BEAT + 3000, b = (i + 1) * QZ_BEAT - 2000;
+    const double p = stretch_power_at(o0, a, b, 220.0, QZ_SR);
+    CHECK(p > stretch_power_at(o0, a, b, 208.0, QZ_SR));
+    CHECK(p > stretch_power_at(o0, a, b, 233.0, QZ_SR));
+    double e = 0.0;
+    for (int32_t k = a; k < b; ++k) e += (double)o0[k] * o0[k];
+    const double rms = sqrt(e / (b - a)), want = 0.5 / sqrt(2.0);
+    CHECK(rms > want * 0.89 && rms < want * 1.12);
+  }
+  /* No step anywhere larger than the tone's own (with the crossfades). */
+  float worst = 0.0f;
+  for (int32_t k = 0; k < frames; ++k) {
+    const float d = fabsf(o0[(k + 1) % frames] - o0[k]);
+    if (d > worst) worst = d;
+  }
+  CHECK(worst < 0.05f);
+  /* Two inputs stay in phase: the same sound in both is the same after. */
+  const float* two[2] = {mix, mix};
+  float* outs[2] = {o0, o1};
+  CHECK(le_quantize_render(two, 2, frames, QZ_SR, 1, mv, n,
+                           outs) == LE_QUANTIZE_OK);
+  float apart = 0.0f;
+  for (int32_t k = 0; k < frames; ++k) {
+    if (fabsf(o0[k] - o1[k]) > apart) apart = fabsf(o0[k] - o1[k]);
+  }
+  CHECK(apart == 0.0f);
+  /* No moves: the take, bit for bit. */
   CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, NULL, 0,
-                           LE_QUANTIZE_SPLICE, out) == LE_QUANTIZE_OK);
+                           out) == LE_QUANTIZE_OK);
   CHECK(memcmp(o0, mix, (size_t)frames * sizeof(float)) == 0);
   free(o1);
   free(o0);
@@ -350,8 +344,6 @@ static void test_quantize_render_moves_attacks(void) {
   free(tone);
 }
 
-/* From sound to sound: the hits are found, moved and found again on their
- * lines, whether the loop repeats or plays once. */
 static int qz_float_order(const void* a, const void* b) {
   const float x = *(const float*)a, y = *(const float*)b;
   return (x > y) - (x < y);
@@ -378,7 +370,7 @@ static void test_quantize_splice_cuts_seldom(void) {
   const float* in[1] = {x};
   float* out[1] = {y};
   CHECK(le_quantize_render(in, 1, frames, QZ_SR, 1, mv, 2,
-                           LE_QUANTIZE_SPLICE, out) == LE_QUANTIZE_OK);
+                           out) == LE_QUANTIZE_OK);
   int32_t mixed = 0;
   for (int32_t i = 0; i < frames; ++i) {
     mixed += bsearch(&y[i], sorted, (size_t)frames, sizeof(float),
@@ -391,6 +383,8 @@ static void test_quantize_splice_cuts_seldom(void) {
   free(x);
 }
 
+/* From sound to sound: the hits are found, moved and found again on their
+ * lines, whether the loop repeats or plays once. */
 static void test_quantize_end_to_end(void) {
   printf("test_quantize_end_to_end\n");
   const int32_t frames = 4 * QZ_BEAT;
@@ -399,30 +393,28 @@ static void test_quantize_end_to_end(void) {
   const int32_t off[] = {700, -900, 500, 1100, -600, 800, -400, 300};
   for (int i = 0; i < 8; ++i) qz_hit(x, frames, i * 12000 + 1200 + off[i], 0.5f);
   for (int cyclic = 0; cyclic < 2; ++cyclic) {
-    for (int method = 0; method < 2; ++method) {
-      const float* in[1] = {x};
-      float* out[1] = {y};
-      le_quantize_hit hits[64];
-      le_quantize_move mv[66];
-      int32_t n = le_quantize_find_hits(in, 1, frames, QZ_SR, cyclic, hits, 64);
-      CHECK(n == 8);
-      le_quantize_grid g =
-          qz_grid(frames, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
-      g.cyclic = cyclic;
-      n = le_quantize_plan_moves(&g, hits, n, mv, 66);
-      CHECK(n == (cyclic ? 8 : 10));
-      CHECK(le_quantize_render(in, 1, frames, QZ_SR, cyclic, mv, n, method,
-                               out) == LE_QUANTIZE_OK);
-      const float* again[1] = {y};
-      n = le_quantize_find_hits(again, 1, frames, QZ_SR, cyclic, hits, 64);
-      CHECK(n == 8);
-      /* Played once, the first hit is too near the start to get there: the
-       * sound before it may not go under half its length. */
-      if (!cyclic) CHECK(hits[0].at > 900 && hits[0].at < 1300);
-      for (int32_t i = cyclic ? 0 : 1; i < n; ++i) {
-        int32_t d = (hits[i].at + 6000) % 12000 - 6000;
-        CHECK(abs(d) <= QZ_SR / 500); /* 2 ms */
-      }
+    const float* in[1] = {x};
+    float* out[1] = {y};
+    le_quantize_hit hits[64];
+    le_quantize_move mv[66];
+    int32_t n = le_quantize_find_hits(in, 1, frames, QZ_SR, cyclic, hits, 64);
+    CHECK(n == 8);
+    le_quantize_grid g =
+        qz_grid(frames, 4, 4, 4, LE_QUANTIZE_EIGHTH, 1.0f);
+    g.cyclic = cyclic;
+    n = le_quantize_plan_moves(&g, hits, n, mv, 66);
+    CHECK(n == (cyclic ? 8 : 10));
+    CHECK(le_quantize_render(in, 1, frames, QZ_SR, cyclic, mv, n,
+                         out) == LE_QUANTIZE_OK);
+    const float* again[1] = {y};
+    n = le_quantize_find_hits(again, 1, frames, QZ_SR, cyclic, hits, 64);
+    CHECK(n == 8);
+    /* Played once, the first hit is too near the start to get there: the
+     * sound before it may not go under half its length. */
+    if (!cyclic) CHECK(hits[0].at > 900 && hits[0].at < 1300);
+    for (int32_t i = cyclic ? 0 : 1; i < n; ++i) {
+      int32_t d = (hits[i].at + 6000) % 12000 - 6000;
+      CHECK(abs(d) <= QZ_SR / 500); /* 2 ms */
     }
   }
   free(y);

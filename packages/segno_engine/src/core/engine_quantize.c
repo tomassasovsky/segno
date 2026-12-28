@@ -604,7 +604,7 @@ static void load(const loop_view* v, int64_t at, int32_t n,
 int32_t le_quantize_render(const float* const* in, int32_t channels,
                            int32_t frames, int32_t sample_rate, int32_t cyclic,
                            const le_quantize_move* mv, int32_t n,
-                           int32_t method, float* const* out) {
+                           float* const* out) {
   if (in == NULL || out == NULL || channels < 1 ||
       channels > LE_STRETCH_MAX_CHANNELS || frames < 1 || sample_rate < 1 ||
       n < 0 || (n > 0 && mv == NULL)) {
@@ -634,10 +634,8 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
   float* gap = (float*)malloc(room * (size_t)channels * sizeof(float));
   float* side =
       (float*)malloc((size_t)(cross + 1) * (size_t)channels * sizeof(float));
-  float* warp = NULL;
   float* sides[LE_STRETCH_MAX_CHANNELS];
   float* gaps[LE_STRETCH_MAX_CHANNELS];
-  float* warps[LE_STRETCH_MAX_CHANNELS];
   if (sum == NULL || gap == NULL || side == NULL) goto done;
   for (int32_t c = 0; c < channels; ++c) {
     gaps[c] = gap + room * (size_t)c;
@@ -649,37 +647,6 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
     sum[k] = s;
   }
   const loop_view v = {in, sum, channels, frames, cyclic};
-
-  if (method == LE_QUANTIZE_SPECTRAL) {
-    /* The whole loop through the stretcher, following the moves; the gaps are
-     * taken from it below. */
-    warp = (float*)malloc((size_t)frames * (size_t)channels * sizeof(float));
-    double* pts = (double*)malloc((size_t)(4 * n + 4) * sizeof(double));
-    if (warp == NULL || pts == NULL) {
-      free(pts);
-      goto done;
-    }
-    for (int32_t c = 0; c < channels; ++c) {
-      warps[c] = warp + (size_t)frames * (size_t)c;
-    }
-    double* at = pts;
-    double* heard = pts + 2 * n + 2;
-    for (int32_t i = 0; i < n; ++i) {
-      at[2 * i] = mv[i].src;
-      at[2 * i + 1] = (double)mv[i].src + mv[i].len;
-      heard[2 * i] = at[2 * i] + mv[i].shift;
-      heard[2 * i + 1] = at[2 * i + 1] + mv[i].shift;
-    }
-    const int32_t err = le_stretch_render_map(
-        in, channels, frames, sample_rate, cyclic, at, heard, 2 * n, 1, 1,
-        sample_rate / 50, warps);
-    free(pts);
-    if (err != LE_STRETCH_OK) {
-      rc = err == LE_STRETCH_ERR_ALLOC ? LE_QUANTIZE_ERR_ALLOC
-                                       : LE_QUANTIZE_ERR_INVALID;
-      goto done;
-    }
-  }
 
   /* The moves as recorded, then each gap up to and across the next one's
    * start. */
@@ -709,25 +676,7 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
     /* A move of no length is an end of a loop played once. */
     const int32_t over = mv[j].len < cross ? mv[j].len : cross;
     const int32_t want = span + over;
-    if (method == LE_QUANTIZE_SPECTRAL) {
-      for (int32_t c = 0; c < channels; ++c) {
-        for (int32_t k = 0; k < want; ++k) {
-          const int64_t p = to + k;
-          gaps[c][k] = inside(&v, p) ? warps[c][wrap(p, frames)] : 0.0f;
-        }
-      }
-      /* From the move before, which runs on a little, into the stretched
-       * sound. */
-      const int32_t in_over = span < cross ? span : cross;
-      load(&v, from, in_over, sides);
-      if (le_stretch_crossfade((const float* const*)sides,
-                               (const float* const*)gaps, channels, in_over,
-                               sample_rate, gaps) != LE_STRETCH_OK) {
-        goto done;
-      }
-    } else {
-      splice_gap(&v, from, len, span, want, len + over, sample_rate, gaps);
-    }
+    splice_gap(&v, from, len, span, want, len + over, sample_rate, gaps);
     if (over > 0) {
       float* tail[LE_STRETCH_MAX_CHANNELS];
       for (int32_t c = 0; c < channels; ++c) tail[c] = gaps[c] + span;
@@ -744,7 +693,6 @@ int32_t le_quantize_render(const float* const* in, int32_t channels,
   }
   rc = LE_QUANTIZE_OK;
 done:
-  free(warp);
   free(side);
   free(gap);
   free(sum);

@@ -2,14 +2,14 @@
  *
  *   bench_quantize time [--rate HZ] [--loop-seconds N] [--runs N]
  *     times a loop of plucked notes played loosely: finding the hits, then
- *     each render, for one input and for eight, at nice +10 as the cache
+ *     the render, for one input and for eight, at nice +10 as the cache
  *     worker runs. Prints seconds and times real time.
  *
  *   bench_quantize file IN OUT_PREFIX --beats B [--ts N/D] [--note 1..5]
  *                  [--amount 0..1] [--once] [--laps N]
  *     reads one loop (any file miniaudio decodes, at its own rate), prints its
- *     hits and moves, and writes PREFIX-played, PREFIX-splice and
- *     PREFIX-spectral, each repeated N times (32-bit float WAV).
+ *     hits and moves, and writes PREFIX-played and PREFIX-quantized,
+ *     each repeated N times (32-bit float WAV).
  *
  * Built and run by bench_quantize.sh; not part of the test gate. */
 #include <math.h>
@@ -131,23 +131,20 @@ static int run_time(int argc, char** argv) {
     fprintf(stderr, "no moves (%d hits)\n", n);
     return 1;
   }
-  const char* names[] = {"splice", "spectral"};
-  for (int method = 0; method < 2; ++method) {
-    for (int32_t ch = 1; ch <= 8; ch *= 8) {
-      worst = 0.0;
-      for (int r = 0; r < runs; ++r) {
-        const double t = now_s();
-        if (le_quantize_render((const float* const*)in, ch, frames, sr, 1, mv,
-                               m, method, out) != LE_QUANTIZE_OK) {
-          fprintf(stderr, "render failed\n");
-          return 1;
-        }
-        const double d = now_s() - t;
-        if (d > worst) worst = d;
+  for (int32_t ch = 1; ch <= 8; ch *= 8) {
+    worst = 0.0;
+    for (int r = 0; r < runs; ++r) {
+      const double t = now_s();
+      if (le_quantize_render((const float* const*)in, ch, frames, sr, 1, mv,
+                             m, out) != LE_QUANTIZE_OK) {
+        fprintf(stderr, "render failed\n");
+        return 1;
       }
-      printf("| %-8s, %d input%s  | %7.3f | %11.1f |\n", names[method], ch,
-             ch > 1 ? "s" : " ", worst, lap / worst);
+      const double d = now_s() - t;
+      if (d > worst) worst = d;
     }
+    printf("| render, %d input%s   | %7.3f | %11.1f |\n", ch,
+           ch > 1 ? "s" : " ", worst, lap / worst);
   }
   printf("\n%d hits, %d moves\n", n, m);
   return 0;
@@ -233,17 +230,14 @@ static int run_file(int argc, char** argv) {
   for (int32_t i = 0; i < m; ++i) printf(" %+.0f", mv[i].shift * 1000.0 / sr);
   printf("\n");
   char path[1024];
-  const char* names[] = {"splice", "spectral"};
   snprintf(path, sizeof path, "%s-played.wav", argv[3]);
   if (!write_laps(path, in, channels, frames, sr, laps)) return 1;
-  for (int method = 0; method < 2; ++method) {
-    if (le_quantize_render((const float* const*)in, channels, frames, sr,
-                           g.cyclic, mv, m, method, out) != LE_QUANTIZE_OK) {
-      return 1;
-    }
-    snprintf(path, sizeof path, "%s-%s.wav", argv[3], names[method]);
-    if (!write_laps(path, out, channels, frames, sr, laps)) return 1;
+  if (le_quantize_render((const float* const*)in, channels, frames, sr,
+                         g.cyclic, mv, m, out) != LE_QUANTIZE_OK) {
+    return 1;
   }
+  snprintf(path, sizeof path, "%s-quantized.wav", argv[3]);
+  if (!write_laps(path, out, channels, frames, sr, laps)) return 1;
   return 0;
 }
 
