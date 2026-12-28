@@ -28,8 +28,8 @@ static const uint8_t FW_MAJOR = 1;
 // ring link's LEVEL (#1564). 1.3: a dim white comet while the console starts
 // (SEG-270). 1.4: no snapshots while an update arrives (SEG-273). 1.5: no total
 // current limit, and the breathe, the gain arc and the comet's lead share one
-// ceiling, RING_CEILING (SEG-115).
-static const uint8_t FW_MINOR = 5;
+// ceiling, RING_CEILING (SEG-115). 1.6: the comet turns in 900 ms, not 1100.
+static const uint8_t FW_MINOR = 6;
 
 // Seeed variant pin aliases, matching ring_board.py's D-number pads.
 static const uint8_t PIN_RING = D0, PIN_ENC_A = D1, PIN_ENC_B = D2, PIN_ENC_SW = D3;
@@ -230,7 +230,7 @@ static void showRing() {
 // (owner's call, 2026-09-03). A Stop that leaves a loop loaded freezes it where
 // it was; with nothing loaded and nothing playing the ring breathes green and
 // never reaches black, so an idle panel still shows the board is up.
-static const uint32_t RING_MS_PER_REV = 1100;
+static const uint32_t RING_MS_PER_REV = 900;
 static const uint32_t BREATHE_MS = 1200;
 static const float BREATHE_FLOOR = 0.35f;
 // The owner-approved sustained-fade profile on the 40-pixel preview: physical
