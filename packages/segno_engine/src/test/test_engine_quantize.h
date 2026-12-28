@@ -90,6 +90,18 @@ static void test_quantize_finds_hits(void) {
   for (int32_t i = 0; i < 16; ++i) qz_hit(tone, 96000, i * 6000, 0.4f);
   CHECK(le_quantize_find_hits(in, 1, 96000, QZ_SR, 1, hits, 64) == 16);
   memset(tone, 0, 96000 * sizeof(float));
+  /* So are soft notes between accents, in fast triplets. */
+  uint32_t rng = 1;
+  for (int32_t i = 0; i < 32; ++i) {
+    for (int32_t k = 0; k < 2000; ++k) {
+      rng = rng * 1664525u + 1013904223u;
+      tone[(i * 3000 + k) % 96000] +=
+          (i % 2 ? 0.15f : 0.4f) *
+          (float)(exp(-k / 400.0) * ((double)(rng >> 8) / 8388608.0 - 1.0));
+    }
+  }
+  CHECK(le_quantize_find_hits(in, 1, 96000, QZ_SR, 1, hits, 64) == 32);
+  memset(tone, 0, 96000 * sizeof(float));
   /* Both strokes of a flam are, so the strong one can go to the line. */
   qz_hit(tone, 96000, 30000, 0.1f);
   qz_hit(tone, 96000, 31440, 0.6f);

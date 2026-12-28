@@ -20,9 +20,7 @@
 #define HIT_FLAM 2.0
 #define HIT_FLAM_GAP_S 0.02
 /* A hit rises above this many times the mean around it, over this long to each
- * side. An input with nothing played on it reaches twice its own mean. Soft
- * notes between fast loud ones can stay under it: a lower bar also takes the
- * small sounds inside a guitar note for notes. */
+ * side. An input with nothing played on it reaches twice its own mean. */
 #define HIT_OVER_MEAN 2.5
 #define HIT_MEAN_S 0.5
 /* and reaches this share of the loop's strongest: the detector reads the hiss
@@ -31,6 +29,11 @@
 /* and this much of what sounds: a held low note beats with the hops, which
  * reads as small steady rises (at most 0.16; played notes give 0.45 on). */
 #define HIT_OF_SOUND 0.3
+/* From this much of what sounds on, what is stronger than the hit counts as its
+ * equal in the mean, so fast loud notes do not hide the soft ones between them.
+ * Soft struck notes give 5.3 on, the small sounds inside a guitar note at most
+ * 2.2. */
+#define HIT_SHARP 5.0
 
 static int32_t hop_frames(int32_t sample_rate) {
   const int32_t bins = (int32_t)lround(HOP_S * sample_rate / ENV_BIN);
@@ -112,10 +115,18 @@ int32_t le_quantize_find_hits(const float* const* in, int32_t channels,
     const int32_t lo = h - half < 0 ? 0 : h - half;
     const int32_t hi = h + half + 1 > hops ? hops : h + half + 1;
     if (odf[h] < HIT_FLOOR * top || odf[h] < 1e-6f) continue;
-    if (odf[h] <= HIT_OVER_MEAN * (sum[hi] - sum[lo]) / (hi - lo)) continue;
     double heard = 0.0;
     for (int32_t b = (h - 1) * bph; b < (h + 1) * bph; ++b) heard += env[b];
-    if (odf[h] < HIT_OF_SOUND * sqrt(heard * 2.0 * hop)) continue;
+    const double sound = sqrt(heard * 2.0 * hop);
+    if (odf[h] < HIT_OF_SOUND * sound) continue;
+    double around = sum[hi] - sum[lo];
+    if (odf[h] >= HIT_SHARP * sound) {
+      around = 0.0;
+      for (int32_t i = lo; i < hi; ++i) {
+        around += odf[i] < odf[h] ? odf[i] : odf[h];
+      }
+    }
+    if (odf[h] <= HIT_OVER_MEAN * around / (hi - lo)) continue;
     /* The bin where the energy rises most, in the hops the window saw. */
     const int32_t b1 = (h + 1) * bph;
     int32_t b0 = (h - 1) * bph;
