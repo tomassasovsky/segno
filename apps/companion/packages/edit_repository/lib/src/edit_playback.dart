@@ -169,7 +169,7 @@ class EditPlayback {
             edit,
             files,
             clock: at,
-            from: frame ?? before.frameAt(at),
+            from: frame ?? _sameSound(before.edit, edit, before.frameAt(at)),
             loop: loop,
             click: click,
             rise: _framesOf(_handover, playing.rate),
@@ -500,6 +500,14 @@ FrameRange? _framesIn(TakeEdit edit, EditLoop? loop) {
   final from = edit.startOf(loop.from);
   final to = edit.startOf(loop.to);
   return from < to ? (from: from, to: to) : null;
+}
+
+/// The frame of [edit] that sounds as the [frame] of [before] does. The two
+/// differ when a take of one column begins at another place.
+int _sameSound(TakeEdit before, TakeEdit edit, int frame) {
+  if (before.columns.length != 1 || edit.columns.length != 1) return frame;
+  final moved = before.columns.single.start - edit.columns.single.start;
+  return (frame + moved).clamp(0, edit.length);
 }
 
 /// The frame of [edit] at [column], where 2.5 is the middle of the third one.

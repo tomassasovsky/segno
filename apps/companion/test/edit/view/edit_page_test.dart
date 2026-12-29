@@ -271,6 +271,74 @@ void main() {
       expect(tester.getSize(square('Drums', 'Verse 1', 1)).width, before);
     });
 
+    testWidgets('shows the columns after zooming out at the end', (
+      tester,
+    ) async {
+      await open(tester);
+      for (var i = 0; i < 4; i++) {
+        await tap(tester, find.bySemanticsLabel(l10n.editZoomIn));
+      }
+      await tester.drag(
+        square('Drums', 'Verse 1', 1).first,
+        const Offset(-20000, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(square('Guitar', 'Outro', 1), findsOneWidget);
+
+      for (var i = 0; i < 4; i++) {
+        await tap(tester, find.bySemanticsLabel(l10n.editZoomOut));
+      }
+      expect(square('Drums', 'Verse 1', 1), findsOneWidget);
+      expect(square('Guitar', 'Outro', 1), findsOneWidget);
+    });
+
+    for (final (what, pick, isFollowed) in [
+      ('all of it', null, true),
+      ('one part', 'Intro', false),
+    ]) {
+      testWidgets('${isFollowed ? 'follows' : 'does not follow'} the music '
+          'that loops $what', (tester) async {
+        await open(tester, size: const Size(390, 844));
+        if (pick != null) await tap(tester, find.bySemanticsLabel(pick));
+        await tester.tap(find.bySemanticsLabel(l10n.editLoopLabel));
+        await tap(tester, find.text(l10n.play));
+        edits.heardAt(12.1);
+        await tester.pumpAndSettle();
+
+        expect(
+          square('Guitar', 'Outro', 1),
+          isFollowed ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('keeps room for the scope and the way out beside a long name', (
+      tester,
+    ) async {
+      final drawn = drawnEdit();
+      edits.edit = drawn.copyWith(
+        tracks: [
+          EditTrack(
+            name: 'Acoustic guitar with octave pedal and a long reverb',
+            channel: 0,
+            lanes: drawn.tracks.first.lanes,
+          ),
+          ...drawn.tracks.skip(1),
+        ],
+      );
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: const Size(900, 834));
+      await tap(tester, square(edits.edit!.tracks.first.name, 'Verse 1', 1));
+
+      expect(tester.takeException(), isNull);
+      expect(find.bySemanticsLabel(l10n.editDone).hitTestable(), findsOne);
+      expect(
+        tester.getSize(find.byType(CompanionSegmented<EditScope>)).width,
+        greaterThan(250),
+      );
+    });
+
     testWidgets('has targets of 44, also on a phone', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester, size: const Size(390, 844));
@@ -311,6 +379,31 @@ void main() {
         final column = edits.saved.single.columns.single;
         expect(column.start, greaterThan(20 * rate));
         expect(column.start + column.length, 13 * round);
+      });
+
+      testWidgets('keeps the line at its place while it is trimmed', (
+        tester,
+      ) async {
+        await open(tester);
+        double line() =>
+            tester.widget<Playhead>(find.byType(Playhead)).position.value!;
+        edits
+          ..heardAt(.75)
+          ..heardAt(null);
+        await tester.pumpAndSettle();
+        expect(line(), .75);
+
+        final start = tester.getRect(find.bySemanticsLabel(l10n.takesStartsAt));
+        await tester.dragFrom(
+          start.centerLeft + const Offset(20, 0),
+          const Offset(300, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(edits.saved.single.columns.single.start, greaterThan(0));
+        expect(line(), closeTo(.75, .001));
+
+        await tap(tester, find.bySemanticsLabel(l10n.undo));
+        expect(line(), closeTo(.75, .001));
       });
 
       testWidgets('trims it with a screen reader', (tester) async {

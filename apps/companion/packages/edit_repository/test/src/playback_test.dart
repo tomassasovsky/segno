@@ -394,6 +394,33 @@ void main() {
         expect(heard().last.levels.last.gain, 0.3);
       });
 
+      test('stays at the same sound when its start is trimmed', () async {
+        TakeEdit from(int start) => TakeEdit(
+          source: gridSource,
+          sampleRate: _rate,
+          frames: 10 * round,
+          tracks: gridEdit(['X']).tracks,
+          columns: [
+            EditColumn(
+              part: 0,
+              name: '',
+              start: start,
+              length: 10 * round - start,
+              cells: [EditCell(on: true, from: start)],
+            ),
+          ],
+        );
+        openWith(_filesOf(from(0)));
+        await edits.play(from(0), fromColumn: .5);
+        player.moveTo(_at(0));
+
+        await edits.change(from(round));
+
+        // Without a jump, 150 ms later.
+        final plan = heard().last;
+        expect((plan.at, plan.from), (_at(300), _at(5 * round + 300)));
+      });
+
       test('starts and leaves a loop', () async {
         final edit = gridEdit(['XXXX']);
         openWith(_filesOf(edit));

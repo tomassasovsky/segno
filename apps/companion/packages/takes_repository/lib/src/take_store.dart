@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:takes_repository/src/local_take.dart';
 import 'package:takes_repository/src/take_record.dart';
@@ -49,6 +51,14 @@ class TakeStore {
   Future<TakeRecord> record(String id) async {
     await _loaded;
     return _records[id] ?? const TakeRecord();
+  }
+
+  /// Whether [file] of the take [id] is here whole. A file can go missing or be
+  /// cut short after it came.
+  Future<bool> has(String id, TakeFileInfo file) async {
+    if ((await record(id)).tags[file.name] != file.etag) return false;
+    final here = File('${await folderOf(id)}/${file.name}');
+    return here.existsSync() && here.lengthSync() == file.bytes;
   }
 
   /// The take [id], or null when nothing is known of it.

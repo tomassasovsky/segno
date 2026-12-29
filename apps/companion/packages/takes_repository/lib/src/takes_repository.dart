@@ -53,12 +53,14 @@ class TakesRepository {
     final order = TakeOrder(takeId: takeId, name: '', at: null, files: files);
     try {
       final reply = await _link.takeFiles(access, takeId);
-      final here = (await _store.record(takeId)).tags;
-      return order
-          .of(reply.files)
-          .where((file) => here[file.name] != file.etag)
-          .fold<int>(0, (bytes, file) => bytes + file.bytes);
+      var bytes = 0;
+      for (final file in order.of(reply.files)) {
+        if (!await _store.has(takeId, file)) bytes += file.bytes;
+      }
+      return bytes;
     } on LinkException {
+      return null;
+    } on DocumentStoreException {
       return null;
     }
   }
@@ -103,6 +105,13 @@ class TakesRepository {
       access,
     );
   }
+
+  /// Some track of a take is missing or damaged. From now on only its mix is
+  /// here, until [get] has brought what is not whole again.
+  Future<void> lacksTracks(String takeId) => _store.change(
+    takeId,
+    (record) => record.copyWith(content: record.content?.mixOnly),
+  );
 
   /// Goes on with the download that waits, now that the console is there. It
   /// does nothing without one.

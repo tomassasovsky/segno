@@ -61,8 +61,11 @@ class const EditDock({
                     spacing: scale(12),
                     children: [
                       if (wide)
-                        Flexible(
-                          flex: 0,
+                        ConstrainedBox(
+                          // A long name leaves room for what is beside it.
+                          constraints: BoxConstraints(
+                            maxWidth: size.width * .4,
+                          ),
                           child: _Title(title: title, subtitle: subtitle),
                         )
                       else
