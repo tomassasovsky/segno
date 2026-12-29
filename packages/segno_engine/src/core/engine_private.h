@@ -1017,6 +1017,7 @@ typedef struct le_wet_entry {
   float* pcm;         /* print: interleaved stereo, 2*len; source: mono, out_len
                        * (times `planes` when set) */
   uint64_t last_used; /* control-side LRU stamp (tick counter) */
+  int in_use; /* control-side: a print of the current key (SEG-313) */
   /* 0 for a print whose key does not hold the top's place on the lap grid;
    * else 1 + that place (le_fx_lap_position) for the top it was rendered
    * from: a clock LFO in the printed chain (#1620). */
