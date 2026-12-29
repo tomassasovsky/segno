@@ -11,7 +11,7 @@ environment:
 dependencies:
   backing_repository:
     path: packages/backing_repository
-  bloc: ^9.2.2
+  bloc: ^9.2.3
   brightness_repository:
     path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
@@ -28,7 +28,7 @@ dependencies:
   equatable: ^3.0.0
   flutter:
     sdk: flutter
-  flutter_bloc: ^9.1.2
+  flutter_bloc: ^9.1.4
   flutter_localizations:
     sdk: flutter
   fx_catalogue_repository:
@@ -48,7 +48,7 @@ dependencies:
     path: packages/midi_device_repository
   operation_guards:
     path: packages/operation_guards
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   pedal_repository:
     path: packages/pedal_repository
   performance_repository:
@@ -78,9 +78,9 @@ dev_dependencies:
     path: packages/ableton_preset
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
-  bloc_lint: ^0.4.1
+  bloc_lint: ^0.4.5
   bloc_test: ^10.0.1
-  bloc_tools: ^0.1.0-dev.26
+  bloc_tools: ^0.1.0-dev.28
   # The data clients below are test-only (fakes and integration tests import
   # them); production code reaches them through the repositories, and
   # `run_segno.dart` builds them through each repository's `system.dart`.

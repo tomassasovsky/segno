@@ -965,7 +965,7 @@ static void le_cache_collect(le_engine* e, struct le_fx_cache* c,
  * These checks remain valid throughout a chunk: its sole control producer
  * cannot submit another command while copying. */
 static int le_cache_source_readable(le_engine* e, int32_t channel) {
-  return le_engine_commands_settled(e) && atomic_load_explicit(
+  return le_commands_applied(e) && atomic_load_explicit(
       &e->tracks[channel].a_cache_source_readable, memory_order_acquire);
 }
 

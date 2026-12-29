@@ -308,6 +308,34 @@ static void test_anchor_undo_behind_a_queued_redo(void) {
   le_engine_destroy(e);
 }
 
+/* Two Undos pressed while the overdub before them is still being saved take
+ * the overdub and then the take off, and file the take's lap as well. */
+static void test_anchor_held_undo_to_empty(void) {
+  printf("test_anchor_held_undo_to_empty\n");
+  le_engine* e = anchor_rig();
+  float out[LOOP_N];
+  le_snapshot s;
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  process_const(e, 0.0f, 1, out);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  drain(e);
+  CHECK(load_i32(&e->tracks[2].a_layer_in_flight) == 1);
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  CHECK(le_engine_undo(e, 2) == LE_OK);
+  settle_dub(e);
+  le_engine_get_snapshot(e, &s);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[2].state == LE_TRACK_EMPTY);
+  CHECK(le_engine_redo(e, 2) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[2].anchor_lap == 2);
+  anchor_to_bar(e, 0);
+  CHECK(anchor_play_laps(e) == 0);
+  le_engine_destroy(e);
+}
+
 /* The import refuses a negative lap and a track it cannot place, and the
  * commit reduces the lap modulo the multiple it parks the take at. */
 static void test_anchor_import_contract(void) {
@@ -434,6 +462,7 @@ static void run_anchor_tests(void) {
   test_anchor_once_take_restarts_at_its_top();
   test_anchor_mode_switch_recounts_laps();
   test_anchor_undo_behind_a_queued_redo();
+  test_anchor_held_undo_to_empty();
   test_anchor_import_contract();
   test_anchor_perf_render_arm_image();
 }
