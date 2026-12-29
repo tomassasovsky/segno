@@ -427,9 +427,6 @@ class AudioSetupState extends Equatable {
   /// about half the CPU (#1529).
   static const defaultBufferFrames = 32;
 
-  /// Selectable max-loop-length options, in minutes. `0` is the engine default.
-  static const maxLoopMinuteOptions = [0, 1, 2, 5, 10];
-
   /// Returns a copy with the given fields replaced.
   AudioSetupState copyWith({
     int? sampleRate,
