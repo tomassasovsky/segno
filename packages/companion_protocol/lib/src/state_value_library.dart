@@ -338,13 +338,22 @@ class TakeItem extends WireValue {
 
   /// Reads a [TakeItem].
   factory fromJson(Map<String, Object?> json) => TakeItem(
-    id: json.read('id'),
+    id: _safeId(json, 'id'),
     name: json.read('name'),
     at: _dateOrNull(json, 'at'),
     seconds: json.readDouble('seconds'),
     stems: json.readEnum('stems', StemsStatus.values),
     bytes: json.read('bytes'),
   );
+
+  // A device names files and folders after it, so nothing in it may lead out
+  // of them.
+  static String _safeId(Map<String, Object?> json, String key) {
+    final id = json.read<String>(key);
+    return _fileName.hasMatch(id) ? id : throw CompanionFormatException(key);
+  }
+
+  static final RegExp _fileName = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
 
   static DateTime? _dateOrNull(Map<String, Object?> json, String key) {
     final text = json.readOrNull<String>(key);
@@ -356,7 +365,7 @@ class TakeItem extends WireValue {
   // Dart also reads years its own DateTime then refuses with an Error.
   static final RegExp _isoDate = RegExp(r'^\d{4}-\d\d-\d\dT');
 
-  /// Its id, which a new name does not change.
+  /// Its id, which a new name does not change: letters, digits, `-` and `_`.
   final String id;
 
   /// Its name.
@@ -378,7 +387,8 @@ class TakeItem extends WireValue {
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
-    'at': ?at?.toIso8601String(),
+    // Without a zone the device would read it in its own.
+    'at': ?at?.toUtc().toIso8601String(),
     'seconds': seconds,
     'stems': stems.name,
     'bytes': bytes,

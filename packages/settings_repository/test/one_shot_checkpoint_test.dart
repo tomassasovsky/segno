@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-class _Store extends Fake implements KeyValueStore {
+class _Store extends KeyValueStore with Fake {
   final values = <String, Object>{};
   bool discard = false;
   @override

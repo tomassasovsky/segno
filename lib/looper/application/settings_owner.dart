@@ -224,10 +224,15 @@ class SettingsOwner<V extends Object, C> {
   /// Ordinary intent computed from the live value when the write runs, so a
   /// queued edit composes with the one admitted before it. A null value is no
   /// change: it is applied without a write.
+  ///
+  /// A [relative] change is never replaced: one made right after another at
+  /// the same address, in the same lifetime, while that one still waits, runs
+  /// with it as one write, and both complete with its outcome.
   Future<SettingOutcome> update(
     V? Function(V live) change, {
     Object? address,
     Object? edit,
+    bool relative = false,
   }) => _admit(
     _Write(
       change,
@@ -235,6 +240,7 @@ class SettingsOwner<V extends Object, C> {
       lifetime: lifetime,
       edit: edit,
       ordinary: true,
+      relative: relative,
     ),
   );
 
@@ -459,7 +465,19 @@ class SettingsOwner<V extends Object, C> {
       write.done.complete(const SettingOutcome(SettingStatus.superseded));
       return write.done.future;
     }
-    if (waiting != null && sameAddress && waiting.write.edit == write.edit) {
+    if (waiting != null &&
+        sameAddress &&
+        waiting.write.relative &&
+        write.relative &&
+        waiting.write.lifetime == write.lifetime) {
+      waiting.write.changes.addAll(write.changes);
+      return waiting.write.done.future;
+    }
+    if (waiting != null &&
+        sameAddress &&
+        !waiting.write.relative &&
+        !write.relative &&
+        waiting.write.edit == write.edit) {
       // Latest wins per address and edit: one storage write per receipt.
       waiting.write.done.complete(
         const SettingOutcome(SettingStatus.superseded),
@@ -534,7 +552,7 @@ class SettingsOwner<V extends Object, C> {
       final V durable;
       final before = _family.live;
       try {
-        final changed = write.change(before);
+        final changed = write.apply(before);
         if (changed == null) return const SettingOutcome(SettingStatus.applied);
         value = changed;
         durable = _family.durableAfter(
@@ -839,22 +857,35 @@ class SettingsOwner<V extends Object, C> {
 
 final class _Write<V> {
   new(
-    this.change, {
+    V? Function(V live) change, {
     required this.lifetime,
     this.address,
     this.revision,
     this.released,
     this.edit,
     this.ordinary = false,
-  });
-  final V? Function(V live) change;
+    this.relative = false,
+  }) : changes = [change];
+
+  /// Several for relative changes that joined.
+  final List<V? Function(V live)> changes;
   final Object? address;
   final SettingLifetime lifetime;
   final int? revision;
   final V Function(V held)? released;
   final Object? edit;
   final bool ordinary;
+  final bool relative;
   final done = Completer<SettingOutcome>();
+
+  /// [live] after every change in turn, or null when none changes it.
+  V? apply(V live) {
+    V? changed;
+    for (final change in changes) {
+      changed = change(changed ?? live) ?? changed;
+    }
+    return changed;
+  }
 }
 
 /// A queued write not yet started; a write to the same address with the same

@@ -306,12 +306,12 @@ static void run_overdub_replay_case(const odr_case* c) {
     CHECK(e->clock.position == 0);
   }
   if (!c->before_arm) {
-    /* A take over the master is one loop and would finish by itself on its
-     * last frame, into overdub: the press one frame earlier is what ends it
-     * in the state the case asks for. */
+    /* A take over the master is one loop and finishes by itself on its last
+     * frame, into overdub. A press one frame earlier ends it into playback. */
+    const int by_itself = ch != 0 && c->rec_dub;
     CHECK(le_engine_record(e, ch) == LE_OK);
-    odr_pump(e, &take, ch != 0 ? ODR_LEN - 1 : ODR_LEN);
-    CHECK(le_engine_record(e, ch) == LE_OK); /* finalize */
+    odr_pump(e, &take, ch != 0 && !by_itself ? ODR_LEN - 1 : ODR_LEN);
+    if (!by_itself) CHECK(le_engine_record(e, ch) == LE_OK); /* finalize */
   }
   if (c->before_arm == 2) {
     odr_pump(e, &pass1, ODR_LEN - ODR_LEN / 3 - 300); /* pass 1's rest */
@@ -445,7 +445,8 @@ static void run_overdub_replay_case(const odr_case* c) {
      * ones there. */
     uint64_t faded_from = 0, faded_to = 0;
     if (ch != 0 && c->rec_dub && c->offset > 0) {
-      const uint64_t end = odr_record_end_frame(dir, ch);
+      /* The take ended by itself: the log names its last frame. */
+      const uint64_t end = odr_record_end_frame(dir, ch) + 1;
       const int32_t fade = sr / 100;
       faded_to = end + (uint64_t)(ODR_LEN - c->offset);
       faded_from = faded_to - (uint64_t)fade;

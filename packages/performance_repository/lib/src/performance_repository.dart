@@ -200,8 +200,9 @@ class PerformanceRepository {
   static void Function(String doomed)? debugBeforeDeleting;
 
   /// Fires when [listCaptures] would answer something else: a take was
-  /// finalized, recovered, renamed, deleted or discarded, or its stems began
-  /// to render again or ended. Nobody has to read the list on a timer.
+  /// finalized, recovered, renamed, deleted or discarded, its stems began to
+  /// render again or ended, or it got or lost its DAW project. Nobody has to
+  /// read the list on a timer.
   ///
   /// The engine does not say when a render ends, so it is polled, and only
   /// while someone listens.
@@ -1901,7 +1902,7 @@ class PerformanceRepository {
       recovered: recovered,
       hasDawProject: File('$dir/${dawProjectFiles.first}').existsSync(),
       takeId: _takeIdOf(dir, manifest),
-      stemsReady: stemsRendered(dir),
+      stemsReady: files.any((file) => file.name == _stemIndex),
       bytes: files.fold(0, (sum, file) => sum + file.bytes),
       parts: parts,
     );
@@ -2016,14 +2017,13 @@ class PerformanceRepository {
     String dir,
     List<CapturePart> parts,
   ) {
-    const index = 'stems/stems.json';
     final names = [
       manifestName,
       'events.log',
       for (final part in parts)
         if (part.stream < PerfTarget.rawStreamBase) part.file,
-      if (_isDirectory('$dir/stems') && _fileBytes('$dir/$index') != null) ...[
-        index,
+      if (_hasEveryStem(dir)) ...[
+        _stemIndex,
         for (final folder in const ['stems/wet', 'stems/dry'])
           ..._wavsIn(dir, folder),
       ],
@@ -2033,6 +2033,24 @@ class PerformanceRepository {
         if (_fileBytes('$dir/$name') case final bytes?)
           (name: name, bytes: bytes),
     ];
+  }
+
+  static const String _stemIndex = 'stems/stems.json';
+
+  /// Whether the last render of the take in [dir] lost no stem. One that lost
+  /// some still writes its index, with what there is ([stemsRendered]).
+  bool _hasEveryStem(String dir) {
+    if (!_isDirectory('$dir/stems') || _fileBytes('$dir/$_stemIndex') == null) {
+      return false;
+    }
+    try {
+      final index = jsonDecode(File('$dir/$_stemIndex').readAsStringSync());
+      return index is! Map || index['partial'] != true;
+    } on FormatException {
+      return true;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   List<String> _wavsIn(String dir, String folder) {
@@ -3162,15 +3180,17 @@ class PerformanceRepository {
     // Live cannot open a set with no tracks, so a take with nothing recorded
     // gets no project, and one an earlier version wrote for it is removed.
     final info = Directory('$dir/$liveProjectInfoFolder');
+    final set = File('$dir/project.als');
+    final had = set.existsSync();
     if (project != null && project.tracks.isNotEmpty) {
       // The folder first: a create that fails leaves the project as it was.
       await info.create();
       await writeTakeFile(dir, 'project.als', buildAls(project));
     } else if (project != null) {
-      final stale = File('$dir/project.als');
-      if (stale.existsSync()) await stale.delete();
+      if (had) await set.delete();
       if (info.existsSync()) await info.delete(recursive: true);
     }
+    if (set.existsSync() != had) _notifyCapturesChanged();
     final chains = FxChainsWriter.render(dir);
     if (chains != null) {
       await writeTakeFile(dir, 'fx-chains.txt', utf8.encode(chains));

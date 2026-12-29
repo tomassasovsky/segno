@@ -125,6 +125,9 @@ class FakeServerClient implements CompanionServerClient {
 
   int? port;
 
+  /// The devices whose download was ended.
+  final List<String> endedDownloads = [];
+
   /// Completes the next [bind], when a test holds it.
   Completer<void>? gate;
 
@@ -151,6 +154,9 @@ class _FakeServer implements CompanionServer {
 
   @override
   List<String> get addresses => _client.addresses;
+
+  @override
+  void endDownload(String deviceId) => _client.endedDownloads.add(deviceId);
 
   @override
   Future<void> close() async {

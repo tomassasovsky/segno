@@ -349,6 +349,27 @@ void main() {
       });
     });
 
+    test('ends when the console says so, for that device', () async {
+      const count = 32 * 1024 * 1024;
+      final bytes = serve(count);
+      final stalled = await stall();
+      final other = get(token: FakeRequests.phoneToken).then(bodyOf);
+
+      server.endDownload('tablet');
+
+      await expectCutShort(stalled, count);
+      expect(await other, bytes);
+    });
+
+    test('does not start for a device forgotten meanwhile', () async {
+      serve(1000);
+      requests.onFiles = () => requests.isPaired = false;
+
+      final response = await get();
+
+      expect(response.statusCode, HttpStatus.unauthorized);
+    });
+
     test('ends with the server', () async {
       const count = 32 * 1024 * 1024;
       serve(count);

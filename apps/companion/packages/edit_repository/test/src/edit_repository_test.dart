@@ -122,6 +122,27 @@ void main() {
         expect(await edits.hasEdit('take-1'), isTrue);
       });
 
+      test('stay in their own document, whatever the take is called', () async {
+        final edit = gridEdit(['X']);
+        const source = EditSource(takeId: 'x/../takes', folder: '/takes/x');
+
+        await edits.save(
+          TakeEdit(
+            source: source,
+            sampleRate: edit.sampleRate,
+            frames: edit.frames,
+            tracks: edit.tracks,
+            columns: edit.columns,
+          ),
+        );
+
+        expect(
+          documents.documents.keys.single,
+          matches(RegExp(r'^edit-[A-Za-z0-9_-]+$')),
+        );
+        expect(await edits.hasEdit('x/../takes'), isTrue);
+      });
+
       test('set aside what cannot be read, and say so once', () async {
         for (final broken in [
           '{',

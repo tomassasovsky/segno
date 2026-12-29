@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-class _Store extends Fake implements KeyValueStore {
+class _Store extends KeyValueStore with Fake {
   final values = <String, Object>{};
   bool discard = false;
   @override
@@ -12,11 +12,18 @@ class _Store extends Fake implements KeyValueStore {
   }
 
   @override
+  Future<int?> getInt(String key) async => values[key] as int?;
+  @override
+  Future<void> setInt(String key, int value) async {
+    if (!discard) values[key] = value;
+  }
+
+  @override
   Future<void> remove(String key) async => values.remove(key);
 }
 
 void main() {
-  group('Follow tempo and Pitch checkpoints (#1179)', () {
+  group('Follow tempo, Pitch and Quantize checkpoints (#1179)', () {
     late _Store store;
     late SettingsRepository settings;
     setUp(() {
@@ -56,6 +63,24 @@ void main() {
       );
       expect(await settings.readFollowTempoCheckpoint(channel: 3), isNull);
       expect(store.values.containsKey('track_pitch_follows_speed.7'), isFalse);
+    });
+
+    test('Quantize keeps one code per address (SEG-306)', () async {
+      await settings.restoreLoopQuantizeCheckpoint(channel: null, code: 2075);
+      await settings.restoreLoopQuantizeCheckpoint(channel: 4, code: 100);
+      expect(store.values, {
+        'looper.default_loop_quantize': 2075,
+        'track_loop_quantize.4': 100,
+      });
+      expect(await settings.readLoopQuantizeCheckpoint(channel: null), 2075);
+      expect(await settings.readLoopQuantizeCheckpoint(channel: 0), isNull);
+      await settings.restoreLoopQuantizeCheckpoint(channel: 4, code: null);
+      expect(store.values.keys, ['looper.default_loop_quantize']);
+      store.discard = true;
+      await expectLater(
+        settings.restoreLoopQuantizeCheckpoint(channel: 1, code: 100),
+        throwsStateError,
+      );
     });
 
     test('a discarded write refuses; bad coordinates write nothing', () async {

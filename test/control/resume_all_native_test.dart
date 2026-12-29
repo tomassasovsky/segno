@@ -384,6 +384,45 @@ void main() {
       expect(await rig.heard(), {0});
     });
 
+    group('in a mode opened from a stopped Mute', () {
+      setUp(() async {
+        await rig.record(0);
+        await rig.record(1);
+        rig.control.setMode(InteractionMode.mute);
+        await rig.stopAll();
+      });
+
+      test('silences the track the player deselected', () async {
+        rig.control
+          ..trackPressed(1)
+          ..setMode(InteractionMode.mixer);
+        expect(rig.control.state.parkedResume, isEmpty);
+        await rig.play();
+        expect(rig.running, {0, 1});
+        expect(await rig.heard(), {0});
+      });
+
+      test('plays a deselected track unmuted since', () async {
+        rig.control
+          ..trackPressed(1)
+          ..setMode(InteractionMode.mixer);
+        await rig.mute(1, muted: true);
+        await rig.mute(1, muted: false);
+        await rig.play();
+        expect(await rig.heard(), {0, 1});
+      });
+
+      test('plays every track left when the chosen one is cleared', () async {
+        rig.control
+          ..trackPressed(1)
+          ..setMode(InteractionMode.mixer);
+        expect(rig.repository.clear(), EngineResult.ok);
+        await rig.settle();
+        await rig.play();
+        expect(await rig.heard(), {1});
+      });
+    });
+
     test('in Band brings back the section a foot Stop muted, not another '
         'that is not muted', () async {
       await rig.mode(LooperMode.band);

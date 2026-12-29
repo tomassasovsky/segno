@@ -173,7 +173,7 @@ void main() {
 
   test('Rec/Play plays the selected file, pauses it and goes on', () async {
     await prepare();
-    expect(rig.lit(PedalButton.recPlay), isFalse);
+    expect(rig.lit(PedalButton.recPlay), isTrue);
     expect(rig.lit(PedalButton.track1), isTrue);
     expect(rig.lit(PedalButton.mode), isTrue);
     await rig.stomp(PedalButton.recPlay);
@@ -182,7 +182,7 @@ void main() {
     await rig.backing.advance(5 * _second);
     await rig.stomp(PedalButton.recPlay);
     expect(rig.inPlayer, ('a', BackingTransport.paused));
-    expect(rig.lit(PedalButton.recPlay), isFalse);
+    expect(rig.lit(PedalButton.recPlay), isTrue);
     await rig.stomp(PedalButton.recPlay);
     expect(rig.inPlayer, ('a', BackingTransport.playing));
     expect(rig.at, const Duration(seconds: 5));

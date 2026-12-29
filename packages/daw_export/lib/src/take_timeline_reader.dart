@@ -231,7 +231,7 @@ class _TrackReplay {
         for (final lane in t['lanes'] as List<dynamic>? ?? const []) {
           if (lane is! Map<String, dynamic>) continue;
           final l = (lane['lane'] as num?)?.toInt();
-          if (l == null || track.pans.containsKey(l)) continue;
+          if (l == null || !track.listed.add(l)) continue;
           track.pans[l] = (lane['pan'] as num?)?.toDouble() ?? 0;
           if (arm && (lane['muted'] as bool? ?? false)) track.muted.add(l);
         }
@@ -257,8 +257,8 @@ class _TrackReplay {
             channel: channel,
             name: trackNameOf(manifest, channel),
             lanes: [
-              for (final lane in t.pans.keys.toList()..sort())
-                TakeLane(lane: lane, pan: t.pans[lane]!),
+              for (final lane in t.lanes.toList()..sort())
+                TakeLane(lane: lane, pan: t.pans[lane] ?? 0),
             ],
             playing: t.playing.ranges,
             sounding: t.sounding.ranges,
@@ -286,16 +286,34 @@ class _TrackReplay {
         _tracks[channel]?.mute(0, on: _f32(e, 4) != 0);
       case _setLaneMute:
         _tracks[channel]?.mute(_i32(e, 4), on: _f32(e, 8) != 0);
+      case _setLaneCount:
+        _tracks[channel]?.count = _i32(e, 8);
       case _setLanePan:
+        // A track's pan is logged for every lane it could have.
         final track = _tracks[channel];
         if (track != null && !track.playing.begun) {
           track.pans[_i32(e, 4)] = _f32(e, 8);
         }
-      case _recordEnd:
+      case _recordStart:
+        // A take starts unmuted, and only a lane still muted logs that.
         _tracks[channel]
-          ?..filled = true
-          ..running = true;
-      case _clear || _undoToEmpty:
+          ?..muted.clear()
+          ..ending = null;
+      case _recordEnd:
+        // Without edges, the Stop or Clear that ended the take came first.
+        final track = _tracks[channel];
+        final ending = logsEdges ? null : track?.ending;
+        track
+          ?..filled = ending != _clear
+          ..running = ending == null;
+      case _clear:
+        // It unmutes every lane, which is not logged.
+        _tracks[channel]
+          ?..filled = false
+          ..running = false
+          ..muted.clear()
+          ..ending = _clear;
+      case _undoToEmpty:
         _tracks[channel]
           ?..filled = false
           ..running = false;
@@ -303,12 +321,18 @@ class _TrackReplay {
         // Any other state is no edge: the log lost what the track plays.
         switch (_i32(e, 8)) {
           case _statePlaying:
-            _tracks[channel]?.running = true;
+            _tracks[channel]
+              ?..filled = true
+              ..running = true;
           case _stateStopped:
-            _tracks[channel]?.running = false;
+            _tracks[channel]
+              ?..filled = true
+              ..running = false;
         }
       case _stop when !logsEdges:
-        _tracks[channel]?.running = false;
+        _tracks[channel]
+          ?..running = false
+          ..ending = _stop;
       case _play when !logsEdges:
         final track = _tracks[channel];
         if (track != null && track.filled) track.running = true;
@@ -317,13 +341,14 @@ class _TrackReplay {
 
   void _mark(int frame) {
     _tracks.forEach((channel, t) {
+      if (t.filled && t.count > t.mostLanes) t.mostLanes = t.count;
       t.playing.mark(frame, on: t.running);
       t.sounding.mark(
         frame,
         on:
             t.running &&
             (_soloed.isEmpty || _soloed.contains(channel)) &&
-            !t.pans.keys.every(t.muted.contains),
+            !t.mixed.every(t.muted.contains),
       );
     });
   }
@@ -336,10 +361,27 @@ class _Track {
   /// Whether it holds a loop now.
   bool filled = false;
   bool running = false;
+
+  /// The Stop or Clear logged since its last take began, if any.
+  int? ending;
+
+  /// The lanes a snapshot lists: some it may not have had all the time.
+  final Set<int> listed = {};
+
+  /// The lanes it mixes now, 0 in a log from before their count was in it.
+  int count = 0;
+
+  /// The most lanes it mixed while it held a loop.
+  int mostLanes = 0;
   final Map<int, double> pans = {};
   final Set<int> muted = {};
   final _Ranges playing = _Ranges();
   final _Ranges sounding = _Ranges();
+
+  Iterable<int> get mixed => count > 0 ? Iterable.generate(count) : listed;
+
+  Iterable<int> get lanes =>
+      mostLanes > 0 ? Iterable.generate(mostLanes) : mixed;
 
   void mute(int lane, {required bool on}) =>
       on ? muted.add(lane) : muted.remove(lane);
@@ -386,6 +428,8 @@ const int _setLaneMute = 29;
 const int _undoToEmpty = 39;
 const int _setLanePan = 62;
 const int _setTrackSolo = 63;
+const int _setLaneCount = 74;
+const int _recordStart = 300;
 const int _recordEnd = 301;
 const int _loopLocked = 302;
 const int _perfArmed = 315;
