@@ -80,6 +80,40 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 The click stays on the loop's beat (SEG-318)
+
+With a tempo set, a first take was counted in whole bars, so 7 beats played at
+120 BPM became 8 and the click ran at 137 BPM over them. A take is now counted
+in whole beats (`le_grid_beats_for_loop`), in Multi, Sync and Band, and
+`loop_bars` is 0 when they are not whole bars. This changes D7 of the tempo
+plan.
+
+The other cases found in the five modes:
+
+- A grid rebuilt in the middle of a beat (the beat analysis answering, a tempo
+  change) sounded a click at once. It waits for its next beat.
+- In Free and Song the click restarted at every Record press, or ran at the
+  tempo beside a loop of another length. It counts from the loop that plays,
+  and goes on through the next take. A loop recorded before the tempo was set
+  has no say in it.
+- In Free and Song "First loop" clicked on later takes too.
+- With "Always", closing a first take on a beat could click twice.
+
+`test_engine_click_lock.h` compares the click with the loop frame by frame:
+every mode, 8 take lengths, 4 places to press Record on the next track, with
+"Recording" and "Always". A take closed off the beat is still divided evenly
+into its nearest whole beats, so the click drifts from its notes by up to about
+as much as the press was late or early. SEG-226 leaves out takes with a tempo
+set, so nothing covers this yet. The only loop cannot be
+halved at a kept tempo when it holds an odd number of beats, and the refusal
+says so; 7 beats used to pass as 8.
+
+On screen, a loop that is not whole bars gives its beats: on the readout's
+views, in the foot session preview and in the queued countdown. The readout's
+Time view counts its short last bar (1.1 to 2.3 for 7 beats) with three boxes,
+and the loop bar on the foot screens ends in a shorter segment. The track
+columns of the main stage still draw such a loop as one segment.
+
 ## December 2026 Record plays a take whose length is already set (SEG-317)
 
 With the second Rec/Play press set to Overdubs, that press on a later track

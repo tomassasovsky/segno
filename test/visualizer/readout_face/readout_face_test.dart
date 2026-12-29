@@ -6,6 +6,7 @@ import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face.dart';
 import 'package:segno/visualizer/readout_face/readout_pedals_view.dart';
+import 'package:segno/visualizer/readout_face/readout_time_view.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -60,6 +61,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The Time view's drawn beat boxes.
+  int boxes(WidgetTester tester) => tester
+      .widgetList<Container>(
+        find.descendant(
+          of: find.byType(ReadoutTimeView),
+          matching: find.byType(Container),
+        ),
+      )
+      .where((box) => (box.decoration! as BoxDecoration).color != null)
+      .length;
+
   group(ReadoutFace, () {
     testWidgets('the selected track shows its name, state and bars', (
       tester,
@@ -100,11 +112,18 @@ void main() {
     ) async {
       await pump(
         tester,
-        const PerformanceReadout(beat: 2, loopBar: 3, loopBars: 4, views: _all),
+        const PerformanceReadout(
+          beat: 2,
+          loopBar: 3,
+          loopBars: 4,
+          loopBeats: 16,
+          views: _all,
+        ),
         view: ReadoutView.time,
       );
       // The beat crosses 0-based; the figure counts from 1.
       expect(find.text('3.3'), findsOneWidget);
+      expect(boxes(tester), 4);
 
       await pump(
         tester,
@@ -112,6 +131,53 @@ void main() {
         view: ReadoutView.time,
       );
       expect(find.text('—'), findsOneWidget);
+    });
+
+    testWidgets('Time gives the short last bar of a 7-beat loop its beats', (
+      tester,
+    ) async {
+      for (final (bar, count) in [(1, 4), (2, 3)]) {
+        await pump(
+          tester,
+          PerformanceReadout(beat: 2, loopBar: bar, loopBeats: 7, views: _all),
+          view: ReadoutView.time,
+        );
+        expect(find.text('$bar.3'), findsOneWidget);
+        expect(find.textContaining('7 beats'), findsOneWidget);
+        expect(boxes(tester), count);
+      }
+    });
+
+    testWidgets('every view gives a 7-beat track its beats', (tester) async {
+      const track = ReadoutTrack(
+        channel: 0,
+        name: 'Intro',
+        state: 'playing',
+        beats: 7,
+      );
+      for (final view in [
+        ReadoutView.selectedTrack,
+        ReadoutView.tracks,
+        ReadoutView.song,
+      ]) {
+        await pump(
+          tester,
+          const PerformanceReadout(
+            selected: track,
+            tracks: [track],
+            song: true,
+            views: ReadoutViews(
+              shown: [
+                ReadoutView.selectedTrack,
+                ReadoutView.tracks,
+                ReadoutView.song,
+              ],
+            ),
+          ),
+          view: view,
+        );
+        expect(find.text('7 beats'), findsOneWidget, reason: view.name);
+      }
     });
 
     testWidgets('Song marks the section that sounds and the one queued', (

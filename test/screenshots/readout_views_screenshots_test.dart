@@ -154,6 +154,7 @@ void main() {
     beat: 1,
     loopBar: 3,
     loopBars: 4,
+    loopBeats: 16,
     countInBeatsLeft: countIn,
     song: song,
     songNow: song ? 0 : -1,
@@ -165,6 +166,32 @@ void main() {
     tuner: tuner,
     pedals: pedalsOf(mode, words: words),
     levels: levels,
+  );
+
+  /// A loop of 7 beats in 4/4, whose last bar is short.
+  PerformanceReadout beatsReadout({required int bar}) => PerformanceReadout(
+    tracks: const [
+      ReadoutTrack(
+        channel: 0,
+        name: 'Intro',
+        state: 'playing',
+        beats: 7,
+        progress: 0.62,
+      ),
+      ReadoutTrack(
+        channel: 1,
+        name: 'Verse',
+        state: 'overdubbing',
+        beats: 7,
+        progress: 0.62,
+      ),
+      ReadoutTrack(channel: 2, name: 'Chorus', state: 'stopped', beats: 7),
+      ReadoutTrack(channel: 3, name: 'Track 4', state: 'empty'),
+    ],
+    beat: 2,
+    loopBar: bar,
+    loopBeats: 7,
+    views: views,
   );
 
   late ValueNotifier<WaveformFrame> frame;
@@ -232,6 +259,9 @@ void main() {
     ),
     'tracks': (readout(), ReadoutView.tracks),
     'time': (readout(), ReadoutView.time),
+    'time_beats_first_bar': (beatsReadout(bar: 1), ReadoutView.time),
+    'time_beats_last_bar': (beatsReadout(bar: 2), ReadoutView.time),
+    'tracks_beats': (beatsReadout(bar: 2), ReadoutView.tracks),
     'song': (
       readout(song: true, songNext: 1, songBeatsLeft: 9),
       ReadoutView.song,

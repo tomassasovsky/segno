@@ -7510,6 +7510,10 @@
     "@footLengthIncompatible": {
         "description": "Foot Multiply / Divide: the engine refused the length as incompatible with the rig."
     },
+    "footLengthOddBeats": "A loop with an odd number of beats can't be halved.",
+    "@footLengthOddBeats": {
+        "description": "Foot Divide: the loop is an odd number of beats, so its half is not whole beats."
+    },
     "footLengthCapacity": "The doubled loop would be longer than the loop memory.",
     "@footLengthCapacity": {
         "description": "Foot Multiply / Divide: Double refused for capacity."

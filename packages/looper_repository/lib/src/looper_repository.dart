@@ -12689,7 +12689,7 @@ class LooperRepository {
 
   /// Stages a stopped Follow tempo vector or requests one callback-confirmed
   /// vector (#1179): [defaultFollow] every track inherits, [trackOverrides]
-  /// per track (absent inherits). With content on a bar grid and a
+  /// per track (absent inherits). With content on a beat grid and a
   /// following track, a song-tempo change retimes the recorded tracks
   /// ([LooperState.tempoFollow]).
   EngineResult setFollowTempoSettings({

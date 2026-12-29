@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -6,7 +8,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 
 /// The Time view (SEG-237, `Readout views`): the bar and beat of the loop,
-/// large, the loop's length, and a box per beat of the bar.
+/// large, the loop's length, and a box per beat of the bar: fewer in the last
+/// bar of a loop that is not whole bars.
 class ReadoutTimeView extends StatelessWidget {
   /// Creates a [ReadoutTimeView].
   const new({required this.readout, super.key});
@@ -19,6 +22,12 @@ class ReadoutTimeView extends StatelessWidget {
     final l10n = context.l10n;
     final grid = readout.loopBar > 0;
     final beat = readout.beat + 1;
+    final beatsInBar = grid
+        ? math.min(
+            readout.tsNum,
+            readout.loopBeats - (readout.loopBar - 1) * readout.tsNum,
+          )
+        : readout.tsNum;
     final muted = readoutText(context, 34, color: context.stagePalette.muted);
     return Stack(
       fit: StackFit.expand,
@@ -58,7 +67,11 @@ class ReadoutTimeView extends StatelessWidget {
                             children: [
                               TextSpan(text: '${l10n.readoutTimeOf} '),
                               TextSpan(
-                                text: l10n.stageBarsFigure(readout.loopBars),
+                                text: readoutLength(
+                                  l10n,
+                                  bars: readout.loopBars,
+                                  beats: readout.loopBeats,
+                                ),
                                 style: muted.copyWith(
                                   color: context.stagePalette.ink,
                                   fontWeight: FontWeight.w700,
@@ -80,7 +93,9 @@ class ReadoutTimeView extends StatelessWidget {
                       child: Container(
                         height: 72,
                         decoration: BoxDecoration(
-                          color: !grid
+                          color: b > beatsInBar
+                              ? null
+                              : !grid
                               ? context.readoutPalette.well
                               : b == beat
                               ? context.readoutPalette.playing

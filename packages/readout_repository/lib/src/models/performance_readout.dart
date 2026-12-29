@@ -48,6 +48,7 @@ class ReadoutTrack extends Equatable {
     this.primary = false,
     this.defaultName = false,
     this.bars = 0,
+    this.beats = 0,
     this.captureBar = 0,
     this.captureOfBars = 0,
     this.captureSeconds = 0,
@@ -64,6 +65,7 @@ class ReadoutTrack extends Equatable {
     primary: map['primary'] as bool? ?? false,
     defaultName: map['defaultName'] as bool? ?? false,
     bars: map['bars'] as int? ?? 0,
+    beats: map['beats'] as int? ?? 0,
     captureBar: map['captureBar'] as int? ?? 0,
     captureOfBars: map['captureOfBars'] as int? ?? 0,
     captureSeconds: map['captureSeconds'] as int? ?? 0,
@@ -91,8 +93,12 @@ class ReadoutTrack extends Equatable {
   /// [name] is the track's default identity, nobody having renamed it.
   final bool defaultName;
 
-  /// Whole bars across the track, `0` when nothing counts them.
+  /// Whole bars across the track, `0` when nothing counts them or its beats
+  /// do not make whole bars ([beats]).
   final int bars;
+
+  /// Whole beats across the track, `0` when nothing counts them.
+  final int beats;
 
   /// While the track records, its take's count (#1936; see
   /// [ReadoutCaptureCount]):
@@ -132,6 +138,7 @@ class ReadoutTrack extends Equatable {
     'primary': primary,
     'defaultName': defaultName,
     'bars': bars,
+    'beats': beats,
     'captureBar': captureBar,
     'captureOfBars': captureOfBars,
     'captureSeconds': captureSeconds,
@@ -148,6 +155,7 @@ class ReadoutTrack extends Equatable {
     primary,
     defaultName,
     bars,
+    beats,
     captureBar,
     captureOfBars,
     captureSeconds,
@@ -202,6 +210,7 @@ class PerformanceReadout extends Equatable {
     this.beat = 0,
     this.loopBar = 0,
     this.loopBars = 0,
+    this.loopBeats = 0,
     this.countInBeatsLeft = 0,
     this.song = false,
     this.songNow = -1,
@@ -240,6 +249,7 @@ class PerformanceReadout extends Equatable {
       beat: map['beat'] as int? ?? 0,
       loopBar: map['loopBar'] as int? ?? 0,
       loopBars: map['loopBars'] as int? ?? 0,
+      loopBeats: map['loopBeats'] as int? ?? 0,
       countInBeatsLeft: map['countInBeatsLeft'] as int? ?? 0,
       song: map['song'] == true,
       songNow: map['songNow'] as int? ?? -1,
@@ -300,8 +310,13 @@ class PerformanceReadout extends Equatable {
   /// The bar of the loop that plays, `1`-based, or `0` with no bar grid.
   final int loopBar;
 
-  /// Whole bars in the loop, or `0` with no bar grid.
+  /// Whole bars in the loop, or `0` with no bar grid or with beats that do
+  /// not make whole bars ([loopBeats]).
   final int loopBars;
+
+  /// Beats in the loop, or `0` with no bar grid. Its last bar is short when
+  /// they do not make whole bars.
+  final int loopBeats;
 
   /// The beats a running count-in has left, `0` with none.
   final int countInBeatsLeft;
@@ -315,7 +330,8 @@ class PerformanceReadout extends Equatable {
   /// The Song section waiting for the sounding one's end, or `-1`.
   final int songNext;
 
-  /// Whole bars the sounding section has left, counting the one that plays.
+  /// Bars the sounding section has left, counting the one that plays and a
+  /// short last one.
   final int songBarsLeft;
 
   /// Beats until the waiting section starts, `0` with none waiting.
@@ -355,6 +371,7 @@ class PerformanceReadout extends Equatable {
     'beat': beat,
     'loopBar': loopBar,
     'loopBars': loopBars,
+    'loopBeats': loopBeats,
     'countInBeatsLeft': countInBeatsLeft,
     'song': song,
     'songNow': songNow,
@@ -383,6 +400,7 @@ class PerformanceReadout extends Equatable {
     beat,
     loopBar,
     loopBars,
+    loopBeats,
     countInBeatsLeft,
     song,
     songNow,

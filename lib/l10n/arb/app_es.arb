@@ -2055,6 +2055,7 @@
     "footLengthFirstHalf": "Primera mitad",
     "footLengthLastHalf": "Segunda mitad",
     "footLengthIncompatible": "Esa duración no encaja con los otros bucles o con el tempo actual.",
+    "footLengthOddBeats": "Un bucle con un número impar de tiempos no se puede dividir por la mitad.",
     "footLengthCapacity": "El bucle duplicado superaría la memoria de bucles.",
     "footLengthBusy": "La pista está ocupada. Inténtalo de nuevo cuando termine.",
     "footLengthEmpty": "La pista no tiene grabación para duplicar ni dividir.",
