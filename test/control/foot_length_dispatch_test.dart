@@ -595,8 +595,8 @@ void main() {
     }
   });
 
-  test('halving an odd number of beats says so', () async {
-    final rig = await enter();
+  test('halving the only loop at an odd number of beats says so', () async {
+    final rig = await enter(recorded: {0});
     try {
       rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
         masterLengthFrames: 48000,
@@ -617,6 +617,35 @@ void main() {
       }
     } finally {
       await rig.close();
+    }
+  });
+
+  test('an odd number of beats is not blamed where it can be halved', () async {
+    for (final (recorded, mode) in [
+      ({0, 1}, le.LooperMode.sync),
+      ({0}, le.LooperMode.free),
+      ({0}, le.LooperMode.song),
+    ]) {
+      final rig = await enter(recorded: recorded);
+      try {
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          masterLengthFrames: 48000,
+          loopBars: 0,
+          loopBeats: 7,
+          looperMode: mode,
+        );
+        await _pump();
+        expect(readFootLengthTrack(rig.looper.state, 0).totalBeats, 7);
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper)
+              .edit(0, LengthEdit.firstHalf),
+          FootLengthRefusal.incompatible,
+          reason: mode.name,
+        );
+      } finally {
+        await rig.close();
+      }
     }
   });
 
