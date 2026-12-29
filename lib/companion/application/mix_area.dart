@@ -45,6 +45,7 @@ class MixArea extends BridgeArea {
     required this._instruments,
     required this._performance,
     required this._takeLocked,
+    required bool Function() shutsDown,
     required this._looksOf,
     required this._now,
     required this._log,
@@ -52,6 +53,7 @@ class MixArea extends BridgeArea {
          mix: _mix,
          looper: _looper,
          fxPersistence: _fxPersistence,
+         shutsDown: shutsDown,
        );
 
   /// The most gain a track takes. An input takes no more than 1.
@@ -148,7 +150,7 @@ class MixArea extends BridgeArea {
       playing: playing,
       // The lock reads the engine, so it is asked last.
       canPlay: canResume(state, takeLocked: false) && !_takeLocked(),
-      canStop: playing && !_recording(state),
+      canStop: _canStop(state),
       bpm: liveTempoOf(state),
       loopBpm: state.loopBpm,
       numerator: state.transport.tsNum,
@@ -220,15 +222,18 @@ class MixArea extends BridgeArea {
           InputKind.unknown => InputSource.unknown,
         };
 
-  /// Whether anything runs or is about to, so that Stop has something to end.
-  static bool _playing(LooperState state) =>
-      state.isPlaying ||
-      state.transport.countingIn ||
-      state.tracks.any((track) => track.pendingLaunch != null);
+  /// Whether anything runs or records, or is about to.
+  static bool _playing(LooperState state) => state.isPlaying || _canStop(state);
 
-  /// Whether a track records its first take, which Stop leaves alone.
-  static bool _recording(LooperState state) =>
-      state.tracks.any((track) => track.state == TrackState.recording);
+  /// Whether Stop has something to end. It leaves a first take alone.
+  static bool _canStop(LooperState state) =>
+      state.transport.countingIn ||
+      state.tracks.any(
+        (track) =>
+            track.isRunning ||
+            track.waitsToStart ||
+            track.pendingLaunch != null,
+      );
 
   /// The highest levels since the last call.
   LiveLevels levels() => _peaks.take(SoundRig.of(_looper.lastState));
@@ -425,13 +430,13 @@ class MixArea extends BridgeArea {
     return next == null ? CommandReason.noRoom : null;
   }
 
-  /// Sets the tempo.
+  /// Sets the tempo, or clears it with 0.
   Future<CommandAnswer> setTempo(SetTempo command) async {
     final bpm = command.bpm;
     final (slowest, fastest) = kTempoRange;
     final state = _looper.state;
     final refused =
-        _outside(bpm, from: slowest, to: fastest) ??
+        (bpm == 0 ? null : _outside(bpm, from: slowest, to: fastest)) ??
         (_fxPersistence.sessionTransitionActive
             ? CommandReason.sessionBusy
             : clockOwnsTempo(state)
@@ -442,7 +447,9 @@ class MixArea extends BridgeArea {
     if (refused != null) return CommandAnswer.refused(refused);
     CommandReason? unsaved;
     try {
-      final result = await _tempo.setTempo(bpm);
+      final result = bpm == 0
+          ? await _tempo.clearTempo()
+          : await _tempo.setTempo(bpm);
       if (!result.isOk) return answerOf(result);
     } on Object catch (error, stack) {
       // It saves last, so the tempo is heard all the same.
@@ -467,20 +474,30 @@ class MixArea extends BridgeArea {
         : const CommandAnswer.refused(CommandReason.notReady);
   }
 
-  /// Stops everything that plays, or ends a count-in.
+  /// Stops everything that plays, or ends a count-in. A first take goes on.
   Future<CommandAnswer> stop() async {
     final state = _looper.state;
-    if (_recording(state)) {
-      return const CommandAnswer.refused(CommandReason.wouldInterrupt);
+    if (!_canStop(state)) {
+      return _playing(state)
+          ? const CommandAnswer.refused(CommandReason.wouldInterrupt)
+          : const CommandAnswer.ok();
     }
-    if (!_playing(state)) return const CommandAnswer.ok();
     // It stops what the last poll showed, which misses a loop closed since.
-    await rigShows(_looper, (state) => _playing(state) && !_recording(state));
+    final running = _runningOf(state);
+    await rigShows(
+      _looper,
+      (state) => _canStop(state) && _runningOf(state).containsAll(running),
+    );
     _control.parkAll();
-    return await rigShows(_looper, (state) => !_playing(state))
+    return await rigShows(_looper, (state) => !_canStop(state))
         ? const CommandAnswer.ok()
         : const CommandAnswer.refused(CommandReason.notReady);
   }
+
+  static Set<int> _runningOf(LooperState state) => {
+    for (final track in state.tracks)
+      if (track.isRunning) track.channel,
+  };
 
   List<int> _membersOf(int input) =>
       _looper.lastState.inputSetup.membersOf(input);

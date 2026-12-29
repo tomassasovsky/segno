@@ -26,11 +26,22 @@ class ScriptedEdits extends Fake implements EditRepository {
   /// Whether a file is missing.
   bool isMissingFile = false;
 
+  /// What reading the saved edit, and a picture, wait for.
+  Future<void> Function() onOpen = () async {};
+  Future<void> Function() onPicture = () async {};
+
+  /// How often the saved edit was read.
+  int opens = 0;
+
   final List<TakeEdit> saved = [];
   final List<({TakeEdit edit, double from, EditLoop? loop, bool click})>
   played = [];
   final List<({TakeEdit edit, EditLoop? loop, bool click})> changed = [];
   int stops = 0;
+
+  /// What [play] waits for, as it does for its files.
+  Future<void>? opening;
+  bool _plays = false;
 
   final StreamController<double?> _column = StreamController.broadcast(
     sync: true,
@@ -47,8 +58,12 @@ class ScriptedEdits extends Fake implements EditRepository {
 
   @override
   Future<TakeEdit?> open(EditSource source) async {
+    opens++;
     if (isUnreadable) throw EditDocumentException(source.takeId);
-    return edit;
+    // What is saved while it reads comes too late.
+    final read = edit;
+    await onOpen();
+    return read;
   }
 
   @override
@@ -66,7 +81,11 @@ class ScriptedEdits extends Fake implements EditRepository {
     TakeEdit edit, {
     required int track,
     bool dry = false,
-  }) async => pictureOf(track, dry: dry);
+  }) async {
+    final picture = pictureOf(track, dry: dry);
+    await onPicture();
+    return picture;
+  }
 
   @override
   Future<void> prepare(TakeEdit edit) async => _open(edit);
@@ -79,6 +98,8 @@ class ScriptedEdits extends Fake implements EditRepository {
     bool click = false,
   }) async {
     _open(edit);
+    if (opening case final opening?) await opening;
+    _plays = true;
     played.add((edit: edit, from: fromColumn, loop: loop, click: click));
   }
 
@@ -95,7 +116,9 @@ class ScriptedEdits extends Fake implements EditRepository {
   @override
   Future<void> stop() async {
     stops++;
-    heardAt(null);
+    // As the real one: it says nothing when nothing played yet.
+    if (_plays) heardAt(null);
+    _plays = false;
   }
 
   void _open(TakeEdit edit) {
@@ -112,6 +135,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
 
   /// The channels whose dry stems were asked for.
   final List<int> asked = [];
+
+  /// The takes whose tracks are to be got again.
+  final List<String> lacking = [];
   int pauses = 0;
   int stops = 0;
 
@@ -162,6 +188,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
 
   @override
   Future<void> share(List<String> paths) async => shared.addAll(paths);
+
+  @override
+  Future<void> lacksTracks(String takeId) async => lacking.add(takeId);
 
   @override
   Future<void> stopDownload() async {

@@ -34,6 +34,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -71,6 +72,7 @@ class AppRuntime {
     ({CompanionRepository repository, FxCatalogueRepository fxCatalogue})?
     companion,
   }) : _looper = repository {
+    _settings = settings;
     fxPersistence = FxChainPersistence(looper: repository);
     fxEdits = FxEdits(
       looper: repository,
@@ -106,6 +108,7 @@ class AppRuntime {
       settings: settings,
     );
     tuner = TunerSettings(settings: settings);
+    transport = TrackTransportSettings(settings: settings);
     backingSettings = BackingSettings(
       log: AppLog.sink,
       repository: repository,
@@ -170,6 +173,7 @@ class AppRuntime {
     looper = LooperBloc(
       repository: repository,
       settings: settings,
+      transport: transport,
       mixSettings: mix,
       fxPersistence: fxPersistence,
       takeLocked: () => takeLocked,
@@ -194,7 +198,9 @@ class AppRuntime {
         instruments: this.instruments,
       ),
       fadeSettings: fade,
+      loopQuantize: playback.loopQuantizeOwner,
       tunerSettings: tuner,
+      transport: transport,
       pedal: pedal,
       performance: performance,
       controller: controllers,
@@ -254,7 +260,10 @@ class AppRuntime {
       controls: sessions.controls,
       guards: guards,
     );
-    backingView = BackingCubit(player: backingPlayer);
+    backingView = BackingCubit(
+      player: backingPlayer,
+      sessionBlocked: () => fxPersistence.sessionTransitionActive,
+    );
     backingMixView = BackingMixCubit(settings: backingSettings);
     _companion = companion == null
         ? null
@@ -277,6 +286,7 @@ class AppRuntime {
               sessionControls: sessions.controls,
               performance: performance,
               takeLocked: () => takeLocked,
+              shutsDown: () => shutsDown,
               log: AppLog.sink,
             ),
           );
@@ -304,6 +314,9 @@ class AppRuntime {
   /// The tuner's appliance preferences, read by the reading and the foot
   /// Tuner.
   late final TunerSettings tuner;
+
+  /// How tracks start and stop, read by every control that does either.
+  late final TrackTransportSettings transport;
 
   /// The backing mix and click pan owners, and the player's one owner
   /// (#1200), with the cubit that presents it.
@@ -361,6 +374,7 @@ class AppRuntime {
   _companion;
 
   final LooperRepository _looper;
+  late final SettingsRepository _settings;
   bool _closing = false;
   Future<void>? _startFuture;
   Future<void>? _closeFuture;
@@ -375,6 +389,10 @@ class AppRuntime {
       fxPersistence.sessionTransitionActive ||
       _looper.state.status.starting;
 
+  /// Whether the last save runs or is done: a change from now on would be
+  /// heard and never kept. It ends when the player stays on.
+  bool get shutsDown => _closing || power.state.isShuttingDown;
+
   /// Starts independent restores together; callers can observe load failures.
   Future<void> start() {
     if (_closing) return Future<void>.value();
@@ -385,6 +403,7 @@ class AppRuntime {
       timing.load(),
       fade.load(),
       tuner.load(),
+      transport.load(),
       backingSettings.load(),
       backingPlayer.start(),
       ?instruments?.load(),
@@ -440,6 +459,21 @@ class AppRuntime {
     if (await owners.flush() case final failure?) {
       throw StateError('${failure.key.name} was not confirmed');
     }
+    await _writeSettings();
+  }
+
+  /// How long the end of the app waits for the drive to take the settings. A
+  /// write takes a fraction of it; a full or dead drive takes none.
+  static const Duration settingsWriteLimit = Duration(seconds: 2);
+
+  /// Puts the last changes on the drive. One that does not take them never
+  /// keeps Segno on.
+  Future<void> _writeSettings() async {
+    try {
+      await _settings.flush().timeout(settingsWriteLimit);
+    } on Exception catch (error) {
+      AppLog.warn('shutdown: the last settings were not saved: $error');
+    }
   }
 
   /// Stops ingress immediately, then disposes owners in dependency order.
@@ -484,6 +518,7 @@ class AppRuntime {
       backingSettings.close,
       fade.close,
       tuner.close,
+      transport.close,
       ?instruments?.close,
       timing.close,
       record.close,
@@ -492,6 +527,7 @@ class AppRuntime {
       mix.close,
       fxEdits.close,
       fxPersistence.close,
+      _writeSettings,
     ]) {
       try {
         await dispose();

@@ -28,7 +28,13 @@ void main() {
   group('$TakesArea over the native engine', () {
     late CompanionRig rig;
 
-    setUp(() async => rig = await CompanionRig.boot());
+    setUp(() async {
+      // Widget tests in the same run answer every request with 400.
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      rig = await CompanionRig.boot();
+    });
 
     TakesInfo? shown() =>
         rig.bridge.view(
@@ -87,15 +93,15 @@ void main() {
       await rig.record(0);
       expect(await rig.performance.arm(), EngineResult.ok);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      final states = <StemsStatus>{};
+      // They can be made before the takes are listed.
+      rig.engine.holdStems = true;
       await rig.performance.disarmAndFinalize();
-      await rig.until(() {
-        if (shown()?.items.firstOrNull?.stems case final stems?) {
-          states.add(stems);
-        }
-        return states.contains(StemsStatus.ready);
-      }, what: 'stems');
-      expect(states, contains(StemsStatus.coming));
+      StemsStatus? stems() => shown()?.items.firstOrNull?.stems;
+      await rig.until(() => stems() != null, what: 'take');
+      expect(stems(), StemsStatus.coming);
+
+      rig.engine.makeStems();
+      await rig.until(() => stems() == StemsStatus.ready, what: 'stems');
     });
 
     test('serves the files of a take, and none of one that is gone', () async {

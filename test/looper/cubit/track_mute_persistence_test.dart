@@ -203,7 +203,7 @@ void main() {
       return bloc;
     }
 
-    test('mute after failed startup preserves unrestored lane FX', () async {
+    test('mute after failed startup keeps the saved lane FX', () async {
       repository.stopEngine();
       engine.startResult = le.EngineResult.invalid;
       final encoded = encodeFxChain(
@@ -231,7 +231,8 @@ void main() {
         mixSettings: mix,
       );
       expect(boot.started, isFalse);
-      expect(repository.laneEffects(0, 0), isEmpty);
+      // Staged for the interface that opens later.
+      expect(repository.laneEffects(0, 0).single.slotId, 'saved-drive');
       expect(mute(muted: true), EngineResult.ok);
       await fx.flush();
       expect(await settings.loadLaneMute(0, 0), isTrue);

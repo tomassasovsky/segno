@@ -37,16 +37,20 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page: merged 2026-12-29 (#2411). p6, the foot mode with its note marks, from the approved drawing (#2374): in review. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p6` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
-| SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. In review: a footswitch for a whole track or input, which on a track also turns the effects its take brought. Left: the captions and shortcuts the owner has yet to decide on | in-review | needs-merge | `feat/whole-board-footswitch` |
+| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
+| SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Also merged: a footswitch for a whole track or input, which on a track also turns the effects its take brought. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 the faults a player can meet: merged (#2178); p2 High contrast on the new screens: merged (#2179); then the structure work, for the owner to plan | plan | needs-plan-approval | `master` |
 | SEG-251 | Smooth animations on the console: still artwork drawn once, the driver and the display program no longer wait on writes nobody reads, the saved refresh rate applied from startup, the Sound page's pictures made ahead and kept, and the instrument presets read once instead of at every start. p2: a page opens and closes as one picture, and the kernel's display driver no longer holds the main screen's pictures for the readout's refresh. p3: Sound's opening frame draws less, and its pedals stand in the picture its page comes in as. p4: a pedal opening close up leaves the bottom row alone, and its sharp picture is taken a strip a frame. p5: Dart clears its memory after a movement and not during it, and a pedal's close-up is prepared unseen while the board is at rest. p6: the GPU driver no longer waits or has memory zeroed in the first pictures of a movement (merged; its first run on the console and the measurement are left) | in-review | agent-merges | `master` |
 | SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
+| SEG-115 | LED ceilings. The pills merged (#2406, console firmware 2.18); the ring peaks at 255 without the v2 cap (#1999, ring firmware 1.5), tried on the console with its 16 AWG trunk and approved. Left: the one-hour heat check on J3, the pill connectors and the ring cup | in-review | needs-hardware | `claude/led-ceilings-SEG-115` |
 | SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Tried on the console and approved, curve kept. Left: the carrier's pull request, and a full image so the console keeps it | in-review | needs-hardware | `feat/veml7700-light-sensor` |
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
+| SEG-300 | Loops and Undo steps never fill the RAM (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`): today the kernel ends the app when they do. p1 one rule for free memory, which drops the oldest Undo steps; p2 a save that holds one recording at a time (moved from SEG-288); p3 a take ends where the memory ends. Plan approved 2026-12-26, p1 in build | build | agent-merges | `fix/loop-memory-limit-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -71,8 +75,9 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
+| SEG-319 | A faceplate with both screens and the LED ring screwed to it, so the screen towers leave the base (segno-hardware, stacked on its PR 30). Designed and checked in CAD; waits for the owner's approval, then a countersink test on an offcut and a test print of the ring parts | plan | needs-plan-approval | `feat/faceplate-screw-mounts` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb`, stacked on it | build | needs-merge | `feat/ableton-hybrid-reverb` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order | build | needs-merge | `feat/ableton-rack-chains` |
 
 ---
 
@@ -103,6 +108,68 @@ or against a real console yet: the checks to do are in `docs/COMPANION.md`.
   the Android app, and `companion-screenshots` the PNGs of its pages.
 
 ---
+
+## December 2026 Odd and random presses against the click and the tempo lock (SEG-320)
+
+`test_engine_click_storm.h` plays 46 written sequences and 12 random sessions
+in each of the five modes, and checks every frame: a click on every beat and
+nowhere else, a tempo that changes only when it is set, no press that moves the
+beat, a take that waited starting where it should. A failure prints its script.
+`SEGNO_STORM_SCRIPT="mode click tempo script"` runs one alone, and
+`SEGNO_STORM_SESSIONS=300` runs that many random sessions per mode. It runs at
+1 kHz without an external clock.
+
+It found two bugs, both fixed:
+
+- A tempo set or tapped while the first take recorded started the click at that
+  press, and it jumped when the loop closed. It counts from the take's start.
+- A tempo tapped after Undo had emptied the rig left the undone loop at its old
+  beat count, so Redo brought back a loop that clicked at the old tempo. A
+  typed tempo already recounted it.
+
+## December 2026 The click stays on the loop's beat (SEG-318)
+
+With a tempo set, a first take was counted in whole bars, so 7 beats played at
+120 BPM became 8 and the click ran at 137 BPM over them. A take is now counted
+in whole beats (`le_grid_beats_for_loop`), in Multi, Sync and Band, and
+`loop_bars` is 0 when they are not whole bars. This changes D7 of the tempo
+plan.
+
+The other cases found in the five modes:
+
+- A grid rebuilt in the middle of a beat (the beat analysis answering, a tempo
+  change) sounded a click at once. It waits for its next beat.
+- In Free and Song the click restarted at every Record press, or ran at the
+  tempo beside a loop of another length. It counts from the loop that plays,
+  and goes on through the next take. A loop recorded before the tempo was set
+  has no say in it.
+- In Free and Song "First loop" clicked on later takes too.
+- With "Always", closing a first take on a beat could click twice.
+
+`test_engine_click_lock.h` compares the click with the loop frame by frame:
+every mode, 8 take lengths, 4 places to press Record on the next track, with
+"Recording" and "Always". A take closed off the beat is still divided evenly
+into its nearest whole beats, so the click drifts from its notes by up to about
+as much as the press was late or early. SEG-226 leaves out takes with a tempo
+set, so nothing covers this yet. The only loop cannot be
+halved at a kept tempo when it holds an odd number of beats, and the refusal
+says so; 7 beats used to pass as 8.
+
+On screen, a loop that is not whole bars gives its beats: on the readout's
+views, in the foot session preview and in the queued countdown. The readout's
+Time view counts its short last bar (1.1 to 2.3 for 7 beats) with three boxes,
+and the loop bar on the foot screens ends in a shorter segment. The track
+columns of the main stage still draw such a loop as one segment.
+
+## December 2026 Record plays a take whose length is already set (SEG-317)
+
+With the second Rec/Play press set to Overdubs, that press on a later track
+in Multi went from recording into overdub and kept capturing, although the
+loop's length was already set. It now plays (`le_press_end_state`). So does a
+primary recorded again beside another loop in Sync and Band, which is always
+one loop long. A later take left alone still ends after one loop and goes on into overdub, and the
+first take and every other take in the other loop modes are unchanged. The stage's queued cue and
+the setting's help say the same.
 
 ## December 2026 The Volume pedal (SEG-285)
 
@@ -663,6 +730,79 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 drum racks and racks of several instruments (SEG-109)
+
+- An instrument plays a rack whose chains sound side by side, split over the
+  keys and velocities, and a drum rack's pads with their choke groups, sends
+  and returns, racks inside racks included. Of the 810 instrument racks
+  Live 12 Suite installs, 515 play, up from 493, and 47 of its 90 drum racks.
+- The rest need a device Segno does not have, the Drum Sampler first (48
+  racks), or Simpler with a warped or sliced sample (24 drum racks).
+- Chains whose effects play late are waited for, so what plays together
+  arrives together, as in Live. The rack as a whole is as late as its latest
+  chain.
+- Checked against Live's renders at 48 kHz: ranges of keys and velocities
+  -109 dB or better where nothing fades, pads -89 dB or better, and nine drum
+  kits with nothing random between -63 and -105 dB. A velocity that a fade
+  scales is rounded to a whole one here.
+- Simpler's best interpolation plays as Live's: a sample played faster keeps
+  what fits below half the sample rate and no more.
+- A one-shot whose fade-out outlasts its sample no longer plays twice too
+  loud.
+- Sessions keep a rack's chains and returns, and the samples of an effect's
+  impulse response (schema 30).
+- A rack's sound has no editor. Large racks have not been timed on the pedal.
+
+## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
+
+- Racks play Live's Multiband Dynamics and Grain Delay. Of the 810 instrument
+  racks Live 12 Suite installs, 493 play, up from 475.
+- Checked against Live's renders at 48 kHz: Multiband Dynamics is -73 dB or
+  better. Grain Delay is -88 dB or better where nothing is random and Live has
+  not paused it. Its random grains are checked against reference values with
+  the same random numbers: -92 dB or better, but for one preset (-68).
+- Live stops an effect while its input is silent, and Grain Delay's grains
+  with it. Here they go on, so after a pause a grain starts at another moment.
+- A rack whose Multiband Dynamics listens to another track, or plays what it
+  listens to, does not play.
+- They take 0.5% and 0.1% of one core of an M-series Mac. They have not been
+  timed on the pedal.
+
+## December 2026 both Auto Filters after an instrument (SEG-109)
+
+- Racks play Live's Auto Filter and the older one: ten kinds of filter, the
+  analogue circuits, the LFO, the envelope and the stepped modes. Of the 810
+  instrument racks Live 12 Suite installs, 475 play, up from 463.
+- Checked against Live's renders at 48 kHz with the LFO and envelope off:
+  -94 dB or better, but for the DFM circuit (-69), whose own hiss is random.
+- Live stops an effect while its input is silent, and its LFO with it. Here
+  both go on, so a filter that moves stands somewhere else after a pause.
+  Moving filters are checked against reference values instead: -84 dB or
+  better, but for DFM presets, a comb preset (-61) and the random waves.
+- While synced, the LFO keeps the tempo but not the place in the song.
+- High quality, an external side chain and the older filter's legacy mode are
+  not played, so a rack that uses one does not play.
+- The plain filters take up to 0.3% of one core of an M-series Mac, the
+  circuits up to 1.5%. They have not been timed on the pedal.
+
+## December 2026 five more of Live's effects after an instrument (SEG-109)
+
+- Racks play Overdrive, Pedal, the old Chorus, Auto Pan and Shifter. Of the
+  810 instrument racks Live 12 Suite installs, 463 play, up from 433.
+- Checked against Live's renders at 48 kHz: Overdrive is -114 dB or better
+  and Pedal -112, but for the later sounds of three distortion settings (-61
+  to -77). The old Chorus, Auto Pan and Shifter move with a wave of their
+  own, which stands somewhere else in every render of Live, so they are
+  checked over the first sound and against reference values: the Chorus is
+  -68 to -104, Shifter -53 or better but for one preset (-28) whose tone runs
+  a hair faster. What is random cannot match sample for sample.
+- Auto Pan with its LFO switched off holds the gain in the middle. Live's
+  gain grows without end there; none of its presets does that.
+- Shifter's MIDI pitch mode is not played, so a rack that uses it does not
+  play. None of Live's presets does.
+- Pedal takes up to 1.6% of one core of an M-series Mac, 5.6% oversampled;
+  the other four 0.3% or less. They have not been timed on the pedal.
 
 ## December 2026 Hybrid Reverb after an instrument (SEG-109)
 
@@ -3751,6 +3891,19 @@ a take's chains, where it used to hold each effect as it stood at arm.
   top bar has no room for is said whole on the readout, whose band grows
   over the readout for it, and a `detailed` message (a converted session's
   changes) stays 10 s.
+
+## December 2026 Each interface under its own name (SEG-316)
+
+- On the console the engine named every interface "Playback Device": miniaudio
+  opens the card a second time to read its name, which fails while we hold it
+  exclusively. The name now comes from `/proc/asound/cards`, as in the device
+  list, so input trims, pans, pairs, output settings, port names and the
+  record offset are saved for each interface on its own.
+- The first interface opened after the update takes over what was saved under
+  the shared name (`SettingsRepository`, `_adoptSharedSetup`), except the record
+  offset, which is measured again; an interface without a loopback keeps
+  using the old one until it has its own. The saved mix carries the mark that
+  this is done, and the old values stay for a rollback.
 
 ## December 2026 Startup lights (SEG-270)
 

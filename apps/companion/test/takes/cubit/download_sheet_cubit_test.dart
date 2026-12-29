@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:companion/takes/cubit/download_sheet_cubit.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,19 @@ void main() {
         takes.bytes = 1000;
         time.elapse(const Duration(seconds: 5));
         expect(cubit.state.bytes, 1000);
+      });
+    });
+
+    test('asks for the size once the tracks are ready', () {
+      console.list([item('a', stems: StemsStatus.coming)]);
+      run((time, cubit) {
+        expect(
+          cubit.state,
+          const DownloadSheetState(isOnline: true, stems: StemsStatus.coming),
+        );
+        console.list([item('a')]);
+        time.flushMicrotasks();
+        expect(cubit.state.bytes, 415000000);
       });
     });
 

@@ -29,24 +29,9 @@ void main() {
     });
 
     test('refuse what they did not write', () {
-      final device = _tablet.toJson();
       for (final json in <Map<String, Object?>>[
         {},
         {'enabled': 1, 'consoleId': null, 'devices': <Object?>[]},
-        {
-          'enabled': true,
-          'consoleId': null,
-          'devices': [1],
-        },
-        for (final broken in [
-          {...device}..remove('tokenHash'),
-          {...device, 'pairedAt': 'yesterday'},
-        ])
-          {
-            'enabled': true,
-            'consoleId': null,
-            'devices': [broken],
-          },
       ]) {
         expect(
           () => CompanionSettings.fromJson(json),
@@ -54,6 +39,23 @@ void main() {
           reason: '$json',
         );
       }
+    });
+
+    test('leave out only the devices that cannot be read', () {
+      final device = _tablet.toJson();
+      expect(
+        CompanionSettings.fromJson({
+          'enabled': true,
+          'consoleId': '9f8e',
+          'devices': [
+            1,
+            {...device}..remove('tokenHash'),
+            device,
+            {...device, 'pairedAt': 'yesterday'},
+          ],
+        }),
+        CompanionSettings(enabled: true, consoleId: '9f8e', devices: [_tablet]),
+      );
     });
   });
 

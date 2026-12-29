@@ -16,7 +16,19 @@ class PlayheadCubit extends Cubit<double> {
 
   late final StreamSubscription<double?> _column;
 
+  FrameRange? _kept;
+
   void goTo(double column) => emit(column);
+
+  /// Stays at its place in a take without loops when another stretch of it,
+  /// [kept], is its only column.
+  void keepIn(FrameRange kept) {
+    final before = _kept;
+    _kept = kept;
+    if (before == null || before == kept) return;
+    final place = before.from + state * (before.to - before.from);
+    emit(((place - kept.from) / (kept.to - kept.from)).clamp(0.0, 1.0));
+  }
 
   @override
   Future<void> close() async {

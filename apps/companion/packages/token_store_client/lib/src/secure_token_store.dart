@@ -28,11 +28,11 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<void> write(String consoleId, String token) =>
-      _change(() => _storage.write(key: _keyOf(consoleId), value: token));
+      _orThrow(() => _storage.write(key: _keyOf(consoleId), value: token));
 
   @override
   Future<void> delete(String consoleId) =>
-      _change(() => _storage.delete(key: _keyOf(consoleId)));
+      _orThrow(() => _storage.delete(key: _keyOf(consoleId)));
 
   // Asked twice at once, it still makes one id. A try that failed is not kept.
   @override
@@ -51,24 +51,18 @@ class SecureTokenStore implements TokenStore {
     final id = base64Url.encode([
       for (var i = 0; i < 18; i++) random.nextInt(256),
     ]);
-    await _change(() => _storage.write(key: _installKey, value: id));
+    await _orThrow(() => _storage.write(key: _installKey, value: id));
     return id;
   }
 
-  /// A secret that cannot be read is as good as none: a restored device has the
-  /// data and not the key to it.
-  Future<String?> _read(String key) async {
-    try {
-      return await _storage.read(key: key);
-    } on Exception {
-      return null;
-    }
-  }
+  // Null only when there is none. What a restored device has no key to is
+  // deleted by the plugin itself, so an error here can be over the next time.
+  Future<String?> _read(String key) => _orThrow(() => _storage.read(key: key));
 
   // The error of the system can hold what it was given, so it goes no further.
-  Future<void> _change(Future<void> Function() change) async {
+  static Future<T> _orThrow<T>(Future<T> Function() action) async {
     try {
-      await change();
+      return await action();
     } on Exception {
       throw const TokenStoreException();
     }

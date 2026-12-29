@@ -202,6 +202,58 @@ void main() {
       expect(rendered, [dir, null]);
     });
 
+    test('says a take got a DAW project, and lost it', () async {
+      final dir = take('perf-20261006-201500');
+      final sidecar = File('$dir/performance.json');
+      final bare = sidecar.readAsStringSync();
+      sidecar.writeAsStringSync(
+        jsonEncode({
+          ...jsonDecode(bare) as Map<String, dynamic>,
+          'disarmSnapshot': {
+            'tracks': [
+              {
+                'channel': 0,
+                'state': 'playing',
+                'volume': 1,
+                'muted': false,
+                'multiple': 1,
+                'lanes': [
+                  {
+                    'lane': 0,
+                    'lenFrames': 1,
+                    'deferred': false,
+                    'pcmRef': 'loops/track0-lane0.wav',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+      File('$dir/stems/stems.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{}');
+      await follow();
+
+      await repo.writeDawProject(dir);
+      await settle();
+      expect(lists.last.single.hasDawProject, isTrue);
+      expect(lists, hasLength(2));
+
+      await repo.writeDawProject(dir);
+      await settle();
+      expect(lists, hasLength(2));
+
+      sidecar.writeAsStringSync(bare);
+      // A take with nothing recorded gets no project.
+      for (final part in Directory(dir).listSync().whereType<File>()) {
+        if (part.path.endsWith('.wav')) part.deleteSync();
+      }
+      await repo.writeDawProject(dir);
+      await settle();
+      expect(lists.last.single.hasDawProject, isFalse);
+    });
+
     test('hears the end of a render that ran before anyone listened', () async {
       final dir = take('perf-20261006-201500');
       engine.renderProgressAfterBegin = rendering;
@@ -318,6 +370,23 @@ void main() {
         repo.companionFiles(capture).where((f) => f.startsWith('stems')),
         isEmpty,
       );
+    });
+
+    test('leaves the stems out when a render lost one of them', () async {
+      final dir = take('perf-20261006-201500', files: stems);
+      File('$dir/stems/stems.json').writeAsStringSync(
+        '{"version":1,"lanes":[{"channel":0,"lane":0,'
+        '"dry":"stems/dry/track0-lane0.wav"}],"partial":true}',
+      );
+
+      final capture = await only();
+
+      expect(capture.stemsReady, isFalse);
+      expect(
+        repo.companionFiles(capture).where((f) => f.startsWith('stems')),
+        isEmpty,
+      );
+      expect(repo.stemsRendered(dir), isTrue);
     });
 
     test('never lists a link, to a file or to a folder', () async {

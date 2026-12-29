@@ -5,6 +5,7 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/companion/application/beat_area.dart';
+import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 
@@ -161,7 +162,11 @@ void main() {
             await rig.run(
               SetKitSound(kit: first.id, sound: 'electronic-drums'),
             ),
-            _ok,
+            isA<CommandAnswer>().having(
+              (answer) => answer.status,
+              'status',
+              ResultStatus.ok,
+            ),
           );
           expect(shown(rig).kits.first.sound, 'electronic-drums');
           expect(shown(rig).kits.last.sound, 'drums');
@@ -188,6 +193,25 @@ void main() {
 
         expect(await rig.run(SetKitSound(kit: id, sound: 'drums')), _ok);
         expect(params(), changed);
+
+        // Another sound, taken back, is as the player had set it.
+        final other = SetKitSound(kit: id, sound: 'electronic-drums');
+        final chosen = await rig.run(other);
+        expect(await rig.run(UndoEdit(chosen.undo!)), _ok);
+        expect(shown(rig).kits.single.sound, 'drums');
+        expect(params(), changed);
+        expect(
+          await rig.run(UndoEdit(chosen.undo!)),
+          _refused(CommandReason.notFound),
+        );
+
+        // Not once someone gave the kit yet another one.
+        final again = await rig.run(other);
+        await rig.runtime.instruments!.chooseSound(id, 'drums');
+        expect(
+          await rig.run(UndoEdit(again.undo!)),
+          _refused(CommandReason.notFound),
+        );
       });
 
       test('are refused for want of a sound, a kit, room or time', () async {
@@ -252,6 +276,7 @@ void main() {
           tempo: rig.runtime.tempo,
           timing: rig.runtime.timing,
           instruments: null,
+          undo: EditUndo(),
           takeLocked: () => false,
           log: rig.log.sink,
         );

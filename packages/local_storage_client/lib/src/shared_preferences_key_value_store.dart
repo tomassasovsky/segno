@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A [KeyValueStore] backed by `shared_preferences` (the async, uncached API),
 /// persisted to the platform's native preferences store.
-class SharedPreferencesKeyValueStore implements KeyValueStore {
+class SharedPreferencesKeyValueStore extends KeyValueStore {
   /// Creates a [SharedPreferencesKeyValueStore], optionally with an injected
   /// [preferences] instance (useful for tests).
   new({SharedPreferencesAsync? preferences})

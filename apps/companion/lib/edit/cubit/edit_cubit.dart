@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:companion/edit/beat/beat_taps.dart';
+import 'package:companion/edit/edit_places.dart';
 import 'package:companion/edit/grid/edit_wave.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:equatable/equatable.dart';
@@ -90,7 +92,8 @@ class EditCubit extends Cubit<EditState> {
     }
     if (isClosed) return;
     if (edit == null || edit.tracks.isEmpty) {
-      return emit(const EditUnavailable(EditHindrance.broken));
+      emit(const EditUnavailable(EditHindrance.broken));
+      return await _getAgain();
     }
     emit(
       EditReady(name: folder.name, history: EditHistory(edit), notice: notice),
@@ -99,8 +102,20 @@ class EditCubit extends Cubit<EditState> {
       await _edits.prepare(edit);
     } on EditSourceException {
       // Play says it, to a player who wants to hear it.
+      await _getAgain();
     }
     await _draw();
+  }
+
+  /// Lets Takes offer the tracks again when the console can give them. A take
+  /// that is only here keeps what it has.
+  Future<void> _getAgain() async {
+    final takes = _console.value<TakesInfo>(StateKeys.takes)?.items ?? const [];
+    if (takes.any(
+      (take) => take.id == _takeId && take.stems == StemsStatus.ready,
+    )) {
+      await _takes.lacksTracks(_takeId);
+    }
   }
 
   /// [take] as it was played, with its trim and its balance.
@@ -286,10 +301,15 @@ class EditCubit extends Cubit<EditState> {
     if (access == null) {
       return _tell(EditNoticeKind.dryNeedsConsole, track: track);
     }
-    // One of another take, or of all of this one. There is one at a time, and
-    // it would not go on afterwards.
-    if (_download case TakeDownload(:final takeId, :final files)
-        when takeId != _takeId || files != null) {
+    // There is one at a time: another change waits, or another take or all of
+    // this one comes. One that ended for good is in nobody's way.
+    final isBusy = switch (_download) {
+      TakeDownload(halt: DownloadHalt.gone || DownloadHalt.space) => false,
+      TakeDownload(:final takeId, :final files) =>
+        takeId != _takeId || files != null,
+      null => false,
+    };
+    if (_waiting != null || isBusy) {
       return _tell(EditNoticeKind.dryBusy, track: track);
     }
     _waiting = (edit: edit, channel: channel!, move: move);
@@ -462,8 +482,9 @@ class EditCubit extends Cubit<EditState> {
     final ready = before.copyWith(isPlaying: true, clicked: () => clicked);
     final EditReady(:edit, :loop) = ready;
     emit(ready);
-    // The very end is a frame or two before the last column is over.
-    final isOver = from > edit.columns.length - .01;
+    // What was heard last is a frame of the screen before the end: with less
+    // than 50 ms left it is over.
+    final isOver = edit.length - edit.frameAt(from) < edit.sampleRate ~/ 20;
     try {
       await _edits.play(
         edit,
@@ -483,7 +504,13 @@ class EditCubit extends Cubit<EditState> {
     }
   }
 
-  Future<void> stop() => _edits.stop();
+  Future<void> stop() async {
+    // Nothing else says it when the files are still being opened.
+    _emitReady(
+      (ready) => ready.copyWith(isPlaying: false, clicked: () => null),
+    );
+    await _edits.stop();
+  }
 
   void toggleLoop() {
     _emitReady((ready) => ready.copyWith(isLooping: !ready.isLooping));

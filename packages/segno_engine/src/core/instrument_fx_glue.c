@@ -378,6 +378,11 @@ static void glu_process(void* d, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t glu_latency(int32_t sample_rate, const float* v) {
+  (void)sample_rate;
+  return v[LE_IFX_GLU_OVERSAMPLE] != 0.0f ? 32 : 0;
+}
+
 const le_inst_fx le_ifx_glue = {
     .id = LE_INST_FX_GLUE,
     .params = LE_IFX_GLU_PARAMS,
@@ -388,4 +393,5 @@ const le_inst_fx le_ifx_glue = {
     .set_values = glu_set_values,
     .reset = glu_reset,
     .process = glu_process,
+    .latency = glu_latency,
 };

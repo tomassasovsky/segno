@@ -28,6 +28,9 @@ class const TakeDetail({
 
   /// Opens the take to change it, once every track of it is here.
   required final VoidCallback onEdit,
+
+  /// Gets every track of it, and stays here.
+  required final VoidCallback onDownload,
   super.key,
 }) extends StatelessWidget {
   @override
@@ -60,13 +63,14 @@ class const TakeDetail({
         ),
       ),
     ],
-    child: TakeDetailView(take: take, onEdit: onEdit),
+    child: TakeDetailView(take: take, onEdit: onEdit, onDownload: onDownload),
   );
 }
 
 class const TakeDetailView({
   required final Take take,
   required final VoidCallback onEdit,
+  required final VoidCallback onDownload,
   super.key,
 }) extends StatefulWidget {
   @override
@@ -74,11 +78,17 @@ class const TakeDetailView({
 }
 
 class _TakeDetailViewState extends State<TakeDetailView> {
+  bool? _isShown;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final isShown = TickerMode.valuesOf(context).enabled;
+    // What build selects from the cubits ends up here too.
+    if (isShown == _isShown) return;
+    _isShown = isShown;
     final edited = context.read<EditedCubit>();
-    if (TickerMode.valuesOf(context).enabled) {
+    if (isShown) {
       // Back from Edit, maybe.
       unawaited(edited.refresh());
     } else {
@@ -88,13 +98,17 @@ class _TakeDetailViewState extends State<TakeDetailView> {
     }
   }
 
-  void _listen([Duration from = Duration.zero]) => unawaited(
-    context.read<ListeningCubit>().listen(
-      name: widget.take.name,
-      at: widget.take.at,
-      from: from,
-    ),
-  );
+  void _listen([Duration from = Duration.zero]) {
+    // A newer take does not come in its place now.
+    context.read<TakesCubit>().open(widget.take);
+    unawaited(
+      context.read<ListeningCubit>().listen(
+        name: widget.take.name,
+        at: widget.take.at,
+        from: from,
+      ),
+    );
+  }
 
   void _choose({required bool edited}) {
     unawaited(context.read<ListeningCubit>().leave());
@@ -218,9 +232,10 @@ class _TakeDetailViewState extends State<TakeDetailView> {
             padding: side.add(EdgeInsets.only(top: scale(14), bottom: 26)),
             child: edit == null
                 ? BalanceSection(
-                    onDownload: take.here == TakeFiles.everyTrack
+                    onDownload:
+                        take.here == TakeFiles.everyTrack || !take.canHaveTracks
                         ? null
-                        : onEdit,
+                        : widget.onDownload,
                   )
                 : _EditedBalance(edit),
           ),

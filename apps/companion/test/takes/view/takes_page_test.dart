@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -108,6 +110,39 @@ void main() {
         await tester.pump();
         expect(find.text(_l10n.takesGone), findsOneWidget);
         expect(button('Listen'), findsNothing);
+        await close(tester);
+      });
+    });
+
+    group('the take that plays', () {
+      setUp(() => takes.keep([localTake('a')]));
+
+      testWidgets('goes on when a newer one comes', (tester) async {
+        await pumpPage(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        console.list([item('new'), item('a', name: 'Paper Lanterns')]);
+        await tester.pump();
+        await tester.pump();
+
+        expect(button('Stop'), findsOneWidget);
+        expect(find.text('Paper Lanterns'), findsNWidgets(2));
+        expect(takes.calls, isNot(contains('pause')));
+        await close(tester);
+      });
+
+      testWidgets('goes on when the screen is turned', (tester) async {
+        await pumpPage(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+
+        for (final size in [_phone, _wide]) {
+          tester.useScreen(size);
+          await tester.pump();
+          await tester.pump();
+          expect(button('Stop'), findsOneWidget);
+        }
+        expect(takes.calls, isNot(contains('pause')));
         await close(tester);
       });
     });
@@ -472,6 +507,34 @@ void main() {
         await close(tester);
       });
 
+      for (final (stems, text) in [
+        (StemsStatus.coming, _l10n.takesComing),
+        (StemsStatus.none, _l10n.takesNoTracks),
+      ]) {
+        testWidgets('says why the tracks cannot come: ${stems.name}', (
+          tester,
+        ) async {
+          // The mix is here, and the console has not said more yet.
+          console = TakesConsole()..link(ConsoleLinkStatus.lost);
+          takes.keep([localTake('a')]);
+          await open(tester);
+          console
+            ..list([item('a', stems: stems)])
+            ..link(ConsoleLinkStatus.online);
+          await tester.pump();
+          await tester.pump();
+          expect(
+            find.descendant(
+              of: find.byType(CompanionDialog),
+              matching: find.text(text),
+            ),
+            findsOneWidget,
+          );
+          expect(isEnabled(tester, 'Download'), isFalse);
+          await close(tester);
+        });
+      }
+
       testWidgets('waits after another recording, and can be left', (
         tester,
       ) async {
@@ -567,6 +630,18 @@ void main() {
         await tester.tap(find.text('Download'));
         await tester.pump();
         expect(find.text(_l10n.takesDownloadTitle), findsOneWidget);
+
+        // There is no router here: opening Edit would fail.
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await tester.pump();
+        takes
+          ..keep([localTake('a', files: TakeFiles.everyTrack)])
+          ..come(null);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(_l10n.takesDownloadTitle), findsNothing);
+        expect(find.byType(LevelFader), findsNWidgets(8));
         await close(tester);
       });
 
@@ -666,6 +741,33 @@ void main() {
         await tester.pump();
         expect(takes.shared, ['/x.wav']);
         expect(find.text('Send Paper Lanterns'), findsNothing);
+        await close(tester);
+      });
+
+      testWidgets('closes only itself when the console goes away just then', (
+        tester,
+      ) async {
+        final sharing = Completer<void>();
+        takes
+          ..keep([localTake('a')])
+          ..onShare = () => sharing.future;
+        await open(tester);
+        await tester.tap(send());
+        await tester.pump();
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await tester.pump();
+
+        // Both before the next frame.
+        sharing.complete();
+        await tester.idle();
+        console.link(ConsoleLinkStatus.lost);
+        await tester.idle();
+        await tester.pump();
+        // A page takes a while to go.
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(find.text('Send Paper Lanterns'), findsNothing);
+        expect(find.byType(TakesPage), findsOneWidget);
         await close(tester);
       });
 
@@ -779,8 +881,12 @@ void main() {
 
       testWidgets('changes how loud a track of the edit is', (tester) async {
         await open(tester);
+        final opens = edits.opens;
         await tester.drag(find.byType(LevelFader).first, const Offset(0, 60));
         await tester.pump();
+        await tester.pump();
+        // Its own change is nothing to read again.
+        expect(edits.opens, opens);
         final EditTrack(:level) = edits.saved.single.tracks.first;
         expect(level, lessThan(1));
         // The take as it was played stays.

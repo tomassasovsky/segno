@@ -132,6 +132,9 @@ class ScriptedTakes extends Mock implements TakesRepository {
   final List<String> shared = [];
   ShareException? noMenu;
 
+  /// What the share menu waits for.
+  Future<void> Function() onShare = () async {};
+
   @override
   Future<void> setTrim(String takeId, TakeStretch stretch) async {
     calls.add('setTrim $takeId ${stretch.from} ${stretch.to}');
@@ -172,6 +175,7 @@ class ScriptedTakes extends Mock implements TakesRepository {
   Future<void> share(List<String> paths) async {
     if (noMenu case final exception?) throw exception;
     shared.addAll(paths);
+    await onShare();
   }
 
   @override
