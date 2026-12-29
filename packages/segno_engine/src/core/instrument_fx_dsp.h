@@ -45,6 +45,10 @@ extern const le_inst_fx le_ifx_erosion;
 extern const le_inst_fx le_ifx_tube;
 extern const le_inst_fx le_ifx_vinyl;
 extern const le_inst_fx le_ifx_gate;
+extern const le_inst_fx le_ifx_old_flanger;
+extern const le_inst_fx le_ifx_old_phaser;
+extern const le_inst_fx le_ifx_old_redux;
+extern const le_inst_fx le_ifx_filter_delay;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -162,6 +166,20 @@ static inline float fx_sine(float p) {
 static inline float fx_random(int32_t* state) {
   *state = (int32_t)((int64_t)*state * 48271 % 2147483647);
   return (float)*state / 2147483648.0f;
+}
+
+/* From -1 to 1, by another generator. */
+static inline float fx_white(uint32_t* state) {
+  *state = *state * 0x19660Du + 0x3C6EF35Fu;
+  return (float)(*state & 0x7FFFFFu) * 2.3841858e-7f - 1.0f;
+}
+
+/* 2^x on a line between points a 512th apart, for x from -31 to 31. */
+static inline float fx_exp2_line(float x) {
+  const float u = (fx_clamp(x, -31.0f, 31.0f) + 32.0f) * 512.0f;
+  const int32_t i = (int32_t)u;
+  const float a = le_exp2f((float)i / 512.0f - 32.0f);
+  return a + (u - (float)i) * (le_exp2f((float)(i + 1) / 512.0f - 32.0f) - a);
 }
 
 /* The Bessel function a Kaiser window is made of, I0. Not on the audio thread. */

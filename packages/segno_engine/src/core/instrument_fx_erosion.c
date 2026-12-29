@@ -105,9 +105,7 @@ static float ero_sine(erosion* d) {
 
 /* The band of noise that moves side `k`, from white between -1 and 1. */
 static float ero_noise(erosion* d, int k) {
-  d->seed = d->seed * 0x19660du + 0x3c6ef35fu;
-  const float white = (float)(d->seed & 0x7FFFFFu) * 2.3841858e-7f - 1.0f;
-  return fx_biquad_fused(&d->band, d->state[k], white);
+  return fx_biquad_fused(&d->band, d->state[k], fx_white(&d->seed));
 }
 
 static float ero_read(const erosion* d, const float* line, float back) {
