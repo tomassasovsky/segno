@@ -1,3 +1,4 @@
+import 'package:looper_repository/looper_repository.dart' show TrackWait;
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -8,7 +9,8 @@ import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 /// The countdown that takes the readout over (SEG-237, `Readouts` B): the
 /// beats a count-in has left, or the beats until a waiting Song section
 /// starts, with the section that sounds and the one that waits over it and
-/// the pedal that cancels it under it.
+/// the pedal that cancels it under it, or the beats until the selected track
+/// starts or stops (SEG-201).
 class ReadoutCountdown extends StatelessWidget {
   /// Creates a [ReadoutCountdown].
   const new({required this.readout, super.key});
@@ -20,7 +22,19 @@ class ReadoutCountdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final countIn = readout.countInBeatsLeft > 0;
-    final beats = countIn ? readout.countInBeatsLeft : readout.songBeatsLeft;
+    // The selected track's own start or stop: a section change that is due
+    // says more.
+    final section = readout.sectionDue;
+    final waiting = countIn || section ? null : readout.selected;
+    final starts = waiting?.wait == TrackWait.start.name;
+    final beats = countIn
+        ? readout.countInBeatsLeft
+        : section
+        ? readout.songBeatsLeft
+        : readout.waitBeatsLeft;
+    final figure = waiting == null || starts
+        ? context.readoutPalette.playing
+        : context.stagePalette.ink;
     final head = readoutText(
       context,
       44,
@@ -43,6 +57,23 @@ class ReadoutCountdown extends StatelessWidget {
       children: [
         if (countIn)
           AppText(l10n.readoutCountIn, style: head)
+        else if (waiting != null)
+          AppText.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: readoutTrackName(l10n, waiting),
+                  style: head.copyWith(color: figure),
+                ),
+                TextSpan(
+                  text: starts
+                      ? ' ${l10n.readoutCountdownIn}'
+                      : ' ${l10n.readoutCountdownStopsIn}',
+                ),
+              ],
+            ),
+            style: head,
+          )
         else
           AppText.rich(
             TextSpan(
@@ -66,7 +97,7 @@ class ReadoutCountdown extends StatelessWidget {
           style: readoutText(
             context,
             300,
-            color: context.readoutPalette.playing,
+            color: figure,
             weight: FontWeight.w800,
             height: 0.9,
           ),
@@ -74,6 +105,8 @@ class ReadoutCountdown extends StatelessWidget {
         AppText(
           countIn
               ? l10n.readoutCountInBeats(beats)
+              : waiting != null
+              ? l10n.readoutCountdownBeats(beats)
               : l10n.readoutCountdownCancel(
                   beats,
                   // Named by its channel, as the Pedals view and the pedal

@@ -20,6 +20,7 @@ import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
+import 'package:segno/looper/view/loop_settings/loop_transport_blocks.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -341,6 +342,17 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             // What the board does not draw, in the same blocks.
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(child: LoopTrackStartBlock()),
+                  LoopBlockSpan(child: LoopTrackStopBlock()),
+                  LoopBlockSpan(child: LoopStopInTracksBlock()),
+                ],
+              ),
+            ),
             if (band) ...[
               const SizedBox(height: kLoopBlockGap),
               const SizedBox(

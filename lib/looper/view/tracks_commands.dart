@@ -42,15 +42,6 @@ class TracksCommands {
   /// The host view's build context (blocs, l10n, and semantics are read here).
   final BuildContext context;
 
-  /// Whether any track is currently playing, overdubbing, or recording — the
-  /// predicate the `Space` handler and the Play/Stop All toggle both read.
-  bool anyActive(LooperState state) => state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.state == TrackState.overdubbing ||
-        t.state == TrackState.recording,
-  );
-
   /// Whether any track would actually sound on a play-all: it holds a loop and
   /// is not muted. When false, every loaded track is muted (or there is no
   /// loop at all), so starting playback would be silent — the Play All control
@@ -334,7 +325,7 @@ class TracksCommands {
       // Mirror the on-screen toggle: stop when active, otherwise play — but
       // only when something would actually sound. Swallow the key regardless
       // so a blocked play does not beep.
-      final active = anyActive(bloc.state);
+      final active = bloc.state.isPlaying;
       if (active || anyPlayable(bloc.state)) {
         togglePlayAll(playing: active);
       }
@@ -450,10 +441,7 @@ class TracksCommands {
           (t) => t.channel == selected,
           orElse: () => const Track(),
         );
-        final playing =
-            track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing ||
-            track.state == TrackState.recording;
+        final playing = track.isActive;
         bloc.add(
           playing ? LooperStopPressed(selected) : LooperPlayPressed(selected),
         );
