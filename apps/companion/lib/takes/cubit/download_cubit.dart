@@ -63,8 +63,8 @@ class DownloadCubit extends Cubit<DownloadState> {
   /// time.
   Future<void> stop(String takeId) async {
     _wanted.remove(takeId);
-    if (state.of(takeId) != null) return await _takes.stopDownload();
-    emit(DownloadState(download: state.download, next: _next));
+    if (takeId == _current) return await _takes.stopDownload();
+    emit(DownloadState(download: state.download, next: _next, failed: _failed));
   }
 
   TakeItem? _itemOf(String takeId) => _console
@@ -79,6 +79,7 @@ class DownloadCubit extends Cubit<DownloadState> {
   ];
 
   String? _current;
+  TakeDownload? _failed;
 
   void _heard(TakeDownload? download) {
     _retry?.cancel();
@@ -88,6 +89,7 @@ class DownloadCubit extends Cubit<DownloadState> {
     final before = state.download;
     final hadTracks = before?.files == TakeFiles.everyTrack;
     _current = download?.takeId;
+    if (_failed?.takeId == _current) _failed = null;
     if (download?.files == TakeFiles.everyTrack) {
       _wanted.remove(_current);
       if (download?.halt != DownloadHalt.gone) _wanted.add(_current!);
@@ -102,9 +104,14 @@ class DownloadCubit extends Cubit<DownloadState> {
             download == null && hadTracks && _whole.contains(before!.takeId)
             ? before.takeId
             : null,
+        failed: _failed,
       ),
     );
-    if (download == null) _goOn();
+    if (download == null ||
+        download.halt == DownloadHalt.space ||
+        download.halt == DownloadHalt.gone) {
+      _goOn();
+    }
   }
 
   void _linked(ConsoleState console) {
@@ -130,11 +137,20 @@ class DownloadCubit extends Cubit<DownloadState> {
     }
   }
 
-  /// Gets the tracks that another download came before.
+  /// Gets the tracks that another download came before, in place of one that
+  /// cannot go on.
   void _goOn() {
+    if (!_isOnline) return;
     // One that the console deleted meanwhile never comes.
-    if (_isOnline) _wanted.removeWhere((id) => _itemOf(id) == null);
-    if (_wanted.lastOrNull case final takeId?) unawaited(getTracks(takeId));
+    _wanted.removeWhere((id) => _itemOf(id) == null);
+    final takeId = _next.lastOrNull;
+    if (takeId == null) return;
+    if (state.download case final halted?) {
+      _failed = halted;
+      // Two that have no room would take turns forever.
+      _wanted.remove(halted.takeId);
+    }
+    unawaited(getTracks(takeId));
   }
 
   @override

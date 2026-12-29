@@ -299,6 +299,20 @@ void main() {
         [(1, 1), (0, 0.5), (0.5, 1), (1, 1), (1, 1)],
       );
     });
+
+    test('a fade over the part goes with its length', () {
+      List<(double, double)> fades(TakeEdit edit) =>
+          _of(edit, (cell) => (cell.fadeFrom, cell.fadeTo));
+      final faded = edit.fadePart(1, EditFade.fadeOut);
+
+      final shorter = faded.shortenPart(1);
+      expect(fades(shorter), [(1, 1), (1, 0), (1, 1), (1, 1)]);
+      expect(fades(faded.shortenPart(2)), fades(shorter));
+
+      final longer = shorter.lengthenPart(1);
+      expect(fades(longer), fades(faded));
+      expect(longer.partFades(1, EditFade.fadeOut), isTrue);
+    });
   });
 
   group('TrackMoves', () {

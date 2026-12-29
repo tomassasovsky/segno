@@ -189,6 +189,37 @@ void main() {
         });
       });
 
+      for (final halt in [DownloadHalt.space, DownloadHalt.gone]) {
+        test('go on after a take that ended by ${halt.name}, which still says '
+            'so', () {
+          run((time, cubit) {
+            takes.come(tracks('a'));
+            time.flushMicrotasks();
+            takes.come(tracks('b', halt: halt));
+            time.flushMicrotasks();
+            expect(takes.calls, ['get a everyTrack Take a']);
+
+            takes.come(tracks('a'));
+            time.flushMicrotasks();
+            expect(cubit.state.tracksOf('a')?.halt, isNull);
+            expect(cubit.state.tracksOf('b')?.halt, halt);
+            expect(cubit.state.areComing('b'), isFalse);
+          });
+        });
+      }
+
+      test('do not take turns when none of them has room', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(tracks('b', halt: DownloadHalt.space));
+          time.flushMicrotasks();
+          takes.come(tracks('a', halt: DownloadHalt.space));
+          time.flushMicrotasks();
+          expect(takes.calls, ['get a everyTrack Take a']);
+        });
+      });
+
       test('do not go on when the console deleted the take', () {
         run((time, cubit) {
           takes.come(tracks('a'));

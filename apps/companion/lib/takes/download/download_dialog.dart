@@ -7,6 +7,7 @@ import 'package:companion/takes/cubit/takes_cubit.dart';
 import 'package:companion/takes/download/download_progress.dart';
 import 'package:companion/takes/view/take_notes.dart';
 import 'package:companion/takes/view/take_text.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -78,7 +79,7 @@ class const _Progress({required final String takeId}) extends StatelessWidget {
           (cubit) =>
               (cubit.state.tracksOf(takeId), cubit.state.areComing(takeId)),
         );
-    final DownloadSheetState(:bytes, :isOnline) = context
+    final DownloadSheetState(:bytes, :isOnline, :stems) = context
         .watch<DownloadSheetCubit>()
         .state;
     return Column(
@@ -94,6 +95,10 @@ class const _Progress({required final String takeId}) extends StatelessWidget {
                 ? l10n.takesDownloadQueued
                 : !isOnline
                 ? l10n.takesDownloadOff
+                : stems == StemsStatus.coming
+                ? l10n.takesComing
+                : stems == StemsStatus.none
+                ? l10n.takesNoTracks
                 : bytes == null
                 ? ''
                 : sizeText(l10n, bytes),
@@ -114,7 +119,8 @@ class const _Button({required final String takeId}) extends StatelessWidget {
       (cubit) => cubit.state.areComing(takeId),
     );
     final canGet = context.select<DownloadSheetCubit, bool>(
-      // Nobody starts it before its size is there to read.
+      // Nobody starts it before its size is there to read. There is none
+      // without tracks.
       (cubit) => cubit.state.isOnline && cubit.state.bytes != null,
     );
     if (isComing) {

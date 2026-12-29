@@ -193,5 +193,20 @@ void main() {
         verifyNever(() => edits.hasEdit('old'));
       },
     );
+
+    blocTest(
+      'does not read the edits again when a fader moves',
+      setUp: () => takes.keep([localTake('new', files: TakeFiles.everyTrack)]),
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        await takes.setBalance('new', const TakeBalance(tracks: {1: .5}));
+        await pumpEventQueue();
+      },
+      verify: (cubit) {
+        expect(of(cubit, 'new').isBalanced, isTrue);
+        verify(() => edits.hasEdit('new')).called(1);
+      },
+    );
   });
 }

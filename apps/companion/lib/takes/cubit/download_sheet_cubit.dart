@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc/bloc.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:screen_repository/screen_repository.dart';
@@ -16,13 +17,20 @@ class DownloadSheetCubit extends Cubit<DownloadSheetState> {
     required this._screen,
   }) : super(DownloadSheetState(isOnline: _isOnlineIn(_console.state))) {
     _screen.hold(this);
-    _links = _console.states.listen((console) {
-      final wasOnline = state.isOnline;
-      emit(
-        DownloadSheetState(bytes: state.bytes, isOnline: _isOnlineIn(console)),
-      );
-      if (!wasOnline) unawaited(_ask());
-    });
+    _hearing = [
+      _console.states.listen((console) {
+        final wasOnline = state.isOnline;
+        emit(
+          DownloadSheetState(
+            bytes: state.bytes,
+            isOnline: _isOnlineIn(console),
+            stems: state.stems,
+          ),
+        );
+        if (!wasOnline) unawaited(_ask());
+      }),
+      _console.watchValue<TakesInfo>(StateKeys.takes).listen(_told),
+    ];
     unawaited(_ask());
   }
 
@@ -33,16 +41,31 @@ class DownloadSheetCubit extends Cubit<DownloadSheetState> {
   final ConsoleRepository _console;
   final TakesRepository _takes;
   final ScreenRepository _screen;
-  late final StreamSubscription<void> _links;
+  late final List<StreamSubscription<void>> _hearing;
   bool _isAsking = false;
   Timer? _retry;
 
   static bool _isOnlineIn(ConsoleState console) =>
       console.link == ConsoleLinkStatus.online;
 
+  void _told(TakesInfo? info) {
+    final stems = info?.items
+        .where((item) => item.id == _takeId)
+        .firstOrNull
+        ?.stems;
+    if (stems == null || stems == state.stems) return;
+    // Without its tracks, the size was only that of the mix.
+    emit(DownloadSheetState(isOnline: state.isOnline, stems: stems));
+    unawaited(_ask());
+  }
+
   Future<void> _ask() async {
     final access = _console.access;
-    if (access == null || !state.isOnline || _isAsking || state.bytes != null) {
+    if (access == null ||
+        !state.isOnline ||
+        state.stems != StemsStatus.ready ||
+        _isAsking ||
+        state.bytes != null) {
       return;
     }
     _retry?.cancel();
@@ -54,7 +77,14 @@ class DownloadSheetCubit extends Cubit<DownloadSheetState> {
     );
     _isAsking = false;
     if (isClosed) return;
-    emit(DownloadSheetState(bytes: bytes, isOnline: state.isOnline));
+    if (state.stems != StemsStatus.ready) return;
+    emit(
+      DownloadSheetState(
+        bytes: bytes,
+        isOnline: state.isOnline,
+        stems: state.stems,
+      ),
+    );
     if (bytes == null) _retry = Timer(_again, _ask);
   }
 
@@ -62,7 +92,7 @@ class DownloadSheetCubit extends Cubit<DownloadSheetState> {
   Future<void> close() async {
     _screen.release(this);
     _retry?.cancel();
-    await _links.cancel();
+    await Future.wait([for (final heard in _hearing) heard.cancel()]);
     await super.close();
   }
 }
@@ -73,7 +103,11 @@ class const DownloadSheetState({
 
   /// How much comes, or null until the console said it.
   final int? bytes,
+
+  /// Whether the console has its tracks. They are ready until it says
+  /// otherwise.
+  final StemsStatus stems = StemsStatus.ready,
 }) extends Equatable {
   @override
-  List<Object?> get props => [isOnline, bytes];
+  List<Object?> get props => [isOnline, bytes, stems];
 }

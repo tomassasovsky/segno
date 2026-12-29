@@ -25,19 +25,31 @@ extension PartMoves on TakeEdit {
     );
   }
 
-  /// Repeats the last column of the part.
+  /// Repeats the last column of the part. A fade over the part goes to its new
+  /// end.
   TakeEdit lengthenPart(int column) {
     final part = partAt(column);
     return copyWith(
       columns: [...columns]..insert(part.to, columns[part.to - 1]),
-    );
+    )._fadedAs(this, part);
   }
 
-  /// Takes the last column of the part out. The last one stays.
+  /// Takes the last column of the part out. The last one stays. A fade over the
+  /// part goes to its new end.
   TakeEdit shortenPart(int column) {
     final part = partAt(column);
     if (part.length == 1) return this;
-    return copyWith(columns: [...columns]..removeAt(part.to - 1));
+    return copyWith(columns: [...columns]..removeAt(part.to - 1))
+        ._fadedAs(this, part);
+  }
+
+  /// Fades the part that starts where [part] did in [before] over its new
+  /// length, when it did as a whole.
+  TakeEdit _fadedAs(TakeEdit before, EditPart part) {
+    for (final fade in EditFade.values) {
+      if (before.partFades(part.from, fade)) return fadePart(part.from, fade);
+    }
+    return this;
   }
 
   /// Swaps the part with the one before it, or with the one after it for

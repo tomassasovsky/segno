@@ -16,9 +16,14 @@ class TakesCubit extends Cubit<TakesState> {
     : super(TakesState(link: _console.state.link)) {
     _hearing = [
       _takes.local.listen((local) {
+        final before = _whole;
         _local = local;
         _show();
-        unawaited(refresh());
+        // Not at each step of a finger on a fader: it reads every edit.
+        final now = _whole;
+        if (now.length != before.length || !now.containsAll(before)) {
+          unawaited(refresh());
+        }
       }),
       _console.watchValue<TakesInfo>(StateKeys.takes).listen((info) {
         _told = info?.items;
@@ -37,14 +42,19 @@ class TakesCubit extends Cubit<TakesState> {
   List<TakeItem>? _told;
   final Set<String> _edited = {};
 
+  /// The takes that can have an edit.
+  Set<String> get _whole => {
+    for (final take in _local)
+      if (take.folder?.files == TakeFiles.everyTrack) take.id,
+  };
+
   /// Reads again which takes have an edit: Edit covers this page and says
   /// nothing.
   Future<void> refresh() async {
-    for (final take in _local) {
-      if (take.folder?.files != TakeFiles.everyTrack) continue;
-      final isEdited = await _edits.hasEdit(take.id);
+    for (final id in _whole) {
+      final isEdited = await _edits.hasEdit(id);
       if (isClosed) return;
-      isEdited ? _edited.add(take.id) : _edited.remove(take.id);
+      isEdited ? _edited.add(id) : _edited.remove(id);
     }
     _show();
   }
