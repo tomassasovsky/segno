@@ -88,12 +88,13 @@ int le_heard_match(le_engine* e, int32_t ch, int32_t l, int32_t slot, int want,
 int le_heard_prepare_capture(le_engine* e, int32_t ch, uint32_t mask,
                              int zero);
 
-/* Whether le_heard_prepare_capture on [t] would REPLACE planes that exist
- * (dropping them is safe against a block still writing them: the table
- * entry goes NULL and the buffer is retired). le_capture_prep_touches_pcm's
- * share for the images (#1146). */
-int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
-                              int zero);
+/* Whether le_heard_prepare_capture on [t] would change a live slot's planes:
+ * replace them, drop them, or add them where there are none. A block that still
+ * uses the slot reads the two one after the other, so it could find one of them
+ * and not the other. le_capture_prep_touches_pcm's share for the images
+ * (#1146). */
+int le_heard_capture_changes(le_engine* e, int32_t ch, uint32_t mask,
+                             int zero);
 
 /* A shadow slot (an overdub's undo layer) for every active lane of [ch]:
  * an image where the lane's live slot holds one (or is being attached),

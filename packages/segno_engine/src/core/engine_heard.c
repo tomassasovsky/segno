@@ -183,8 +183,8 @@ int le_heard_prepare_capture(le_engine* e, int32_t ch, uint32_t mask,
   return ok;
 }
 
-int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
-                              int zero) {
+int le_heard_capture_changes(le_engine* e, int32_t ch, uint32_t mask,
+                             int zero) {
 #ifdef LE_NATIVE_TESTS
   if (le_test_heard_force) mask = 0xffu;
 #endif
@@ -192,8 +192,10 @@ int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     const int32_t live = load_i32(&t->lanes[l].a_live);
-    if (!le_heard_has(e, ch, l, live) || !(mask & (1u << l))) continue;
-    if (zero || e->heard[ch][l].cap[live] != t->lanes[l].pool_cap[live]) {
+    const int has = le_heard_has(e, ch, l, live);
+    if (has != ((mask & (1u << l)) != 0)) return 1;
+    if (has &&
+        (zero || e->heard[ch][l].cap[live] != t->lanes[l].pool_cap[live])) {
       return 1;
     }
   }

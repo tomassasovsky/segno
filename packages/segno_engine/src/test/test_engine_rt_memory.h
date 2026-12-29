@@ -1228,6 +1228,71 @@ static void test_freed_buffer_is_never_faulted_again(void) {
   CHECK(prctl(PR_SET_THP_DISABLE, 0, 0, 0, 0) == 0);
 }
 
+/* What is handed out and not filled yet is not free, though the kernel still
+ * counts it as available (SEG-300). */
+static void test_memory_counts_what_is_not_filled(void) {
+  printf("test_memory_counts_what_is_not_filled\n");
+  le_test_mem_available_hook = NULL;
+  CHECK(le_mem_available() > 0); /* this kernel says */
+  le_test_mem_available_hook = mem_avail_fixed;
+  g_mem_avail = (int64_t)4 << 30;
+  const int64_t all = g_mem_avail - LE_MEM_RESERVE_BYTES;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 96000, 2, 2, 96000 * 60) == LE_OK);
+  mem_fill(e);
+  CHECK(le_mem_free(e) == all);
+  const int32_t frames = 8 << 20; /* 32 MB: half a second of filling */
+  float* buf = (float*)le_rt_alloc((size_t)frames * sizeof(float));
+  CHECK(buf != NULL);
+  le_prefault_buffer(e, buf, frames, NULL);
+  /* The prefaulter goes on meanwhile, so between two readings. */
+  const int64_t most = le_prefault_unfilled_bytes(e);
+  const int64_t left = le_mem_free(e);
+  const int64_t least = le_prefault_unfilled_bytes(e);
+  CHECK(least > 0);
+  CHECK(left >= all - most && left <= all - least);
+  mem_fill(e);
+  CHECK(le_mem_free(e) == all);
+  le_free_audio_buffer(e, buf);
+  le_engine_destroy(e);
+  g_mem_avail = -1;
+  le_test_mem_available_hook = test_mem_unknown;
+}
+
+/* An overdub that has used up what the loops may take (SEG-300): every lap
+ * then costs the oldest step. The callback takes no fault, in the layers that
+ * are made nor beside the ones that are freed. */
+static void test_steps_given_up_cost_the_callback_no_fault(void) {
+  printf("test_steps_given_up_cost_the_callback_no_fault\n");
+  enum { LEN = 96000, LAPS = 14 };
+  const int64_t step = (int64_t)LEN * (int64_t)sizeof(float);
+  le_engine* e = mem_rig(6 * step, 4 * LEN, 0);
+  rt_audio_thread a;
+  CHECK(rt_audio_start(&a, e));
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int quarter = 0; quarter < 4 * (1 + LAPS); ++quarter) {
+    if (quarter == 4) { /* the loop, a lap of it, then the overdub */
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      rt_run(&a, LEN / RT_BLOCK, 0.0f);
+      le_engine_drain_events(e);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+    }
+    rt_run(&a, LEN / RT_BLOCK / 4, 0.01f);
+    le_engine_drain_events(e);
+    le_prefault_tick(e);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  rt_run(&a, LEN / RT_BLOCK, 0.0f);
+  rt_audio_stop(&a);
+  printf("  %ld blocks, %llu steps given up: %ld faults on the audio thread "
+         "(worst block %ld)\n",
+         a.blocks_run, (unsigned long long)e->steps_dropped, a.faults,
+         a.worst_block);
+  CHECK(e->steps_dropped >= 6);
+  CHECK(a.faults == 0);
+  mem_rig_close(e);
+}
+
 /* A backend miniaudio does not drive from a worker thread of its own (JACK)
  * leaves device.thread zero; the stack preparation at device open must skip
  * it, where pthread_getattr_np(0) would crash. */
@@ -1280,6 +1345,8 @@ static void run_rt_memory_tests(void) {
   test_compensated_punch_in_after_a_segment_start();
   test_stopped_punch_in_on_a_cap_sized_shadow();
   test_freed_buffer_is_never_faulted_again();
+  test_memory_counts_what_is_not_filled();
+  test_steps_given_up_cost_the_callback_no_fault();
   test_device_open_skips_a_backend_without_a_thread();
   test_engine_counts_forks();
 #endif
