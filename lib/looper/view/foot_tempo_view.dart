@@ -8,7 +8,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
@@ -200,7 +199,7 @@ class _TempoColumn extends StatelessWidget {
       body: switch (button) {
         PedalButton.track1 => FootReading(
           channel: channel,
-          value: tempoFigure(projection.bpm),
+          value: tempoFigure(projection.bpm, exact: true),
           unit: l10n.stageBpmUnit,
           note: switch (projection.lock) {
             FootTempoRefusal.clock => l10n.setupMidiClock,

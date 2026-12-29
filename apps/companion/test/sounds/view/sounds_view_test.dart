@@ -183,6 +183,23 @@ void main() {
         expect(control('Type of Delay'), findsOneWidget);
       });
 
+      testWidgets('still leads to the cable of an input that is gone', (
+        tester,
+      ) async {
+        console
+          ..twoCables()
+          ..plugIn([0]);
+        await open(tester);
+        await tapTile(tester, 'Track 1');
+        expect(control('Type of Delay'), findsNothing);
+
+        final picker = find.byType(CompanionSegmented<int>);
+        await tester.tap(find.descendant(of: picker, matching: find.text('2')));
+        await tester.pump();
+        expect(control('Type of Delay'), findsOneWidget);
+        expect(picker, findsOneWidget);
+      });
+
       testWidgets('says that an input is not heard live', (tester) async {
         await open(tester);
         final l10n = l10nOf(tester);

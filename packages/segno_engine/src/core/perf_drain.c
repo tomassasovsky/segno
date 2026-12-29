@@ -54,7 +54,7 @@
  *
  * RETIRED LAYERS ARE THE ONE EXCEPTION, and the exception really does allocate
  * ON THIS THREAD — not just free what another thread allocated. Per retired
- * layer, le_pd_write_staged_layer does a fopen/fclose right here in the cycle:
+ * layer, le_pd_layer_begin and _end do a fopen/fclose right here in the cycle:
  * the same per-call FILE object and lazily-allocated stream buffer this change
  * just took off the sidecar path, so a performer doing overdub passes makes the
  * drain thread take the arena lock once per retired layer, inside the cycle.
@@ -77,6 +77,7 @@
 
 #include "audio_ring.h"      /* le_audio_ring_pop */
 #include "engine_digest.h"   /* le_sha256_ctx (each part's payload digest) */
+#include "engine_own_rate.h" /* le_own_read (a layer at a rate of its own) */
 #include "engine_platform.h" /* le_platform_name_thread */
 #include "engine_wav.h"      /* le_wav_writer (the one float WAV writer) */
 #include "engine_private.h"  /* le_engine, le_perf_capture,
@@ -193,9 +194,14 @@ int32_t le_volume_space(const char* path, uint64_t* out_total_bytes,
   LE_LAYER_STAGING_RING_CAPACITY /* recorded layer-manifest entries; matches
                                   * the ring's capacity 1:1 so a full ring
                                   * never has to drop a manifest entry */
-#define LE_PD_LAYER_CHUNK_FRAMES 512 /* interleave-and-write in bounded chunks,
-                                      * same rationale as le_pd_catch_up's
-                                      * zero-fill chunking */
+#define LE_PD_LAYER_CHUNK_SAMPLES 4096 /* interleave-and-write in bounded
+                                        * chunks, same rationale as
+                                        * le_pd_catch_up's zero-fill chunking:
+                                        * 512 frames of LE_MAX_LANES */
+#define LE_PD_CONVERT_FRAMES (1 << 20) /* the frames of a layer at a rate of
+                                        * its own (SEG-288) a cycle converts:
+                                        * 0.1 to 0.2 s of a console core, where
+                                        * the rings hold 2 s */
 
 /* ---- portable thread + sleep shim (extends engine_plugin.c's
  * control_sleep_ms one-file-branch-by-platform style to a real joinable
@@ -732,6 +738,16 @@ typedef struct le_pd_layer_manifest_entry {
   char filename[64];
 } le_pd_layer_manifest_entry;
 
+/* The retired layer being written. */
+typedef struct le_pd_open_layer {
+  le_staged_layer entry;
+  FILE* file;    /* NULL while none is open */
+  int heard;     /* the clean takes are in, and the heard images follow */
+  int32_t at;    /* the next frame of those */
+  uint64_t left; /* bytes still to write, which the reserve budget sets aside */
+  char filename[64];
+} le_pd_open_layer;
+
 /* One captured stream (the master, or one input), written as ordered parts.
  * `f` is the open part; `written` counts every whole frame the stream holds
  * across all its parts (the frame clock the zero-fill compares with elapsed);
@@ -859,6 +875,7 @@ struct le_perf_drain {
   le_pd_gap gaps[LE_PD_MAX_GAPS];
   int gap_count;
 
+  le_pd_open_layer layer;
   le_pd_layer_manifest_entry layers[LE_PD_MAX_LAYERS];
   int layer_count;
   /* Retired images that arrived after the manifest filled. They are dropped,
@@ -917,9 +934,11 @@ static void le_pd_sample_free(le_perf_drain* d) {
 }
 
 /* Bytes the take may still write before its reserve: the last reading less
- * the reserve, the allowance and everything written since. */
+ * the reserve, the allowance, everything written since and what the open layer
+ * has yet to write. */
 static uint64_t le_pd_budget(const le_perf_drain* d) {
-  const uint64_t spent = d->bytes_written - d->bytes_at_sample;
+  const uint64_t spent =
+      d->bytes_written - d->bytes_at_sample + d->layer.left;
   const uint64_t keep = d->reserve_bytes > UINT64_MAX - LE_PERF_ALLOWANCE_BYTES
                             ? UINT64_MAX
                             : d->reserve_bytes + LE_PERF_ALLOWANCE_BYTES;
@@ -1220,31 +1239,66 @@ static int le_pd_settle_held(le_perf_drain* d) {
   return ok;
 }
 
-/* Writes one retired layer's PCM to its own file, interleaving lanes the same
- * way multi-channel PCM is interleaved everywhere else in this format
- * (lane0[0], lane1[0], ..., lane0[1], lane1[1], ...), then, for a layer with
- * heard images (#1713), the images of the lanes in `heard_mask` the same
- * way, each lane a (L, R) pair (laneA.L[0], laneA.R[0], laneB.L[0], ...).
- * ALWAYS frees every `entry->lane_pcm[l]` before returning, success or failure — this function
- * takes ownership of the staged copy unconditionally, matching
- * layer_staging_ring.h's documented handoff contract. Only records a
- * manifest entry on success, and only once the file is fclose'd — i.e. once
- * every byte has reached the OS and the file is complete to any other reader,
- * which is not the same as being on the device (only the next checkpoint
- * syncs it) — see le_pd_layer_manifest_entry's doc comment for why. */
-static int le_pd_write_staged_layer(le_perf_drain* d,
-                                    le_staged_layer* entry) {
-  char filename[64];
+/* Fills [chunk] with the open layer's next frames as its file holds them, and
+ * returns how many. Lanes are interleaved the same way multi-channel PCM is
+ * interleaved everywhere else in this format (lane0[0], lane1[0], ...,
+ * lane0[1], lane1[1], ...). A layer with heard images (#1713) has a second
+ * pass, over the lanes in `heard_mask`, each a (L, R) pair (laneA.L[0],
+ * laneA.R[0], laneB.L[0], ...). *width is the samples per frame. */
+static int32_t le_pd_layer_fill(const le_pd_open_layer* w, float* chunk,
+                                int32_t* width) {
+  const le_staged_layer* y = &w->entry;
+  const float* own[LE_HEARD_PLANES * LE_MAX_LANES];
+  int32_t per = 0;
+  for (int32_t l = 0; l < y->lane_count; ++l) {
+    if (!w->heard) {
+      if (y->own_rate) own[per] = y->own->pcm[l];
+      ++per;
+    } else if (y->heard_mask & (1u << l)) {
+      for (int p = 0; p < LE_HEARD_PLANES; ++p, ++per) {
+        if (y->own_rate) own[per] = le_own_plane(y->own, p, l);
+      }
+    }
+  }
+  *width = per;
+  int32_t n = LE_PD_LAYER_CHUNK_SAMPLES / per;
+  if (n > y->frame_count - w->at) n = y->frame_count - w->at;
+  if (y->own_rate) {
+    le_own_read(y->own, own, per, w->at, n, chunk, per);
+    return n;
+  }
+  int32_t k = 0;
+  for (int32_t i = w->at; i < w->at + n; ++i) {
+    for (int32_t l = 0; l < y->lane_count; ++l) {
+      if (!w->heard) {
+        chunk[k++] = y->lane_pcm[l][i];
+      } else if (y->heard_mask & (1u << l)) {
+        const float* pairs = y->lane_pcm[l] + y->frame_count;
+        chunk[k++] = pairs[2 * (size_t)i];
+        chunk[k++] = pairs[2 * (size_t)i + 1];
+      }
+    }
+  }
+  return n;
+}
+
+/* Opens the file of one retired layer, whose staged audio it takes ownership
+ * of unconditionally (layer_staging_ring.h's handoff contract). Returns 0 when
+ * the file cannot be opened. A layer that is dropped instead leaves none open
+ * and is no failure. */
+static int le_pd_layer_begin(le_perf_drain* d, le_staged_layer* entry) {
+  le_pd_open_layer* w = &d->layer;
   if (entry->kind == 1)
-    snprintf(filename, sizeof(filename), "restore-%d-%u.pcm", entry->channel, entry->restore_id);
+    snprintf(w->filename, sizeof(w->filename), "restore-%d-%u.pcm",
+             entry->channel, entry->restore_id);
   else if (entry->kind == 2)
-    snprintf(filename, sizeof(filename), "played-%d-%llu-%d.pcm",
+    snprintf(w->filename, sizeof(w->filename), "played-%d-%llu-%d.pcm",
              entry->channel, (unsigned long long)entry->frame, entry->slot);
   else
-    snprintf(filename, sizeof(filename), "layer-%d-%llu-%d.pcm", entry->channel,
-             (unsigned long long)entry->frame, entry->slot);
+    snprintf(w->filename, sizeof(w->filename), "layer-%d-%llu-%d.pcm",
+             entry->channel, (unsigned long long)entry->frame, entry->slot);
   char path[LE_PD_FULL_PATH_MAX];
-  snprintf(path, sizeof(path), "%s/%s", d->capture_dir, filename);
+  snprintf(path, sizeof(path), "%s/%s", d->capture_dir, w->filename);
 
   if (d->layer_count >= LE_PD_MAX_LAYERS) {
     le_staged_layer_free(entry);
@@ -1265,83 +1319,91 @@ static int le_pd_write_staged_layer(le_perf_drain* d,
     d->layer_over_budget = 1;
     return 1;
   }
-
-  int ok = 1;
-  FILE* f = fopen(path, "wb");
-  if (f == NULL) {
-    ok = 0;
-  } else {
-    float chunk[LE_PD_LAYER_CHUNK_FRAMES * LE_MAX_LANES];
-    int32_t fr = 0;
-    while (ok && fr < entry->frame_count) {
-      const int32_t remaining = entry->frame_count - fr;
-      const int32_t n =
-          remaining < LE_PD_LAYER_CHUNK_FRAMES ? remaining : LE_PD_LAYER_CHUNK_FRAMES;
-      for (int32_t i = 0; i < n; ++i) {
-        for (int32_t l = 0; l < entry->lane_count; ++l) {
-          chunk[i * entry->lane_count + l] = entry->lane_pcm[l][fr + i];
-        }
-      }
-      if (!le_pd_write(f, chunk,
-                       (size_t)n * (size_t)entry->lane_count * sizeof(float))) {
-        ok = 0;
-      }
-      fr += n;
-    }
-    /* The heard images, in chunks of the same buffer: a pair per lane. */
-    const int32_t per = heard_n > 0 ? LE_PD_LAYER_CHUNK_FRAMES * LE_MAX_LANES /
-                                          (2 * heard_n)
-                                    : 0;
-    fr = 0;
-    while (ok && heard_n > 0 && fr < entry->frame_count) {
-      const int32_t remaining = entry->frame_count - fr;
-      const int32_t n = remaining < per ? remaining : per;
-      int32_t k = 0;
-      for (int32_t i = 0; i < n; ++i) {
-        for (int32_t l = 0; l < entry->lane_count; ++l) {
-          if (!(entry->heard_mask & (1u << l))) continue;
-          const float* pairs = entry->lane_pcm[l] + entry->frame_count;
-          chunk[k++] = pairs[2 * (size_t)(fr + i)];
-          chunk[k++] = pairs[2 * (size_t)(fr + i) + 1];
-        }
-      }
-      if (!le_pd_write(f, chunk, (size_t)k * sizeof(float))) ok = 0;
-      fr += n;
-    }
-    if (fclose(f) != 0) ok = 0;
+  w->file = fopen(path, "wb");
+  if (w->file == NULL) {
+    le_staged_layer_free(entry);
+    return 0;
   }
+  w->entry = *entry;
+  w->heard = 0;
+  w->at = 0;
+  w->left = layer_bytes;
+  return 1;
+}
 
-  le_staged_layer_free(entry);
-
+/* Closes the open layer. Only records a manifest entry on success, and only
+ * once the file is fclose'd — i.e. once every byte has reached the OS and the
+ * file is complete to any other reader, which is not the same as being on the
+ * device (only the next checkpoint syncs it) — see
+ * le_pd_layer_manifest_entry's doc comment for why. */
+static int le_pd_layer_end(le_perf_drain* d, int ok) {
+  le_pd_open_layer* w = &d->layer;
+  if (fclose(w->file) != 0) ok = 0;
+  w->file = NULL;
+  w->left = 0;
   if (ok) {
-    le_pd_count_bytes(d, layer_bytes);
     le_pd_layer_manifest_entry* m = &d->layers[d->layer_count];
-    m->channel = entry->channel;
-    m->kind = entry->kind;
-    m->restore_id = entry->restore_id;
-    m->slot = entry->slot;
-    m->generation = entry->generation;
-    m->frame = entry->frame;
-    m->frame_count = entry->frame_count;
-    m->lane_count = entry->lane_count;
-    m->heard_mask = entry->heard_mask;
-    snprintf(m->filename, sizeof(m->filename), "%s", filename);
+    m->channel = w->entry.channel;
+    m->kind = w->entry.kind;
+    m->restore_id = w->entry.restore_id;
+    m->slot = w->entry.slot;
+    m->generation = w->entry.generation;
+    m->frame = w->entry.frame;
+    m->frame_count = w->entry.frame_count;
+    m->lane_count = w->entry.lane_count;
+    m->heard_mask = w->entry.heard_mask;
+    snprintf(m->filename, sizeof(m->filename), "%s", w->filename);
     d->layer_count++;
   }
+  le_staged_layer_free(&w->entry);
   return ok;
 }
 
-/* Drains everything currently available from the retired-layer staging ring
- * into individual layer files. Continues past a single layer's write
- * failure (each layer is an independent file — one bad layer shouldn't stop
- * later ones from persisting) but reports overall failure so the caller's
- * disk-full bookkeeping still fires. */
-static int le_pd_drain_layer_staging(le_perf_drain* d) {
-  le_staged_layer entry;
+/* Drains the retired-layer staging ring into individual layer files. Continues
+ * past a single layer's write failure (each layer is an independent file — one
+ * bad layer shouldn't stop later ones from persisting) but reports overall
+ * failure so the caller's disk-full bookkeeping still fires.
+ *
+ * A copied layer is written whole. One kept at a rate of its own (SEG-288) is
+ * converted as it is written, and a long one takes longer than the rings may
+ * wait, so a cycle converts LE_PD_CONVERT_FRAMES at most and the next one goes
+ * on. The take's last pass finishes them all. */
+static int le_pd_drain_layer_staging(le_perf_drain* d, int final) {
+  le_pd_open_layer* w = &d->layer;
+  int64_t convert = final ? INT64_MAX : LE_PD_CONVERT_FRAMES;
   int ok = 1;
-  while (le_layer_staging_ring_pop(&d->engine->perf.layer_staging_ring,
-                                   &entry)) {
-    if (!le_pd_write_staged_layer(d, &entry)) ok = 0;
+  while (convert > 0) {
+    if (w->file == NULL) {
+      le_staged_layer entry;
+      if (!le_layer_staging_ring_pop(&d->engine->perf.layer_staging_ring,
+                                     &entry)) {
+        break;
+      }
+      if (!le_pd_layer_begin(d, &entry)) ok = 0;
+      continue;
+    }
+    if (w->at < w->entry.frame_count) {
+      float chunk[LE_PD_LAYER_CHUNK_SAMPLES];
+      int32_t width;
+      const int32_t n = le_pd_layer_fill(w, chunk, &width);
+      const size_t bytes = (size_t)n * (size_t)width * sizeof(float);
+      if (!le_pd_write(w->file, chunk, bytes)) {
+        (void)le_pd_layer_end(d, 0);
+        ok = 0;
+        continue;
+      }
+      w->at += n;
+      w->left -= bytes;
+      le_pd_count_bytes(d, bytes);
+      if (w->entry.own_rate) convert -= n;
+      continue;
+    }
+    if (!w->heard && w->entry.heard_mask != 0u) {
+      w->heard = 1;
+      w->at = 0;
+      continue;
+    }
+    if (!le_pd_layer_end(d, 1)) ok = 0;
   }
   return ok;
 }
@@ -2311,11 +2373,11 @@ static int le_pd_drain_cycle(le_perf_drain* d, int final) {
   /* Retired-layer persistence (part 5, D-LAYER): each staged layer is its
    * own self-contained file (open, write, fclose — not a long-lived stream
    * like the parts), so there is nothing to flush separately below: the
-   * fclose inside le_pd_write_staged_layer has already pushed every byte out
+   * fclose inside le_pd_layer_end has already pushed every byte out
    * of stdio and into the page cache before the manifest entry is recorded.
    * That is the same guarantee le_pd_flush gives the long-lived streams —
    * visible to other processes, NOT on the device. */
-  if (ok && !le_pd_drain_layer_staging(d)) ok = 0;
+  if (ok && !le_pd_drain_layer_staging(d, final)) ok = 0;
 
   /* Where every stream must end (#1198): the frame a take already stopped
    * at, the first frame a ring dropped, or the last frame the reserve
@@ -2544,6 +2606,7 @@ static void le_pd_drain_thread_main(void* arg) {
  * way: nothing was published, nothing is a take yet). */
 static void le_pd_close_all(le_perf_drain* d) {
   if (d->events_file != NULL) fclose(d->events_file);
+  if (d->layer.file != NULL) (void)le_pd_layer_end(d, 0);
   le_wav_abandon(&d->master_file.w);
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_wav_abandon(&d->monitor_file[c].w);

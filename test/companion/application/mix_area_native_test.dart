@@ -292,6 +292,48 @@ void main() {
       expect(rig.track(0).state, TrackState.recording);
     });
 
+    test('Stop ends the loops beside a first take', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0);
+      await rig.startTake(1);
+      await rig.until(
+        () => rig.track(1).state == TrackState.recording,
+        what: 'take shown',
+      );
+      expect(rig.transport.canStop, isTrue);
+
+      expect(await rig.run(const Stop()), _ok);
+      expect(rig.track(0).state, TrackState.stopped);
+      expect(rig.track(1).state, TrackState.recording);
+      expect(rig.transport.playing, isTrue);
+      expect(rig.transport.canStop, isFalse);
+    });
+
+    test('Stop calls off a start that waits for the top of the loop', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0, length: const Duration(milliseconds: 1500));
+      await rig.record(1);
+      expect(rig.looper.stopTrack(channel: 1), EngineResult.ok);
+      await rig.until(
+        () => rig.track(1).state == TrackState.stopped,
+        what: 'track stopped',
+      );
+      expect(rig.looper.play(channel: 1, aligned: true), EngineResult.ok);
+      expect(rig.looper.stopTrack(), EngineResult.ok);
+      await rig.until(
+        () =>
+            rig.track(0).state == TrackState.stopped &&
+            rig.looper.lastState.tracks[1].waitsToStart,
+        what: 'start that waits alone',
+      );
+      expect(rig.transport.playing, isTrue);
+      expect(rig.transport.canStop, isTrue);
+
+      expect(await rig.run(const Stop()), _ok);
+      expect(rig.looper.lastState.tracks[1].waitsToStart, isFalse);
+      expect(rig.transport.playing, isFalse);
+    });
+
     test('Stop ends a count-in', () async {
       final rig = await CompanionRig.boot();
       expect(await rig.run(const SetTempo(60)), _ok);
@@ -371,6 +413,31 @@ void main() {
       work.complete();
       expect(await records, _refused(CommandReason.locked));
       expect(rig.notices, isEmpty);
+    });
+
+    test('one that breaks fails alone', () async {
+      final rig = await CompanionRig.boot();
+      var work = await hold(rig);
+      // Once both have passed the check on arrival, and the mix owner is done
+      // with its own work.
+      unawaited(
+        rig.runtime.mix.exclusiveSettled.then((_) => rig.engine.broken = true),
+      );
+      final records = rig.run(
+        const SetInputRecords(input: 1, channel: 0, on: true),
+      );
+      final level = rig.run(const SetTrackLevel(channel: 0, gain: .1));
+      work.complete();
+      expect(await records, const CommandAnswer.failed());
+      rig.engine.broken = false;
+      await level;
+
+      // And the ones after it still go in.
+      work = await hold(rig);
+      final later = rig.run(const SetTrackLevel(channel: 0, gain: .2));
+      work.complete();
+      expect(await later, _ok);
+      expect(rig.track(0).gain, .2);
     });
 
     test('a session that loads refuses them at once', () async {

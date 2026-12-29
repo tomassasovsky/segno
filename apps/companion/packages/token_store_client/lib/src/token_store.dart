@@ -1,12 +1,12 @@
 /// Keeps one token for each paired console, and this install's own id, where
 /// no other app can read them.
 ///
-/// Its writes throw a [TokenStoreException] when the system does not take
-/// them.
+/// All of it throws a [TokenStoreException] when the system does not take or
+/// give back a secret now. It can be there all the same.
 abstract interface class TokenStore {
   /// The token of [consoleId], or null when this device is not paired with it.
-  /// One that the system cannot read any more is null too: the player pairs
-  /// again.
+  /// One that the system gave up, on a restored device, is null too: the player
+  /// pairs again.
   Future<String?> read(String consoleId);
 
   /// Keeps [token] for [consoleId], in place of an older one.

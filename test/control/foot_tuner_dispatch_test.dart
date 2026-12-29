@@ -262,6 +262,70 @@ void main() {
     }
   });
 
+  test('an encoder detent moves the reference by 1 Hz, stops at the ends '
+      'without a notice, and leaves the master volume (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(1);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 441);
+      expect(rig.store.values['tuner.reference_hz'], 441);
+      rig.control.encoderTurned(-3);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 438);
+      rig.control.encoderTurned(50);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      rig.control.encoderTurned(1);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      expect(rig.refusals, isEmpty);
+      expect(rig.link.lastFrame!.masterGain, 1);
+      // Nothing changes while the power-off dialog holds input.
+      rig.powerOffUp = true;
+      rig.control.encoderTurned(-5);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+      rig.powerOffUp = false;
+      rig.control
+        ..setMode(InteractionMode.record)
+        ..encoderTurned(-16);
+      await _pump();
+      expect(rig.link.lastFrame!.masterGain, closeTo(0.75, 1e-6));
+      expect(rig.control.state.tunerPreferences.referenceHz, 460);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('a fast encoder turn that cannot be stored goes back to the stored '
+      'reference with one notice (SEG-170)', () async {
+    final rig = await enter();
+    try {
+      rig.control.encoderTurned(2);
+      await _pump();
+      expect(rig.store.values['tuner.reference_hz'], 442);
+      rig.store.failKey = 'tuner.reference_hz';
+      for (var i = 0; i < 5; i++) {
+        rig.control.encoderTurned(1);
+      }
+      expect(rig.tuner.live.referenceHz, 447);
+      await _pump();
+      expect(rig.control.state.tunerPreferences.referenceHz, 442);
+      expect(rig.refusals, [FootTunerRefusal.saveFailed]);
+      // The next turn is stored again, and says nothing.
+      rig.store.failKey = null;
+      rig.control
+        ..encoderTurned(1)
+        ..encoderTurned(1);
+      await _pump();
+      expect(rig.store.values['tuner.reference_hz'], 444);
+      expect(rig.refusals, hasLength(1));
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('Bank pages through the inputs, tunes each page first input and '
       'wraps', () async {
     final rig = await enter(inputs: 6);

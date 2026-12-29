@@ -6,6 +6,7 @@ import 'package:companion/songs/cubit/songs_cubit.dart';
 import 'package:companion/songs/song_length.dart';
 import 'package:companion/songs/view/new_song.dart';
 import 'package:companion/songs/view/song_row.dart';
+import 'package:companion/songs/view/undo_message.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,9 +21,12 @@ class const SongList({
   void _add(BuildContext context, Song song) {
     final songs = context.read<SongsCubit>()..addToSet(song.id);
     final l10n = context.l10n;
-    CompanionToasts.of(
-      context,
-    ).show(l10n.songsAdded(song.name), action: l10n.undo, onAction: songs.undo);
+    showUndoMessage(
+      CompanionToasts.of(context),
+      message: l10n.songsAdded(song.name),
+      songs: songs,
+      l10n: l10n,
+    );
   }
 
   @override

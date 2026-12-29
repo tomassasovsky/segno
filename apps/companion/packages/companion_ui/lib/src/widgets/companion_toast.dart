@@ -40,18 +40,22 @@ class CompanionToastsState extends State<CompanionToasts>
 
   _Toast? _toast;
   Timer? _timer;
+  StreamSubscription<void>? _until;
 
   /// Shows [message] in place of the one that shows. With an [action], a word
   /// on a button, it stays longer and [onAction] is what the button does.
   /// [atTop] puts it under the header, out of the way of a dock; there only
   /// the button takes touches, and the grid under the words gets the rest.
+  /// The message goes before its time when [until] says something.
   void show(
     String message, {
     String? action,
     VoidCallback? onAction,
     bool atTop = false,
+    Stream<void>? until,
   }) {
-    _timer?.cancel();
+    _stopWaiting();
+    _until = until?.listen((_) => hide());
     setState(
       () => _toast = (
         message: message,
@@ -68,8 +72,14 @@ class CompanionToastsState extends State<CompanionToasts>
 
   /// Takes the message away.
   void hide() {
-    _timer?.cancel();
+    _stopWaiting();
     _slide(shown: false);
+  }
+
+  void _stopWaiting() {
+    _timer?.cancel();
+    unawaited(_until?.cancel());
+    _until = null;
   }
 
   void _slide({required bool shown}) {
@@ -90,7 +100,7 @@ class CompanionToastsState extends State<CompanionToasts>
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopWaiting();
     _in.dispose();
     super.dispose();
   }

@@ -39,6 +39,10 @@ class EditPlayback {
   // The files that are open.
   final Set<PlayerSource> _open = {};
 
+  // The file with the clicks of each rate, written once by each start of the
+  // app: one that was cut short does not stay, and none changes while it plays.
+  final Map<int, Future<String>> _clickFiles = {};
+
   // Counts what starts and stops: whoever finds another number was replaced.
   int _run = 0;
   _Playing? _playing;
@@ -49,7 +53,7 @@ class EditPlayback {
   /// Opens the files of [edit], so that [play] waits for none.
   ///
   /// Throws: an [EditSourceException] when one is not there.
-  Future<void> prepare(TakeEdit edit) => _load(edit);
+  Future<void> prepare(TakeEdit edit) => _load(edit, run: _run);
 
   /// Plays [edit] from [fromColumn].
   ///
@@ -72,10 +76,9 @@ class EditPlayback {
     }
     final run = await _end();
     if (run != _run) return;
-    // Whatever else the player was at.
-    await _player.stopAll();
-    final files = await _load(edit, click: click);
-    if (run != _run) return;
+    await _player.claim(_lose);
+    final files = await _load(edit, run: run, click: click);
+    if (files == null || run != _run) return;
     final pass = _Pass(
       edit,
       files,
@@ -139,17 +142,17 @@ class EditPlayback {
     if (playing.isLoading || playing.heard < playing.changedAt) return;
     while (playing.wanted != null) {
       final wanted = playing.wanted!;
-      final _Files files;
+      final _Files? files;
       playing.isLoading = true;
       try {
-        files = await _load(wanted.edit, click: wanted.click);
+        files = await _load(wanted.edit, run: _run, click: wanted.click);
       } on EditSourceException {
         playing.wanted = null;
         rethrow;
       } finally {
         playing.isLoading = false;
       }
-      if (playing != _playing) return;
+      if (files == null || playing != _playing) return;
       // Another one came while the files were opened.
       if (!identical(wanted, playing.wanted)) continue;
       playing.wanted = null;
@@ -181,13 +184,24 @@ class EditPlayback {
 
   Future<int> _end() async {
     final run = ++_run;
+    if (_leave()) await _player.stopAll();
+    return run;
+  }
+
+  /// Someone else has the player now, whose voices are not to be stopped.
+  void _lose() {
+    _run++;
+    _leave();
+  }
+
+  /// Does not hear the player any more. Whether anything played.
+  bool _leave() {
     final playing = _playing;
-    if (playing == null) return run;
+    if (playing == null) return false;
     _playing = null;
     _column.add(null);
-    await playing.clock.cancel();
-    await _player.stopAll();
-    return run;
+    unawaited(playing.clock.cancel());
+    return true;
   }
 
   void _hear(Duration clock) {
@@ -225,8 +239,14 @@ class EditPlayback {
     }
   }
 
-  /// Opens the files of [edit], and closes those of a take before it.
-  Future<_Files> _load(TakeEdit edit, {bool click = false}) async {
+  /// Opens the files of [edit], and closes those of a take before it. Null when
+  /// [run] is over before that: the files of another take can be the ones that
+  /// play by then.
+  Future<_Files?> _load(
+    TakeEdit edit, {
+    required int run,
+    bool click = false,
+  }) async {
     final EditSource(:folder, :takeId) = edit.source;
     Future<_Part> open(String path, {int start = 0}) async {
       try {
@@ -252,9 +272,11 @@ class EditPlayback {
       for (final lane in track.lanes) {
         final wet = <_Part>[];
         for (final file in lane.files) {
+          if (run != _run) return null;
           final start = wet.isEmpty ? 0 : wet.last.start + wet.last.length;
           wet.add(await open('$folder/$file', start: start));
         }
+        if (run != _run) return null;
         if (isDry && lane.dry == null) throw EditSourceException(takeId);
         lanes.add((
           wet: wet,
@@ -264,7 +286,10 @@ class EditPlayback {
       }
       tracks.add(lanes);
     }
-    final clicks = click ? await open(await _clicks(edit)) : null;
+    final clickPath = click ? await _clicks(edit) : null;
+    if (run != _run) return null;
+    final clicks = clickPath == null ? null : await open(clickPath);
+    if (run != _run) return null;
 
     _open.removeWhere((source) {
       if (source.path.startsWith('$folder/') || source == clicks?.source) {
@@ -279,11 +304,20 @@ class EditPlayback {
   /// The path of a file with the two clicks at the rate of [edit]: the player
   /// has one rate for all.
   Future<String> _clicks(TakeEdit edit) async {
+    final rate = edit.sampleRate;
+    try {
+      return await (_clickFiles[rate] ??= _writeClicks(edit));
+    } on EditSourceException {
+      _clickFiles.remove(rate)?.ignore();
+      rethrow;
+    }
+  }
+
+  Future<String> _writeClicks(TakeEdit edit) async {
     final EditSource(:takeId) = edit.source;
     try {
       final folder = await _documents.folder('clicks');
       final file = File('$folder/click-${edit.sampleRate}.wav');
-      // Again each time, so that one that was cut short does not stay.
       await file.writeAsBytes(_Click.wav(edit.sampleRate));
       return file.path;
     } on DocumentStoreException {

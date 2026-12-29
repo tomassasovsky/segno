@@ -84,6 +84,8 @@ class KnownConsoles {
 
   /// The token of the console with [id], or null when this device is not
   /// paired with it.
+  ///
+  /// Throws: a [TokenStoreException] when it cannot be read now.
   Future<String?> token(String id) async =>
       _unkept[id] ?? await _tokens.read(id);
 

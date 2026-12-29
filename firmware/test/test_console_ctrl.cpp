@@ -152,6 +152,33 @@ static void testReclassificationHasNoSyntheticRelease(bool ringOnly) {
         "NONE must precede expression even for ring-only prior switch");
 }
 
+// The console's rear jacks are wired to the opposite headers (SEG-301), so the
+// jack labelled CTRL 1 is on GP27, GP21 and GP22. `readings` returns CTRL 1's.
+static void testCtrl1ReadsItsOwnJack() {
+  bootAt(CTRL_MAX);
+  fake_arduino::analog[26] = 0;
+  fake_arduino::digital[20] = LOW;
+  advance(300);
+  CHECK(readings().empty(), "CTRL 2's switches must not report as CTRL 1");
+  fake_arduino::analog[27] = 0;
+  fake_arduino::digital[21] = LOW;
+  advance(300);
+  auto events = readings();
+  CHECK(events.size() == 2 && events[0].contact != events[1].contact &&
+        events[0].kind == PEDAL_CTRL_KIND_SWITCH &&
+        events[1].kind == PEDAL_CTRL_KIND_SWITCH,
+        "CTRL 1's tip and ring must both report as CTRL 1");
+  fake_arduino::sent.clear();
+  fake_arduino::digital[19] = HIGH;  // CTRL 2 emptied
+  advance(100);
+  CHECK(readings().empty(), "CTRL 2's unplug must not empty CTRL 1");
+  fake_arduino::digital[22] = HIGH;
+  advance(100);
+  events = readings();
+  CHECK(events.size() == 1 && events[0].kind == PEDAL_CTRL_KIND_NONE,
+        "CTRL 1's own presence contact must empty it");
+}
+
 // RP2350-E9: the presence pad's input buffer stays off between samples, which
 // clears the leakage latch, so a plug is still seen after the empty jack held
 // the pin high.
@@ -251,6 +278,7 @@ int main() {
   testPresenceDetachHasNoSyntheticRelease();
   testReclassificationHasNoSyntheticRelease(false);
   testReclassificationHasNoSyntheticRelease(true);
+  testCtrl1ReadsItsOwnJack();
   testPresenceReadKeepsTheInputBufferOff();
   testRingSnapshotsBecomeEncoderEvents();
   std::puts("Console sketch CTRL tests: ALL PASSED");

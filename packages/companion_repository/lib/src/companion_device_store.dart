@@ -16,7 +16,8 @@ class CompanionSettings extends Equatable {
   /// Creates a [CompanionSettings].
   const new({this.enabled = false, this.consoleId, this.devices = const []});
 
-  /// Reads a [CompanionSettings].
+  /// Reads a [CompanionSettings], without the devices that cannot be read: one
+  /// of them must not cost the player all the others.
   ///
   /// Throws: a [CompanionFormatException] when [json] is none.
   factory fromJson(Map<String, Object?> json) => switch (json) {
@@ -29,7 +30,7 @@ class CompanionSettings extends Equatable {
         enabled: enabled,
         consoleId: consoleId,
         devices: [
-          for (final device in devices) CompanionDevice.fromJson(device),
+          for (final device in devices) ?CompanionDevice.tryFromJson(device),
         ],
       ),
     _ => throw const CompanionFormatException('settings'),
@@ -66,10 +67,8 @@ class CompanionDevice extends Equatable {
     required this.tokenHash,
   });
 
-  /// Reads a [CompanionDevice].
-  ///
-  /// Throws: a [CompanionFormatException] when [json] is none.
-  factory fromJson(Object? json) {
+  /// Reads a [CompanionDevice], or null when [json] is none.
+  static CompanionDevice? tryFromJson(Object? json) {
     if (json case {
       'id': final String id,
       'installId': final String installId,
@@ -87,7 +86,7 @@ class CompanionDevice extends Equatable {
         );
       }
     }
-    throw const CompanionFormatException('device');
+    return null;
   }
 
   /// What the console knows it by.

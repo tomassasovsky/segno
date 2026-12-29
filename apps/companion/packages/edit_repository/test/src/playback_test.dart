@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -14,6 +15,19 @@ import '../helpers/takes.dart';
 
 class _MockDocumentStore extends Mock implements DocumentStore;
 
+/// A player whose files open when a test says so, for the paths in [waits].
+class _SlowPlayer extends FakeTakePlayer {
+  new({super.lengths});
+
+  final Map<String, Completer<void>> waits = {};
+
+  @override
+  Future<PlayerSource> load(String path) async {
+    await waits[path]?.future;
+    return await super.load(path);
+  }
+}
+
 const _rate = 2000;
 
 Duration _at(int frame) =>
@@ -29,13 +43,13 @@ Map<String, Duration> _filesOf(TakeEdit edit) => {
 
 void main() {
   group(EditRepository, () {
-    late FakeTakePlayer player;
+    late _SlowPlayer player;
     late EditRepository edits;
     late List<double?> columns;
 
     /// Makes a repository whose player has [files].
     void openWith(Map<String, Duration> files, {DocumentStore? documents}) {
-      player = FakeTakePlayer(lengths: files);
+      player = _SlowPlayer(lengths: files);
       edits = EditRepository(
         documents: documents ?? FakeDocumentStore(),
         player: player,
@@ -271,6 +285,56 @@ void main() {
         expect(heard(), hasLength(1));
       });
 
+      test('leaves the files of the last one open when the one before it '
+          'comes late', () async {
+        final edit = gridEdit(['X', 'X']);
+        const next = EditSource(takeId: 'take-2', folder: '/takes/take-2');
+        final other = TakeEdit(
+          source: next,
+          sampleRate: edit.sampleRate,
+          frames: edit.frames,
+          tracks: edit.tracks,
+          columns: edit.columns,
+        );
+        openWith({..._filesOf(edit), ..._filesOf(other)});
+        const first = '/takes/take-1/stems/wet/track0-lane0.wav';
+
+        for (final start in [
+          () => edits.play(edit, fromColumn: 0),
+          () => edits.prepare(edit),
+        ]) {
+          final wait = player.waits[first] = Completer();
+          final late = start();
+          await pumpEventQueue();
+          await edits.play(other, fromColumn: 0);
+          wait.complete();
+          await late;
+
+          expect(heard(), hasLength(2));
+          // Nor does it open the rest of its own.
+          expect(player.open.where((path) => path.contains('take-1')), [first]);
+          await edits.stop();
+        }
+      });
+
+      test('ends for who takes the player, and leaves it alone', () async {
+        final edit = gridEdit(['XX']);
+        openWith(_filesOf(edit));
+        await edits.play(edit, fromColumn: 0);
+        final source = player.voices.first.source;
+
+        await player.claim(() {});
+        player.schedule(
+          source,
+          VoicePlan(at: Duration.zero, from: Duration.zero, length: _at(round)),
+        );
+        run(0, 2 * round + 100);
+        await pumpEventQueue();
+
+        expect(columns, [null]);
+        expect(player.voices, hasLength(1));
+      });
+
       test('says when a file is not there', () async {
         final edit = gridEdit(['X']);
         openWith(const {});
@@ -322,6 +386,25 @@ void main() {
         expect(sound.samples.reduce(math.max), inInclusiveRange(0.2, 0.5));
       });
 
+      test('leaves its file alone while it plays', () async {
+        final root = await temporaryFolder();
+        final edit = gridEdit(['XX']);
+        final click = '${root.path}/clicks/click-$_rate.wav';
+        openWith({
+          ..._filesOf(edit),
+          click: _at(200),
+        }, documents: FakeDocumentStore(root: root.path));
+        await edits.play(edit, fromColumn: 0, click: true);
+        player.moveTo(_at(1000));
+        // To see whether it is written again.
+        File(click).writeAsStringSync('as it was');
+
+        await edits.change(edit.mixTrack(0, level: 0.5), click: true);
+
+        expect(player.ends, hasLength(1));
+        expect(File(click).readAsStringSync(), 'as it was');
+      });
+
       test('says when its file cannot be written', () async {
         final edit = gridEdit(['X']);
         final store = _MockDocumentStore();
@@ -339,6 +422,13 @@ void main() {
           edits.play(edit, fromColumn: 0, click: true),
           refused,
         );
+
+        // And has it when it can.
+        final root = await temporaryFolder();
+        when(() => store.folder(any())).thenAnswer((_) async => root.path);
+        player.lengths['${root.path}/click-$_rate.wav'] = _at(200);
+        await edits.play(edit, fromColumn: 0, click: true);
+        expect(player.open, contains('${root.path}/click-$_rate.wav'));
       });
     });
 

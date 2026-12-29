@@ -132,7 +132,7 @@ class CaptureSummary {
   /// Rename leaves alone.
   final String takeId;
 
-  /// Whether the stems are rendered, every lane's.
+  /// Whether the stems are rendered, every lane's: false when one failed.
   final bool stemsReady;
 
   /// The size of the files `PerformanceRepository.companionFiles` lists.

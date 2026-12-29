@@ -168,6 +168,24 @@ void main() {
         });
       });
 
+      test('does not tell an older book after a newer change', () {
+        fakeAsync((async) {
+          change(async, (_) => _friday);
+          final books = <SongBook>[];
+          songs.book.listen(books.add);
+          async.flushMicrotasks();
+
+          unawaited(songs.change((book) => book.copyWith(setName: 'One')));
+          unawaited(songs.change((book) => book.copyWith(setName: 'Two')));
+          async.flushMicrotasks();
+
+          expect(books.map((book) => book.setName).toSet(), {
+            _friday.setName,
+            'Two',
+          });
+        });
+      });
+
       test('that comes before the songs are read is made in them', () {
         fakeAsync((async) {
           change(async, (_) => _friday);

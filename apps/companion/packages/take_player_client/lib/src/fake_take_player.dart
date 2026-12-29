@@ -28,6 +28,8 @@ class FakeTakePlayer implements TakePlayer {
   /// How often it was stopped.
   int stops = 0;
 
+  void Function()? _onLost;
+
   /// Moves the clock to [position].
   void moveTo(Duration position) => _position.add(position);
 
@@ -47,6 +49,14 @@ class FakeTakePlayer implements TakePlayer {
   void endAt(Duration at) {
     ends.add(at);
     voices.removeWhere((voice) => voice.plan.at >= at);
+  }
+
+  @override
+  Future<void> claim(void Function() onLost) {
+    final before = _onLost;
+    _onLost = onLost;
+    if (before != onLost) before?.call();
+    return stopAll();
   }
 
   @override
