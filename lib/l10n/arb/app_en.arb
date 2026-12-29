@@ -44,6 +44,19 @@
             }
         }
     },
+    "sharedPortTitle": "Move the {device} to the other USB port",
+    "@sharedPortTitle": {
+        "description": "Standing message on the stage, and the line under Audio interface in Setup, while the audio interface is on the USB port the touch screens share (SEG-302). The other port may have something in it, so never say it is free.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "sharedPortBody": "Sharing this port can cause dropouts in the sound.",
+    "@sharedPortBody": {
+        "description": "After sharedPortTitle on the stage: why to move it."
+    },
     "deviceLostBannerAction": "Setup",
     "@deviceLostBannerAction": {
         "description": "Inline action on the device-lost message — opens the tray's Audio domain on the Device tab."
@@ -104,6 +117,15 @@
     "audioRecoveryWaitingBanner": "Waiting for the audio interface",
     "@audioRecoveryWaitingBanner": {
         "description": "Banner shown when the console booted with its pinned audio interface absent and is waiting to auto-start it."
+    },
+    "audioRecoveryWaitingNamedBanner": "Waiting for {device}",
+    "@audioRecoveryWaitingNamedBanner": {
+        "description": "audioRecoveryWaitingBanner with the name of the interface the console waits for.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
     },
     "audioRecoveryWaitingBody": "Audio starts when it is back",
     "@audioRecoveryWaitingBody": {
@@ -3186,7 +3208,7 @@
             }
         }
     },
-    "loopLengthCapacityNotApplied": "Not applied: this preset exceeds the maximum loop length. Increase the limit in Settings, Device, or choose fewer bars. Current length: {current}.",
+    "loopLengthCapacityNotApplied": "Not applied: over the loop limit. Raise it in Settings, Device. Current length: {current}.",
     "@loopLengthCapacityNotApplied": {
         "description": "Shown beside an editable bar count when the engine refuses it because the preset exceeds the configured maximum loop duration.",
         "placeholders": {
@@ -3267,6 +3289,89 @@
     "loopAudioNotePitchFollows": "Faster raises the pitch. Slower lowers it.",
     "@loopAudioNotePitchFollows": {
         "description": "Note under Pitch when it follows the speed."
+    },
+    "loopQuantizeTitle": "Quantize",
+    "@loopQuantizeTitle": {
+        "description": "Setup > Loop: the setting that moves a recorded loop's notes onto the beat."
+    },
+    "explainLoopQuantize": "Moves the notes in a recorded loop onto the beat. The recording is kept, so Off brings back what you played.",
+    "@explainLoopQuantize": {
+        "description": "The bubble behind the ? after Quantize."
+    },
+    "loopQuantizeOff": "Off",
+    "@loopQuantizeOff": {
+        "description": "Quantize choice: the loop plays as recorded."
+    },
+    "loopQuantizeQuarter": "1/4",
+    "@loopQuantizeQuarter": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeEighth": "1/8",
+    "@loopQuantizeEighth": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeEighthTriplet": "1/8 triplet",
+    "@loopQuantizeEighthTriplet": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeSixteenth": "1/16",
+    "@loopQuantizeSixteenth": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeSixteenthTriplet": "1/16 triplet",
+    "@loopQuantizeSixteenthTriplet": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeHelpOff": "Loops play as recorded.",
+    "@loopQuantizeHelpOff": {
+        "description": "Help under Quantize while it is off."
+    },
+    "loopQuantizeHelpOn": "Notes move to the nearest {note}.",
+    "@loopQuantizeHelpOn": {
+        "description": "Help under Quantize; note is the chosen note value, such as 1/8 triplet.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "loopQuantizePreparing": "Preparing. The old version plays on.",
+    "@loopQuantizePreparing": {
+        "description": "Help under Quantize while the corrected loop is not ready yet."
+    },
+    "loopQuantizeNoBeat": "{mode} mode has no shared beat to snap to. Choose Multi, Sync or Band to use it.",
+    "@loopQuantizeNoBeat": {
+        "description": "Why Quantize is dimmed; mode is Free or Song.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopQuantizeNoSync": "Tempo sync is off in this session, so its loops have no beat to snap to.",
+    "@loopQuantizeNoSync": {
+        "description": "Why Quantize is dimmed in a session whose loops do not follow the tempo."
+    },
+    "loopQuantizeAsPlayed": "As played",
+    "@loopQuantizeAsPlayed": {
+        "description": "The low end of the Quantize amount."
+    },
+    "loopQuantizeOnTheBeat": "On the beat",
+    "@loopQuantizeOnTheBeat": {
+        "description": "The high end of the Quantize amount."
+    },
+    "loopQuantizeAmount": "{percent}%",
+    "@loopQuantizeAmount": {
+        "description": "The Quantize amount.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "loopQuantizeAmountLabel": "Quantize amount",
+    "@loopQuantizeAmountLabel": {
+        "description": "Accessible name of the Quantize amount slider."
     },
     "loopSettingsRefused": "Could not apply this change",
     "@loopSettingsRefused": {
@@ -3582,6 +3687,14 @@
     "pitchModeSettingsRecoveryTitle": "Pitch settings need recovery",
     "@pitchModeSettingsRecoveryTitle": {
         "description": "Persistent recovery title for a Pitch preference."
+    },
+    "loopQuantizeSettingsRefusedTitle": "Quantize change was not applied",
+    "@loopQuantizeSettingsRefusedTitle": {
+        "description": "Quantize preference could not be confirmed."
+    },
+    "loopQuantizeSettingsRecoveryTitle": "Quantize settings need recovery",
+    "@loopQuantizeSettingsRecoveryTitle": {
+        "description": "Persistent recovery title for a Quantize preference."
     },
     "decaySettingsRefusedTitle": "Decay change was not applied",
     "@decaySettingsRefusedTitle": {
@@ -4881,7 +4994,7 @@
     "@pedalPluggedSetUp": {
         "description": "The button on the new pedal notice (SEG-238)."
     },
-    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
+    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Holding it starts and stops performance recording in Tracks, and switches between tracks and inputs in FX and Mixer. None of this can be changed.",
     "@pedalSetupBankNote": {
         "description": "What BANK does, shown on the Pedals tab when BANK is selected."
     },
@@ -5973,6 +6086,10 @@
     "@footCustomClearAll": {
         "description": "Foot Custom surface: a switch assigned Clear all tracks, short enough for one line under the pedal."
     },
+    "footCustomFadeAll": "Fade all",
+    "@footCustomFadeAll": {
+        "description": "Foot Custom surface: a switch assigned All tracks · Fade, short enough for one line under the pedal."
+    },
     "footCustomCutSound": "Cut all sound",
     "@footCustomCutSound": {
         "description": "Foot Custom surface: a switch assigned Cut all sound, short enough for one line under the pedal."
@@ -6580,6 +6697,23 @@
     "libraryAudioNoSelection": "Choose a recording to listen to it.",
     "@libraryAudioNoSelection": {
         "description": "The right side of Library > Audio with nothing selected."
+    },
+    "libraryRecordingOnDrive": "This recording is on {drive}, in Segno/Performances. This list shows the recordings in Internal.",
+    "@libraryRecordingOnDrive": {
+        "description": "Library > Audio, opened from the notice of a recording made directly to a USB drive that is connected. Segno/Performances is the folder on the drive.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryRecordingDriveGone": "This recording is on a USB drive that isn't connected.",
+    "@libraryRecordingDriveGone": {
+        "description": "Library > Audio, opened from the notice of a recording made directly to a USB drive that is no longer connected."
+    },
+    "libraryRecordingGone": "This recording was renamed or deleted.",
+    "@libraryRecordingGone": {
+        "description": "Library > Audio, opened from the notice of a recording that is no longer in the list under its name."
     },
     "libraryAudioRecovered": "RECOVERED",
     "@libraryAudioRecovered": {
@@ -7366,15 +7500,19 @@
     },
     "footLengthFirstHalf": "First half",
     "@footLengthFirstHalf": {
-        "description": "Foot Divide: the Undo pedal keeps the first half."
+        "description": "Foot Divide: the Undo pedal keeps the first half. Also the name of that half, over its bars."
     },
     "footLengthLastHalf": "Last half",
     "@footLengthLastHalf": {
-        "description": "Foot Divide: the Clear pedal keeps the last half."
+        "description": "Foot Divide: the Clear pedal keeps the last half. Also the name of that half, over its bars."
     },
     "footLengthIncompatible": "That length does not fit the other loops or the current tempo.",
     "@footLengthIncompatible": {
         "description": "Foot Multiply / Divide: the engine refused the length as incompatible with the rig."
+    },
+    "footLengthOddBeats": "A loop with an odd number of beats can't be halved.",
+    "@footLengthOddBeats": {
+        "description": "Foot Divide: the loop is an odd number of beats, so its half is not whole beats."
     },
     "footLengthCapacity": "The doubled loop would be longer than the loop memory.",
     "@footLengthCapacity": {
@@ -8624,7 +8762,7 @@
     "@stageMenuRecordStop": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
-    "stageMenuRecordNote": "or hold Bank",
+    "stageMenuRecordNote": "or hold Bank in Tracks",
     "@stageMenuRecordNote": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
@@ -8798,22 +8936,6 @@
             }
         }
     },
-    "footLengthFirstHalfOf": "First half · {range}",
-    "@footLengthFirstHalfOf": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthLastHalfOf": "Last half · {range}",
-    "@footLengthLastHalfOf": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
     "footLengthBarLower": "bar {bar}",
     "@footLengthBarLower": {
         "placeholders": {
@@ -8927,6 +9049,10 @@
     "footFxThisTracksChain": "This track’s chain",
     "@footFxThisTracksChain": {
         "description": "Heads the effects in an FX column: the chain of that column's own track."
+    },
+    "footFxThisInputsChain": "This input’s chain",
+    "@footFxThisInputsChain": {
+        "description": "Heads the effects in an FX column while the pedals show inputs: the chain of that column's own input."
     },
     "footFxPlaceChainTitle": "{place} chain",
     "@footFxPlaceChainTitle": {
@@ -9269,6 +9395,126 @@
     "footTransposeRefusedBusy": "The pitch did not change. It changes once no track records or is armed.",
     "@footTransposeRefusedBusy": {
         "description": "A refused Transpose change."
+    },
+    "footQuantizeCoarser": "Coarser",
+    "@footQuantizeCoarser": {
+        "description": "Quantize foot mode: the Undo pedal, a longer note value (towards 1/4, then Off)."
+    },
+    "footQuantizeFiner": "Finer",
+    "@footQuantizeFiner": {
+        "description": "Quantize foot mode: the Clear pedal, a shorter note value."
+    },
+    "footQuantizeTriplet": "triplet",
+    "@footQuantizeTriplet": {
+        "description": "Small beside 1/8 or 1/16 in a Quantize column."
+    },
+    "footQuantizeEighthTripletShort": "1/8 T",
+    "@footQuantizeEighthTripletShort": {
+        "description": "1/8 triplet on a pedal's card."
+    },
+    "footQuantizeSixteenthTripletShort": "1/16 T",
+    "@footQuantizeSixteenthTripletShort": {
+        "description": "1/16 triplet on a pedal's card."
+    },
+    "footQuantizeHoldOn": "Quantize on",
+    "@footQuantizeHoldOn": {
+        "description": "Beside the HOLD tag of Rec/Play while every loop is heard as played: holding it brings Quantize back."
+    },
+    "footQuantizeBankSelected": "Bank {bank} · {count} selected",
+    "@footQuantizeBankSelected": {
+        "description": "The Bank pedal's card in the Quantize foot mode: the bank it shows, and how many selected tracks are in it.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeRecording": "Recording",
+    "@footQuantizeRecording": {
+        "description": "Under a track set to Off while its first take records."
+    },
+    "footQuantizeAfterTake": "{percent}% after the take",
+    "@footQuantizeAfterTake": {
+        "description": "Under a track's note value while its first take records: Quantize acts once it ends.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeOverdubbing": "Overdubbing",
+    "@footQuantizeOverdubbing": {
+        "description": "Under a track set to Off while it is overdubbed."
+    },
+    "footQuantizeAmountOverdubbing": "{percent}% · overdubbing",
+    "@footQuantizeAmountOverdubbing": {
+        "description": "Under a track's note value while it is overdubbed and its corrected loop plays.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeAfterOverdub": "After the overdub",
+    "@footQuantizeAfterOverdub": {
+        "description": "Under a track turned Off while it is overdubbed."
+    },
+    "footQuantizeAmountAfterOverdub": "{percent}% after the overdub",
+    "@footQuantizeAmountAfterOverdub": {
+        "description": "Under a track's note value while it is overdubbed: it is heard once the overdub ends.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizePreparing": "Preparing",
+    "@footQuantizePreparing": {
+        "description": "Under a track's note value while its new version is made; the old one plays on."
+    },
+    "footQuantizeRefusedSelect": "Select a track first",
+    "@footQuantizeRefusedSelect": {
+        "description": "A Quantize pedal pressed with no track selected."
+    },
+    "footQuantizeRefusedEmpty": "This track is empty. Rec/Play records here.",
+    "@footQuantizeRefusedEmpty": {
+        "description": "An empty track pressed in the Quantize foot mode."
+    },
+    "footQuantizeRefusedOff": "Quantize is off on the selected tracks",
+    "@footQuantizeRefusedOff": {
+        "description": "The encoder turned to change the amount while every selected track is set to Off."
+    },
+    "footQuantizeRefusedFailed": "Quantize did not change. Try again.",
+    "@footQuantizeRefusedFailed": {
+        "description": "The engine refused to turn Quantize off or on."
+    },
+    "footQuantizeNoBeat": "{mode} mode has no shared beat",
+    "@footQuantizeNoBeat": {
+        "description": "In the top band in the Quantize foot mode: why it does nothing in Free and Song.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "footQuantizeNoBeatFix": "Choose Multi, Sync or Band to use Quantize",
+    "@footQuantizeNoBeatFix": {
+        "description": "Under footQuantizeNoBeat."
+    },
+    "footQuantizeNoSync": "Tempo sync is off in this session",
+    "@footQuantizeNoSync": {
+        "description": "In the top band in the Quantize foot mode: why it does nothing in this session."
+    },
+    "footQuantizeNoSyncDetail": "Its loops have no beat to snap to",
+    "@footQuantizeNoSyncDetail": {
+        "description": "Under footQuantizeNoSync."
+    },
+    "readoutPedalHelpQuantize": "Press track pedals to pick tracks. Undo and Clear make their Quantize coarser and finer; hold either for Off.",
+    "@readoutPedalHelpQuantize": {
+        "description": "The 7-inch readout's Pedals view in the Quantize foot mode."
     },
     "transposeRecordRefused": "Overdub is unavailable while the track is transposed",
     "@transposeRecordRefused": {
@@ -10363,13 +10609,17 @@
     "@readoutPedalHelpMute": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
-    "readoutPedalHelpFx": "Each pedal runs its effect for this bank. Mode goes back.",
+    "readoutPedalHelpFx": "Each pedal turns its effects on and off. Hold Bank for inputs.",
     "@readoutPedalHelpFx": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
     },
     "readoutPedalHelpCustom": "Each pedal does what Setup › Pedals gave it. Mode goes back.",
     "@readoutPedalHelpCustom": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFxInputs": "Each pedal turns its effects on and off. Hold Bank for tracks.",
+    "@readoutPedalHelpFxInputs": {
+        "description": "The 7-inch readout in FX mode while the pedals show inputs: what the pedals do."
     },
     "readoutPedalHelpMixer": "Press a track pedal to pick it. Undo and Clear turn it down and up; hold either to reset.",
     "@readoutPedalHelpMixer": {
@@ -11734,7 +11984,7 @@
     "@setupLoopTracksTitle": {
         "description": "Setup > Loop: the block that opens one track's own settings"
     },
-    "setupLoopTracksHelp": "A track can keep its own length, start, playback and pitch.",
+    "setupLoopTracksHelp": "A track can keep its own length, start, playback, pitch and Quantize.",
     "@setupLoopTracksHelp": {
         "description": "Setup > Loop: the help under Each track"
     },
@@ -12032,6 +12282,48 @@
     "stageBackingRestart": "Restart",
     "@stageBackingRestart": {
         "description": "Backing panel: play the loaded backing from its start."
+    },
+    "stageBackingClear": "Clear",
+    "@stageBackingClear": {
+        "description": "Backing panel button: unloads the file; the list stays."
+    },
+    "stageBackingClearTitle": "Clear backing?",
+    "@stageBackingClearTitle": {
+        "description": "Asked before the loaded backing file is unloaded."
+    },
+    "stageBackingClearBody": "It stops and is unloaded. The list stays as it is.",
+    "@stageBackingClearBody": {
+        "description": "What Clear does."
+    },
+    "stageBackingPosition": "Position",
+    "@stageBackingPosition": {
+        "description": "Backing panel slider: how far into the loaded file it is."
+    },
+    "stageBackingRemove": "Remove",
+    "@stageBackingRemove": {
+        "description": "Answer that takes a file off the backing list."
+    },
+    "stageBackingRemoveTitle": "Remove {name} from the list?",
+    "@stageBackingRemoveTitle": {
+        "description": "Asked before a file is taken off the backing list.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageBackingRemoveBody": "The audio file is not deleted. If it is playing, it goes on.",
+    "@stageBackingRemoveBody": {
+        "description": "What Remove does."
+    },
+    "a11yStageBackingRemove": "Remove {name} from the list",
+    "@a11yStageBackingRemove": {
+        "description": "Screen reader name of a backing row's remove button.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     },
     "stageBackingMissing": "Missing",
     "@stageBackingMissing": {
@@ -14084,7 +14376,7 @@
     "@explainStarts": {
         "description": "The bubble behind the ? after Recording starts on."
     },
-    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop.",
+    "explainSecondPress": "What happens when you end a recording: keep adding layers, or just play the loop. If the loop's length is already set, it just plays.",
     "@explainSecondPress": {
         "description": "The bubble behind the ? after Second Rec/Play press."
     },
@@ -14280,6 +14572,124 @@
             },
             "pedal": {
                 "type": "String"
+            }
+        }
+    },
+    "setupTrackStartTitle": "Track start",
+    "@setupTrackStartTitle": {
+        "description": "Setup > Loop: the block that sets how a stopped track plays again."
+    },
+    "trackStartImmediate": "Immediate",
+    "@trackStartImmediate": {
+        "description": "Track start: a stopped track plays at once."
+    },
+    "trackStartAligned": "Aligned",
+    "@trackStartAligned": {
+        "description": "Track start: a stopped track waits for the loop's next top and plays from its own beginning."
+    },
+    "explainTrackStart": "How a stopped track plays again. Immediate: right away, in time with the loop. Aligned: when the loop starts over, from the track's beginning.",
+    "@explainTrackStart": {
+        "description": "The bubble behind the ? after Track start."
+    },
+    "setupTrackStopTitle": "Track stop",
+    "@setupTrackStopTitle": {
+        "description": "Setup > Loop: the block that sets when a stopped track goes silent."
+    },
+    "trackStopNow": "Now",
+    "@trackStopNow": {
+        "description": "Track stop: at once."
+    },
+    "trackStopEnd": "End",
+    "@trackStopEnd": {
+        "description": "Track stop: when the track reaches its end."
+    },
+    "trackStopFade": "Fade",
+    "@trackStopFade": {
+        "description": "Track stop: faded out over the track's Fade time."
+    },
+    "explainTrackStop": "When a stopped track goes silent. Now: right away. End: when it reaches its end. Fade: after its Fade time. Press again to stop right away.",
+    "@explainTrackStop": {
+        "description": "The bubble behind the ? after Track stop."
+    },
+    "setupStopInTracksTitle": "STOP in Tracks mode",
+    "@setupStopInTracksTitle": {
+        "description": "Setup > Loop: the block that sets what the STOP pedal does to the selected track in Tracks mode."
+    },
+    "stopInTracksMute": "Mute",
+    "@stopInTracksMute": {
+        "description": "STOP in Tracks mode: mutes the selected track."
+    },
+    "stopInTracksStop": "Stop",
+    "@stopInTracksStop": {
+        "description": "STOP in Tracks mode: stops the selected track."
+    },
+    "explainStopInTracks": "What STOP does to the selected track. Mute: it keeps running in silence. Stop: it stops, and REC/PLAY plays it again.",
+    "@explainStopInTracks": {
+        "description": "The bubble behind the ? after STOP in Tracks mode."
+    },
+    "actionPlayAll": "Play all",
+    "@actionPlayAll": {
+        "description": "Catalogue action: unmute and play every track that has audio."
+    },
+    "actionOperationPlay": "Play",
+    "@actionOperationPlay": {
+        "description": "Per-track catalogue operation: play a stopped or muted track."
+    },
+    "actionOperationStop": "Stop",
+    "@actionOperationStop": {
+        "description": "Per-track catalogue operation: stop the track."
+    },
+    "actionHelpPlayAll": "Unmutes and plays every track",
+    "@actionHelpPlayAll": {
+        "description": "The line under Play all in the pedal action chooser."
+    },
+    "actionHelpPlayTrack": "Plays a stopped or muted track",
+    "@actionHelpPlayTrack": {
+        "description": "The line under a track's Play in the pedal action chooser."
+    },
+    "actionHelpStopTrack": "Stops it now, at its end or with a fade",
+    "@actionHelpStopTrack": {
+        "description": "The line under a track's Stop in the pedal action chooser. Setup > Loop > Track stop picks which."
+    },
+    "stageQueueStop": "Stop",
+    "@stageQueueStop": {
+        "description": "A track's cue: it stops when its wait ends."
+    },
+    "stageQueueTrackEnd": "At its end",
+    "@stageQueueTrackEnd": {
+        "description": "Under a queued Stop on its column: it stops when the track reaches its end."
+    },
+    "stageQueueFadingOut": "Fading out",
+    "@stageQueueFadingOut": {
+        "description": "Under a queued Stop on its column: the track is fading out and then stops."
+    },
+    "stageQueueStopsIn": "{count, plural, =1{stops in 1 beat} other{stops in {count} beats}}",
+    "@stageQueueStopsIn": {
+        "description": "Under a queued Stop on its column: the beats left before it stops.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutStateStarting": "Starts next",
+    "@readoutStateStarting": {
+        "description": "The readout's word for a stopped track that waits for the loop's next top to play."
+    },
+    "readoutStateStopping": "Stopping",
+    "@readoutStateStopping": {
+        "description": "The readout's word for a track that waits to stop."
+    },
+    "readoutCountdownStopsIn": "stops in",
+    "@readoutCountdownStopsIn": {
+        "description": "After the track on the readout's countdown to its stop: 'Verse stops in'."
+    },
+    "readoutCountdownBeats": "{count, plural, =1{beat} other{beats}}",
+    "@readoutCountdownBeats": {
+        "description": "Under the countdown of a track that waits to start or stop: the unit.",
+        "placeholders": {
+            "count": {
+                "type": "int"
             }
         }
     },

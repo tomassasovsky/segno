@@ -61,6 +61,7 @@
 #include "engine_cache.h" /* LE_CACHE_SETTLE_MS (wet-cache tests) */
 #include "engine_heard.h" /* the heard image (#1713) */
 #include "engine_internal.h"
+#include "engine_quantize.h" /* Quantize (SEG-306) */
 #include "engine_private.h"   /* LE_POOL_SLOTS (per-pass undo pool cap) */
 #include "engine_read_head.h"  /* the fractional read coordinate (#1179) */
 #include "engine_workers.h" /* le_test_trk_jobs_force (#1729) */
@@ -3929,9 +3930,10 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
   printf("test_take_taper_rec_dub_continues_without_a_dip\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
-  const int N = 4800;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  const int N = 9600;
   const int len = N;
-  const int stop = (13 * N) / 20; /* 3120 */
+  const int stop = (7 * N) / 8; /* the shortest one-loop take in Sync */
   const int f = 48000 / 100;
   const double phase0 = 3.14159265358979323846 / 2.0;
   le_test_osc osc = make_osc(36.25, 48000.0);
@@ -3943,9 +3945,8 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
   le_engine_set_rec_dub(e, 1);
+  le_engine_record(e, 1); /* Sync starts it at the loop top */
   feed_to_loop_top(e);
-
-  le_engine_record(e, 1);
   drain(e);
   feed_osc(e, &osc, stop, NULL, NULL);
   le_engine_record(e, 1); /* stop early: into OVERDUBBING */
@@ -3954,7 +3955,7 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
   CHECK(s.tracks[1].length_frames == len);
-  feed_osc(e, &osc, 1000, NULL, NULL); /* the player keeps playing */
+  feed_osc(e, &osc, 600, NULL, NULL); /* the player keeps playing */
   le_engine_record(e, 1);              /* punch out */
   feed_osc(e, &osc, 512, NULL, NULL);  /* through the punch-out fade */
   feed_const(e, 0.0f, 512, NULL, NULL);
@@ -3986,11 +3987,13 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
 }
 
 /* The #730 rec/dub fixture up to the early stop: a silent 4800-frame master,
- * rec/dub on, and track 1 recorded from the loop top for 3120 frames from the
- * oscillator's peak, then the stop press (queued, not yet drained). */
+ * rec/dub on, and track 1 recorded from the loop top for 4200 frames
+ * (one loop in Sync) from the oscillator's peak, then the stop press (queued,
+ * not yet drained). */
 static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   const int N = 4800;
   *osc = make_osc(36.25, 48000.0);
   osc->phase = 3.14159265358979323846 / 2.0;
@@ -4000,10 +4003,10 @@ static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
   le_engine_set_rec_dub(e, 1);
+  le_engine_record(e, 1); /* Sync starts it at the loop top */
   feed_to_loop_top(e);
-  le_engine_record(e, 1);
   drain(e);
-  feed_osc(e, osc, (13 * N) / 20, NULL, NULL);
+  feed_osc(e, osc, (7 * N) / 8, NULL, NULL);
   le_engine_record(e, 1); /* stop early: into OVERDUBBING */
   return e;
 }
@@ -4046,7 +4049,7 @@ static void check_take_tail_faded(const float* b, int len, int end,
 static void test_take_taper_rec_dub_undo_restores_a_faded_tail(void) {
   printf("test_take_taper_rec_dub_undo_restores_a_faded_tail\n");
   const int len = 4800;
-  const int stop = 3120;
+  const int stop = 4200;
   const int dubs[2] = {1000, 10000};
   for (int d = 0; d < 2; ++d) {
     le_test_osc osc;
@@ -4086,7 +4089,7 @@ static void test_take_taper_rec_dub_undo_restores_a_faded_tail(void) {
 static void test_take_taper_rec_dub_stop_right_after_fades_the_tail(void) {
   printf("test_take_taper_rec_dub_stop_right_after_fades_the_tail\n");
   const int len = 4800;
-  const int stop = 3120;
+  const int stop = 4200;
   const int ks[2] = {0, 100};
   for (int d = 0; d < 2; ++d) {
     le_test_osc osc;
@@ -5560,6 +5563,13 @@ static void tg_record_defining_loop(le_engine* e, int len) {
   tg_advance(e, e->sample_rate / 100);
 }
 
+/* Until it is turned off again, a take keeps the length it is closed at with a
+ * tempo set, as under an external clock with no pulses. For loops that are
+ * not on the beat, which an Undo or a length edit still makes. */
+static void tg_keep_pressed_length(le_engine* e, int on) {
+  e->clock_source = on ? 0 : -1;
+}
+
 static void test_tempo_grid_math(void) {
   printf("test_tempo_grid_math\n");
   /* 4/4 at 120: the beat unit is a quarter, 500 frames at sr 1000. */
@@ -5589,15 +5599,15 @@ static void test_tempo_grid_math(void) {
   le_tempo_grid g34 = {120.0f, 3, 4, 1000};
   CHECK(fabs(le_grid_frames_per_bar(&g34) - 1500.0) < 1e-9);
 
-  /* bars_for_loop: nearest-bar rounding with the documented min-1 clamp.
-   * g44's bar is 2000 frames. */
-  CHECK(le_grid_bars_for_loop(&g44, 2000) == 1);
-  CHECK(le_grid_bars_for_loop(&g44, 3000) == 2); /* 1.5 rounds up */
-  CHECK(le_grid_bars_for_loop(&g44, 1800) == 1); /* 0.9 rounds to 1 */
-  CHECK(le_grid_bars_for_loop(&g44, 500) == 1);  /* quarter-bar: min-1 clamp */
-  CHECK(le_grid_bars_for_loop(&g44, 4900) == 2); /* 2.45 rounds down */
-  CHECK(le_grid_bars_for_loop(&g44, 0) == 0);
-  CHECK(le_grid_bars_for_loop(NULL, 2000) == 0);
+  /* beats_for_loop: nearest-beat rounding with the documented min-1 clamp
+   * (SEG-318). g44's beat is 500 frames. */
+  CHECK(le_grid_beats_for_loop(&g44, 2000) == 4);
+  CHECK(le_grid_beats_for_loop(&g44, 3000) == 6); /* no whole bars */
+  CHECK(le_grid_beats_for_loop(&g44, 1800) == 4); /* 3.6 rounds up */
+  CHECK(le_grid_beats_for_loop(&g44, 100) == 1);  /* min-1 clamp */
+  CHECK(le_grid_beats_for_loop(&g44, 4700) == 9); /* 9.4 rounds down */
+  CHECK(le_grid_beats_for_loop(&g44, 0) == 0);
+  CHECK(le_grid_beats_for_loop(NULL, 2000) == 0);
 
   /* Degenerate grids yield 0. */
   le_tempo_grid bad = {0.0f, 4, 4, 1000};
@@ -5654,7 +5664,7 @@ static void test_tempo_grid_next_boundary(void) {
   CHECK(le_grid_frames_per_beat_unit(&gnan) == 0.0);
   CHECK(le_grid_div_frames(&gnan, LE_GRID_DIV_QUARTER) == 0.0);
   CHECK(le_grid_next_boundary(&gnan, 0, LE_GRID_DIV_BAR) == -1);
-  CHECK(le_grid_bars_for_loop(&gnan, 4000) == 0);
+  CHECK(le_grid_beats_for_loop(&gnan, 4000) == 0);
 
   /* Past 2^52 frames double integer precision is gone: refuse, don't
    * mis-round. Just below the limit still works. */
@@ -6179,11 +6189,11 @@ static void test_clear_tempo_follows_the_tempo_lock(void) {
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.001f);
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
-  /* The finished loop sits on a bar grid: still refused, grid kept. */
+  /* The finished loop sits on a beat grid: still refused, grid kept. */
   CHECK(le_engine_record(e, 0) == LE_OK);
   tg_advance(e, 1900 + e->sample_rate / 100);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.loop_bars == 1);
+  CHECK(s.loop_beats == 1);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   tg_advance(e, 10);
   CHECK(le_engine_clear_tempo(e) == LE_ERR_NOT_READY);
@@ -6191,7 +6201,7 @@ static void test_clear_tempo_follows_the_tempo_lock(void) {
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.001f);
-  CHECK(s.loop_bars == 1);
+  CHECK(s.loop_beats == 1);
 
   /* Clearing the track releases the lock; the tempo survived the clear. */
   CHECK(le_engine_clear(e, 0) == LE_OK);
@@ -6419,20 +6429,21 @@ static void test_loop_syncs_tempo(void) {
 
 static void test_loop_rounds_to_bar_keeps_tempo(void) {
   printf("test_loop_rounds_to_bar_keeps_tempo\n");
-  /* An 1800-frame loop at 120 bpm is 0.9 bars, which rounds to 1 bar. D7:
-   * with a tempo already set the bar COUNT rounds to the existing grid and
-   * the tempo is NOT touched (the old stack snapped it to ~133.3 — that
-   * behaviour is deliberately gone). The loop's audio length is never
-   * altered either. */
+  /* A take closed at 1800 frames at 120 bpm is 0.9 bars, 3.6 beats: it
+   * records on to its 4th beat (SEG-321) and is 1 bar. D7: with a tempo
+   * already set the loop fits the existing grid and the tempo is NOT touched
+   * (the old stack snapped it to ~133.3 — that behaviour is deliberately
+   * gone). */
   le_engine* e = tg_make_engine(1000);
   le_snapshot s;
 
   le_engine_set_tempo(e, 120.0f);
   tg_advance(e, 1);
   tg_record_defining_loop(e, 1800);
+  tg_advance(e, 200);
 
   le_engine_get_snapshot(e, &s);
-  CHECK(s.master_length_frames == 1800); /* audio length untouched */
+  CHECK(s.master_length_frames == 2000);
   CHECK(s.loop_bars == 1);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* tempo untouched */
 
@@ -6595,10 +6606,11 @@ static void test_length_preset_auto_click_on_derives_bars_only(void) {
   le_engine_set_tempo(e, 120.0f);
   CHECK(le_engine_set_click_mode(e, LE_CLICK_REC) == LE_OK);
   tg_advance(e, 1);
-  tg_record_defining_loop(e, 1800); /* 0.9 bars at 120 -> rounds to 1 */
+  tg_record_defining_loop(e, 1800); /* 0.9 bars at 120 -> 1 */
+  tg_advance(e, 200);
 
   le_engine_get_snapshot(e, &s);
-  CHECK(s.master_length_frames == 1800);
+  CHECK(s.master_length_frames == 2000);
   CHECK(s.loop_bars == 1);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* untouched */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
@@ -7291,8 +7303,7 @@ static void test_take_snap_window(void) {
 }
 
 /* SEG-226: presses while an early press waits for its beat line. A Stop
- * does nothing new (the close is decided: the loop plays); a Clear drops
- * the wait, and the next take closes where it is pressed. */
+ * ends the loop there, stopped; a Clear drops the wait, and the next take closes where it is pressed. */
 static void test_take_snap_wait_presses(void) {
   printf("test_take_snap_wait_presses\n");
   const int sr = 48000;
@@ -7336,7 +7347,7 @@ static void test_take_snap_wait_presses(void) {
       CHECK(abs(s.master_length_frames - sr) <= 1024);
       CHECK(s.tracks[0].take_snaps == 0u);
     } else {
-      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+      CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
       CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
       CHECK(s.tracks[0].take_snaps == 1u);
     }
@@ -7865,7 +7876,8 @@ static void test_length_preset_n_bars_click_on_early_press_disarms(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING); /* not forced into overdub */
   CHECK(s.master_length_frames == 3000);
-  CHECK(s.loop_bars == 2); /* 3000 / 2000 fpbar = 1.5 -> round to 2 */
+  CHECK(s.loop_beats == 6); /* 3000 / 500 a beat: a bar and a half */
+  CHECK(s.loop_bars == 0);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* untouched */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
@@ -7900,7 +7912,8 @@ static void test_length_preset_n_bars_click_on_handoff_before_target(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING); /* hand-off always -> PLAYING */
   CHECK(s.master_length_frames == 3000);
-  CHECK(s.loop_bars == 2); /* 3000 / 2000 fpbar = 1.5 -> round to 2 */
+  CHECK(s.loop_beats == 6); /* 3000 / 500 a beat: a bar and a half */
+  CHECK(s.loop_bars == 0);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* untouched */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
@@ -8409,18 +8422,20 @@ static void test_surviving_grid_regrid_on_tempo_change(void) {
   CHECK(s.loop_bars == 2);
 
   /* Unlocked signature change: 3/4 at 120 is a 1500-frame bar, so the
-   * surviving 4000-frame master re-rounds to 3 bars (stale would be 2). */
+   * surviving 4000-frame master is still 8 beats, no longer whole bars. */
   CHECK(le_engine_set_time_signature(e, 3, 4) == LE_OK);
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
   CHECK(s.ts_num == 3);
-  CHECK(s.loop_bars == 3);
+  CHECK(s.loop_beats == 8);
+  CHECK(s.loop_bars == 0);
 
-  /* Unlocked tempo change: 60 bpm in 3/4 is a 3000-frame bar -> 1 bar. */
-  le_engine_set_tempo(e, 60.0f);
+  /* Unlocked tempo change: at 45 bpm a beat is 1333 frames -> 3, one bar. */
+  le_engine_set_tempo(e, 45.0f);
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
-  CHECK(fabsf(s.tempo_bpm - 60.0f) < 0.01f);
+  CHECK(fabsf(s.tempo_bpm - 45.0f) < 0.01f);
+  CHECK(s.loop_beats == 3);
   CHECK(s.loop_bars == 1);
 
   le_engine_destroy(e);
@@ -8530,7 +8545,9 @@ static void test_beat_division_locks_to_loop(void) {
 
   le_engine_set_tempo(e, 120.0f);
   tg_advance(e, 1);
+  tg_keep_pressed_length(e, 1);
   tg_record_defining_loop(e, 1800); /* master position 1 on return */
+  tg_keep_pressed_length(e, 0);
 
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
@@ -8638,18 +8655,20 @@ static void test_loop_subdiv_ratio_and_boundaries(void) {
   CHECK(le_grid_loop_next_subdiv(5, 1500, 0, 4) == -1);
 }
 
-/* A3 fixture: sr 1000, manual 120 bpm in 4/4 (nominal bar 2000 frames), and a
- * 3000-frame defining loop on track 0 — 1.5 nominal bars, which A1 rounds to
- * 2 bars. The LOOP-LOCKED grid therefore deliberately disagrees with the
- * nominal one: 8 beats over 3000 frames put the loop-locked bar at 1500 and
- * the quarter at 375, where nominal-BPM math says 2000 and 500. Boolean
+/* A3 fixture: sr 1000, manual 155 bpm in 4/4 (nominal beat 387.1 frames), and
+ * a 3000-frame defining loop on track 0 — 7.75 nominal beats, which rounds to
+ * 8. The LOOP-LOCKED grid therefore deliberately disagrees with the nominal
+ * one: 8 beats over 3000 frames put the loop-locked bar at 1500 and the
+ * quarter at 375, where nominal-BPM math says 1548 and 387. Boolean
  * quantize is ON (it gates IF arming happens; the division decides WHERE the
  * armed action fires). Master position is 1 on return. */
 static le_engine* qa_make_grid_engine(void) {
   le_engine* e = tg_make_engine(1000);
-  le_engine_set_tempo(e, 120.0f);
+  le_engine_set_tempo(e, 155.0f);
   tg_advance(e, 1);
+  tg_keep_pressed_length(e, 1);
   tg_record_defining_loop(e, 3000);
+  tg_keep_pressed_length(e, 0);
   timing_gate(e, 1);
   return e;
 }
@@ -10238,6 +10257,47 @@ static void test_alsa_ctl_name_from_uid(void) {
   CHECK(le_alsa_ctl_name_from_uid("default", out, sizeof(out)) == 0);
   CHECK(le_alsa_ctl_name_from_uid("hw:", out, sizeof(out)) == 0);
   CHECK(le_alsa_ctl_name_from_uid(":1,0", out, 4) == 0);
+}
+
+/* The open interface's name is the one the device list shows (SEG-316): the
+ * card behind its id, whichever number the card has now. */
+static void test_alsa_card_name_for_uid(void) {
+  printf("test_alsa_card_name_for_uid\n");
+  char out[64] = "Playback Device";
+  FILE* cards = tmpfile();
+  CHECK(cards != NULL);
+  if (cards == NULL) return;
+  fputs(
+      " 0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0\n"
+      "                      vc4-hdmi-0\n"
+      " 1 [USB            ]: USB-Audio - Scarlett 4i4 USB \n"
+      "                      Focusrite Scarlett 4i4 USB at usb-1, high speed\n"
+      "11 [Mk2            ]: USB-Audio - 828 - mk2\n"
+      "                      MOTU 828 - mk2 at usb-2\n",
+      cards);
+  rewind(cards);
+  CHECK(le_alsa_card_name_for_uid(cards, ":1,0", out, sizeof(out)) == 1);
+  CHECK(strcmp(out, "Scarlett 4i4 USB") == 0);
+  rewind(cards);
+  CHECK(le_alsa_card_name_for_uid(cards, "hw:11,0", out, sizeof(out)) == 1);
+  CHECK(strcmp(out, "828 - mk2") == 0);
+  /* No such card, no card number, no id: the name stays. */
+  static const char* const unknown[] = {":2,0", "hw:CARD=USB,DEV=0", "default",
+                                        NULL};
+  for (int i = 0; i < 4; ++i) {
+    rewind(cards);
+    CHECK(le_alsa_card_name_for_uid(cards, unknown[i], out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "828 - mk2") == 0);
+  }
+  CHECK(le_alsa_card_name_for_uid(NULL, ":1,0", out, sizeof(out)) == 0);
+  fclose(cards);
+
+  int card = -1;
+  CHECK(le_alsa_card_from_line(" 3 [X ]: USB-Audio - \n", &card, out,
+                               sizeof(out)) == 0);
+  CHECK(le_alsa_card_from_line(" 3 [X ]: USB-Audio - Long name", &card, out,
+                               5) == 1);
+  CHECK(card == 3 && strcmp(out, "Long") == 0);
 }
 
 /* Fake per-channel name provider for the mask test: `ctx` is a NULL-terminable
@@ -16564,6 +16624,45 @@ static void test_new_track_autofinish_overdubs_with_rec_dub_off(void) {
   le_engine_destroy(e);
 }
 
+/* Rec/dub on, Multi (SEG-317): the second press on the first take goes on into
+ * overdub, but a later take already has its length, so the press that ends it
+ * plays. */
+static void test_multi_later_take_second_press_plays(void) {
+  printf("test_multi_later_take_second_press_plays\n");
+  float out[64];
+  float pcm[LOOP_N];
+  le_snapshot s;
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+
+  le_engine_record(e, 0);
+  process_const(e, 1.0f, LOOP_N, out);
+  le_engine_record(e, 0); /* the first take: on into overdub */
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+  le_engine_record(e, 0); /* -> PLAYING */
+  drain(e);
+
+  le_engine_record(e, 1);
+  process_const(e, 2.0f, LOOP_N / 2, out);
+  le_engine_record(e, 1); /* half a loop in */
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == LOOP_N);
+
+  /* Nothing more is captured. */
+  process_const(e, 5.0f, 2 * LOOP_N, out);
+  drain(e);
+  CHECK(le_engine_export_track(e, 1, pcm, LOOP_N) == LOOP_N);
+  for (int i = 0; i < LOOP_N; ++i) CHECK(pcm[i] <= 2.0f);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].undo_depth == 0);
+  le_engine_destroy(e);
+}
+
 /* The first wrap of a defining loop that runs STRAIGHT into overdub (rec/dub on)
  * is its own undo layer, not merged into the base: a shadow slot pre-armed
  * during RECORDING backs the first overdub pass on write, so undo peels that
@@ -18177,14 +18276,14 @@ static void test_count_in_delays_defining_record(void) {
   CHECK(s.count_in_beats_left == 0);
   CHECK(s.tracks[0].state == LE_TRACK_RECORDING);
 
-  /* And not a frame earlier: 800 captured frames finalize to an 800-frame
-   * loop — had capture started during the count-in, the length would show
-   * it. */
-  tg_advance(e, 800);
+  /* And not a frame earlier: 1000 captured frames finalize to a 1000-frame
+   * loop at once — had capture started during the count-in, the close would
+   * be off its beat and still waiting. */
+  tg_advance(e, 1000);
   CHECK(le_engine_record(e, 0) == LE_OK);
   tg_advance(e, 1000 / 100); /* seam-xfade deferral at sr 1000 */
   le_engine_get_snapshot(e, &s);
-  CHECK(s.master_length_frames == 800);
+  CHECK(s.master_length_frames == 1000);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
 
   le_engine_destroy(e);
@@ -27416,14 +27515,21 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
  * line, and the performance render replays it there: the lock fact carries
  * that position, so the offline master holds parity with the live one.
  * [held] (SEG-94): an earlier loop was stopped and cleared first, so the
- * transport leaves its hold on the frame the take closes. */
-static void take_snap_phase_case(int held) {
-  const char* dir = render_test_dir(held ? "takesnapheld" : "takesnap");
+ * transport leaves its hold on the frame the take closes. [bpm] is a tempo
+ * that was set (SEG-321), 0 for the take's own beat, and [next]: the take was
+ * closed by a press on another track, [off] frames from its 8th beat. */
+static void take_snap_phase_case(int held, int32_t mode, float bpm,
+                                 int32_t off, int next) {
+  char name[64];
+  snprintf(name, sizeof(name), "takesnap%d-%d-%d-%d-%d", held, mode, (int)bpm,
+           off, next);
+  const char* dir = render_test_dir(name);
   const int32_t sr = 48000;
   const int32_t loop = 8 * sr / 2; /* 8 beats at 120 */
-  const int32_t press = loop + 150 * 48;
+  const int32_t press = loop + off;
   le_engine* e = le_engine_create();
   le_engine_configure(e, sr, 1, 1, sr * 20);
+  CHECK(le_engine_set_looper_mode(e, mode) == LE_OK);
   if (held) {
     float quiet[64];
     CHECK(le_engine_record(e, 0) == LE_OK);
@@ -27437,22 +27543,32 @@ static void take_snap_phase_case(int held) {
     CHECK(e->transport_held == 1);
     CHECK(e->clock.length == 0);
   }
-  le_engine_set_take_snap(e, 1);
+  if (bpm > 0.0f) {
+    CHECK(le_engine_set_tempo(e, bpm) == LE_OK);
+  } else {
+    le_engine_set_take_snap(e, 1);
+  }
   CHECK(perf_arm_dir_long(e, dir) == LE_OK);
   drain(e);
   int len = 0;
   float* x = ana_clicks(sr, 120.0, 4, &len);
   CHECK(le_engine_record(e, 0) == LE_OK);
   ana_feed(e, x, press);
-  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(le_engine_record(e, next ? 1 : 0) == LE_OK);
+  if (next) {
+    /* The other take is dropped at once: only the first is rendered. */
+    ana_feed(e, x + press, 1);
+    CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == loop);
+    CHECK(le_engine_clear(e, 1) == LE_OK);
+  }
   ana_feed(e, x + press, sr / 2); /* the phrase goes on under the close */
   float zero[512] = {0}, out[512];
   for (int32_t f = 0; f < sr; f += 512) le_engine_process(e, out, zero, 512);
   drain(e);
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
-  CHECK(snap.master_length_frames == loop);
-  CHECK(snap.tracks[0].take_snaps == 1u);
+  CHECK(snap.tracks[0].length_frames == loop);
+  CHECK(snap.tracks[0].take_snaps == (bpm > 0.0f ? 0u : 1u));
   const uint64_t capture_frames = (uint64_t)snap.perf_frames;
   float* lane0 = (float*)calloc((size_t)loop, sizeof(float));
   CHECK(le_engine_export_track_lane(e, 0, 0, lane0, loop) == loop);
@@ -27492,9 +27608,16 @@ static void take_snap_phase_case(int held) {
         (int32_t)capture_frames);
   /* After the close the loop plays: compare from the press on. */
   uint64_t bad = 0;
+  float loud = 0.0f;
   for (uint64_t f = (uint64_t)press; f < live_n; ++f) {
     if (fabsf(offline[f] - live[f]) >= 1e-4f) ++bad;
+    if (fabsf(live[f]) > loud) loud = fabsf(live[f]);
   }
+  if (bad > 0) {
+    printf("  held %d, mode %d, %.0f BPM, off %d, next %d: %llu differ\n", held,
+           mode, bpm, off, next, (unsigned long long)bad);
+  }
+  CHECK(loud > 0.05f);
   CHECK(live_n == capture_frames && bad == 0);
   free(live);
   free(offline);
@@ -27505,8 +27628,24 @@ static void take_snap_phase_case(int held) {
 
 static void test_perf_render_take_snap_phase(void) {
   printf("test_perf_render_take_snap_phase\n");
-  take_snap_phase_case(0);
-  take_snap_phase_case(1);
+  take_snap_phase_case(0, LE_LOOPER_MODE_MULTI, 0.0f, 150 * 48, 0);
+  take_snap_phase_case(1, LE_LOOPER_MODE_MULTI, 0.0f, 150 * 48, 0);
+}
+
+/* The same with a tempo set, where Free and Song run each track's own clock,
+ * and a take may be closed by a press on another track. */
+static void test_perf_render_beat_close(void) {
+  printf("test_perf_render_beat_close\n");
+  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_FREE,
+                                  LE_LOOPER_MODE_SONG};
+  for (int m = 0; m < 3; ++m) {
+    for (int32_t off = -150 * 48; off <= 150 * 48; off += 300 * 48) {
+      take_snap_phase_case(0, modes[m], 120.0f, off, 0);
+      if (modes[m] != LE_LOOPER_MODE_SONG) {
+        take_snap_phase_case(0, modes[m], 120.0f, off, 1);
+      }
+    }
+  }
 }
 
 /* #255 re-review residual (PR #260), and SEG-200 part 2: a later take's DAW
@@ -28549,9 +28688,11 @@ static void test_perf_render_quantized_round_down_truncation_log_frame(void) {
 
   /* Track 0 defines a SILENT 3000-frame master (tg_record_defining_loop always
    * records silence); irrelevant to this test beyond establishing the grid. */
-  le_engine_set_tempo(e, 120.0f);
+  le_engine_set_tempo(e, 155.0f); /* as qa_make_grid_engine */
   tg_advance(e, 1);
+  tg_keep_pressed_length(e, 1);
   tg_record_defining_loop(e, loop_len); /* master position 1 on return */
+  tg_keep_pressed_length(e, 0);
   timing_gate(e, 1);
 
   /* Exactly test_quantize_div_record_end_rounds_down's scripted press
@@ -30037,7 +30178,10 @@ static void test_song_queue_several_sounding(void) {
   /* A 45-frame take closes 10 frames later (its seam crossfade, 10 ms at
    * 1 kHz) and then plays from its top: its laps end at 100, 145, ... */
   tg_advance(e, 45);
+  tg_keep_pressed_length(e, 1);
   CHECK(le_engine_record(e, 3) == LE_OK); /* the take closes and plays */
+  drain(e);
+  tg_keep_pressed_length(e, 0);
   for (int i = 0; i < 40 && load_i32(&e->tracks[3].a_state) !=
                                 LE_TRACK_PLAYING; ++i) {
     tg_advance(e, 1);
@@ -34912,6 +35056,56 @@ static void test_primary_re_record_after_clear_forces_one_base_loop(void) {
   CHECK(s.tracks[2].length_frames == SB_BASE / 2);
 
   le_engine_destroy(e);
+}
+
+/* Rec/dub on, Sync and Band (SEG-317): a primary recorded again beside another
+ * loop is one loop long whatever is played, so the press that ends it plays.
+ * Another track's press sets its length, so that one goes on into overdub. */
+static void test_primary_re_record_second_press_plays(void) {
+  printf("test_primary_re_record_second_press_plays\n");
+  const int modes[2] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
+  float out[64];
+  le_snapshot s;
+  for (int m = 0; m < 2; ++m) {
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+    drain(e);
+    sb_make_primary(e, 1.0f);
+    CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+
+    /* Not the primary: the setting stands. */
+    sb_arm_and_start(e, 1);
+    process_const(e, 2.0f, SB_BASE - 1, out);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[1].length_frames == SB_BASE);
+    CHECK(le_engine_record(e, 1) == LE_OK); /* -> PLAYING */
+    drain(e);
+
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.primary_track == 0);
+    CHECK(s.master_length_frames == SB_BASE);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    for (int k = 0; k < 2 * SB_BASE; ++k) {
+      process_const(e, 3.0f, 1, out);
+      le_engine_get_snapshot(e, &s);
+      if (s.tracks[0].state == LE_TRACK_RECORDING) break;
+    }
+    process_const(e, 3.0f, SB_BASE / 2, out);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].state == LE_TRACK_RECORDING);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+    CHECK(s.tracks[0].multiple == 1);
+    CHECK(s.tracks[0].length_frames == SB_BASE);
+    le_engine_destroy(e);
+  }
 }
 
 /* GAP 3: force-arm-to-primary-loop-top was only ever tested from position
@@ -41959,6 +42153,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_stem_staging.h"
 #include "test_engine_read_head.h"
 #include "test_engine_stretch.h"
+#include "test_engine_quantize.h"
 #include "test_engine_reverse.h"
 #include "test_engine_gate_fade.h"
 #include "test_engine_speed.h"
@@ -42048,6 +42243,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_instruments.h"
 #include "test_engine_midi_in.h"
 #include "test_engine_length.h"
+#include "test_engine_loop_quantize.h"
 #include "test_engine_backing.h"
 #include "test_engine_audition.h"
 #include "test_engine_render.h"
@@ -42123,6 +42319,9 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
+#include "test_engine_click_lock.h"
+#include "test_engine_click_storm.h"
+#include "test_engine_beat_close.h"
 #include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
@@ -42295,9 +42494,79 @@ int main(void) {
   if (getenv("SEGNO_SPEED_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_transpose_tests);
   if (getenv("SEGNO_TRANSPOSE_TESTS_ONLY")) return g_failures ? 1 : 0;
-  SHARD(run_engine_clock_tests);
+  /* One entry each: as one, they took ten times a shard's share. */
+  SHARD(test_clock_sync_follows_external_tempo);
+  SHARD(test_clock_sync_internal_ignores_clock);
+  SHARD(test_clock_sync_loss_and_stop);
+  SHARD(test_clock_sync_denominator_unit);
+  SHARD(test_clock_sync_locked_while_recording);
+  SHARD(test_clock_sync_retimes_content);
+  SHARD(test_clock_sync_rebind_and_gap);
+  SHARD(test_clock_sync_drops_backlog);
+  SHARD(test_clock_sync_no_tempo_write_during_refit);
+  SHARD(test_clock_lock_slips_drift);
+  SHARD(test_clock_lock_defers_during_overdub);
+  SHARD(test_clock_lock_auto_take_whole_bars);
+  SHARD(test_clock_lock_render_matches_live);
+  SHARD(test_clock_retime_step);
+  SHARD(test_clock_retime_waits_for_overdub);
+  SHARD(test_clock_retime_detaches_follow_off);
+  SHARD(test_clock_retime_ramp);
+  SHARD(test_clock_retime_not_on_a_young_estimate);
+  SHARD(test_clock_retime_settles_on_a_long_loop);
+  SHARD(test_clock_retime_stopped_and_no_grid);
+  SHARD(test_clock_retime_once_reads_on);
+  SHARD(test_clock_retime_once_off_rejoins);
+  SHARD(test_clock_replace_keeps_tracks_together);
+  SHARD(test_clock_slip_past_the_cap_within_the_snap);
+  SHARD(test_clock_retime_render_matches_live);
+  SHARD(test_clock_transport_stop_continue);
+  SHARD(test_clock_transport_song_position);
+  SHARD(test_clock_transport_start);
+  SHARD(test_clock_transport_first_take);
+  SHARD(test_clock_transport_start_unsynced);
+  SHARD(test_clock_transport_start_at_half_tempo);
+  SHARD(test_clock_transport_lost_pulse);
+  SHARD(test_clock_transport_count_in_ends_at_start);
+  SHARD(test_clock_transport_first_take_without_clock);
+  SHARD(test_clock_transport_primary_keeps_the_take);
+  SHARD(test_clock_transport_free_click);
+  SHARD(test_clock_transport_first_take_render);
+  SHARD(test_clock_transport_short_take_log);
+  SHARD(test_clock_transport_first_take_beside_another);
+  SHARD(test_clock_transport_take_latency);
+  SHARD(test_clock_transport_cancel_grace);
+  SHARD(test_clock_transport_section_keeps_held_take);
+  SHARD(test_clock_transport_start_after_gap);
+  SHARD(test_clock_transport_continue_attaches);
+  SHARD(test_clock_transport_sync_keeps_the_take);
+  SHARD(test_clock_transport_modes);
+  SHARD(test_clock_transport_rhythm_tracks);
+  SHARD(test_clock_transport_once);
+  SHARD(test_clock_transport_render_matches_live);
+  SHARD(test_clock_transport_start_into_a_pass);
+  SHARD(test_clock_loss_multi);
+  SHARD(test_clock_loss_overdub);
+  SHARD(test_clock_loss_first_take);
+  SHARD(test_clock_loss_snapped_take);
+  SHARD(test_clock_loss_queued_end);
+  SHARD(test_clock_loss_then_start);
+  SHARD(test_clock_loss_not_after_start);
+  SHARD(test_clock_endings_keep_the_take);
+  SHARD(test_clock_loss_count_in);
+  SHARD(test_clock_loss_render_matches_live);
+  SHARD(test_clock_arm_waits);
+  SHARD(test_clock_arm_follows_start);
+  SHARD(test_clock_arm_before_synced);
+  SHARD(test_clock_arm_beside_loops);
+  SHARD(test_clock_arm_other_presses);
+  SHARD(test_clock_arm_overdub_press);
+  SHARD(test_clock_arm_takes_tempo);
+  SHARD(test_clock_arm_keeps_first_tempo);
+  SHARD(test_clock_arm_one_records);
   SHARD(run_engine_clock_send_tests);
   SHARD(run_tempo_follow_tests);
+  SHARD(run_loop_quantize_tests);
   SHARD(run_band_rhythm_tests);
   SHARD(run_track_wait_tests);
   if (getenv("SEGNO_FOLLOW_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42334,6 +42603,7 @@ int main(void) {
   SHARD(test_fade_samples);
   SHARD(test_fade_retrigger_and_stopped);
   SHARD(test_fade_any_length);
+  SHARD(test_fade_to);
   SHARD(test_fade_images_and_receipts);
   SHARD(test_fade_independent_tracks_and_capture);
   SHARD(test_fade_lane_cache_and_tails);
@@ -42480,6 +42750,8 @@ int main(void) {
   SHARD(test_fixed_multiple_auto_finalizes);
   SHARD(test_rec_dub_continues_into_overdub);
   SHARD(test_new_track_autofinish_overdubs_with_rec_dub_off);
+  SHARD(test_multi_later_take_second_press_plays);
+  SHARD(test_primary_re_record_second_press_plays);
   SHARD(test_rec_dub_first_wrap_is_undoable_layer);
   SHARD(test_new_track_first_wrap_is_undoable_layer);
   SHARD(test_first_wrap_layer_shrinks_to_quantum);
@@ -42499,6 +42771,39 @@ int main(void) {
   SHARD(test_click_loop_locked_downbeat_vs_beat_frequency);
   SHARD(test_click_sync_off_second_recording_follows_loop_beats);
   SHARD(test_click_sync_off_short_loop_repeats_downbeat);
+  SHARD(test_click_locks_in_multi);
+  SHARD(test_click_locks_in_sync);
+  SHARD(test_click_locks_in_song);
+  SHARD(test_click_locks_in_band);
+  SHARD(test_click_locks_in_free);
+  SHARD(test_click_keeps_the_tempo_of_the_take);
+  SHARD(test_click_new_grid_waits_for_its_beat);
+  SHARD(test_click_closing_a_take_sounds_once);
+  SHARD(test_click_closing_beat_is_not_lost);
+  SHARD(test_click_ignores_a_loop_without_tempo);
+  SHARD(test_click_odd_beats_do_not_halve);
+  SHARD(test_click_free_beat_goes_on);
+  SHARD(test_click_first_loop_in_every_mode);
+  SHARD(test_click_after_a_retime_of_a_beat_grid);
+  SHARD(test_beat_close_multi);
+  SHARD(test_beat_close_sync);
+  SHARD(test_beat_close_song);
+  SHARD(test_beat_close_band);
+  SHARD(test_beat_close_free);
+  SHARD(test_beat_close_which_beat);
+  SHARD(test_beat_close_wait);
+  SHARD(test_beat_close_undo);
+  SHARD(test_beat_close_undo_two_tracks);
+  SHARD(test_beat_close_session);
+  SHARD(test_beat_close_by_next_track);
+  SHARD(test_beat_close_cancelled);
+  SHARD(test_beat_close_exceptions);
+  SHARD(test_storm_multi);
+  SHARD(test_storm_sync);
+  SHARD(test_storm_song);
+  SHARD(test_storm_band);
+  SHARD(test_storm_free);
+  SHARD(test_storm_replay);
   SHARD(test_shared_count_in_late_join_and_cancel);
   SHARD(test_shared_count_in_order_pcm_and_fifo);
   SHARD(test_shared_count_in_play_cancel_and_resume);
@@ -42885,6 +43190,7 @@ int main(void) {
   SHARD(test_label_is_loopback);
   SHARD(test_capture_source_is_loopback);
   SHARD(test_alsa_ctl_name_from_uid);
+  SHARD(test_alsa_card_name_for_uid);
   SHARD(test_routing_4i4_pass_through_writes_nothing);
   SHARD(test_routing_4i4_from_stored_mixes);
   SHARD(test_routing_reports_what_it_could_not_set);
@@ -43017,6 +43323,7 @@ int main(void) {
   SHARD(test_perf_render_wet_plugin_passthrough);
   SHARD(test_perf_render_fresh_midloop_second_track_phase);
   SHARD(test_perf_render_take_snap_phase);
+  SHARD(test_perf_render_beat_close);
   SHARD(test_perf_render_across_a_timing_track_change);
   SHARD(test_perf_render_fresh_multiloop_second_track_phase);
   SHARD(test_perf_render_aborted_take_does_not_claim_disarm_image);
@@ -43366,6 +43673,17 @@ int main(void) {
   SHARD(test_stretch_offline_click_alignment);
   SHARD(test_stretch_offline_cyclic_seam);
   SHARD(test_stretch_loop_fold_holds_level);
+  SHARD(test_quantize_finds_hits);
+  SHARD(test_quantize_plans_moves);
+  SHARD(test_quantize_keeps_a_note_whole);
+  SHARD(test_quantize_leaves_notes_between_lines);
+  SHARD(test_quantize_starts_a_strum_on_its_line);
+  SHARD(test_quantize_allows_for_drift);
+  SHARD(test_quantize_moves_stay_apart);
+  SHARD(test_quantize_render_moves_attacks);
+  SHARD(test_quantize_splice_cuts_seldom);
+  SHARD(test_quantize_splice_keeps_soft_starts);
+  SHARD(test_quantize_end_to_end);
 
   if (g_sharded) {
     printf("shard %d of %d: %d of %d entries\n", g_shard_index, g_shard_total,

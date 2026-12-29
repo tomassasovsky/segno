@@ -86,7 +86,7 @@ class NativeAudioEngine implements AudioEngine {
   @override
   String get deviceName {
     _checkAlive();
-    return le_engine_device_name(_engine).cast<Utf8>().toDartString();
+    return readNativeText(le_engine_device_name(_engine));
   }
 
   @override
@@ -736,6 +736,24 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) {
+    _checkAlive();
+    final request = calloc<Uint64>();
+    try {
+      final result = EngineResult.fromCode(
+        le_engine_fade_to(_engine, channel, fadeIn ? 1 : 0, seconds, request),
+      );
+      return (result: result, request: request.value);
+    } finally {
+      calloc.free(request);
+    }
+  }
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -881,6 +899,28 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (channel == null && value == null) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _admit(
+      (request) => le_engine_set_loop_quantize(
+        _engine,
+        channel ?? -1,
+        value?.note.code ?? -1,
+        value?.amount ?? 0,
+        request,
+      ),
+    );
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) => _admit(
+    (request) =>
+        le_engine_set_loop_quantize_bypass(_engine, bypassed ? 1 : 0, request),
+  );
+
+  @override
   RequestAdmission setTransposeBypass({required bool bypassed}) => _admit(
     (request) =>
         le_engine_set_transpose_bypass(_engine, bypassed ? 1 : 0, request),
@@ -1023,7 +1063,7 @@ class NativeAudioEngine implements AudioEngine {
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -1032,7 +1072,7 @@ class NativeAudioEngine implements AudioEngine {
         channel,
         when.code,
         fadeSeconds,
-        all ? 1 : 0,
+        last ? 1 : 0,
       ),
     );
   }
@@ -2669,6 +2709,22 @@ class NativeAudioEngine implements AudioEngine {
     );
     if (n <= 0) return Float32List(0);
     return Float32List.fromList(_vizPtr.asTypedList(n));
+  }
+
+  @override
+  Float32List? readLoopNotes(int channel) {
+    _checkAlive();
+    final count = le_engine_read_loop_notes(_engine, channel, nullptr, 0);
+    if (count == le_result.LE_ERR_NOT_READY.value) return null;
+    if (count <= 0) return Float32List(0);
+    final out = calloc<Float>(count * 2);
+    try {
+      // Read again with room for them all: only this thread changes the count.
+      final n = le_engine_read_loop_notes(_engine, channel, out, count);
+      return n < 0 ? null : Float32List.fromList(out.asTypedList(count * 2));
+    } finally {
+      calloc.free(out);
+    }
   }
 
   @override

@@ -12,7 +12,8 @@
  */
 #include <ctype.h>
 #include <stdint.h>
-#include <stdio.h> /* snprintf */
+#include <stdio.h>  /* snprintf, fgets */
+#include <stdlib.h> /* strtol */
 #include <string.h>
 
 #include "engine_internal.h"  /* le_classify_capture_device, le_select_backend, ... */
@@ -73,6 +74,52 @@ int le_alsa_ctl_name_from_uid(const char* uid, char* out, size_t cap) {
   if (len == 0) return 0;
   const int written = snprintf(out, cap, "hw:%.*s", (int)len, card);
   return written > 0 && (size_t)written < cap;
+}
+
+int le_alsa_card_from_line(const char* line, int* card, char* name,
+                           size_t cap) {
+  if (line == NULL || card == NULL || name == NULL || cap == 0) return 0;
+  const char* p = line;
+  while (*p == ' ') ++p;
+  if (*p < '0' || *p > '9') return 0;
+  const long index = strtol(p, NULL, 10);
+  if (index > INT32_MAX) return 0;
+  const char* text = strstr(line, " - ");
+  if (text == NULL) return 0;
+  text += 3;
+  size_t len = strlen(text);
+  while (len > 0 && (text[len - 1] == '\n' || text[len - 1] == '\r' ||
+                     text[len - 1] == ' ')) {
+    --len;
+  }
+  if (len == 0) return 0;
+  if (len >= cap) len = cap - 1;
+  memcpy(name, text, len);
+  name[len] = '\0';
+  *card = (int)index;
+  return 1;
+}
+
+int le_alsa_card_name_for_uid(FILE* cards, const char* uid, char* out,
+                              size_t cap) {
+  char ctl[64];
+  if (cards == NULL || !le_alsa_ctl_name_from_uid(uid, ctl, sizeof(ctl))) {
+    return 0;
+  }
+  char* end = NULL;
+  const char* number = ctl + 3; /* past "hw:" */
+  const long wanted = strtol(number, &end, 10);
+  if (end == number || *end != '\0') return 0;
+  char line[512];
+  while (fgets(line, sizeof(line), cards) != NULL) {
+    int card = -1;
+    char name[256];
+    if (le_alsa_card_from_line(line, &card, name, sizeof(name)) &&
+        card == wanted) {
+      return snprintf(out, cap, "%s", name) > 0;
+    }
+  }
+  return 0;
 }
 
 uint32_t le_excluded_mask_from_names(le_channel_name_fn get_name, void* ctx,

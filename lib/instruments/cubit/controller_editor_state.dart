@@ -175,6 +175,9 @@ class ControllerEditorState extends Equatable {
     this.remapsOpen = false,
     this.midiBefore = const MidiNoteInput(),
     this.editor,
+    this.editorBefore,
+    this.midiOpened = const MidiNoteInput(),
+    this.keysOpened = const [],
     this.ports = const [],
     this.layered = const [],
     this.saving = false,
@@ -204,6 +207,15 @@ class ControllerEditorState extends Equatable {
 
   /// The mapping being edited, or null.
   final MappingDraft? editor;
+
+  /// The mapping as its editor opened it, or null without one.
+  final MappingDraft? editorBefore;
+
+  /// The MIDI input as the sheet opened it.
+  final MidiNoteInput midiOpened;
+
+  /// The computer key rows as the sheet opened them.
+  final List<KeyMapping> keysOpened;
 
   /// The devices to choose from.
   final List<MidiPort> ports;
@@ -237,6 +249,21 @@ class ControllerEditorState extends Equatable {
   ControllerPage get sheet => kind == ControllerKind.buttons
       ? ControllerPage.mapping
       : ControllerPage.main;
+
+  /// Whether the page in view has edits that leaving it would drop.
+  bool get changed => switch (page) {
+    ControllerPage.mapping =>
+      editor!.source != editorBefore?.source ||
+          MappingDraft(notes: editor!.notes) !=
+              MappingDraft(notes: editorBefore?.notes ?? const []),
+    ControllerPage.remaps => midi != midiBefore,
+    ControllerPage.main =>
+      midi != midiOpened ||
+          ComputerKeys(mappings: keys) != ComputerKeys(mappings: keysOpened),
+  };
+
+  /// Whether the page in view can keep its edits as they are.
+  bool get canKeepPage => page != ControllerPage.mapping || canKeep;
 
   /// The sources of the rows the mapping editor adds to, in order.
   List<MappingSource> get sources => kind == ControllerKind.keys
@@ -283,6 +310,7 @@ class ControllerEditorState extends Equatable {
     bool? remapsOpen,
     MidiNoteInput? midiBefore,
     MappingDraft? Function()? editor,
+    MappingDraft? editorBefore,
     List<MidiPort>? ports,
     List<String>? layered,
     bool? saving,
@@ -297,6 +325,9 @@ class ControllerEditorState extends Equatable {
     remapsOpen: remapsOpen ?? this.remapsOpen,
     midiBefore: midiBefore ?? this.midiBefore,
     editor: editor != null ? editor() : this.editor,
+    editorBefore: editorBefore ?? this.editorBefore,
+    midiOpened: midiOpened,
+    keysOpened: keysOpened,
     ports: ports ?? this.ports,
     layered: layered ?? this.layered,
     saving: saving ?? this.saving,
@@ -314,6 +345,9 @@ class ControllerEditorState extends Equatable {
     remapsOpen,
     midiBefore,
     editor,
+    editorBefore,
+    midiOpened,
+    keysOpened,
     ports,
     layered,
     saving,

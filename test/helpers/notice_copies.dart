@@ -4,6 +4,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_quantize.dart';
 import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
@@ -12,6 +13,7 @@ import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart';
 import 'package:segno/looper/view/foot_tempo_view.dart';
 import 'package:segno/looper/view/foot_transpose_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -65,6 +67,13 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.deviceLostBannerAction,
   ),
   _copy(
+    'waiting for the named device',
+    (l) => l.audioRecoveryWaitingNamedBanner('Scarlett 18i20'),
+    tone: NoticeTone.critical,
+    body: (l) => l.audioRecoveryWaitingBody,
+    action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
     'loops cleared',
     (l) => l.deviceRestoredClearedTitle,
     tone: NoticeTone.critical,
@@ -76,6 +85,12 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.engineStoppedBanner,
     tone: NoticeTone.critical,
     action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
+    'shared USB port',
+    (l) => l.sharedPortTitle('Scarlett 18i20 USB'),
+    body: (l) => l.sharedPortBody,
+    secondary: (l) => l.dismiss,
   ),
   _copy('audio starting', (l) => l.audioStartingBanner),
   _copy(
@@ -124,6 +139,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRecoveryTitle,
     (l) => l.followTempoSettingsRecoveryTitle,
     (l) => l.pitchModeSettingsRecoveryTitle,
+    (l) => l.loopQuantizeSettingsRecoveryTitle,
     (l) => l.instrumentsSettingsRecoveryTitle,
   ])
     _copy('settings recovery', title, action: (l) => l.powerRetry),
@@ -146,6 +162,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRefusedTitle,
     (l) => l.followTempoSettingsRefusedTitle,
     (l) => l.pitchModeSettingsRefusedTitle,
+    (l) => l.loopQuantizeSettingsRefusedTitle,
     (l) => l.instrumentsSettingsRefusedTitle,
     (l) => l.mixSettingsNotSaved,
     (l) => l.mixSettingsNotApplied,
@@ -299,6 +316,11 @@ final noticeCopies = <NoticeCopy>[
     _copy(
       'transpose ${refusal.name}',
       (l) => footTransposeRefusalText(l, refusal),
+    ),
+  for (final refusal in FootQuantizeRefusal.values)
+    _copy(
+      'quantize ${refusal.name}',
+      (l) => footQuantizeRefusalText(l, refusal),
     ),
   _copy('transposed overdub', (l) => l.transposeRecordRefused),
   for (final refusal in FootTempoRefusal.values)

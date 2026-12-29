@@ -11,7 +11,7 @@ import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/playback_options.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-/// Presents the Decay, Loop/Once, Follow tempo and Pitch owners in one
+/// Presents the Decay, Loop/Once, Follow tempo, Pitch and Quantize owners in one
 /// [PlaybackOptions]. The transactions are the owners'; this only builds
 /// them and projects them.
 class PlaybackSettings {
@@ -39,6 +39,11 @@ class PlaybackSettings {
          log: log,
          repository: repository,
          family: PitchModeFamily(repository: repository, settings: settings),
+       ),
+       loopQuantizeOwner = SettingsOwner(
+         log: log,
+         repository: repository,
+         family: LoopQuantizeFamily(repository: repository, settings: settings),
        ) {
     _subscriptions = [
       repository.looperState.listen((_) => _sync()),
@@ -58,12 +63,16 @@ class PlaybackSettings {
   /// The Pitch transaction (#1179 Audio & tempo).
   final SettingsOwner<InheritSnapshot<PitchMode>, bool?> pitchModeOwner;
 
+  /// The Quantize transaction (SEG-306).
+  final SettingsOwner<InheritSnapshot<LoopQuantize>, int?> loopQuantizeOwner;
+
   /// The owners in the registry's fixed order.
   List<SettingsOwner<Object, Object?>> get owners => [
     decayOwner,
     oneShotOwner,
     followTempoOwner,
     pitchModeOwner,
+    loopQuantizeOwner,
   ];
 
   /// ControlCubit's Decay port over [decayOwner].
@@ -102,6 +111,7 @@ class PlaybackSettings {
       oneShotReady: oneShotOwner.ready,
       followTempo: followTempoOwner.value,
       pitchMode: pitchModeOwner.value,
+      loopQuantize: loopQuantizeOwner.value,
     );
     if (next == _state) return;
     _state = next;

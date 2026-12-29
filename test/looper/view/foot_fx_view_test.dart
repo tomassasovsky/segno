@@ -8,10 +8,12 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
@@ -27,6 +29,8 @@ class _Looper extends MockBloc<LooperEvent, LooperState> implements LooperBloc;
 class _Tracks extends MockCubit<TracksState> implements TracksCubit;
 
 class _Monitor extends MockCubit<MonitorState> implements MonitorCubit;
+
+class _Inputs extends MockCubit<InputsState> implements InputsCubit;
 
 class _Repository extends Mock implements LooperRepository;
 
@@ -155,11 +159,18 @@ void main() {
     WidgetTester tester, {
     bool inputOn = true,
     bool largeText = false,
+    Map<int, String> inputNames = const {},
   }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final inputs = _Inputs();
+    whenListen(
+      inputs,
+      const Stream<InputsState>.empty(),
+      initialState: InputsState(names: inputNames),
+    );
     final monitor = _Monitor();
     whenListen(
       monitor,
@@ -183,6 +194,7 @@ void main() {
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
             BlocProvider<MonitorCubit>.value(value: monitor),
+            BlocProvider<InputsCubit>.value(value: inputs),
           ],
           // Under the band, as on the stage.
           child: Builder(
@@ -632,6 +644,132 @@ void main() {
     );
     await pump(tester);
     expectCard(tester, PedalButton.track2, 'Distortion', 'On');
+  });
+
+  group('Inputs (SEG-298)', () {
+    void interface(int jacks, {int excluded = 0, InputSetup? setup}) =>
+        whenListen(
+          looper,
+          const Stream<LooperState>.empty(),
+          initialState: LooperState(
+            status: EngineStatus(
+              isConnected: jacks > 0,
+              devicePresent: jacks > 0,
+              inputChannels: jacks,
+              excludedInputMask: excluded,
+            ),
+            inputSetup: setup ?? const InputSetup.empty(),
+          ),
+        );
+
+    ControlState inputs({
+      int page = 0,
+      List<PedalBinding> assigned = const [],
+      Map<PedalButton, FxSwitchReading> switches = const {},
+    }) => ControlState(
+      mode: InteractionMode.fx,
+      footFx: FootMixerSelection(domain: FootMixerDomain.inputs, page: page),
+      globalBindings: PedalBindingSet(assigned),
+      fxSwitches: switches,
+    );
+
+    testWidgets('in Tracks, Bank pages the tracks and its hold names Inputs', (
+      tester,
+    ) async {
+      given(const ControlState(mode: InteractionMode.fx));
+      await pump(tester);
+      expect(within(PedalButton.bank, 'Tracks 5–8'), findsOneWidget);
+      expect(within(PedalButton.bank, 'Inputs'), findsOneWidget);
+    });
+
+    testWidgets('each column shows an input and its effects; one with none '
+        'has a card with no words', (tester) async {
+      interface(6);
+      given(inputs(switches: {PedalButton.track2: _reading(true)}));
+      await pump(tester, inputNames: {1: 'Voice'});
+      expect(find.text('Voice'), findsOneWidget);
+      expect(find.text('Input 1'), findsOneWidget);
+      expect(find.text('Input 3'), findsOneWidget);
+      expectCard(tester, PedalButton.track2, 'Chain', 'On');
+      expect(within(PedalButton.track2, 'Reverb'), findsOneWidget);
+      expect(within(PedalButton.track2, 'This input’s chain'), findsOneWidget);
+      expect(find.byType(FootSwitchedCard), findsOneWidget);
+      expect(find.text('No effects'), findsNWidgets(3));
+      expect(within(PedalButton.bank, 'Inputs 5–6'), findsOneWidget);
+      expect(within(PedalButton.bank, 'Tracks'), findsOneWidget);
+    });
+
+    testWidgets("an assigned pedal's column is called what it switches", (
+      tester,
+    ) async {
+      interface(6);
+      given(
+        inputs(
+          assigned: [bind(PedalButton.track3, input2)],
+          switches: {
+            PedalButton.track2: _reading(false),
+            PedalButton.track3: _reading(false),
+          },
+        ),
+      );
+      await pump(tester, inputNames: {1: 'Voice', 2: 'Keys'}, inputOn: false);
+      expectCard(tester, PedalButton.track3, 'Voice chain', 'Off');
+      expectCard(tester, PedalButton.track2, 'Chain', 'Off');
+      expect(find.text('Keys'), findsNothing);
+      // Its header, over its effects, and on its card.
+      expect(find.text('Voice chain'), findsNWidgets(3));
+    });
+
+    testWidgets("both pedals of a linked pair show the pair's effects", (
+      tester,
+    ) async {
+      when(repository.allMonitors).thenReturn({
+        0: InputMonitor(
+          input: 0,
+          effects: [BuiltInEffect(type: TrackEffectType.delay)],
+        ),
+      });
+      when(() => repository.monitorEffects(0))
+          .thenReturn([BuiltInEffect(type: TrackEffectType.delay)]);
+      interface(2, setup: InputSetup(pairs: const {0: 0}));
+      given(
+        inputs(
+          switches: {
+            PedalButton.track1: _reading(true),
+            PedalButton.track2: _reading(true),
+          },
+        ),
+      );
+      await pump(tester);
+      expectCard(tester, PedalButton.track1, 'Chain', 'On');
+      expectCard(tester, PedalButton.track2, 'Chain', 'On');
+    });
+
+    testWidgets('with the interface unplugged there are no inputs', (
+      tester,
+    ) async {
+      interface(0);
+      given(inputs());
+      await pump(tester);
+      expect(find.byType(FootSwitchedCard), findsNothing);
+      expect(find.text('No effects'), findsNothing);
+      expect(within(PedalButton.bank, 'No inputs available'), findsOneWidget);
+    });
+
+    test("the first page takes bank A's assignments, the second bank B's, "
+        'and later pages none', () {
+      final assigned = [
+        bind(PedalButton.track1, input2),
+        bind(PedalButton.track1, master, bank: 1),
+      ];
+      FxBindingTarget? given(int page) => footFxAssigned(
+        inputs(page: page, assigned: assigned),
+        PedalButton.track1,
+      )?.decodeTarget();
+      expect(given(0), input2);
+      expect(given(1), master);
+      expect(given(2), isNull);
+    });
   });
 
   test("a track's effects are those its take brought and its own", () {

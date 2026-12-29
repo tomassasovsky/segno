@@ -1933,6 +1933,14 @@ void main() {
     for (final (what, armed) in const [
       ('armed to record', Track(pending: true)),
       ('waiting on Count-in', Track(pendingLaunch: PendingLaunchAction.record)),
+      (
+        'waiting to start',
+        Track(
+          state: TrackState.stopped,
+          wait: TrackWait.start,
+          lengthFrames: 48000,
+        ),
+      ),
     ]) {
       testWidgets('a track $what is asked about first (review D-1)', (
         tester,

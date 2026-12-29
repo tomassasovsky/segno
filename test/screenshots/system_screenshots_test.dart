@@ -88,6 +88,7 @@ void main() {
               panel: (width: 1920, height: 1080),
               keptArea: area,
               keepArea: (_) async {},
+              putBackArea: (_) async {},
               captureTargets: TouchCalibrationPage.mainTargets,
               testTargets: const [],
             )..start(),

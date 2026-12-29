@@ -283,6 +283,7 @@ void main() {
         panel: (width: 1920, height: 1080),
         keptArea: kWholePanel,
         keepArea: (_) async {},
+        putBackArea: (_) async {},
         captureTargets: const [
           (x: 0.1, y: 0.1),
           (x: 0.9, y: 0.1),

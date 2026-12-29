@@ -60,6 +60,19 @@ void main() {
         (v) => v.toEngine,
         (v) => v.toRepo,
       );
+      expect(
+        engine.LoopQuantizeNote.values.map((note) => note.name),
+        LoopQuantizeNote.values.map((note) => note.name),
+      );
+      for (final note in LoopQuantizeNote.values) {
+        final value = LoopQuantize(note, amount: 40);
+        expect(value.toEngine.note.name, note.name);
+        expect(value.toEngine.toRepo, value);
+      }
+      expect(
+        engine.LoopQuantizeState.values.map((v) => v.toRepo),
+        LoopQuantizeState.values,
+      );
       expectRoundTrip(
         LooperMode.values,
         engine.LooperMode.values,

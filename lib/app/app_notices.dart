@@ -32,6 +32,8 @@ abstract final class AppNoticeId {
   static const missingPorts = 'missingPorts';
   static const missingPortsOpen = 'missingPorts_open';
   static const missingPortsDismiss = 'missingPorts_dismiss';
+  static const sharedPort = 'sharedPort';
+  static const sharedPortDismiss = 'sharedPort_dismiss';
   static const deviceRestored = 'deviceRestored';
   static const deviceRestoredPartial = 'deviceRestoredPartial';
   static const midiLost = 'midiLost';
@@ -76,6 +78,7 @@ abstract final class AppNoticeId {
   static const footReverseFailure = 'footReverseFailure';
   static const footSpeedFailure = 'footSpeedFailure';
   static const footTransposeRefused = 'footTransposeRefused';
+  static const footQuantizeRefused = 'footQuantizeRefused';
   static const tempoRefused = 'tempoRefused';
   static const footBounce = 'footBounce';
   static const footBackingFailed = 'footBackingFailed';
@@ -94,6 +97,7 @@ abstract final class AppNoticeId {
   static const oneShotSettings = 'oneShotSettings';
   static const followTempoSettings = 'followTempoSettings';
   static const pitchModeSettings = 'pitchModeSettings';
+  static const loopQuantizeSettings = 'loopQuantizeSettings';
   static const recordLengthSettings = 'recordLengthSettings';
   static const recordTimingSettings = 'recordTimingSettings';
   static const fadeSettings = 'fadeSettings';

@@ -2,7 +2,7 @@
 library;
 
 export 'package:local_storage_client/local_storage_client.dart'
-    show KeyValueStore;
+    show KeyValueStore, KeyValueStoreException;
 
 export 'src/appearance_settings.dart';
 export 'src/console_led_settings.dart';
