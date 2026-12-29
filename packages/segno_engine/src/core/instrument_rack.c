@@ -851,11 +851,9 @@ static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float*
 static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
                       int32_t n) {
   const le_note_time* t = &r->time;
-  const le_inst_beat beat = {.bpm = r->tempo,
-                             .frame = t->frame,
-                             .bar = t->bar,
-                             .at = t->now - t->top,
-                             .running = t->grid};
+  /* the rack counts on where the song has no beats, for a chain that slept too */
+  const le_inst_beat beat = {
+      .bpm = r->tempo, .frame = t->frame, .bar = t->bar, .at = t->now - t->top, .running = 1};
   int awake = 0;
   float cl[RACK_CHUNK], cr[RACK_CHUNK];
   memset(l, 0, sizeof(float) * (size_t)n);

@@ -584,14 +584,8 @@ static void brp_set_beat(void* p, const le_inst_beat* beat) {
     d->frame = beat->frame;
     d->per_beat = 1.0 / beat->frame;
   }
-  if (!beat->running) return;
-  /* a loop starts over and the song goes on; anywhere else, the intervals
-   * count from there */
-  const double laps = beat->lap > 0.0 ? round((d->beat - beat->at) / beat->lap) : 0.0;
-  const double at = beat->at + laps * beat->lap;
-  const int jumped = fabs(at - d->beat) > 2.0 * d->frame;
-  d->beat = jumped ? beat->at : at;
-  if (jumped && !d->fresh) brp_wait(d, 0.0);
+  d->beat = beat->at;
+  if (beat->jumped && !d->fresh) brp_wait(d, 0.0);
 }
 
 static void brp_process(void* p, float* left, float* right, int32_t frames) {

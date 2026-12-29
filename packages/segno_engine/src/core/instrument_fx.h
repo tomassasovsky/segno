@@ -24,12 +24,13 @@ extern "C" {
 
 /* The song's beats, in quarter notes, at the next frame played. */
 typedef struct le_inst_beat {
-  float bpm;    /* of the clock's beats; <= 0: no tempo */
+  float bpm;    /* <= 0: no tempo */
   double frame; /* what one frame is */
   double bar;
   double at;    /* where the song is, while it has beats to follow */
   double lap;   /* and after how many it is back at 0; 0: never */
   int running;  /* whether it has any */
+  int jumped;   /* set for an effect: the song is not where it had counted to */
 } le_inst_beat;
 
 /* One effect. Parameter 0 of every effect is On, which the strip handles:
@@ -54,8 +55,9 @@ typedef struct le_inst_fx {
   void (*set_values)(void* d, const float* values);
   /* the tempo, before a block; NULL for an effect that takes none */
   void (*set_tempo)(void* d, float bpm);
-  /* where the song is, before a block; NULL for an effect that only plays at
-   * its tempo */
+  /* Where the song is, before a block, for an effect whose doings have a
+   * place in it; NULL for the others. `at` goes on when a loop starts over,
+   * and at the tempo by itself when there is no song to follow. */
   void (*set_beat)(void* d, const le_inst_beat* beat);
   /* whether it counts the frames to what it does next, and so has to run
    * through silence too */
