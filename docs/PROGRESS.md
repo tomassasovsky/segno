@@ -81,6 +81,24 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Odd and random presses against the click and the tempo lock (SEG-320)
+
+`test_engine_click_storm.h` plays 46 written sequences and 12 random sessions
+in each of the five modes, and checks every frame: a click on every beat and
+nowhere else, a tempo that changes only when it is set, no press that moves the
+beat, a take that waited starting where it should. A failure prints its script.
+`SEGNO_STORM_SCRIPT="mode click tempo script"` runs one alone, and
+`SEGNO_STORM_SESSIONS=300` runs that many random sessions per mode. It runs at
+1 kHz without an external clock.
+
+It found two bugs, both fixed:
+
+- A tempo set or tapped while the first take recorded started the click at that
+  press, and it jumped when the loop closed. It counts from the take's start.
+- A tempo tapped after Undo had emptied the rig left the undone loop at its old
+  beat count, so Redo brought back a loop that clicked at the old tempo. A
+  typed tempo already recounted it.
+
 ## December 2026 The click stays on the loop's beat (SEG-318)
 
 With a tempo set, a first take was counted in whole bars, so 7 beats played at
