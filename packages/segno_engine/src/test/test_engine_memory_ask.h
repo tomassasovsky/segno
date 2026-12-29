@@ -139,7 +139,7 @@ static int32_t ask_do(le_engine* e, ask_case what, uint32_t job) {
       float zone[LE_SAMPLER_ZONE_SETTINGS] = {0};
       CHECK(le_engine_begin_instrument_samples(e, 0, -1) == LE_OK);
       return le_engine_add_instrument_sample(e, 0, -1, zone, NULL, wave, 100000,
-                                             1, 48000, NULL, 0);
+                                             1, 48000, NULL, 0, NULL);
     }
     case ASK_DRUM: {
       double zone[LE_PAD_SAMPLE_SETTINGS] = {0};
