@@ -4,6 +4,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_quantize.dart';
 import 'package:segno/control/model/foot_tempo.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
@@ -12,6 +13,7 @@ import 'package:segno/looper/view/foot_backing_view.dart';
 import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart';
 import 'package:segno/looper/view/foot_tempo_view.dart';
 import 'package:segno/looper/view/foot_transpose_view.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
@@ -314,6 +316,11 @@ final noticeCopies = <NoticeCopy>[
     _copy(
       'transpose ${refusal.name}',
       (l) => footTransposeRefusalText(l, refusal),
+    ),
+  for (final refusal in FootQuantizeRefusal.values)
+    _copy(
+      'quantize ${refusal.name}',
+      (l) => footQuantizeRefusalText(l, refusal),
     ),
   _copy('transposed overdub', (l) => l.transposeRecordRefused),
   for (final refusal in FootTempoRefusal.values)

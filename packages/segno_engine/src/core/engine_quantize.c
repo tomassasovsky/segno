@@ -561,6 +561,22 @@ done:
   return m;
 }
 
+static int64_t wrap(int64_t k, int32_t frames) {
+  k %= frames;
+  return k < 0 ? k + frames : k;
+}
+
+int32_t le_quantize_heard(const le_quantize_move* moves, int32_t n,
+                          int32_t frames, int32_t at) {
+  for (int32_t i = 0; i < n; ++i) {
+    /* A move that crosses the loop point also holds the next lap's start. */
+    const int32_t in = (int32_t)wrap((int64_t)at - moves[i].src, frames);
+    if (in >= moves[i].len) continue;
+    return (int32_t)wrap((int64_t)at + moves[i].shift, frames);
+  }
+  return at;
+}
+
 /* ---- making the moves ---- */
 
 /* A cut crosses over this long, and drops or repeats at most this much at
@@ -593,11 +609,6 @@ typedef struct loop_view {
   int32_t frames;
   int32_t cyclic;
 } loop_view;
-
-static int64_t wrap(int64_t k, int32_t frames) {
-  k %= frames;
-  return k < 0 ? k + frames : k;
-}
 
 static float view_sum(const loop_view* v, int64_t k) {
   if (k < 0 || k >= v->frames) {

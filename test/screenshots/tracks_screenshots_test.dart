@@ -1211,6 +1211,115 @@ void main() {
       }, skip: !rendersScreenshots);
     }
 
+    // The Quantize foot mode (SEG-306), against its approved drawing.
+    for (final scene in [
+      'play',
+      'prep',
+      'take',
+      'dub',
+      'free',
+      'song',
+      'sync',
+      'none',
+    ]) {
+      testWidgets('Foot Quantize $scene scene ($locale)', (tester) async {
+        // Loops of one 4/4 bar, notes in sixteenths: played, then heard.
+        const loops = <int, List<(double, double)>>{
+          0: [
+            (0, 0),
+            (2.35, 2),
+            (3.7, 4),
+            (6.4, 5.45),
+            (6.95, 6),
+            (8.3, 8),
+            (9.65, 10),
+            (12.4, 12),
+            (14.3, 14),
+          ],
+          1: [(3.6, 4), (8.35, 8), (10.4, 10), (15.55, 0)],
+          2: [(0.1, 0.1), (3.25, 3.25), (7.8, 7.8), (12.2, 12.2)],
+          3: [(0.3, 0.3), (4.45, 4.45), (7.6, 7.6), (12.4, 12.4)],
+        };
+        const eighths = LoopQuantize(LoopQuantizeNote.eighth);
+        final noBeat = const {'free', 'song', 'sync'}.contains(scene);
+        final state = LooperState(
+          transport: TransportState(
+            looperMode: switch (scene) {
+              'free' => LooperMode.free,
+              'song' => LooperMode.song,
+              _ => LooperMode.multi,
+            },
+            syncTempo: scene != 'sync',
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: 137143,
+            loopBars: 1,
+          ),
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            inputChannels: 2,
+            outputChannels: 2,
+            sampleRate: 48000,
+          ),
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              if (channel > 3)
+                Track(channel: channel)
+              else
+                Track(
+                  channel: channel,
+                  state: scene == 'take' && channel == 0
+                      ? TrackState.recording
+                      : scene == 'dub' && channel == 0
+                      ? TrackState.overdubbing
+                      : TrackState.playing,
+                  lengthFrames: 137143,
+                  loopQuantizeOverride: switch (channel) {
+                    0 when scene == 'prep' => const LoopQuantize(
+                      LoopQuantizeNote.sixteenthTriplet,
+                    ),
+                    0 || 1 => eighths,
+                    _ => LoopQuantize.off,
+                  },
+                  loopQuantizeState: channel > 1 || noBeat
+                      ? LoopQuantizeState.asPlayed
+                      : scene == 'prep' && channel == 0
+                      ? LoopQuantizeState.preparing
+                      : LoopQuantizeState.corrected,
+                ),
+          ],
+        );
+        seed(state);
+        for (final MapEntry(key: channel, value: notes) in loops.entries) {
+          when(() => repository.readLoopNotes(channel)).thenReturn([
+            if (scene != 'take' || channel != 0)
+              for (final (played, heard) in notes)
+                LoopNote(
+                  played: played / 16,
+                  heard: (noBeat ? played : heard) / 16,
+                ),
+          ]);
+        }
+        control.setMode(InteractionMode.quantize);
+        if (scene == 'none') {
+          control.activateFootQuantizePedal(PedalButton.track1);
+        }
+        if (scene == 'prep') {
+          control.activateFootQuantizePedal(PedalButton.track2);
+        }
+        await pump(tester, locale: locale);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile(
+            'goldens/foot_quantize_${scene}_${locale.languageCode}.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
     // Beside a full header (a section's next action, the mute square and FX),
     // and over Waves and Rings.
     for (final mode in [InteractionMode.record, InteractionMode.mute]) {

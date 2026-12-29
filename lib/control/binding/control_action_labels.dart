@@ -58,6 +58,7 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
+        InteractionMode.quantize ||
         InteractionMode.backing ||
         InteractionMode.tuner ||
         InteractionMode.sessions => null,
@@ -179,6 +180,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
       InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,

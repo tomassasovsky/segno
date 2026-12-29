@@ -696,6 +696,45 @@ void main() {
       expect(buildRepo().state.track.pendingTrigger, isNull);
     });
 
+    group('readLoopNotes', () {
+      TrackSnapshot track(le.TrackState state, {int length = 96000}) =>
+          TrackSnapshot(
+            state: state,
+            volume: 0.8,
+            muted: false,
+            lengthFrames: length,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+          );
+
+      test('pairs where each note was played with where it is heard, and says '
+          'when they are not known yet (SEG-306)', () {
+        engine.nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [track(le.TrackState.playing)],
+        );
+        final repo = buildRepo();
+        engine.loopNotes = Float32List.fromList([0.25, 0.5, 0.75, 0.625]);
+        expect(repo.readLoopNotes(0), const [
+          LoopNote(played: 0.25, heard: 0.5),
+          LoopNote(played: 0.75, heard: 0.625),
+        ]);
+        engine.loopNotes = null;
+        expect(repo.readLoopNotes(0), isNull);
+      });
+
+      test('asks the engine nothing for a track with no finished loop', () {
+        engine.nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [track(le.TrackState.recording), const TrackSnapshot.empty()],
+        );
+        final repo = buildRepo();
+        for (final channel in [0, 1, 9]) {
+          expect(repo.readLoopNotes(channel), isEmpty);
+        }
+        expect(engine.calls, isNot(contains('readLoopNotes')));
+      });
+    });
+
     group('readTrackWaveform', () {
       int reads() => engine.calls.where((c) => c == 'readTrackVisual').length;
 

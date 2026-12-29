@@ -22,6 +22,8 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart'
+    show footQuantizeRefusalText;
 import 'package:segno/looper/view/foot_tempo_view.dart'
     show footTempoRefusalText;
 import 'package:segno/looper/view/foot_transpose_view.dart'
@@ -233,6 +235,18 @@ class _TracksBody extends StatelessWidget {
             onRefused(
               AppNoticeId.footTransposeRefused,
               (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A Quantize press that changed nothing says why.
+          listenWhen: (before, after) =>
+              before.footQuantizeFailure != after.footQuantizeFailure,
+          listener: (_, state) {
+            final refusal = state.footQuantizeRefusal;
+            onRefused(
+              AppNoticeId.footQuantizeRefused,
+              (l10n) => footQuantizeRefusalText(l10n, refusal),
             );
           },
         ),
