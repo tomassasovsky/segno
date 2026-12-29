@@ -136,9 +136,10 @@ Run these before calling a change done:
   absolute `flutter` path), and look at the new PNGs, against the
   approved artifact when there is one. CI renders them too and uploads the `screenshots` artifact.
 - `bloc lint .` must be clean. It finds no files in a checkout under a folder
-  whose name starts with a dot, such as `.claude/worktrees/`: there, leave it to
-  CI, which runs it as the analyze job's `Bloc lint` step. It enforces rules `dart analyze` does not (a
-  cubit method returning anything but void fails here and passes there).
+  whose name starts with a dot, such as `.claude/worktrees/`: there, leave it
+  to CI, which runs it as the analyze job's `Bloc lint` step. It enforces
+  rules `dart analyze` does not (a cubit method returning anything but void
+  fails here and passes there).
 - `dart run tool/check_no_widget_methods.dart` must pass: no method,
   function or getter returns a widget (Engineering principles).
 - Formatting is automatic: a PostToolUse hook runs `dart format` on every
