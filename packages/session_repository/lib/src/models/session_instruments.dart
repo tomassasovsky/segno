@@ -371,7 +371,7 @@ final class SessionChainRange {
 }
 
 /// Where the expression of a chain's instrument rests while it is not played,
-/// `0..1`; null where that of the rack it is in does (schema 31).
+/// `0..1`; null where that of the rack it is in does (schema 32).
 @immutable
 final class SessionChainRests {
   /// Rests; none unless it says otherwise.
@@ -502,10 +502,10 @@ final class SessionSoundChain {
   /// What it plays, its volume and pan the last of its effects.
   final SessionAbletonSound sound;
 
-  /// What its notes pass before they reach [sound], in series (schema 31).
+  /// What its notes pass before they reach [sound], in series (schema 32).
   final List<SessionSoundEffect> noteEffects;
 
-  /// Where [sound]'s expression rests (schema 31).
+  /// Where [sound]'s expression rests (schema 32).
   final SessionChainRests rests;
 
   /// The key it answers in a drum rack, or null for a chain that plays

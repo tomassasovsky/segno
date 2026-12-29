@@ -58,11 +58,13 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
+        InteractionMode.quantize ||
         InteractionMode.backing ||
         InteractionMode.tuner ||
         InteractionMode.sessions => null,
       },
       CommandAction(:final command) => switch (command) {
+        ControlCommand.playAll => l10n.actionHelpPlayAll,
         ControlCommand.cutSound => l10n.actionHelpCutSound,
         ControlCommand.recordPerformance => l10n.actionHelpRecordPerformance,
         ControlCommand.nextBank => l10n.actionHelpNextBank,
@@ -72,6 +74,8 @@ String? controlActionDetail(AppLocalizations l10n, ControlAction action) =>
       },
       TrackPedalAction() => l10n.actionHelpTrackPedal,
       TrackOperationAction(:final operation) => switch (operation) {
+        TrackOperation.play => l10n.actionHelpPlayTrack,
+        TrackOperation.stop => l10n.actionHelpStopTrack,
         TrackOperation.fade => l10n.actionHelpFade,
         TrackOperation.peel => l10n.actionHelpPeel,
         TrackOperation.multiply => l10n.actionHelpMultiply,
@@ -176,6 +180,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
       InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
@@ -190,6 +195,7 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
     switch (command) {
       ControlCommand.recordPlay => l10n.actionRecordPlay,
       ControlCommand.stop => l10n.actionStop,
+      ControlCommand.playAll => l10n.actionPlayAll,
       ControlCommand.undo => l10n.actionUndo,
       ControlCommand.redo => l10n.actionRedo,
       ControlCommand.clearAll => l10n.actionClearAll,
@@ -219,6 +225,8 @@ String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>
     switch (operation) {
       TrackOperation.mute => l10n.actionOperationMute,
       TrackOperation.solo => l10n.actionOperationSolo,
+      TrackOperation.play => l10n.actionOperationPlay,
+      TrackOperation.stop => l10n.actionOperationStop,
       TrackOperation.clear => l10n.actionOperationClear,
       TrackOperation.undo => l10n.actionOperationUndo,
       TrackOperation.fade => l10n.actionOperationFade,

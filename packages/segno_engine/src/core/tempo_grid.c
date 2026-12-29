@@ -71,12 +71,12 @@ int64_t le_grid_next_boundary(const le_tempo_grid* g, int64_t pos,
   return boundary;
 }
 
-int32_t le_grid_bars_for_loop(const le_tempo_grid* g, int32_t loop_frames) {
-  const double fpbar = le_grid_frames_per_bar(g);
-  if (!(fpbar > 0.0) || loop_frames <= 0) return 0;
-  int32_t bars = (int32_t)llround((double)loop_frames / fpbar);
-  if (bars < 1) bars = 1;
-  return bars;
+int32_t le_grid_beats_for_loop(const le_tempo_grid* g, int32_t loop_frames) {
+  const double fpb = le_grid_frames_per_beat_unit(g);
+  if (!(fpb > 0.0) || loop_frames <= 0) return 0;
+  const int64_t beats = llround((double)loop_frames / fpb);
+  if (beats < 1) return 1;
+  return beats > INT32_MAX / 15 ? INT32_MAX / 15 : (int32_t)beats;
 }
 
 float le_grid_derive_bpm(int32_t loop_frames, int32_t ts_num,

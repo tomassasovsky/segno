@@ -1,5 +1,5 @@
 {
-  "version": 31,
+  "version": 32,
   "sampleRate": 48000,
   "channels": 1,
   "baseLengthFrames": 2400,
@@ -451,6 +451,20 @@
   "trackPitchModeOverrides": {
     "2": "unchanged"
   },
+  "defaultLoopQuantize": {
+    "note": "eighth",
+    "amount": 80
+  },
+  "trackLoopQuantizeOverrides": {
+    "1": {
+      "note": "off",
+      "amount": 100
+    },
+    "3": {
+      "note": "eighthTriplet",
+      "amount": 100
+    }
+  },
   "trackMonitorThrough": {
     "1": "armed",
     "3": "recording"
@@ -650,5 +664,6 @@
     ]
   },
   "speed": "half",
-  "transposeBypass": true
+  "transposeBypass": true,
+  "loopQuantizeBypass": true
 }

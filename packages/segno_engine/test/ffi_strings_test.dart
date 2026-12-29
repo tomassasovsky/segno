@@ -7,6 +7,20 @@ import 'package:segno_engine/src/ffi_strings.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
 
 void main() {
+  test('readNativeText reads a name cut inside a character (SEG-316)', () {
+    final ptr = calloc<Char>(8);
+    try {
+      for (final (i, byte) in [0x43, 0x61, 0x66, 0xC3].indexed) {
+        ptr[i] = byte;
+      }
+      expect(readNativeText(ptr), 'Caf\u{FFFD}');
+      ptr[4] = 0xA9;
+      expect(readNativeText(ptr), 'Café');
+    } finally {
+      calloc.free(ptr);
+    }
+  });
+
   group('writeNativeString / readNativeString round trip', () {
     test('a multi-byte character straddling the capacity boundary is dropped '
         'whole, not split into a replacement character', () {

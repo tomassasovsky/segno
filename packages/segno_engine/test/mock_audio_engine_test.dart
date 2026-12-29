@@ -108,6 +108,43 @@ void main() {
       expect(engine.snapshot().transposeBypass, isFalse);
     });
 
+    test('Quantize is a setting with a receipt that configure resets '
+        '(SEG-306)', () {
+      const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 80);
+      expect(
+        engine.setLoopQuantize(value: eighths).result,
+        EngineResult.notRunning,
+      );
+      expect(engine.start(engine.defaultConfig), EngineResult.ok);
+      expect(engine.setLoopQuantize().result, EngineResult.invalid);
+      expect(
+        engine
+            .setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth, amount: 101),
+            )
+            .result,
+        EngineResult.invalid,
+      );
+      final request = engine.setLoopQuantize(value: eighths).request;
+      expect(engine.readRequestResult(request), EngineResult.ok);
+      engine
+        ..setLoopQuantize(channel: 2, value: LoopQuantize.off)
+        ..setLoopQuantizeBypass(bypassed: true);
+      var s = engine.snapshot();
+      expect(s.loopQuantize, eighths);
+      expect(s.loopQuantizeBypass, isTrue);
+      expect(s.tracks[2].loopQuantizeOverride, LoopQuantize.off);
+      expect(s.tracks[0].loopQuantizeOverride, isNull);
+      expect(s.tracks[0].loopQuantizeState, LoopQuantizeState.asPlayed);
+      engine.setLoopQuantize(channel: 2);
+      expect(engine.snapshot().tracks[2].loopQuantizeOverride, isNull);
+      expect(engine.stop(), EngineResult.ok);
+      expect(engine.start(engine.defaultConfig), EngineResult.ok);
+      s = engine.snapshot();
+      expect(s.loopQuantize, LoopQuantize.off);
+      expect(s.loopQuantizeBypass, isFalse);
+    });
+
     test('follow tempo and pitch are settings with receipts that configure '
         'resets', () {
       expect(
