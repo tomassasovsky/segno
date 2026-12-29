@@ -427,6 +427,20 @@ void main() {
         expect(tracks[0].sounding, tracks[0].playing);
       });
 
+      test('play until Undo takes their first take back', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'playing')],
+        );
+        TakeLog.write(dir.path, [
+          TakeLog.armed(),
+          TakeLog.undoToEmpty(30000, 0),
+        ]);
+
+        expect(read().tracks.single.playing, [(from: 0, to: 30000)]);
+      });
+
       test('play by the presses in a log without edges', () {
         TakeLog.writeManifest(
           dir.path,
