@@ -68,6 +68,25 @@ final class FxEditResult {
   final List<TrackEffect>? after;
 }
 
+/// How an edit changed the entries of one chain, which
+/// [FxEdits.restoreChains] puts back.
+typedef FxChainChange = ({
+  FxAddress address,
+  List<TrackEffect> before,
+  List<TrackEffect> after,
+});
+
+/// The outcome of an edit of several chains, and what it changed of each: all
+/// that it had to, or nothing.
+typedef FxBoardResult = ({FxEditStatus status, List<FxChainChange> changes});
+
+typedef _Proposal = ({List<TrackEffect> entries, String? groupId});
+typedef _ChainWrite = ({
+  FxAddress address,
+  List<TrackEffect> live,
+  List<TrackEffect> next,
+});
+
 /// A chain with a library choice on it: its entries, the added group's
 /// stable identity, and how to take it off again if it is only a trial.
 typedef FxAddition = ({
@@ -209,51 +228,95 @@ class FxEdits {
 
   Future<FxEditResult> _editChain(
     FxAddress address,
-    ({List<TrackEffect> entries, String? groupId})? Function(
-      List<TrackEffect> current,
-    )
-    change,
+    _Proposal? Function(List<TrackEffect> current) change,
   ) async {
-    final generation = _looper.mixGeneration;
-    final session = _looper.sessionRevision;
-    final live = _editable(address);
-    if (live == null) return const FxEditResult(FxEditStatus.refused);
-    // A trial is not part of the chain: an edit is made to what is, and
-    // writing it takes the trial off.
-    final current = _persistence.withoutTrials(address, live);
-    final proposed = change(current);
-    if (proposed == null || proposed.entries.length > kTrackEffectMax) {
-      return const FxEditResult(FxEditStatus.refused);
-    }
-    if (identical(proposed.entries, live)) {
-      return const FxEditResult(FxEditStatus.unchanged);
-    }
-    final failed = await _writeChain(
-      address,
-      live,
-      proposed.entries,
-      onConfirmed: () => _persistence.retainConfirmed(address, _settings),
-    );
-    if (failed != null) return FxEditResult(failed);
-    return await _save(
-      address,
-      groupId: proposed.groupId,
-      before: current,
-      after: proposed.entries,
-      stale: () => !_sameRig(generation, session),
+    final (:status, :groupId, :changes) = await _editChains({address: change});
+    final made = changes.firstOrNull;
+    return FxEditResult(
+      status,
+      groupId: groupId,
+      before: made?.before,
+      after: made?.after,
+      chainCommitted: made != null,
     );
   }
 
-  /// Puts [next] on the engine in place of [live] at [address] and waits for
-  /// the audio callback to take it: null once it has, else why it did not.
-  /// The trials [next] leaves out are over then; [trial] is the one it
-  /// carries, if any. [weigh] is false for a write that only takes a trial
-  /// off: the chain from before it always comes back, even when the room it
-  /// had was used meanwhile.
-  Future<FxEditStatus?> _writeChain(
-    FxAddress address,
-    List<TrackEffect> live,
-    List<TrackEffect> next, {
+  /// Edits several chains as one. All are written before the first wait, so
+  /// nothing comes between them, and none is when one is not let through.
+  Future<({FxEditStatus status, String? groupId, List<FxChainChange> changes})>
+  _editChains(
+    Map<FxAddress, _Proposal? Function(List<TrackEffect> current)> edits,
+  ) async {
+    final generation = _looper.mixGeneration;
+    final session = _looper.sessionRevision;
+    final writes = <_ChainWrite>[];
+    final changes = <FxChainChange>[];
+    String? groupId;
+    for (final MapEntry(key: address, value: change) in edits.entries) {
+      final live = _editable(address);
+      // A trial is not part of the chain: an edit is made to what is, and
+      // writing it takes the trial off.
+      final current = live == null
+          ? null
+          : _persistence.withoutTrials(address, live);
+      final proposed = current == null ? null : change(current);
+      if (proposed == null || proposed.entries.length > kTrackEffectMax) {
+        return (
+          status: FxEditStatus.refused,
+          groupId: null,
+          changes: const <FxChainChange>[],
+        );
+      }
+      if (identical(proposed.entries, live)) continue;
+      groupId ??= proposed.groupId;
+      writes.add((address: address, live: live!, next: proposed.entries));
+      changes.add((
+        address: address,
+        before: current!,
+        after: proposed.entries,
+      ));
+    }
+    final failed = writes.isEmpty
+        ? FxEditStatus.unchanged
+        : await _writeChains(
+            writes,
+            onConfirmed: () {
+              for (final (:address, live: _, next: _) in writes) {
+                _persistence.retainConfirmed(address, _settings);
+              }
+            },
+          );
+    if (failed != null) {
+      return (status: failed, groupId: null, changes: const <FxChainChange>[]);
+    }
+    final saves = await Future.wait([
+      for (final write in writes)
+        _save(
+          write.address,
+          groupId: groupId,
+          stale: () => !_sameRig(generation, session),
+        ),
+    ]);
+    return (
+      status: saves
+          .map((save) => save.status)
+          .firstWhere(
+            (status) => status != FxEditStatus.applied,
+            orElse: () => FxEditStatus.applied,
+          ),
+      groupId: groupId,
+      changes: changes,
+    );
+  }
+
+  /// Puts what is next on the engine in place of what is live at each address
+  /// of [writes] and waits for the audio callback to take it: null once it
+  /// has, else why it did not. The trials the new chains leave out are over
+  /// then; [trial] is the one that the only write carries, if any. [weigh] is
+  /// false for a write that only takes a trial off: the chain from before it
+  /// always comes back, even when the room it had was used meanwhile.
+  Future<FxEditStatus?> _writeChains(
+    List<_ChainWrite> writes, {
     FxTrial? trial,
     void Function()? onConfirmed,
     bool weigh = true,
@@ -262,28 +325,39 @@ class FxEdits {
     final session = _looper.sessionRevision;
     // Admission (#887, Architecture 10): an edit that adds processing must
     // fit what is left; one that removes it always lands.
-    if (weigh && _overBudget(address, live, next)) {
-      return FxEditStatus.overBudget;
-    }
-    final ended = _persistence.trialsAt(address);
+    if (weigh && _overRoom(writes)) return FxEditStatus.overBudget;
+    // What gives room goes first, so the rig is never over on the way.
+    final ordered = writes.length == 1
+        ? writes
+        : [
+            ...writes.where((write) => _growthOf([write]) <= 0),
+            ...writes.where((write) => _growthOf([write]) > 0),
+          ];
+    final ended = [
+      for (final write in writes) _persistence.trialsAt(write.address),
+    ];
     final ticket = _persistence.beginPending();
     var confirmed = false;
     try {
       // Marked before it is on the chain, so no save can catch it unmarked.
-      if (trial != null) _persistence.beginTrial(address, trial);
-      final admitted = _replaceChain(address, next);
-      if (!admitted.isOk) {
-        if (trial != null) _persistence.endTrials(address, [trial]);
+      if (trial != null) {
+        _persistence.beginTrial(writes.single.address, trial);
+      }
+      for (final (index, write) in ordered.indexed) {
+        if (_replaceChain(write.address, write.next).isOk) continue;
+        if (trial != null) _persistence.endTrials(write.address, [trial]);
+        await _putBack(ordered.sublist(0, index), generation, session);
         return FxEditStatus.refused;
       }
-      final applied = await _looper.settleFxRecipes(
-        waitForCallback: true,
-        cancelled: () => !_sameRig(generation, session),
-      );
-      confirmed = applied.isOk && _sameRig(generation, session);
+      confirmed = await _taken(generation, session);
       if (confirmed) {
-        _persistence.endTrials(address, ended);
+        for (final (index, write) in writes.indexed) {
+          _persistence.endTrials(write.address, ended[index]);
+        }
         onConfirmed?.call();
+      } else if (writes.length > 1 && _sameRig(generation, session)) {
+        // The engine drops only the chain that it could not take.
+        await _putBack(ordered, generation, session);
       }
     } on Object {
       return FxEditStatus.refused;
@@ -292,8 +366,34 @@ class FxEdits {
     }
     if (!_sameRig(generation, session)) return FxEditStatus.stale;
     if (!confirmed) return FxEditStatus.refused;
-    if (trial == null) _announceNoTrial(address);
+    if (trial == null) {
+      for (final write in writes) {
+        _announceNoTrial(write.address);
+      }
+    }
     return null;
+  }
+
+  /// Whether the audio callback took all that was written, on the same rig.
+  Future<bool> _taken(int generation, int session) async {
+    final applied = await _looper.settleFxRecipes(
+      waitForCallback: true,
+      cancelled: () => !_sameRig(generation, session),
+    );
+    return applied.isOk && _sameRig(generation, session);
+  }
+
+  /// Takes [written] back, in the order that gives room first.
+  Future<void> _putBack(
+    List<_ChainWrite> written,
+    int generation,
+    int session,
+  ) async {
+    if (written.isEmpty) return;
+    for (final write in written.reversed) {
+      _replaceChain(write.address, write.live);
+    }
+    await _taken(generation, session);
   }
 
   /// Saves the confirmed chain at [address], as the edit's outcome.
@@ -365,12 +465,9 @@ class FxEdits {
   Future<FxEditResult> playTrial(FxAddress address, FxAddition addition) async {
     final live = _editable(address);
     if (live == null) return const FxEditResult(FxEditStatus.refused);
-    final failed = await _writeChain(
-      address,
-      live,
-      addition.entries,
-      trial: addition.trial,
-    );
+    final failed = await _writeChains([
+      (address: address, live: live, next: addition.entries),
+    ], trial: addition.trial);
     return failed == null
         ? FxEditResult(FxEditStatus.applied, groupId: addition.groupId)
         : FxEditResult(failed);
@@ -387,7 +484,9 @@ class FxEdits {
       _announceNoTrial(address);
       return const FxEditResult(FxEditStatus.unchanged);
     }
-    final failed = await _writeChain(address, live, current, weigh: false);
+    final failed = await _writeChains([
+      (address: address, live: live, next: current),
+    ], weigh: false);
     return FxEditResult(failed ?? FxEditStatus.applied);
   }
 
@@ -423,12 +522,21 @@ class FxEdits {
     FxAddress address,
     List<TrackEffect> current,
     List<TrackEffect> next,
-  ) {
-    final grows =
-        _looper.fxGrowthNs({address: next}) -
-        _looper.fxGrowthNs({address: current});
+  ) => _overRoom([(address: address, live: current, next: next)]);
+
+  /// [_overBudget] of [writes] together.
+  bool _overRoom(List<_ChainWrite> writes) {
+    final grows = _growthOf(writes);
     return grows > 0 && grows > _looper.fxRoomNs;
   }
+
+  int _growthOf(List<_ChainWrite> writes) =>
+      _looper.fxGrowthNs({
+        for (final write in writes) write.address: write.next,
+      }) -
+      _looper.fxGrowthNs({
+        for (final write in writes) write.address: write.live,
+      });
 
   static TrackEffect _withEnabled(TrackEffect fx) => switch (fx) {
     BuiltInEffect() => fx.copyWith(enabled: true),
@@ -779,7 +887,21 @@ class FxEdits {
     FxPlacement? placement,
   }) {
     final address = destination.address;
-    placement ??= destination.defaultPlacement;
+    final added = _soundOf(choice, placement ?? destination.defaultPlacement);
+    if (address == null || added.isEmpty) {
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
+    }
+    return _editChain(address, (_) => _wholeOf(added));
+  }
+
+  static _Proposal _wholeOf(List<TrackEffect> added) =>
+      (entries: added, groupId: added.first.rack?.id ?? added.first.slotId);
+
+  /// The pedals of [choice] when it is the whole of a chain.
+  static List<TrackEffect> _soundOf(
+    FxLibraryChoice choice,
+    FxPlacement placement,
+  ) {
     final on = switch (choice) {
       FxRackChoice(:final preset) => fxFactoryRack(
         preset,
@@ -794,27 +916,34 @@ class FxEdits {
       ),
       _ => const <TrackEffect>[],
     };
-    final added = withFreshSlotIds(
+    return withFreshSlotIds(
       on.isEmpty ? _entriesFor(choice, placement: placement) : on,
-    );
-    if (address == null || added.isEmpty) {
-      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
-    }
-    return _editChain(
-      address,
-      (_) =>
-          (entries: added, groupId: added.first.rack?.id ?? added.first.slotId),
     );
   }
 
-  /// Takes every effect off the chain at [address].
-  Future<FxEditResult> clear(FxAddress address) => _editChain(
-    address,
-    (current) => (
-      entries: current.isEmpty ? current : const <TrackEffect>[],
-      groupId: null,
-    ),
-  );
+  /// Takes every effect off [chains], all of one board, and makes [sound] the
+  /// whole of the last one when it is given ([replaceSound]).
+  Future<FxBoardResult> replaceBoard(
+    List<FxAddress> chains, {
+    ({FxLibraryChoice choice, FxPlacement placement})? sound,
+  }) async {
+    final added = sound == null
+        ? null
+        : _soundOf(sound.choice, sound.placement);
+    if (added != null && added.isEmpty) {
+      return (status: FxEditStatus.refused, changes: const <FxChainChange>[]);
+    }
+    final (:status, groupId: _, :changes) = await _editChains({
+      for (final address in chains)
+        address: (current) => added != null && address == chains.last
+            ? _wholeOf(added)
+            : (
+                entries: current.isEmpty ? current : const <TrackEffect>[],
+                groupId: null,
+              ),
+    });
+    return (status: status, changes: changes);
+  }
 
   /// Calls [address]'s whole chain [name], as one rack with [art]: what it
   /// was just saved as. Nothing about its sound changes.
@@ -839,6 +968,16 @@ class FxEdits {
     (current) =>
         (entries: fxRestored(before, current, after: after), groupId: null),
   );
+
+  /// Puts [changes] back as [restoreChain] does, all of them or none.
+  Future<FxBoardResult> restoreChains(List<FxChainChange> changes) async {
+    final (:status, groupId: _, changes: made) = await _editChains({
+      for (final (:address, :before, :after) in changes)
+        address: (current) =>
+            (entries: fxRestored(before, current, after: after), groupId: null),
+    });
+    return (status: status, changes: made);
+  }
 
   /// Puts every effect of [address]'s chain at [placement]: heard in what Stop
   /// cuts, or ringing out after it.
@@ -1172,7 +1311,8 @@ class FxEdits {
       }
       if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
     }
-    // Saved even when it is on already: the last save may have failed.
+    // Saved even when it is on already: the last save may have failed. The
+    // drive is waited for outside the tracked save, which shutdown waits for.
     try {
       await _persistence.trackSave(
         _settings.saveTrackMonitorThrough(
@@ -1180,6 +1320,7 @@ class FxEdits {
           mode == MonitorThrough.off ? null : mode.name,
         ),
       );
+      await _settings.flush();
     } on Object {
       return const FxEditResult(FxEditStatus.unsaved);
     }

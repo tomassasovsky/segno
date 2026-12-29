@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/src/companion_requests.dart';
+import 'package:companion_server_client/src/metered_socket.dart';
 
 /// How long the device may say nothing, and how long its socket may take no
 /// frame. Either way it is gone.
@@ -43,7 +44,7 @@ class SocketCompanionConnection implements CompanionConnection {
 
   final WebSocket _webSocket;
   // The WebSocket alone cannot be cut: its close waits for the other side.
-  final Socket _socket;
+  final MeteredSocket _socket;
   final void Function(Object error, StackTrace stackTrace) _onError;
 
   @override
@@ -127,6 +128,7 @@ class SocketCompanionConnection implements CompanionConnection {
   void _hear(Object? frame) {
     // Before anything else: this is the moment the device gets back.
     final at = Timeline.now;
+    _socket.heard();
     if (_isLeaving) return;
     _restartSilence();
     final ClientMessage message;

@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/companion/application/bridge_area.dart';
 import 'package:segno/companion/application/command_answers.dart';
+import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/rig_shows.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
@@ -27,6 +28,7 @@ class BeatArea extends BridgeArea {
     required this.tempo,
     required this.timing,
     required this.instruments,
+    required this.undo,
     required this.takeLocked,
     required this.log,
   });
@@ -45,6 +47,9 @@ class BeatArea extends BridgeArea {
 
   /// The instruments, or null on a console with none.
   final InstrumentSettings? instruments;
+
+  /// The changes that a device can take back.
+  final EditUndo undo;
 
   /// Whether the console takes no new instrument now.
   final bool Function() takeLocked;
@@ -275,17 +280,45 @@ class BeatArea extends BridgeArea {
   }
 
   /// Gives a kit another sound.
-  Future<CommandAnswer> setKitSound(SetKitSound command) async {
+  Future<CommandAnswer> setKitSound(
+    SetKitSound command, {
+    required String deviceId,
+  }) async {
     final SetKitSound(:kit, :sound) = command;
-    final now = _instrument(kit)?.soundId;
+    final old = _instrument(kit)?.sound;
     // The player's own kit has no sound of these, and would be lost.
-    if (!_kitSounds.contains(now) || !_kitSounds.contains(sound)) {
+    if (old is! PatchSound ||
+        !_kitSounds.contains(old.id) ||
+        !_kitSounds.contains(sound)) {
       return const CommandAnswer.refused(CommandReason.notFound);
     }
     // Choosing it again would put its parameters back.
-    if (now == sound) return const CommandAnswer.ok();
+    if (old.id == sound) return const CommandAnswer.ok();
     final settings = instruments!;
-    return await _set(settings.owner, () => settings.chooseSound(kit, sound));
+    final revision = looper.sessionRevision;
+    final answer = await _set(
+      settings.owner,
+      () => settings.chooseSound(kit, sound),
+    );
+    final left = _instrument(kit)?.sound;
+    if (answer.status != ResultStatus.ok ||
+        left is! PatchSound ||
+        left.id != sound) {
+      return answer;
+    }
+    return CommandAnswer.ok(
+      reason: answer.reason,
+      // Its id alone would bring it back without what the player had tuned.
+      undo: undo.keep(
+        deviceId,
+        EditStep(
+          revision: revision,
+          stands: () => _instrument(kit)?.sound == left,
+          back: () =>
+              _set(settings.owner, () => settings.restoreSound(kit, old)),
+        ),
+      ),
+    );
   }
 
   Instrument? _instrument(String id) =>

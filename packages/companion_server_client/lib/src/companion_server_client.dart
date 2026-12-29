@@ -20,6 +20,9 @@ abstract interface class CompanionServer {
   /// most: the console joins a network when it likes.
   List<String> get addresses;
 
+  /// Cuts the download of [deviceId], if it has one.
+  void endDownload(String deviceId);
+
   /// Cuts every link and frees the port.
   Future<void> close();
 }

@@ -44,11 +44,22 @@ void main() {
       expect(await store.read('2'), 'other');
     });
 
-    test('is not paired when the system cannot read the token', () async {
+    test('says that the system cannot read now, and makes no other '
+        'id', () async {
+      final id = await store.installId();
+      await store.write('1', 'token');
       when(() => storage.read(key: any(named: 'key')))
-          .thenThrow(PlatformException(code: 'InvalidKeyException'));
+          .thenThrow(PlatformException(code: 'locked'));
+      final again = SecureTokenStore(storage: storage);
+      final refused = throwsA(isA<TokenStoreException>());
 
-      expect(await store.read('1'), isNull);
+      await expectLater(again.read('1'), refused);
+      await expectLater(again.installId(), refused);
+      when(() => storage.read(key: any(named: 'key')))
+          .thenAnswer((call) async => kept[call.namedArguments[#key]]);
+
+      expect(await again.read('1'), 'token');
+      expect(await again.installId(), id);
     });
 
     test('says that the system took nothing, and not what it was', () async {

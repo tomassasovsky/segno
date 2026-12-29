@@ -142,8 +142,8 @@ class MixCubit extends Cubit<MixState> {
     final to = SetTrackMute(channel: channel, muted: !muted);
     unawaited(
       track.parked
-          // It stands still now. Taking the mute back would let it sound
-          // while the music is stopped, so it is no step to undo.
+          // Its mute was the one of Stop, which no command brings back, so it
+          // is no step to undo.
           ? _console.send(to)
           : _console.edit(
               to,

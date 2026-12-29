@@ -38,6 +38,11 @@ abstract interface class TakePlayer {
   /// same time fill that, so what did not change stays as loud as it was.
   void endAt(Duration at);
 
+  /// Makes the caller the one that plays: ends every voice, as [stopAll] does,
+  /// and tells the caller before it by its [onLost], unless that is the same.
+  /// Both would read one clock and end each other's voices otherwise.
+  Future<void> claim(void Function() onLost);
+
   /// Ends every voice, planned ones too, with a short fade. The sources stay
   /// open: the next voice waits for no file.
   Future<void> stopAll();

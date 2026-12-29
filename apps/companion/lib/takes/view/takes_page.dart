@@ -34,6 +34,9 @@ class const TakesView({super.key}) extends StatefulWidget {
 }
 
 class _TakesViewState extends State<TakesView> {
+  /// The take goes on when the screen is turned and it moves in the tree.
+  final GlobalKey _detail = GlobalKey();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -69,6 +72,7 @@ class _TakesViewState extends State<TakesView> {
         listener: (context, _) =>
             CompanionToasts.of(context).show(context.l10n.takesDownloadDone),
         child: _TakesPanes(
+          detailKey: _detail,
           onEdit: _edit,
           onDownload: (take) => unawaited(_download(take)),
         ),
@@ -76,6 +80,7 @@ class _TakesViewState extends State<TakesView> {
 }
 
 class const _TakesPanes({
+  required final GlobalKey detailKey,
   required final ValueChanged<Take> onEdit,
   required final ValueChanged<Take> onDownload,
 }) extends StatelessWidget {
@@ -93,13 +98,16 @@ class const _TakesPanes({
     final shown = wide ? open ?? first : open;
     final detail = shown == null
         ? null
-        : isGone && open != null
-        ? TakeGone(take: shown)
-        : TakeDetail(
-            key: ValueKey(shown.id),
-            take: shown,
-            onEdit: () => onEdit(shown),
-            onDownload: () => onDownload(shown),
+        : KeyedSubtree(
+            key: detailKey,
+            child: isGone && open != null
+                ? TakeGone(take: shown)
+                : TakeDetail(
+                    key: ValueKey(shown.id),
+                    take: shown,
+                    onEdit: () => onEdit(shown),
+                    onDownload: () => onDownload(shown),
+                  ),
           );
     if (wide) {
       return Row(

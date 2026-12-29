@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue/fx_catalogue.dart';
@@ -7,6 +10,17 @@ import 'package:segno/app/fx_catalogue_bundle.dart';
 class _NoManifestBundle extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async => throw FormatException(key);
+}
+
+/// A bundle whose files cannot be read while [broken].
+class _FlakyBundle extends CachingAssetBundle {
+  bool broken = true;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (broken) throw FlutterError('Unable to load asset: "$key".');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode('text')));
+  }
 }
 
 void main() {
@@ -37,5 +51,13 @@ void main() {
     ).load();
 
     expect(catalogue.isEmpty, isTrue);
+  });
+
+  test('a file that could not be read is read again', () async {
+    final bundle = _FlakyBundle();
+    final source = AssetBundleFxCatalogueSource(bundle);
+    await expectLater(source.loadString('a'), throwsFlutterError);
+    bundle.broken = false;
+    expect(await source.loadString('a'), 'text');
   });
 }

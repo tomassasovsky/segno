@@ -390,6 +390,9 @@ class ConsoleRepository {
       );
       if (current != _try) return unawaited(link.close());
       _opened(link);
+    } on TokenStoreException {
+      // The pairing is still good, so it is not given up for this.
+      if (current == _try) _tryAgain();
     } on LinkException catch (exception) {
       if (current != _try) return;
       switch (exception) {

@@ -76,13 +76,17 @@ class _TakeDetailViewState extends State<TakeDetailView> {
     }
   }
 
-  void _listen([Duration from = Duration.zero]) => unawaited(
-    context.read<ListeningCubit>().listen(
-      name: widget.take.name,
-      at: widget.take.at,
-      from: from,
-    ),
-  );
+  void _listen([Duration from = Duration.zero]) {
+    // A newer take does not come in its place now.
+    context.read<TakesCubit>().open(widget.take);
+    unawaited(
+      context.read<ListeningCubit>().listen(
+        name: widget.take.name,
+        at: widget.take.at,
+        from: from,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

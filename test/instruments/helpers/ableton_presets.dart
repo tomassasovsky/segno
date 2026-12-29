@@ -50,9 +50,9 @@ class FixturePreset {
   /// Where it was found.
   final String root;
 
-  /// Whether it is a rack. One for an instrument rack
-  /// (`InstrumentGroupDevice`) holds a Drift and plays, unless [unreadable];
-  /// any other holds nothing.
+  /// Whether it is a rack. An instrument rack (`InstrumentGroupDevice`) holds
+  /// a Drift, and a drum rack (`DrumGroupDevice`) two pads with one; both
+  /// play, unless [unreadable]. Any other holds nothing.
   final bool rack;
 
   /// Whether one of its values cannot be read.
@@ -160,42 +160,52 @@ PresetScan fixtureScan(
                     'Filter_Frequency': const StoredValue('loud'),
                 },
                 unread: const [],
-                rack: p.rack && p.device == 'InstrumentGroupDevice'
-                    ? _driftRack(parameters, p)
-                    : null,
+                rack: !p.rack
+                    ? null
+                    : switch (p.device) {
+                        'InstrumentGroupDevice' => _driftRack(parameters, p),
+                        'DrumGroupDevice' => _driftRack(
+                          parameters,
+                          p,
+                          pads: const [36, 38],
+                        ),
+                        _ => null,
+                      },
               ),
             ),
       ]);
     };
 
-/// What the instrument rack [preset] holds: one chain with a Drift, at half
-/// its volume.
+/// What the rack [preset] holds: a chain with a Drift at half its volume, or
+/// one for each of a drum rack's [pads].
 RackContents _driftRack(
   List<AbletonParameter> parameters,
-  FixturePreset preset,
-) => RackContents(
+  FixturePreset preset, {
+  List<int?> pads = const [null],
+}) => RackContents(
   values: const {'On': StoredValue('true')},
   chains: [
-    RackChain(
-      name: '',
-      soloed: false,
-      zone: const {},
-      mixer: const {
-        'On': StoredValue('true'),
-        'Volume': StoredValue('0.5'),
-        'Panorama': StoredValue('0'),
-      },
-      devices: [
-        AbletonPreset(
-          device: preset.unreadable ? 'A device Segno lacks' : 'Drift',
-          kind: PresetKind.device,
-          name: '',
-          folderPath: const [],
-          values: driftStored(parameters, shift: preset.shift),
-          unread: const [],
-        ),
-      ],
-    ),
+    for (final note in pads)
+      RackChain(
+        name: '',
+        soloed: false,
+        zone: {if (note != null) 'ReceivingNote': StoredValue('${128 - note}')},
+        mixer: const {
+          'On': StoredValue('true'),
+          'Volume': StoredValue('0.5'),
+          'Panorama': StoredValue('0'),
+        },
+        devices: [
+          AbletonPreset(
+            device: preset.unreadable ? 'A device Segno lacks' : 'Drift',
+            kind: PresetKind.device,
+            name: '',
+            folderPath: const [],
+            values: driftStored(parameters, shift: preset.shift),
+            unread: const [],
+          ),
+        ],
+      ),
   ],
 );
 
@@ -277,6 +287,23 @@ final List<FixturePreset> rackPresets = [
       name,
       device: 'InstrumentGroupDevice',
       folder: 'Pads',
+      rack: true,
+      unreadable: !plays,
+    ),
+];
+
+/// Drum racks, one of them with a device Segno lacks.
+final List<FixturePreset> drumRackPresets = [
+  for (final (name, plays) in [
+    ('Brick Kit', true),
+    ('Dust Kit', true),
+    ('Paper Kit', false),
+    ('Tin Kit', true),
+  ])
+    FixturePreset(
+      name,
+      device: 'DrumGroupDevice',
+      folder: 'Kits',
       rack: true,
       unreadable: !plays,
     ),

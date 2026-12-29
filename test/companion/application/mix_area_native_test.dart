@@ -7,6 +7,8 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 
 import '../helpers/companion_rig.dart';
@@ -265,6 +267,11 @@ void main() {
       expect(await rig.run(const SetTempo(96)), _ok);
       expect(rig.transport.bpm, 96);
       expect(await rig.settings.loadTempoBpm(), 96);
+      // As it was before the first one.
+      expect(await rig.run(const SetTempo(0)), _ok);
+      expect(rig.transport.bpm, 0);
+      expect(await rig.settings.loadTempoBpm(), 0);
+      expect(await rig.run(const SetTempo(96)), _ok);
 
       await rig.startTake(0);
       expect(rig.transport.tempoLocked, isTrue);
@@ -290,6 +297,48 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(rig.track(0).state, TrackState.recording);
+    });
+
+    test('Stop ends the loops beside a first take', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0);
+      await rig.startTake(1);
+      await rig.until(
+        () => rig.track(1).state == TrackState.recording,
+        what: 'take shown',
+      );
+      expect(rig.transport.canStop, isTrue);
+
+      expect(await rig.run(const Stop()), _ok);
+      expect(rig.track(0).state, TrackState.stopped);
+      expect(rig.track(1).state, TrackState.recording);
+      expect(rig.transport.playing, isTrue);
+      expect(rig.transport.canStop, isFalse);
+    });
+
+    test('Stop calls off a start that waits for the top of the loop', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0, length: const Duration(milliseconds: 1500));
+      await rig.record(1);
+      expect(rig.looper.stopTrack(channel: 1), EngineResult.ok);
+      await rig.until(
+        () => rig.track(1).state == TrackState.stopped,
+        what: 'track stopped',
+      );
+      expect(rig.looper.play(channel: 1, aligned: true), EngineResult.ok);
+      expect(rig.looper.stopTrack(), EngineResult.ok);
+      await rig.until(
+        () =>
+            rig.track(0).state == TrackState.stopped &&
+            rig.looper.lastState.tracks[1].waitsToStart,
+        what: 'start that waits alone',
+      );
+      expect(rig.transport.playing, isTrue);
+      expect(rig.transport.canStop, isTrue);
+
+      expect(await rig.run(const Stop()), _ok);
+      expect(rig.looper.lastState.tracks[1].waitsToStart, isFalse);
+      expect(rig.transport.playing, isFalse);
     });
 
     test('Stop ends a count-in', () async {
@@ -373,6 +422,31 @@ void main() {
       expect(rig.notices, isEmpty);
     });
 
+    test('one that breaks fails alone', () async {
+      final rig = await CompanionRig.boot();
+      var work = await hold(rig);
+      // Once both have passed the check on arrival, and the mix owner is done
+      // with its own work.
+      unawaited(
+        rig.runtime.mix.exclusiveSettled.then((_) => rig.engine.broken = true),
+      );
+      final records = rig.run(
+        const SetInputRecords(input: 1, channel: 0, on: true),
+      );
+      final level = rig.run(const SetTrackLevel(channel: 0, gain: .1));
+      work.complete();
+      expect(await records, const CommandAnswer.failed());
+      rig.engine.broken = false;
+      await level;
+
+      // And the ones after it still go in.
+      work = await hold(rig);
+      final later = rig.run(const SetTrackLevel(channel: 0, gain: .2));
+      work.complete();
+      expect(await later, _ok);
+      expect(rig.track(0).gain, .2);
+    });
+
     test('a session that loads refuses them at once', () async {
       final rig = await CompanionRig.boot();
       await hold(rig);
@@ -390,6 +464,31 @@ void main() {
       ]) {
         expect(await rig.run(command), _refused(CommandReason.sessionBusy));
       }
+    });
+
+    test('are refused once the console shuts down', () async {
+      final rig = await CompanionRig.boot();
+      final work = await hold(rig);
+      const edit = SetTrackLevel(channel: 0, gain: .1);
+      final waiting = rig.run(edit);
+
+      // The transport stops and the settings go to the disk.
+      rig.runtime.power.shutDown(
+        const PowerSnapshot(),
+        save: () async => throw StateError('full'),
+      );
+      expect(rig.runtime.power.state.phase, PowerPhase.saving);
+      expect(await rig.run(edit), _refused(CommandReason.notReady));
+      work.complete();
+      expect(await waiting, _refused(CommandReason.notReady));
+
+      // It failed, and the player stays on.
+      await rig.until(
+        () => rig.runtime.power.state.phase == PowerPhase.saveFailed,
+        what: 'failure',
+      );
+      rig.runtime.power.dismiss();
+      expect(await rig.run(edit), _ok);
     });
 
     test('closing the bridge refuses them', () async {

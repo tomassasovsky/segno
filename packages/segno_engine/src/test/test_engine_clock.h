@@ -925,7 +925,8 @@ static void test_clock_retime_settles_on_a_long_loop(void) {
 }
 
 /* A stopped rig takes the master's tempo while it waits, so Play starts at
- * it; a loop with no bar grid cannot follow and says so. */
+ * it, half a bar as well as whole ones; a loop with no beat grid cannot follow
+ * and says so. */
 static void test_clock_retime_stopped_and_no_grid(void) {
   printf("test_clock_retime_stopped_and_no_grid\n");
   mi_fake_capture c;
@@ -942,6 +943,16 @@ static void test_clock_retime_stopped_and_no_grid(void) {
   le_engine_destroy(e);
 
   e = cl_rig(&c, 48000, 120.0f, 2); /* half a bar */
+  cl_follow(e, -1, 1);
+  m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  s = mi_snapshot(e);
+  CHECK(fabsf(s.tempo_bpm - 100.0f) < 0.02f);
+  CHECK(abs(s.master_length_frames - 57600) <= 24);
+  CHECK(s.clock_tempo_held == 0 && s.loop_beats == 2);
+  le_engine_destroy(e);
+
+  e = cl_rig(&c, 48000, 120.0f, 0); /* no grid */
   cl_follow(e, -1, 1);
   m = cl_master_at(e, 100.0, 0.0, 0.0);
   cl_run(e, &c, &m, 5 * 48000, 64, NULL);
@@ -1583,6 +1594,11 @@ static void test_clock_transport_first_take(void) {
     int beat = 12000;
     while (beat < 100000 && fabsf(click[beat]) < 1e-5f) ++beat;
     CHECK(abs(at + beat - 24000) <= 2);
+    /* The downbeat sounds, and the beats after the first stay on it. */
+    CHECK(ct_peak(click, 1280) > 0.05f);
+    beat += 12000;
+    while (beat < 100000 && fabsf(click[beat]) < 1e-5f) ++beat;
+    CHECK(abs(at + beat - 48000) <= 2);
     ct_send(e, &c, &m, 0xFC, 0);
     ct_run(e, &c, &m, 60000, NULL);
     CHECK(ct_state(e, 0) == LE_TRACK_RECORDING);
@@ -2700,13 +2716,13 @@ static void test_clock_loss_snapped_take(void) {
 }
 
 /* With Keep playing, an end the player queued on the loop's top comes there,
- * and the take plays. With Stop loops, or in rec/dub, where it would overdub
- * from there, it ends at the loss. */
+ * and the take plays, in rec/dub too: a later take in Multi plays after its
+ * press (SEG-317). With Stop loops it ends at the loss. */
 static void test_clock_loss_queued_end(void) {
   printf("test_clock_loss_queued_end\n");
   for (int kind = 0; kind < 5; ++kind) {
     const int into_dub = kind == 4;
-    const int stop = (kind & 1) || into_dub, dub = kind >> 1 == 1;
+    const int stop = kind & 1, dub = kind >> 1 == 1;
     mi_fake_capture c;
     le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1 + dub, 96000, 120.0f, 4);
     CHECK(le_engine_set_clock_sync(e, 0, 0, kind & 1) == LE_OK);
@@ -3341,76 +3357,4 @@ static void test_clock_arm_one_records(void) {
   CHECK(ct_state(e, 1) == LE_TRACK_EMPTY && !e->tracks[1].pending_record);
   CHECK(e->clock.length == 0);
   le_engine_destroy(e);
-}
-
-static void run_engine_clock_tests(void) {
-  test_clock_sync_follows_external_tempo();
-  test_clock_sync_internal_ignores_clock();
-  test_clock_sync_loss_and_stop();
-  test_clock_sync_denominator_unit();
-  test_clock_sync_locked_while_recording();
-  test_clock_sync_retimes_content();
-  test_clock_sync_rebind_and_gap();
-  test_clock_sync_drops_backlog();
-  test_clock_sync_no_tempo_write_during_refit();
-  test_clock_lock_slips_drift();
-  test_clock_lock_defers_during_overdub();
-  test_clock_lock_auto_take_whole_bars();
-  test_clock_lock_render_matches_live();
-  test_clock_retime_step();
-  test_clock_retime_waits_for_overdub();
-  test_clock_retime_detaches_follow_off();
-  test_clock_retime_ramp();
-  test_clock_retime_not_on_a_young_estimate();
-  test_clock_retime_settles_on_a_long_loop();
-  test_clock_retime_stopped_and_no_grid();
-  test_clock_retime_once_reads_on();
-  test_clock_retime_once_off_rejoins();
-  test_clock_replace_keeps_tracks_together();
-  test_clock_slip_past_the_cap_within_the_snap();
-  test_clock_retime_render_matches_live();
-  test_clock_transport_stop_continue();
-  test_clock_transport_song_position();
-  test_clock_transport_start();
-  test_clock_transport_first_take();
-  test_clock_transport_start_unsynced();
-  test_clock_transport_start_at_half_tempo();
-  test_clock_transport_lost_pulse();
-  test_clock_transport_count_in_ends_at_start();
-  test_clock_transport_first_take_without_clock();
-  test_clock_transport_primary_keeps_the_take();
-  test_clock_transport_free_click();
-  test_clock_transport_first_take_render();
-  test_clock_transport_short_take_log();
-  test_clock_transport_first_take_beside_another();
-  test_clock_transport_take_latency();
-  test_clock_transport_cancel_grace();
-  test_clock_transport_section_keeps_held_take();
-  test_clock_transport_start_after_gap();
-  test_clock_transport_continue_attaches();
-  test_clock_transport_sync_keeps_the_take();
-  test_clock_transport_modes();
-  test_clock_transport_rhythm_tracks();
-  test_clock_transport_once();
-  test_clock_transport_render_matches_live();
-  test_clock_transport_start_into_a_pass();
-  test_clock_loss_multi();
-  test_clock_loss_overdub();
-  test_clock_loss_first_take();
-  test_clock_loss_snapped_take();
-  test_clock_loss_queued_end();
-  test_clock_loss_then_start();
-  test_clock_loss_not_after_start();
-  test_clock_endings_keep_the_take();
-  test_clock_loss_count_in();
-  test_clock_loss_render_matches_live();
-  test_clock_arm_waits();
-  test_clock_arm_follows_start();
-  test_clock_arm_before_synced();
-  test_clock_arm_beside_loops();
-  test_clock_arm_other_presses();
-  test_clock_arm_overdub_press();
-  test_clock_arm_takes_tempo();
-  test_clock_arm_keeps_first_tempo();
-  test_clock_arm_one_records();
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:console_facts_client/src/console_facts_client.dart';
 import 'package:console_facts_client/src/console_facts_reading.dart';
 import 'package:console_facts_client/src/directory_size.dart';
+import 'package:console_facts_client/src/undervoltage_alarm.dart';
 
 /// A filesystem's total and free capacity, in bytes.
 ///
@@ -198,6 +199,10 @@ class LocalConsoleFactsClient implements ConsoleFactsClient {
       return 0;
     }
   }
+
+  @override
+  Stream<bool> undervoltage() =>
+      UndervoltageAlarm('$_factsRoot$kSysClassPath').watch();
 }
 
 /// Where the appliance kept BlueZ's pairings so they survived an update; the
@@ -210,6 +215,9 @@ const kSerialNumberPath = 'sys/firmware/devicetree/base/serial-number';
 /// The running image's build version, relative to the facts root. The same
 /// file the update helper compares a manifest against.
 const kBuildVersionPath = 'etc/segno/build-version';
+
+/// Where the kernel lists devices by kind, relative to the facts root.
+const kSysClassPath = 'sys/class';
 
 /// Where the kernel lists display connectors, relative to the facts root.
 const kDrmPath = 'sys/class/drm';

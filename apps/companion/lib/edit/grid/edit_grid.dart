@@ -126,13 +126,14 @@ class _ColumnsState extends State<_Columns> {
   }
 
   /// Keeps the music in sight while it plays on. A finger that scrolls goes
-  /// first, and one part over and over stays where it is.
+  /// first, and a part of it over and over stays where it is.
   void _follow(BuildContext context, double column) {
     if (!_scroll.hasClients) return;
-    final EditReady(:isPlaying, :isLooping) =
+    final EditReady(:isPlaying, :loop, :edit) =
         context.read<EditCubit>().state as EditReady;
+    final isPart = loop != null && loop.to - loop.from < edit.columns.length;
     final position = _scroll.position;
-    if (!isPlaying || isLooping || position.isScrollingNotifier.value) return;
+    if (!isPlaying || isPart || position.isScrollingNotifier.value) return;
     final x = column * _columnWidth;
     if (x >= position.pixels && x <= position.pixels + widget.width - 30) {
       return;
@@ -160,7 +161,14 @@ class _ColumnsState extends State<_Columns> {
           (widget.width + _partGap) / count,
         ) *
         widget.zoom;
-    final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+    final contentWidth = math.max(
+      widget.width,
+      count * _columnWidth - _partGap,
+    );
+    // Less wide than before, it is moved back without a word to its listeners.
+    final offset = _scroll.hasClients
+        ? _scroll.offset.clamp(0.0, contentWidth - widget.width)
+        : 0.0;
     final (first, last) = _shown = _shownAt(offset);
     final head = TrackRows.headHeight(context);
     return BlocListener<PlayheadCubit, double>(
@@ -169,7 +177,7 @@ class _ColumnsState extends State<_Columns> {
         controller: _scroll,
         scrollDirection: Axis.horizontal,
         child: SizedBox(
-          width: math.max(widget.width, count * _columnWidth - _partGap),
+          width: contentWidth,
           child: Stack(
             children: [
               for (final part in edit.parts)

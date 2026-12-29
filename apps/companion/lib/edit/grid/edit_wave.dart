@@ -27,8 +27,10 @@ class TrackPicture {
   /// How loud it is from one frame to another, 0 to 1.
   double loudnessIn(int from, int to) => _peakIn(from, to) / _loudest;
 
-  /// Whether nothing was played from one frame to another.
-  bool isSilentIn(int from, int to) => _peakIn(from, to) <= _silence;
+  /// Whether nothing was played from one frame to another. Nobody knows of a
+  /// recording that could not be read, and then it is false.
+  bool isSilentIn(int from, int to) =>
+      _picture.peaks.isNotEmpty && _peakIn(from, to) <= _silence;
 }
 
 /// What a square sounds like over its length: its bars, its volume and its

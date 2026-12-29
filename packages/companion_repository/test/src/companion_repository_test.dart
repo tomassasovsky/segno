@@ -189,6 +189,64 @@ void main() {
       });
     });
 
+    test('keeps the saved devices when they can be read only later', () {
+      const id = 'c0';
+      final phone = CompanionDevice(
+        id: 'p',
+        installId: 'phone',
+        name: 'Phone',
+        pairedAt: DateTime(2026),
+        tokenHash: 'hash',
+      );
+      final saved = CompanionSettings(consoleId: id, devices: [phone]);
+      inFakeTime((rig) {
+        rig.store
+          ..saved = saved
+          ..failure = Exception('disk');
+        rig.start();
+        rig.store.failure = null;
+        expect(rig.store.saved, saved);
+
+        final tablet = rig.paired();
+        expect(rig.requests.hello().consoleId, id);
+        expect(rig.store.saved.enabled, isTrue);
+        expect(rig.store.saved.consoleId, id);
+        expect(
+          [for (final device in rig.store.saved.devices) device.id],
+          ['p', tablet],
+        );
+      });
+    });
+
+    test('stays off when turned off before they could be read', () {
+      inFakeTime((rig) {
+        rig.store
+          ..saved = const CompanionSettings(enabled: true, consoleId: 'c0')
+          ..failure = Exception('disk');
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        unawaited(rig.repository.setEnabled(enabled: false));
+        rig
+          ..settle()
+          ..store.failure = null;
+        unawaited(rig.repository.forget('nobody'));
+        rig.settle();
+        expect(rig.state.status, CompanionStatus.off);
+        expect(rig.store.saved, const CompanionSettings(consoleId: 'c0'));
+      });
+    });
+
+    test('starts afresh over settings that nothing can read', () {
+      inFakeTime((rig) {
+        rig.store.failure = const CompanionFormatException('settings');
+        unawaited(rig.repository.load());
+        rig.settle();
+        rig.store.failure = null;
+        rig.start();
+        expect(rig.store.saved.enabled, isTrue);
+      });
+    });
+
     test('hands the takes on', () {
       inFakeTime((rig) {
         rig.start();
@@ -386,6 +444,28 @@ void main() {
         // Its token was checked just before.
         final late = rig.connect(tablet.deviceId);
         expect(late.got, [const ServerBye(ByeReason.forgotten)]);
+      });
+    });
+
+    test('ends the download of a device it forgets', () {
+      inFakeTime((rig) {
+        rig.start();
+        final tablet = rig.paired();
+        unawaited(rig.repository.forget(tablet));
+        rig.settle();
+        expect(rig.server.endedDownloads, [tablet]);
+      });
+    });
+
+    test('takes no used code from a device that it forgot', () {
+      inFakeTime((rig) {
+        rig.start();
+        rig.repository.openPairing();
+        final code = rig.state.code!;
+        final tablet = rig.pair() as PairAccepted;
+        unawaited(rig.repository.forget(tablet.deviceId));
+        rig.wait(1000);
+        expect(rig.pair(code: code), const PairRefused(RouteReason.wrongCode));
       });
     });
 

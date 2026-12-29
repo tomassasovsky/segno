@@ -192,6 +192,15 @@ class TakeContent {
     dry: {...dry, channel},
   );
 
+  /// This content with no more than the mix.
+  TakeContent get mixOnly => TakeContent(
+    files: TakeFiles.mix,
+    name: name,
+    at: at,
+    sampleRate: sampleRate,
+    frames: frames,
+  );
+
   /// The JSON that [TakeContent.fromJson] reads.
   Map<String, Object?> toJson() => {
     'files': files.name,

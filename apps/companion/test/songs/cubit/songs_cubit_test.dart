@@ -270,6 +270,33 @@ void main() {
         },
       );
 
+      for (final (name, act, song, part) in [
+        ('adds', (SongsCubit cubit) => cubit.addPart('Part 9'), null, 8),
+        ('copies', (SongsCubit cubit) => cubit.copyPart(), null, 8),
+        (
+          'makes a song',
+          (SongsCubit cubit) =>
+              cubit.makeSong('Tin Roof', verse: 'Verse', chorus: 'Chorus'),
+          'Tin Roof',
+          0,
+        ),
+      ]) {
+        blocTest(
+          'that is still open when the player $name stays with the new one',
+          build: build,
+          act: after((cubit) {
+            cubit
+              ..openPart(7)
+              ..type(SongField.words, 'Hello');
+            act(cubit);
+          }),
+          verify: (cubit) {
+            expect(cubit.state.song?.name, song ?? 'Paper Lanterns');
+            expect(cubit.state.part, part);
+          },
+        );
+      }
+
       blocTest(
         'is kept when the page goes',
         build: build,

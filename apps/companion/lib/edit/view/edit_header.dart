@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/cubit/playhead_cubit.dart';
+import 'package:companion/edit/edit_places.dart';
 import 'package:companion/edit/edit_text.dart';
 import 'package:companion/edit/view/edit_page.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -86,12 +87,7 @@ class const _Name() extends StatelessWidget {
     });
     // Whole seconds, so it is built once in each.
     final at = context.select<PlayheadCubit, String>((playhead) {
-      final column = playhead.state.clamp(0, edit.columns.length).toDouble();
-      final index = column.floor();
-      final into = index == edit.columns.length
-          ? 0
-          : ((column - index) * edit.columns[index].length).round();
-      return framesText(edit, edit.startOf(index) + into);
+      return framesText(edit, edit.frameAt(playhead.state));
     });
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: scale(8)),
