@@ -221,6 +221,31 @@ void main() {
     ).called(1);
   });
 
+  testWidgets('a loop of 7 beats has a short last segment', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(
+        transport: TransportState(
+          deviceRunning: true,
+          masterLengthFrames: 84000,
+          loopBeats: 7,
+        ),
+        status: EngineStatus(sampleRate: 48000),
+        tracks: [Track(state: TrackState.playing, lengthFrames: 84000)],
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.divide));
+    await pump(tester);
+    final segments = tester.widgetList<Expanded>(
+      find.descendant(
+        of: find.byType(FootLoopBar).first,
+        matching: find.byType(Expanded),
+      ),
+    );
+    expect([for (final segment in segments) segment.flex], [4, 3]);
+  });
+
   testWidgets('every refusal has its own notice text', (tester) async {
     late AppLocalizations l10n;
     await tester.pumpApp(

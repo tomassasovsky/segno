@@ -903,6 +903,7 @@ class SessionRepository {
       hasMixdown: File('$path/$mixdownName').existsSync(),
       looperMode: session.looperMode,
       loopBars: session.loopBars,
+      loopBeats: session.loopBeats,
       inputChains: [
         for (final monitor in [
           ...session.monitors,

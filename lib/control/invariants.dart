@@ -35,6 +35,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 /// Everything the spec predicates over: engine truth, the stored-intent
@@ -417,12 +418,15 @@ final List<ControlInvariant> controlInvariants = [
     if (c.overlay.mode != InteractionMode.fx) return null;
     for (var ch = 0; ch < c.frame.trackLeds.length; ch++) {
       final bound = c.boundChains.containsKey(ch);
-      final on = bound
-          ? c.boundChains[ch] ?? false
-          : switch (_trackAt(c.looper, ch)) {
-              null => false,
-              final track => trackEffectsOn(track, c.looper.fxHeld),
-            };
+      // In Inputs no track LED speaks: the switches stand for inputs.
+      final on =
+          c.overlay.footFx.domain == FootMixerDomain.tracks &&
+          (bound
+              ? c.boundChains[ch] ?? false
+              : switch (_trackAt(c.looper, ch)) {
+                  null => false,
+                  final track => trackEffectsOn(track, c.looper.fxHeld),
+                });
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
         return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '

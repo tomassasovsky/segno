@@ -6,10 +6,14 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart' hide Track;
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/control/binding/pedal_setup.dart';
+import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
@@ -70,14 +74,42 @@ void main() {
   ];
 
   final l10n = lookupAppLocalizations(const Locale('en'));
+  // FX's Inputs (SEG-298): the first input's effects on, the second's off.
+  const chainOn = (on: true, sounds: true);
+  const chainOff = (on: false, sounds: false);
+  final fxInputs = projectFootFx(
+    const ControlState(
+      mode: InteractionMode.fx,
+      footFx: FootMixerSelection(domain: FootMixerDomain.inputs),
+      fxSwitches: {
+        PedalButton.track1: (
+          lit: true,
+          stale: false,
+          press: chainOn,
+          hold: null,
+        ),
+        PedalButton.track2: (
+          lit: false,
+          stale: false,
+          press: chainOff,
+          hold: null,
+        ),
+      },
+    ),
+    const LooperState(status: EngineStatus(inputChannels: 6)),
+    chainAt: (at) =>
+        at.index < 2 ? [BuiltInEffect(type: TrackEffectType.drive)] : null,
+  );
   ReadoutPedals? pedalsOf(String mode, {AppLocalizations? words}) =>
       readoutPedalsOf(
         words ?? l10n,
+        inputName: (input) => 'Input ${input + 1}',
         mode: InteractionMode.values.byName(mode),
         bank: 0,
         pedalSetup: PedalSetup.fresh,
         trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
         selected: (channel: 0, undoAlone: true, redoAlone: true),
+        fx: fxInputs,
       );
 
   const all = ReadoutViews(
@@ -122,6 +154,7 @@ void main() {
     beat: 1,
     loopBar: 3,
     loopBars: 4,
+    loopBeats: 16,
     countInBeatsLeft: countIn,
     song: song,
     songNow: song ? 0 : -1,
@@ -133,6 +166,32 @@ void main() {
     tuner: tuner,
     pedals: pedalsOf(mode, words: words),
     levels: levels,
+  );
+
+  /// A loop of 7 beats in 4/4, whose last bar is short.
+  PerformanceReadout beatsReadout({required int bar}) => PerformanceReadout(
+    tracks: const [
+      ReadoutTrack(
+        channel: 0,
+        name: 'Intro',
+        state: 'playing',
+        beats: 7,
+        progress: 0.62,
+      ),
+      ReadoutTrack(
+        channel: 1,
+        name: 'Verse',
+        state: 'overdubbing',
+        beats: 7,
+        progress: 0.62,
+      ),
+      ReadoutTrack(channel: 2, name: 'Chorus', state: 'stopped', beats: 7),
+      ReadoutTrack(channel: 3, name: 'Track 4', state: 'empty'),
+    ],
+    beat: 2,
+    loopBar: bar,
+    loopBeats: 7,
+    views: views,
   );
 
   late ValueNotifier<WaveformFrame> frame;
@@ -200,6 +259,9 @@ void main() {
     ),
     'tracks': (readout(), ReadoutView.tracks),
     'time': (readout(), ReadoutView.time),
+    'time_beats_first_bar': (beatsReadout(bar: 1), ReadoutView.time),
+    'time_beats_last_bar': (beatsReadout(bar: 2), ReadoutView.time),
+    'tracks_beats': (beatsReadout(bar: 2), ReadoutView.tracks),
     'song': (
       readout(song: true, songNext: 1, songBeatsLeft: 9),
       ReadoutView.song,
@@ -232,6 +294,7 @@ void main() {
     'pedals_fade': (readout(views: all, mode: 'fade'), ReadoutView.pedals),
     'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
     'pedals_tempo': (readout(views: all, mode: 'tempo'), ReadoutView.pedals),
+    'pedals_fx_inputs': (readout(views: all, mode: 'fx'), ReadoutView.pedals),
     'pedals_tracks': (readout(views: all), ReadoutView.pedals),
     'pedals_mute': (readout(views: all, mode: 'mute'), ReadoutView.pedals),
     'pedals_mute_es': (
