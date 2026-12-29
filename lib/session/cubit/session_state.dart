@@ -184,6 +184,7 @@ class SessionState extends Equatable {
     this.droppedAudio,
     this.unavailableInstruments = const [],
     this.unsavedChanges = false,
+    this.edited = false,
   });
 
   /// The current action status.
@@ -287,6 +288,13 @@ class SessionState extends Equatable {
   /// that look or the save or open since.
   final bool unsavedChanges;
 
+  /// Whether the player has edited the rig since its last save or open, when
+  /// [SessionCubit.followEdits] last looked: what the stage marks beside the
+  /// session name. [unsavedChanges] asks the stricter question before a
+  /// power-off and counts what cannot be compared as changed; this one says
+  /// only what is known.
+  final bool edited;
+
   /// How many actions have failed so far. Durable: a later emit that only
   /// re-lists the catalog keeps it, so a view can tell a failure it has
   /// already seen from a new one.
@@ -302,7 +310,7 @@ class SessionState extends Equatable {
   /// per-transition: they default to `null` or false (cleared) unless passed,
   /// so a fresh status never carries a stale result. The **durable** fields
   /// ([currentSessionId] / [currentSessionName] / [sessions] / [folders] /
-  /// [hiddenFromFace] / [unsavedChanges]) are preserved unless overridden.
+  /// [hiddenFromFace] / [unsavedChanges] / [edited]) are preserved unless overridden.
   SessionState copyWith({
     SessionStatus? status,
     SessionOutcome? outcome,
@@ -326,6 +334,7 @@ class SessionState extends Equatable {
     DroppedAudio? droppedAudio,
     List<String> unavailableInstruments = const [],
     bool? unsavedChanges,
+    bool? edited,
   }) => SessionState(
     status: status ?? this.status,
     outcome: outcome,
@@ -349,6 +358,7 @@ class SessionState extends Equatable {
     droppedAudio: droppedAudio,
     unavailableInstruments: unavailableInstruments,
     unsavedChanges: unsavedChanges ?? this.unsavedChanges,
+    edited: edited ?? this.edited,
   );
 
   @override
@@ -375,6 +385,7 @@ class SessionState extends Equatable {
     droppedAudio,
     unavailableInstruments,
     unsavedChanges,
+    edited,
   ];
 }
 

@@ -385,10 +385,10 @@ static void test_engine_impulse_slot_matches_offline(void) {
   for (int b = 0; b < 5; ++b) {
     le_engine* e = ins_engine(INS_SR);
     drift_run(e, 640, 64, 0, NULL, NULL);
-    CHECK(le_engine_begin_impulse_samples(e, 0) == LE_OK);
-    CHECK(le_engine_add_impulse_sample(e, 0, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers,
+    CHECK(le_engine_begin_impulse_samples(e, 0, -1) == LE_OK);
+    CHECK(le_engine_add_impulse_sample(e, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers,
                                        3) == LE_OK);
-    CHECK(le_engine_commit_impulse_samples(e, 0) == LE_OK);
+    CHECK(le_engine_commit_impulse_samples(e, 0, -1) == LE_OK);
     CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_IMPULSE, NULL) == LE_OK);
     CHECK(le_engine_instrument_note_on(e, 0, 1, 67, 100) == LE_OK);
     drift_run(e, N, blocks[b], 0, l, r);
@@ -397,19 +397,19 @@ static void test_engine_impulse_slot_matches_offline(void) {
     le_snapshot snap;
     le_engine_get_snapshot(e, &snap);
     CHECK(snap.instrument_device[0] == LE_INST_DEVICE_IMPULSE);
-    CHECK(le_engine_begin_impulse_samples(e, LE_MAX_INSTRUMENTS) == LE_ERR_INVALID);
-    CHECK(le_engine_add_impulse_sample(e, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_begin_impulse_samples(e, LE_MAX_INSTRUMENTS, -1) == LE_ERR_INVALID);
+    CHECK(le_engine_add_impulse_sample(e, -1, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_ERR_INVALID);
-    CHECK(le_engine_add_impulse_sample(e, 0, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_add_impulse_sample(e, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_ERR_INVALID);
-    CHECK(le_engine_commit_impulse_samples(e, 0) == LE_ERR_INVALID);
-    CHECK(le_engine_commit_impulse_samples(NULL, 0) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_impulse_samples(e, 0, -1) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_impulse_samples(NULL, 0, -1) == LE_ERR_INVALID);
     /* a set committed and never taken is freed with the engine */
-    CHECK(le_engine_begin_impulse_samples(e, 1) == LE_OK);
-    CHECK(le_engine_add_impulse_sample(e, 1, z, NULL, g_imp_f, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_begin_impulse_samples(e, 1, -1) == LE_OK);
+    CHECK(le_engine_add_impulse_sample(e, 1, -1, z, NULL, g_imp_f, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_OK);
-    CHECK(le_engine_commit_impulse_samples(e, 1) == LE_OK);
-    CHECK(le_engine_begin_impulse_samples(e, 2) == LE_OK);
+    CHECK(le_engine_commit_impulse_samples(e, 1, -1) == LE_OK);
+    CHECK(le_engine_begin_impulse_samples(e, 2, -1) == LE_OK);
     le_engine_destroy(e);
   }
   le_impulse_free_samples(&g_imp);

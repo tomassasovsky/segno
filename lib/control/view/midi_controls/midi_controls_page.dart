@@ -83,7 +83,8 @@ enum _MidiView {
 class _MidiControlsPageState extends State<MidiControlsPage> {
   _MidiView _view = _MidiView.list;
 
-  /// The mapping being edited, or `null` on the list.
+  /// The mapping being edited, or `null` on the list. It belongs to its own
+  /// device, whichever one the list shows meanwhile.
   MidiMappingDraft? _draft;
 
   /// The format the next Learn reads in.
@@ -208,13 +209,6 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                         current.midiEdit?.learnTimedOut,
                 listener: _onLearn,
               ),
-              BlocListener<MidiSetupCubit, MidiSetupState>(
-                listenWhen: (previous, current) =>
-                    previous.connection.selectedId !=
-                    current.connection.selectedId,
-                listener: (context, state) =>
-                    _selectedDeviceChanged(state.connection.selectedId),
-              ),
             ],
             child: SetupFrame(
               key: const Key('midi_controls_page'),
@@ -277,10 +271,10 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                   ),
                   incoming: MidiIncomingPanel(
                     messages: control.state.midiEdit?.incoming ?? const [],
-                    clockBpm: context.select<LooperBloc, int?>((bloc) {
+                    clockBpm: context.select<LooperBloc, double?>((bloc) {
                       final transport = bloc.state.transport;
                       return transport.tempoSource == TempoSource.external
-                          ? transport.tempoBpm.round()
+                          ? transport.tempoBpm
                           : null;
                     }),
                   ),
@@ -909,20 +903,6 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     _learnToken = null;
     _expected = null;
     _editGeneration++;
-  }
-
-  void _selectedDeviceChanged(String device) {
-    final draft = _draft;
-    if (draft == null || draft.device == device || _saving) return;
-    final control = _control;
-    if (control != null) _closeEditor(control);
-    setState(() {
-      _draft = _baseline = null;
-      _view = _MidiView.list;
-      _replacing = null;
-      _destination = null;
-      _notice = null;
-    });
   }
 
   Future<void> _save(ControlCubit control, MidiMappingDraft draft) async {

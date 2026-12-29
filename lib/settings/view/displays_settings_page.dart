@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -36,7 +37,9 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 /// style: the readout window's switch in the Readout block's head, the UI
 /// refresh rate and Keyboard shortcuts as rows in the Stage block (contrast
 /// is in Appearance), the light sensor's page from the Console lights head,
-/// and one Calibrate row per screen in Touch.
+/// and one Calibrate row per screen in Touch. The console has no keyboard,
+/// so it does not list the shortcuts; `?` on one plugged into it still
+/// opens them.
 ///
 /// Presence is read while the page is open, so a screen unplugged in front
 /// of the player says so in its block's head.
@@ -236,6 +239,7 @@ class _StageBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final refreshHz = context.watch<RefreshRateCubit>().state;
+    final shortcuts = !context.read<ApplianceHost>().isConsole;
     final unplugged = context.select<DisplayPresenceCubit, bool>(
       (cubit) => cubit.state.contains(DisplayRole.main),
     );
@@ -261,6 +265,7 @@ class _StageBlock extends StatelessWidget {
           children: [
             _SettingRow(
               label: l10n.systemRefreshRateTitle,
+              last: !shortcuts,
               trailing: SizedBox(
                 width: 480,
                 child: SetupChoice<int>(
@@ -274,12 +279,13 @@ class _StageBlock extends StatelessWidget {
                 ),
               ),
             ),
-            SetupLinkRow(
-              key: const Key('displays_shortcuts'),
-              label: l10n.a11yShortcutsHelp,
-              last: true,
-              onTap: () => unawaited(showShortcutsHelp(context)),
-            ),
+            if (shortcuts)
+              SetupLinkRow(
+                key: const Key('displays_shortcuts'),
+                label: l10n.a11yShortcutsHelp,
+                last: true,
+                onTap: () => unawaited(showShortcutsHelp(context)),
+              ),
           ],
         ),
         const DisplayBrightnessSlider(role: DisplayRole.main),
@@ -518,21 +524,25 @@ class _StageColumn extends StatelessWidget {
 }
 
 /// A setting the board does not draw, as a row in its block: the name, and
-/// the control at the far end, at least 76 high with a rule under it.
+/// the control at the far end, at least 76 high with a rule under it unless
+/// it is the [last].
 class _SettingRow extends StatelessWidget {
-  const new({required this.label, required this.trailing});
+  const new({required this.label, required this.trailing, required this.last});
 
   final String label;
   final Widget trailing;
+  final bool last;
 
   @override
   Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 76 + 2),
-    decoration: BoxDecoration(
-      border: Border(
-        bottom: BorderSide(color: context.setupPalette.rule, width: 2),
-      ),
-    ),
+    constraints: BoxConstraints(minHeight: 76 + (last ? 0 : 2)),
+    decoration: last
+        ? null
+        : BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: context.setupPalette.rule, width: 2),
+            ),
+          ),
     child: Row(
       children: [
         Expanded(child: Text(label, style: SetupText.rowLabel(context))),
@@ -843,7 +853,8 @@ class _SensorLink extends StatelessWidget {
 }
 
 /// Touch calibration, one row per screen. A screen that is unplugged, or a
-/// console that cannot calibrate, shows its row faded and without a way in.
+/// console that cannot calibrate, shows its row faded, with the reason in
+/// place of its line, and without a way in.
 ///
 /// How the last calibration ended stands under its row's name, until another
 /// starts or the page closes.
@@ -879,35 +890,35 @@ class _TouchBlockState extends State<_TouchBlock> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final unplugged = context.watch<DisplayPresenceCubit>().state;
-    final supported = context.watch<TouchCalibrationSupportCubit>().state;
+    final support = context.watch<TouchCalibrationSupportCubit>().state;
+    String? off(DisplayRole role) => unplugged.contains(role)
+        ? l10n.displaysNotConnected
+        : switch (support) {
+            .checking || .supported => null,
+            .unsupported || .failed => l10n.setupDisplaysCalibrateUnavailable,
+          };
     VoidCallback? calibrate(DisplayRole role, TouchScreen screen) =>
-        supported && !unplugged.contains(role)
+        support == TouchCalibrationSupport.supported && off(role) == null
         ? () => unawaited(_calibrate(screen))
         : null;
-    final readout = calibrate(DisplayRole.track, TouchScreen.readout);
-    final stage = calibrate(DisplayRole.main, TouchScreen.main);
     return SetupBlock(
       title: l10n.setupDisplaysTouch,
       gap: 0,
       children: [
-        Opacity(
-          opacity: readout == null ? 0.4 : 1,
-          child: SetupLinkRow(
-            key: const Key('displays_calibrate_track'),
-            label: l10n.setupDisplaysCalibrateReadout,
-            sub: _sub(l10n, TouchScreen.readout),
-            onTap: readout,
-          ),
+        SetupLinkRow(
+          key: const Key('displays_calibrate_track'),
+          label: l10n.setupDisplaysCalibrateReadout,
+          sub: _sub(l10n, TouchScreen.readout),
+          off: off(DisplayRole.track),
+          onTap: calibrate(DisplayRole.track, TouchScreen.readout),
         ),
-        Opacity(
-          opacity: stage == null ? 0.4 : 1,
-          child: SetupLinkRow(
-            key: const Key('displays_calibrate_main'),
-            label: l10n.setupDisplaysCalibrateStage,
-            sub: _sub(l10n, TouchScreen.main),
-            last: true,
-            onTap: stage,
-          ),
+        SetupLinkRow(
+          key: const Key('displays_calibrate_main'),
+          label: l10n.setupDisplaysCalibrateStage,
+          sub: _sub(l10n, TouchScreen.main),
+          off: off(DisplayRole.main),
+          last: true,
+          onTap: calibrate(DisplayRole.main, TouchScreen.main),
         ),
       ],
     );

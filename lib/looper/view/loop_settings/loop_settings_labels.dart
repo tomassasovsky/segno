@@ -13,6 +13,17 @@ Map<RecordTiming, String> recordTimingLabels(AppLocalizations l10n) => {
   RecordTiming.sixteenth: l10n.loopTimingSixteenth,
 };
 
+/// What each Quantize note value is called.
+String loopQuantizeNoteLabel(AppLocalizations l10n, LoopQuantizeNote note) =>
+    switch (note) {
+      LoopQuantizeNote.off => l10n.loopQuantizeOff,
+      LoopQuantizeNote.quarter => l10n.loopQuantizeQuarter,
+      LoopQuantizeNote.eighth => l10n.loopQuantizeEighth,
+      LoopQuantizeNote.eighthTriplet => l10n.loopQuantizeEighthTriplet,
+      LoopQuantizeNote.sixteenth => l10n.loopQuantizeSixteenth,
+      LoopQuantizeNote.sixteenthTriplet => l10n.loopQuantizeSixteenthTriplet,
+    };
+
 /// A length preset as the editor names it: Auto, or the bars.
 String lengthPresetLabel(AppLocalizations l10n, int bars) =>
     bars <= 0 ? l10n.loopLengthAuto : l10n.lengthPresetBars(bars);

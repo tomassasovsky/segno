@@ -302,6 +302,7 @@ final class _TrackFact extends Equatable {
   const new({
     required this.channel,
     required this.state,
+    required this.runs,
     required this.lengthFrames,
     required this.bars,
     required this.seconds,
@@ -310,6 +311,9 @@ final class _TrackFact extends Equatable {
 
   final int channel;
   final TrackState state;
+
+  /// Whether its loop plays, or will from the loop's next top.
+  final bool runs;
   final int lengthFrames;
 
   /// The length in whole bars, or `null` when it is not a whole number.
@@ -321,6 +325,7 @@ final class _TrackFact extends Equatable {
   List<Object?> get props => [
     channel,
     state,
+    runs,
     lengthFrames,
     bars,
     seconds,
@@ -341,6 +346,7 @@ final class _TrackFacts extends Equatable {
         _TrackFact(
           channel: track.channel,
           state: track.state,
+          runs: track.isRunning || track.waitsToStart,
           lengthFrames: track.lengthFrames,
           bars: track.wholeBars(
             transport: state.transport,
@@ -355,12 +361,8 @@ final class _TrackFacts extends Equatable {
   final List<_TrackFact> tracks;
 
   /// Whether a loop is playing: the switch stops it.
-  bool get anyPlaying => tracks.any(
-    (track) =>
-        track.lengthFrames > 0 &&
-        (track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing),
-  );
+  bool get anyPlaying =>
+      tracks.any((track) => track.lengthFrames > 0 && track.runs);
 
   _TrackFact? of(int channel) {
     for (final track in tracks) {

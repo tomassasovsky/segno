@@ -84,12 +84,7 @@ Future<void> showLibraryMore(
     case LibraryMoreAction.save:
       await session.save();
     case LibraryMoreAction.saveAs:
-      await _nameSession(
-        context,
-        subtitle: l10n.sessionNewTitle,
-        initial: '',
-        run: session.saveAs,
-      );
+      await saveOpenSessionAs(context);
     case LibraryMoreAction.move:
       await _move(context, summary);
     case LibraryMoreAction.pedal:
@@ -101,16 +96,55 @@ Future<void> showLibraryMore(
   }
 }
 
+/// `Save as…`: asks for a name and saves the live rig as a new session under
+/// it. [onRefused] is told when the sheet has answered a refusal.
+Future<void> saveOpenSessionAs(
+  BuildContext context, {
+  VoidCallback? onRefused,
+}) => _nameSession(
+  context,
+  subtitle: context.l10n.sessionNewTitle,
+  initial: '',
+  run: context.read<SessionCubit>().saveAs,
+  onRefused: onRefused,
+);
+
+/// `Rename` for the open session. One that is not on disk yet has nothing to
+/// rename: the name saves it. [onRefused] is told when the sheet has answered
+/// a refusal.
+Future<void> renameOpenSession(
+  BuildContext context, {
+  VoidCallback? onRefused,
+}) {
+  final session = context.read<SessionCubit>();
+  final state = session.state;
+  final saved = state.sessions
+      .where((summary) => summary.id == state.currentSessionId)
+      .firstOrNull;
+  if (saved != null) {
+    return renameLibrarySession(context, saved, onRefused: onRefused);
+  }
+  return _nameSession(
+    context,
+    subtitle: context.l10n.sessionRenameTitle,
+    initial: state.currentSessionName ?? '',
+    run: session.saveAs,
+    onRefused: onRefused,
+  );
+}
+
 /// `Rename`: names [summary] again on the keyboard sheet; it may keep its
 /// own name.
 Future<void> renameLibrarySession(
   BuildContext context,
-  SessionSummary summary,
-) => _nameSession(
+  SessionSummary summary, {
+  VoidCallback? onRefused,
+}) => _nameSession(
   context,
   subtitle: context.l10n.sessionRenameTitle,
   initial: summary.name,
   own: summary.name,
+  onRefused: onRefused,
   run: (name) => context.read<SessionCubit>().renameSession(summary.id, name),
 );
 
@@ -152,16 +186,20 @@ Future<void> deleteLibrarySession(
 /// carries exactly, is answered in the sheet before anything runs; a
 /// refusal from the cubit is answered there too, and the sheet stays open.
 /// [own] is the name the session already has, which a rename may keep.
+/// [onRefused] is told only while the sheet is open to say it: closed before
+/// the answer, it leaves the refusal to whoever else says it.
 Future<void> _nameSession(
   BuildContext context, {
   required String subtitle,
   required String initial,
   required Future<void> Function(String name) run,
   String? own,
+  VoidCallback? onRefused,
 }) async {
   final l10n = context.l10n;
   final session = context.read<SessionCubit>();
   final storage = context.read<StorageCubit>();
+  var open = true;
   await showConsoleRenameSheet(
     context,
     title: l10n.sessionNameHint,
@@ -179,14 +217,17 @@ Future<void> _nameSession(
       // Internal's space is read on occasions only: read it as a save fails,
       // for what the sheet says about it.
       if (result.error == SessionError.saveFailed) await storage.refresh();
-      return _refusalOf(
+      final refusal = _refusalOf(
         l10n,
         result,
         taken: l10n.sessionNameDuplicate(slug),
         lowInternalSpace: storage.state.lowInternalSpace,
       );
+      if (refusal != null && open) onRefused?.call();
+      return refusal;
     },
   );
+  open = false;
 }
 
 /// Asks for a folder name and creates it, then runs [then] with the

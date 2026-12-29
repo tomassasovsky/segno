@@ -110,6 +110,15 @@ void main() {
     );
   });
 
+  testPage('says when the effects could not be loaded', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig, effectsFailed: true);
+    expect(
+      find.text('Effects could not be loaded. Try again.'),
+      findsOneWidget,
+    );
+  });
+
   testPage('the appliance shows no computer keys row', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig, appliance: true);
