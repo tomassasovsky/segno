@@ -2737,6 +2737,17 @@ LE_EXPORT int32_t le_engine_read_track_visual(le_engine* engine,
                                               int32_t channel, float* out,
                                               int32_t max_points);
 
+/* Reads where the notes of track [channel]'s loop are, for the marks of the
+ * Quantize foot mode (SEG-306): up to `max_notes` pairs in `out`, each the
+ * place a note was played and the place it is heard now, both 0..1 of the
+ * loop, in the order played. A note is heard where it was played unless the
+ * copy that sounds has its notes moved. Returns how many notes the loop has,
+ * which may be more than `max_notes`, LE_ERR_NOT_READY while they are being
+ * looked for (ask again) or with no loop to look in, or LE_ERR_INVALID.
+ * Looking runs in the background, and only for a track that is asked about. */
+LE_EXPORT int32_t le_engine_read_loop_notes(le_engine* engine, int32_t channel,
+                                            float* out, int32_t max_notes);
+
 /* Name of the active duplex/playback device, or "" if not running. The returned
  * pointer is owned by the engine and valid until the next start/stop. */
 LE_EXPORT const char* le_engine_device_name(le_engine* engine);

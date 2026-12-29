@@ -206,6 +206,7 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||

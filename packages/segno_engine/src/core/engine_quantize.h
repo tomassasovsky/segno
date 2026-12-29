@@ -84,6 +84,11 @@ int32_t le_quantize_plan_moves(const le_quantize_grid* grid,
                                const le_quantize_hit* hits, int32_t n,
                                le_quantize_move* out, int32_t cap);
 
+/* Where a hit found at frame `at` is heard once `moves` are made: 0 up to
+ * `frames`. */
+int32_t le_quantize_heard(const le_quantize_move* moves, int32_t n,
+                          int32_t frames, int32_t at);
+
 /* Renders `channels` planes with `moves` made. The planes are the inputs of
  * one track: every cut falls on the same frame in all of them, so they stay
  * in phase with each other. Between two moves the sound is read as recorded but

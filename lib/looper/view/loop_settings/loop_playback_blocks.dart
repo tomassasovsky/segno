@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
+import 'package:segno/looper/model/missing_beat.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
@@ -278,31 +279,6 @@ class LoopPitchBlock extends StatelessWidget {
   }
 }
 
-/// Why Quantize has nothing to act on.
-enum _NoBeat {
-  /// Loops do not follow the tempo in this session.
-  tempoSyncOff,
-
-  /// Free mode: each track runs on its own length.
-  free,
-
-  /// Song mode: each section runs on its own length.
-  song,
-}
-
-/// Watches whether the loops have a beat to snap to; null while they do. Off
-/// tempo sync comes first, since no other mode brings the beat back.
-_NoBeat? _watchNoBeat(BuildContext context) =>
-    context.select<LooperBloc, _NoBeat?>((bloc) {
-      final transport = bloc.state.transport;
-      if (!transport.syncTempo) return _NoBeat.tempoSyncOff;
-      return switch (transport.looperMode) {
-        LooperMode.free => _NoBeat.free,
-        LooperMode.song => _NoBeat.song,
-        LooperMode.multi || LooperMode.sync || LooperMode.band => null,
-      };
-    });
-
 /// Quantize (SEG-306): the note value a recorded loop's notes move to, and
 /// how far. With Off chosen the amount is dimmed and keeps its value; with no
 /// beat to snap to the whole setting is, and the help says why.
@@ -340,7 +316,9 @@ class _LoopQuantizeBlockState extends State<LoopQuantizeBlock> {
         );
     final own = scope == null ? null : setting?.trackOverrides[scope];
     final value = own ?? setting?.defaultValue ?? LoopQuantize.off;
-    final noBeat = _watchNoBeat(context);
+    final noBeat = context.select<LooperBloc, MissingBeat?>(
+      (bloc) => missingBeatOf(bloc.state.transport),
+    );
     // On the defaults' page, any track that uses them.
     final preparing = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.tracks.any(
@@ -359,9 +337,9 @@ class _LoopQuantizeBlockState extends State<LoopQuantizeBlock> {
       title: l10n.loopQuantizeTitle,
       explain: l10n.explainLoopQuantize,
       help: switch (noBeat) {
-        _NoBeat.tempoSyncOff => l10n.loopQuantizeNoSync,
-        _NoBeat.free => l10n.loopQuantizeNoBeat(l10n.looperModeFreeLabel),
-        _NoBeat.song => l10n.loopQuantizeNoBeat(l10n.looperModeSongLabel),
+        MissingBeat.tempoSyncOff => l10n.loopQuantizeNoSync,
+        MissingBeat.free => l10n.loopQuantizeNoBeat(l10n.looperModeFreeLabel),
+        MissingBeat.song => l10n.loopQuantizeNoBeat(l10n.looperModeSongLabel),
         null => [
           ?loopScopeHelp(l10n, track: scope, custom: own != null),
           if (preparing)

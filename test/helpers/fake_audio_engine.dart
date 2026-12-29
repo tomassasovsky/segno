@@ -1728,6 +1728,14 @@ class FakeAudioEngine
     return Float32List(0);
   }
 
+  /// What [readLoopNotes] returns, by channel; a missing one has none and a
+  /// null one is still being looked for.
+  final loopNotes = <int, Float32List?>{};
+
+  @override
+  Float32List? readLoopNotes(int channel) =>
+      loopNotes.containsKey(channel) ? loopNotes[channel] : Float32List(0);
+
   @override
   Float32List exportTrack(int channel) => Float32List(0);
 
