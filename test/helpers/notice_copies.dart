@@ -65,6 +65,13 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.deviceLostBannerAction,
   ),
   _copy(
+    'waiting for the named device',
+    (l) => l.audioRecoveryWaitingNamedBanner('Scarlett 18i20'),
+    tone: NoticeTone.critical,
+    body: (l) => l.audioRecoveryWaitingBody,
+    action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
     'loops cleared',
     (l) => l.deviceRestoredClearedTitle,
     tone: NoticeTone.critical,
@@ -76,6 +83,12 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.engineStoppedBanner,
     tone: NoticeTone.critical,
     action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
+    'shared USB port',
+    (l) => l.sharedPortTitle('Scarlett 18i20 USB'),
+    body: (l) => l.sharedPortBody,
+    secondary: (l) => l.dismiss,
   ),
   _copy('audio starting', (l) => l.audioStartingBanner),
   _copy(

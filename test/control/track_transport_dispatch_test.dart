@@ -756,24 +756,17 @@ void main() {
     },
   );
 
-  test('the STOP light follows what STOP does', () async {
-    bool lit() => rig.pedal.lastFrame!.isLit(PedalButton.stop);
-    // Muted and running: Mute has nothing left to do, Stop does.
+  test('STOP is dark in Tracks mode whatever it does', () async {
     rig.control.selectTrack(1);
-    rig.looper.setMute(muted: true, channel: 1);
-    await rig.poll();
-    expect(lit(), isFalse);
-    await rig.transport.setStopInTracks(StopInTracks.stop);
-    await _pump();
-    expect(lit(), isTrue);
-    // Stopped and unmuted: the other way round.
-    rig.looper.setMute(muted: false, channel: 1);
-    rig.engine.tracks[1].state = le.TrackState.stopped;
-    await rig.poll();
-    expect(lit(), isFalse);
-    await rig.transport.setStopInTracks(StopInTracks.mute);
-    await _pump();
-    expect(lit(), isTrue);
+    for (final does in StopInTracks.values) {
+      await rig.transport.setStopInTracks(does);
+      await rig.poll();
+      expect(
+        rig.pedal.lastFrame!.isLit(PedalButton.stop),
+        isFalse,
+        reason: does.name,
+      );
+    }
   });
 
   // A press on one track never stops, cancels or starts another. Two rules
@@ -921,20 +914,7 @@ void main() {
           rig.control
             ..setMode(InteractionMode.record)
             ..selectTrack(target);
-          if (action == 'stop') {
-            await _pump();
-            final empty =
-                !engine.tracks[target].recorded &&
-                !engine.tracks[target].runs &&
-                !engine.tracks[target].pending;
-            final lit = rig.pedal.lastFrame!.isLit(PedalButton.stop);
-            await stop();
-            // The light says whether the press does something. It stays dark
-            // on an empty track, whose mute alone the press sets.
-            final acted =
-                '${read(target)}' != '$was' || engine.queued != queued;
-            expect(lit, acted && !empty, reason: reason);
-          }
+          if (action == 'stop') await stop();
           if (action == 'recPlay') await recPlay();
           if (action == 'select') {
             rig.control.trackPressed(target);

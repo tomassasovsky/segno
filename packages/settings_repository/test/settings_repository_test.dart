@@ -5,6 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+/// Keeps each write made with one [setAll].
+class _WholeStore extends _InMemoryStore {
+  final List<Map<String, Object?>> writes = [];
+
+  @override
+  Future<void> setAll(Map<String, Object?> values) async => writes.add(values);
+}
+
 class _InMemoryStore extends KeyValueStore {
   final Map<String, Object> values = {};
   String? failNextKey;
@@ -1109,6 +1117,82 @@ void main() {
       final loaded = await repository.loadAudioConfig();
       expect(loaded?.playbackDeviceId, 'out-device-1');
       expect(loaded?.captureDeviceId, 'in-device-2');
+    });
+
+    test('keeps the interface name, under a key of its own', () async {
+      const config = StoredAudioConfig(
+        sampleRate: 48000,
+        bufferFrames: 128,
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,1',
+        deviceName: 'Scarlett 4i4 USB',
+      );
+      await repository.saveAudioConfig(config);
+      expect(await repository.loadAudioConfig(), config);
+      expect(store.values['audio.device_name'], 'Scarlett 4i4 USB');
+      expect(store.values['audio.playback_device_id'], ':2,0');
+      expect(store.values['audio.capture_device_id'], ':2,1');
+    });
+
+    test('writes the interface and its name at once', () async {
+      final store = _WholeStore();
+      await SettingsRepository(store: store).saveAudioConfig(
+        const StoredAudioConfig(
+          sampleRate: 48000,
+          bufferFrames: 128,
+          playbackDeviceId: ':2,0',
+          captureDeviceId: ':2,1',
+          deviceName: 'Scarlett 4i4 USB',
+        ),
+      );
+      final write = store.writes.single;
+      expect(write['audio.playback_device_id'], ':2,0');
+      expect(write['audio.capture_device_id'], ':2,1');
+      expect(write['audio.device_name'], 'Scarlett 4i4 USB');
+    });
+
+    test(
+      'a name saved just before another interface is not left on it',
+      () async {
+        final name = repository.saveAudioDeviceName('Scarlett 4i4 USB');
+        final config = repository.saveAudioConfig(
+          const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':3,0',
+            deviceName: 'Babyface Pro',
+          ),
+        );
+        await Future.wait([name, config]);
+        expect(
+          (await repository.loadAudioConfig())?.deviceName,
+          'Babyface Pro',
+        );
+      },
+    );
+
+    test('saveAudioDeviceName changes the name and nothing else', () async {
+      const config = StoredAudioConfig(
+        sampleRate: 44100,
+        bufferFrames: 256,
+        maxLoopMinutes: 5,
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,1',
+      );
+      await repository.saveAudioConfig(config);
+      final before = {...store.values}..remove('audio.device_name');
+      await repository.saveAudioDeviceName('Scarlett 4i4 USB');
+      expect(
+        (await repository.loadAudioConfig())?.deviceName,
+        'Scarlett 4i4 USB',
+      );
+      expect({...store.values}..remove('audio.device_name'), before);
+    });
+
+    test('a config saved without a name loads with none', () async {
+      await store.setInt('audio.sample_rate', 44100);
+      await store.setInt('audio.buffer_frames', 64);
+      expect((await repository.loadAudioConfig())?.deviceName, '');
     });
 
     test('defaults device ids to empty (system default) when unset', () async {

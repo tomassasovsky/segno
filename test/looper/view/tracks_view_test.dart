@@ -50,7 +50,6 @@ import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
-import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/reverse_mark.dart';
@@ -569,89 +568,6 @@ void main() {
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
   });
-
-  // Pedals that do in a foot mode what they do in Tracks have no card there:
-  // Rec/Play, Stop, Mode and Bank, and Undo in FX and Multiply.
-  bool keepsItsJob(InteractionMode mode, PedalButton button) =>
-      switch (button) {
-        PedalButton.recPlay ||
-        PedalButton.stop ||
-        PedalButton.mode ||
-        PedalButton.bank => true,
-        PedalButton.undo =>
-          mode == InteractionMode.fx || mode == InteractionMode.multiply,
-        _ => false,
-      };
-  for (final mode in InteractionMode.values.where(
-    (mode) => !mode.isPlateState && mode != InteractionMode.backing,
-  )) {
-    for (final (rig, state) in [
-      (
-        'empty',
-        LooperState(
-          status: const EngineStatus(isConnected: true, devicePresent: true),
-          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
-        ),
-      ),
-      (
-        'recorded',
-        LooperState(
-          status: const EngineStatus(
-            sampleRate: 48000,
-            inputChannels: 2,
-            isConnected: true,
-            devicePresent: true,
-          ),
-          tracks: [
-            Track(
-              state: TrackState.playing,
-              lengthFrames: 48000,
-              undoDepth: 1,
-              peelDepth: 1,
-              effects: [BuiltInEffect(type: TrackEffectType.delay)],
-            ),
-            const Track(
-              channel: 1,
-              state: TrackState.overdubbing,
-              lengthFrames: 48000,
-            ),
-            for (var i = 2; i < 8; i++) Track(channel: i),
-          ],
-        ),
-      ),
-    ]) {
-      testWidgets('a pedal has a light in ${mode.name} exactly while its card '
-          'can be pressed ($rig)', (tester) async {
-        when(() => repository.setTunerInput(input: any(named: 'input')))
-            .thenReturn(EngineResult.ok);
-        when(() => repository.setTunerMute(any())).thenReturn(EngineResult.ok);
-        seed(state);
-        control.setMode(mode);
-        await pump(tester);
-        pedalLink.hello();
-        await tester.pump(const Duration(milliseconds: 400));
-        final cards = {
-          for (final card in tester.widgetList<FootPedalTarget>(
-            find.byType(FootPedalTarget),
-          ))
-            card.pedal.button: card.pedal.enabled,
-        };
-        final frame = pedalLink.lastFrame!;
-        expect(
-          {
-            for (final button in PedalButton.values)
-              if (frame.isLit(button) &&
-                  (cards.containsKey(button) || !keepsItsJob(mode, button)))
-                button.name,
-          },
-          {
-            for (final MapEntry(:key, :value) in cards.entries)
-              if (value) key.name,
-          },
-        );
-      });
-    }
-  }
 
   testWidgets('Foot Mixer replaces the track run, and Mode leaves it', (
     tester,

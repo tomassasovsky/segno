@@ -1191,6 +1191,18 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Device page, on the shared USB port (SEG-302)', (tester) async {
+    final rig = await pumpAudio(tester);
+    rig.audio.emit(
+      rig.audio.state.copyWith(sharedPortDevice: 'Scarlett 18i20'),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_device_shared_port.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Device page, the loopback measurement failed (#1541)', (
     tester,
   ) async {
@@ -1213,6 +1225,41 @@ void main() {
       matchesGoldenFile('goldens/settings_device_loopback_failed.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // The console started with its saved interface unplugged.
+  for (final locale in AppLocalizations.supportedLocales) {
+    final name = 'settings_device_unplugged_start_${locale.languageCode}';
+    testWidgets('Device page, $name (SEG-315)', (tester) async {
+      await size(tester);
+      final rig = controlProviders(
+        tester,
+        looperState: const LooperState(tracks: [Track()]),
+        status: const EngineStatus(),
+      );
+      rig.audio.emit(
+        rig.audio.state.copyWith(
+          devices: const [],
+          playbackDeviceId: ':2,0',
+          captureDeviceId: ':2,0',
+          connectivityDeviceName: 'Scarlett 4i4 USB',
+          sampleRate: 44100,
+          bufferFrames: 256,
+          maxLoopMinutes: 5,
+        ),
+      );
+      await pumpPage(
+        tester,
+        page: const DevicePage(),
+        control: rig,
+        locale: locale,
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Device page, a draft waiting on Apply (pen 28/01)', (
     tester,
