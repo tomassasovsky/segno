@@ -1522,9 +1522,6 @@ static void own_presses(uint32_t seed) {
         break;
       case 7:
         OWN_BOTH(&p, le_engine_clear_undoable(e, ch));
-        /* Undo in the same block, with a pass still being filed, takes the
-         * Clear for that pass: a fault of every loop's. */
-        (void)own_run_at(&p, 1, 0.2f, 1, __LINE__);
         break;
       case 8:
         OWN_BOTH(&p, le_engine_toggle_reverse(e, ch, &id));

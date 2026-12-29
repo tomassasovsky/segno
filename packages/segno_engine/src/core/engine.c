@@ -2081,7 +2081,7 @@ int32_t le_push_cmd(le_engine* engine, le_command cmd) {
   return LE_OK;
 }
 
-int32_t le_engine_commands_settled(le_engine* engine) {
+int le_commands_applied(const le_engine* engine) {
   if (engine == NULL ||
       !atomic_load_explicit(&engine->a_configured, memory_order_acquire)) return 0;
   return engine->commands_posted ==
