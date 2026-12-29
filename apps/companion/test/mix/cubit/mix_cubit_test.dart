@@ -254,7 +254,7 @@ void main() {
       );
 
       blocTest(
-        'mutes a track that Stop silenced, with no step that would start it',
+        'mutes a track that Stop silenced, with no step to undo',
         setUp: () => console.mixTrack(0, muted: true, parked: true),
         build: build,
         act: (cubit) => cubit.toggleMute(0),

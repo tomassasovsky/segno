@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +65,28 @@ void main() {
         expect(find.text('Outro removed'), findsNothing);
       });
     }
+
+    testWidgets('goes when it is no longer true, and leaves the next alone', (
+      tester,
+    ) async {
+      final until = StreamController<void>.broadcast();
+      addTearDown(until.close);
+      await tester.pumpLook(page);
+      toasts(tester).show('One', action: 'Undo', until: until.stream);
+      await tester.pumpAndSettle();
+      until.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('One'), findsNothing);
+
+      toasts(tester).show('Two', action: 'Undo', until: until.stream);
+      toasts(tester).show('Three');
+      until.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Three'), findsOneWidget);
+      expect(until.hasListener, isFalse);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
 
     testWidgets('lets the grid under a message at the top be touched', (
       tester,

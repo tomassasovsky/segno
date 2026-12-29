@@ -345,6 +345,22 @@ void main() {
       expect(await rig.heard(), {0});
     });
 
+    test(
+      'waits for Play with a track muted and unmuted after foot Stops',
+      () async {
+        await rig.record(0);
+        await rig.record(1);
+        await rig.footStop(1);
+        await rig.footStop(0);
+        await rig.mute(1, muted: true);
+        await rig.mute(1, muted: false);
+        expect(rig.running, isEmpty);
+        expect(await rig.heard(), isEmpty);
+        await rig.play();
+        expect(await rig.heard(), {0, 1});
+      },
+    );
+
     test('plays a track unmuted after the Stop that left it out', () async {
       await rig.record(0);
       await rig.record(1);
