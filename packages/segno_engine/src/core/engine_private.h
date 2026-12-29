@@ -4395,7 +4395,7 @@ struct le_engine {
   /* Control only from here on (engine_memory.h). The ticket of the last time
    * the slot was taken from the callback, 0 for never. */
   uint64_t slot_ticket[LE_MAX_TRACKS][LE_POOL_SLOTS];
-  uint64_t empty_ticket[LE_MAX_TRACKS]; /* the track was seen EMPTY; 0: not */
+  uint64_t empty_ticket[LE_MAX_TRACKS]; /* seen EMPTY, no take waiting; 0: not */
   int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
   int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
   uint64_t mem_looked_at; /* a_frames at the last le_mem_look */

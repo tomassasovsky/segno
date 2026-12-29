@@ -861,6 +861,53 @@ static void test_memory_gives_back_an_erased_take(void) {
   }
 }
 
+/* A track that waits for a count-in, or for a sound, keeps the buffer its take
+ * will be written to. The callback ends the wait and starts the take in two
+ * stores, so control can read that nothing waits and still find the track
+ * EMPTY. That is set up by hand here: the take may have begun by then. */
+static void test_memory_keeps_the_buffer_of_a_waiting_take(void) {
+  printf("test_memory_keeps_the_buffer_of_a_waiting_take\n");
+  for (int sound = 0; sound < 2; ++sound) {
+    mem_pair p = mem_open(LE_LOOPER_MODE_MULTI, 0, 9);
+    le_engine* e = p.b;
+    le_track* t = &e->tracks[1];
+    CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+    CHECK((sound ? record_start_sound(e, 1) : record_start_count(e, 1)) ==
+          LE_OK);
+    drain(e);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    float in[64] = {0}, out[128];
+    for (int i = 0; i < 4; ++i) {
+      le_engine_process(e, out, in, 64);
+      le_engine_drain_events(e);
+    }
+    _Atomic int32_t* waits = sound ? &t->a_pending : &t->a_pending_launch;
+    CHECK(load_i32(waits) != 0 && load_i32(&t->a_state) == LE_TRACK_EMPTY);
+    const int32_t live = load_i32(&t->lanes[0].a_live);
+    const float* buf = t->lanes[0].pool[live];
+    CHECK(buf != NULL);
+    CHECK(mem_give_up(e, -1, MEM_MB, LE_MEM_LOOK, NULL) == 0);
+    CHECK(t->lanes[0].pool[live] == buf);
+
+    const int32_t was = load_i32(waits), armed = e->armed[1];
+    store_i32(waits, 0);
+    e->armed[1] = 0;
+    CHECK(mem_give_up(e, -1, MEM_MB, LE_MEM_LOOK, NULL) == 0);
+    CHECK(t->lanes[0].pool[live] == buf);
+    store_i32(waits, was);
+    e->armed[1] = armed;
+
+    for (int i = 0; i < 64; ++i) in[i] = .5f;
+    for (int i = 0; i < 3000 && load_i32(&t->a_state) == LE_TRACK_EMPTY; ++i) {
+      le_engine_process(e, out, in, 64);
+      le_engine_drain_events(e);
+    }
+    CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+    CHECK(t->lanes[0].pool[live] == buf);
+    mem_close(&p);
+  }
+}
+
 /* ---- a session that is opened ---- */
 
 static void mem_import(le_engine* e, int32_t ch, float level, int undo) {
@@ -1803,6 +1850,7 @@ static void run_memory_tests(void) {
   test_memory_counts_the_posted_slots_random();
   test_memory_unused_buffers_first();
   test_memory_gives_back_an_erased_take();
+  test_memory_keeps_the_buffer_of_a_waiting_take();
   test_memory_opened_session();
   test_memory_while_a_performance_records();
   test_memory_long_overdub();

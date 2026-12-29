@@ -104,15 +104,28 @@ static int le_mem_opening(le_engine* e) {
   return 0;
 }
 
+/* Whether a take on EMPTY [ch] may still start without another press: a command
+ * is on its way, or the track waits for a count-in, a level or the grid. */
+static int le_mem_start_waits(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  /* The commands first: a wait that one of them began is published by then. */
+  return e->commands_posted >
+             atomic_load_explicit(&e->a_commands_published,
+                                  memory_order_acquire) ||
+         e->armed[ch] || load_i32(&t->a_pending) ||
+         load_i32(&t->a_pending_launch);
+}
+
 /* Whether the callback has finished with an EMPTY [ch]'s own buffer, and no
- * take that waits to start will write it. */
+ * take that waits to start will write it. The callback ends a wait and starts
+ * its take in two stores, so what is read here of the two may not fit together.
+ * The ticket does not depend on that: le_mem_look draws it when nothing waits,
+ * and once its block is over, a take that had begun by then reads as begun. */
 static int le_mem_at_rest(le_engine* e, int32_t ch) {
   le_track* t = &e->tracks[ch];
   return e->empty_ticket[ch] != 0 && le_block_over(e, e->empty_ticket[ch]) &&
          load_i32(&t->a_state) == LE_TRACK_EMPTY &&
-         load_i32(&t->lanes[0].a_len) == 0 && !e->armed[ch] &&
-         !load_i32(&t->a_pending) && !load_i32(&t->a_pending_launch) &&
-         le_mem_quiet(e);
+         load_i32(&t->lanes[0].a_len) == 0 && le_mem_quiet(e);
 }
 
 /* Whether pool slot [slot] of [t] is live, posted to the callback, or named by
@@ -464,7 +477,7 @@ void le_mem_look(le_engine* e) {
     if (st != LE_TRACK_EMPTY || load_i32(&t->lanes[0].a_len) > 0) {
       e->empty_ticket[c] = 0;
       e->empty_clean[c] = 0;
-    } else if (e->empty_ticket[c] == 0) {
+    } else if (e->empty_ticket[c] == 0 && !le_mem_start_waits(e, c)) {
       e->empty_ticket[c] = le_block_ticket(e);
     }
     if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING ||
