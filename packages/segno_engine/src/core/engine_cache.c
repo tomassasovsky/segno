@@ -973,6 +973,32 @@ static int le_cache_copy_key_matches(le_engine* e, const le_cache_job* job) {
       fp, vol, load_i32(&ln->a_len));
 }
 
+/* Whether a lane's chain does nothing: every entry is LE_FX_NONE (one that
+ * stands in for a plugin that could not be loaded is) and none has a rack
+ * edge. The callback's has_fx (snapshot_lane_fx) is 0 for the same chains. */
+static int le_lane_chain_is_dry(le_lane* ln) {
+  int32_t n = load_i32(&ln->a_fx_count);
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  for (int32_t s = 0; s < n; ++s) {
+    if (load_i32(&ln->a_fx_type[s]) != LE_FX_NONE ||
+        load_i32(&ln->a_fx_chan_rack[s]) != 0) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* Withdraws a lane's published print once none describes the lane as it is.
+ * The track scheduler reads a published print as a part that is ready, so one
+ * left from before an edit would start a whole-track job on every tick that
+ * is then refused, after it took the copy budget the lanes' own new prints
+ * need (SEG-312). The entry stays retained for its own key. */
+static void le_cache_withdraw_lane(le_lane* ln) {
+  if (atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != NULL) {
+    atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
+  }
+}
+
 /* One lane's scheduler pass: derive the current key, drive the settle
  * debounce [B2][B3], publish a retained match, or enqueue a render when the
  * gates allow. Every "don't cache" outcome degrades to live — never blocks
@@ -1058,6 +1084,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   if (has_plugin) {
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_PLUGIN;
+    lc->has_key = 0; /* any later printable chain re-arms, even the old key */
     return;
   }
   const int32_t len = load_i32(&ln->a_len);
@@ -1067,10 +1094,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_FREE_RUNNING;
     lc->has_key = 0; /* any later printable chain re-arms, even the old key */
-    /* Withdraw an older print still published, so the track scheduler does
-     * not read it as a ready part and render a whole-track print it would
-     * then discard. The entry stays retained for its own key. */
-    atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
+    le_cache_withdraw_lane(ln);
     return;
   }
   /* lc->reason is deliberately NOT cleared here: a RENDER_FAILED give-up
@@ -1086,13 +1110,10 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
         le_cache_drop_entry(e, c, LE_CACHE_KIND_LANE, t, l, i);
       }
     }
-    /* Withdraw the print once the chain is empty: the track's print then takes
-     * the lane from its recording, but only while no print is published for
-     * it. The entry stays retained, in case the effects are put back. */
-    if (total <= 0 &&
-        atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != NULL) {
-      atomic_store_explicit(&ln->a_wet, NULL, memory_order_release);
-    }
+    /* The track's print takes a lane without effects from its recording, but
+     * only while no print is published for it. */
+    le_cache_withdraw_lane(ln);
+    lc->has_key = 0; /* effects put back settle again, even the old ones */
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1148,6 +1169,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
       return;
     }
   }
+  le_cache_withdraw_lane(ln);
 
   if (lc->job_pending) {
     lc->state = LE_CACHE_RENDERING;
@@ -1299,6 +1321,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   if (has_plugin) {
     lc->state = LE_CACHE_GAVE_UP;
     lc->reason = LE_CACHE_REASON_PLUGIN;
+    lc->has_key = 0; /* any later printable chain re-arms, even the old key */
     return;
   }
   const int32_t len = load_i32(&tr->lanes[0].a_len);
@@ -1331,6 +1354,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
         le_cache_drop_entry(e, c, LE_CACHE_KIND_TRACK, t, 0, i);
       }
     }
+    lc->has_key = 0; /* a chain printable again settles again */
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1400,8 +1424,8 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     lc->state = LE_CACHE_LIVE;
     return;
   }
-  /* Every part must be ready to contribute: its own print published, or an
-   * empty chain whose dry recording stands in for one. A part still settling
+  /* Every part must be ready to contribute: its own print published, or a
+   * dry chain whose dry recording stands in for one. A part still settling
    * simply defers the track by a tick. */
   const int32_t lanes = le_lanes_active(tr);
   for (int32_t l = 0; l < lanes; ++l) {
@@ -1411,7 +1435,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     if (atomic_load_explicit(&ln->a_wet, memory_order_acquire) != NULL) {
       continue;
     }
-    if (load_i32(&ln->a_fx_count) > 0 ||
+    if (!le_lane_chain_is_dry(ln) ||
         le_slot_frames(e, t, l, load_i32(&ln->a_live)) == 0) {
       lc->state = LE_CACHE_LIVE;
       return;
@@ -1720,7 +1744,7 @@ static int le_cache_add_take(le_engine* e, le_cache_job* job, int32_t l,
  * track's parts over frames [from, from + n).
  *
  * Each part contributes its own PRINTED material — its published print where
- * it has one, its dry recording at level where its chain is empty — placed by
+ * it has one, its dry recording at level where its chain is dry — placed by
  * its pan and skipped when muted. A part's print already carries its level
  * (D-VOL bakes it in front of the chain) and is unpanned, exactly the two
  * facts this needs.
@@ -1763,11 +1787,11 @@ static int le_cache_assemble_chunk(le_engine* e, le_cache_job* job,
       }
       continue;
     }
-    /* No print: only an EMPTY chain is allowed here, and its dry recording at
+    /* No print: only a DRY chain is allowed here, and its dry recording at
      * level IS its printed material. A part with a chain and no print means
      * the render cannot describe the track — the scheduler refuses those, so
      * reaching one here is a key that moved. */
-    if (load_i32(&ln->a_fx_count) > 0 ||
+    if (!le_lane_chain_is_dry(ln) ||
         !le_cache_add_take(e, job, l, 0, from, n)) {
       return 0;
     }
@@ -1808,6 +1832,24 @@ static int le_cache_job_turn(le_engine* e, const le_cache_job* job) {
   return job->kind == LE_CACHE_KIND_SOURCE ? 0 : 1;
 }
 
+/* What a frame of a whole-track job costs of the budget: both channels of
+ * every part le_cache_assemble_chunk reads, and [cost] times that only for a
+ * part read from its take. A finished print needs no conversion (SEG-312). */
+static int32_t le_cache_assemble_ways(le_engine* e, const le_cache_job* job,
+                                      int32_t cost) {
+  le_track* tr = &e->tracks[job->channel];
+  int32_t ways = 0;
+  for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
+    le_lane* ln = &tr->lanes[l];
+    if (load_i32(&ln->a_muted)) continue;
+    const int from_take =
+        le_heard_lane_plays(e, job->channel, l) ||
+        atomic_load_explicit(&ln->a_wet, memory_order_relaxed) == NULL;
+    ways += 2 * (from_take ? cost : 1);
+  }
+  return ways;
+}
+
 static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
   int64_t budget = LE_CACHE_COPY_TICK_FRAMES;
   for (int k = 0; k < 3 * LE_CACHE_JOB_SLOTS; ++k) {
@@ -1845,9 +1887,9 @@ static void le_cache_copy_step(le_engine* e, struct le_fx_cache* c) {
         discard = !le_cache_copy_key_matches(e, job);
       }
     } else if (!discard && job->kind == LE_CACHE_KIND_TRACK) {
-      /* both channels of every part */
-      const int32_t n = le_cache_copy_take(
-          &budget, job->len - job->copy_pos, 2 * le_lanes_active(tr) * cost);
+      const int32_t n =
+          le_cache_copy_take(&budget, job->len - job->copy_pos,
+                             le_cache_assemble_ways(e, job, cost));
       discard = !le_cache_assemble_chunk(e, job, job->copy_pos, n);
       if (!discard) {
         job->copy_pos += n;
