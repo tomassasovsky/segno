@@ -161,6 +161,7 @@ static void play(le_smp_stretch* s, const le_smp_warp* w, const le_smp_warp_cloc
   const double most = (double)w->frames;
   from = clamp_d(from, -4.0, most);
   to = clamp_d(to, -4.0, most);
+  s->opening = 0;
   s->tail = s->rd;
   if (s->fade_left > 0) s->tail.gain *= s->fade;
   s->rd.pos = fixed(from);
@@ -211,7 +212,7 @@ static void loop_of(le_smp_stretch* s, const le_smp_warp* w, const le_smp_warp_c
   if (w->mark_n >= 2) {
     const int32_t i = mark_before(w, (double)((lo + hi) / 2));
     const int32_t at = hi - pad > 1 ? hi - pad : 1;
-    const int32_t j = mark_before(w, (double)at) - 1;
+    const int32_t j = mark_before(w, (double)(at - 1));
     s->loop_from = w->marks[i];
     s->loop_to = i < j ? w->marks[j] : w->marks[i + 1] - 1;
   } else {
@@ -278,6 +279,19 @@ static void next_segment(le_smp_stretch* s, const le_smp_warp* w, const le_smp_w
   first_pass(s, w, c, -INFINITY, from, to, fade);
 }
 
+/* The next segment's first pass. A note's first reader is not left within
+ * 2 ms: it plays on, for as long as the pass lasts. */
+static void take_over(le_smp_stretch* s, const le_smp_warp* w, const le_smp_warp_clock* c,
+                      double from, double to, double fade) {
+  if (!s->opening || reader_at(s) - s->opened >= ms_frames(w, 2.0)) {
+    play(s, w, c, from, to, fade);
+    return;
+  }
+  s->end = fixed(fmin(reader_at(s) + (to - from), (double)w->frames));
+  s->last_to = s->to_frame;
+  s->opening = 0;
+}
+
 /* The reader playing is done: what plays now. */
 static void reader_done(le_smp_stretch* s, const le_smp_warp* w, const le_smp_warp_clock* c) {
   double from, to, fade;
@@ -292,7 +306,7 @@ static void reader_done(le_smp_stretch* s, const le_smp_warp* w, const le_smp_wa
     first_pass(s, w, c, -INFINITY, &from, &to, &fade);
     if (s->from_beat != was) envelope_begin(s, c);
     if (s->now < (s->from_beat + s->to_beat) * 0.5) {
-      play(s, w, c, from, to, fade);
+      take_over(s, w, c, from, to, fade);
       return;
     }
   }
@@ -303,7 +317,7 @@ static void reader_done(le_smp_stretch* s, const le_smp_warp* w, const le_smp_wa
   }
   next_segment(s, w, c, &from, &to, &fade);
   envelope_begin(s, c);
-  play(s, w, c, from, to, fade);
+  take_over(s, w, c, from, to, fade);
 }
 
 /* ---- the segments' envelope ---- */
@@ -400,6 +414,8 @@ void le_smp_stretch_start(le_smp_stretch* s, const le_smp_warp* w, const le_smp_
   }
   envelope_begin(s, c);
   play(s, w, c, start, to, 0.0);
+  s->opening = 1;
+  s->opened = reader_at(s);
   if (s->line_left == 0) envelope_step(s, w, c);
 }
 
@@ -415,6 +431,8 @@ void le_smp_stretch_step(le_smp_stretch* s, const le_smp_warp* w, const le_smp_w
     s->fade += s->fade_step;
     if (--s->fade_left == 0) s->fade = 1.0f;
   }
-  if (!s->ended && (s->backward ? s->rd.pos <= s->end : s->rd.pos >= s->end)) reader_done(s, w, c);
+  /* the next one starts as this one would reach its end */
+  const int64_t next = s->rd.pos + s->rd.inc;
+  if (!s->ended && (s->backward ? next <= s->end : next >= s->end)) reader_done(s, w, c);
   envelope_step(s, w, c);
 }

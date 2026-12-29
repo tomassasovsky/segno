@@ -102,6 +102,7 @@ typedef struct le_smp_queued {
   uint32_t origin;
   int32_t note;
   float velocity;
+  int32_t zones;    /* the voices it needs: one for each zone */
   int32_t glide;    /* glides from `from` */
   float from;
   int32_t released; /* let go while it waited */
@@ -129,6 +130,7 @@ typedef struct le_smp_voice {
   /* pitch: the glided key (glide.key), and the rate the readers step at */
   le_smp_glide glide;
   double ratio;
+  double warp_ratio; /* the same to more places, for a warped note */
   /* a loop's own detune, which multiplies the rate while the loop plays;
    * left at the release, it holds until the reader passes detune_end */
   double loop_detune;

@@ -62,6 +62,8 @@ typedef struct le_smp_stretch {
   int32_t backward;           /* the reader is on a repeat's way back */
   int32_t repeating;          /* the segment has begun to repeat */
   int32_t ended;              /* nothing more starts before the region ends */
+  int32_t opening;            /* the reader is the note's first */
+  double opened;              /* where it began */
   /* the readers: the one playing, and the one it took over from */
   le_smp_warp_reader rd, tail;
   int64_t end; /* where the playing reader is done */
