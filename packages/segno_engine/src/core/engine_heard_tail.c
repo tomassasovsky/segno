@@ -223,6 +223,9 @@ static void le_heard_tail_add(le_engine* e, int t, le_heard_tail* j) {
                    load_i32(&tr->a_state) == LE_TRACK_PLAYING &&
                    live == j->slot && load_i32(&tr->lanes[0].a_len) == j->len &&
                    le_head_is_identity(&tr->head);
+  /* The tail is part of what the pass laid down. A layer of it still being
+   * filled gets live's image as the pass found it, so the tail waits. */
+  if (keep && load_i32(&tr->a_layer_in_flight)) return;
   int32_t upto = (int32_t)(e->fx_clock_base - j->start_clock);
   if (upto < 0 || upto > j->most) upto = j->most;
   if (keep && upto > j->done) {

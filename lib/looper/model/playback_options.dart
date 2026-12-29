@@ -16,6 +16,7 @@ class PlaybackOptions extends Equatable {
     this.trackOneShotOverrides = const {},
     this.followTempo,
     this.pitchMode,
+    this.loopQuantize,
   });
 
   /// The default overdub decay in percent, from zero to 100.
@@ -43,6 +44,9 @@ class PlaybackOptions extends Equatable {
   /// Accepted Pitch choices (#1179), null until the owner is ready.
   final InheritSnapshot<PitchMode>? pitchMode;
 
+  /// Accepted Quantize settings (SEG-306), null until the owner is ready.
+  final InheritSnapshot<LoopQuantize>? loopQuantize;
+
   /// Accepted Decay settings, unavailable until this field has initialized.
   DecaySnapshot? get decaySnapshot => decayReady
       ? DecaySnapshot(
@@ -69,6 +73,7 @@ class PlaybackOptions extends Equatable {
     Map<int, bool>? trackOneShotOverrides,
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
+    InheritSnapshot<LoopQuantize>? loopQuantize,
   }) => PlaybackOptions(
     overdubDecay: overdubDecay ?? this.overdubDecay,
     defaultOneShot: defaultOneShot ?? this.defaultOneShot,
@@ -79,6 +84,7 @@ class PlaybackOptions extends Equatable {
     trackOneShotOverrides: trackOneShotOverrides ?? this.trackOneShotOverrides,
     followTempo: followTempo ?? this.followTempo,
     pitchMode: pitchMode ?? this.pitchMode,
+    loopQuantize: loopQuantize ?? this.loopQuantize,
   );
 
   @override
@@ -91,5 +97,6 @@ class PlaybackOptions extends Equatable {
     trackOneShotOverrides,
     followTempo,
     pitchMode,
+    loopQuantize,
   ];
 }

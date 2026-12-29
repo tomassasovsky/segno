@@ -60,8 +60,9 @@ class AudioInterface {
 }
 
 /// The host's devices, paired by name, plus the pinned one ([playbackId],
-/// [captureId]) it is no longer reporting.
+/// [captureId]) it is not reporting.
 List<AudioInterface> audioInterfacesOf(
+  AppLocalizations l10n,
   AudioSetupState state, {
   required String playbackId,
   required String captureId,
@@ -110,13 +111,14 @@ List<AudioInterface> audioInterfacesOf(
     devices.add(
       AudioInterface(
         // The last name it answered to, when it is the running pin: a drafted
-        // interface that left never had that name.
+        // interface that left never had that name, nor has one that was not
+        // plugged in since the start. An id says nothing to the player.
         name:
             state.connectivityDeviceName.isNotEmpty &&
                 playbackId == state.playbackDeviceId &&
                 captureId == state.captureDeviceId
             ? state.connectivityDeviceName
-            : (playbackId.isNotEmpty ? playbackId : captureId),
+            : l10n.audioDeviceFallbackName,
         playbackId: playbackId,
         captureId: captureId,
         absent: true,
@@ -140,6 +142,18 @@ AudioInterface? pinnedAudioInterface(
     }
   }
   return null;
+}
+
+/// Whether [playbackId] and [captureId] pin one box: only one of them is
+/// set, they are the same, or they are on one ALSA card (`:2,0`, `:2,1`).
+/// The console saves the name of one box only.
+bool pinsOneInterface(String playbackId, String captureId) {
+  if (playbackId.isEmpty || captureId.isEmpty || playbackId == captureId) {
+    return true;
+  }
+  final card = RegExp(r'^:\d+,');
+  final playback = card.stringMatch(playbackId);
+  return playback != null && playback == card.stringMatch(captureId);
 }
 
 /// `18 in · 20 out`, one side of it, or nothing: `0` is UNKNOWN, so it is

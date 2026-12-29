@@ -619,7 +619,7 @@ void main() {
     expect(lit(PedalButton.track3), isFalse);
     await rig.tap(PedalButton.track3);
     expect(lit(PedalButton.track3), isTrue);
-    expect(lit(PedalButton.track1), isFalse);
+    expect(lit(PedalButton.track1), isTrue, reason: 'Tap');
   });
 
   test('the default Custom opens it, and Exit goes back there', () async {

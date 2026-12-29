@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,10 +49,11 @@ abstract final class StageLayers {
 /// A panel that hangs from the top band over the stage (SEG-232, `Tempo:
 /// the tempo panel`, `Backing: the backing panel`): the stage under the
 /// band dims to 40% and keeps playing, and the sheet sits 12 px under the
-/// band at its trailing edge, under the control that opened it.
+/// band at its trailing edge, or at the [corner] under the control that
+/// opened it.
 ///
 /// It opens as the stage menu does: in 160 ms, eased out, the sheet fades
-/// in, comes down 24 px and grows from 88% from its top right; it closes
+/// in, comes down 24 px and grows from 88% from its [corner]; it closes
 /// the same way in 120 ms. With reduced motion it only fades. A tap on the
 /// dimmed stage, Escape, Done and locking close it.
 ///
@@ -64,6 +66,7 @@ class StagePanelLayer extends StatefulWidget {
     required this.width,
     required this.builder,
     required this.semanticLabel,
+    this.corner = Alignment.topRight,
     this.panelKey,
     this.scrimKey,
     super.key,
@@ -81,6 +84,9 @@ class StagePanelLayer extends StatefulWidget {
 
   /// What a screen reader calls the panel.
   final String semanticLabel;
+
+  /// The corner of the stage the sheet hangs in and grows from.
+  final Alignment corner;
 
   /// The sheet's key.
   final Key? panelKey;
@@ -114,6 +120,8 @@ class _StagePanelLayerState extends State<StagePanelLayer>
 
   final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'stage panel');
 
+  final ValueNotifier<double> _scale = ValueNotifier(1);
+
   bool _closing = false;
 
   @override
@@ -134,6 +142,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
     _eased.dispose();
     _motion.dispose();
     _scope.dispose();
+    _scale.dispose();
     super.dispose();
   }
 
@@ -233,12 +242,12 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                     left: StagePanelLayer.edge,
                     bottom: StagePanelLayer.edge,
                     child: Align(
-                      alignment: Alignment.topRight,
+                      alignment: widget.corner,
                       // Scaled down as one piece in a window too small
                       // for it.
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.topRight,
+                      child: _PanelFit(
+                        scale: _scale,
+                        alignment: widget.corner,
                         child: AnimatedBuilder(
                           animation: _eased,
                           builder: (context, child) {
@@ -251,7 +260,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                                       offset: Offset(0, -24 * (1 - t)),
                                       child: Transform.scale(
                                         scale: 0.88 + 0.12 * t,
-                                        alignment: Alignment.topRight,
+                                        alignment: widget.corner,
                                         child: child,
                                       ),
                                     ),
@@ -264,9 +273,12 @@ class _StagePanelLayerState extends State<StagePanelLayer>
                             child: StagePanelSheet(
                               key: widget.panelKey,
                               width: widget.width,
-                              child: Builder(
-                                builder: (context) =>
-                                    widget.builder(context, _close),
+                              child: StagePanelScale(
+                                notifier: _scale,
+                                child: Builder(
+                                  builder: (context) =>
+                                      widget.builder(context, _close),
+                                ),
                               ),
                             ),
                           ),
@@ -281,6 +293,63 @@ class _StagePanelLayerState extends State<StagePanelLayer>
         ),
       ),
     );
+  }
+}
+
+/// How far the panel around it is scaled down to fit its window: 1 at its
+/// own size.
+class StagePanelScale extends InheritedNotifier<ValueNotifier<double>> {
+  /// Creates a [StagePanelScale].
+  const new({required super.notifier, required super.child, super.key});
+
+  /// The scale of the panel around [context]; it rebuilds with it.
+  static double of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<StagePanelScale>()
+          ?.notifier
+          ?.value ??
+      1;
+}
+
+/// Scales the panel down as one piece, and notes the scale in [scale] after
+/// the frame that changed it.
+class _PanelFit extends FittedBox {
+  const new({
+    required this.scale,
+    required super.alignment,
+    required super.child,
+  }) : super(fit: BoxFit.scaleDown);
+
+  final ValueNotifier<double> scale;
+
+  @override
+  RenderFittedBox createRenderObject(BuildContext context) => _RenderPanelFit(
+    scale: scale,
+    alignment: alignment,
+    textDirection: Directionality.maybeOf(context),
+  );
+}
+
+class _RenderPanelFit extends RenderFittedBox {
+  new({
+    required this.scale,
+    required super.alignment,
+    required super.textDirection,
+  }) : super(fit: BoxFit.scaleDown);
+
+  final ValueNotifier<double> scale;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final natural = child!.size;
+    if (natural.isEmpty) return;
+    final fitted = applyBoxFit(fit, natural, size).destination;
+    final now = fitted.width / natural.width;
+    if (now == scale.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (attached) scale.value = now;
+    });
   }
 }
 
@@ -744,6 +813,7 @@ class StagePanelSlider extends StatefulWidget {
     required this.onChanged,
     this.semanticLabel,
     this.onReset,
+    this.subject,
     this.enabled = true,
     super.key,
   });
@@ -766,6 +836,10 @@ class StagePanelSlider extends StatefulWidget {
   /// Puts back the default.
   final VoidCallback? onReset;
 
+  /// What the value belongs to, when that can change under a finger: another
+  /// subject drops the drag in hand.
+  final Object? subject;
+
   /// Whether it can be moved now.
   final bool enabled;
 
@@ -782,6 +856,13 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
   bool _focused = false;
 
   static const double _knob = 32;
+
+  @override
+  void didUpdateWidget(StagePanelSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Off, it no longer hears the drag end.
+    if (widget.subject != oldWidget.subject || !widget.enabled) _draft = null;
+  }
 
   double _at(Offset local, double width) =>
       ((local.dx - _knob / 2) / (width - _knob)).clamp(0.0, 1.0);
@@ -880,16 +961,22 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
                                   ),
                                 )
                               : null,
+                          // With no draft the drag was dropped.
                           onHorizontalDragUpdate: enabled
-                              ? (details) => setState(
-                                  () => _draft = _at(
-                                    details.localPosition,
-                                    width,
-                                  ),
-                                )
+                              ? (details) {
+                                  if (_draft == null) return;
+                                  setState(
+                                    () => _draft = _at(
+                                      details.localPosition,
+                                      width,
+                                    ),
+                                  );
+                                }
                               : null,
                           onHorizontalDragEnd: enabled
-                              ? (_) => _keep(_draft ?? widget.value)
+                              ? (_) {
+                                  if (_draft case final draft?) _keep(draft);
+                                }
                               : null,
                           onHorizontalDragCancel: () =>
                               setState(() => _draft = null),

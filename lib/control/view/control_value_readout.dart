@@ -5,6 +5,7 @@ import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/view/gain_readout.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/fade_time_label.dart';
+import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
@@ -40,14 +41,13 @@ String controlValueReadout(
   DecayValueTarget() => _decayReadout(l10n, target.toDomain(normalized)),
   OneShotValueTarget() =>
     target.toDomain(normalized) ? l10n.loopPlaybackOnce : l10n.loopPlaybackLoop,
-  RecordLengthValueTarget() => _lengthReadout(
+  RecordLengthValueTarget() => lengthPresetLabel(
     l10n,
     target.toDomain(normalized),
   ),
-  RecordTimingValueTarget() => recordTimingReadout(
+  RecordTimingValueTarget() => recordTimingLabels(
     l10n,
-    target.toDomain(normalized),
-  ),
+  )[target.toDomain(normalized)]!,
   FadeValueTarget() => fadeTimeLabel(
     l10n,
     fadeUnit,
@@ -63,9 +63,6 @@ String _decayReadout(AppLocalizations l10n, int percent) => percent == 0
     ? '${l10n.loopDecayOff} · ${l10n.loopDecayKeep}'
     : l10n.loopDecayPercent(percent);
 
-String _lengthReadout(AppLocalizations l10n, int bars) =>
-    bars == 0 ? l10n.loopLengthAuto : l10n.lengthPresetBars(bars);
-
 /// The four Hear click choices in the same words as the Loop settings row.
 String clickModeReadout(AppLocalizations l10n, ClickMode mode) =>
     switch (mode) {
@@ -73,16 +70,4 @@ String clickModeReadout(AppLocalizations l10n, ClickMode mode) =>
       ClickMode.recFirst => l10n.loopClickFirst,
       ClickMode.rec => l10n.loopClickRecording,
       ClickMode.playRec => l10n.loopClickAlways,
-    };
-
-/// The same seven musical choices offered by Loop settings.
-String recordTimingReadout(AppLocalizations l10n, RecordTiming timing) =>
-    switch (timing) {
-      RecordTiming.immediately => l10n.loopTimingImmediately,
-      RecordTiming.loopStart => l10n.loopTimingLoopStart,
-      RecordTiming.bar => l10n.loopTimingBar,
-      RecordTiming.half => l10n.loopTimingHalf,
-      RecordTiming.quarter => l10n.loopTimingQuarter,
-      RecordTiming.eighth => l10n.loopTimingEighth,
-      RecordTiming.sixteenth => l10n.loopTimingSixteenth,
     };

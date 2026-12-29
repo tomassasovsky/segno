@@ -69,4 +69,7 @@ class FakeConsoleFactsClient implements ConsoleFactsClient {
 
   @override
   Future<int> retiredBluetoothPairings() async => bluetoothPairings;
+
+  @override
+  Stream<bool> undervoltage() => const Stream.empty();
 }

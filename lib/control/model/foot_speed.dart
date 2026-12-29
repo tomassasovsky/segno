@@ -81,9 +81,8 @@ class FootSpeedProjection extends Equatable {
     ),
   };
 
-  /// Whether a press or a hold of [button] does something now: the screen's
-  /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here (`usablePedals`).
+  /// Whether a press or a hold of [button] does something now: what the
+  /// screen's card reads. Rec/Play and Stop do their looper jobs here.
   bool usable(PedalButton button) => switch (pedalRoles[button]!.press) {
     FootSpeedAction.setFactor => recorded,
     FootSpeedAction.none => false,

@@ -15,11 +15,14 @@ import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
+import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -74,6 +77,8 @@ void main() {
   late Map<int, bool> confirmedTrackFollow;
   late PitchMode confirmedPitch;
   late Map<int, PitchMode> confirmedTrackPitch;
+  late LoopQuantize confirmedQuantize;
+  late Map<int, LoopQuantize> confirmedTrackQuantize;
   late bool followRecovery;
   late RecordTiming confirmedTiming;
   late GridDivision rememberedDivision;
@@ -100,6 +105,8 @@ void main() {
     registerFallbackValue(PitchMode.unchanged);
     registerFallbackValue(<int, bool>{});
     registerFallbackValue(<int, PitchMode>{});
+    registerFallbackValue(LoopQuantize.off);
+    registerFallbackValue(<int, LoopQuantize>{});
   });
 
   setUp(() {
@@ -128,6 +135,8 @@ void main() {
     confirmedTrackFollow = {};
     confirmedPitch = PitchMode.unchanged;
     confirmedTrackPitch = {};
+    confirmedQuantize = LoopQuantize.off;
+    confirmedTrackQuantize = {};
     followRecovery = false;
     confirmedTiming = RecordTiming.immediately;
     rememberedDivision = GridDivision.off;
@@ -233,6 +242,36 @@ void main() {
       confirmedPitch = call.namedArguments[#defaultMode] as PitchMode;
       confirmedTrackPitch = Map.of(
         call.namedArguments[#trackOverrides] as Map<int, PitchMode>,
+      );
+      return EngineResult.ok;
+    });
+    // Quantize (SEG-306).
+    when(() => repository.defaultLoopQuantize)
+        .thenAnswer((_) => confirmedQuantize);
+    when(() => repository.trackLoopQuantizeOverrides)
+        .thenAnswer((_) => Map.unmodifiable(confirmedTrackQuantize));
+    when(() => repository.loopQuantizeRecoveryRequired).thenReturn(false);
+    when(() => repository.loopQuantizeFailures)
+        .thenAnswer((_) => const Stream<EngineResult>.empty());
+    when(() => repository.settleLoopQuantize())
+        .thenAnswer((_) async => EngineResult.ok);
+    when(() => repository.loopQuantizeRestartIntent).thenAnswer(
+      (_) => (
+        defaultValue: confirmedQuantize,
+        trackOverrides: Map<int, LoopQuantize>.unmodifiable(
+          confirmedTrackQuantize,
+        ),
+      ),
+    );
+    when(
+      () => repository.setLoopQuantizeSettings(
+        defaultValue: any(named: 'defaultValue'),
+        trackOverrides: any(named: 'trackOverrides'),
+      ),
+    ).thenAnswer((call) {
+      confirmedQuantize = call.namedArguments[#defaultValue] as LoopQuantize;
+      confirmedTrackQuantize = Map.of(
+        call.namedArguments[#trackOverrides] as Map<int, LoopQuantize>,
       );
       return EngineResult.ok;
     });
@@ -565,6 +604,7 @@ void main() {
   late RecordSettings options;
   late PlaybackSettings playbackOwner;
   late PlaybackOptionsCubit playback;
+  late TrackTransportCubit transport;
   late RecordTimingCubit timing;
   late TracksCubit tracks;
 
@@ -623,6 +663,16 @@ void main() {
         oneShot: entry.value,
       );
     }
+    await settings.restoreLoopQuantizeCheckpoint(
+      channel: null,
+      code: confirmedQuantize.code,
+    );
+    for (final entry in confirmedTrackQuantize.entries) {
+      await settings.restoreLoopQuantizeCheckpoint(
+        channel: entry.key,
+        code: entry.value.code,
+      );
+    }
     await settings.restoreRecordTimingCheckpoint((
       quantize: confirmedTiming.quantize,
       division: rememberedDivision.code,
@@ -655,6 +705,10 @@ void main() {
     addTearDown(() => unawaited(closePlaybackOwner()));
     await playbackOwner.load();
     playback = PlaybackOptionsCubit(settings: playbackOwner);
+    final transportOwner = TrackTransportSettings(settings: settings);
+    addTearDown(() => unawaited(transportOwner.close()));
+    transport = TrackTransportCubit(settings: transportOwner);
+    addTearDown(() => unawaited(transport.close()));
     await options.load();
     final timingOwner = RecordTimingSettings(
       log: silentLog,
@@ -680,6 +734,7 @@ void main() {
             BlocProvider.value(value: tempo),
             BlocProvider(create: (_) => RecordOptionsCubit(settings: options)),
             BlocProvider.value(value: playback),
+            BlocProvider.value(value: transport),
             BlocProvider.value(value: timing),
             BlocProvider.value(value: tracks),
           ],
@@ -798,6 +853,53 @@ void main() {
     // The refusal's message goes by itself.
     await tester.pump(const Duration(seconds: 7));
   });
+
+  for (final (locale, large) in const [
+    (Locale('en'), false),
+    (Locale('en'), true),
+    (Locale('es'), false),
+    (Locale('es'), true),
+  ]) {
+    testWidgets("a refused length fits a track's page with Use default "
+        '$locale, large text $large', (tester) async {
+      final failures = StreamController<EngineResult>.broadcast();
+      addTearDown(failures.close);
+      when(() => repository.lengthSettingsFailures)
+          .thenAnswer((_) => failures.stream);
+      when(
+        () => repository.setTrackLengthPreset(
+          channel: any(named: 'channel'),
+          bars: any(named: 'bars'),
+        ),
+      ).thenAnswer((_) {
+        failures.add(EngineResult.capacity);
+        return EngineResult.capacity;
+      });
+      await pump(
+        tester,
+        initial: LoopSettingsTab.recording,
+        state: const LooperState(
+          tracks: [Track(), Track(channel: 1, lengthPresetOverride: 8)],
+          transport: TransportState(looperMode: LooperMode.song),
+        ),
+        locale: locale,
+        textScaler: large ? const SmallTextScaler() : TextScaler.noScaling,
+      );
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_1')));
+      await tester.pumpAndSettle();
+      await tapIn(tester, find.byKey(const Key('loop_stepper_plus')));
+      await tester.pumpAndSettle();
+      final l10n = l10nOf(tester);
+      expect(
+        find.text(l10n.loopLengthCapacityNotApplied(l10n.lengthPresetBars(8))),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('loop_length_use_default')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // The refusal's message goes by itself.
+      await tester.pump(const Duration(seconds: 7));
+    });
+  }
 
   for (final remount in [false, true]) {
     testWidgets(
@@ -1165,6 +1267,35 @@ void main() {
       }
     });
 
+    testWidgets('the panel says playing loops will stop when one waits to '
+        'start (SEG-201)', (tester) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+      );
+      await pump(tester, state: lengths);
+      final l10n = l10nOf(tester);
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopModeStopsLoops), findsNothing);
+      states.add(
+        LooperState(
+          tracks: [
+            const Track(
+              state: TrackState.stopped,
+              wait: TrackWait.start,
+              lengthFrames: 384000,
+            ),
+            ...lengths.tracks.skip(1),
+          ],
+          transport: lengths.transport,
+          status: lengths.status,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopModeStopsLoops), findsOneWidget);
+    });
+
     testWidgets('lengths that do not fit: the panel names the track, Keep '
         'changes nothing, and the action clears it and switches', (
       tester,
@@ -1510,11 +1641,15 @@ void main() {
         'loop_playback_loop',
         'loop_decay_slider',
         // A scroll down: what the board does not draw.
+        'loop_track_start_immediate',
+        'loop_track_stop_now',
+        'loop_stop_in_tracks_mute',
         'loop_tempo_slider',
         'loop_tempo_clear',
         'loop_timing_quarter',
         'loop_audio_follow_on',
         'loop_audio_pitch_unchanged',
+        'loop_quantize_off',
         'loop_scope_track_0',
       ]) {
         expect(find.byKey(Key(key)), findsOneWidget, reason: key);
@@ -1586,6 +1721,29 @@ void main() {
   });
 
   group('recording', () {
+    testWidgets('how tracks start and stop is set here (SEG-201)', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(transport.state, const TrackTransport());
+      for (final key in const [
+        'loop_track_start_aligned',
+        'loop_track_stop_fade',
+        'loop_stop_in_tracks_stop',
+      ]) {
+        await tapIn(tester, find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        transport.state,
+        const TrackTransport(
+          start: TrackStart.aligned,
+          stop: TrackStop.fade,
+          stopInTracks: StopInTracks.stop,
+        ),
+      );
+    });
+
     testWidgets('start and second press write the record options', (
       tester,
     ) async {
@@ -2009,11 +2167,24 @@ void main() {
       );
       expect(
         find.textContaining('Another device sets the tempo'),
-        findsOneWidget,
+        findsNWidgets(2),
       );
       await tester.tap(find.byKey(const Key('loop_tempo_readout')));
       await tester.pumpAndSettle();
       expect(sheet(), findsNothing);
+      for (final key in ['loop_tempo_minus', 'loop_tempo_plus']) {
+        expect(
+          tester
+              .widget<StagePanelButton>(
+                find.descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.byType(StagePanelButton),
+                ),
+              )
+              .onTap,
+          isNull,
+        );
+      }
       for (final key in ['loop_tempo_tap', 'loop_tempo_clear']) {
         final button = find.byKey(Key(key));
         await tester.ensureVisible(button);
@@ -2022,7 +2193,7 @@ void main() {
       expect(
         tester
             .widget<SetupSlider>(find.byKey(const Key('loop_tempo_slider')))
-            .onChanged,
+            .onDragBy,
         isNull,
       );
       final slider = find.byKey(const Key('loop_tempo_slider'));
@@ -2053,13 +2224,14 @@ void main() {
       await tester.ensureVisible(slider);
       await tester.pump();
       final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(30, 0));
       await drag.moveBy(const Offset(200, 0));
       await tester.pump();
       expect(shown().label, isNot('124 BPM'));
       states.add(rig(ClockState.waiting));
       await tester.pump();
       await tester.pump();
-      expect(shown().onChanged, isNull);
+      expect(shown().onDragBy, isNull);
       await drag.up();
       await tester.pump(const Duration(seconds: 1));
       expect(shown().label, '124 BPM');
@@ -2124,10 +2296,11 @@ void main() {
         'Too slow: the loops would be too long.',
       );
       expect(await settings.loadTempoBpm(), saved);
-      // Setup shows no notices, so the block says it while the notice stands.
+      // Setup shows no notices, so both tempo blocks say it while the
+      // notice stands.
       const why = 'Too slow: the loops would be too long.';
       await tester.pump();
-      expect(find.textContaining(why), findsOneWidget);
+      expect(find.textContaining(why), findsNWidgets(2));
       await tester.pump(const Duration(seconds: 10));
       expect(find.textContaining(why), findsNothing);
     });
@@ -2292,7 +2465,7 @@ void main() {
         (
           'free',
           rig(TempoFollowState.free),
-          l10n.setupLoopTempoHelp,
+          l10n.stageTempoTypeHint(30, 300),
           true,
           true,
         ),
@@ -2356,9 +2529,13 @@ void main() {
           await settings.saveTimeSignature(4, 4);
           // The rig holds loops, so a locked signature says how to free it.
           final help = tester.widget<Text>(
-            find.text(
-              signatureLive ? line : '$line ${l10n.setupLoopSignatureLocked}',
-            ),
+            find
+                .text(
+                  signatureLive
+                      ? line
+                      : '$line ${l10n.setupLoopSignatureLocked}',
+                )
+                .first,
           );
           expect(
             help.style?.color,
@@ -2422,7 +2599,7 @@ void main() {
             final help = tester.getRect(
               find.textContaining(
                 follow == TempoFollowState.free
-                    ? l10nOf(tester).setupLoopTempoHelp
+                    ? l10nOf(tester).stageTempoTypeHint(30, 300)
                     : l10nOf(tester).setupLoopSignatureLocked,
               ),
             );
@@ -2458,7 +2635,7 @@ void main() {
           ),
         );
         expect(tester.widget<SetupButton>(signature()).onTap, isNull);
-        expect(find.text(l10n.readoutPanelBusy), findsOneWidget);
+        expect(find.text(l10n.readoutPanelBusy), findsNWidgets(2));
       });
 
       testWidgets('a lock that lands under the keypad or the signature sheet '
@@ -2532,7 +2709,7 @@ void main() {
           'the signature', (tester) async {
         final state = rig(TempoFollowState.free, source: TempoSource.none);
         await pump(tester, initial: LoopSettingsTab.tempo, state: state);
-        expect(find.text(l10n.setupLoopTempoHelp), findsOneWidget);
+        expect(find.text(l10n.stageTempoTypeHint(30, 300)), findsOneWidget);
         await touchAll(tester);
         verify(repository.tapTempo).called(1);
         verify(() => repository.setTempo(98)).called(1);
@@ -2554,7 +2731,7 @@ void main() {
               .onTap,
           isNull,
         );
-        expect(find.textContaining(l10n.readoutPanelBusy), findsOneWidget);
+        expect(find.textContaining(l10n.readoutPanelBusy), findsNWidgets(2));
       });
 
       testWidgets('asked for the tempo while it is locked, the encoder starts '
@@ -2576,16 +2753,214 @@ void main() {
       });
     });
 
-    testWidgets('the tempo slider sets the tempo on release', (tester) async {
+    testWidgets('the tempo slider sets the tempo when a drag ends, and a tap '
+        'on its track changes nothing (SEG-146)', (tester) async {
       await pump(tester, initial: LoopSettingsTab.tempo);
       final slider = find.byKey(const Key('loop_tempo_slider'));
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
       final box = tester.getRect(slider);
-      await tester.tapAt(Offset(box.left + 4, box.top + 20));
+      await tester.tapAt(Offset(box.left + 400, box.top + 20));
       await tester.pump(const Duration(milliseconds: 400));
-      verify(() => repository.setTempo(any())).called(greaterThan(0));
+      verifyNever(() => repository.setTempo(any()));
+
+      final drag = await tester.startGesture(
+        Offset(box.left + 100, box.top + 20),
+      );
+      await drag.moveBy(const Offset(30, 0));
+      await drag.moveBy(const Offset(170, 0));
+      await tester.pump();
+      verifyNever(() => repository.setTempo(any()));
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      verify(() => repository.setTempo(any())).called(1);
     });
+
+    testWidgets('minus and plus step the tempo by 1 BPM and repeat while '
+        'held, keeping its hundredths (SEG-146)', (tester) async {
+      await pump(
+        tester,
+        initial: LoopSettingsTab.tempo,
+        state: const LooperState(
+          tracks: [Track()],
+          transport: TransportState(
+            tempoBpm: 124.5,
+            tempoSource: TempoSource.manual,
+          ),
+        ),
+      );
+      await tapIn(tester, find.byKey(const Key('loop_tempo_minus')));
+      await tester.pump();
+      verify(() => repository.setTempo(123.5)).called(1);
+      await tester.pump(const Duration(seconds: 2));
+      clearInteractions(repository);
+
+      final plus = find.byKey(const Key('loop_tempo_plus'));
+      final hold = await tester.startGesture(tester.getCenter(plus));
+      await tester.pump(const Duration(milliseconds: 650));
+      await hold.up();
+      await tester.pump(const Duration(milliseconds: 400));
+      verifyInOrder([
+        () => repository.setTempo(any()),
+        () => repository.setTempo(any()),
+        () => repository.setTempo(any()),
+      ]);
+    });
+
+    const exact = LooperState(
+      tracks: [Track()],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 124.5,
+        tempoSource: TempoSource.manual,
+      ),
+    );
+
+    for (final control in [
+      'loop_tempo_clear',
+      'loop_tempo_tap',
+      'loop_tempo_entry',
+    ]) {
+      testWidgets('a step just after $control does not go on from the steps '
+          'before it (SEG-146)', (tester) async {
+        when(repository.clearTempo).thenReturn(EngineResult.ok);
+        await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+        final plus = find.byKey(const Key('loop_tempo_plus'));
+        await tapIn(tester, plus);
+        await tester.pump();
+        verify(() => repository.setTempo(125.5)).called(1);
+        // Without scrolling between the presses, which would outlast the
+        // time a step stands in for the engine's tempo.
+        final button = find.byKey(Key(control));
+        if (control == 'loop_tempo_entry') {
+          tester.widget<SetupFocusable>(button).onActivate!();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await type(tester, '90');
+          await set(tester);
+        } else {
+          tester.widget<SetupButton>(button).onTap!();
+          await tester.pump();
+        }
+        clearInteractions(repository);
+        tester
+            .widget<StagePanelButton>(
+              find.descendant(
+                of: plus,
+                matching: find.byType(StagePanelButton),
+              ),
+            )
+            .onTap!();
+        await tester.pump();
+        verify(() => repository.setTempo(125.5)).called(1);
+        await tester.pump(const Duration(seconds: 2));
+      });
+    }
+
+    testWidgets('an encoder or screen reader step keeps the hundredths and '
+        'counts with the buttons (SEG-146)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+      final track = find.descendant(
+        of: find.byKey(const Key('loop_tempo_slider')),
+        matching: find.byType(SetupSliderTrack),
+      );
+      await tester.ensureVisible(track);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(track)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      verify(() => repository.setTempo(125.5)).called(1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      verify(() => repository.setTempo(126.5)).called(1);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      verify(() => repository.setTempo(123.5)).called(1);
+
+      final node = find.semantics.byPredicate((node) {
+        final data = node.getSemanticsData();
+        return data.increasedValue.startsWith('125.5') &&
+            data.decreasedValue.startsWith('123.5');
+      });
+      expect(node, findsOne);
+      await tester.pump(const Duration(seconds: 2));
+      tester.semantics.increase(node);
+      await tester.pump();
+      verify(() => repository.setTempo(125.5)).called(1);
+      semantics.dispose();
+    });
+
+    testWidgets('holding minus at a tempo the engine refuses asks once '
+        '(SEG-146)', (tester) async {
+      when(() => repository.setTempo(any())).thenReturn(EngineResult.capacity);
+      await pump(tester, initial: LoopSettingsTab.tempo, state: exact);
+      final minus = find.byKey(const Key('loop_tempo_minus'));
+      await tester.ensureVisible(minus);
+      await tester.pumpAndSettle();
+      clearInteractions(repository);
+      final hold = await tester.startGesture(tester.getCenter(minus));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await hold.up();
+      await tester.pump();
+      verify(() => repository.setTempo(any())).called(1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    for (final (name, state, bpm, set) in [
+      ('moves the tempo by the whole BPM dragged', exact, -10.0, 114.5),
+      ('of under half a BPM sets nothing', exact, 0.4, null),
+      (
+        'with no tempo set starts from 120',
+        const LooperState(
+          tracks: [Track()],
+          transport: TransportState(deviceRunning: true),
+        ),
+        5.0,
+        125.0,
+      ),
+    ]) {
+      testWidgets('a drag $name, and the track keeps its width (SEG-146)', (
+        tester,
+      ) async {
+        await pump(tester, initial: LoopSettingsTab.tempo, state: state);
+        if (state != exact) {
+          when(repository.clearTempo).thenReturn(EngineResult.ok);
+          await tempo.clearTempo();
+          await tester.pumpAndSettle();
+        }
+        clearInteractions(repository);
+        final slider = find.byKey(const Key('loop_tempo_slider'));
+        final track = find.descendant(
+          of: slider,
+          matching: find.byType(SetupSliderTrack),
+        );
+        await tester.ensureVisible(track);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(track);
+        final before = tester.widget<SetupSlider>(slider).label;
+        final drag = await tester.startGesture(
+          Offset(box.right - 40, box.center.dy),
+        );
+        // The first move only starts the drag.
+        await drag.moveBy(const Offset(-20, 0));
+        await tester.pump();
+        expect(tester.widget<SetupSlider>(slider).label, before);
+        await drag.moveBy(Offset(bpm * box.width / 270, 0));
+        await tester.pump();
+        expect(tester.getRect(track), box);
+        await drag.up();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (set == null) {
+          verifyNever(() => repository.setTempo(any()));
+        } else {
+          verify(() => repository.setTempo(set)).called(1);
+        }
+      });
+    }
   });
 
   group('playback', () {
@@ -2643,6 +3018,210 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_audio_pitch_follows')));
       await tester.pumpAndSettle();
       expect(confirmedPitch, PitchMode.followsSpeed);
+    });
+  });
+
+  group('Quantize (SEG-306)', () {
+    LooperState rig({
+      LooperMode mode = LooperMode.multi,
+      bool syncTempo = true,
+      List<LoopQuantizeState> states = const [
+        LoopQuantizeState.asPlayed,
+        LoopQuantizeState.asPlayed,
+      ],
+      LoopQuantize? own,
+    }) => LooperState(
+      tracks: [
+        for (final (i, state) in states.indexed)
+          Track(
+            channel: i,
+            state: TrackState.playing,
+            lengthFrames: 96000,
+            loopQuantizeOverride: i == 1 ? own : null,
+            loopQuantizeState: state,
+          ),
+      ],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        masterLengthFrames: 96000,
+        looperMode: mode,
+        syncTempo: syncTempo,
+      ),
+    );
+    final slider = find.byKey(const Key('loop_quantize_amount'));
+    SetupOption option(WidgetTester tester, String note) =>
+        tester.widget(find.byKey(Key('loop_quantize_$note')));
+    Future<void> openTrack(WidgetTester tester, int track) async {
+      await tapIn(tester, find.byKey(Key('loop_scope_track_$track')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a note value and an amount write the default, and Off keeps '
+        'the amount, dimmed', (tester) async {
+      await pump(tester, state: rig());
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.loopQuantizeHelpOff), findsOneWidget);
+      expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+
+      await tapIn(tester, find.byKey(const Key('loop_quantize_eighth')));
+      await tester.pumpAndSettle();
+      expect(confirmedQuantize, const LoopQuantize(LoopQuantizeNote.eighth));
+      expect(find.text(l10n.loopQuantizeHelpOn('1/8')), findsOneWidget);
+
+      // A place between two steps lands on the nearest 5%.
+      final track = tester.getRect(
+        find.descendant(of: slider, matching: find.byType(SetupSliderTrack)),
+      );
+      await tester.tapAt(track.centerLeft + Offset(track.width * 0.62, 0));
+      await tester.pumpAndSettle();
+      expect(
+        confirmedQuantize,
+        const LoopQuantize(LoopQuantizeNote.eighth, amount: 60),
+      );
+
+      await tapIn(tester, find.byKey(const Key('loop_quantize_off')));
+      await tester.pumpAndSettle();
+      expect(
+        confirmedQuantize,
+        const LoopQuantize(LoopQuantizeNote.off, amount: 60),
+      );
+      expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+      expect(tester.widget<SetupSlider>(slider).label, '60%');
+      expect(confirmedTrackQuantize, isEmpty);
+    });
+
+    testWidgets('a drag shows the amount and sets it once, when it ends', (
+      tester,
+    ) async {
+      confirmedQuantize = const LoopQuantize(LoopQuantizeNote.quarter);
+      await pump(tester, state: rig());
+      await tester.ensureVisible(slider);
+      await tester.pump();
+      final track = tester.getRect(
+        find.descendant(of: slider, matching: find.byType(SetupSliderTrack)),
+      );
+      final drag = await tester.startGesture(track.center);
+      await drag.moveBy(const Offset(-40, 0));
+      await drag.moveTo(track.centerLeft + Offset(track.width * 0.25, 0));
+      await tester.pump();
+      expect(tester.widget<SetupSlider>(slider).label, '25%');
+      expect(confirmedQuantize.amount, 100);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(confirmedQuantize.amount, 25);
+    });
+
+    testWidgets('a track keeps a setting of its own, and Use default clears '
+        'it', (tester) async {
+      confirmedQuantize = const LoopQuantize(
+        LoopQuantizeNote.quarter,
+        amount: 80,
+      );
+      await pump(tester, state: rig());
+      final l10n = l10nOf(tester);
+      await openTrack(tester, 1);
+      expect(
+        find.text(
+          '${l10n.loopOriginDefault} · ${l10n.loopQuantizeHelpOn('1/4')}',
+        ),
+        findsOneWidget,
+      );
+      await tapIn(
+        tester,
+        find.byKey(const Key('loop_quantize_sixteenthTriplet')),
+      );
+      await tester.pumpAndSettle();
+      expect(confirmedTrackQuantize, {
+        1: const LoopQuantize(LoopQuantizeNote.sixteenthTriplet, amount: 80),
+      });
+      expect(
+        find.text(
+          '${l10n.loopOriginCustom} · '
+          '${l10n.loopQuantizeHelpOn('1/16 triplet')}',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupLoopTrackOwn(1)), findsOneWidget);
+      await openTrack(tester, 1);
+      await tapIn(tester, find.byKey(const Key('loop_quantize_use_default')));
+      await tester.pumpAndSettle();
+      expect(confirmedTrackQuantize, isEmpty);
+      expect(option(tester, 'quarter').selected, isTrue);
+    });
+
+    for (final (name, state, why) in [
+      (
+        'Free mode',
+        rig(mode: LooperMode.free),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoBeat('Free'),
+      ),
+      (
+        'Song mode',
+        rig(mode: LooperMode.song),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoBeat('Song'),
+      ),
+      (
+        'tempo sync off',
+        rig(syncTempo: false),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoSync,
+      ),
+      (
+        'tempo sync off in Free mode',
+        rig(mode: LooperMode.free, syncTempo: false),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoSync,
+      ),
+    ]) {
+      testWidgets('$name dims it, says why and keeps the choice', (
+        tester,
+      ) async {
+        confirmedTrackQuantize = {
+          1: const LoopQuantize(LoopQuantizeNote.eighth, amount: 70),
+        };
+        confirmedMode = state.transport.looperMode;
+        await pump(tester, state: state);
+        final l10n = l10nOf(tester);
+        expect(find.text(why(l10n)), findsOneWidget);
+        await openTrack(tester, 1);
+        expect(find.text(why(l10n)), findsOneWidget);
+        expect(
+          find.byKey(const Key('loop_quantize_use_default')),
+          findsNothing,
+        );
+        expect(option(tester, 'eighth').selected, isTrue);
+        expect(option(tester, 'eighth').onTap, isNull);
+        expect(option(tester, 'eighth').dimChosen, isTrue);
+        expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+        expect(tester.widget<SetupSlider>(slider).label, '70%');
+      });
+    }
+
+    testWidgets('says Preparing until the new version plays, for the tracks '
+        'the page is about', (tester) async {
+      const own = LoopQuantize(LoopQuantizeNote.eighth);
+      const sixteenth = LoopQuantize(LoopQuantizeNote.sixteenth);
+      confirmedQuantize = sixteenth;
+      confirmedTrackQuantize = {1: own};
+      const corrected = LoopQuantizeState.corrected;
+      const preparing = LoopQuantizeState.preparing;
+      await pump(
+        tester,
+        state: rig(own: own, states: const [corrected, preparing]),
+      );
+      final l10n = l10nOf(tester);
+      // Track 2 has its own setting: the defaults are in force.
+      expect(find.text(l10n.loopQuantizePreparing), findsNothing);
+      await openTrack(tester, 1);
+      expect(
+        find.text('${l10n.loopOriginCustom} · ${l10n.loopQuantizePreparing}'),
+        findsOneWidget,
+      );
+      states.add(rig(own: own, states: const [corrected, corrected]));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopQuantizePreparing), findsNothing);
     });
   });
 
