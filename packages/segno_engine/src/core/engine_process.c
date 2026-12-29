@@ -9136,14 +9136,15 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
 
 /* The track whose loop the click counts from in Free and Song (SEG-318), or
  * -1 when none plays: the one it counts from already while that plays on, so
- * the beat does not move under a player, else the lowest that plays. An
- * external clock's beats are its own. */
-static int32_t le_click_loop(const le_engine* e, int tc, const int32_t* st) {
+ * the beat does not move under a player, else the lowest that plays. A loop
+ * recorded before the tempo was set says nothing about its beat (SEG-278), and
+ * an external clock's beats are its own. */
+static int32_t le_click_loop(le_engine* e, int tc, const int32_t* st) {
   if (e->clock_source >= 0) return -1;
   int32_t found = -1;
   for (int32_t t = 0; t < tc; ++t) {
     if ((st[t] != LE_TRACK_PLAYING && st[t] != LE_TRACK_OVERDUBBING) ||
-        e->tracks[t].free_clock.length <= 0) {
+        e->tracks[t].free_clock.length <= 0 || !le_track_timed(&e->tracks[t])) {
       continue;
     }
     if (t == e->click_loop) return t;
@@ -9171,11 +9172,20 @@ static void le_click_follow(le_engine* e, int32_t ch) {
   e->click_free_beat = beat % num;
 }
 
-/* Whether a first take has been closed and only its seam is still recorded:
- * its loop's top comes within 10 ms, and is the beat that sounds. */
-static int le_click_top_is_near(const le_engine* e) {
+/* Whether a first take has been closed and only its seam is still recorded,
+ * with a click to come at its loop's top, within 10 ms: that is the beat that
+ * sounds. No click comes there when the loop plays with the click on
+ * Recording, nor in Free and Song under an external clock. */
+static int le_click_top_is_near(le_engine* e, int free_or_song) {
+  if (free_or_song && e->clock_source >= 0) return 0;
+  const int32_t mode = load_i32(&e->a_click_mode);
   for (int32_t t = 0; t < e->track_count; ++t) {
-    if (e->tracks[t].xfade_capture > 0) return 1;
+    const le_track* tr = &e->tracks[t];
+    if (tr->xfade_capture <= 0) continue;
+    return (mode == LE_CLICK_PLAY_REC &&
+            tr->xfade_end_state == LE_TRACK_PLAYING) ||
+           ((mode == LE_CLICK_PLAY_REC || mode == LE_CLICK_REC) &&
+            tr->xfade_end_state == LE_TRACK_OVERDUBBING);
   }
   return 0;
 }
@@ -9192,13 +9202,15 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on, int tc,
                                const int32_t* st, int free_or_song,
                                int32_t nominal_fpb, float vol, float gl,
                                float gr, int sr, uint64_t frame) {
-  /* No shared loop, a tempo, and a track that runs: the beat runs too,
-   * whether the click is heard or not. */
+  /* No shared loop, a tempo, and a track that uses it runs: the beat runs
+   * too, whether the click is heard or not. Over loops recorded before the
+   * tempo was set, the first take at it starts on a downbeat. */
   int runs = 0;
   if (e->clock.length <= 0 && nominal_fpb > 0) {
+    runs = click_on;
     for (int t = 0; t < tc && !runs; ++t) {
-      runs = st[t] == LE_TRACK_PLAYING || st[t] == LE_TRACK_RECORDING ||
-             st[t] == LE_TRACK_OVERDUBBING;
+      runs = st[t] == LE_TRACK_RECORDING || st[t] == LE_TRACK_OVERDUBBING ||
+             (st[t] == LE_TRACK_PLAYING && le_track_timed(&e->tracks[t]));
     }
   }
   /* click_free_running joins the fuse so a run that ended while no burst was
@@ -9267,7 +9279,7 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on, int tc,
         if (loop < 0) e->click_free_fpb = nominal_fpb;
         const int32_t num = load_i32(&e->a_ts_num);
         if (click_on) {
-          if (loop >= 0 || !le_click_top_is_near(e)) {
+          if (loop >= 0 || !le_click_top_is_near(e, free_or_song)) {
             trigger_click(e, e->click_free_beat == 0);
           }
           store_i32(&e->a_current_beat,

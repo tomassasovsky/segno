@@ -94,14 +94,17 @@ The other cases found in the five modes:
   change) sounded a click at once. It waits for its next beat.
 - In Free and Song the click restarted at every Record press, or ran at the
   tempo beside a loop of another length. It counts from the loop that plays,
-  and goes on through the next take.
+  and goes on through the next take. A loop recorded before the tempo was set
+  has no say in it.
 - In Free and Song "First loop" clicked on later takes too.
 - With "Always", closing a first take on a beat could click twice.
 
 `test_engine_click_lock.h` compares the click with the loop frame by frame:
 every mode, 8 take lengths, 4 places to press Record on the next track, with
 "Recording" and "Always". A take closed off the beat is still divided evenly
-into its nearest whole beats; trimming it is SEG-226.
+into its nearest whole beats; trimming it is SEG-226. The only loop cannot be
+halved at a kept tempo when it holds an odd number of beats
+(`le_reclock_whole_beats`); 7 beats used to pass as 8.
 
 ## December 2026 Record plays a take whose length is already set (SEG-317)
 

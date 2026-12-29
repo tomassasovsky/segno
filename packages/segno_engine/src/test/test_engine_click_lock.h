@@ -262,6 +262,77 @@ static void test_click_closing_a_take_sounds_once(void) {
   }
 }
 
+/* The beat a first take closes on sounds even where no click follows at the
+ * loop's top: with the click on Recording, and in Free and Song under an
+ * external clock. */
+static void test_click_closing_beat_is_not_lost(void) {
+  printf("test_click_closing_beat_is_not_lost\n");
+  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SONG,
+                                  LE_LOOPER_MODE_FREE};
+  for (int m = 0; m < CKL_COUNT(modes); ++m) {
+    for (int external = 0; external < 2; ++external) {
+      if (external && modes[m] == LE_LOOPER_MODE_MULTI) continue;
+      le_engine* e = ckl_rig(
+          modes[m], external ? LE_CLICK_PLAY_REC : LE_CLICK_REC, 120.0f);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      ckl_run(e, 4 * CKL_FPB);
+      if (external) e->clock_source = 0;
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      int clicks = 0;
+      for (int32_t f = 0; f < CKL_FPB / 2; ++f) clicks += ckl_frame(e) != 0;
+      CHECK(ckl_state(e, 0) == LE_TRACK_PLAYING);
+      CHECK(clicks == 1);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* A loop recorded before a tempo was set has no say in the click: the next
+ * take clicks at the tempo that was set, from a downbeat at its start. */
+static void test_click_ignores_a_loop_without_tempo(void) {
+  printf("test_click_ignores_a_loop_without_tempo\n");
+  static const int32_t modes[] = {LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_FREE};
+  for (int m = 0; m < CKL_COUNT(modes); ++m) {
+    le_engine* e = ckl_rig(modes[m], LE_CLICK_REC, 0.0f);
+    CHECK(le_engine_set_sync_tempo(e, 0) == LE_OK);
+    ckl_first_take(e, 2 * CKL_FPB + 300);
+    CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+    ckl_run(e, 777);
+    CHECK(load_f32(&e->a_tempo_bpm_bits) == 120.0f);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    int wrong = 0, at = 0; /* frames since the take began */
+    for (int32_t f = 0; f < 10 * CKL_FPB; ++f) {
+      /* A Song section waits for the one that plays to end. */
+      const int records = ckl_state(e, 1) == LE_TRACK_RECORDING || at > 0 ||
+                          load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_FREE;
+      const int got = ckl_frame(e);
+      if (!records) {
+        wrong += got != 0;
+        continue;
+      }
+      wrong += got != (at % CKL_FPB ? 0 : at / CKL_FPB % 4 ? 1 : 2);
+      ++at;
+    }
+    CHECK(at > 7 * CKL_FPB);
+    CHECK(wrong == 0);
+    le_engine_destroy(e);
+  }
+}
+
+/* A sole loop of 7 beats does not halve at a kept tempo, as one beat does
+ * not: half a beat would be left. One of 6 does. */
+static void test_click_odd_beats_do_not_halve(void) {
+  printf("test_click_odd_beats_do_not_halve\n");
+  for (int beats = 6; beats <= 7; ++beats) {
+    le_engine* e = ckl_rig(LE_LOOPER_MODE_MULTI, LE_CLICK_REC, 120.0f);
+    ckl_first_take(e, beats * CKL_FPB);
+    uint64_t id = 0;
+    CHECK(le_engine_edit_length(e, 0, LE_LENGTH_FIRST_HALF, &id) ==
+          (beats == 6 ? LE_OK : LE_ERR_MODE_MISMATCH));
+    le_engine_destroy(e);
+  }
+}
+
 /* Free: the beat goes on when the loop it counted from stops, and it does not
  * move to another loop while its own plays. */
 static void test_click_free_beat_goes_on(void) {

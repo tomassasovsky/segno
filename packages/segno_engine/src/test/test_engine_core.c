@@ -42607,6 +42607,9 @@ int main(void) {
   SHARD(test_click_keeps_the_tempo_of_the_take);
   SHARD(test_click_new_grid_waits_for_its_beat);
   SHARD(test_click_closing_a_take_sounds_once);
+  SHARD(test_click_closing_beat_is_not_lost);
+  SHARD(test_click_ignores_a_loop_without_tempo);
+  SHARD(test_click_odd_beats_do_not_halve);
   SHARD(test_click_free_beat_goes_on);
   SHARD(test_click_first_loop_in_every_mode);
   SHARD(test_click_after_a_retime_of_a_beat_grid);
