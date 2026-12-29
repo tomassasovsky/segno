@@ -9,6 +9,10 @@
 #include "engine_own_rate.h"
 #include "segno_engine_api.h"
 
+#ifdef LE_NATIVE_TESTS
+void (*le_test_hold_copied_hook)(le_engine* e) = NULL;
+#endif
+
 /* The key of what [slot] holds now, or 0 when it is not known. */
 static uint32_t le_hold_key_at(le_track* t, int32_t slot) {
   return slot == load_i32(&t->lanes[0].a_live)
@@ -274,11 +278,17 @@ int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
   } else {
     memcpy(out, buf[0] + offset, (size_t)n * sizeof(float));
   }
+#ifdef LE_NATIVE_TESTS
+  if (le_test_hold_copied_hook != NULL) le_test_hold_copied_hook(engine);
+#endif
   /* The live slot can have been written while it was copied: an overdub raises
-   * the revision before its first write. */
+   * the revision, and then changes the key, before its first write. Both are
+   * asked: the revision read above can be the new one, with the key still to
+   * change. */
   atomic_thread_fence(memory_order_acquire);
   if (!own && h->slot == load_i32(&t->lanes[0].a_live) &&
-      le_engine_track_audio_rev(engine, h->ch) != rev) {
+      (le_engine_track_audio_rev(engine, h->ch) != rev ||
+       !le_hold_is_at(t, h, h->slot))) {
     return LE_ERR_NOT_READY;
   }
   return n;

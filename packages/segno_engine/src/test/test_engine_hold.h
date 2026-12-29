@@ -243,6 +243,37 @@ static void test_hold_survives_clear_and_a_new_take(void) {
   mem_rig_close(e);
 }
 
+/* An overdub starts while a block of the loop is copied. The callback raises
+ * the track's revision and then changes its key; the read begins between the
+ * two, so only the key says afterwards that the block may be mixed. */
+static void hold_key_changes(le_engine* e) {
+  atomic_fetch_add(&e->tracks[0].a_src_key, 1u);
+}
+
+static void test_hold_refuses_a_block_an_overdub_wrote_into(void) {
+  printf("test_hold_refuses_a_block_an_overdub_wrote_into\n");
+  le_engine* e = mem_rig(1 << 30, 4 * MEM_LOOP, 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, .25f, MEM_LOOP, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+  const int32_t id = le_engine_hold_image(e, 0, 0);
+  CHECK(id > 0);
+  float buf[HOLD_BLOCK];
+  uint32_t stamp = 0;
+  CHECK(le_engine_hold_read(e, id, 0, 0, 0, HOLD_BLOCK, buf, &stamp) ==
+        HOLD_BLOCK);
+  const uint32_t key = atomic_load(&e->tracks[0].a_src_key);
+  atomic_fetch_add(&e->tracks[0].a_audio_rev, 1u);
+  le_test_hold_copied_hook = hold_key_changes;
+  CHECK(le_engine_hold_read(e, id, 0, 0, 0, HOLD_BLOCK, buf, &stamp) ==
+        LE_ERR_NOT_READY);
+  le_test_hold_copied_hook = NULL;
+  atomic_store(&e->tracks[0].a_src_key, key);
+  CHECK(le_engine_hold_release(e, id) == LE_OK);
+  mem_rig_close(e);
+}
+
 /* Every slot of the track is in use and a save reads them all: an overdub starts
  * as it does without a save. The oldest step goes, for the save too, and no
  * other; the loop is read to its end. */
@@ -386,6 +417,7 @@ static void run_hold_tests(void) {
   test_hold_images_at_their_own_rate();
   test_hold_full_track_overdubs(0);
   test_hold_full_track_overdubs(1);
+  test_hold_refuses_a_block_an_overdub_wrote_into();
   test_hold_survives_clear_and_a_new_take();
   test_hold_survives_a_clear_of_an_empty_track();
   test_hold_random_presses();
