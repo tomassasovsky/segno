@@ -10259,6 +10259,47 @@ static void test_alsa_ctl_name_from_uid(void) {
   CHECK(le_alsa_ctl_name_from_uid(":1,0", out, 4) == 0);
 }
 
+/* The open interface's name is the one the device list shows (SEG-316): the
+ * card behind its id, whichever number the card has now. */
+static void test_alsa_card_name_for_uid(void) {
+  printf("test_alsa_card_name_for_uid\n");
+  char out[64] = "Playback Device";
+  FILE* cards = tmpfile();
+  CHECK(cards != NULL);
+  if (cards == NULL) return;
+  fputs(
+      " 0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0\n"
+      "                      vc4-hdmi-0\n"
+      " 1 [USB            ]: USB-Audio - Scarlett 4i4 USB \n"
+      "                      Focusrite Scarlett 4i4 USB at usb-1, high speed\n"
+      "11 [Mk2            ]: USB-Audio - 828 - mk2\n"
+      "                      MOTU 828 - mk2 at usb-2\n",
+      cards);
+  rewind(cards);
+  CHECK(le_alsa_card_name_for_uid(cards, ":1,0", out, sizeof(out)) == 1);
+  CHECK(strcmp(out, "Scarlett 4i4 USB") == 0);
+  rewind(cards);
+  CHECK(le_alsa_card_name_for_uid(cards, "hw:11,0", out, sizeof(out)) == 1);
+  CHECK(strcmp(out, "828 - mk2") == 0);
+  /* No such card, no card number, no id: the name stays. */
+  static const char* const unknown[] = {":2,0", "hw:CARD=USB,DEV=0", "default",
+                                        NULL};
+  for (int i = 0; i < 4; ++i) {
+    rewind(cards);
+    CHECK(le_alsa_card_name_for_uid(cards, unknown[i], out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "828 - mk2") == 0);
+  }
+  CHECK(le_alsa_card_name_for_uid(NULL, ":1,0", out, sizeof(out)) == 0);
+  fclose(cards);
+
+  int card = -1;
+  CHECK(le_alsa_card_from_line(" 3 [X ]: USB-Audio - \n", &card, out,
+                               sizeof(out)) == 0);
+  CHECK(le_alsa_card_from_line(" 3 [X ]: USB-Audio - Long name", &card, out,
+                               5) == 1);
+  CHECK(card == 3 && strcmp(out, "Long") == 0);
+}
+
 /* Fake per-channel name provider for the mask test: `ctx` is a NULL-terminable
  * array of channel labels indexed by channel. */
 static const char* fake_channel_name(void* ctx, int channel) {
@@ -43147,6 +43188,7 @@ int main(void) {
   SHARD(test_label_is_loopback);
   SHARD(test_capture_source_is_loopback);
   SHARD(test_alsa_ctl_name_from_uid);
+  SHARD(test_alsa_card_name_for_uid);
   SHARD(test_routing_4i4_pass_through_writes_nothing);
   SHARD(test_routing_4i4_from_stored_mixes);
   SHARD(test_routing_reports_what_it_could_not_set);

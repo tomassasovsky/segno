@@ -774,7 +774,7 @@ class AudioSetupCubit({
 
   /// The interface [pins] pin, as the player knows it: the host's catalog
   /// entry for the pin, playback first ("Scarlett 4i4 USB"), not the
-  /// engine's `engineName`, which on ALSA is the generic "Playback Device".
+  /// engine's `engineName`, which other systems may word another way.
   /// Without a catalog entry, the name it last had while present, and only
   /// then the engine's. [devices] is the catalog to read: a fresh one when
   /// the interface has just appeared, whose entry the picker's last scan
@@ -1278,7 +1278,8 @@ class AudioSetupCubit({
   /// under the profile as the cable test saves. A measurement that fails
   /// leaves 0, saves nothing, and says so on the latency row (one the engine
   /// refused never ran, so it says nothing); the next owed offset of that
-  /// profile tries again. A saved offset is never measured
+  /// profile tries again. With no loopback, the one saved while every
+  /// interface had one name is used (SEG-316). A saved offset is never measured
   /// over here, so only a press of Measure ([measure]) replaces a cable
   /// result.
   ///
@@ -1338,7 +1339,13 @@ class AudioSetupCubit({
       _setRecordOffset(key, saved, owed: owed);
       return;
     }
-    if (!owed || status.excludedInputMask == 0) {
+    if (status.excludedInputMask == 0) {
+      final shared = await _sharedOffset(status);
+      if (isClosed) return;
+      _setRecordOffset(key, shared ?? 0, owed: owed);
+      return;
+    }
+    if (!owed) {
       _setRecordOffset(key, 0, owed: owed);
       return;
     }
@@ -1401,6 +1408,21 @@ class AudioSetupCubit({
       return saved != null && saved > 0 ? saved : null;
     } on Object catch (error) {
       _log.error('record offset: saved offset unreadable: $error');
+      return null;
+    }
+  }
+
+  /// The offset saved while every interface had one name (SEG-316), or `null`
+  /// when there is none, [status]'s device has its own, or it cannot be read.
+  Future<int?> _sharedOffset(EngineStatus status) async {
+    try {
+      return await _settings.loadSharedLatencyOffsetFrames(
+        device: status.deviceName,
+        sampleRate: status.sampleRate,
+        bufferFrames: status.bufferFrames,
+      );
+    } on Object catch (error) {
+      _log.error('record offset: shared offset unreadable: $error');
       return null;
     }
   }
