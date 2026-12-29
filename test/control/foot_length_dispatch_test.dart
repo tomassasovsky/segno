@@ -14,6 +14,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -594,6 +595,60 @@ void main() {
     }
   });
 
+  test('halving the only loop at an odd number of beats says so', () async {
+    final rig = await enter(recorded: {0});
+    try {
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        masterLengthFrames: 48000,
+        loopBars: 0,
+        loopBeats: 7,
+      );
+      await _pump();
+      for (final (edit, refusal) in [
+        (LengthEdit.firstHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.lastHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.doubled, FootLengthRefusal.incompatible),
+      ]) {
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper).edit(0, edit),
+          refusal,
+        );
+      }
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('an odd number of beats is not blamed where it can be halved', () async {
+    for (final (recorded, mode) in [
+      ({0, 1}, le.LooperMode.sync),
+      ({0}, le.LooperMode.free),
+      ({0}, le.LooperMode.song),
+    ]) {
+      final rig = await enter(recorded: recorded);
+      try {
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          masterLengthFrames: 48000,
+          loopBars: 0,
+          loopBeats: 7,
+          looperMode: mode,
+        );
+        await _pump();
+        expect(readFootLengthTrack(rig.looper.state, 0).totalBeats, 7);
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper)
+              .edit(0, LengthEdit.firstHalf),
+          FootLengthRefusal.incompatible,
+          reason: mode.name,
+        );
+      } finally {
+        await rig.close();
+      }
+    }
+  });
+
   test('a refusal is not reported after its visit or Session ended', () async {
     final rig = await enter();
     try {
@@ -686,8 +741,8 @@ void main() {
     }
   });
 
-  test('the selected recorded track lights; an accepted edit lights its '
-      'pedal', () async {
+  test('the selected recorded track lights, and Clear while it can double '
+      'it', () async {
     final rig = await enter();
     try {
       await tap(rig, PedalButton.track2);
@@ -696,14 +751,7 @@ void main() {
           rig.link.lastFrame!.onMask & (1 << button.index) != 0;
       expect(lit(PedalButton.track2), isTrue);
       expect(lit(PedalButton.track1), isFalse);
-      expect(lit(PedalButton.clear), isFalse);
-      rig.press(PedalButton.clear);
-      await _pump();
-      await rig.poll();
-      expect(lit(PedalButton.clear), isTrue, reason: 'held, accepted');
-      rig.release(PedalButton.clear);
-      await rig.poll();
-      expect(lit(PedalButton.clear), isFalse);
+      expect(lit(PedalButton.clear), isTrue);
     } finally {
       await rig.close();
     }

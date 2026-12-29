@@ -136,6 +136,13 @@ static double cmp_keep(const compressor* c, float ms) {
   return le_exp(-1.0 / ((double)ms * (double)c->per_ms));
 }
 
+/* The frames its look-ahead holds the sound back. */
+static int32_t cmp_late(float per_ms, const float* v) {
+  static const float kAhead[3] = {0.0f, 1.0f, 10.0f};
+  if (v[LE_IFX_CMP_FEEDBACK] == 2.0f) return 0;
+  return (int32_t)(per_ms * kAhead[(int)v[LE_IFX_CMP_LOOKAHEAD]]);
+}
+
 static void cmp_coefficients(compressor* c) {
   const float* v = c->v.now;
   const int model = (int)v[LE_IFX_CMP_MODEL];
@@ -161,11 +168,7 @@ static void cmp_coefficients(compressor* c) {
   c->wet = v[LE_IFX_CMP_DRY_WET] * makeup * le_exp10f(v[LE_IFX_CMP_GAIN] * 0.05f);
   c->dry = 1.0f - v[LE_IFX_CMP_DRY_WET];
   c->filter = fx_side_eq_at(&v[LE_IFX_CMP_EQ_MODE], c->per_ms * 1000.0f);
-
-  static const float kAhead[3] = {0.0f, 1.0f, 10.0f};
-  c->late = v[LE_IFX_CMP_FEEDBACK] == 2.0f
-                ? 0
-                : (int32_t)(c->per_ms * kAhead[(int)v[LE_IFX_CMP_LOOKAHEAD]]);
+  c->late = cmp_late(c->per_ms, v);
 }
 
 static void cmp_init(void* d, int32_t sample_rate, const float* v) {
@@ -274,6 +277,10 @@ static void cmp_process(void* d, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t cmp_latency(int32_t sample_rate, const float* v) {
+  return cmp_late((float)sample_rate * 0.001f, v);
+}
+
 const le_inst_fx le_ifx_compressor = {
     .id = LE_INST_FX_COMPRESSOR,
     .params = LE_IFX_CMP_PARAMS,
@@ -284,4 +291,5 @@ const le_inst_fx le_ifx_compressor = {
     .set_values = cmp_set_values,
     .reset = cmp_reset,
     .process = cmp_process,
+    .latency = cmp_latency,
 };

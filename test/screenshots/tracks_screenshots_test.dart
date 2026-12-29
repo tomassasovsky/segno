@@ -31,6 +31,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -46,6 +47,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -1802,7 +1804,15 @@ void main() {
 
   // Foot Custom with the map a console starts with (#1908): both banks, and
   // bank A in Spanish.
-  for (final scene in ['bank_a', 'bank_b', 'spanish']) {
+  // The Fade all scenes put it on a press and on a hold (SEG-155).
+  for (final scene in [
+    'bank_a',
+    'bank_b',
+    'spanish',
+    'fade_all',
+    'fade_all_spanish',
+    'fade_all_large',
+  ]) {
     testWidgets('Foot Custom default map, $scene', (tester) async {
       seed(
         LooperState(
@@ -1823,12 +1833,30 @@ void main() {
           ],
         ),
       );
-      await tester.runAsync(() => control.setPedalSetup(PedalSetup.fresh));
+      const fadeAll = TrackOperationAction(
+        operation: TrackOperation.fade,
+        scope: AllTracksScope(),
+      );
+      final setup = scene.startsWith('fade_all')
+          ? PedalSetup.fresh
+                .withCustom(
+                  PedalButton.undo,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+                .withCustom(
+                  PedalButton.track1,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+          : PedalSetup.fresh;
+      await tester.runAsync(() => control.setPedalSetup(setup));
       control.setMode(InteractionMode.custom);
       if (scene == 'bank_b') control.toggleBank();
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene.endsWith('spanish') ? const Locale('es') : null,
+        largeText: scene.endsWith('large'),
       );
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -2039,6 +2067,96 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // SEG-298: FX mode's Inputs, reached with a Bank hold. Input 1's effects are
+  // on and input 2's off, input 3 has none, and the fourth pedal is assigned
+  // to the main output.
+  for (final scene in ['inputs', 'inputs_es', 'inputs_large', 'inputs_page']) {
+    testWidgets('Foot FX $scene', (tester) async {
+      final spanish = scene == 'inputs_es';
+      inputNames = {0: spanish ? 'Guitarra' : 'Guitar', 1: 'Voz', 4: 'Synth'};
+      BuiltInEffect fx(TrackEffectType type) =>
+          BuiltInEffect(type: type, slotId: type.name);
+      final effects = {
+        0: [fx(TrackEffectType.drive), fx(TrackEffectType.delay)],
+        1: [fx(TrackEffectType.reverb), fx(TrackEffectType.filter)],
+        4: [fx(TrackEffectType.echo)],
+      };
+      final output = [
+        BuiltInEffect(
+          type: TrackEffectType.compressor,
+          slotId: 'compressor',
+          module: 'Compressor',
+        ),
+      ];
+      when(repository.allMonitors).thenReturn({
+        for (final MapEntry(key: input, value: chain) in effects.entries)
+          input: InputMonitor(
+            input: input,
+            effects: chain,
+            chainEnabled: input != 1,
+          ),
+      });
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      for (var input = 0; input < 6; input++) {
+        when(() => repository.monitorEffects(input))
+            .thenReturn(effects[input] ?? const []);
+        when(() => repository.monitorChainEnabled(input))
+            .thenReturn(input != 1);
+      }
+      when(() => repository.outputEffects(0)).thenReturn(output);
+      when(() => repository.outputChainEnabled(0)).thenReturn(true);
+      seed(
+        LooperState(
+          outputBusCount: 1,
+          outputChains: {0: FxChainEnvelope(entries: output)},
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 6,
+            outputChannels: 2,
+          ),
+          tracks: [
+            for (var channel = 0; channel < 8; channel++)
+              Track(channel: channel),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => control.setGlobalBindings(
+          PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
+              target: const FxChainTarget(FxAddress(stage: FxStage.output))
+                  .canonicalString(),
+            ),
+          ]),
+        ),
+      );
+      control
+        ..setMode(InteractionMode.fx)
+        ..switchFootFxDomain();
+      if (scene == 'inputs_page') control.nextFootFxPage();
+      await pump(
+        tester,
+        locale: spanish ? const Locale('es') : null,
+        largeText: scene == 'inputs_large',
+      );
+      tester
+          .element(find.byType(TracksView))
+          .read<MonitorCubit>()
+          .projectFromRepository();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_fx_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in ['default', 'held', 'spanish', 'pedal', 'pedal-es']) {
     testWidgets('Foot FX $scene accepted scene', (tester) async {
       // Every pedal is bound to an input's chain, or to one effect in it.
@@ -2184,6 +2302,7 @@ void main() {
   for (final (scene, mode) in [
     ('multiply', InteractionMode.multiply),
     ('divide', InteractionMode.divide),
+    ('divide_beats', InteractionMode.divide),
     ('divide_bank', InteractionMode.divide),
     ('divide_empty', InteractionMode.divide),
     ('divide_overdub', InteractionMode.divide),
@@ -2208,10 +2327,12 @@ void main() {
       );
       seed(
         LooperState(
-          transport: const TransportState(
+          // Two bars, or 7 beats: a loop whose last bar is short.
+          transport: TransportState(
             deviceRunning: true,
             masterLengthFrames: 48000,
-            loopBars: 2,
+            loopBars: scene == 'divide_beats' ? 0 : 2,
+            loopBeats: scene == 'divide_beats' ? 7 : 8,
           ),
           status: const EngineStatus(
             isConnected: true,
@@ -2357,6 +2478,73 @@ void main() {
         matchesGoldenFile('goldens/tracks_mute_stopped_$locale.png'),
       );
     }, skip: !rendersScreenshots);
+
+    // SEG-201: tracks that wait to start and to stop beside the primary.
+    for (final view in TrackView.values) {
+      testWidgets('tracks waiting to start and stop, ${view.name} '
+          '($locale)', (tester) async {
+        const names = ['GUITAR', 'VERSE', 'CHORUS', 'VOX'];
+        for (var i = 0; i < names.length; i++) {
+          await tracks.rename(i, names[i]);
+        }
+        await appearance.choose(appearance.state.copyWith(trackView: view));
+        when(() => repository.playhead)
+            .thenReturn(const Playhead(loop: 0.7, tracks: [0.7, 0, 0.35, 0.7]));
+        when(() => repository.beatsToPassEnd(2)).thenReturn(11);
+        const loop = 96000 * 4;
+        seed(
+          const LooperState(
+            status: EngineStatus(
+              isConnected: true,
+              devicePresent: true,
+              deviceName: 'Segno',
+              sampleRate: 48000,
+              inputChannels: 2,
+              outputChannels: 2,
+            ),
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+              masterLengthFrames: loop,
+              loopBars: 4,
+              loopBeats: 16,
+              primaryTrack: 0,
+              looperMode: LooperMode.sync,
+            ),
+            tracks: [
+              Track(state: TrackState.playing, lengthFrames: loop),
+              Track(
+                channel: 1,
+                state: TrackState.stopped,
+                lengthFrames: loop,
+                wait: TrackWait.start,
+                waitProgress: 0.6,
+              ),
+              Track(
+                channel: 2,
+                state: TrackState.playing,
+                lengthFrames: loop * 2,
+                multiple: 2,
+                wait: TrackWait.end,
+              ),
+              Track(
+                channel: 3,
+                state: TrackState.playing,
+                lengthFrames: loop,
+                wait: TrackWait.fade,
+              ),
+            ],
+          ),
+        );
+        await pump(tester, locale: Locale(locale));
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(TracksView),
+          matchesGoldenFile('goldens/tracks_waiting_${view.name}_$locale.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
 
     // SEG-241: the whole loop stopped in Mute.
     testWidgets('Mute with the loop stopped ($locale)', (tester) async {
@@ -2939,6 +3127,13 @@ void main() {
     'backing',
     'backing_panel',
     'backing_panel_es',
+    'backing_panel_es_large',
+    'backing_panel_empty',
+    'backing_panel_long',
+    'backing_panel_drag',
+    'backing_panel_clear',
+    'backing_panel_remove',
+    'backing_panel_remove_es_large',
     'rec',
     'rec_low_space',
     'rec_dropouts',
@@ -2952,6 +3147,7 @@ void main() {
     'rec_warnings_message_backing',
     'saving',
     'menu_empty',
+    'menu_empty_es',
     'menu_backing',
     'menu_backing_es',
   ]) {
@@ -2960,7 +3156,34 @@ void main() {
       if (scene.startsWith('backing') ||
           scene.startsWith('menu_backing') ||
           (scene.startsWith('rec') && scene.endsWith('_backing'))) {
-        backing = stageBacking(const BackingCubitState(backing: backingFiles));
+        backing = stageBacking(
+          BackingCubitState(
+            backing: switch (scene) {
+              'backing_panel_empty' => const BackingState(),
+              'backing_panel_long' ||
+              'backing_panel_drag' => backingFiles.copyWith(
+                prepared: const [
+                  groove,
+                  BackingItem(digest: 'b', name: 'Slow blues in E'),
+                  BackingItem(digest: 'c', name: 'Old take'),
+                  BackingItem(
+                    digest: 'd',
+                    name:
+                        'Evening lights, the long version with the '
+                        'strings.wav',
+                  ),
+                  BackingItem(digest: 'e', name: 'Encore'),
+                  BackingItem(digest: 'f', name: 'Walk-out music'),
+                ],
+                lengths: const {
+                  'b': Duration(minutes: 4, seconds: 5),
+                  'd': Duration(minutes: 12, seconds: 30),
+                },
+              ),
+              _ => backingFiles,
+            },
+          ),
+        );
         backingMix = stageBackingMix(
           const BackingMixState(
             mix: BackingMix(outputMask: 0x3),
@@ -2981,7 +3204,7 @@ void main() {
       }
       await pump(
         tester,
-        locale: scene.endsWith('_es') ? const Locale('es') : null,
+        locale: scene.contains('_es') ? const Locale('es') : null,
         largeText: scene.endsWith('_large'),
       );
       if (scene.startsWith('effects_failed')) {
@@ -3013,10 +3236,31 @@ void main() {
         );
       }
       if (scene.startsWith('backing_panel')) {
-        await tester.tap(find.byKey(const Key('stage_backing_pill')));
+        StageBackingPanelHost.show();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      final asks = scene.startsWith('backing_panel_clear')
+          ? 'stage_backing_clear'
+          : scene.startsWith('backing_panel_remove')
+          ? 'stage_backing_remove_1'
+          : null;
+      if (asks != null) {
+        await tester.tap(find.byKey(Key(asks)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      if (scene == 'backing_panel_drag') {
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byType(ReorderGrip).first),
+        );
+        addTearDown(drag.cancel);
+        for (var step = 0; step < 9; step++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await drag.moveBy(const Offset(0, 10));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
       }
       if (scene.startsWith('menu')) {
         // The menu's two cards: Record performance and Backing track.
@@ -3037,7 +3281,15 @@ void main() {
   // SEG-232: the saved take and a stop on its own, said in the band's
   // centre with the session name kept at the edge (Performance recording:
   // saved, auto-stop).
-  for (final scene in const ['saved', 'auto_stop']) {
+  for (final (scene, locale, reason) in [
+    ('saved', null, null),
+    ('es_saved', const Locale('es'), null),
+    for (final reason in PerformanceStopReason.values) ...[
+      ('stopped_${reason.name}', null, reason),
+      ('es_stopped_${reason.name}', const Locale('es'), reason),
+    ],
+  ]) {
+    final saved = reason == null;
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
       final states = StreamController<PerformanceRecorderState>();
@@ -3045,12 +3297,12 @@ void main() {
       whenListen(
         performanceRecorder,
         states.stream,
-        initialState: scene == 'saved'
+        initialState: saved
             ? const PerformanceRecorderRendering(percent: 100)
             : const PerformanceRecorderIdle(),
       );
-      await pump(tester);
-      if (scene == 'saved') {
+      await pump(tester, locale: locale);
+      if (saved) {
         states.add(
           const PerformanceRecorderCompleted(
             PerformanceRecordDone('/a/take'),
@@ -3080,8 +3332,14 @@ void main() {
           Notice(
             id: AppNoticeId.performance,
             tone: NoticeTone.warning,
-            title: (l10n) => perfStoppedTitle(l10n, PerformanceStopReason.idle),
-            body: (l10n) => l10n.perfStoppedKept,
+            title: (l10n) => perfStoppedTitle(l10n, reason),
+            body: reason == PerformanceStopReason.idle
+                ? (l10n) => l10n.perfStoppedKept
+                : null,
+            action: NoticeAction(
+              label: (l10n) => l10n.stageLibrary,
+              onPressed: () {},
+            ),
             explains: true,
           ),
         );
@@ -3091,7 +3349,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
-      if (scene == 'saved') {
+      if (saved && locale == null) {
         // Too long for one line: the facts take a second line, and the
         // Library button stays (part 3's band rule).
         expect(
@@ -4133,6 +4391,62 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
+    // SEG-302: the interface on the USB port the touch screens share, while
+    // the tracks play.
+    group('shared USB port', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        for (final (device, large) in [
+          ('Scarlett 4i4 USB', false),
+          ('Scarlett 4i4 USB', true),
+          // The longest of the family.
+          ('Scarlett 18i20 USB', false),
+          ('Scarlett 18i20 USB', true),
+        ]) {
+          final name =
+              'shared_port_${locale.languageCode}'
+              '${large ? '_large' : ''}';
+          testWidgets('$name, $device', (tester) async {
+            await stage(tester, locale: locale, largeText: large);
+            notices.raise(
+              Notice(
+                id: AppNoticeId.sharedPort,
+                tone: NoticeTone.warning,
+                title: (l10n) => l10n.sharedPortTitle(device),
+                body: (l10n) => l10n.sharedPortBody,
+                secondary: NoticeAction(
+                  id: AppNoticeId.sharedPortDismiss,
+                  label: (l10n) => l10n.dismiss,
+                  closes: true,
+                  onPressed: () {},
+                ),
+              ),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final words = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const Key('notice_sentence_wrapped')),
+                matching: find.byType(RichText),
+              ),
+            );
+            final l10n = lookupAppLocalizations(locale);
+            expect(words.didExceedMaxLines, isFalse);
+            expect(
+              // Each on its own line, or flowing over the two.
+              words.text.toPlainText().split(RegExp(r'\n|  ')),
+              [l10n.sharedPortTitle(device), l10n.sharedPortBody],
+            );
+            expect(find.byKey(const Key('sharedPort_dismiss')), findsOneWidget);
+            if (rendersScreenshots && device == 'Scarlett 4i4 USB') {
+              await shoot(tester, name);
+            }
+          });
+        }
+      }
+    });
+
     // Titles still cut at 1920: none since the Lock button became an icon
     // (SEG-230). One that is cut goes here and fails once it fits.
     const stillCut = <String, Set<String>>{'en': {}, 'es': {}};
@@ -4687,6 +5001,24 @@ void main() {
           );
           await shoot(tester, 'missing_${name}_${locale.languageCode}');
         }, skip: !rendersScreenshots);
+      }
+    }
+
+    // SEG-102: the supply's voltage is too low, on the stage and in a foot
+    // mode.
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final large in [false, true]) {
+        for (final foot in [false, true]) {
+          final tag =
+              '${foot ? '_foot' : ''}_${locale.languageCode}'
+              '${large ? '_large' : ''}';
+          testWidgets('a power supply too weak: low_power$tag', (tester) async {
+            if (foot) control.setMode(InteractionMode.reverse);
+            await stage(tester, locale: locale, largeText: large);
+            notices.raise(lowPowerNotice(onDismiss: () {}));
+            await shoot(tester, 'low_power$tag');
+          }, skip: !rendersScreenshots);
+        }
       }
     }
 

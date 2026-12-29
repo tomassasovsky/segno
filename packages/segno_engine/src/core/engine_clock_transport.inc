@@ -162,7 +162,8 @@ static uint32_t le_clock_halt(le_engine* e, int all, uint64_t frame) {
     }
     if (!all && t->pending_record &&
         (st == LE_TRACK_OVERDUBBING ||
-         (st == LE_TRACK_RECORDING && !e->rec_dub))) {
+         (st == LE_TRACK_RECORDING &&
+          le_press_end_state(e, c) == LE_TRACK_PLAYING))) {
       ends |= 1u << c; /* a press has queued its end on the loops' grid */
       continue;
     }
@@ -544,7 +545,7 @@ static uint32_t le_clock_start_now(le_engine* e, int64_t p, uint64_t frame) {
     /* The downbeat's click sounds unless it is a beat late already. */
     if (e->grid_total_beats > 0 &&
         p * e->grid_total_beats < (int64_t)e->clock.length) {
-      e->grid_prev_beat = -1;
+      e->grid_prev_beat = LE_GRID_BEAT_NOW;
     } else {
       le_grid_beat_settle(e);
     }

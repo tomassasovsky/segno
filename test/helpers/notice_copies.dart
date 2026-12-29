@@ -65,6 +65,13 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.deviceLostBannerAction,
   ),
   _copy(
+    'waiting for the named device',
+    (l) => l.audioRecoveryWaitingNamedBanner('Scarlett 18i20'),
+    tone: NoticeTone.critical,
+    body: (l) => l.audioRecoveryWaitingBody,
+    action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
     'loops cleared',
     (l) => l.deviceRestoredClearedTitle,
     tone: NoticeTone.critical,
@@ -76,6 +83,12 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.engineStoppedBanner,
     tone: NoticeTone.critical,
     action: (l) => l.deviceLostBannerAction,
+  ),
+  _copy(
+    'shared USB port',
+    (l) => l.sharedPortTitle('Scarlett 18i20 USB'),
+    body: (l) => l.sharedPortBody,
+    secondary: (l) => l.dismiss,
   ),
   _copy('audio starting', (l) => l.audioStartingBanner),
   _copy(
@@ -124,6 +137,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRecoveryTitle,
     (l) => l.followTempoSettingsRecoveryTitle,
     (l) => l.pitchModeSettingsRecoveryTitle,
+    (l) => l.loopQuantizeSettingsRecoveryTitle,
     (l) => l.instrumentsSettingsRecoveryTitle,
   ])
     _copy('settings recovery', title, action: (l) => l.powerRetry),
@@ -146,6 +160,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRefusedTitle,
     (l) => l.followTempoSettingsRefusedTitle,
     (l) => l.pitchModeSettingsRefusedTitle,
+    (l) => l.loopQuantizeSettingsRefusedTitle,
     (l) => l.instrumentsSettingsRefusedTitle,
     (l) => l.mixSettingsNotSaved,
     (l) => l.mixSettingsNotApplied,
@@ -239,6 +254,12 @@ final noticeCopies = <NoticeCopy>[
     'weak charger',
     (l) => l.weakChargerToast('45'),
     body: (l) => l.weakChargerBody,
+  ),
+  _copy(
+    'low power',
+    (l) => l.lowPowerTitle,
+    body: (l) => l.lowPowerBody,
+    secondary: (l) => l.dismiss,
   ),
   _copy(
     'update',

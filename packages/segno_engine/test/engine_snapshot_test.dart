@@ -343,6 +343,12 @@ void main() {
         expect(snapshot.waitProgress, 0.25);
         ptr.ref.transport_wait_progress = 0.5;
         expect(TrackSnapshot.fromNative(ptr.ref), isNot(snapshot));
+        ptr.ref
+          ..transport_wait_progress = 0.25
+          ..transport_wait_frames = 40;
+        expect(TrackSnapshot.fromNative(ptr.ref).waitFrames, 40);
+        expect(TrackSnapshot.fromNative(ptr.ref), isNot(snapshot));
+        ptr.ref.transport_wait_frames = 0;
       }
     });
 
@@ -1935,6 +1941,9 @@ void main() {
         'tempoFollow',
         'tapTempoRefusals', // moves with a refused tap, not per callback
         'pitchMode',
+        // Quantize (SEG-306): settings, not callback-rate counters.
+        'loopQuantize',
+        'loopQuantizeBypass',
         'quantize',
         'autoRecord',
         'overdubFeedback',

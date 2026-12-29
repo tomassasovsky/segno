@@ -49,6 +49,8 @@ class Track extends Equatable {
     this.transposeRefused = false,
     this.followTempoOverride,
     this.pitchModeOverride,
+    this.loopQuantizeOverride,
+    this.loopQuantizeState = LoopQuantizeState.asPlayed,
     this.pitchEffectiveCents = 0,
     this.muted = false,
     this.pan = 0,
@@ -122,6 +124,14 @@ class Track extends Equatable {
   /// This track's Pitch override (#1179); null inherits
   /// `LooperState.defaultPitchMode`.
   final PitchMode? pitchModeOverride;
+
+  /// This track's Quantize setting (SEG-306); null inherits
+  /// `LooperState.defaultLoopQuantize`.
+  final LoopQuantize? loopQuantizeOverride;
+
+  /// What the track sounds with its Quantize setting: the take as recorded, a
+  /// corrected copy, or whatever it sounded before while that is prepared.
+  final LoopQuantizeState loopQuantizeState;
 
   /// The pitch a tempo retime puts on what the track sounds now, in cents
   /// (#1179): 0 at its own tempo, while the pitch bridge keeps the pitch
@@ -280,6 +290,19 @@ class Track extends Equatable {
   bool get isRunning =>
       state == TrackState.playing || state == TrackState.overdubbing;
 
+  /// Whether the track is stopped and starts on the loop's next top
+  /// (SEG-201).
+  bool get waitsToStart => wait == TrackWait.start;
+
+  /// Whether the track is in play, muted or not: it runs, records or waits to
+  /// start. One that waits to stop still runs. What a Stop of everything
+  /// stops.
+  bool get isActive =>
+      isRunning || state == TrackState.recording || waitsToStart;
+
+  /// Whether the track is in the mix: active and not muted.
+  bool get isHeard => isActive && !muted;
+
   /// Whether undo would do anything on this track: cancel the take being
   /// recorded, peel an overdub layer, empty a track that holds only its first
   /// take, or put back a take the user cleared. A surface that shows
@@ -353,6 +376,8 @@ class Track extends Equatable {
     transposeRefused,
     followTempoOverride,
     pitchModeOverride,
+    loopQuantizeOverride,
+    loopQuantizeState,
     pitchEffectiveCents,
     muted,
     pan,

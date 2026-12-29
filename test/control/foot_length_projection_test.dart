@@ -90,8 +90,8 @@ void main() {
     );
   });
 
-  test('the wire frame carries the custom mode; the edit pedals light only '
-      'for an accepted contact', () {
+  test('the wire frame carries the custom mode; the pedals that edit the '
+      'selected track light', () {
     final looper = _state(const [
       Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
     ]);
@@ -104,19 +104,18 @@ void main() {
     final mask = frame.onMask;
     expect(mask & (1 << PedalButton.track2.index), isNonZero);
     expect(mask & (1 << PedalButton.track1.index), 0);
-    // Rec/Play does not report the transport here, nor Clear a clear fade.
-    for (final button in [
-      PedalButton.recPlay,
-      PedalButton.undo,
-      PedalButton.clear,
-    ]) {
+    expect(mask & (1 << PedalButton.clear.index), isNonZero);
+    // Rec/Play does not report the transport here, and Undo does what it does
+    // in Tracks.
+    for (final button in [PedalButton.recPlay, PedalButton.undo]) {
       expect(mask & (1 << button.index), 0, reason: button.name);
     }
-    expect(
-      projectFrame(looper, overlay, clearFadeActive: true).onMask &
-          (1 << PedalButton.clear.index),
-      0,
-    );
+    final divide = projectFrame(
+      looper,
+      overlay.copyWith(mode: InteractionMode.divide),
+    ).onMask;
+    expect(divide & (1 << PedalButton.undo.index), isNonZero);
+    expect(divide & (1 << PedalButton.clear.index), isNonZero);
     final pressed = projectFrame(looper, overlay, pressed: {PedalButton.undo});
     expect(pressed.onMask & (1 << PedalButton.undo.index), isNonZero);
   });

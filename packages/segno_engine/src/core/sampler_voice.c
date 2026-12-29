@@ -205,6 +205,26 @@ static float lcg_bipolar(uint32_t* s) {
 /* 10^x for x in -7..3.5, 32768 points over the span and guard points. */
 #define EXP10_N (32768 + 3)
 static float g_exp10[EXP10_N];
+
+/* The best interpolation's kernel, for x in -4..4, 512 points to the unit
+ * and guard points: a sinc that passes 0.9 of the band, and the Blackman
+ * window over -3..3. */
+#define SINC_UNIT 512
+#define SINC_N (8 * SINC_UNIT + 3)
+#define SINC_REACH 3
+#define SINC_TAPS_MAX 33
+static float g_sinc[SINC_N], g_sinc_window[SINC_N];
+
+static void sinc_build(void) {
+  for (int32_t i = 0; i < SINC_N; ++i) {
+    const double x = (double)(i - 4 * SINC_UNIT) / SINC_UNIT;
+    const double a = M_PI * x;
+    g_sinc[i] = x == 0.0 ? 0.9f : (float)(sin(0.9 * a) / a);
+    const double u = (x + SINC_REACH) / (2.0 * SINC_REACH);
+    g_sinc_window[i] = u < 0.0 || u > 1.0 ? 0.0f
+        : (float)(0.42 - 0.5 * cos(2.0 * M_PI * u) + 0.08 * cos(4.0 * M_PI * u));
+  }
+}
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 
 static void tables_build(void) {
@@ -212,6 +232,7 @@ static void tables_build(void) {
   le_operator_tables_ensure();
   le_env_tables();
   le_circuit_tables();
+  sinc_build();
   for (int32_t i = 0; i < EXP10_N; ++i) {
     g_exp10[i] = le_exp10f(fmaf((float)i * 3.0517578125e-05f, 10.5f, -7.0f));
   }
@@ -455,6 +476,11 @@ static void one_start(const le_sampler* d, le_smp_oneshot* o, double frames, dou
   o->fade_out = out > 1 ? out : 1;
   o->timer = (int32_t)(fo * k);
   one_fade(o, ONE_FADE_IN, in > 1 ? in : 1);
+  /* a fade-out due at once leaves from the fade-in's first value */
+  if (o->timer < 1) {
+    o->timer = -1;
+    one_fade(o, ONE_FADE_OUT, o->fade_out);
+  }
 }
 
 /* ---- the LFO ---- */
@@ -1223,6 +1249,68 @@ static float sample_at(const le_smp_zone* z, int32_t c, int64_t i) {
   return z->is16 ? (float)z->i16[c][i] : z->f32[c][i];
 }
 
+/* The best interpolation's frames and their weights at one position. */
+typedef struct sinc_kernel {
+  int64_t first;
+  int32_t n;
+  float w[SINC_TAPS_MAX];
+} sinc_kernel;
+
+/* The kernel the voice's rate asks for: past the sample's own rate its
+ * band narrows and its taps grow with the rate, from 7 to 33. */
+static void sinc_rate(le_smp_voice* v) {
+  const double rate = fabs((double)v->inc / FRAC_ONE);
+  const double cut = rate > 1.0 ? 1.0 / rate : 1.0;
+  const int32_t base = 2 * SINC_REACH + 1;
+  int32_t n = (((int32_t)(base / cut) + 1) & ~1) - 1;
+  if (n > SINC_TAPS_MAX) n = SINC_TAPS_MAX;
+  v->sinc_inc = v->inc;
+  v->sinc_half = n / 2;
+  v->sinc_gain = cut * 0.99;
+  v->sinc_step = cut * SINC_UNIT;
+  v->sinc_window_step = (double)(base * SINC_UNIT) / n;
+}
+
+static float sinc_at(const float* t, double x) {
+  const double u = x + 4 * SINC_UNIT;
+  const int32_t i = (int32_t)u;
+  const float f = (float)(u - i);
+  return t[i] + (t[i + 1] - t[i]) * f;
+}
+
+static void sinc_kernel_at(const le_smp_voice* v, int64_t pos, float fm, sinc_kernel* k) {
+  int64_t i = pos >> 32;
+  double f = (double)(uint32_t)pos / FRAC_ONE;
+  if (fm != 0.0f) {
+    const double x = f + (double)fm, w = floor(x);
+    f = x - w;
+    i += (int64_t)w;
+  }
+  const int32_t half = v->sinc_half;
+  k->first = i - half;
+  k->n = 2 * half + 1;
+  for (int32_t t = 0; t < k->n; ++t) {
+    const double at = (double)(half - t) + f;
+    k->w[t] = (float)(sinc_at(g_sinc, at * v->sinc_step) *
+                      sinc_at(g_sinc_window, at * v->sinc_window_step) * v->sinc_gain);
+  }
+}
+
+static float read_sinc(const le_smp_zone* z, int32_t c, const sinc_kernel* k) {
+  float y = 0.0f;
+  const int64_t i = k->first;
+  if (i < -LE_SMP_PAD || i + k->n > (int64_t)z->frames + LE_SMP_PAD) {
+    for (int32_t t = 0; t < k->n; ++t) y += sample_at(z, c, i + t) * k->w[t];
+  } else if (z->is16) {
+    const int16_t* x = z->i16[c] + i;
+    for (int32_t t = 0; t < k->n; ++t) y += (float)x[t] * k->w[t];
+  } else {
+    const float* x = z->f32[c] + i;
+    for (int32_t t = 0; t < k->n; ++t) y += x[t] * k->w[t];
+  }
+  return y;
+}
+
 /* One channel at the reader's position: the nearest sample, the linear or
  * the 4-point cubic. 16-bit samples are read as integers: the zone's gain
  * carries their scale. The oscillator's frequency modulation moves the
@@ -1246,7 +1334,7 @@ static float read_channel(const le_smp_zone* z, int32_t c, int64_t pos, int32_t 
       y = fmaf(s0, 1.0f - f, s1 * f);
     } else {
       /* the cubic reads i .. i + 3 and plays between i + 1 and i + 2: a
-       * frame ahead of the linear. TODO: mode 3 plays as the cubic */
+       * frame ahead of the linear */
       const float s0 = sample_at(z, c, i), s1 = sample_at(z, c, i + 1);
       const float s2 = sample_at(z, c, i + 2), s3 = sample_at(z, c, i + 3);
       const float m = fmaf(s1 - s2, 3.0f, s3 - s0) * 0.5f;
@@ -1256,6 +1344,24 @@ static float read_channel(const le_smp_zone* z, int32_t c, int64_t pos, int32_t 
     }
   }
   return y;
+}
+
+/* Both channels at a reader's position. The best interpolation (mode 3)
+ * reads a whole-number rate frame by frame, as the first mode does. */
+static void read_frame(le_smp_voice* v, int64_t pos, int32_t mode, int stereo, float fm,
+                       float* l, float* r) {
+  const le_smp_zone* z = v->zone;
+  if (mode == 3 && fm == 0.0f && (uint32_t)v->inc == 0 && (uint32_t)pos == 0) mode = 0;
+  if (mode == 3) {
+    sinc_kernel k;
+    if (v->sinc_inc != v->inc || v->sinc_half == 0) sinc_rate(v);
+    sinc_kernel_at(v, pos, fm, &k);
+    *l = read_sinc(z, 0, &k);
+    *r = stereo ? read_sinc(z, 1, &k) : *l;
+    return;
+  }
+  *l = read_channel(z, 0, pos, mode, fm);
+  *r = stereo ? read_channel(z, 1, pos, mode, fm) : *l;
 }
 
 /* ---- the filter ---- */
@@ -2402,11 +2508,11 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
       le_env_step(oe);
     }
     /* the sample */
-    float xl = read_channel(z, 0, v->rd.pos, mode, fmk);
-    float xr = stereo ? read_channel(z, 1, v->rd.pos, mode, fmk) : xl;
+    float xl, xr;
+    read_frame(v, v->rd.pos, mode, stereo, fmk, &xl, &xr);
     if (v->xfade_left > 0) {
-      const float tl = read_channel(z, 0, v->tail.pos, mode, fmk);
-      const float tr = stereo ? read_channel(z, 1, v->tail.pos, mode, fmk) : tl;
+      float tl, tr;
+      read_frame(v, v->tail.pos, mode, stereo, fmk, &tl, &tr);
       xl = xl * v->xfade_ga + tl * v->xfade_gb;
       xr = xr * v->xfade_ga + tr * v->xfade_gb;
     }
@@ -2441,7 +2547,7 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
     if (oneshot) {
       le_smp_oneshot* o = &v->one;
       o->v = o->v + o->inc;
-      if (o->timer >= 0 && --o->timer < 0 && (o->state == ONE_FADE_IN || o->state == ONE_HOLD)) {
+      if (o->timer > 0 && --o->timer == 0 && (o->state == ONE_FADE_IN || o->state == ONE_HOLD)) {
         one_fade(o, ONE_FADE_OUT, o->fade_out);
       }
       if (o->left > 0 && --o->left == 0) {

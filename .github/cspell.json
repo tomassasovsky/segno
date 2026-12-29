@@ -568,6 +568,7 @@
     "hostsample",
     "hotplug",
     "hotspot",
+    "hwmon",
     "hwsync",
     "hypot",
     "identificados",

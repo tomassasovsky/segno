@@ -299,7 +299,7 @@ class FootColumn extends StatelessWidget {
               SizedBox(
                 height: 6,
                 child: _Segments(
-                  count: 1,
+                  beats: const [1],
                   progress: 0,
                   fill: context.stagePalette.segment,
                 ),
@@ -449,6 +449,7 @@ class _LoopFacts extends Equatable {
     required this.layers,
     required this.bars,
     required this.beats,
+    required this.tsNum,
     required this.state,
   });
 
@@ -461,6 +462,7 @@ class _LoopFacts extends Equatable {
         layers: 0,
         bars: null,
         beats: null,
+        tsNum: 0,
         state: TrackState.empty,
       );
     }
@@ -475,6 +477,7 @@ class _LoopFacts extends Equatable {
       beats: bars == null
           ? track.wholeBeats(transport: transport, sampleRate: rate)
           : null,
+      tsNum: transport.tsNum,
       state: track.state,
     );
   }
@@ -484,10 +487,27 @@ class _LoopFacts extends Equatable {
   final int layers;
   final int? bars;
   final int? beats;
+  final int tsNum;
   final TrackState state;
 
+  /// The beats each segment of the loop's bar stands for: one segment a bar,
+  /// the last one short when the beats do not make whole bars. As the track
+  /// column does, a longer loop shares out [TrackBarSegments.maxSegments]
+  /// equal segments.
+  List<int> get segments {
+    const most = TrackBarSegments.maxSegments;
+    final count = beats;
+    if (count == null || tsNum <= 0) {
+      return List.filled((bars ?? 1).clamp(1, most), 1);
+    }
+    final whole = count ~/ tsNum;
+    final rest = count % tsNum;
+    if (whole + (rest > 0 ? 1 : 0) > most) return List.filled(most, 1);
+    return [...List.filled(whole, tsNum), if (rest > 0) rest];
+  }
+
   @override
-  List<Object?> get props => [empty, muted, layers, bars, beats, state];
+  List<Object?> get props => [empty, muted, layers, bars, beats, tsNum, state];
 }
 
 /// The loop's bar: one segment per bar, filling with the loop's playhead, or
@@ -504,9 +524,7 @@ class FootLoopBar extends StatelessWidget {
     final facts = context.select<LooperBloc, _LoopFacts>(
       (bloc) => _LoopFacts.of(bloc.state, channel),
     );
-    // One segment a bar, as the track column draws it: a longer loop
-    // shares out TrackBarSegments.maxSegments equal segments.
-    final segments = (facts.bars ?? 1).clamp(1, TrackBarSegments.maxSegments);
+    final segments = facts.segments;
     final overdub = footOverdubColour(context);
     final Color fill;
     if (footLoopColours(context)) {
@@ -536,48 +554,57 @@ class FootLoopBar extends StatelessWidget {
     return SizedBox(
       height: 6,
       child: facts.empty
-          ? _Segments(count: segments, progress: 0, fill: fill)
+          ? _Segments(beats: segments, progress: 0, fill: fill)
           : LivePlayhead<double>(
               key: ValueKey(channel),
               select: (playhead) => playhead.track(channel),
               builder: (context, progress) =>
-                  _Segments(count: segments, progress: progress, fill: fill),
+                  _Segments(beats: segments, progress: progress, fill: fill),
             ),
     );
   }
 }
 
 class _Segments extends StatelessWidget {
-  const new({required this.count, required this.progress, required this.fill});
+  const new({required this.beats, required this.progress, required this.fill});
 
-  final int count;
+  /// The beats each segment stands for, its share of the width.
+  final List<int> beats;
   final double progress;
   final Color fill;
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 4,
-    children: [
-      for (var i = 0; i < count; i++)
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: ColoredBox(
-              color: context.stagePalette.segment,
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: FractionallySizedBox(
-                  widthFactor: (progress * count - i).clamp(0.0, 1.0),
-                  heightFactor: 1,
-                  child: ColoredBox(color: fill),
+  Widget build(BuildContext context) {
+    var before = 0;
+    final segments = [
+      for (final count in beats) (start: (before += count) - count, count),
+    ];
+    final position = progress * before;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
+      children: [
+        for (final (count, :start) in segments)
+          Expanded(
+            flex: count,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: ColoredBox(
+                color: context.stagePalette.segment,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FractionallySizedBox(
+                    widthFactor: ((position - start) / count).clamp(0.0, 1.0),
+                    heightFactor: 1,
+                    child: ColoredBox(color: fill),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// The loop's level as a meter in the column's well: grey, or in the loop's

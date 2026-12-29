@@ -925,7 +925,8 @@ static void test_clock_retime_settles_on_a_long_loop(void) {
 }
 
 /* A stopped rig takes the master's tempo while it waits, so Play starts at
- * it; a loop with no bar grid cannot follow and says so. */
+ * it, half a bar as well as whole ones; a loop with no beat grid cannot follow
+ * and says so. */
 static void test_clock_retime_stopped_and_no_grid(void) {
   printf("test_clock_retime_stopped_and_no_grid\n");
   mi_fake_capture c;
@@ -942,6 +943,16 @@ static void test_clock_retime_stopped_and_no_grid(void) {
   le_engine_destroy(e);
 
   e = cl_rig(&c, 48000, 120.0f, 2); /* half a bar */
+  cl_follow(e, -1, 1);
+  m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  s = mi_snapshot(e);
+  CHECK(fabsf(s.tempo_bpm - 100.0f) < 0.02f);
+  CHECK(abs(s.master_length_frames - 57600) <= 24);
+  CHECK(s.clock_tempo_held == 0 && s.loop_beats == 2);
+  le_engine_destroy(e);
+
+  e = cl_rig(&c, 48000, 120.0f, 0); /* no grid */
   cl_follow(e, -1, 1);
   m = cl_master_at(e, 100.0, 0.0, 0.0);
   cl_run(e, &c, &m, 5 * 48000, 64, NULL);
@@ -2700,13 +2711,13 @@ static void test_clock_loss_snapped_take(void) {
 }
 
 /* With Keep playing, an end the player queued on the loop's top comes there,
- * and the take plays. With Stop loops, or in rec/dub, where it would overdub
- * from there, it ends at the loss. */
+ * and the take plays, in rec/dub too: a later take in Multi plays after its
+ * press (SEG-317). With Stop loops it ends at the loss. */
 static void test_clock_loss_queued_end(void) {
   printf("test_clock_loss_queued_end\n");
   for (int kind = 0; kind < 5; ++kind) {
     const int into_dub = kind == 4;
-    const int stop = (kind & 1) || into_dub, dub = kind >> 1 == 1;
+    const int stop = kind & 1, dub = kind >> 1 == 1;
     mi_fake_capture c;
     le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1 + dub, 96000, 120.0f, 4);
     CHECK(le_engine_set_clock_sync(e, 0, 0, kind & 1) == LE_OK);

@@ -410,7 +410,9 @@ class _SessionDetails extends StatelessWidget {
             : l10n.footSessionsNoTempo,
       ),
       if (preview.loopBars > 0)
-        (l10n.loopLengthLabel, l10n.stageBarsFigure(preview.loopBars)),
+        (l10n.loopLengthLabel, l10n.stageBarsFigure(preview.loopBars))
+      else if (preview.loopBeats > 0)
+        (l10n.loopLengthLabel, l10n.stageBeatsFigure(preview.loopBeats)),
       (
         l10n.signalSectionTracks,
         l10n.footSessionsRecorded(
