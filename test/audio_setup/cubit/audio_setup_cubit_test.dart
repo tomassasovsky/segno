@@ -1488,6 +1488,36 @@ void main() {
       expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
     });
 
+    for (final owed in [true, false]) {
+      test('an interface with no loopback uses the offset saved under the '
+          'shared name, owed: $owed (SEG-316)', () async {
+        await settings.saveLatencyOffsetFrames(
+          device: 'Playback Device',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          frames: 410,
+        );
+        await owe(scarlett(loopback: 0, owed: owed));
+
+        verify(() => repository.setRecordOffset(410)).called(1);
+        verifyNever(() => repository.setRecordOffset(0));
+      });
+    }
+
+    test('an interface with a loopback is measured, whatever was saved under '
+        'the shared name (SEG-316)', () async {
+      await settings.saveLatencyOffsetFrames(
+        device: 'Playback Device',
+        sampleRate: 48000,
+        bufferFrames: 32,
+        frames: 410,
+      );
+      await owe(scarlett());
+
+      verify(() => repository.measureLoopbackLatency()).called(1);
+      verifyNever(() => repository.setRecordOffset(410));
+    });
+
     test('a profile that nothing owes is never measured', () async {
       await owe(scarlett(owed: false, offset: 50));
 

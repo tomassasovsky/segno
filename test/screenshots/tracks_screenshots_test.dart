@@ -3966,7 +3966,7 @@ void main() {
 
   // SEG-228: the menu over the stage and the locked stage (STAGE / Menu,
   // STAGE / Locked).
-  for (final scene in ['menu', 'locked', 'held']) {
+  for (final scene in ['menu', 'menu_spanish', 'locked', 'held']) {
     testWidgets('the stage: $scene', (tester) async {
       seed(
         const LooperState(
@@ -3990,8 +3990,11 @@ void main() {
           ],
         ),
       );
-      await pump(tester);
-      if (scene == 'menu') {
+      await pump(
+        tester,
+        locale: scene == 'menu_spanish' ? const Locale('es') : null,
+      );
+      if (scene.startsWith('menu')) {
         await tester.tap(find.byKey(const Key('stage_menu_button')));
       } else {
         await tester.tap(find.byKey(const Key('stage_lock')));

@@ -409,6 +409,28 @@ class SettingsRepository {
     return migrated;
   }
 
+  /// The record offset saved while every interface had one name (SEG-316),
+  /// for a [device] that has none of its own at this profile and no loopback
+  /// to measure one through; `null` when it has its own, a 0 included, or
+  /// none was saved.
+  Future<int?> loadSharedLatencyOffsetFrames({
+    required String device,
+    required int sampleRate,
+    required int bufferFrames,
+  }) async {
+    final own = await loadLatencyOffsetFrames(
+      device: device,
+      sampleRate: sampleRate,
+      bufferFrames: bufferFrames,
+    );
+    if (own != null) return null;
+    return await loadLatencyOffsetFrames(
+      device: _sharedInterface,
+      sampleRate: sampleRate,
+      bufferFrames: bufferFrames,
+    );
+  }
+
   /// Saves the record-offset (frames) for the given device profile.
   Future<void> saveLatencyOffsetFrames({
     required String device,
@@ -1546,6 +1568,87 @@ class SettingsRepository {
     _monitorFxKey(input): null,
   });
 
+  // ---- the setup saved under a name every interface had ----
+
+  /// The name miniaudio gave every interface chosen on ALSA until SEG-316,
+  /// so whatever was set up for one was saved for all of them.
+  static const _sharedInterface = 'Playback Device';
+
+  /// In [_mixSettingsKey]: an interface took over the shared setup.
+  static const _sharedTakenKey = 'sharedSetupTaken';
+
+  /// How many inputs, and outputs, a setup can name.
+  static const _maxPorts = 32;
+
+  /// Gives [device], the first interface to open under its own name, what was
+  /// saved under [_sharedInterface]: input trims, pans and pairs, output
+  /// settings, outputs switched off, and the inputs' and outputs' names. All
+  /// in one write, in place of anything older [device] had. Not the record
+  /// offset, which is measured again; an interface that cannot measure it
+  /// reads the old one ([loadSharedLatencyOffsetFrames]).
+  ///
+  /// The mix says itself that this is done, so putting an earlier mix back
+  /// also puts this back. The old values stay: an update that is rolled back
+  /// reads them, and without them an output turned down would play at full
+  /// level. A mix saved by that older version does not say it is done, so the
+  /// next update takes over what was changed there.
+  Future<void> _adoptSharedSetup(String device) async {
+    if (const {
+      '',
+      _sharedInterface,
+      'Default Playback Device',
+    }.contains(device)) {
+      return;
+    }
+    // Nothing writes under the shared name any more, so this first look needs
+    // no turn in the write queue. Mostly there is nothing to take.
+    if ((await _sharedSetupFor(device)).isEmpty) return;
+    await _serialize(() async {
+      final values = await _sharedSetupFor(device);
+      if (values.isNotEmpty) await _store.setAll(values);
+    });
+  }
+
+  /// What to write for [device] to take over the shared setup; empty when it
+  /// was taken over, there is none, or the mix is damaged. That last one is
+  /// [loadMixSettings]'s to say.
+  Future<Map<String, Object>> _sharedSetupFor(String device) async {
+    final Object? mix;
+    try {
+      mix = jsonDecode(await _store.getString(_mixSettingsKey) ?? '{}');
+    } on FormatException {
+      return const {};
+    }
+    if (mix is! Map<String, dynamic> || mix[_sharedTakenKey] == true) {
+      return const {};
+    }
+    var found = false;
+    for (final kind in const ['inputSetups', 'outputSetups']) {
+      if (mix[kind] case final Map<String, dynamic> setups) {
+        if (setups[_sharedInterface] case final Object setup) {
+          setups[device] = setup;
+          found = true;
+        }
+      }
+    }
+    final ports = <String, Object>{};
+    for (var port = 0; port < _maxPorts; port++) {
+      for (final keyFor in [_inputNameKey, _outputNameKey]) {
+        if (await _store.getString(keyFor(_sharedInterface, port))
+            case final name?) {
+          ports[keyFor(device, port)] = name;
+        }
+      }
+      if (await _store.getBool(_outputEnabledKey(_sharedInterface, port))
+          case final enabled?) {
+        ports[_outputEnabledKey(device, port)] = enabled;
+      }
+    }
+    if (!found && ports.isEmpty) return const {};
+    mix[_sharedTakenKey] = true;
+    return {...ports, _mixSettingsKey: jsonEncode(mix)};
+  }
+
   // ---- structural output gate ----
 
   /// Loads hardware [output]'s gate flag on [device]. `null` means the key was
@@ -1562,6 +1665,7 @@ class SettingsRepository {
     required String device,
     required int output,
   }) async {
+    await _adoptSharedSetup(device);
     final stored = await _store.getBool(_outputEnabledKey(device, output));
     if (stored != null) return stored;
     final legacy = await _store.getBool(_legacyOutputEnabledKey(output));
@@ -1749,6 +1853,7 @@ class SettingsRepository {
     }
     return _SavedMixSettings(
       legacyMonitorGain: legacyMonitorGain,
+      sharedSetupTaken: json[_sharedTakenKey] == true,
       trackLevels: values(json['trackLevels']),
       pans: values(json['pans']),
       levels: levels,
@@ -1806,7 +1911,8 @@ class SettingsRepository {
         saved.laneOutputs.isEmpty &&
         saved.laneCounts.isEmpty &&
         setups.isEmpty &&
-        outputs.isEmpty) {
+        outputs.isEmpty &&
+        !saved.sharedSetupTaken) {
       return _store.remove(_mixSettingsKey);
     }
     return _store.setString(
@@ -1832,12 +1938,14 @@ class SettingsRepository {
         },
         'inputSetups': setups,
         'outputSetups': outputs,
+        if (saved.sharedSetupTaken) _sharedTakenKey: true,
       }),
     );
   }
 
   /// Reads one consistent mix and the selected device's setup.
   Future<StoredMixSettings> loadMixSettings(String device) async {
+    await _adoptSharedSetup(device);
     await _serializedWrite;
     final saved = await _readMixSettings();
     if (saved.legacyMonitorGain) {
@@ -2104,8 +2212,13 @@ class SettingsRepository {
   String _inputNameKey(String device, int input) => 'input_name.$device.$input';
 
   /// Loads the given name for [input] on [device], or `null` if it has none.
-  Future<String?> loadInputName({required String device, required int input}) =>
-      _store.getString(_inputNameKey(device, input));
+  Future<String?> loadInputName({
+    required String device,
+    required int input,
+  }) async {
+    await _adoptSharedSetup(device);
+    return await _store.getString(_inputNameKey(device, input));
+  }
 
   /// Saves the given [name] for [input] on [device].
   Future<void> saveInputName({
@@ -2140,8 +2253,13 @@ class SettingsRepository {
 
   /// Loads the given name for destination [bus] on [device], or `null` if it
   /// has none.
-  Future<String?> loadOutputName({required String device, required int bus}) =>
-      _store.getString(_outputNameKey(device, bus));
+  Future<String?> loadOutputName({
+    required String device,
+    required int bus,
+  }) async {
+    await _adoptSharedSetup(device);
+    return await _store.getString(_outputNameKey(device, bus));
+  }
 
   /// Saves the given [name] for destination [bus] on [device].
   Future<void> saveOutputName({
@@ -2171,6 +2289,7 @@ class SettingsRepository {
     required String device,
     required int inputCount,
   }) async {
+    await _adoptSharedSetup(device);
     await _serializedWrite;
     final setup = await _readInputSetup(device);
     return (
@@ -2671,6 +2790,7 @@ class _SavedMixSettings {
     Map<String, StoredInputSetup>? inputSetups,
     Map<String, StoredOutputSetup>? outputSetups,
     this.legacyMonitorGain = false,
+    this.sharedSetupTaken = false,
   }) : trackLevels = trackLevels ?? {},
        pans = pans ?? {},
        levels = levels ?? {},
@@ -2693,4 +2813,7 @@ class _SavedMixSettings {
 
   /// A pre-range live-input gain was read as unity and should be written back.
   final bool legacyMonitorGain;
+
+  /// An interface took over the setup saved for every interface (SEG-316).
+  final bool sharedSetupTaken;
 }

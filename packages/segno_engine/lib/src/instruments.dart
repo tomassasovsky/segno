@@ -121,19 +121,19 @@ bool _sampleValid(
   return true;
 }
 
-/// The pads the drum sampler has, mirroring the eight the native
-/// `le_impulse_param` order holds.
-const int kImpulsePads = 8;
+/// The most pads a device plays samples on, Impulse's eight (the native
+/// `LE_PADS_MAX`).
+const int kPadsMax = 8;
 
-/// The settings each drum sampler pad takes, in the native
+/// The settings each of Impulse's pads takes, in the native
 /// `le_impulse_param` order from `LE_IMP_PAD_INDEX(pad, 0)`.
 const int kImpulsePadFields = LE_IMP_PAD_FIELDS;
 
-/// One pad's sample for the drum sampler: the sample, interleaved, in
-/// exactly one of [int16] and [float32], the frames it plays from [start]
-/// to [end], and its transient [markers], where its slices start.
+/// One pad's sample, for Impulse or the Drum Sampler: the sample, interleaved,
+/// in exactly one of [int16] and [float32], the frames it plays from [start] to
+/// [end], and its transient [markers], where its slices start.
 @immutable
-final class ImpulseSample {
+final class PadSample {
   /// The sample of pad [pad] (0..7), of [channels] (1 or 2) channels at
   /// [sampleRate].
   const new({
@@ -179,7 +179,7 @@ final class ImpulseSample {
   /// rate, and a sample and markers the sample player would take.
   bool get isValid =>
       pad >= 0 &&
-      pad < kImpulsePads &&
+      pad < kPadsMax &&
       start.isFinite &&
       end.isFinite &&
       sampleRate > 0 &&
@@ -400,13 +400,17 @@ enum InstrumentDevice {
   /// `InstrumentHost.setInstrumentSamples` gives its slot.
   sampler(LE_INST_DEVICE_SAMPLER),
 
-  /// The drum sampler, for Impulse presets (`le_impulse_param`). It plays
-  /// the pad samples `InstrumentHost.setImpulseSamples` gives its slot.
+  /// The drum pads, for Impulse presets (`le_impulse_param`). They play the
+  /// pad samples `InstrumentHost.setPadSamples` gives their slot.
   impulse(LE_INST_DEVICE_IMPULSE),
 
   /// Several instruments side by side, for racks: it takes no values, and
   /// plays the chains `InstrumentHost.setInstrumentRack` gives its slot.
-  rack(LE_INST_DEVICE_RACK);
+  rack(LE_INST_DEVICE_RACK),
+
+  /// Live's Drum Sampler (`le_drum_sampler_param`). It plays the sample of
+  /// pad 0 `InstrumentHost.setPadSamples` gives its slot.
+  drumSampler(LE_INST_DEVICE_DRUM_SAMPLER);
 
   new(this.id);
 
@@ -426,6 +430,7 @@ enum InstrumentDevice {
     sampler => le_sampler_param.LE_SAMPLER_PARAMS.value,
     impulse => le_impulse_param.LE_IMPULSE_PARAMS.value,
     rack => 0,
+    drumSampler => le_drum_sampler_param.LE_DRUM_SAMPLER_PARAMS.value,
   };
 }
 
@@ -542,8 +547,8 @@ final class InstrumentRackChain {
   /// The zones a sample player plays.
   final List<InstrumentSampleZone> zones;
 
-  /// The pads' samples a drum sampler plays.
-  final List<ImpulseSample> samples;
+  /// The pads' samples Impulse or the Drum Sampler plays.
+  final List<PadSample> samples;
 
   /// The wavetables Wavetable's oscillators play, in their order; an empty
   /// one plays the built-in table.
@@ -576,7 +581,7 @@ final class InstrumentRackChain {
       !values.any((v) => v.isNaN) &&
       zones.length <= kSamplerZonesMax &&
       zones.every((zone) => zone.isValid) &&
-      samples.length <= kImpulsePads &&
+      samples.length <= kPadsMax &&
       samples.every((sample) => sample.isValid) &&
       wavetables.length <= 2 &&
       wavetables.every(_tableValid) &&

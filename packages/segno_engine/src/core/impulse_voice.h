@@ -1,5 +1,5 @@
 /*
- * impulse_voice.h — the drum sampler (SEG-109): Impulse's eight sample
+ * impulse_voice.h — the drum pads (SEG-109): Impulse's eight sample
  * pads, each played by one key (C3, D3, E3, F3, G3, A3, B3 and C4 in Live's
  * names: MIDI 60, 62, 64, 65, 67, 69, 71 and 72). A note plays its pad's
  * sample from its start at the pad's transpose, stretched by one of two
@@ -7,50 +7,23 @@
  * its volume and pan. Ten voices are shared by the pads, at most three on
  * one pad; pads 7 and 8 can choke each other.
  *
- * Real-time safe like the other devices but for one handover: the samples
- * (le_impulse_begin_samples, _add_sample, _commit_samples) are copied and
- * allocated on the thread that sets them, and the audio thread takes a
- * committed set at its next render. The audio thread never frees: a set it
- * let go is handed back and freed by the setter's next call (or
- * le_impulse_free_samples).
+ * Real-time safe like the other devices but for the samples' handover
+ * (pad_samples.h).
  */
 #ifndef SEGNO_IMPULSE_VOICE_H
 #define SEGNO_IMPULSE_VOICE_H
 
-#include <stdatomic.h>
 #include <stdint.h>
 
+#include "pad_samples.h"
 #include "segno_engine_api.h" /* le_impulse_param, LE_IMPULSE_PARAMS */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define LE_IMP_PADS 8
+#define LE_IMP_PADS LE_PADS_MAX
 #define LE_IMP_VOICES 10
-/* zero frames kept after each channel's samples, so a reader that runs on
- * past the end reads silence */
-#define LE_IMP_PAD_FRAMES 4
-
-/* One pad's sample: where it plays, the sample channel by channel, and its
- * markers (the frames its slices start at, the last one its end). */
-typedef struct le_imp_sample {
-  int32_t pad;
-  double start, end; /* frames */
-  int32_t frames, channels;
-  int32_t rate;      /* the sample's rate, Hz */
-  int32_t is16;      /* 16-bit samples: `i16`, else `f32` */
-  const int16_t* i16[2]; /* frame 0 of each channel (the right = the left when mono) */
-  const float* f32[2];
-  const int32_t* markers;
-  int32_t marker_count;
-  void* mem; /* the allocation the channels and markers live in */
-} le_imp_sample;
-
-typedef struct le_imp_set {
-  int32_t count;
-  le_imp_sample samples[LE_IMP_PADS];
-} le_imp_set;
 
 /* A sample reader: its 32.32 position (frames), its step, and its gain and
  * the gain's step per sample. */
@@ -76,7 +49,7 @@ typedef struct le_imp_voice {
   uint32_t origin;
   int32_t sounding; /* rendering */
   int32_t stolen;   /* fading out over its steal */
-  const le_imp_sample* sample;
+  const le_pad_sample* sample;
   float velocity;
   /* the player: the reader playing (a) and the one fading out (b) */
   le_imp_reader a, b;
@@ -113,13 +86,7 @@ typedef struct le_impulse {
   uint64_t* start_clock;
   uint64_t clock; /* samples rendered */
   le_imp_voice voices[LE_IMP_VOICES];
-  /* ---- the samples: kept across inits (the first init needs them zeroed,
-   * as le_rt_alloc gives them) ---- */
-  le_imp_set* live;               /* audio thread: the set notes play */
-  le_imp_set* old;                /* audio thread: the set fading voices still read */
-  _Atomic(le_imp_set*) pending;   /* setter -> audio: committed, not taken */
-  _Atomic(le_imp_set*) retired;   /* audio -> setter: let go, to free */
-  le_imp_set* building;           /* setter: begun, not committed */
+  le_pad_samples samples; /* kept across inits */
 } le_impulse;
 
 float le_impulse_default(int32_t param);
@@ -127,17 +94,6 @@ float le_impulse_clamp(int32_t param, float value);
 /* Resets everything but the samples. */
 int32_t le_impulse_init(le_impulse* d, int32_t sample_rate);
 void le_impulse_set_values(le_impulse* d, const float* values);
-
-/* The setter's calls (le_engine_begin_impulse_samples & co.): 0, or -1 on
- * bad arguments, -2 out of memory. */
-int32_t le_impulse_begin_samples(le_impulse* d);
-int32_t le_impulse_add_sample(le_impulse* d, const double* zone, const int16_t* int16,
-                              const float* float32, int32_t frames, int32_t channels,
-                              int32_t sample_rate, const int32_t* markers,
-                              int32_t marker_count);
-int32_t le_impulse_commit_samples(le_impulse* d);
-/* Frees every set, with no audio thread running (the engine's teardown). */
-void le_impulse_free_samples(le_impulse* d);
 
 int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t velocity,
                            int chord);
