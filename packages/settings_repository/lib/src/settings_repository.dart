@@ -409,6 +409,28 @@ class SettingsRepository {
     return migrated;
   }
 
+  /// The record offset saved while every interface had one name (SEG-316),
+  /// for a [device] that has none of its own at this profile and no loopback
+  /// to measure one through; `null` when it has its own, a 0 included, or
+  /// none was saved.
+  Future<int?> loadSharedLatencyOffsetFrames({
+    required String device,
+    required int sampleRate,
+    required int bufferFrames,
+  }) async {
+    final own = await loadLatencyOffsetFrames(
+      device: device,
+      sampleRate: sampleRate,
+      bufferFrames: bufferFrames,
+    );
+    if (own != null) return null;
+    return await loadLatencyOffsetFrames(
+      device: _sharedInterface,
+      sampleRate: sampleRate,
+      bufferFrames: bufferFrames,
+    );
+  }
+
   /// Saves the record-offset (frames) for the given device profile.
   Future<void> saveLatencyOffsetFrames({
     required String device,
@@ -1562,7 +1584,8 @@ class SettingsRepository {
   /// saved under [_sharedInterface]: input trims, pans and pairs, output
   /// settings, outputs switched off, and the inputs' and outputs' names. All
   /// in one write, in place of anything older [device] had. Not the record
-  /// offset, which is measured again.
+  /// offset, which is measured again; an interface that cannot measure it
+  /// reads the old one ([loadSharedLatencyOffsetFrames]).
   ///
   /// The mix says itself that this is done, so putting an earlier mix back
   /// also puts this back. The old values stay: an update that is rolled back

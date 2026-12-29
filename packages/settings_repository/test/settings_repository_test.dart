@@ -2611,6 +2611,22 @@ void main() {
       }
     });
 
+    test('lends its record offset until an interface has its own', () async {
+      Future<int?> offset() => repository.loadSharedLatencyOffsetFrames(
+        device: 'UMC1820',
+        sampleRate: 48000,
+        bufferFrames: 64,
+      );
+      expect(await offset(), 480);
+      await repository.saveLatencyOffsetFrames(
+        device: 'UMC1820',
+        sampleRate: 48000,
+        bufferFrames: 64,
+        frames: 0,
+      );
+      expect(await offset(), isNull);
+    });
+
     test('whichever value is read first', () async {
       expect(
         await repository.loadOutputName(device: 'Scarlett', bus: 1),
