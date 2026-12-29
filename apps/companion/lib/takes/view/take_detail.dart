@@ -74,11 +74,17 @@ class const TakeDetailView({
 }
 
 class _TakeDetailViewState extends State<TakeDetailView> {
+  bool? _isShown;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final isShown = TickerMode.valuesOf(context).enabled;
+    // What build selects from the cubits ends up here too.
+    if (isShown == _isShown) return;
+    _isShown = isShown;
     final edited = context.read<EditedCubit>();
-    if (TickerMode.valuesOf(context).enabled) {
+    if (isShown) {
       // Back from Edit, maybe.
       unawaited(edited.refresh());
     } else {

@@ -26,6 +26,13 @@ class ScriptedEdits extends Fake implements EditRepository {
   /// Whether a file is missing.
   bool isMissingFile = false;
 
+  /// What reading the saved edit, and a picture, wait for.
+  Future<void> Function() onOpen = () async {};
+  Future<void> Function() onPicture = () async {};
+
+  /// How often the saved edit was read.
+  int opens = 0;
+
   final List<TakeEdit> saved = [];
   final List<({TakeEdit edit, double from, EditLoop? loop, bool click})>
   played = [];
@@ -47,8 +54,12 @@ class ScriptedEdits extends Fake implements EditRepository {
 
   @override
   Future<TakeEdit?> open(EditSource source) async {
+    opens++;
     if (isUnreadable) throw EditDocumentException(source.takeId);
-    return edit;
+    // What is saved while it reads comes too late.
+    final read = edit;
+    await onOpen();
+    return read;
   }
 
   @override
@@ -66,7 +77,11 @@ class ScriptedEdits extends Fake implements EditRepository {
     TakeEdit edit, {
     required int track,
     bool dry = false,
-  }) async => pictureOf(track, dry: dry);
+  }) async {
+    final picture = pictureOf(track, dry: dry);
+    await onPicture();
+    return picture;
+  }
 
   @override
   Future<void> prepare(TakeEdit edit) async => _open(edit);

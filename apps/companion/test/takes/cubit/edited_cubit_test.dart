@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/takes/cubit/edited_cubit.dart';
 import 'package:edit_repository/edit_repository.dart';
@@ -14,6 +16,23 @@ void main() {
 
     /// Eight parts, of which the first is one time round of ten seconds.
     final edit = asPlayed(drawnFiles()).cutPart(0);
+
+    /// [edit] with the tracks at [tracks] heard without their pedals.
+    TakeEdit withDry(TakeEdit edit, Set<int> tracks) => edit.copyWith(
+      columns: [
+        for (final column in edit.columns)
+          column.copyWith(
+            cells: [
+              for (final (track, cell) in column.cells.indexed)
+                EditCell(
+                  on: cell.on,
+                  from: cell.from,
+                  dry: tracks.contains(track),
+                ),
+            ],
+          ),
+      ],
+    );
 
     setUp(() {
       takes = ScriptedTakes()
@@ -72,17 +91,7 @@ void main() {
 
     blocTest<EditedCubit, EditedState>(
       'draws a track also without its effects where it is heard so',
-      setUp: () => edits.edit = edit.copyWith(
-        columns: [
-          for (final column in edit.columns)
-            column.copyWith(
-              cells: [
-                for (final (track, cell) in column.cells.indexed)
-                  EditCell(on: cell.on, from: cell.from, dry: track == 2),
-              ],
-            ),
-        ],
-      ),
+      setUp: () => edits.edit = withDry(edit, {2}),
       build: build,
       act: (_) => pumpEventQueue(),
       verify: (cubit) {
@@ -90,6 +99,33 @@ void main() {
         expect(cubit.state.trouble, isNull);
       },
     );
+
+    test('draws one track at a time, and each only once', () async {
+      final drawing = Completer<void>();
+      final drawn = <int>[];
+      edits =
+          WritingEdits(
+              take: drawnFiles(),
+              pictureOf: (track, {required dry}) {
+                drawn.add(track);
+                return const EditPicture(framesPerPeak: 1, peaks: [200]);
+              },
+            )
+            ..edit = withDry(edit, {1})
+            ..onPicture = () => drawing.future;
+      final cubit = build();
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      edits.edit = withDry(edit, {1, 2});
+      unawaited(cubit.refresh());
+      await pumpEventQueue();
+      expect(drawn, [1]);
+
+      drawing.complete();
+      await pumpEventQueue();
+      expect(drawn, [1, 2]);
+      expect(cubit.state.dry.keys, [1, 2]);
+    });
 
     group('play', () {
       blocTest<EditedCubit, EditedState>(
@@ -195,6 +231,41 @@ void main() {
         },
         verify: (cubit) => expect(cubit.state.trouble, EditedTrouble.unkept),
       );
+
+      blocTest<EditedCubit, EditedState>(
+        'says so no more once a later change is saved',
+        setUp: () => edits.isFull = true,
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          cubit.turn(1, .5);
+          await cubit.release();
+          edits.isFull = false;
+          cubit.turn(1, .25);
+          await cubit.release();
+        },
+        verify: (cubit) => expect(cubit.state.trouble, isNull),
+      );
+
+      for (final (moment, isDown) in [('before', false), ('during', true)]) {
+        blocTest<EditedCubit, EditedState>(
+          'stays when the edit was read $moment it',
+          build: build,
+          act: (cubit) async {
+            await pumpEventQueue();
+            final reading = Completer<void>();
+            edits.onOpen = () => reading.future;
+            if (isDown) cubit.turn(1, .5);
+            final refresh = cubit.refresh();
+            if (!isDown) cubit.turn(1, .5);
+            await cubit.release();
+            reading.complete();
+            await refresh;
+          },
+          verify: (cubit) =>
+              expect(cubit.state.edit, edit.mixTrack(1, level: .5)),
+        );
+      }
 
       test('is saved when the page closes under the finger', () async {
         final cubit = build();
