@@ -671,10 +671,13 @@ PedalColor _colorOf(
 bool clearable(Track track) =>
     track.hasContent || track.isCapturing || track.canRedo;
 
-/// Whether Custom puts Record / Play on [button]'s press.
-bool _recordsInCustom(ControlState overlay, PedalButton button) =>
-    overlay.pedalSetup.customFor(button, bank: overlay.activeBank).press ==
-    const CommandAction(ControlCommand.recordPlay);
+/// Whether Custom puts Record / Play on [button]: its Press, or its Hold with
+/// no Press assigned.
+bool _recordsInCustom(ControlState overlay, PedalButton button) {
+  final pair = overlay.pedalSetup.customFor(button, bank: overlay.activeBank);
+  return (pair.press ?? pair.hold) ==
+      const CommandAction(ControlCommand.recordPlay);
+}
 
 /// [colour] at half its value, about a fifth of the light once the board
 /// applies its gamma.
@@ -854,22 +857,26 @@ Set<PedalButton> switchesOff(
   TempoState tempoSettings = const TempoState(),
 }) {
   final mode = overlay.mode;
-  // The track pedals whose recorded track [isOff] holds for. A first take
-  // still going in has nothing to switch yet.
-  Set<PedalButton> tracksOff(bool Function(Track) isOff) => {
-    for (final (slot, button) in kTrackSwitches.indexed)
-      if (looper.tracks.elementAtOrNull(overlay.bankBaseChannel + slot)
-          case final track?
-          when track.hasContent &&
-              track.state != TrackState.recording &&
-              isOff(track))
-        button,
-  };
   switch (mode) {
     case InteractionMode.fade:
-      return tracksOff((track) => !track.fade.attenuated);
+      // A first take still going in has nothing to fade yet.
+      return {
+        for (final (slot, button) in kTrackSwitches.indexed)
+          if (looper.tracks.elementAtOrNull(overlay.bankBaseChannel + slot)
+              case final track?
+              when track.hasContent &&
+                  track.state != TrackState.recording &&
+                  !track.fade.attenuated)
+            button,
+      };
     case InteractionMode.reverse:
-      return tracksOff((track) => !track.reversed);
+      final face = projectFootReverse(looper, bank: overlay.activeBank);
+      return {
+        for (final (slot, button) in kTrackSwitches.indexed)
+          if (face.trackAt(slot) case final track
+              when track.usable && !track.reversed)
+            button,
+      };
     case InteractionMode.fx:
       final face = projectFootFx(
         overlay,

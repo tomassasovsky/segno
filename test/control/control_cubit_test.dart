@@ -2979,12 +2979,43 @@ void main() {
         );
       });
 
+      test('Reverse on a pedal is dark while its track overdubs', () async {
+        await assign(
+          PedalButton.track1,
+          const ControlGesturePair(
+            press: TrackOperationAction(
+              operation: TrackOperation.reverse,
+              scope: FixedTrackScope(0),
+            ),
+          ),
+        );
+        Future<PedalStateFrame> at({required bool reversed}) async {
+          setEngine(
+            _tracksWith([
+              Track(
+                state: TrackState.overdubbing,
+                lengthFrames: 48000,
+                reversed: reversed,
+              ),
+            ]),
+          );
+          await pumpEventQueue();
+          return transport.lastFrame!;
+        }
+
+        expect((await at(reversed: false)).isLit(PedalButton.track1), isFalse);
+        expect((await at(reversed: true)).isOn(PedalButton.track1), isTrue);
+      });
+
       test('Record/Play shows the loop on whichever pedal it is', () async {
+        const recordPlay = CommandAction(ControlCommand.recordPlay);
         await assign(
           PedalButton.track2,
-          const ControlGesturePair(
-            press: CommandAction(ControlCommand.recordPlay),
-          ),
+          const ControlGesturePair(press: recordPlay),
+        );
+        await assign(
+          PedalButton.track3,
+          const ControlGesturePair(hold: recordPlay),
         );
         for (final (state, colour) in [
           (TrackState.recording, ledRed),
@@ -3006,6 +3037,11 @@ void main() {
             transport.lastFrame!.colorFor(PedalButton.track2),
             colour,
             reason: state.name,
+          );
+          expect(
+            transport.lastFrame!.colorFor(PedalButton.track3),
+            colour,
+            reason: '${state.name}, on the Hold alone',
           );
         }
       });

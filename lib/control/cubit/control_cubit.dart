@@ -5664,11 +5664,19 @@ class ControlCubit({
 
     // Empty tracks cannot fade or turn around, so only recorded scope members
     // count; at least one must hold material.
-    bool? everyRecorded(bool Function(Track) enabled) {
+    bool? everyFaded() {
       final scope = tracks.where(
-        (t) => t.hasContent && (enabled(t) || !firstTake(t)),
+        (t) => t.hasContent && (t.fade.attenuated || !firstTake(t)),
       );
-      return scope.isEmpty ? null : scope.every(enabled);
+      return scope.isEmpty ? null : scope.every((t) => t.fade.attenuated);
+    }
+
+    // A busy track cannot turn around, but one turned around still shows.
+    bool? everyReversed() {
+      final scope = projectFootReverse(looper, bank: 0).tracks.where(
+        (t) => channels.contains(t.channel) && (t.reversed || t.usable),
+      );
+      return scope.isEmpty ? null : scope.every((t) => t.reversed);
     }
 
     return switch (action) {
@@ -5680,12 +5688,9 @@ class ControlCubit({
       TrackOperationAction(operation: TrackOperation.solo) => everyTrack(
         (track) => track.solo,
       ),
-      TrackOperationAction(operation: TrackOperation.fade) => everyRecorded(
-        (track) => track.fade.attenuated,
-      ),
-      TrackOperationAction(operation: TrackOperation.reverse) => everyRecorded(
-        (track) => track.reversed,
-      ),
+      TrackOperationAction(operation: TrackOperation.fade) => everyFaded(),
+      TrackOperationAction(operation: TrackOperation.reverse) =>
+        everyReversed(),
       CommandAction(command: ControlCommand.recordPerformance) =>
         _performanceArmed,
       _ => null,
