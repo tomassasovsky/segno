@@ -180,16 +180,18 @@ void main() {
     expect(_floor(frame), '...#......');
   });
 
-  test('Fade and Reverse: a track faded out or turned around is full', () {
+  test('Fade and Reverse: a track turned around is full, and one that cannot '
+      'turn around while it overdubs is dark in Reverse', () {
     const looper = LooperState(
       tracks: [
         Track(state: TrackState.playing, lengthFrames: 48000, reversed: true),
         Track(channel: 1, state: TrackState.overdubbing, lengthFrames: 48000),
         Track(channel: 2, state: TrackState.recording, lengthFrames: 48000),
+        Track(channel: 3, state: TrackState.playing, lengthFrames: 48000),
       ],
     );
-    expect(_floor(_frame(looper, _in(InteractionMode.reverse))), '...##o....');
-    expect(_floor(_frame(looper, _in(InteractionMode.fade))), '..##oo..#.');
+    expect(_floor(_frame(looper, _in(InteractionMode.reverse))), '...##..o..');
+    expect(_floor(_frame(looper, _in(InteractionMode.fade))), '..##oo.o#.');
   });
 
   test('Mute: a stopped track is dark while it would not come back, and full '
