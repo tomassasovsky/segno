@@ -474,6 +474,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
     InteractionMode.transpose => 'transpose',
+    InteractionMode.quantize => 'quantize',
     InteractionMode.tempo => 'tempo',
     InteractionMode.bounce => 'bounce',
     InteractionMode.backing => 'backing',

@@ -37,7 +37,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page, from the approved drawing (#2374): in review. p6, the foot mode, is drawn and approved, and comes next. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p7` |
+| SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page: merged 2026-12-29 (#2411). p6, the foot mode with its note marks, from the approved drawing (#2374): in review. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p6` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Also merged: a footswitch for a whole track or input, which on a track also turns the effects its take brought. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
@@ -80,6 +80,24 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order | build | needs-merge | `feat/ableton-rack-chains` |
 
 ---
+
+## December 2026 Odd and random presses against the click and the tempo lock (SEG-320)
+
+`test_engine_click_storm.h` plays 46 written sequences and 12 random sessions
+in each of the five modes, and checks every frame: a click on every beat and
+nowhere else, a tempo that changes only when it is set, no press that moves the
+beat, a take that waited starting where it should. A failure prints its script.
+`SEGNO_STORM_SCRIPT="mode click tempo script"` runs one alone, and
+`SEGNO_STORM_SESSIONS=300` runs that many random sessions per mode. It runs at
+1 kHz without an external clock.
+
+It found two bugs, both fixed:
+
+- A tempo set or tapped while the first take recorded started the click at that
+  press, and it jumped when the loop closed. It counts from the take's start.
+- A tempo tapped after Undo had emptied the rig left the undone loop at its old
+  beat count, so Redo brought back a loop that clicked at the old tempo. A
+  typed tempo already recounted it.
 
 ## December 2026 The click stays on the loop's beat (SEG-318)
 

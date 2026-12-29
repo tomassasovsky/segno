@@ -1346,6 +1346,8 @@ class FakeSessionEngine
   @override
   Float32List readTrackVisual(int channel) => Float32List(0);
   @override
+  Float32List? readLoopNotes(int channel) => Float32List(0);
+  @override
   void dispose() {}
 
   /// Channels passed to [cancelArm], in call order.

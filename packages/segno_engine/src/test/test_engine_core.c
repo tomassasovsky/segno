@@ -42262,6 +42262,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
 #include "test_engine_click_lock.h"
+#include "test_engine_click_storm.h"
 #include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
@@ -42724,6 +42725,12 @@ int main(void) {
   SHARD(test_click_free_beat_goes_on);
   SHARD(test_click_first_loop_in_every_mode);
   SHARD(test_click_after_a_retime_of_a_beat_grid);
+  SHARD(test_storm_multi);
+  SHARD(test_storm_sync);
+  SHARD(test_storm_song);
+  SHARD(test_storm_band);
+  SHARD(test_storm_free);
+  SHARD(test_storm_replay);
   SHARD(test_shared_count_in_late_join_and_cancel);
   SHARD(test_shared_count_in_order_pcm_and_fifo);
   SHARD(test_shared_count_in_play_cancel_and_resume);

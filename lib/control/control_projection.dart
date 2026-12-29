@@ -24,6 +24,7 @@ import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_quantize.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
@@ -241,6 +242,13 @@ PedalTrackLed projectTrackLed(
               overlay.footTranspose.channels.contains(channel))
           ? PedalTrackLed.blue
           : PedalTrackLed.off;
+    case InteractionMode.quantize:
+      // Lit while the track is in the selection Undo and Clear move.
+      return (track != null &&
+              (track.hasContent || track.isCapturing) &&
+              overlay.footQuantize.channels.contains(channel))
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
     case InteractionMode.backing:
       // The track switches pick files here (`FootBackingProjection.lights`).
       return PedalTrackLed.off;
@@ -410,6 +418,7 @@ PedalStateFrame projectFrame(
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
@@ -528,6 +537,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
@@ -785,6 +795,16 @@ Set<PedalButton> modeJobs(
         for (final button in const [undo, clear])
           if (face.usable(button)) button,
       };
+    case InteractionMode.quantize:
+      final face = projectFootQuantize(
+        looper,
+        overlay.footQuantize,
+        bank: overlay.activeBank,
+      );
+      return {
+        for (final button in const [undo, clear])
+          if (face.usable(button)) button,
+      };
     case InteractionMode.multiply:
     case InteractionMode.divide:
       final face = projectFootLength(
@@ -986,6 +1006,7 @@ Set<PedalButton> switchesOff(
     case InteractionMode.record:
     case InteractionMode.mute:
     case InteractionMode.mixer:
+    case InteractionMode.quantize:
     case InteractionMode.peel:
     case InteractionMode.multiply:
     case InteractionMode.divide:

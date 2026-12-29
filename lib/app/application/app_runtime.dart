@@ -187,6 +187,7 @@ class AppRuntime {
         instruments: this.instruments,
       ),
       fadeSettings: fade,
+      loopQuantize: playback.loopQuantizeOwner,
       tunerSettings: tuner,
       transport: transport,
       pedal: pedal,

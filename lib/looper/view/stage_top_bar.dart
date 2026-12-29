@@ -16,6 +16,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/missing_beat.dart';
 import 'package:segno/looper/view/foot_mode_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
@@ -24,6 +25,7 @@ import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
+import 'package:segno/looper/view/stage_mode_reason.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_session_menu.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
@@ -83,6 +85,7 @@ class StageTopBar extends StatelessWidget {
     final locked = context.select<StageLockCubit, bool>(
       (cubit) => cubit.state.locked,
     );
+    final reason = StageModeReason.of(context);
     return Container(
       key: const Key('stage_top_bar'),
       height: height,
@@ -103,7 +106,8 @@ class StageTopBar extends StatelessWidget {
               child: _NarrowScale(
                 child: _BandRow(
                   locked: locked,
-                  message: StageNoticeMessage.shows(context),
+                  reason: reason,
+                  message: reason != null || StageNoticeMessage.shows(context),
                   backing: StageBackingPill.roomOf(context),
                 ),
               ),
@@ -505,9 +509,13 @@ class _BandRow extends StatefulWidget {
     required this.locked,
     required this.message,
     required this.backing,
+    this.reason,
   });
 
   final bool locked;
+
+  /// Why the foot mode has nothing to act on, said while no notice shows.
+  final MissingBeat? reason;
 
   /// Whether a message shows.
   final bool message;
@@ -655,7 +663,15 @@ class _BandRowState extends State<_BandRow>
                     : _messageIn,
                 child: AbsorbPointer(
                   absorbing: widget.locked,
-                  child: const StageNoticeMessage(),
+                  child: StageNoticeMessage(
+                    standing: switch (widget.reason) {
+                      final reason? => StageModeReason(
+                        reason,
+                        key: ValueKey('reason_${reason.name}'),
+                      ),
+                      null => null,
+                    },
+                  ),
                 ),
               ),
             ),

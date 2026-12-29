@@ -1594,6 +1594,11 @@ static void test_clock_transport_first_take(void) {
     int beat = 12000;
     while (beat < 100000 && fabsf(click[beat]) < 1e-5f) ++beat;
     CHECK(abs(at + beat - 24000) <= 2);
+    /* The downbeat sounds, and the beats after the first stay on it. */
+    CHECK(ct_peak(click, 1280) > 0.05f);
+    beat += 12000;
+    while (beat < 100000 && fabsf(click[beat]) < 1e-5f) ++beat;
+    CHECK(abs(at + beat - 48000) <= 2);
     ct_send(e, &c, &m, 0xFC, 0);
     ct_run(e, &c, &m, 60000, NULL);
     CHECK(ct_state(e, 0) == LE_TRACK_RECORDING);

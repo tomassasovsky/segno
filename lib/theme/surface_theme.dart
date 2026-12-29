@@ -244,6 +244,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
         InteractionMode.reverse ||
         InteractionMode.speed ||
         InteractionMode.transpose ||
+        InteractionMode.quantize ||
         InteractionMode.tempo ||
         InteractionMode.bounce ||
         InteractionMode.backing ||

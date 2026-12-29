@@ -2248,6 +2248,15 @@ class FakeAudioEngine
     return visual;
   }
 
+  /// What [readLoopNotes] returns.
+  Float32List? loopNotes = Float32List(0);
+
+  @override
+  Float32List? readLoopNotes(int channel) {
+    calls.add('readLoopNotes');
+    return loopNotes;
+  }
+
   /// Descriptors returned by [scanResults] once a scan has begun.
   List<PluginDescriptor> pluginScanResults = const [];
 
