@@ -161,25 +161,16 @@ static float rdx_filter_run(const rdx_filter* f, float (*z)[2], float x) {
 
 /* ---- the clock ---- */
 
-static double rdx_bessel(double x) {
-  double sum = 1.0, term = 1.0;
-  for (int k = 1; k < 64 && term > 1e-17 * sum; ++k) {
-    term *= (x * 0.5 / k) * (x * 0.5 / k);
-    sum += term;
-  }
-  return sum;
-}
-
 /* A windowed sinc 62 frames long, as the interpolator takes it: every phase
  * adds up to 1; and its running sum, which is the band-limited step. */
 static void rdx_tables(redux* d) {
   enum { POINTS = 2 * RDX_HALF + 1 };
   double s[POINTS], sum[RDX_PHASES] = {0.0}, step[POINTS];
-  const double beta = 9.53315284, top = rdx_bessel(beta);
+  const double beta = 9.53315284, top = fx_bessel(beta);
   for (int m = 0; m < POINTS; ++m) {
     const double at = (double)(m - RDX_HALF) / RDX_HALF;
     const double z = RDX_PI * (double)(m - RDX_HALF) / RDX_PHASES;
-    s[m] = rdx_bessel(beta * sqrt(1.0 - at * at)) / top * (m == RDX_HALF ? 1.0 : le_sin(z) / z);
+    s[m] = fx_bessel(beta * sqrt(1.0 - at * at)) / top * (m == RDX_HALF ? 1.0 : le_sin(z) / z);
     if (m < POINTS - 1) sum[m % RDX_PHASES] += s[m];
   }
   step[RDX_HALF] = 0.5;
@@ -391,6 +382,11 @@ static void rdx_process(void* p, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t rdx_latency(int32_t sample_rate, const float* v) {
+  (void)sample_rate;
+  return v[LE_IFX_RDX_ECO] == 0.0f ? 64 : 0;
+}
+
 const le_inst_fx le_ifx_redux = {
     .id = LE_INST_FX_REDUX,
     .params = LE_IFX_RDX_PARAMS,
@@ -401,4 +397,5 @@ const le_inst_fx le_ifx_redux = {
     .set_values = rdx_set_values,
     .reset = rdx_reset,
     .process = rdx_process,
+    .latency = rdx_latency,
 };

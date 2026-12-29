@@ -19,6 +19,7 @@
 
 #include "engine_core.h"     /* le_push */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_private.h"  /* le_engine, le_track, le_lane, load/store_i32 */
 #include "rt_alloc.h"        /* le_rt_alloc: the imported live slot */
 #include "segno_engine_api.h"
@@ -41,9 +42,9 @@ int32_t le_engine_export_track(le_engine* engine, int32_t channel, float* out,
   if (n > max_frames) n = max_frames;
   if (n <= 0) return 0;
   const int live = load_i32(&ln->a_live);
-  if (ln->pool[live] == NULL) return 0;
-  memcpy(out, ln->pool[live], (size_t)n * sizeof(float));
-  return n;
+  return le_slot_read(engine, channel, 0, live, LE_SLOT_CLEAN, 0, n, out, 1)
+             ? n
+             : 0;
 }
 
 int32_t le_engine_export_track_lane(le_engine* engine, int32_t channel,
@@ -58,10 +59,11 @@ int32_t le_engine_export_track_lane(le_engine* engine, int32_t channel,
   if (n > max_frames) n = max_frames;
   if (n <= 0) return 0;
   const int live = load_i32(&ln->a_live);
-  if (ln->pool[live] == NULL) return 0;
   const uint32_t rev = atomic_load_explicit(
       &engine->tracks[channel].a_audio_rev, memory_order_acquire);
-  memcpy(out, ln->pool[live], (size_t)n * sizeof(float));
+  if (!le_slot_read(engine, channel, lane, live, LE_SLOT_CLEAN, 0, n, out, 1)) {
+    return 0;
+  }
   if (lane == 0 && n == load_i32(&ln->a_len)) {
     engine->perf.exported_slot[channel] = live;
     engine->perf.exported_rev[channel] = rev;
@@ -144,6 +146,7 @@ int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel,
   if (fresh == NULL) return LE_ERR_INVALID;
   /* #1143: the live slot's PCM changes under a possibly staged identity. */
   le_forget_slot_images(engine, channel);
+  le_own_drop(engine, channel, live);
   memcpy(fresh, pcm, span * sizeof(float));
   le_retire_buffer(engine, ln->pool[live]);
   ln->pool[live] = fresh;
@@ -356,13 +359,24 @@ int32_t le_engine_export_layer(le_engine* engine, int32_t channel, int32_t lane,
       t, ordinal, load_i32(&ln->a_live), load_i32(&ln->a_len), &n);
   if (slot < 0) return LE_ERR_INVALID;
   if (n <= 0) return 0;
-  if (ln->pool[slot] == NULL) return 0;
+  const int32_t held = le_slot_frames(engine, channel, lane, slot);
+  if (held == 0) return 0;
   /* Never read past the slot: an image shorter than its entry names is torn. */
-  if (ln->pool_cap[slot] < n) return LE_ERR_INVALID;
+  if (held < n) return LE_ERR_INVALID;
   if (max_frames == 0) return n; /* the size query (#1168) */
   if (n > max_frames) n = max_frames;
-  memcpy(out, ln->pool[slot], (size_t)n * sizeof(float));
-  return n;
+  return le_slot_read(engine, channel, lane, slot, LE_SLOT_CLEAN, 0, n, out, 1)
+             ? n
+             : 0;
+}
+
+/* The first [n] frames of a slot's heard image as (L, R) pairs. */
+static int le_export_pairs(const le_engine* engine, int32_t channel,
+                           int32_t lane, int32_t slot, int32_t n, float* out) {
+  return le_slot_read(engine, channel, lane, slot, LE_SLOT_HEARD_L, 0, n, out,
+                      2) &&
+         le_slot_read(engine, channel, lane, slot, LE_SLOT_HEARD_R, 0, n,
+                      out + 1, 2);
 }
 
 int32_t le_engine_export_layer_heard(le_engine* engine, int32_t channel,
@@ -378,20 +392,14 @@ int32_t le_engine_export_layer_heard(le_engine* engine, int32_t channel,
   const int32_t slot = le_layer_slot_for_ordinal(
       t, ordinal, load_i32(&ln->a_live), load_i32(&ln->a_len), &n);
   if (slot < 0) return LE_ERR_INVALID;
-  float* pl;
-  float* pr;
-  if (n <= 0 || ln->pool[slot] == NULL ||
-      !le_heard_planes(engine, channel, lane, slot, &pl, &pr)) {
+  const int32_t held = le_slot_frames(engine, channel, lane, slot);
+  if (n <= 0 || held == 0 || !le_slot_heard(engine, channel, lane, slot)) {
     return 0;
   }
-  if (ln->pool_cap[slot] < n) return LE_ERR_INVALID;
+  if (held < n) return LE_ERR_INVALID;
   if (max_frames == 0) return n;
   if (n > max_frames) n = max_frames;
-  for (int32_t f = 0; f < n; ++f) {
-    out[2 * f] = pl[f];
-    out[2 * f + 1] = pr[f];
-  }
-  return n;
+  return le_export_pairs(engine, channel, lane, slot, n, out) ? n : 0;
 }
 
 int32_t le_engine_export_track_lane_heard(le_engine* engine, int32_t channel,
@@ -406,17 +414,41 @@ int32_t le_engine_export_track_lane_heard(le_engine* engine, int32_t channel,
   if (n > max_frames) n = max_frames;
   if (n <= 0) return 0;
   const int live = load_i32(&ln->a_live);
-  float* pl;
-  float* pr;
-  if (ln->pool[live] == NULL ||
-      !le_heard_planes(engine, channel, lane, live, &pl, &pr)) {
-    return 0;
+  return le_export_pairs(engine, channel, lane, live, n, out) ? n : 0;
+}
+
+/* What an import into image [ordinal] of [t] waits for: no callback may be
+ * reading the track's buffers, and nothing in flight may name its slots. */
+static int32_t le_import_ready(le_engine* engine, le_track* t) {
+  /* A queued shrink still owns its old buffers until the callback finishes
+   * the complete block. EMPTY alone cannot release that lifetime. */
+  if (engine->lane_growth_command > atomic_load_explicit(
+        &engine->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
+  if (load_i32(&t->a_state) != LE_TRACK_EMPTY) return LE_ERR_INVALID;
+  if (t->state_cmds_posted >
+      atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
+    return LE_ERR_INVALID;
   }
-  for (int32_t f = 0; f < n; ++f) {
-    out[2 * f] = pl[f];
-    out[2 * f + 1] = pr[f];
+  /* A Bounce in flight (#1202) names this track's slots until the drain
+   * files it (see le_bounce_busy); session loads retry. */
+  if (t->bounce_inflight) return LE_ERR_INVALID;
+  return LE_OK;
+}
+
+/* Activates the lanes below [count] that are not yet: a grown lane takes its
+ * standard record route (input == lane index). Never resets a lane already
+ * being filled. */
+static void le_import_grow_lanes(le_engine* engine, int32_t channel,
+                                 int32_t count) {
+  le_track* t = &engine->tracks[channel];
+  if (count <= le_lanes_active(t)) return;
+  for (int32_t l = le_lanes_active(t); l < count; ++l) {
+    le_lane_reset(&t->lanes[l], l);
   }
-  return n;
+  atomic_store_explicit(&t->lane_count, count, memory_order_release);
+  /* The lanes the track mixes from here (#1824, events.log 17). */
+  le_plog_push_ctrl(engine, (le_command){.code = LE_CMD_SET_LANE_COUNT,
+                                         .lanei = {channel, 0, count}});
 }
 
 int32_t le_engine_import_layer_heard(le_engine* engine, int32_t channel,
@@ -431,16 +463,9 @@ int32_t le_engine_import_layer_heard(le_engine* engine, int32_t channel,
   if (ordinal < 0 || ordinal >= LE_POOL_SLOTS || frames <= 0) {
     return LE_ERR_INVALID;
   }
-  /* le_engine_import_layer's own preconditions. */
-  if (engine->lane_growth_command > atomic_load_explicit(
-        &engine->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
   le_track* t = &engine->tracks[channel];
-  if (load_i32(&t->a_state) != LE_TRACK_EMPTY) return LE_ERR_INVALID;
-  if (t->state_cmds_posted >
-      atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
-    return LE_ERR_INVALID;
-  }
-  if (t->bounce_inflight) return LE_ERR_INVALID;
+  const int32_t ready = le_import_ready(engine, t);
+  if (ready != LE_OK) return ready;
   if (le_heard_attach_pending(engine, channel)) return LE_ERR_NOT_READY;
   if (lane >= le_lanes_active(t)) return LE_ERR_INVALID; /* not staged */
   le_lane* ln = &t->lanes[lane];
@@ -483,31 +508,11 @@ int32_t le_engine_import_layer(le_engine* engine, int32_t channel, int32_t lane,
    * stacks on the same numbering), so it must fit the pool (R1 cap). */
   if (ordinal < 0 || ordinal >= LE_POOL_SLOTS) return LE_ERR_INVALID;
   if (frames <= 0 || frames > engine->max_loop_frames) return LE_ERR_INVALID;
-  /* A queued shrink still owns its old buffers until the callback finishes
-   * the complete block. EMPTY alone cannot release that lifetime. */
-  if (engine->lane_growth_command > atomic_load_explicit(
-        &engine->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
   le_track* t = &engine->tracks[channel];
-  if (load_i32(&t->a_state) != LE_TRACK_EMPTY) return LE_ERR_INVALID;
-  if (t->state_cmds_posted >
-      atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
-    return LE_ERR_INVALID;
-  }
-  /* A Bounce in flight (#1202) names this track's slots until the drain
-   * files it (see le_bounce_busy); session loads retry. */
-  if (t->bounce_inflight) return LE_ERR_INVALID;
-  /* Activate the lane if this is the first layer landing on it; a grown lane
-   * takes its standard record route (input == lane index). Never reset a lane
-   * already being filled. */
-  if (lane >= le_lanes_active(t)) {
-    for (int32_t l = le_lanes_active(t); l <= lane; ++l) {
-      le_lane_reset(&t->lanes[l], l);
-    }
-    atomic_store_explicit(&t->lane_count, lane + 1, memory_order_release);
-    /* The lanes the track mixes from here (#1824, events.log 17). */
-    le_plog_push_ctrl(engine, (le_command){.code = LE_CMD_SET_LANE_COUNT,
-                                           .lanei = {channel, 0, lane + 1}});
-  }
+  const int32_t ready = le_import_ready(engine, t);
+  if (ready != LE_OK) return ready;
+  /* The first layer landing on a lane activates it. */
+  le_import_grow_lanes(engine, channel, lane + 1);
   /* A new take's first image: no span until le_engine_import_span (#1179). */
   if (lane == 0 && ordinal == 0) {
     store_i32(&t->a_import_span, 0);
@@ -521,6 +526,7 @@ int32_t le_engine_import_layer(le_engine* engine, int32_t channel, int32_t lane,
   int32_t want =
       ((frames + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
   if (want > engine->max_loop_frames) want = engine->max_loop_frames;
+  le_own_drop(engine, channel, ordinal);
   const int got = le_lane_ensure_slot(engine, ln, ordinal, want);
   if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;
   /* An imported image has no heard image (#1713): it plays clean. */
@@ -538,6 +544,54 @@ int32_t le_engine_import_layer(le_engine* engine, int32_t channel, int32_t lane,
   store_i32(&ln->a_len, frames);
   store_i32(&ln->a_recoverable, 1); /* #595: see le_engine_import_track_lane */
   engine->heard[channel][lane].import_ordinal = ordinal; /* #1713 */
+  return LE_OK;
+}
+
+int32_t le_engine_import_own(le_engine* engine, int32_t channel,
+                             int32_t ordinal, const le_own_source* src) {
+  if (engine == NULL || src == NULL) return LE_ERR_INVALID;
+  if (!atomic_load_explicit(&engine->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  if (channel < 0 || channel >= engine->track_count) return LE_ERR_INVALID;
+  if (ordinal < 0 || ordinal >= LE_POOL_SLOTS) return LE_ERR_INVALID;
+  if (src->lanes <= 0 || src->lanes > LE_MAX_LANES || src->rate <= 0 ||
+      src->frames <= 0 || src->frames > INT32_MAX - LE_OWN_MAX_TAPS ||
+      src->len <= 0 || src->len > engine->max_loop_frames ||
+      (src->rate == engine->sample_rate && src->frames == src->len)) {
+    return LE_ERR_INVALID;
+  }
+  for (int32_t l = 0; l < src->lanes; ++l) {
+    if (src->heard[l] != NULL && src->pcm[l] == NULL) return LE_ERR_INVALID;
+  }
+  le_track* t = &engine->tracks[channel];
+  const int32_t ready = le_import_ready(engine, t);
+  if (ready != LE_OK) return ready;
+  /* An attach in flight may still install into the live slot. */
+  if (le_heard_attach_pending(engine, channel)) return LE_ERR_NOT_READY;
+  struct le_own_image* img = le_own_make(engine, src);
+  if (img == NULL) return LE_ERR_CAPACITY;
+  le_import_grow_lanes(engine, channel, src->lanes);
+  if (ordinal == 0) { /* a new take, as in le_engine_import_layer */
+    store_i32(&t->a_import_span, 0);
+    store_i32(&t->a_import_anchor, 0);
+  }
+  /* The image takes the place of the slot's buffers on every lane. Retired,
+   * not freed: a block that emptied the track may still hold its live slot. */
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    le_lane* ln = &t->lanes[l];
+    (void)le_heard_match(engine, channel, l, ordinal, 0, LE_HEARD_RETIRE);
+    le_retire_buffer(engine, ln->pool[ordinal]);
+    ln->pool[ordinal] = NULL;
+    ln->pool_cap[ordinal] = 0;
+  }
+  le_forget_slot_images(engine, channel); /* #1143: slot content redefined */
+  le_own_publish(engine, channel, ordinal, img);
+  for (int32_t l = 0; l < src->lanes; ++l) {
+    store_i32(&t->lanes[l].a_len, src->len); /* staged */
+    if (src->pcm[l] != NULL) store_i32(&t->lanes[l].a_recoverable, 1);
+    engine->heard[channel][l].import_ordinal = -1; /* no layer of its own */
+  }
   return LE_OK;
 }
 
@@ -643,29 +697,23 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
       sim[depth - 1] = LE_HIST_PEEL;
     }
   }
-  /* A queued shrink still owns its old buffers until the callback finishes
-   * the complete block. EMPTY alone cannot release that lifetime. */
-  if (engine->lane_growth_command > atomic_load_explicit(
-        &engine->a_commands_published, memory_order_acquire)) return LE_ERR_INVALID;
   le_track* t = &engine->tracks[channel];
-  if (load_i32(&t->a_state) != LE_TRACK_EMPTY) return LE_ERR_INVALID;
-  if (t->state_cmds_posted >
-      atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
-    return LE_ERR_INVALID;
-  }
-  /* A Bounce in flight (#1202) names this track's slots until the drain
-   * files it (see le_bounce_busy); session loads retry. */
-  if (t->bounce_inflight) return LE_ERR_INVALID;
+  const int32_t ready = le_import_ready(engine, t);
+  if (ready != LE_OK) return ready;
   const int32_t lanes = le_lanes_active(t);
   if (load_i32(&t->lanes[0].a_len) <= 0) return LE_ERR_INVALID; /* unstaged */
   /* Every active lane must hold every image ordinal at that image's length
    * (the stacks are shared in lockstep) — reject a torn/partial
    * reconstruction rather than publish it: a slot shorter than its image
-   * would be read past by playback or export. */
-  for (int32_t l = 0; l < lanes; ++l) {
-    for (int32_t s = 0; s < images; ++s) {
-      if (t->lanes[l].pool[s] == NULL) return LE_ERR_INVALID;
-      if (t->lanes[l].pool_cap[s] < lens[s]) return LE_ERR_INVALID;
+   * would be read past by playback or export. An image at a rate of its own
+   * stands for exactly its length, on every lane. */
+  for (int32_t s = 0; s < images; ++s) {
+    const struct le_own_image* img = le_own_at(engine, channel, s);
+    if (img != NULL && img->len != lens[s]) return LE_ERR_INVALID;
+    for (int32_t l = 0; l < lanes; ++l) {
+      if (le_slot_frames(engine, channel, l, s) < lens[s]) {
+        return LE_ERR_INVALID;
+      }
     }
   }
   if (!le_import_fade_room(engine)) return LE_ERR_NOT_READY;
@@ -700,6 +748,11 @@ int32_t le_engine_finalize_history(le_engine* engine, int32_t channel,
    * Image 0 (#1143): imported PCM has no staged copy in a running capture, so
    * a stem that reaches it fails truthfully (323/0) rather than guessing. */
   le_forget_slot_images(engine, channel);
+  /* The history names no slot past its images: what an earlier session kept
+   * there at its own rate goes. */
+  for (int32_t s = images; s < LE_POOL_SLOTS; ++s) {
+    le_own_drop(engine, channel, s);
+  }
   le_publish_live_image(engine, t, live, 0, 0);
   le_track_forget_slot_keys(t); /* every slot was refilled */
   store_i32(&t->a_undo_depth, undo_count);

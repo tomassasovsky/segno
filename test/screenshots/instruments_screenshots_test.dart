@@ -67,6 +67,24 @@ void main() {
     await shoot(tester, 'page');
   }, skip: !rendersScreenshots);
 
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es_large', Locale('es'), true),
+  ]) {
+    testWidgets('effects that could not be loaded, $name', (tester) async {
+      await tester.runAsync(() => seedPenInstruments(rig));
+      await pumpInstruments(
+        tester,
+        rig,
+        locale: locale,
+        largeText: large,
+        effectsFailed: true,
+      );
+      expect(tester.takeException(), isNull);
+      await shoot(tester, 'effects_failed_$name');
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('add instrument (hSy26)', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
@@ -186,6 +204,27 @@ void main() {
     await popupFits(tester);
     await shoot(tester, 'key_editor');
   }, skip: !rendersScreenshots);
+
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es_large', Locale('es'), true),
+  ]) {
+    testWidgets('Back with unsaved edits, $name', (tester) async {
+      // The sheet lies over a page lighter than itself, so its shadow is drawn
+      // blurred, as the app draws it, and not as the test's solid block.
+      debugDisableShadows = false;
+      await tester.runAsync(seedBoardInput);
+      await pumpInstruments(tester, rig, locale: locale, largeText: large);
+      await openEditor(tester, 'keys');
+      await tapKey(tester, 'instruments_mapping_0');
+      await tapKey(tester, 'instruments_key_64');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await shoot(tester, 'editor_leave_$name');
+      debugDisableShadows = true;
+    }, skip: !rendersScreenshots);
+  }
 
   group('popups with more than fits', () {
     const remaps = [

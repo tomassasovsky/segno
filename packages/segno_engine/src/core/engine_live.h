@@ -7,8 +7,9 @@
  * track chain, at the levels the take plays back at (the capture trim, the
  * lane's level and pan). For that time the input leaves its ordinary path.
  * The state is le_live (engine_private.h); the mixer that records the track
- * chains as jobs (engine_mix_jobs.c) is the only one that carries a live
- * signal, so a block with one always takes it, with or without workers.
+ * chains as jobs (engine_mix_jobs.c, engine_mix_own_jobs.c) is the only one
+ * that carries a live signal, so a block with one always takes it, with or
+ * without workers.
  *
  * Audio thread only, except where noted; no allocation, no lock.
  */

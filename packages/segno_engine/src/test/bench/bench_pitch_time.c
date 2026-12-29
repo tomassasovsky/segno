@@ -9,7 +9,8 @@
  * Scenarios (each over --seconds of simulated audio at --rate / --period):
  *   baseline  le_engine_process with 8 tracks x {1, 8} lanes of --loop-seconds
  *             content PLAYING, per-period cost. The control everything else is
- *             added to.
+ *             added to. Then the same loops kept at 44.1 kHz and converted
+ *             as they play (SEG-288).
  *   head      the fractional read-head kernel (engine_read_head.h) over 8 and
  *             64 lanes at the five Speed factors and two tempo ratios, in a loop
  *             shaped like the mixer's lane loop; reported as the cost ADDED over
@@ -50,7 +51,8 @@
  * --part 1 or 2 runs half of the scenarios, so CI times the two halves on
  * two runners at once (#1771); each scenario is timed as in a whole run, and
  * each part judges the thresholds its scenarios measure. Part 1: baseline at
- * 1x and at the Speed factors, the pitch bridge, head and inline. Part 2:
+ * 1x, of loops at 44.1 kHz and at the Speed factors, the pitch bridge, head
+ * and inline. Part 2:
  * baseline with Pre chains (plain and transposed), render and memory.
  *
  * --wav DIR writes listening files before the timing (32-bit float WAV, one
@@ -77,6 +79,7 @@
 #include <sys/syscall.h>
 #endif
 
+#include "engine_own_rate.h"
 #include "engine_read_head.h"
 #include "segno_engine_api.h"
 #include "../../stretch/le_stretch.h"
@@ -336,6 +339,29 @@ typedef struct {
   int32_t period;
 } rig;
 
+/* The rate the own-rate rows' loops are kept at (SEG-288). */
+#define BENCH_OWN_RATE 44100
+
+/* How a rig holds its loops: at the device's rate, or as recorded at
+ * BENCH_OWN_RATE. */
+static int g_rig_own_rate;
+
+/* Track [t]'s loop as le_engine_import_own takes it, published. */
+static int rig_import_own(le_engine* e, int32_t t, int lanes, const float* src,
+                          int32_t frames, int32_t rate) {
+  le_own_source s;
+  memset(&s, 0, sizeof(s));
+  s.lanes = lanes;
+  s.frames = (int32_t)((int64_t)frames * BENCH_OWN_RATE / rate);
+  s.rate = BENCH_OWN_RATE;
+  s.len = frames;
+  for (int l = 0; l < lanes; ++l) s.pcm[l] = src; /* its first frames */
+  const int32_t lens[1] = {frames};
+  return le_engine_import_own(e, t, 0, &s) == LE_OK &&
+         le_engine_finalize_history(e, t, NULL, NULL, NULL, 0, 0, lens, 1) ==
+             LE_OK;
+}
+
 /* A rig with `chains` set gives every lane a two-entry Pre chain (filter,
  * drive): off 1x no print engages, so the chains run live on the callback
  * (#1179 Part 2a review, L-D2). */
@@ -355,7 +381,12 @@ static int rig_create_chains(rig* r, const bench_opts* o, int lanes_per_track,
   if (r->e == NULL) return 0;
   if (le_engine_configure(r->e, o->rate, 2, 2, frames) != LE_OK) return 0;
   for (int32_t t = 0; t < LE_MAX_TRACKS; ++t) {
-    for (int32_t l = 0; l < lanes_per_track; ++l) {
+    if (g_rig_own_rate &&
+        !rig_import_own(r->e, t, lanes_per_track, src, frames, o->rate)) {
+      fprintf(stderr, "import track %d at its own rate failed\n", t);
+      return 0;
+    }
+    for (int32_t l = 0; l < lanes_per_track && !g_rig_own_rate; ++l) {
       const int32_t rc = le_engine_import_track_lane(r->e, t, l, src, frames);
       if (rc != LE_OK) {
         fprintf(stderr, "import track %d lane %d failed: %d\n", t, l, rc);
@@ -1013,7 +1044,8 @@ int main(int argc, char** argv) {
          o.smoke ? " (smoke)" : "");
   if (o.part != 0) {
     printf("- part %d of 2: %s\n", o.part,
-           o.part == 1 ? "baseline at the Speed factors, bridge, head, inline"
+           o.part == 1 ? "baseline, of 44.1 kHz loops and at the Speed "
+                         "factors, bridge, head, inline"
                        : "baseline with Pre chains, render, memory");
   }
   printf("\n");
@@ -1044,6 +1076,16 @@ int main(int argc, char** argv) {
     print_row("8 tracks x 1 lane", base1);
     base8 = scenario_baseline(&o, 8, src, frames, 1, 1);
     print_row("8 tracks x 8 lanes", base8);
+    /* Every loop read through the filter that brings it to the device's rate
+     * (SEG-288, informational). */
+    g_rig_own_rate = 1;
+    for (int lanes = 1; lanes <= 8; lanes += 7) {
+      char label[64];
+      snprintf(label, sizeof(label), "8 tracks x %d lane%s of 44.1 kHz", lanes,
+               lanes > 1 ? "s" : "");
+      print_row(label, scenario_baseline(&o, lanes, src, frames, 1, 1));
+    }
+    g_rig_own_rate = 0;
     /* The same mixer at 1/2x, 4x and 8x (the Part 2a gate on the real mixer
      * path): every read through the head, decimated at 4x and 8x. */
     const int factors[3][2] = {{1, 2}, {4, 1}, {8, 1}};

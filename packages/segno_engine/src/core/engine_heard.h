@@ -52,6 +52,12 @@ int le_heard_track_has(const le_engine* e, int32_t ch, int32_t slot);
  * lane; a whole-track print takes its image as the part's material. */
 int le_heard_lane_plays(const le_engine* e, int32_t ch, int32_t l);
 
+/* Counts [d] (+1 or -1) slots of [h] holding an image, and the lanes
+ * holding one in the engine (a_heard_lanes) as [h] gains its first or loses
+ * its last. Either thread (the callback installs an attach). An image kept
+ * at its own rate counts with its planes (engine_own_rate.c). */
+void le_heard_slots_add(le_engine* e, le_heard* h, int32_t d);
+
 /* ---- control thread ---- */
 
 /* How le_heard_match lets go of planes it replaces or drops: at once (the
@@ -200,8 +206,7 @@ void le_heard_perf_armed(le_engine* e);
 /* Logs frame [i]'s writes for track [t] (see le_heard_rec). */
 static inline void le_heard_log_write(le_engine* e, int t, int32_t live,
                                       int32_t rec_w, int32_t wdub, float g,
-                                      float fb, int32_t shadow,
-                                      int32_t seam_w) {
+                                      float fb, int32_t seam_w) {
   le_heard_log* lg = &e->heard_log[t];
   if (lg->n >= LE_HEARD_LOG_CAP) {
     lg->dropped++;
@@ -213,7 +218,6 @@ static inline void le_heard_log_write(le_engine* e, int t, int32_t live,
   r->first = (uint8_t)e->heard_pass[t].fresh;
   e->heard_pass[t].fresh = 0;
   r->slot = (int16_t)live;
-  r->slot2 = (int16_t)shadow;
   r->a = rec_w;
   r->b = wdub;
   r->c = seam_w;
@@ -248,7 +252,7 @@ void le_heard_fold_held(le_engine* e, int32_t ch, const le_fold* fold,
 
 /* The seam fold (#728) of track [t]'s live slot over [len] by [F] frames,
  * made on its images (le_heard_op), and with [shadow] first the same fold of
- * its in-flight overdub shadow, as le_seam_fold_dub_shadow makes it. Kept
+ * its undo layers in flight, as le_seam_fold_dub_shadow makes it. Kept
  * out of the folds themselves so the plain mixer compiles as before. */
 void le_heard_seam_fold(le_engine* e, le_track* t, int32_t len, int32_t F,
                         int shadow);
@@ -261,12 +265,6 @@ void le_heard_seam_fold(le_engine* e, le_track* t, int32_t len, int32_t F,
 void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
                    const float* in, int ch_in, const float* in_trim,
                    uint32_t excluded);
-
-/* The block-start half of the punch-out drain (le_dub_run_copy) on the
- * images: copies [run] frames at [w0] between live and the shadow on every
- * lane holding both. */
-void le_heard_run_copy(le_engine* e, le_track* t, int32_t live, int32_t shadow,
-                       int32_t w0, int32_t run, int shadow_to_live);
 
 /* le_truncate_capture_tail's twin: zeroes the images' frames at the write
  * positions [pos] maps captured frames [from, to) to. Block start. */

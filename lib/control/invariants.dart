@@ -35,6 +35,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 /// Everything the spec predicates over: engine truth, the stored-intent
@@ -100,6 +101,14 @@ bool _sounding(Track t) =>
     !t.muted &&
     (t.state == TrackState.playing || t.state == TrackState.overdubbing);
 
+/// Whether [t] waits to start and the pedal shows it (Record and Mute mode,
+/// SEG-201).
+bool _startWait(ControlContext c, Track t) =>
+    t.wait == TrackWait.start &&
+    t.channel < PedalStateFrame.trackCount &&
+    (c.overlay.mode == InteractionMode.record ||
+        c.overlay.mode == InteractionMode.mute);
+
 /// The waiting Song or Band section the pedal shows (Record mode, and
 /// Band's Mute mode): the model's own fact (`songWaitingSection`), gated by
 /// mode and the wire.
@@ -120,7 +129,9 @@ bool _parked(LooperState s) =>
     !s.tracks.any(
       (t) =>
           t.hasContent &&
-          (t.state == TrackState.playing || t.state == TrackState.overdubbing),
+          (t.state == TrackState.playing ||
+              t.state == TrackState.overdubbing ||
+              t.wait == TrackWait.start),
     );
 
 /// The control-surface invariants, most fundamental first.
@@ -195,6 +206,7 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
@@ -279,7 +291,7 @@ final List<ControlInvariant> controlInvariants = [
       final available = pair.press != null || pair.hold != null;
       final lit = c.frame.isLit(button);
       // What is on lights, and what has no assignment is dark. Between the
-      // two a pedal may glow, or show the loop.
+      // two a pedal may be dim, or show the loop.
       if (c.pressed.contains(button) ||
           available && (c.physicalCustomStates[button] ?? false)) {
         if (!lit) return 'custom ${button.name} is on but its light is dark';
@@ -292,14 +304,28 @@ final List<ControlInvariant> controlInvariants = [
   // The Song queue the pedal shows is the engine's (#1077, #1323): the
   // waiting section reads green to play or red to record, its pill fills by
   // the engine's own progress, and nothing waits on the plate that the
-  // engine is not holding.
+  // engine is not holding. With no section waiting, the fill is the first
+  // track on the plate that waits to start (SEG-201), green too.
   ControlInvariant('song-queue-mirrors-engine', (c) {
     // On the Sessions face the frame's one fill is a hold to open's
     // ([sessions-fill-is-a-held-switch]); no waiting section is drawn there.
     if (c.overlay.mode == InteractionMode.sessions) return null;
-    final queued = _queuedSong(c);
     const perBank = ControlState.tracksPerBank;
     final base = c.overlay.activeBank * perBank;
+    final section = _queuedSong(c);
+    Track? start;
+    for (final t in c.looper.tracks) {
+      if (!_startWait(c, t)) continue;
+      if (t.channel != section &&
+          c.frame.trackLeds[t.channel] != PedalTrackLed.green) {
+        return 'track ${t.channel} waits to start and is not green';
+      }
+      if (t.channel >= base && t.channel < base + perBank) start ??= t;
+    }
+    final queued = section ?? start?.channel;
+    final share = section == null
+        ? start?.waitProgress ?? 0
+        : c.looper.transport.songQueueProgress;
     final onPlate = queued != null && queued >= base && queued < base + perBank;
     final button = onPlate
         ? PedalButton.values[PedalButton.track1.index + queued - base]
@@ -307,13 +333,11 @@ final List<ControlInvariant> controlInvariants = [
     if (c.frame.queuedButton != button) {
       return 'queued pill ${c.frame.queuedButton} != engine queue $button';
     }
-    final progress = onPlate
-        ? (c.looper.transport.songQueueProgress * 255).floor().clamp(0, 254)
-        : 0;
+    final progress = onPlate ? (share * 255).floor().clamp(0, 254) : 0;
     if (c.frame.queuedProgress != progress) {
       return 'queued fill ${c.frame.queuedProgress} != engine wait $progress';
     }
-    final colour = c.looper.transport.songQueueRecord
+    final colour = section != null && c.looper.transport.songQueueRecord
         ? PedalTrackLed.red
         : PedalTrackLed.green;
     if (queued != null && c.frame.trackLeds[queued] != colour) {
@@ -343,7 +367,8 @@ final List<ControlInvariant> controlInvariants = [
     if (c.overlay.mode != InteractionMode.mute) return null;
     final queued = _queuedSong(c);
     for (final t in c.looper.tracks) {
-      if (t.channel == queued) continue; // lit to say it is waiting (Band)
+      // Lit to say it is waiting.
+      if (t.channel == queued || _startWait(c, t)) continue;
       if (t.muted &&
           t.channel < c.frame.trackLeds.length &&
           c.frame.trackLeds[t.channel] != PedalTrackLed.off) {
@@ -417,12 +442,15 @@ final List<ControlInvariant> controlInvariants = [
     if (c.overlay.mode != InteractionMode.fx) return null;
     for (var ch = 0; ch < c.frame.trackLeds.length; ch++) {
       final bound = c.boundChains.containsKey(ch);
-      final on = bound
-          ? c.boundChains[ch] ?? false
-          : switch (_trackAt(c.looper, ch)) {
-              null => false,
-              final track => trackEffectsOn(track, c.looper.fxHeld),
-            };
+      // In Inputs no track LED speaks: the switches stand for inputs.
+      final on =
+          c.overlay.footFx.domain == FootMixerDomain.tracks &&
+          (bound
+              ? c.boundChains[ch] ?? false
+              : switch (_trackAt(c.looper, ch)) {
+                  null => false,
+                  final track => trackEffectsOn(track, c.looper.fxHeld),
+                });
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
         return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '
@@ -488,16 +516,12 @@ class ControlTransitionRule {
   final String? Function(LooperTransition t) check;
 }
 
-/// Whether the transport is HELD: no track is playing, recording, or
-/// overdubbing, so the engine's loop clock sits at the top. Deliberately
-/// wider than [_parked] (which ignores `recording` — a lone defining take
-/// reads as "parked" to the LEDs but the transport is very much active).
-bool _transportHeld(LooperState s) => !s.tracks.any(
-  (t) =>
-      t.state == TrackState.playing ||
-      t.state == TrackState.overdubbing ||
-      t.state == TrackState.recording,
-);
+/// Whether the transport is HELD: no track is playing, recording, overdubbing
+/// or waiting to start, so the engine's loop clock sits at the top.
+/// Deliberately wider than [_parked] (which ignores `recording` — a lone
+/// defining take reads as "parked" to the LEDs but the transport is very much
+/// active).
+bool _transportHeld(LooperState s) => !s.isPlaying;
 
 bool _running(Track t) =>
     t.state == TrackState.playing ||

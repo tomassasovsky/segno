@@ -23,6 +23,7 @@
 #include "engine_fx.h" /* le_fx_enable_force_bypass, le_fx_rack_reset */
 #include "engine_instruments.h"
 #include "engine_internal.h" /* le_plog_push */
+#include "engine_own_rate.h"
 #include "engine_prefault.h"
 #include "rt_alloc.h"
 
@@ -31,7 +32,7 @@
 int le_heard_track_has(const le_engine* e, int32_t ch, int32_t slot) {
   const int32_t n = le_lanes_active(&e->tracks[ch]);
   for (int32_t l = 0; l < n; ++l) {
-    if (le_heard_has(e, ch, l, slot)) return 1;
+    if (le_slot_heard(e, ch, l, slot)) return 1;
   }
   return 0;
 }
@@ -44,13 +45,10 @@ int le_heard_lane_plays(const le_engine* e, int32_t ch, int32_t l) {
     return 0;
   }
   const int32_t live = load_i32(&((le_engine*)e)->tracks[ch].lanes[l].a_live);
-  return le_heard_has(e, ch, l, live);
+  return le_slot_heard(e, ch, l, live);
 }
 
-/* Counts [d] (+1 or -1) slots of [h] holding an image, and the lanes
- * holding one in the engine (a_heard_lanes) as [h] gains its first or loses
- * its last. Either thread (the callback installs an attach). */
-static void le_heard_slots_add(le_engine* e, le_heard* h, int32_t d) {
+void le_heard_slots_add(le_engine* e, le_heard* h, int32_t d) {
   const int32_t was =
       atomic_fetch_add_explicit(&h->a_slots, d, memory_order_relaxed);
   if (was == 0 && d > 0) {
@@ -211,7 +209,7 @@ uint32_t le_heard_match_shadow(le_engine* e, int32_t ch, int32_t slot,
     const int32_t live = load_i32(&t->lanes[l].a_live);
     const le_heard* h = &e->heard[ch][l];
     const int attaching =
-        h->attach[0] != NULL && h->attach_slot == live &&
+        h->attach_slot == live &&
         h->attach_posted !=
             atomic_load_explicit(&((le_heard*)h)->a_attach_done,
                                  memory_order_acquire);
@@ -277,7 +275,9 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
   /* An attach not installed cannot be any more: every caller runs with no
    * callback and its command gone (configure re-initialises the ring), or
    * on a lane le_release_removed_lanes leaves alone while one is posted.
-   * Its planes are freed here and the counters start over. */
+   * Its planes are freed here and its counters start over. a_slots does not:
+   * what is left in it is the lane's part of images at their own rate
+   * (SEG-288), which go as a whole. */
   for (int p = 0; p < LE_HEARD_PLANES; ++p) {
     le_free_audio_buffer(e, h->attach[p]);
     h->attach[p] = NULL;
@@ -285,9 +285,6 @@ void le_heard_free_lane(le_engine* e, int32_t ch, int32_t l) {
   h->attach_slot = -1;
   h->attach_posted = 0;
   atomic_store_explicit(&h->a_attach_done, 0, memory_order_relaxed);
-  if (atomic_exchange_explicit(&h->a_slots, 0, memory_order_relaxed) > 0) {
-    atomic_fetch_sub_explicit(&e->a_heard_lanes, 1, memory_order_relaxed);
-  }
   h->mix = 0.0f; /* no callback runs */
 }
 
@@ -365,12 +362,13 @@ void le_heard_settle_attaches(le_engine* e) {
   for (int32_t ch = 0; ch < e->track_count; ++ch) {
     for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
       le_heard* h = &e->heard[ch][l];
-      if (h->attach[0] == NULL) continue;
+      if (h->attach_slot < 0) continue;
       if (h->attach_posted !=
           atomic_load_explicit(&h->a_attach_done, memory_order_acquire)) {
         continue;
       }
-      if (!atomic_load_explicit(&h->a_attach_ok, memory_order_relaxed)) {
+      if (h->attach[0] != NULL &&
+          !atomic_load_explicit(&h->a_attach_ok, memory_order_relaxed)) {
         /* Refused: the slot was no longer live, or already held an image.
          * The callback never saw these planes in the table. */
         for (int p = 0; p < LE_HEARD_PLANES; ++p) {
@@ -391,7 +389,7 @@ void le_heard_settle_attaches(le_engine* e) {
 int le_heard_attach_pending(const le_engine* e, int32_t ch) {
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const le_heard* h = &e->heard[ch][l];
-    if (h->attach[0] != NULL &&
+    if (h->attach_slot >= 0 &&
         h->attach_posted !=
             atomic_load_explicit(&h->a_attach_done, memory_order_acquire)) {
       return 1;
@@ -428,8 +426,8 @@ int32_t le_engine_heard_attach(le_engine* engine, int32_t channel,
   le_lane* ln = &t->lanes[lane];
   le_heard* h = &engine->heard[channel][lane];
   const int32_t live = load_i32(&ln->a_live);
-  if (le_heard_has(engine, channel, lane, live)) return LE_OK;
-  if (h->attach[0] != NULL) return LE_ERR_NOT_READY; /* one in flight */
+  if (le_slot_heard(engine, channel, lane, live)) return LE_OK;
+  if (h->attach_slot >= 0) return LE_ERR_NOT_READY; /* one in flight */
   /* The copy reads the clean take, so nothing may be writing it: a take
    * with content, not capturing, its last overdub pass retired (the drain
    * and a punch-out's fade both write the live slot under that flag). */
@@ -441,30 +439,36 @@ int32_t le_engine_heard_attach(le_engine* engine, int32_t channel,
     return LE_ERR_NOT_READY;
   }
   const int32_t len = load_i32(&ln->a_len);
-  const int32_t cap = ln->pool_cap[live];
-  if (ln->pool[live] == NULL || len <= 0 || cap < len) return LE_ERR_INVALID;
+  if (len <= 0 || le_slot_frames(engine, channel, lane, live) < len) {
+    return LE_ERR_INVALID;
+  }
   /* Only a take that sounds as its clean signal was heard as it: one with
    * a chain of its own sounds through that chain. */
   for (int32_t s = 0; s < load_i32(&ln->a_fx_count) && s < LE_FX_MAX; ++s) {
     if (load_i32(&ln->a_fx_type[s]) != LE_FX_NONE) return LE_ERR_INVALID;
   }
-  float* pl;
-  float* pr;
-  if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_INVALID;
   /* A dry take sounded as its clean signal, so that is what it was heard
-   * as, in both planes. Copying it faults the planes in. */
-  memcpy(pl, ln->pool[live], (size_t)len * sizeof(float));
-  memcpy(pr, ln->pool[live], (size_t)len * sizeof(float));
-  h->attach[0] = pl;
-  h->attach[1] = pr;
+   * as, in both planes. Copying it faults the planes in. A take at a rate of
+   * its own (SEG-288) needs no copy: the callback marks the lane. */
+  if (ln->pool[live] != NULL) {
+    const int32_t cap = ln->pool_cap[live];
+    float* pl;
+    float* pr;
+    if (!le_heard_alloc(cap, &pl, &pr)) return LE_ERR_INVALID;
+    memcpy(pl, ln->pool[live], (size_t)len * sizeof(float));
+    memcpy(pr, ln->pool[live], (size_t)len * sizeof(float));
+    h->attach[0] = pl;
+    h->attach[1] = pr;
+    h->cap[live] = cap; /* the planes' size, should the callback install
+                         * them */
+  }
   h->attach_slot = live;
-  h->cap[live] = cap; /* the planes' size, should the callback install them */
   const int32_t rc = le_push_cmd(
       engine, (le_command){.code = LE_CMD_HEARD_ATTACH,
                            .lanei = {channel, lane, live}});
   if (rc != LE_OK) {
-    le_rt_free(pl);
-    le_rt_free(pr);
+    le_rt_free(h->attach[0]);
+    le_rt_free(h->attach[1]);
     h->attach[0] = NULL;
     h->attach[1] = NULL;
     h->attach_slot = -1;
@@ -806,10 +810,12 @@ void le_heard_op(le_engine* e, le_track* t, le_heard_rec op) {
 void le_heard_seam_fold(le_engine* e, le_track* t, int32_t len, int32_t F,
                         int shadow) {
   const int16_t live = (int16_t)load_i32(&t->lanes[0].a_live);
-  if (shadow && t->dub_slot >= 0 && load_i32(&t->a_layer_in_flight)) {
+  const int32_t layers[2] = {t->dub_slot, t->dub_retire_slot};
+  for (int i = 0; shadow && i < 2 && load_i32(&t->a_layer_in_flight); ++i) {
+    if (layers[i] < 0) continue;
     le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_SHADOW_FOLD,
                                      .slot = live,
-                                     .slot2 = (int16_t)t->dub_slot,
+                                     .slot2 = (int16_t)layers[i],
                                      .a = len, .b = F});
   }
   le_heard_op(e, t, (le_heard_rec){.kind = LE_HEARD_REC_SEAM_FOLD,
@@ -917,14 +923,6 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
           hr[r->a] = wr;
         }
         if (r->b >= 0 && r->b < cap) {
-          /* Backup-on-write first, as the clean take's: the shadow keeps the
-           * pre-pass image. */
-          const int32_t d = r->slot2;
-          if (d >= 0 && d < LE_POOL_SLOTS && le_heard_plane(h, 0, d) != NULL &&
-              r->b < tr->lanes[l].pool_cap[d]) {
-            le_heard_plane(h, 0, d)[r->b] = hl[r->b];
-            le_heard_plane(h, 1, d)[r->b] = hr[r->b];
-          }
           hl[r->b] = hl[r->b] * r->fb + wl * r->g;
           hr[r->b] = hr[r->b] * r->fb + wr * r->g;
         }
@@ -942,33 +940,6 @@ void le_heard_post(le_engine* e, const le_fx_par* par, uint32_t b0,
     lg->n = 0;
   }
   le_heard_tail_post(e, par, in, ch_in, excluded);
-}
-
-void le_heard_run_copy(le_engine* e, le_track* t, int32_t live, int32_t shadow,
-                       int32_t w0, int32_t run, int shadow_to_live) {
-  if (atomic_load_explicit(&e->a_heard_lanes, memory_order_relaxed) == 0) {
-    return;
-  }
-  const int32_t ch = (int32_t)(t - e->tracks);
-  if (live < 0 || live >= LE_POOL_SLOTS || shadow < 0 ||
-      shadow >= LE_POOL_SLOTS) {
-    return;
-  }
-  const int32_t lanes = le_lanes_active(t);
-  for (int32_t l = 0; l < lanes; ++l) {
-    if (!le_heard_any(e, ch, l)) continue;
-    le_heard* h = &e->heard[ch][l];
-    for (int p = 0; p < LE_HEARD_PLANES; ++p) {
-      float* lb = le_heard_plane(h, p, live);
-      float* sb = le_heard_plane(h, p, shadow);
-      if (lb == NULL || sb == NULL) continue;
-      if (shadow_to_live) {
-        memcpy(lb + w0, sb + w0, (size_t)run * sizeof(float));
-      } else {
-        memcpy(sb + w0, lb + w0, (size_t)run * sizeof(float));
-      }
-    }
-  }
 }
 
 void le_heard_truncate(le_engine* e, le_track* t, int64_t from, int64_t to,
@@ -1000,13 +971,16 @@ void le_heard_attach_apply(le_engine* e, int32_t ch, int32_t l) {
   le_heard* h = &e->heard[ch][l];
   const int32_t slot = h->attach_slot;
   int ok = 0;
-  if (slot >= 0 && slot < LE_POOL_SLOTS && h->attach[0] != NULL &&
-      load_i32(&e->tracks[ch].lanes[l].a_live) == slot &&
-      le_heard_plane(h, 0, slot) == NULL) {
-    le_heard_plane_set(h, 0, slot, h->attach[0]);
-    le_heard_plane_set(h, 1, slot, h->attach[1]);
-    le_heard_slots_add(e, h, 1);
-    ok = 1;
+  if (slot >= 0 && slot < LE_POOL_SLOTS &&
+      load_i32(&e->tracks[ch].lanes[l].a_live) == slot) {
+    if (h->attach[0] == NULL) {
+      ok = le_own_attach(e, ch, slot, l); /* SEG-288 */
+    } else if (le_heard_plane(h, 0, slot) == NULL) {
+      le_heard_plane_set(h, 0, slot, h->attach[0]);
+      le_heard_plane_set(h, 1, slot, h->attach[1]);
+      le_heard_slots_add(e, h, 1);
+      ok = 1;
+    }
   }
   atomic_store_explicit(&h->a_attach_ok, ok, memory_order_relaxed);
   /* The only writer: one report per handled command (control posts the
