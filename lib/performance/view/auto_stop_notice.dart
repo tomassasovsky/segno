@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
@@ -17,7 +18,8 @@ import 'package:segno/performance/view/saved_notice_hold.dart';
 /// player's next touch, key, encoder, pedal or MIDI message
 /// ([IdleDimCubit.activities]); the others are said at once, or once
 /// the band's `SAVING` pill has gone ([SavedNoticeHold]). It is the one
-/// message such a take gets. A new take forgets a waiting one.
+/// message such a take gets, with the way to it in the Library. A new take
+/// forgets a waiting one.
 class PerformanceAutoStopNotice extends StatefulWidget {
   /// Creates a [PerformanceAutoStopNotice] around [child].
   const new({required this.child, super.key});
@@ -42,7 +44,7 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
   /// An idle or length-limit stop happens while no one is there, so it
   /// waits for the player's next touch, pedal or MIDI. Every other reason
   /// (the disk filled, the drive went) happens while they play: said now.
-  void _say(PerformanceStopReason reason) {
+  void _say(PerformanceStopReason reason, String path) {
     unawaited(_back?.cancel());
     _back = null;
     final notices = context.read<NoticesCubit>();
@@ -59,6 +61,10 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
           title: (l10n) => perfStoppedTitle(l10n, reason),
           // The other reasons say themselves what became of the take.
           body: unattended ? (l10n) => l10n.perfStoppedKept : null,
+          action: NoticeAction(
+            label: (l10n) => l10n.stageLibrary,
+            onPressed: () => unawaited(openLibrary(recording: path)),
+          ),
           explains: true,
         ),
       ),
@@ -82,10 +88,10 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
         listener: (context, state) {
           switch (state) {
             case PerformanceRecorderCompleted(
-              result: PerformanceRecordStoppedEarly(:final reason),
+              result: PerformanceRecordStoppedEarly(:final reason, :final path),
               discarded: false,
             ):
-              _say(reason);
+              _say(reason, path);
             case PerformanceRecorderArmed():
               unawaited(_back?.cancel());
               _back = null;

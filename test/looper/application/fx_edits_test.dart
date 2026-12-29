@@ -5,9 +5,32 @@ import 'package:segno/looper/application/fx_edits.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+
+/// An engine that takes no pedals on the track [refusedTrack].
+class _PickyEngine extends FakeAudioEngine {
+  int? refusedTrack;
+
+  @override
+  le.EngineResult setFxRecipe({
+    required le.FxOwner owner,
+    required le.FxRecipe recipe,
+    required int revision,
+    int channel = 0,
+    int lane = 0,
+  }) => channel == refusedTrack
+      ? le.EngineResult.invalid
+      : super.setFxRecipe(
+          owner: owner,
+          recipe: recipe,
+          revision: revision,
+          channel: channel,
+          lane: lane,
+        );
+}
 
 void main() {
   const track = FxDestination.recordedTrack(0);
@@ -18,6 +41,7 @@ void main() {
   const applied = FxEditStatus.applied;
   const refused = FxEditStatus.refused;
 
+  late _PickyEngine engine;
   late LooperRepository looper;
   late SettingsRepository settings;
   late FxChainPersistence persistence;
@@ -54,8 +78,9 @@ void main() {
   }
 
   setUp(() {
+    engine = _PickyEngine();
     looper = LooperRepository(
-      engine: FakeAudioEngine(),
+      engine: engine,
       ticker: const Stream<void>.empty(),
     )..startEngine(const EngineConfig());
     settings = SettingsRepository(store: FakeKeyValueStore());
@@ -145,7 +170,7 @@ void main() {
       persistence.reserveSessionLoad();
       expect((await edits.appendChoice(track, reverb)).status, refused);
       expect((await edits.removeEntry(address, 'a')).status, refused);
-      expect((await edits.clear(address)).status, refused);
+      expect((await edits.replaceBoard([address])).status, refused);
       expect(
         edits.addition(address, reverb, placement: FxPlacement.post),
         isNull,
@@ -165,7 +190,7 @@ void main() {
       expect(lit(), {'a'});
 
       persistence.cancelSessionLoad();
-      expect((await edits.clear(address)).status, applied);
+      expect((await edits.replaceBoard([address])).status, applied);
     },
   );
 
@@ -251,20 +276,32 @@ void main() {
     });
   });
 
-  group('clear', () {
+  group('an emptied board', () {
     test('takes every effect off, is saved, and can be put back', () async {
       put([pedal('a'), pedal('b')]);
-      final result = await edits.clear(address);
+      final result = await edits.replaceBoard([address]);
       expect(result.status, applied);
       expect(chain(), isEmpty);
       expect(await saved(), isEmpty);
 
-      await edits.restoreChain(address, result.before!, after: result.after!);
+      await edits.restoreChains(result.changes);
       expect(chain(), [pedal('a'), pedal('b')]);
     });
 
+    test('keeps every chain when one of them is not let through', () async {
+      put([pedal('a')]);
+      put([pedal('b')], at: other);
+      engine.refusedTrack = 1;
+      expect((await edits.replaceBoard([address, other])).status, refused);
+      expect(chain(), [pedal('a')]);
+      expect(chain(other), [pedal('b')]);
+    });
+
     test('of a chain with nothing on it writes nothing', () async {
-      expect((await edits.clear(address)).status, FxEditStatus.unchanged);
+      expect(
+        (await edits.replaceBoard([address])).status,
+        FxEditStatus.unchanged,
+      );
       expect(await settings.loadTrackFxChain(0), isNull);
     });
   });

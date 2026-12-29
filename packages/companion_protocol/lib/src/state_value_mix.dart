@@ -101,7 +101,7 @@ final class TransportInfo extends StateValue {
   /// Whether Play would start something.
   final bool canPlay;
 
-  /// Whether Stop would stop everything that plays.
+  /// Whether Stop would end something. It leaves a first take alone.
   final bool canStop;
 
   /// The tempo, or 0 when there is none.

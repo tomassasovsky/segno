@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/edit/edit.dart';
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/console_repository.dart';
 import 'package:edit_repository/edit_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,8 +104,55 @@ void main() {
         verify: (cubit) {
           expect(ready(cubit).notice, isNull);
           expect(ready(cubit).pictures, hasLength(8));
+          // Nobody knows whether something was played there.
+          expect(ready(cubit).isBlank((column: 1, track: drums)), isFalse);
+          expect(takes.lacking, isEmpty);
         },
       );
+
+      group('when the console has the take too', () {
+        setUp(
+          () => when(() => console.value<TakesInfo>(StateKeys.takes))
+              .thenReturn(
+                const TakesInfo([
+                  TakeItem(
+                    id: 'take-1',
+                    name: 'Paper Lanterns',
+                    seconds: 130,
+                    stems: StemsStatus.ready,
+                    bytes: 1,
+                  ),
+                ]),
+              ),
+        );
+
+        blocTest<EditCubit, EditState>(
+          'lets Takes get the tracks again after it cannot be opened',
+          setUp: () => edits.edit = null,
+          build: build,
+          act: open,
+          expect: () => [const EditUnavailable(EditHindrance.broken)],
+          verify: (_) => expect(takes.lacking, ['take-1']),
+        );
+
+        blocTest<EditCubit, EditState>(
+          'and after a file of it is missing',
+          setUp: () => edits.isMissingFile = true,
+          build: build,
+          act: open,
+          verify: (cubit) {
+            expect(cubit.state, isA<EditReady>());
+            expect(takes.lacking, ['take-1']);
+          },
+        );
+
+        blocTest<EditCubit, EditState>(
+          'and not when all of it is well',
+          build: build,
+          act: open,
+          verify: (_) => expect(takes.lacking, isEmpty),
+        );
+      });
     });
 
     group('change', () {
@@ -584,6 +634,53 @@ void main() {
           expect(takes.asked, isEmpty);
         },
       );
+
+      for (final halt in [DownloadHalt.gone, DownloadHalt.space]) {
+        blocTest<EditCubit, EditState>(
+          'takes the place of a download that ended for $halt',
+          setUp: () => takes.downloads(
+            TakeDownload(
+              takeId: 'take-2',
+              files: TakeFiles.mix,
+              bytes: 1,
+              total: 100,
+              halt: halt,
+            ),
+          ),
+          build: build,
+          act: (cubit) async {
+            await open(cubit);
+            cubit.tapSquare(square);
+          },
+          verify: (cubit) {
+            expect(ready(cubit).notice, isNull);
+            expect(takes.asked, [keys]);
+          },
+        );
+      }
+
+      blocTest<EditCubit, EditState>(
+        'does not take the place of another that waits',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          cubit
+            ..tapSquare(square)
+            ..tapSquare((column: 6, track: keys));
+          expect(ready(cubit).notice?.kind, EditNoticeKind.dryBusy);
+          expect(takes.asked, [keys]);
+          takes
+            ..have([
+              drawnTake(dry: {keys}),
+            ])
+            ..downloads(null);
+          await pumpEventQueue();
+        },
+        verify: (cubit) {
+          expect(cellOf(cubit, square).on, isTrue);
+          expect(cellOf(cubit, (column: 6, track: keys)).on, isFalse);
+        },
+      );
     });
 
     group('tapBar', () {
@@ -713,6 +810,40 @@ void main() {
             expect(edits.played.map((played) => played.from), [2.5, 0]),
       );
 
+      // 50 ms are a hundred frames.
+      for (final (name, length, left, isOver) in [
+        ('short', rate ~/ 2, 33, true),
+        ('short', rate ~/ 2, 150, false),
+        ('long', 600 * rate, 33, true),
+        ('long', 600 * rate, 5 * rate, false),
+      ]) {
+        final from = 1 - left / length;
+        blocTest<EditCubit, EditState>(
+          '${isOver ? 'begins again' : 'goes on'} $left frames before the end '
+          'of a $name column',
+          setUp: () => edits.edit = looseEdit(length: length),
+          build: build,
+          act: (cubit) async {
+            await open(cubit);
+            await cubit.play(from: from);
+          },
+          verify: (_) => expect(edits.played.single.from, isOver ? 0 : from),
+        );
+      }
+
+      blocTest<EditCubit, EditState>(
+        'can be stopped while the files are still opened',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          edits.opening = Completer<void>().future;
+          unawaited(cubit.play(from: 0));
+          expect(ready(cubit).isPlaying, isTrue);
+          await cubit.stop();
+        },
+        verify: (cubit) => expect(ready(cubit).isPlaying, isFalse),
+      );
+
       blocTest<EditCubit, EditState>(
         'says so when a file is missing',
         build: build,
@@ -784,6 +915,18 @@ void main() {
       build: () => PlayheadCubit(edits: edits),
       act: (cubit) => cubit.goTo(4),
       expect: () => [4.0],
+    );
+
+    blocTest<PlayheadCubit, double>(
+      'stays at its place in the take when that is trimmed',
+      build: () => PlayheadCubit(edits: edits),
+      act: (cubit) => cubit
+        ..keepIn((from: 0, to: 60))
+        ..goTo(.5)
+        ..keepIn((from: 20, to: 60))
+        ..keepIn((from: 20, to: 40))
+        ..keepIn((from: 35, to: 40)),
+      expect: () => [.5, .25, .5, 0],
     );
   });
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:companion/app/router/routes.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
 import 'package:companion/edit/cubit/playhead_cubit.dart';
+import 'package:companion/edit/grid/trim.dart';
 import 'package:companion/edit/view/edit_board.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -70,6 +71,11 @@ class const EditView({super.key}) extends StatelessWidget {
     _ => null,
   };
 
+  static FrameRange? _keptOf(EditState state) => switch (state) {
+    EditReady(hasLoops: false, :final edit) => edit.kept,
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) => MultiBlocListener(
     listeners: [
@@ -82,6 +88,14 @@ class const EditView({super.key}) extends StatelessWidget {
       BlocListener<EditCubit, EditState>(
         listenWhen: (before, now) => _placeOf(before) != _placeOf(now),
         listener: _follow,
+      ),
+      BlocListener<EditCubit, EditState>(
+        listenWhen: (before, now) => _keptOf(before) != _keptOf(now),
+        listener: (context, state) {
+          if (_keptOf(state) case final kept?) {
+            context.read<PlayheadCubit>().keepIn(kept);
+          }
+        },
       ),
     ],
     child: Scaffold(

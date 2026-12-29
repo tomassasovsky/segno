@@ -17,9 +17,6 @@ import 'package:segno/looper/model/shelf_pedal.dart';
 import 'package:segno/looper/model/sound_board.dart' show BoardTrails;
 import 'package:settings_repository/settings_repository.dart';
 
-/// What an edit made of one chain.
-typedef _ChainEdit = ({FxAddress address, FxEditResult result});
-
 /// The effect pedals, for the companion app: boards, knobs, the shelf and the
 /// commands on them.
 class FxArea extends BridgeArea {
@@ -30,6 +27,7 @@ class FxArea extends BridgeArea {
     required this._fxPersistence,
     required this._fxEdits,
     required FxCatalogueRepository fxCatalogue,
+    required this._undo,
     required LogSink log,
   }) : _sounds = EffectSounds(
          settings: settings,
@@ -41,12 +39,12 @@ class FxArea extends BridgeArea {
   final FxChainPersistence _fxPersistence;
   final FxEdits _fxEdits;
   final EffectSounds _sounds;
+  final EditUndo _undo;
   late final _boards = EffectBoards(
     looper: _looper,
     fxPersistence: _fxPersistence,
     sounds: _sounds,
   );
-  final _undo = EditUndo();
 
   @override
   Iterable<Stream<Object?>> get wakes => [
@@ -139,9 +137,7 @@ class FxArea extends BridgeArea {
       at: index,
       placement: _placementOn(cables),
     );
-    return await _edited([
-      (address: chain.address, result: result),
-    ], deviceId: deviceId);
+    return await _edited(_ofOne(chain.address, result), deviceId: deviceId);
   });
 
   /// Takes a pedal off a board.
@@ -150,9 +146,7 @@ class FxArea extends BridgeArea {
     required String deviceId,
   }) => _onChain(command.chain, slot: command.slot, (chain, _) async {
     final result = await _fxEdits.removeEntry(chain.address, command.slot);
-    return await _edited([
-      (address: chain.address, result: result),
-    ], deviceId: deviceId);
+    return await _edited(_ofOne(chain.address, result), deviceId: deviceId);
   });
 
   /// Replaces what a board has with a sound, or takes every pedal off it.
@@ -173,28 +167,18 @@ class FxArea extends BridgeArea {
       }
     }
     return await _onSpot(BoardPlace.tryParse(command.spot), (cables) async {
-      final placement = _placementOn(cables);
-      final own = cables.last.chains.last;
-      final edits = <_ChainEdit>[];
-      // The others first, so that the sound has their room.
-      for (final chain in _chainsOf(cables)) {
-        if (choice != null && chain == own) continue;
-        final result = await _fxEdits.clear(chain.address);
-        edits.add((address: chain.address, result: result));
-        if (!_isDone(result.status)) break;
-      }
-      if (choice != null &&
-          edits.every((edit) => _isDone(edit.result.status))) {
-        edits.add((
-          address: own.address,
-          result: await _fxEdits.replaceSound(
-            own.destination,
-            choice,
-            placement: placement,
-          ),
-        ));
-      }
-      return await _edited(edits, deviceId: deviceId);
+      final result = await _fxEdits.replaceBoard(
+        [for (final chain in _chainsOf(cables)) chain.address],
+        sound: choice == null
+            ? null
+            : (
+                choice: choice,
+                placement:
+                    _placementOn(cables) ??
+                    cables.last.chains.last.destination.defaultPlacement,
+              ),
+      );
+      return await _edited(result, deviceId: deviceId);
     });
   }
 
@@ -230,27 +214,6 @@ class FxArea extends BridgeArea {
       outcomes: [for (final result in results) ...result.outcomes],
       back: [for (final result in results.reversed) ...result.back],
     );
-  }
-
-  /// Takes back one change of [deviceId], unless someone changed the same
-  /// pedals since.
-  Future<CommandAnswer> undoEdit(
-    UndoEdit command, {
-    required String deviceId,
-  }) async {
-    if (_fxPersistence.sessionTransitionActive) {
-      return const CommandAnswer.refused(CommandReason.sessionBusy);
-    }
-    final step = _undo.find(deviceId, command.undo);
-    if (step == null ||
-        step.revision != _looper.sessionRevision ||
-        !step.stands(_boards.chainAt)) {
-      _undo.drop(deviceId, command.undo);
-      return const CommandAnswer.refused(CommandReason.notFound);
-    }
-    final status = await step.back();
-    if (_isDone(status)) _undo.drop(deviceId, command.undo);
-    return _answerOf(status);
   }
 
   /// Runs [run] on the chain that a message calls [text] and the cables of its
@@ -315,45 +278,36 @@ class FxArea extends BridgeArea {
     };
   }
 
-  /// The answer to [edits] of whole chains, made in this order. When the last
-  /// one was not let through, the others go back.
+  static FxBoardResult _ofOne(FxAddress address, FxEditResult result) => (
+    status: result.status,
+    changes: [
+      if ((result.before, result.after) case (final before?, final after?))
+        (address: address, before: before, after: after),
+    ],
+  );
+
+  /// The answer to an edit of whole chains. When it landed on a rig that was
+  /// replaced meanwhile, it goes back.
   Future<CommandAnswer> _edited(
-    List<_ChainEdit> edits, {
+    FxBoardResult result, {
     required String deviceId,
   }) async {
-    final status = edits.last.result.status;
-    final done = [
-      for (final edit in edits)
-        if (edit.result.committed && edit.result.before != null) edit,
-    ];
-    Future<FxEditStatus> back() async {
-      var status = FxEditStatus.unchanged;
-      for (final (:address, :result) in done.reversed) {
-        status = (await _fxEdits.restoreChain(
-          address,
-          result.before!,
-          after: result.after!,
-        )).status;
-        if (!_isDone(status)) return status;
-      }
-      return status;
-    }
+    final (:status, :changes) = result;
+    Future<FxEditStatus> back() async =>
+        (await _fxEdits.restoreChains(changes)).status;
 
     if (!_isDone(status)) {
-      await back();
+      if (changes.isNotEmpty) await back();
       return _answerOf(status);
     }
-    if (done.isEmpty) return const CommandAnswer.ok();
-    final unsaved = done.any(
-      (edit) => edit.result.status == FxEditStatus.unsaved,
-    );
+    if (changes.isEmpty) return const CommandAnswer.ok();
     return _answerOf(
-      unsaved ? FxEditStatus.unsaved : FxEditStatus.applied,
+      status,
       undo: _keep(deviceId, {
-        for (final (:address, :result) in done)
+        for (final (:address, before: _, :after) in changes)
           address: (
             // The rig keeps a chain in this order.
-            entries: partitionByPlacement(result.after!),
+            entries: partitionByPlacement(after),
             on: _boards.chainAt(address).on,
           ),
       }, back),
@@ -396,7 +350,11 @@ class FxArea extends BridgeArea {
     Future<FxEditStatus> Function() back,
   ) => _undo.keep(
     deviceId,
-    EditStep(revision: _looper.sessionRevision, left: left, back: back),
+    EditStep(
+      revision: _looper.sessionRevision,
+      stands: () => chainsStand(left, _boards.chainAt),
+      back: () async => _answerOf(await back()),
+    ),
   );
 
   static bool _isDone(FxEditStatus status) => switch (status) {

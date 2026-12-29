@@ -134,11 +134,11 @@ TakeEdit drawnMix() {
 }
 
 /// A take of two inputs without a loop.
-TakeEdit looseEdit() => const TakeEdit(
+TakeEdit looseEdit({int length = 13 * round}) => TakeEdit(
   source: drawnSource,
   sampleRate: rate,
-  frames: 13 * round,
-  tracks: [
+  frames: length,
+  tracks: const [
     EditTrack(
       name: 'Guitar',
       lanes: [
@@ -157,8 +157,8 @@ TakeEdit looseEdit() => const TakeEdit(
       part: 0,
       name: '',
       start: 0,
-      length: 13 * round,
-      cells: [EditCell(on: true, from: 0), EditCell(on: true, from: 0)],
+      length: length,
+      cells: const [EditCell(on: true, from: 0), EditCell(on: true, from: 0)],
     ),
   ],
 );

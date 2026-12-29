@@ -42,6 +42,21 @@ void main() {
       expect(player.stops, 1);
     });
 
+    test('tells who played before that somebody else does', () async {
+      final lost = <String>[];
+      void first() => lost.add('first');
+      void second() => lost.add('second');
+      player.schedule(await player.load('/bass.wav'), _plan());
+
+      await player.claim(first);
+      expect(player.voices, isEmpty);
+      await player.claim(first);
+      expect(lost, isEmpty);
+
+      await player.claim(second);
+      expect(lost, ['first']);
+    });
+
     test('takes back what was planned from the moment it ends at', () async {
       final source = await player.load('/bass.wav');
       final heard = _plan();

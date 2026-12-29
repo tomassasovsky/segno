@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:companion_server_client/src/companion_requests.dart';
 import 'package:companion_server_client/src/companion_server_client.dart';
+import 'package:companion_server_client/src/metered_socket.dart';
 import 'package:companion_server_client/src/served_take.dart';
 import 'package:companion_server_client/src/socket_companion_connection.dart';
 import 'package:companion_server_client/src/take_downloads.dart';
@@ -70,6 +71,9 @@ class HttpCompanionServer implements CompanionServer {
 
   @override
   List<String> addresses = const [];
+
+  @override
+  void endDownload(String deviceId) => _downloads.end(deviceId);
 
   @override
   Future<void> close() async {
@@ -167,7 +171,15 @@ class HttpCompanionServer implements CompanionServer {
         final take = await _requests.files(takeId);
         return take == null ? _refuse(.notFound) : _say(take.toReply());
       case ['takes', final takeId, 'files', ...final name]:
-        return await _sendFile(request, deviceId, takeId, name.join('/'));
+        final file = await _fileOf(takeId, name.join('/'));
+        if (file == null) return _refuse(.notFound);
+        // The player may have forgotten the device since.
+        if (await _requests.deviceOf(token!) == null) {
+          return _refuse(.unknownDevice);
+        }
+        if (_downloads.isPaused) return _refuse(.takeRunning);
+        await _downloads.send(request, file, deviceId: deviceId);
+        return null;
       default:
         return await _connect(request, deviceId);
     }
@@ -219,20 +231,13 @@ class HttpCompanionServer implements CompanionServer {
     return length > _maxBodyBytes ? null : body.takeBytes();
   }
 
-  Future<_Reply?> _sendFile(
-    HttpRequest request,
-    String deviceId,
-    String takeId,
-    String name,
-  ) async {
+  /// The file [name] of a take, or null when there is none to send.
+  Future<ServedFile?> _fileOf(String takeId, String name) async {
     final take = await _requests.files(takeId);
     // Only what the console listed. The name never becomes a path: this runs
     // as root, and would read whatever that leads to.
     final file = take?.files.where((file) => file.name == name).firstOrNull;
-    if (file == null || !await _isPlainFile(file)) return _refuse(.notFound);
-    if (_downloads.isPaused) return _refuse(.takeRunning);
-    await _downloads.send(request, file, deviceId: deviceId);
-    return null;
+    return file != null && await _isPlainFile(file) ? file : null;
   }
 
   /// Whether [file] is itself in the take, and no link leads elsewhere.
@@ -269,7 +274,7 @@ class HttpCompanionServer implements CompanionServer {
       ..set(HttpHeaders.connectionHeader, 'Upgrade')
       ..set(HttpHeaders.upgradeHeader, 'websocket')
       ..set('Sec-WebSocket-Accept', _acceptOf(key));
-    final socket = await response.detachSocket();
+    final socket = MeteredSocket(await response.detachSocket());
     final link = SocketCompanionConnection(
       WebSocket.fromUpgradedSocket(
         socket,
@@ -277,7 +282,7 @@ class HttpCompanionServer implements CompanionServer {
         // The messages are small, and packing them takes time and memory.
         compression: CompressionOptions.compressionOff,
         // One that is a little too long still gets a `bye`. This is for one
-        // that would fill the memory.
+        // that would fill the memory, as the meter is for one in many frames.
         maxPayloadLength: kMaxServerFrameBytes,
       ),
       socket,

@@ -43,16 +43,15 @@ class TakeListening {
   /// Throws: a [TakePlayerException] when it cannot.
   Future<void> start(LocalTake take, {required Duration from}) async {
     final run = await _end();
-    // Whatever else the player was at.
-    await _player.stopAll();
     final folder = take.folder;
     if (run != _run || folder == null) return;
+    await _player.claim(_lose);
     Duration timeOf(int frame) => Duration(
       microseconds: (frame * Duration.microsecondsPerSecond / folder.sampleRate)
           .round(),
     );
     final trim = take.trim ?? TakeStretch(from: 0, to: folder.frames);
-    final parts = await _partsOf(folder, take.balance);
+    final parts = await _partsOf(folder, take.balance, run: run);
     if (run != _run) return;
 
     final playing = _Playing(
@@ -64,10 +63,22 @@ class TakeListening {
       parts: parts,
       balance: take.balance,
     );
-    if (playing.start >= playing.end) return _position.add(null);
+    if (parts.isEmpty || playing.start >= playing.end) {
+      return _position.add(null);
+    }
     _playing = playing;
     playing.clock = _player.position.listen(_hear);
-    _plan(playing, at: Duration.zero);
+    if (_plan(playing, at: Duration.zero)) return;
+    // Everything is turned down, and the clock starts with the first voice.
+    _player.schedule(
+      parts.first.source,
+      const VoicePlan(
+        at: Duration.zero,
+        from: Duration.zero,
+        length: _ramp,
+        levels: [VoiceLevel(Duration.zero, 0)],
+      ),
+    );
   }
 
   /// Makes the take that plays as loud as [balance] says.
@@ -83,7 +94,7 @@ class TakeListening {
       ..isChanging = true
       ..isLate = false;
     try {
-      playing.parts = await _partsOf(playing.folder, balance);
+      playing.parts = await _partsOf(playing.folder, balance, run: _run);
     } on TakePlayerException {
       // What plays goes on as it was.
       return;
@@ -102,13 +113,24 @@ class TakeListening {
 
   Future<int> _end() async {
     final run = ++_run;
+    if (_leave()) await _player.stopAll();
+    return run;
+  }
+
+  /// Someone else has the player now, whose voices are not to be stopped.
+  void _lose() {
+    _run++;
+    _leave();
+  }
+
+  /// Does not hear the player any more. Whether anything played.
+  bool _leave() {
     final playing = _playing;
-    if (playing == null) return run;
+    if (playing == null) return false;
     _playing = null;
     _position.add(null);
-    await playing.leave();
-    await _player.stopAll();
-    return run;
+    unawaited(playing.leave());
+    return true;
   }
 
   void _hear(Duration clock) {
@@ -122,8 +144,10 @@ class TakeListening {
     }
   }
 
-  /// Plans [playing] from the moment [at] of the player's clock on.
-  void _plan(_Playing playing, {required Duration at}) {
+  /// Plans [playing] from the moment [at] of the player's clock on. Whether
+  /// there is a voice for it.
+  bool _plan(_Playing playing, {required Duration at}) {
+    var isHeard = false;
     final from = playing.start + at;
     for (final part in playing.parts) {
       final gain = part.gainIn(playing.balance);
@@ -132,6 +156,7 @@ class TakeListening {
       final end = partEnd < playing.end ? partEnd : playing.end;
       final length = end - start;
       if (gain == 0 || length <= Duration.zero) continue;
+      isHeard = true;
       // Only a sound that is cut is ramped: the next part of a file goes on
       // where the one before it ends.
       final rises = start > part.start;
@@ -156,15 +181,26 @@ class TakeListening {
         ),
       );
     }
+    return isHeard;
   }
 
   /// What sounds together as [balance] wants it: the mix as it came out of the
   /// console, or every track and input when it is not to be as it was played.
-  Future<List<_Part>> _partsOf(TakeFolder folder, TakeBalance balance) async {
+  /// Some are missing when [run] is over before they are open.
+  Future<List<_Part>> _partsOf(
+    TakeFolder folder,
+    TakeBalance balance, {
+    required int run,
+  }) async {
     final names = await _namesIn(folder);
     final parts = balance.isAsPlayed || folder.files == TakeFiles.mix
-        ? await _load(folder, names.where(TakeFileNames.isMixAudio))
-        : [...await _tracksOf(folder), ...await _inputsOf(folder, names)];
+        ? await _load(folder, names.where(TakeFileNames.isMixAudio), run: run)
+        : [
+            ...await _tracksOf(folder, run: run),
+            ...await _inputsOf(folder, names, run: run),
+          ];
+    // The files of another take can be the ones that play by now.
+    if (run != _run) return parts;
     // Those of the take before. The mix of this one stays, for when the balance
     // is as it was again.
     _open.removeWhere((source) {
@@ -186,26 +222,32 @@ class TakeListening {
     }
   }
 
-  Future<List<_Part>> _tracksOf(TakeFolder folder) async {
+  Future<List<_Part>> _tracksOf(TakeFolder folder, {required int run}) async {
     final (:stems, :pans) = await Isolate.run(() => _stemsOf(folder.path));
     return [
       for (final (:channel, :lane, :file) in stems)
         ...await _load(
           folder,
           [file],
+          run: run,
           pan: pans[(channel, lane)] ?? 0,
           channel: channel,
         ),
     ];
   }
 
-  Future<List<_Part>> _inputsOf(TakeFolder folder, List<String> names) async {
+  Future<List<_Part>> _inputsOf(
+    TakeFolder folder,
+    List<String> names, {
+    required int run,
+  }) async {
     final inputs = names.map(TakeFileNames.inputOf).nonNulls.toSet();
     return [
       for (final input in inputs)
         ...await _load(
           folder,
           names.where((name) => TakeFileNames.inputOf(name) == input),
+          run: run,
           input: input,
         ),
     ];
@@ -215,6 +257,7 @@ class TakeListening {
   Future<List<_Part>> _load(
     TakeFolder folder,
     Iterable<String> names, {
+    required int run,
     double pan = 0,
     int? channel,
     int? input,
@@ -222,6 +265,7 @@ class TakeListening {
     final parts = <_Part>[];
     var start = Duration.zero;
     for (final name in names) {
+      if (run != _run) break;
       final source = await _player.load('${folder.path}/$name');
       _open.add(source);
       parts.add(

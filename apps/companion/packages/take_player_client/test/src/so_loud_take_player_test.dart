@@ -88,6 +88,25 @@ void main() {
       await tester.pump(time);
     }
 
+    testWidgets('ends what plays for who claims it, and tells who '
+        'did before', (tester) async {
+      final lost = <String>[];
+      void first() => lost.add('first');
+      void second() => lost.add('second');
+      final source = await load(tester, bass);
+      await tester.runAsync(() => player.claim(first));
+      player.schedule(source, _plan());
+
+      await tester.runAsync(() => player.claim(first));
+      expect(lost, isEmpty);
+      verify(
+        () => engine.stop(const SoundHandle(1), fadeOut: any(named: 'fadeOut')),
+      ).called(1);
+
+      await tester.runAsync(() => player.claim(second));
+      expect(lost, ['first']);
+    });
+
     group('load', () {
       test('runs at the rate of the file and reads it from the disk', () async {
         final source = await player.load(bass);

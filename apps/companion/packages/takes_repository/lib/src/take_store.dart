@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:companion_protocol/companion_protocol.dart';
 import 'package:document_store_client/document_store_client.dart';
 import 'package:takes_repository/src/local_take.dart';
 import 'package:takes_repository/src/take_record.dart';
@@ -51,6 +53,14 @@ class TakeStore {
     return _records[id] ?? const TakeRecord();
   }
 
+  /// Whether [file] of the take [id] is here whole. A file can go missing or be
+  /// cut short after it came.
+  Future<bool> has(String id, TakeFileInfo file) async {
+    if ((await record(id)).tags[file.name] != file.etag) return false;
+    final here = File('${await folderOf(id)}/${file.name}');
+    return here.existsSync() && here.lengthSync() == file.bytes;
+  }
+
   /// The take [id], or null when nothing is known of it.
   Future<LocalTake?> take(String id) async {
     await _loaded;
@@ -63,8 +73,13 @@ class TakeStore {
     TakeRecord Function(TakeRecord record) edit,
   ) async {
     await _loaded;
-    final record = edit(_records[id] ?? const TakeRecord());
-    if (record.content != null) await _addPathOf(id);
+    TakeRecord changed() => edit(_records[id] ?? const TakeRecord());
+    var record = changed();
+    if (record.content != null && _paths[id] == null) {
+      await _addPathOf(id);
+      // Another change can have come meanwhile.
+      record = changed();
+    }
     _records[id] = record;
     _show();
     _changes.add(null);

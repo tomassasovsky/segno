@@ -58,10 +58,12 @@ class _PartBarState extends State<PartBar> with SingleTickerProviderStateMixin {
     return BlocListener<WordsCubit, WordsState>(
       listenWhen: (previous, current) => previous.place != current.place,
       listener: (context, state) => _run(state.place),
-      child: BlocSelector<WordsCubit, WordsState, (Song, int)>(
-        selector: (state) => (state.song!, state.place.part),
+      child: BlocSelector<WordsCubit, WordsState, (Song?, int)>(
+        selector: (state) => (state.song, state.place.part),
         builder: (context, shown) {
           final (song, current) = shown;
+          // The page takes this away then, a moment later.
+          if (song == null) return const SizedBox.shrink();
           return Padding(
             padding: wide
                 ? EdgeInsets.fromLTRB(

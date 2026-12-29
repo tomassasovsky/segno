@@ -230,7 +230,8 @@ class DestinationHarness {
   /// Mounts [home] under a root navigator that carries every provider the
   /// five destination pages read, the way the app provides them above its
   /// navigator. [companion] are the phones and tablets, which a build may be
-  /// without. [largeText] turns on Setup › Appearance › Text size › Large.
+  /// without. [largeText] turns on Setup › Appearance › Text size › Large;
+  /// [isConsole] mounts them as the console does.
   Future<void> pump(
     WidgetTester tester, {
     Widget home = const SizedBox.shrink(),
@@ -243,6 +244,9 @@ class DestinationHarness {
     WaveformWindowState waveformState = const WaveformWindowState(),
     CompanionRepository? companion,
     bool largeText = false,
+    bool isConsole = false,
+    Locale? locale,
+    bool effectsFailed = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -373,9 +377,7 @@ class DestinationHarness {
           RepositoryProvider<GuardRegistry>.value(value: guards),
           RepositoryProvider<StorageRepository>.value(value: storage),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
-          RepositoryProvider.value(
-            value: const ApplianceHost(isConsole: false),
-          ),
+          RepositoryProvider.value(value: ApplianceHost(isConsole: isConsole)),
           if (companion != null) RepositoryProvider.value(value: companion),
         ],
         child: MultiBlocProvider(
@@ -403,6 +405,10 @@ class DestinationHarness {
             BlocProvider.value(value: leds),
             BlocProvider.value(value: readoutViews),
             BlocProvider.value(value: facts),
+            BlocProvider(
+              create: (_) => testFxCatalogueCubit(failed: effectsFailed),
+              lazy: false,
+            ),
             ...extraProviders(),
           ],
           // The app's notice centre, so a page's messages can be read here
@@ -414,6 +420,7 @@ class DestinationHarness {
               MaterialApp(
                 navigatorKey: segnoNavigatorKey,
                 debugShowCheckedModeBanner: false,
+                locale: locale,
                 theme: AppTheme.neon,
                 localizationsDelegates: appLocalizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,

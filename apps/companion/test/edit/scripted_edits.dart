@@ -39,6 +39,10 @@ class ScriptedEdits extends Fake implements EditRepository {
   final List<({TakeEdit edit, EditLoop? loop, bool click})> changed = [];
   int stops = 0;
 
+  /// What [play] waits for, as it does for its files.
+  Future<void>? opening;
+  bool _plays = false;
+
   final StreamController<double?> _column = StreamController.broadcast(
     sync: true,
   );
@@ -94,6 +98,8 @@ class ScriptedEdits extends Fake implements EditRepository {
     bool click = false,
   }) async {
     _open(edit);
+    if (opening case final opening?) await opening;
+    _plays = true;
     played.add((edit: edit, from: fromColumn, loop: loop, click: click));
   }
 
@@ -110,7 +116,9 @@ class ScriptedEdits extends Fake implements EditRepository {
   @override
   Future<void> stop() async {
     stops++;
-    heardAt(null);
+    // As the real one: it says nothing when nothing played yet.
+    if (_plays) heardAt(null);
+    _plays = false;
   }
 
   void _open(TakeEdit edit) {
@@ -127,6 +135,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
 
   /// The channels whose dry stems were asked for.
   final List<int> asked = [];
+
+  /// The takes whose tracks are to be got again.
+  final List<String> lacking = [];
   int pauses = 0;
   int stops = 0;
 
@@ -177,6 +188,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
 
   @override
   Future<void> share(List<String> paths) async => shared.addAll(paths);
+
+  @override
+  Future<void> lacksTracks(String takeId) async => lacking.add(takeId);
 
   @override
   Future<void> stopDownload() async {

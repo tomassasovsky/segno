@@ -219,6 +219,39 @@ void main() {
         await expectAnswers();
       });
 
+      test('end for a message whose frames would fill the memory', () async {
+        final client = await RawClient.connect(server.port)
+          ..upgrade(token: FakeRequests.token);
+        final heard = (await requests.nextLink()).messages.toList();
+        // 64 KiB, not the last of its message, with a mask of zeros.
+        List<int> frame(int opcode) => [
+          ...[opcode, 0x80 | 127, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+          ...List.filled(64 * 1024, 0x20),
+        ];
+
+        client.socket.add(frame(1));
+        for (var i = 0; i < 64; i++) {
+          client.socket.add(frame(0));
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+
+        // Long before the device counts as silent.
+        await client.ended.timeout(const Duration(seconds: 2));
+        expect(await heard, isEmpty);
+        await expectAnswers();
+      });
+
+      test('go on past that size when each is whole', () async {
+        final (device, link) = await open();
+        final heard = link.messages.toList();
+        final frame = CompanionCodec.encode(hello).padRight(60 * 1024);
+
+        await device.addStream(Stream.fromIterable(List.filled(50, frame)));
+        await device.close();
+
+        expect(await heard, List.filled(50, hello));
+      });
+
       test('end with a device that vanishes', () async {
         final client = await RawClient.connect(server.port)
           ..upgrade(token: FakeRequests.token);

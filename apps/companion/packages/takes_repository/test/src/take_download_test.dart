@@ -120,6 +120,37 @@ void main() {
         expect((await folder())!.files, TakeFiles.everyTrack);
       });
 
+      test('brings a file again that went missing or was cut short', () async {
+        await get(TakeFiles.everyTrack);
+        final path = (await folder())!.path;
+        const lost = 'stems/wet/track0-lane0.wav';
+        const cut = 'stems/wet/track1-lane0.wav';
+        File('$path/$lost').deleteSync();
+        File('$path/$cut').writeAsBytesSync([1, 2, 3]);
+
+        await takes.lacksTracks('take-1');
+        expect((await folder())!.files, TakeFiles.mix);
+        expect(
+          await takes.bytesOf(
+            'take-1',
+            access: _access,
+            files: TakeFiles.everyTrack,
+          ),
+          console.files
+              .where((file) => file.name == lost || file.name == cut)
+              .fold<int>(0, (bytes, file) => bytes + file.bytes),
+        );
+        console.asked.clear();
+        await get(TakeFiles.everyTrack);
+
+        expect(console.names, unorderedEquals([lost, cut]));
+        expect((await folder())!.files, TakeFiles.everyTrack);
+        expect(
+          File('$path/$cut').readAsBytesSync(),
+          File('${console.folder.path}/$cut').readAsBytesSync(),
+        );
+      });
+
       test('has only the mix of a take without stems', () async {
         console.coming.add('stems/');
 

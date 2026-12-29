@@ -34,6 +34,9 @@ class const TakesView({super.key}) extends StatefulWidget {
 }
 
 class _TakesViewState extends State<TakesView> {
+  /// The take goes on when the screen is turned and it moves in the tree.
+  final GlobalKey _detail = GlobalKey();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -48,29 +51,39 @@ class _TakesViewState extends State<TakesView> {
 
   /// Edits [take]. Its tracks come first when they are not here.
   Future<void> _edit(Take take) async {
-    if (take.here != TakeFiles.everyTrack) {
-      _downloading = take.id;
-      final isHere = await showDownloadDialog(context, take);
-      _downloading = null;
-      if (!mounted || isHere != true) return;
-    }
-    EditRoute(takeId: take.id).go(context);
+    if (take.here != TakeFiles.everyTrack && !await _download(take)) return;
+    if (mounted) EditRoute(takeId: take.id).go(context);
+  }
+
+  /// Offers the tracks of [take]. The future holds whether they are here.
+  Future<bool> _download(Take take) async {
+    _downloading = take.id;
+    final isHere = await showDownloadDialog(context, take);
+    _downloading = null;
+    return isHere ?? false;
   }
 
   @override
   Widget build(BuildContext context) =>
       BlocListener<DownloadCubit, DownloadState>(
-        // The dialog says it by opening Edit.
+        // The dialog says it by opening Edit or the faders.
         listenWhen: (_, state) =>
             state.finished != null && state.finished != _downloading,
         listener: (context, _) =>
             CompanionToasts.of(context).show(context.l10n.takesDownloadDone),
-        child: _TakesPanes(onEdit: _edit),
+        child: _TakesPanes(
+          detailKey: _detail,
+          onEdit: _edit,
+          onDownload: (take) => unawaited(_download(take)),
+        ),
       );
 }
 
-class const _TakesPanes({required final ValueChanged<Take> onEdit})
-    extends StatelessWidget {
+class const _TakesPanes({
+  required final GlobalKey detailKey,
+  required final ValueChanged<Take> onEdit,
+  required final ValueChanged<Take> onDownload,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (:open, :first, :isGone) = context
@@ -85,12 +98,16 @@ class const _TakesPanes({required final ValueChanged<Take> onEdit})
     final shown = wide ? open ?? first : open;
     final detail = shown == null
         ? null
-        : isGone && open != null
-        ? TakeGone(take: shown)
-        : TakeDetail(
-            key: ValueKey(shown.id),
-            take: shown,
-            onEdit: () => onEdit(shown),
+        : KeyedSubtree(
+            key: detailKey,
+            child: isGone && open != null
+                ? TakeGone(take: shown)
+                : TakeDetail(
+                    key: ValueKey(shown.id),
+                    take: shown,
+                    onEdit: () => onEdit(shown),
+                    onDownload: () => onDownload(shown),
+                  ),
           );
     if (wide) {
       return Row(

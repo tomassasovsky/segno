@@ -4,6 +4,7 @@ import 'package:companion/songs/view/part_editor.dart';
 import 'package:companion/songs/view/song_editor.dart';
 import 'package:companion/songs/view/song_list.dart';
 import 'package:companion/songs/view/song_row.dart';
+import 'package:companion/words/view/part_bar.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -284,6 +285,40 @@ void main() {
         await rest(tester);
       });
 
+      testWidgets('undoes a space alone, and not the change before it', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.tap(button('Remove the part'));
+        await tester.pumpAndSettle();
+        final name = field('Song name');
+        await tester.enterText(name, 'Paper Lanterns ');
+        await tester.pumpAndSettle();
+        await tester.tap(button('Undo'));
+        await tester.pumpAndSettle();
+
+        expect(book.songs.first.parts, hasLength(7));
+        expect(
+          tester.widget<EditableText>(name).controller.text,
+          'Paper Lanterns',
+        );
+        await rest(tester);
+      });
+
+      testWidgets('takes the message with a way back away at the next change', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.tap(button('Remove the part'));
+        await tester.pumpAndSettle();
+        expect(find.text('Intro removed'), findsOneWidget);
+
+        await tester.tap(button('Shorter'));
+        await tester.pumpAndSettle();
+        expect(find.text('Intro removed'), findsNothing);
+        await rest(tester);
+      });
+
       testWidgets('keeps what is typed when the app goes away', (tester) async {
         await open(tester);
         await tester.enterText(field('Words for Intro'), 'Hello');
@@ -406,6 +441,31 @@ void main() {
         await tester.tap(find.text('Delete'));
         await tester.pumpAndSettle();
         expect(find.text('Plan your set'), findsOneWidget);
+        await rest(tester);
+      });
+
+      testWidgets('goes from Words too when it is the last one', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          planned: SongBook(
+            order: const ['Night Bus'],
+            songs: [plannedBook.song('Night Bus')!],
+          ),
+        );
+        await tester.tap(find.text('Words'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PartBar), findsOneWidget);
+        await tester.tap(find.text('Songs'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(button('Remove Night Bus'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(PartBar, skipOffstage: false), findsNothing);
         await rest(tester);
       });
     });

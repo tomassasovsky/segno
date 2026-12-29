@@ -528,6 +528,56 @@ void main() {
       expect(rig.lit('track:0'), [('Overdrive', true), ('Reverb', true)]);
     });
 
+    /// A track of two inputs, with a pedal for each and one of its own.
+    Future<CompanionRig> twoInputs() async {
+      final rig = await boot();
+      for (final input in [0, 1]) {
+        await rig.run(SetInputRecords(input: input, channel: 0, on: true));
+      }
+      await rig.record(0);
+      await rig.add('Reverb', chain: 'loop:0:0');
+      await rig.add('Reverb', chain: 'loop:0:1');
+      await rig.add('Overdrive', chain: 'track:0');
+      return rig;
+    }
+
+    test('a session that opens meanwhile does not split a sound', () async {
+      final rig = await twoInputs();
+      final loading = rig.run(const LoadSound(spot: 'track:0', sound: null));
+      rig.runtime.fxPersistence.reserveSessionLoad();
+      addTearDown(rig.runtime.fxPersistence.cancelSessionLoad);
+
+      expect(await loading, _isDone);
+      expect(rig.lit('track:0'), isEmpty);
+    });
+
+    test('takes a sound back whole, once there is room', () async {
+      final rig = await twoInputs();
+      final before = rig.lit('track:0');
+      final cleared = await rig.run(
+        const LoadSound(spot: 'track:0', sound: null),
+      );
+      var answer = _ok;
+      var added = 0;
+      for (; answer.status == ResultStatus.ok; added++) {
+        answer = await rig.run(
+          AddPedal(chain: 'track:${1 + added % 7}', index: 0, look: 'Reverb'),
+        );
+      }
+      expect(answer, _refused(CommandReason.noRoom));
+
+      expect(
+        await rig.run(UndoEdit(cleared.undo!)),
+        _refused(CommandReason.noRoom),
+      );
+      expect(rig.lit('track:0'), isEmpty);
+      for (var channel = 1; channel <= 3; channel++) {
+        await rig.run(LoadSound(spot: 'track:$channel', sound: null));
+      }
+      await rig.undo(cleared);
+      expect(rig.lit('track:0'), before);
+    });
+
     test('a track of two inputs has a cable for each, and theirs', () async {
       final rig = await boot();
       for (final input in [0, 1]) {

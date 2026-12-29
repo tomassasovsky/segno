@@ -28,7 +28,14 @@ class EditRepository {
   final Map<String, TakeEdit> _unsaved = {};
   Future<void>? _saving;
 
-  static String _documentOf(String takeId) => 'edit-$takeId';
+  /// The id is the console's, and a document's name is part of a path.
+  static String _documentOf(String takeId) {
+    final safe = takeId.replaceAllMapped(
+      RegExp('[^A-Za-z0-9-]'),
+      (match) => '_${match[0]!.codeUnitAt(0).toRadixString(16)}_',
+    );
+    return 'edit-$safe';
+  }
 
   /// What the take in [source] is made of, for `asPlayed` and `mixOf`.
   ///

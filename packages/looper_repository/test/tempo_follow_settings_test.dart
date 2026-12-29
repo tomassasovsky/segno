@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:looper_repository/src/engine_contract.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:segno_engine/segno_engine.dart' show TrackSnapshot;
 
@@ -47,6 +48,13 @@ void main() {
         const SessionRig(recordedTempoBpm: 120, recordedLengthFrames: 16000),
         const SessionRig(trackFollowTempoOverrides: {8: true}),
         const SessionRig(trackPitchModeOverrides: {-1: PitchMode.unchanged}),
+        const SessionRig(trackLoopQuantizeOverrides: {8: LoopQuantize.off}),
+        const SessionRig(
+          defaultLoopQuantize: LoopQuantize(
+            LoopQuantizeNote.eighth,
+            amount: 101,
+          ),
+        ),
       ]) {
         await expectLater(repository.applySession(rig), throwsStateError);
       }
@@ -91,6 +99,94 @@ void main() {
       expect(await repository.settlePitchMode(), EngineResult.ok);
       expect(repository.state.defaultPitchMode, PitchMode.followsSpeed);
       expect(repository.state.tracks[1].pitchModeOverride, PitchMode.unchanged);
+    });
+
+    test('Quantize sends only what the engine does not hold, note and amount '
+        'together (SEG-306)', () async {
+      repository.startEngine(const EngineConfig());
+      const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 60);
+      expect(
+        repository.setLoopQuantizeSettings(
+          defaultValue: eighths,
+          trackOverrides: const {4: LoopQuantize.off},
+        ),
+        EngineResult.ok,
+      );
+      expect(engine.settingCalls, [
+        (kind: 'quantize', channel: null, value: eighths.toEngine),
+        (kind: 'quantize', channel: 4, value: le.LoopQuantize.off),
+      ]);
+      expect(await repository.settleLoopQuantize(), EngineResult.ok);
+      expect(repository.state.defaultLoopQuantize, eighths);
+      expect(repository.state.tracks[4].loopQuantizeOverride, LoopQuantize.off);
+      expect(repository.state.tracks[0].loopQuantizeOverride, isNull);
+      expect(repository.loopQuantizeRestartIntent.defaultValue, eighths);
+      expect(repository.loopQuantizeRestartIntent.trackOverrides, {
+        4: LoopQuantize.off,
+      });
+
+      engine.settingCalls.clear();
+      for (final bad in [-1, 101]) {
+        expect(
+          repository.setLoopQuantizeSettings(
+            defaultValue: eighths,
+            trackOverrides: {
+              0: LoopQuantize(LoopQuantizeNote.eighth, amount: bad),
+            },
+          ),
+          EngineResult.invalid,
+        );
+      }
+      expect(engine.settingCalls, isEmpty);
+    });
+
+    test('a failed Quantize receipt is owed until Retry (SEG-306)', () async {
+      repository.startEngine(const EngineConfig());
+      engine.settingResult = le.EngineResult.notReady;
+      const eighths = LoopQuantize(LoopQuantizeNote.eighth);
+      expect(
+        repository.setLoopQuantizeSettings(
+          defaultValue: eighths,
+          trackOverrides: const {},
+        ),
+        EngineResult.invalid,
+      );
+      expect(repository.loopQuantizeRecoveryRequired, isTrue);
+      engine.settingResult = le.EngineResult.ok;
+      expect(repository.recoverLoopQuantizeSettings(), EngineResult.ok);
+      expect(await repository.settleLoopQuantize(), EngineResult.ok);
+      expect(repository.loopQuantizeRecoveryRequired, isFalse);
+      expect(repository.defaultLoopQuantize, eighths);
+    });
+
+    test('projects the Quantize bypass and what each track sounds '
+        '(SEG-306)', () {
+      repository.startEngine(const EngineConfig());
+      final subscription = repository.looperState.listen((_) {});
+      addTearDown(subscription.cancel);
+      expect(repository.state.loopQuantizeBypass, isFalse);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        loopQuantizeBypass: true,
+        tracks: [
+          const TrackSnapshot(
+            state: le.TrackState.playing,
+            volume: 1,
+            muted: false,
+            lengthFrames: 8000,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+            loopQuantizeState: le.LoopQuantizeState.preparing,
+          ),
+          ...engine.nextSnapshot.tracks.skip(1),
+        ],
+      );
+      ticks.add(null);
+      expect(repository.state.loopQuantizeBypass, isTrue);
+      expect(
+        repository.state.tracks[0].loopQuantizeState,
+        LoopQuantizeState.preparing,
+      );
     });
 
     test('an admission refusal sends nothing more; a failed receipt leaves '

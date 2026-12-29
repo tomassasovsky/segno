@@ -12,6 +12,7 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/companion/application/beat_area.dart';
 import 'package:segno/companion/application/bridge_area.dart';
+import 'package:segno/companion/application/edit_undo.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/companion/application/mix_area.dart';
 import 'package:segno/companion/application/sessions_area.dart';
@@ -53,8 +54,10 @@ class CompanionBridge implements CompanionConsole {
     required SessionControls sessionControls,
     required PerformanceRepository performance,
     required bool Function() takeLocked,
+    required this._shutsDown,
     required LogSink log,
   }) : _looper = looper,
+       _fxPersistence = fxPersistence,
        _performance = performance,
        _log = log {
     _fx = FxArea(
@@ -63,6 +66,7 @@ class CompanionBridge implements CompanionConsole {
       fxPersistence: fxPersistence,
       fxEdits: fxEdits,
       fxCatalogue: fxCatalogue,
+      undo: _undo,
       log: log,
     );
     _mix = MixArea(
@@ -77,6 +81,7 @@ class CompanionBridge implements CompanionConsole {
       instruments: instruments,
       performance: performance,
       takeLocked: takeLocked,
+      shutsDown: _shutsDown,
       looksOf: _fx.looksOf,
       now: () => Timeline.now,
       log: log,
@@ -87,6 +92,7 @@ class CompanionBridge implements CompanionConsole {
       tempo: tempo,
       timing: timing,
       instruments: instruments,
+      undo: _undo,
       takeLocked: takeLocked,
       log: log,
     );
@@ -110,8 +116,13 @@ class CompanionBridge implements CompanionConsole {
   static const _lockCheck = Duration(milliseconds: 250);
 
   final LooperRepository _looper;
+  final FxChainPersistence _fxPersistence;
   final PerformanceRepository _performance;
+
+  /// Whether the console saves its last state and takes no change any more.
+  final bool Function() _shutsDown;
   final LogSink _log;
+  final _undo = EditUndo();
   late final MixArea _mix;
   late final FxArea _fx;
   late final BeatArea _beat;
@@ -198,7 +209,10 @@ class CompanionBridge implements CompanionConsole {
 
   @override
   Future<CommandAnswer> run(Command command, {required String deviceId}) async {
-    if (_closed) return const CommandAnswer.refused(CommandReason.notReady);
+    // A change would be heard, and may never be saved.
+    if (_closed || _shutsDown()) {
+      return const CommandAnswer.refused(CommandReason.notReady);
+    }
     try {
       return await _run(command, deviceId);
     } on Object catch (error, stack) {
@@ -229,19 +243,35 @@ class CompanionBridge implements CompanionConsole {
         SetRecordTiming() => _beat.setRecordTiming(command),
         HitPad() => _beat.hitPad(command),
         AddKit() => _beat.addKit(command),
-        SetKitSound() => _beat.setKitSound(command),
+        SetKitSound() => _beat.setKitSound(command, deviceId: deviceId),
         SetPedalOn() => _fx.setPedalOn(command, deviceId: deviceId),
         SetKnob() => _fx.setKnob(command),
         AddPedal() => _fx.addPedal(command, deviceId: deviceId),
         RemovePedal() => _fx.removePedal(command, deviceId: deviceId),
         LoadSound() => _fx.loadSound(command, deviceId: deviceId),
         SetEffectsOn() => _fx.setEffectsOn(command, deviceId: deviceId),
-        UndoEdit() => _fx.undoEdit(command, deviceId: deviceId),
+        UndoEdit() => _undoEdit(command, deviceId),
         OpenSession() => _sessions.open(command),
         UnknownCommand() => Future.syncValue(
           const CommandAnswer.refused(CommandReason.unsupported),
         ),
       };
+
+  /// Takes back one change of [deviceId], unless someone changed the same
+  /// thing since.
+  Future<CommandAnswer> _undoEdit(UndoEdit command, String deviceId) async {
+    if (_fxPersistence.sessionTransitionActive) {
+      return const CommandAnswer.refused(CommandReason.sessionBusy);
+    }
+    final step = _undo.find(deviceId, command.undo);
+    if (step == null || step.revision != revision || !step.stands()) {
+      _undo.drop(deviceId, command.undo);
+      return const CommandAnswer.refused(CommandReason.notFound);
+    }
+    final answer = await step.back();
+    if (answer.status == ResultStatus.ok) _undo.drop(deviceId, command.undo);
+    return answer;
+  }
 
   @override
   Future<ServedTake?> takeFiles(String takeId) => _takes.files(takeId);

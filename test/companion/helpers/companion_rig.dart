@@ -33,11 +33,20 @@ import '../../helpers/test_mix_settings.dart';
 
 const _sampleRate = 48000;
 
-/// The native engine with an interface that has a name, as every real one
-/// does: the console keeps input settings under it.
+/// The native engine with an interface that has a name while it is open, as
+/// every real one does: the console keeps input settings under it.
 class CompanionRigEngine extends PumpedNativeEngine {
   @override
-  String get deviceName => 'Test interface';
+  String get deviceName => _open ? 'Test interface' : '';
+
+  bool _open = false;
+
+  @override
+  le.EngineResult start(le.EngineConfig config) {
+    final started = super.start(config);
+    _open = started.isOk;
+    return started;
+  }
 
   @override
   List<le.AudioDevice> enumerateDevices() => const [];
@@ -76,6 +85,30 @@ class CompanionRigEngine extends PumpedNativeEngine {
   le.EngineResult instrumentRelease(int origin) {
     notes.add('off');
     return super.instrumentRelease(origin);
+  }
+
+  /// Whether the stems of a take wait for [makeStems].
+  bool holdStems = false;
+  String? _heldTake;
+
+  @override
+  le.EngineResult renderBegin(String captureDir) {
+    if (!holdStems) return super.renderBegin(captureDir);
+    _heldTake = captureDir;
+    return le.EngineResult.ok;
+  }
+
+  @override
+  le.PerformanceRenderProgress renderPoll() => _heldTake == null
+      ? super.renderPoll()
+      : const le.PerformanceRenderProgress(done: false, progressPercent: 0);
+
+  /// Makes the stems that waited.
+  void makeStems() {
+    holdStems = false;
+    final take = _heldTake!;
+    _heldTake = null;
+    expect(renderBegin(take), le.EngineResult.ok);
   }
 
   /// Whether the engine breaks when it is asked how things are.
@@ -253,6 +286,7 @@ class CompanionRig {
       sessionControls: sessions.controls,
       performance: performance,
       takeLocked: () => locked || runtime.takeLocked,
+      shutsDown: () => runtime.shutsDown,
       log: log.sink,
     );
     _ends.addAll([
