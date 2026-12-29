@@ -647,22 +647,10 @@ static void afl_modulation(auto_filter* d, float key[2], float out[2]) {
 
 /* ---- the circuit that hisses ---- */
 
-/* log2, to a few thousandths; it is what sets how quiet the circuit gets. */
-static float afl_log2(float x) {
-  union {
-    float f;
-    uint32_t i;
-  } u = {x};
-  const float e = (float)((int32_t)(u.i >> 23) - 127);
-  u.i = (u.i & 0x007FFFFFu) | 0x3F800000u;
-  const float t = u.f - 1.0f;
-  return t * ((-0.038423624f * t + 0.3883265f) * t + 2.1196218f) / (t + 1.4695246f) + e;
-}
-
 /* A random number, most often near 0. */
 static float afl_hiss(auto_filter* d) {
   const float a = afl_random(d), b = afl_random(d);
-  const float far = sqrtf(fmaxf(1.3862944f * (1.0f - afl_log2(1.0f - a)), 0.0f));
+  const float far = sqrtf(fmaxf(1.3862944f * (1.0f - fx_log2(1.0f - a)), 0.0f));
   return fx_clamp(fx_sin(b * 1.5707964f) * far, -10.0f, 10.0f);
 }
 
@@ -678,7 +666,7 @@ static float afl_root(float p, float z) {
   const float w = sqrtf(fmaxf(a * a + b * b * b, 0.0f));
   const float A = 4.0f * ((w + w) - z);
   if (A <= 0.0f) return 0.0f;
-  const float c0 = fx_exp2(afl_log2(A) / 3.0f);
+  const float c0 = fx_exp2(fx_log2(A) / 3.0f);
   const float c1 = (2.0f * c0 + A / (c0 * c0)) / 3.0f;
   return fx_clamp((c1 - 4.0f * p / (3.0f * c1)) * 0.5f, -1.0f, 1.0f);
 }

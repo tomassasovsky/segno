@@ -49,6 +49,7 @@ extern const le_inst_fx le_ifx_old_flanger;
 extern const le_inst_fx le_ifx_old_phaser;
 extern const le_inst_fx le_ifx_old_redux;
 extern const le_inst_fx le_ifx_filter_delay;
+extern const le_inst_fx le_ifx_roar;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -71,6 +72,18 @@ static inline float fx_exp2(float x) {
   } power = {(uint32_t)e << 23};
   return power.f *
          ((((0.013487903f * f + 0.0521745f) * f + 0.24128748f) * f + 0.6930501f) * f + 1.0f);
+}
+
+/* log2, to a few thousandths. */
+static inline float fx_log2(float x) {
+  union {
+    float f;
+    uint32_t i;
+  } u = {x};
+  const float e = (float)((int32_t)(u.i >> 23) - 127);
+  u.i = (u.i & 0x007FFFFFu) | 0x3F800000u;
+  const float t = u.f - 1.0f;
+  return t * ((-0.038423624f * t + 0.3883265f) * t + 2.1196218f) / (t + 1.4695246f) + e;
 }
 
 /* Decibels to a gain. */

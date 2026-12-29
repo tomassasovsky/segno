@@ -295,6 +295,8 @@ void main() {
       ('AutoFilter', 'SideChain/OnOff', 'false', 'true'),
       ('MultibandDynamics', 'SideListen', 'false', 'true'),
       ('MultibandDynamics', 'SideChain/OnOff', 'false', 'true'),
+      ('Roar', 'AudioSideChain/OnOff', 'false', 'true'),
+      ('Roar', 'Feedback_FeedbackNoteSource', '0', '1'),
     ]) {
       AbletonSound? having(String value) => soundOf([
         rackChain([
