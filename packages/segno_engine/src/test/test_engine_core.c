@@ -39777,7 +39777,9 @@ static void test_whole_track_prints_after_every_part_changes(void) {
     le_lane_cache_info info;
     le_engine_get_track_cache(e, 0, &info); /* the new keys, settling */
     pump_frames(e, 0.0f, CACHE_SETTLE);
-    for (int k = 0; k < 100; ++k) {
+    /* The worker runs at low priority, so on a busy machine the five prints
+     * can take many seconds. Only a failure waits the whole minute. */
+    for (int k = 0; k < 1200; ++k) {
       le_engine_get_track_cache(e, 0, &info);
       if (info.state == LE_CACHE_CACHED) break;
       test_sleep_ms(50);
@@ -40523,10 +40525,10 @@ static int cache_over_rendering(le_engine* e) {
 /* Plays [laps] laps with a poll every 1024 frames, each after the renders in
  * progress have landed, so the worker's speed does not matter. Counts the
  * lanes of track 0 that play a print and the prints rendered for them. An
- * engine that never stops rendering ends the wait after 3 s. */
+ * engine that never stops rendering ends the wait after a minute. */
 static void cache_over_play(le_engine* e, int laps, int* playing,
                             int* renders) {
-  int wait_ms = 3000;
+  int wait_ms = 60000;
   for (int k = 0; k < laps * CACHE_OVER_LOOP; k += 1024) {
     pump_frames(e, 0.0f, 1024);
     while (cache_over_rendering(e) && wait_ms > 0) {
