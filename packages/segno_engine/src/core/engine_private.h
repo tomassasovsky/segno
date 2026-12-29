@@ -1517,9 +1517,11 @@ typedef struct {
   float fade_amount; /* stationary amount at the callback Clear boundary */
   int fade_ready;
   int32_t skipped; /* PEEL: how many PEEL entries sat above the LAYER this
-                    * peel consumed. Undo re-inserts that LAYER `skipped`
-                    * entries below the PEEL's position (clamped to the
-                    * bottom), restoring the exact pre-peel stack. */
+                    * peel consumed. On the undo stack they lie directly
+                    * beneath the PEEL; one that is given up is not counted
+                    * any more (le_undo_remove). Undo re-inserts that LAYER
+                    * `skipped` entries below the PEEL's position, restoring
+                    * the exact pre-peel stack. */
   int32_t start; /* LENGTH: the playhead map into `slot`'s image, index
                   * (i - start) mod len for live index i. */
   int32_t retempo; /* LENGTH (SEG-226): applying it keeps the beat count and
@@ -2337,10 +2339,12 @@ typedef struct le_track {
   int32_t follow_override;
   _Atomic int32_t a_follow_override;
   /* Quantize (SEG-306): this track's own setting (le_loop_quant_pack; -1
-   * inherits the default), callback-owned; and whether it was moving notes at
-   * the last block, so no print of the take as played engages. */
+   * inherits the default), callback-owned. */
   _Atomic int32_t a_loop_quantize;
-  int32_t quant_on;
+  /* Whether the track wants other sound than its take as played, a pitch or
+   * moved notes, so no print of the take plays (le_transpose_select, each
+   * block). */
+  int32_t take_altered;
   int32_t log_play_len;
   /* The shared-clock length the take was laid down against (0: the current
    * one), callback-owned and published for control's punch-in guard. A
@@ -3202,6 +3206,8 @@ struct le_engine {
    * reopen). */
   uint8_t inst_dev_used[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
   int32_t inst_dev_rate;
+  /* audio thread: the last tempo there was, which they keep without one */
+  float inst_tempo;
   /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
   int32_t inst_device[LE_MAX_INSTRUMENTS];
   /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a
@@ -4384,6 +4390,21 @@ struct le_engine {
   struct le_rate_table* rate_tables;
   struct le_own_image* own_retired;
   uint32_t own_next_id;
+  /* When a pool slot may be freed (SEG-300, le_block_over in engine_core.h),
+   * at the end so no field the mixer reads moves. Control raises a_block_ticket
+   * when it takes a slot from the callback. A block reads it as it begins and
+   * stores what it read in a_block_ticket_done as it ends, so once that reaches
+   * a ticket, every block that may have begun with the slot is over. */
+  _Atomic uint64_t a_block_ticket;
+  _Atomic uint64_t a_block_ticket_done;
+  /* Control only from here on (engine_memory.h). The ticket of the last time
+   * the slot was taken from the callback, 0 for never. */
+  uint64_t slot_ticket[LE_MAX_TRACKS][LE_POOL_SLOTS];
+  uint64_t empty_ticket[LE_MAX_TRACKS]; /* seen EMPTY, no take waiting; 0: not */
+  int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
+  int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
+  uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
+  uint64_t steps_dropped; /* for the tests and bench_memory_full */
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in
@@ -5254,6 +5275,30 @@ static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
     if (load_i32(&e->tracks[c].lanes[0].a_len) > 0) return c;
   }
   return -1;
+}
+
+/* Whether something waits for the loop's top, which the clock runs on to with
+ * no track running (SEG-201): a Play, or the Band section after one whose
+ * stop has landed. */
+static inline int le_wait_runs_loop(const le_engine* e) {
+  return e->start_waits != 0u || (e->song_target >= 0 && e->song_edge == 2);
+}
+
+/* Whether the transport is HELD: no track is playing, recording, or
+ * overdubbing and none waits for the loop's top, so the loop clock sits at
+ * the top (advance_transport_frame's idle branch). The audio-thread twin of
+ * le_transport_active on the control side — the unpark rule below fires only
+ * from this state. */
+static inline int le_transport_held(le_engine* e) {
+  if (le_wait_runs_loop(e)) return 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const int32_t st = load_i32(&e->tracks[c].a_state);
+    if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
+        st == LE_TRACK_OVERDUBBING) {
+      return 0;
+    }
+  }
+  return 1;
 }
 
 /* Forgets the anchor and any tempo change it was following (#1228 Part 3b). */
