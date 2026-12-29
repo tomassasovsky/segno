@@ -1228,6 +1228,8 @@
     "followTempoSettingsRecoveryTitle": "Hay que recuperar los ajustes de Seguir tempo",
     "pitchModeSettingsRefusedTitle": "No se aplicó el cambio de tono",
     "pitchModeSettingsRecoveryTitle": "Hay que recuperar los ajustes de tono",
+    "loopQuantizeSettingsRefusedTitle": "No se aplicó el cambio de cuantización",
+    "loopQuantizeSettingsRecoveryTitle": "Hay que recuperar los ajustes de cuantización",
     "decaySettingsRefusedTitle": "No se aplicó el cambio de decaimiento",
     "decaySettingsRecoveryTitle": "Hay que recuperar los ajustes de decaimiento",
     "fxAllTracks": "Todas las pistas",

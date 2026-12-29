@@ -94,6 +94,7 @@ abstract final class AppNoticeId {
   static const oneShotSettings = 'oneShotSettings';
   static const followTempoSettings = 'followTempoSettings';
   static const pitchModeSettings = 'pitchModeSettings';
+  static const loopQuantizeSettings = 'loopQuantizeSettings';
   static const recordLengthSettings = 'recordLengthSettings';
   static const recordTimingSettings = 'recordTimingSettings';
   static const fadeSettings = 'fadeSettings';

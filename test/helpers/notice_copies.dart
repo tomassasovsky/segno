@@ -124,6 +124,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRecoveryTitle,
     (l) => l.followTempoSettingsRecoveryTitle,
     (l) => l.pitchModeSettingsRecoveryTitle,
+    (l) => l.loopQuantizeSettingsRecoveryTitle,
     (l) => l.instrumentsSettingsRecoveryTitle,
   ])
     _copy('settings recovery', title, action: (l) => l.powerRetry),
@@ -146,6 +147,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRefusedTitle,
     (l) => l.followTempoSettingsRefusedTitle,
     (l) => l.pitchModeSettingsRefusedTitle,
+    (l) => l.loopQuantizeSettingsRefusedTitle,
     (l) => l.instrumentsSettingsRefusedTitle,
     (l) => l.mixSettingsNotSaved,
     (l) => l.mixSettingsNotApplied,

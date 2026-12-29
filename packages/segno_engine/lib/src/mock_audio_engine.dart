@@ -283,10 +283,13 @@ class MockAudioEngine
     _transposeBypass = false;
     _followTempo = false;
     _pitchMode = PitchMode.unchanged;
+    _loopQuantize = LoopQuantize.off;
+    _loopQuantizeBypass = false;
     for (final track in _tracks) {
       track
         ..followTempoOverride = null
-        ..pitchModeOverride = null;
+        ..pitchModeOverride = null
+        ..loopQuantizeOverride = null;
     }
     _requestResults.clear();
     _perfFrames = 0;
@@ -432,6 +435,8 @@ class MockAudioEngine
       transposeBypass: _transposeBypass,
       followTempo: _followTempo,
       pitchMode: _pitchMode,
+      loopQuantize: _loopQuantize,
+      loopQuantizeBypass: _loopQuantizeBypass,
       mixRevision: _mixRevision,
       isRunning: _running,
       devicePresent: _running,
@@ -951,11 +956,14 @@ class MockAudioEngine
     return (result: EngineResult.ok, request: request);
   }
 
-  // Follow tempo and Pitch are settings, admitted whenever configured, so the
-  // mock models them with a receipt. It holds no material, so nothing
-  // retimes (its snapshot's tempoFollow stays free).
+  // Follow tempo, Pitch and Quantize are settings, admitted whenever
+  // configured, so the mock models them with a receipt. It holds no material,
+  // so nothing retimes (its snapshot's tempoFollow stays free) and no track
+  // is corrected.
   bool _followTempo = false;
   PitchMode _pitchMode = PitchMode.unchanged;
+  LoopQuantize _loopQuantize = LoopQuantize.off;
+  bool _loopQuantizeBypass = false;
 
   RequestAdmission _setting(int? channel, bool hasValue, void Function() set) {
     final result = _requireRunning();
@@ -989,6 +997,24 @@ class MockAudioEngine
           _tracks[channel].pitchModeOverride = mode;
         }
       });
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (value != null && (value.amount < 0 || value.amount > 100)) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _setting(channel, value != null, () {
+      if (channel == null) {
+        _loopQuantize = value!;
+      } else {
+        _tracks[channel].loopQuantizeOverride = value;
+      }
+    });
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      _setting(null, true, () => _loopQuantizeBypass = bypassed);
 
   @override
   EngineResult? readRequestResult(int request) =>
@@ -2600,6 +2626,7 @@ class _MockTrack {
   int imageRevision = 0;
   bool? followTempoOverride;
   PitchMode? pitchModeOverride;
+  LoopQuantize? loopQuantizeOverride;
 
   _MockLane laneAt(int lane) => _lanes[lane.clamp(0, kMaxLanes - 1)];
 
@@ -2639,6 +2666,7 @@ class _MockTrack {
       imageRevision: imageRevision,
       followTempoOverride: followTempoOverride,
       pitchModeOverride: pitchModeOverride,
+      loopQuantizeOverride: loopQuantizeOverride,
       lanes: lanes,
     );
   }

@@ -237,6 +237,22 @@ void main() {
       );
       return EngineResult.ok;
     });
+    // Quantize (SEG-306) has no controls on this page yet: it stays off.
+    when(() => repository.defaultLoopQuantize).thenReturn(LoopQuantize.off);
+    when(() => repository.trackLoopQuantizeOverrides).thenReturn(const {});
+    when(() => repository.loopQuantizeRecoveryRequired).thenReturn(false);
+    when(() => repository.loopQuantizeFailures)
+        .thenAnswer((_) => const Stream<EngineResult>.empty());
+    when(() => repository.settleLoopQuantize())
+        .thenAnswer((_) async => EngineResult.ok);
+    when(() => repository.loopQuantizeRestartIntent)
+        .thenReturn((defaultValue: LoopQuantize.off, trackOverrides: const {}));
+    when(
+      () => repository.setLoopQuantizeSettings(
+        defaultValue: LoopQuantize.off,
+        trackOverrides: const {},
+      ),
+    ).thenReturn(EngineResult.ok);
 
     when(
       () => repository.setDecayRestartIntent(

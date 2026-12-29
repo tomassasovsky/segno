@@ -19,6 +19,8 @@ import 'package:segno_engine/segno_engine.dart'
         EngineResult,
         GridDivision,
         LatencyState,
+        LoopQuantize,
+        LoopQuantizeNote,
         LoopbackInfo,
         LoopbackKind,
         LooperMode,
@@ -704,6 +706,8 @@ void main() {
         expect(repository.defaultFollowTempo, isTrue);
         expect(repository.trackFollowTempoOverrides, isEmpty);
         expect(repository.defaultPitchMode, PitchMode.unchanged);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
         expect(repository.followTempoSettingsSettled, isTrue);
         // Absent defaults never materialize stored keys.
         expect(
@@ -726,6 +730,15 @@ void main() {
           channel: 5,
           followsSpeed: false,
         );
+        const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 75);
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: null,
+          code: eighths.code,
+        );
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: 6,
+          code: LoopQuantize.off.code,
+        );
         final result = await tryAutoStartEngine(
           repository: repository,
           settings: settings,
@@ -738,6 +751,22 @@ void main() {
         expect(repository.trackPitchModeOverrides, {5: PitchMode.unchanged});
         expect(repository.followTempoSettingsSettled, isTrue);
         expect(repository.pitchModeSettingsSettled, isTrue);
+        expect(repository.defaultLoopQuantize, eighths);
+        expect(repository.trackLoopQuantizeOverrides, {6: LoopQuantize.off});
+        expect(repository.loopQuantizeSettingsSettled, isTrue);
+      });
+
+      test('an unknown stored Quantize code leaves it off and audio still '
+          'opens', () async {
+        await settings.restoreLoopQuantizeCheckpoint(channel: 1, code: 9100);
+        final result = await tryAutoStartEngine(
+          repository: repository,
+          settings: settings,
+          mixSettings: testMixSettings(repository, settings: settings),
+        );
+        expect(result.started, isTrue);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
       });
     });
 

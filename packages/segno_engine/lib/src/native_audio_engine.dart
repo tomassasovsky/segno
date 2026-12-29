@@ -881,6 +881,28 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (channel == null && value == null) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _admit(
+      (request) => le_engine_set_loop_quantize(
+        _engine,
+        channel ?? -1,
+        value?.note.code ?? -1,
+        value?.amount ?? 0,
+        request,
+      ),
+    );
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) => _admit(
+    (request) =>
+        le_engine_set_loop_quantize_bypass(_engine, bypassed ? 1 : 0, request),
+  );
+
+  @override
   RequestAdmission setTransposeBypass({required bool bypassed}) => _admit(
     (request) =>
         le_engine_set_transpose_bypass(_engine, bypassed ? 1 : 0, request),

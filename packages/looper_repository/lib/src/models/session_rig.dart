@@ -239,9 +239,12 @@ class SessionRig {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.trackLoopQuantizeOverrides = const {},
     this.trackMonitorThrough = const {},
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
+    this.loopQuantizeBypass = false,
   });
 
   /// The tempo the takes were laid down at and the master length it
@@ -265,6 +268,12 @@ class SessionRig {
   /// Explicit Pitch choices; missing tracks inherit.
   final Map<int, PitchMode> trackPitchModeOverrides;
 
+  /// The Quantize setting every track inherits (SEG-306).
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Explicit Quantize settings; missing tracks inherit.
+  final Map<int, LoopQuantize> trackLoopQuantizeOverrides;
+
   /// When each track's effects are heard on the inputs it records (SEG-125);
   /// a track absent here is off.
   final Map<int, MonitorThrough> trackMonitorThrough;
@@ -274,6 +283,10 @@ class SessionRig {
 
   /// Whether every track plays at its recorded pitch, the saved ones kept.
   final bool transposeBypass;
+
+  /// Whether every track plays as recorded, its Quantize setting kept
+  /// (SEG-306).
+  final bool loopQuantizeBypass;
 
   /// Whether the takes sit on a retimed master: the recall commits them at
   /// the recorded pair and retimes to [tempoBpm]. Never in Free or Song,

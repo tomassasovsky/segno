@@ -467,8 +467,20 @@ abstract interface class LooperTransport {
   /// to a following track's pitch. Admitted like [setFollowTempo].
   RequestAdmission setPitchMode({int? channel, PitchMode? mode});
 
+  /// Sets the Quantize default ([channel] null, [value] required) or track
+  /// [channel]'s own ([value] null inherits), SEG-306: the notes of a recorded
+  /// loop move onto the beat, the take kept. A corrected copy is rendered in
+  /// the background and [TrackSnapshot.loopQuantizeState] says when it sounds.
+  /// Admitted like [setFollowTempo]; [EngineResult.invalid] also for an amount
+  /// outside 0 to 100.
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value});
+
+  /// Plays every track as recorded, its Quantize setting kept, or corrected
+  /// again (SEG-306).
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed});
+
   /// Consumes a completed Fade, Reverse, Speed, Transpose, length, Follow
-  /// tempo or Pitch callback result; null means still pending.
+  /// tempo, Pitch or Quantize callback result; null means still pending.
   EngineResult? readRequestResult(int request);
 
   /// Halts track [channel]'s playback, retaining the loop buffer.

@@ -1076,9 +1076,12 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.trackLoopQuantizeOverrides = const {},
     this.trackMonitorThrough = const {},
     this.speed = SpeedFactor.normal,
     this.transposeBypass = false,
+    this.loopQuantizeBypass = false,
     this.instruments = const SessionInstruments(),
     this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
@@ -1213,12 +1216,18 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      defaultLoopQuantize: _readLoopQuantize(json['defaultLoopQuantize']),
+      trackLoopQuantizeOverrides: _readTrackOverrides(
+        json['trackLoopQuantizeOverrides'] as Map<String, dynamic>,
+        _readLoopQuantize,
+      ),
       trackMonitorThrough: _readTrackOverrides(
         json['trackMonitorThrough'] as Map<String, dynamic>,
         (value) => _readEnum(value, MonitorThrough.values),
       ),
       speed: _readEnum(json['speed'], SpeedFactor.values),
       transposeBypass: json['transposeBypass'] as bool,
+      loopQuantizeBypass: json['loopQuantizeBypass'] as bool,
       instruments: SessionInstruments.fromJson(json['instruments']),
       trackNames: _readTrackOverrides(
         json['trackNames'] as Map<String, dynamic>,
@@ -1248,8 +1257,9 @@ class Session {
   /// in seconds; which of the two is in use is the console's. Since 29
   /// (SEG-109) a Live device's sound keeps its wavetables, samples and
   /// effects. Since 30 (SEG-109) it keeps the chains and returns of a rack
-  /// that plays several side by side, and its effects' samples.
-  static const int formatVersion = 30;
+  /// that plays several side by side, and its effects' samples. Since 31
+  /// (SEG-306) it carries the Quantize settings and their bypass.
+  static const int formatVersion = 31;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1453,6 +1463,12 @@ class Session {
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
 
+  /// The Quantize setting every track inherits (SEG-306, schema 31).
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Explicit Quantize settings; missing tracks follow [defaultLoopQuantize].
+  final Map<int, LoopQuantize> trackLoopQuantizeOverrides;
+
   /// When each track's effects are heard on the inputs it records (schema 25,
   /// SEG-125). A track that is not here is off.
   final Map<int, MonitorThrough> trackMonitorThrough;
@@ -1464,6 +1480,10 @@ class Session {
   /// Whether every track plays at its recorded pitch, each
   /// [SessionTrack.transposeSemitones] kept (#1179, schema 26).
   final bool transposeBypass;
+
+  /// Whether every track plays as recorded, its Quantize setting kept
+  /// (SEG-306, schema 31).
+  final bool loopQuantizeBypass;
 
   /// The instruments' definitions and removed-instrument labels (schema 20,
   /// #1197 D7). Lane routes and monitors name their sources like any input's.
@@ -1571,12 +1591,14 @@ class Session {
     backing: backing,
     clickPan: clickPan,
     // The recorded pair describes the takes, which New session drops, and
-    // Speed and the Transpose bypass play them, so they go too; Follow tempo
-    // and Pitch are settings and stay.
+    // Speed and the Transpose and Quantize bypasses play them, so they go too;
+    // Follow tempo, Pitch and Quantize are settings and stay.
     defaultFollowTempo: defaultFollowTempo,
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    defaultLoopQuantize: defaultLoopQuantize,
+    trackLoopQuantizeOverrides: trackLoopQuantizeOverrides,
     // It belongs to the effects, and goes with them.
     trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
@@ -1708,6 +1730,11 @@ class Session {
       for (final entry in trackPitchModeOverrides.entries)
         '${entry.key}': entry.value.name,
     },
+    'defaultLoopQuantize': _loopQuantizeToJson(defaultLoopQuantize),
+    'trackLoopQuantizeOverrides': {
+      for (final entry in trackLoopQuantizeOverrides.entries)
+        '${entry.key}': _loopQuantizeToJson(entry.value),
+    },
     'trackMonitorThrough': {
       for (final entry in trackMonitorThrough.entries)
         '${entry.key}': entry.value.name,
@@ -1715,6 +1742,7 @@ class Session {
     'instruments': instruments.toJson(),
     'speed': speed.name,
     'transposeBypass': transposeBypass,
+    'loopQuantizeBypass': loopQuantizeBypass,
   };
 
   @override
@@ -1792,8 +1820,14 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
+          defaultLoopQuantize == other.defaultLoopQuantize &&
+          _mapEquals(
+            trackLoopQuantizeOverrides,
+            other.trackLoopQuantizeOverrides,
+          ) &&
           speed == other.speed &&
           transposeBypass == other.transposeBypass &&
+          loopQuantizeBypass == other.loopQuantizeBypass &&
           _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
           instruments == other.instruments &&
           _mapEquals(trackNames, other.trackNames);
@@ -1855,10 +1889,13 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    defaultLoopQuantize,
+    _mapHash(trackLoopQuantizeOverrides),
     _mapHash(trackMonitorThrough),
     _mapHash(trackNames),
     speed,
     transposeBypass,
+    loopQuantizeBypass,
     instruments,
   ]);
 }
@@ -1891,6 +1928,27 @@ T _readEnum<T extends Enum>(Object? raw, List<T> values) {
   }
   throw FormatException('unknown enum value: $raw');
 }
+
+/// Decodes a Quantize setting: its note value's name and its amount in
+/// percent.
+LoopQuantize _readLoopQuantize(Object? raw) {
+  if (raw is! Map<String, dynamic>) {
+    throw const FormatException('missing Quantize setting');
+  }
+  final setting = LoopQuantize(
+    _readEnum(raw['note'], LoopQuantizeNote.values),
+    amount: raw['amount'] as int,
+  );
+  if (!setting.isValid) {
+    throw const FormatException('invalid Quantize amount');
+  }
+  return setting;
+}
+
+Map<String, dynamic> _loopQuantizeToJson(LoopQuantize setting) => {
+  'note': setting.note.name,
+  'amount': setting.amount,
+};
 
 /// Decodes a lane's history entries: each exactly `{kind, skipped}` with a
 /// known kind name and an integer count, plus an integer `start` (the
