@@ -2,11 +2,11 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:takes_repository/src/local_take.dart';
 
 /// What the document of takes says of one: a [LocalTake] without the path of
-/// its folder, which changes, and the tag of each file that is here whole.
+/// its folder, which changes, and what each file is that came whole.
 class TakeRecord {
   /// Creates a [TakeRecord].
   const new({
-    this.tags = const {},
+    this.files = const {},
     this.content,
     this.trim,
     this.balance = const TakeBalance(),
@@ -16,10 +16,11 @@ class TakeRecord {
   /// Reads a [TakeRecord]. What is not there or is something else is as it
   /// would be in a new one.
   factory fromJson(Map<String, Object?> json) => TakeRecord(
-    tags: switch (json['tags']) {
-      final Map<String, Object?> tags => {
-        for (final MapEntry(:key, :value) in tags.entries)
-          if (value is String) key: value,
+    files: switch (json['files']) {
+      final Map<String, Object?> files => {
+        for (final MapEntry(:key, :value) in files.entries)
+          if (value case {'etag': final String etag, 'bytes': final int bytes})
+            key: (etag: etag, bytes: bytes),
       },
       _ => const {},
     },
@@ -45,8 +46,9 @@ class TakeRecord {
           id: gain.toDouble(),
   };
 
-  /// The tag of each file that is here whole, by its name in the take.
-  final Map<String, String> tags;
+  /// The tag and the size of each file that came whole, by its name in the
+  /// take.
+  final Map<String, ({String etag, int bytes})> files;
 
   /// What its files make up together, or null while some are still to come.
   final TakeContent? content;
@@ -66,12 +68,13 @@ class TakeRecord {
 
   /// This record with some of it replaced.
   TakeRecord copyWith({
+    Map<String, ({String etag, int bytes})>? files,
     TakeContent? content,
     TakeStretch? trim,
     TakeBalance? balance,
     bool? kept,
   }) => TakeRecord(
-    tags: tags,
+    files: files ?? this.files,
     content: content ?? this.content,
     trim: trim ?? this.trim,
     balance: balance ?? this.balance,
@@ -79,17 +82,15 @@ class TakeRecord {
   );
 
   /// This record now that [file] is here whole.
-  TakeRecord withFile(TakeFileInfo file) => TakeRecord(
-    tags: {...tags, file.name: file.etag},
-    content: content,
-    trim: trim,
-    balance: balance,
-    kept: kept,
+  TakeRecord withFile(TakeFileInfo file) => copyWith(
+    files: {...files, file.name: (etag: file.etag, bytes: file.bytes)},
   );
 
   /// The JSON that [TakeRecord.fromJson] reads.
   Map<String, Object?> toJson() => {
-    'tags': tags,
+    'files': files.map(
+      (name, file) => MapEntry(name, {'etag': file.etag, 'bytes': file.bytes}),
+    ),
     'content': ?content?.toJson(),
     'trim': ?switch (trim) {
       TakeStretch(:final from, :final to) => [from, to],
@@ -192,13 +193,15 @@ class TakeContent {
     dry: {...dry, channel},
   );
 
-  /// This content with no more than the mix.
+  /// This content with no more than the mix. It keeps [dry], so that those
+  /// stems come again with the tracks.
   TakeContent get mixOnly => TakeContent(
     files: TakeFiles.mix,
     name: name,
     at: at,
     sampleRate: sampleRate,
     frames: frames,
+    dry: dry,
   );
 
   /// The JSON that [TakeContent.fromJson] reads.

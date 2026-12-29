@@ -551,6 +551,27 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('closes only itself when it is closed as they come', (
+        tester,
+      ) async {
+        await open(tester);
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await tester.pump();
+        await tester.pump();
+        // Both before the next frame.
+        await tester.tap(find.bySemanticsLabel(_l10n.close));
+        takes
+          ..keep([localTake('a', files: TakeFiles.everyTrack)])
+          ..come(null);
+        await tester.idle();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(TakesPage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(seconds: 1));
+        await close(tester);
+      });
+
       testWidgets('closed before, a message says that the tracks are here', (
         tester,
       ) async {
@@ -766,6 +787,30 @@ void main() {
         // A page takes a while to go.
         await tester.pump(const Duration(seconds: 1));
         await tester.pump();
+        expect(find.text('Send Paper Lanterns'), findsNothing);
+        expect(find.byType(TakesPage), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('closes only itself when it is closed as it is done', (
+        tester,
+      ) async {
+        final sharing = Completer<void>();
+        takes
+          ..keep([localTake('a')])
+          ..onShare = () => sharing.future;
+        await open(tester);
+        await tester.tap(send());
+        await tester.pump();
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await tester.pump();
+
+        // Both before the next frame.
+        await tester.tap(find.bySemanticsLabel(_l10n.close));
+        sharing.complete();
+        await tester.idle();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
         expect(find.text('Send Paper Lanterns'), findsNothing);
         expect(find.byType(TakesPage), findsOneWidget);
         await close(tester);

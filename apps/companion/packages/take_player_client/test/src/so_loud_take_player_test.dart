@@ -132,6 +132,17 @@ void main() {
         verify(() => engine.loadFile(bass, mode: LoadMode.disk)).called(1);
       });
 
+      test('opens another file that is there now', () async {
+        final short = await player.load(bass);
+        writeWav(folder, 'bass.wav', frames: 960000);
+
+        final whole = await player.load(bass);
+
+        expect(whole.length, short.length * 2);
+        verify(() => engine.disposeSource(any())).called(1);
+        verify(() => engine.loadFile(bass, mode: LoadMode.disk)).called(2);
+      });
+
       test('starts the engine again for another rate', () async {
         final other = writeWav(folder, 'b', frames: 960, sampleRate: 96000);
         final source = await player.load(bass);

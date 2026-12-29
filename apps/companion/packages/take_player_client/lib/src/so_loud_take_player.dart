@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -48,7 +49,8 @@ class SoLoudTakePlayer implements TakePlayer {
   late final SoLoud _engine = _given ?? SoLoud.instance;
 
   final StreamController<Duration> _position = StreamController.broadcast();
-  final Map<String, ({PlayerSource source, AudioSource sound})> _open = {};
+  final Map<String, ({PlayerSource source, AudioSource sound, FileStat stat})>
+  _open = {};
   final List<ScheduledVoice> _voices = [];
   late final Ticker _ticker = Ticker(_tick);
 
@@ -74,10 +76,18 @@ class SoLoudTakePlayer implements TakePlayer {
   }
 
   Future<PlayerSource> _load(String path) async {
-    if (_open[path] case final open?) return open.source;
+    final open = _open[path];
     try {
+      final stat = File(path).statSync();
+      if (open != null &&
+          open.stat.size == stat.size &&
+          open.stat.modified == stat.modified) {
+        return open.source;
+      }
       final header = await readWavHeader(path);
       if (header == null) throw TakePlayerException(path);
+      // Another file is there now. The engine opens a path only once.
+      if (open != null) await close(open.source);
       if (header.sampleRate != _sampleRate) await _start(header.sampleRate);
       final sound = await _engine.loadFile(path, mode: LoadMode.disk);
       final source = PlayerSource(
@@ -88,7 +98,7 @@ class SoLoudTakePlayer implements TakePlayer {
                   .round(),
         ),
       );
-      _open[path] = (source: source, sound: sound);
+      _open[path] = (source: source, sound: sound, stat: stat);
       return source;
     } on Exception {
       throw TakePlayerException(path);

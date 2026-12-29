@@ -45,6 +45,9 @@ class EditPlayback {
 
   // Counts what starts and stops: whoever finds another number was replaced.
   int _run = 0;
+
+  // The number of the start that still opens its files, or null.
+  int? _starting;
   _Playing? _playing;
 
   /// Where in the columns it plays, and null once nothing plays any more.
@@ -53,7 +56,12 @@ class EditPlayback {
   /// Opens the files of [edit], so that [play] waits for none.
   ///
   /// Throws: an [EditSourceException] when one is not there.
-  Future<void> prepare(TakeEdit edit) => _load(edit, run: _run);
+  Future<void> prepare(TakeEdit edit) async {
+    final files = await _load(edit, run: _run);
+    // What plays, or is about to, still needs its own.
+    if (files == null || _playing != null || _starting != null) return;
+    _closeOthers(edit, files);
+  }
 
   /// Plays [edit] from [fromColumn].
   ///
@@ -76,9 +84,16 @@ class EditPlayback {
     }
     final run = await _end();
     if (run != _run) return;
-    await _player.claim(_lose);
-    final files = await _load(edit, run: run, click: click);
+    _starting = run;
+    final _Files? files;
+    try {
+      await _player.claim(_lose);
+      files = await _load(edit, run: run, click: click);
+    } finally {
+      if (_starting == run) _starting = null;
+    }
     if (files == null || run != _run) return;
+    _closeOthers(edit, files);
     final pass = _Pass(
       edit,
       files,
@@ -190,8 +205,10 @@ class EditPlayback {
 
   /// Someone else has the player now, whose voices are not to be stopped.
   void _lose() {
+    final isStarting = _starting == _run;
     _run++;
-    _leave();
+    // Whoever started it hears that nothing comes of it.
+    if (!_leave() && isStarting) _column.add(null);
   }
 
   /// Does not hear the player any more. Whether anything played.
@@ -239,9 +256,8 @@ class EditPlayback {
     }
   }
 
-  /// Opens the files of [edit], and closes those of a take before it. Null when
-  /// [run] is over before that: the files of another take can be the ones that
-  /// play by then.
+  /// Opens the files of [edit]. Null when [run] is over before that: the files
+  /// of another take can be the ones that play by then.
   Future<_Files?> _load(
     TakeEdit edit, {
     required int run,
@@ -290,16 +306,18 @@ class EditPlayback {
     if (run != _run) return null;
     final clicks = clickPath == null ? null : await open(clickPath);
     if (run != _run) return null;
-
-    _open.removeWhere((source) {
-      if (source.path.startsWith('$folder/') || source == clicks?.source) {
-        return false;
-      }
-      unawaited(_player.close(source));
-      return true;
-    });
     return (tracks: tracks, clicks: clicks?.source);
   }
+
+  /// Closes what is not of [edit], whose [files] are open.
+  void _closeOthers(TakeEdit edit, _Files files) => _open.removeWhere((source) {
+    if (source.path.startsWith('${edit.source.folder}/') ||
+        source == files.clicks) {
+      return false;
+    }
+    unawaited(_player.close(source));
+    return true;
+  });
 
   /// The path of a file with the two clicks at the rate of [edit]: the player
   /// has one rate for all.

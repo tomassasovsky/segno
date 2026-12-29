@@ -14,7 +14,7 @@ void main() {
     late ScriptedTakes takes;
 
     setUp(() {
-      console = TakesConsole([item('a'), item('b')]);
+      console = TakesConsole([item('a'), item('b'), item('c')]);
       takes = ScriptedTakes();
     });
 
@@ -230,7 +230,118 @@ void main() {
           takes.come(null);
           time.flushMicrotasks();
           expect(takes.calls, isEmpty);
-          expect(cubit.state.download, isNull);
+          expect(cubit.state, const DownloadState());
+        });
+      });
+
+      test('go on when the take before them is gone or has no room', () {
+        for (final halt in [DownloadHalt.space, DownloadHalt.gone]) {
+          takes = ScriptedTakes();
+          run((time, cubit) {
+            takes.come(tracks('a'));
+            time.flushMicrotasks();
+            takes.come(comingTake('b', halt: halt));
+            time.flushMicrotasks();
+            expect(takes.calls, ['get a everyTrack Take a']);
+          });
+        }
+      });
+
+      test('go on after the mix of the same take', () {
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes.come(comingTake('a'));
+          time.flushMicrotasks();
+          expect(cubit.state.areComing('a'), isTrue);
+
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(takes.calls, ['get a everyTrack Take a']);
+        });
+      });
+
+      test('are asked for once the console tells its takes', () {
+        console = TakesConsole();
+        run((time, cubit) {
+          takes.come(tracks('a'));
+          time.flushMicrotasks();
+          takes
+            ..come(comingTake('b'))
+            ..come(null);
+          time.flushMicrotasks();
+          expect(cubit.state.areComing('a'), isTrue);
+          expect(takes.calls, isEmpty);
+
+          console.list([item('a')]);
+          time.flushMicrotasks();
+          expect(takes.calls, ['get a everyTrack Take a']);
+        });
+      });
+
+      test('each say that they had no room, and come at the next link', () {
+        run((time, cubit) {
+          for (final id in ['a', 'b', 'c']) {
+            takes.come(tracks(id));
+          }
+          time.flushMicrotasks();
+          for (final id in ['c', 'b', 'a']) {
+            takes.come(tracks(id, halt: DownloadHalt.space));
+            time.flushMicrotasks();
+          }
+          for (final id in ['a', 'b', 'c']) {
+            expect(cubit.state.tracksOf(id)?.halt, DownloadHalt.space);
+            expect(cubit.state.isComing(id), isFalse);
+          }
+
+          // The player looks at none of them, and makes room.
+          takes.come(null);
+          time.flushMicrotasks();
+          takes.calls.clear();
+          console
+            ..link(ConsoleLinkStatus.lost)
+            ..link(ConsoleLinkStatus.online);
+          time.flushMicrotasks();
+          expect(cubit.state.failed, isEmpty);
+          expect(cubit.state.next, hasLength(3));
+          expect(takes.calls, hasLength(1));
+        });
+      });
+
+      test('that were gone say so until the next link', () {
+        run((time, cubit) {
+          takes.come(tracks('a', halt: DownloadHalt.gone));
+          time.flushMicrotasks();
+          takes
+            ..come(comingTake('b'))
+            ..come(null);
+          time.flushMicrotasks();
+          expect(cubit.state.tracksOf('a')?.halt, DownloadHalt.gone);
+
+          console
+            ..link(ConsoleLinkStatus.lost)
+            ..link(ConsoleLinkStatus.online);
+          time.flushMicrotasks();
+          expect(cubit.state, const DownloadState());
+          expect(takes.calls, isEmpty);
+        });
+      });
+
+      test('nothing is said here of what Edit gets for one track', () {
+        run((time, cubit) {
+          takes.come(
+            const TakeDownload(
+              takeId: 'a',
+              files: null,
+              bytes: 0,
+              total: 1,
+              halt: DownloadHalt.space,
+            ),
+          );
+          time.flushMicrotasks();
+          takes.come(null);
+          time.flushMicrotasks();
+          expect(cubit.state, const DownloadState());
         });
       });
     });

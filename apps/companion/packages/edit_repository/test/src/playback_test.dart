@@ -317,6 +317,56 @@ void main() {
         }
       });
 
+      test('keeps its files when another edit is prepared', () async {
+        final edit = gridEdit(['X']);
+        final other = TakeEdit(
+          source: const EditSource(takeId: 'b', folder: '/takes/b'),
+          sampleRate: edit.sampleRate,
+          frames: edit.frames,
+          tracks: edit.tracks,
+          columns: edit.columns,
+        );
+        openWith({..._filesOf(edit), ..._filesOf(other)});
+        const file = '/takes/take-1/stems/wet/track0-lane0.wav';
+        await edits.prepare(other);
+
+        // Also before it plays.
+        final wait = player.waits[file] = Completer();
+        final started = edits.play(edit, fromColumn: 0);
+        await pumpEventQueue();
+        final prepared = edits.prepare(other);
+        await pumpEventQueue();
+        wait.complete();
+        await started;
+        await prepared;
+        expect(heard(), hasLength(1));
+
+        await edits.prepare(other);
+        expect(heard(), hasLength(1));
+        expect(player.open, contains(file));
+
+        await edits.stop();
+        await edits.prepare(other);
+        expect(player.open, isNot(contains(file)));
+      });
+
+      test('says that it is over when the player is taken while its files '
+          'open', () async {
+        final edit = gridEdit(['X']);
+        openWith(_filesOf(edit));
+        final wait = player.waits['/takes/take-1/stems/wet/track0-lane0.wav'] =
+            Completer();
+        final late = edits.play(edit, fromColumn: 0);
+        await pumpEventQueue();
+
+        await player.claim(() {});
+        expect(columns, [null]);
+        wait.complete();
+        await late;
+        expect(player.voices, isEmpty);
+        expect(columns, [null]);
+      });
+
       test('ends for who takes the player, and leaves it alone', () async {
         final edit = gridEdit(['XX']);
         openWith(_filesOf(edit));

@@ -90,6 +90,53 @@ void main() {
     );
 
     blocTest<EditedCubit, EditedState>(
+      'says so also when it is read again meanwhile',
+      build: build,
+      act: (cubit) async {
+        await pumpEventQueue();
+        final reading = Completer<void>();
+        var isFirst = true;
+        edits.onOpen = () async {
+          await reading.future;
+          if (!isFirst) return;
+          isFirst = false;
+          // It is set aside then.
+          edits.edit = null;
+          throw const EditDocumentException('a');
+        };
+        final first = cubit.refresh();
+        final second = cubit.refresh();
+        reading.complete();
+        await first;
+        await second;
+      },
+      verify: (cubit) =>
+          expect(cubit.state, const EditedState(trouble: EditedTrouble.unread)),
+    );
+
+    test('draws a track once its file came while another is drawn', () async {
+      final drawing = Completer<void>();
+      var isHere = false;
+      edits =
+          WritingEdits(
+              take: drawnFiles(),
+              pictureOf: (track, {required dry}) => track == 1 && !isHere
+                  ? throw const EditSourceException('a')
+                  : const EditPicture(framesPerPeak: 1, peaks: [200]),
+            )
+            ..edit = withDry(edit, {1, 2})
+            ..onPicture = () => drawing.future;
+      final cubit = build();
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      isHere = true;
+      await cubit.refresh();
+      drawing.complete();
+      await pumpEventQueue();
+      expect(cubit.state.dry.keys, unorderedEquals([1, 2]));
+    });
+
+    blocTest<EditedCubit, EditedState>(
       'draws a track also without its effects where it is heard so',
       setUp: () => edits.edit = withDry(edit, {2}),
       build: build,
@@ -258,14 +305,65 @@ void main() {
             if (isDown) cubit.turn(1, .5);
             final refresh = cubit.refresh();
             if (!isDown) cubit.turn(1, .5);
-            await cubit.release();
+            final release = cubit.release();
             reading.complete();
+            await release;
             await refresh;
           },
-          verify: (cubit) =>
-              expect(cubit.state.edit, edit.mixTrack(1, level: .5)),
+          verify: (cubit) {
+            expect(cubit.state.edit, edit.mixTrack(1, level: .5));
+            expect(edits.saved, [cubit.state.edit]);
+          },
+        );
+
+        blocTest<EditedCubit, EditedState>(
+          'is put on what was just changed in Edit, when that is read $moment '
+          'it',
+          build: build,
+          act: (cubit) async {
+            await pumpEventQueue();
+            final reading = Completer<void>();
+            edits
+              ..edit = edit.cutPart(0)
+              ..onOpen = () => reading.future;
+            if (isDown) cubit.turn(1, .5);
+            final refresh = cubit.refresh();
+            if (!isDown) cubit.turn(1, .5);
+            final release = cubit.release();
+            reading.complete();
+            await release;
+            await refresh;
+          },
+          verify: (cubit) {
+            expect(cubit.state.edit, edit.cutPart(0).mixTrack(1, level: .5));
+            expect(edits.saved, [cubit.state.edit]);
+          },
         );
       }
+
+      blocTest<EditedCubit, EditedState>(
+        'is saved once, with all levels, when the finger is down again before '
+        'the edit is read',
+        build: build,
+        act: (cubit) async {
+          await pumpEventQueue();
+          final reading = Completer<void>();
+          edits.onOpen = () => reading.future;
+          final refresh = cubit.refresh();
+          cubit.turn(1, .5);
+          final first = cubit.release();
+          cubit.turn(2, .25);
+          reading.complete();
+          await first;
+          await refresh;
+          expect(edits.saved, isEmpty);
+          await cubit.release();
+        },
+        verify: (_) => expect(
+          edits.saved.single,
+          edit.mixTrack(1, level: .5).mixTrack(2, level: .25),
+        ),
+      );
 
       test('is saved when the page closes under the finger', () async {
         final cubit = build();

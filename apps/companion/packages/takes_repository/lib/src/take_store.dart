@@ -56,9 +56,22 @@ class TakeStore {
   /// Whether [file] of the take [id] is here whole. A file can go missing or be
   /// cut short after it came.
   Future<bool> has(String id, TakeFileInfo file) async {
-    if ((await record(id)).tags[file.name] != file.etag) return false;
-    final here = File('${await folderOf(id)}/${file.name}');
-    return here.existsSync() && here.lengthSync() == file.bytes;
+    if ((await record(id)).files[file.name]?.etag != file.etag) return false;
+    return _isWhole('${await folderOf(id)}/${file.name}', file.bytes);
+  }
+
+  /// Whether every file that came of the take [id] is still here whole.
+  Future<bool> isWhole(String id) async {
+    final files = (await record(id)).files;
+    final path = _paths[id];
+    return files.entries.every(
+      (file) => path != null && _isWhole('$path/${file.key}', file.value.bytes),
+    );
+  }
+
+  static bool _isWhole(String path, int bytes) {
+    final stat = File(path).statSync();
+    return stat.type == FileSystemEntityType.file && stat.size == bytes;
   }
 
   /// The take [id], or null when nothing is known of it.
