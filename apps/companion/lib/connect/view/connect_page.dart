@@ -36,15 +36,17 @@ class const ConnectView({super.key}) extends StatelessWidget {
         if (state.chosen case final console? when !state.isPretend) {
           CompanionToasts.of(context).show(l10n.connectDone(console.name));
         }
-        Navigator.pop(context);
       },
-      child: CompanionDialog(
-        title: _titleOf(l10n, state),
-        closeLabel: l10n.close,
-        child: switch (state.pairing) {
-          final pairing? => CodeStep(pairing: pairing),
-          null => const ConsoleStep(),
-        },
+      child: _Closing(
+        closes: state.isDone && (ModalRoute.isCurrentOf(context) ?? true),
+        child: CompanionDialog(
+          title: _titleOf(l10n, state),
+          closeLabel: l10n.close,
+          child: switch (state.pairing) {
+            final pairing? => CodeStep(pairing: pairing),
+            null => const ConsoleStep(),
+          },
+        ),
       ),
     );
   }
@@ -62,4 +64,28 @@ class const ConnectView({super.key}) extends StatelessWidget {
       _ => LinkNotice.of(l10n, state.console).title,
     };
   }
+}
+
+/// Closes the page it is on when [closes] becomes true. That waits until
+/// nothing lies over the page: a pop would close the licences, or the question
+/// that is asked, in its place.
+class const _Closing({required final bool closes, required final Widget child})
+    extends StatefulWidget {
+  @override
+  State<_Closing> createState() => _ClosingState();
+}
+
+class _ClosingState extends State<_Closing> {
+  @override
+  void didUpdateWidget(_Closing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.closes || oldWidget.closes) return;
+    // The navigator takes nothing while it builds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

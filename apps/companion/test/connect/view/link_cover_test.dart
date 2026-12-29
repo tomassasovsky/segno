@@ -95,6 +95,7 @@ void main() {
       (ConsoleRefusal.tooManyDevices, 'Try again'),
       (ConsoleRefusal.turnedOff, 'Try again'),
       (ConsoleRefusal.misunderstood, 'Try again'),
+      (ConsoleRefusal.unreadable, 'Pair again'),
     ]) {
       testWidgets('leads on from $refusal', (tester) async {
         await openOn(tester, AppTab.mix);
@@ -107,7 +108,8 @@ void main() {
           ..openRefusal = null;
         await tester.tap(find.text(step));
         await tester.settle();
-        if (refusal == ConsoleRefusal.forgotten) {
+        if (step == 'Pair again') {
+          console.tokens.isBroken = false;
           await tester.enterText(find.byType(EditableText), '123456');
           await tester.settle();
         }

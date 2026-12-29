@@ -45,7 +45,7 @@ class TestConsole {
 
   final TestLinkClient link = TestLinkClient();
   final FakeDiscoveryClient discovery = FakeDiscoveryClient();
-  final FakeTokenStore tokens = FakeTokenStore();
+  final TestTokenStore tokens = TestTokenStore();
   final FakeDocumentStore documents = FakeDocumentStore();
   final FakeScreenClient screen = FakeScreenClient();
 
@@ -92,6 +92,9 @@ class TestConsole {
         link
           ..openRefusal = const BadReply()
           ..endLink();
+      case ConsoleRefusal.unreadable:
+        tokens.isBroken = true;
+        link.endLink();
     }
     // It is tried again every 2 seconds, and 5 times, before it is given up.
     for (var second = 0; second < 15; second++) {
@@ -107,6 +110,16 @@ class TestConsole {
     await tester.pump(const Duration(seconds: 7));
     await tester.pump(const Duration(seconds: 1));
   }
+}
+
+class TestTokenStore extends FakeTokenStore {
+  /// Whether the system gives no token back.
+  bool isBroken = false;
+
+  @override
+  Future<String?> read(String consoleId) async => isBroken
+      ? throw const TokenStoreException()
+      : await super.read(consoleId);
 }
 
 class TestLinkClient extends PretendConsoleLinkClient {

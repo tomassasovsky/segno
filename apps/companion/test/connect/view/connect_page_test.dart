@@ -2,6 +2,9 @@ import 'package:companion/app/app_tab.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/connect/view/link_off_page.dart';
 import 'package:companion/mix/mix.dart';
+import 'package:companion/songs/songs.dart';
+import 'package:console_link_client/console_link_client.dart'
+    show TooManyDevices;
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -180,6 +183,48 @@ void main() {
       expect(console.tokens.tokens, isEmpty);
       await console.close(tester);
     });
+
+    for (final (over, opens, leaves) in <(String, Finder Function(), Finder)>[
+      (
+        'the licences',
+        () => find.text('Licences'),
+        find.byType(BackButtonIcon),
+      ),
+      (
+        'the question to forget',
+        () => find.bySemanticsLabel('Forget Segno'),
+        find.text('Cancel'),
+      ),
+    ]) {
+      testWidgets('leaves $over open when the link comes, and closes after', (
+        tester,
+      ) async {
+        tester.useScreen(const Size(1194, 834));
+        console = TestConsole(isKnown: true, tab: AppTab.songs);
+        console.link.openRefusal = const TooManyDevices();
+        await tester.pumpWholeApp(repositories: console.repositories);
+        await tester.tap(find.byType(LinkStatus));
+        await tester.settle();
+        await tester.tap(find.text('Segno').last);
+        await tester.settle();
+        await tester.ensureVisible(opens());
+        await tester.tap(opens());
+        await tester.settle();
+
+        console.link.openRefusal = null;
+        await tester.pump(const Duration(seconds: 10));
+        await tester.settle();
+        expect(console.repository.state.link, ConsoleLinkStatus.online);
+        expect(leaves, findsOneWidget);
+
+        await tester.tap(leaves);
+        await tester.settle();
+        expect(leaves, findsNothing);
+        expect(find.byType(ConnectPage), findsNothing);
+        expect(find.byType(SongsPage), findsOneWidget);
+        await console.close(tester);
+      });
+    }
 
     testWidgets('closes by a tap beside it', (tester) async {
       tester.useScreen(const Size(1194, 834));

@@ -57,6 +57,9 @@ class ConsoleRepository {
   /// How often it is tried again after something that is not the protocol.
   static const int _maxBadLinks = 5;
 
+  /// How often the token is read again before the player is asked to pair.
+  static const int _maxUnread = 5;
+
   /// A link this long, in µs, was a good one, however it ended.
   static const int _goodLink = 10000000;
 
@@ -93,6 +96,9 @@ class ConsoleRepository {
   int _try = 0;
   int _failures = 0;
   int _badLinks = 0;
+
+  /// How often in a row the token could not be read.
+  int _unread = 0;
   Timer? _retry;
   Timer? _silence;
   Timer? _lost;
@@ -363,6 +369,7 @@ class ConsoleRepository {
     _target = target;
     _failures = 0;
     _badLinks = 0;
+    _unread = 0;
     _become(ConsoleLinkStatus.connecting, about: console);
     unawaited(_connect());
   }
@@ -381,6 +388,7 @@ class ConsoleRepository {
       // Asked for anew each time: it is not kept anywhere else.
       final token = target.isPretend ? '' : await _known.token(hello.consoleId);
       if (current != _try) return;
+      _unread = 0;
       if (token == null) return _stopForgotten();
       final access = ConsoleAccess(address: target.address, token: token);
       _access = access;
@@ -391,8 +399,17 @@ class ConsoleRepository {
       if (current != _try) return unawaited(link.close());
       _opened(link);
     } on TokenStoreException {
-      // The pairing is still good, so it is not given up for this.
-      if (current == _try) _tryAgain();
+      if (current != _try) return;
+      _unread++;
+      if (_unread <= _maxUnread) return _tryAgain();
+      // It may never be read again, so the player can pair anew. Until then
+      // the pairing is kept: it may still be good.
+      _become(
+        ConsoleLinkStatus.refused,
+        refusal: ConsoleRefusal.unreadable,
+        about: _state.console,
+      );
+      _tryAgain(after: _retryFullAfter);
     } on LinkException catch (exception) {
       if (current != _try) return;
       switch (exception) {

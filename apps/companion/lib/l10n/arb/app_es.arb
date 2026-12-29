@@ -64,6 +64,8 @@
     "connectTurnedOffText": "En Segno, abre Configuración, Red, Teléfonos y tabletas, y actívalo. Este dispositivo se conectará solo.",
     "connectMisunderstoodTitle": "No se entiende a Segno",
     "connectMisunderstoodText": "Sigue respondiendo de una forma que esta aplicación no conoce. Reinicia Segno y vuelve a intentarlo.",
+    "connectUnreadableTitle": "No se puede leer la vinculación",
+    "connectUnreadableText": "Este dispositivo no puede abrir su vinculación con {name}. Vuelve a vincularlo para usarlo.",
     "connectOnText": "Este dispositivo está conectado a {name}.",
     "connectOffText": "{name} no responde. Se conectará solo cuando Segno esté encendido y en la misma red Wi-Fi.",
     "connectOffTextUnknown": "Nadie responde ahí. Se conectará solo cuando Segno esté encendido y en la misma red Wi-Fi.",
