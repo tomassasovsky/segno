@@ -406,7 +406,19 @@ enum InstrumentEffect {
   roar(LE_INST_FX_ROAR),
 
   /// Spectral Time (`le_ifx_spectral_time_param`).
-  spectralTime(LE_INST_FX_SPECTRAL_TIME);
+  spectralTime(LE_INST_FX_SPECTRAL_TIME),
+
+  /// Vocoder (`le_ifx_vocoder_param`).
+  vocoder(LE_INST_FX_VOCODER),
+
+  /// Resonators (`le_ifx_resonators_param`).
+  resonators(LE_INST_FX_RESONATORS),
+
+  /// Corpus (`le_ifx_corpus_param`).
+  corpus(LE_INST_FX_CORPUS),
+
+  /// Beat Repeat (`le_ifx_beat_repeat_param`).
+  beatRepeat(LE_INST_FX_BEAT_REPEAT);
 
   new(this.id);
 
@@ -451,6 +463,10 @@ enum InstrumentEffect {
     filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
     roar => le_ifx_roar_param.LE_IFX_ROA_PARAMS.value,
     spectralTime => le_ifx_spectral_time_param.LE_IFX_SPT_PARAMS.value,
+    vocoder => le_ifx_vocoder_param.LE_IFX_VOC_PARAMS.value,
+    resonators => le_ifx_resonators_param.LE_IFX_RSN_PARAMS.value,
+    corpus => le_ifx_corpus_param.LE_IFX_CRP_PARAMS.value,
+    beatRepeat => le_ifx_beat_repeat_param.LE_IFX_BRP_PARAMS.value,
   };
 }
 

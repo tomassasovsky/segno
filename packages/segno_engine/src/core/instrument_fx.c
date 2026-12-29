@@ -121,6 +121,10 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_filter_delay,
     &le_ifx_roar,
     &le_ifx_spectral_time,
+    &le_ifx_vocoder,
+    &le_ifx_resonators,
+    &le_ifx_corpus,
+    &le_ifx_beat_repeat,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {
@@ -164,6 +168,7 @@ struct le_fx_strip {
   int32_t fade; /* the frames a change fades over (5 ms) */
   int32_t latency; /* of its effects that were on when it was built */
   int32_t keeps;   /* le_fx_strip_keeps */
+  int counts;      /* le_fx_strip_counts */
   fx_entry e[]; /* `count`, then the instances */
 };
 
@@ -176,6 +181,8 @@ void le_fx_strip_free(le_fx_strip* s) {
 }
 
 int32_t le_fx_strip_keeps(const le_fx_strip* s) { return s != NULL ? s->keeps : 0; }
+
+int le_fx_strip_counts(const le_fx_strip* s) { return s != NULL && s->counts; }
 
 int32_t le_fx_strip_latency(const le_fx_strip* s) { return s != NULL ? s->latency : 0; }
 
@@ -238,6 +245,7 @@ int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t cou
     /* those of ten seconds at the most share them */
     if (e->fx->reset != NULL && strip->keeps == 0) strip->keeps = KEEPS_SECONDS * sample_rate;
     if (e->fx->holds != NULL) strip->keeps += e->fx->holds(sample_rate, v);
+    strip->counts |= e->fx->counts;
     e->fx->init(e->d, sample_rate, v);
     if (sounds != NULL && sounds[i].frames > 0) {
       e->loaded = e->fx->load(sample_rate, v, &sounds[i]);
@@ -339,17 +347,19 @@ static void run_entry(fx_entry* e, float* l, float* r, int32_t n, float step) {
   e->clearing = e->on == 0.0f && e->target == 0.0f && e->fx->reset != NULL;
 }
 
-void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, float bpm) {
+void le_fx_strip_run(le_fx_strip* s, float* l, float* r, int32_t n, const le_inst_beat* beat) {
   const float step = 1.0f / (float)s->fade;
   for (int32_t i = 0; i < s->count; ++i) {
     fx_entry* e = &s->e[i];
     take_params(e);
-    if (bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, bpm);
+    if (beat->bpm > 0.0f && e->fx->set_tempo != NULL) e->fx->set_tempo(e->d, beat->bpm);
+    if (beat->frame > 0.0 && e->fx->set_beat != NULL) e->fx->set_beat(e->d, beat);
     run_entry(e, l, r, n, step);
   }
 }
 
-void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames, float bpm) {
+void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames,
+                        const le_inst_beat* beat) {
   /* A new strip waits for the fade of the one before it, so at most two
    * play at once. */
   if (!s->fading && atomic_load_explicit(&s->pending, memory_order_relaxed) != NULL) {
@@ -363,16 +373,18 @@ void le_fx_slot_process(le_fx_slot* s, float* left, float* right, int32_t frames
     const int32_t n = frames - f0 < FX_CHUNK ? frames - f0 : FX_CHUNK;
     float* l = left + f0;
     float* r = right + f0;
+    le_inst_beat now = *beat;
+    now.at += (double)f0 * beat->frame;
     if (!s->fading) {
-      le_fx_strip_run(s->playing, l, r, n, bpm);
+      le_fx_strip_run(s->playing, l, r, n, &now);
       continue;
     }
     /* both play, the one before fading into the new one */
     float tl[FX_CHUNK], tr[FX_CHUNK];
     memcpy(tl, l, sizeof(float) * (size_t)n);
     memcpy(tr, r, sizeof(float) * (size_t)n);
-    le_fx_strip_run(s->playing, l, r, n, bpm);
-    if (s->leaving != NULL) le_fx_strip_run(s->leaving, tl, tr, n, bpm);
+    le_fx_strip_run(s->playing, l, r, n, &now);
+    if (s->leaving != NULL) le_fx_strip_run(s->leaving, tl, tr, n, &now);
     const int32_t fade = s->playing->fade;
     for (int32_t i = 0; i < n && s->leave_pos < fade; ++i, ++s->leave_pos) {
       const float g = 1.0f - (float)(s->leave_pos + 1) / (float)fade;
