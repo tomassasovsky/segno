@@ -3864,6 +3864,19 @@ a take's chains, where it used to hold each effect as it stood at arm.
   over the readout for it, and a `detailed` message (a converted session's
   changes) stays 10 s.
 
+## December 2026 Each interface under its own name (SEG-316)
+
+- On the console the engine named every interface "Playback Device": miniaudio
+  opens the card a second time to read its name, which fails while we hold it
+  exclusively. The name now comes from `/proc/asound/cards`, as in the device
+  list, so input trims, pans, pairs, output settings, port names and the
+  record offset are saved for each interface on its own.
+- The first interface opened after the update takes over what was saved under
+  the shared name (`SettingsRepository`, `_adoptSharedSetup`), except the record
+  offset, which is measured again; an interface without a loopback keeps
+  using the old one until it has its own. The saved mix carries the mark that
+  this is done, and the old values stay for a rollback.
+
 ## December 2026 Startup lights (SEG-270)
 
 - Console firmware 2.11 and ring firmware 1.3 show a dim white wave and comet
