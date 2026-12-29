@@ -646,9 +646,11 @@ external int le_engine_clear_undoable(
 /// Read-only control-thread query: 1 when every successfully queued command
 /// has been consumed (including rejected/no-op outcomes) and the callback has
 /// published its resulting snapshot values; 0 while pending, unconfigured or
-/// null. Acquire this before taking the snapshot for a running-session save.
-/// Does not wait or drain. Direct atomic setters need no command settlement;
-/// active capture and pending overdub layers still require their own checks.
+/// null. 0 too while le_engine_undo holds the undo of a clear, which a later
+/// le_engine_get_snapshot posts. Acquire this before taking the snapshot for a
+/// running-session save. Does not wait or drain. Direct atomic setters need no
+/// command settlement; active capture and pending overdub layers still require
+/// their own checks.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
 
@@ -3929,6 +3931,10 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// call included, but for those a le_engine_play or le_engine_record called off
 /// meanwhile. A call on the primary calls all of it off. A track
 /// stopped alone stays stopped when a later start brings a stopped rig back.
+///
+/// LE_ERR_NOT_READY while le_engine_undo holds the undo of a clear on any
+/// track: a stop of the whole rig would miss the take that is about to
+/// return.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -4072,6 +4078,18 @@ external int le_engine_transpose_step(
 /// or preceding clock changes are pending. Neither refusal changes history,
 /// audio, mutes, or transport; retry after an explicit compatible mode choice
 /// or after pending work settles.
+/// The exception is the track's own le_engine_clear_undoable, unless it froze a
+/// capture: an undo right behind it is held until the callback has applied the
+/// clear, and returns LE_OK. Until then what would lose the take or act before
+/// it is back returns LE_ERR_NOT_READY. On the track: an undoable clear, a redo,
+/// a stop, a mute. On any track: a play, a record that starts a capture,
+/// le_engine_stop_track_when, a tempo or a tap, a time signature,
+/// le_engine_set_sync_tempo, le_engine_scale_loop_bars, a length edit that
+/// re-clocks the loop. le_engine_crown_primary refuses the track as it does any
+/// still busy, and after le_engine_cut_sound the take comes back stopped. A held
+/// undo the mode or a sibling's defining take refuses by then is dropped, and
+/// the next undo still restores the take. le_engine_commands_settled is 0 while
+/// an undo is held.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_undo(ffi.Pointer<le_engine> engine, int channel);
 

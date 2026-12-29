@@ -992,7 +992,7 @@ static void test_backing_decode_refusals(void) {
   le_test_mem_available_hook = bk_mem_tight; /* allocating it would refuse */
   CHECK(le_backing_decode_file(bk_path("long.wav"), 48000, 0, 0, &b, NULL) ==
         LE_ERR_TOO_LONG);
-  le_test_mem_available_hook = NULL;
+  le_test_mem_available_hook = test_mem_unknown;
   CHECK(b == NULL);
   le_backing_decode_info info;
   CHECK(le_backing_probe_file(bk_path("long.wav"), &info, NULL, 0) ==
@@ -1078,7 +1078,7 @@ static int32_t bk_decode_with(const char* path, int32_t rate, int64_t bytes) {
   bk_mem_bytes = bytes;
   le_test_mem_available_hook = bk_mem_given;
   const int32_t rc = le_backing_decode_file(path, rate, 0, 0, &b, NULL);
-  le_test_mem_available_hook = NULL;
+  le_test_mem_available_hook = test_mem_unknown;
   CHECK((rc == LE_OK) == (b != NULL));
   le_backing_buffer_free(b);
   return rc;
