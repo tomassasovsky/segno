@@ -626,6 +626,8 @@ typedef enum le_command_code {
   LE_CMD_SET_CLOCK_SYNC = 124,
   LE_CMD_SET_FOLLOW_TEMPO = 120, /* checked internal Follow tempo setting
                                   * (#1179 Part 4a) */
+  LE_CMD_SET_LOOP_QUANTIZE = 148, /* checked internal Quantize setting, and */
+  LE_CMD_LOOP_QUANTIZE_BYPASS = 149, /* its "as played" switch (SEG-306) */
   LE_CMD_SET_PITCH_MODE = 121, /* checked internal Pitch setting (#1179 Part
                                 * 4a-ii); 122-123 are held for #1179 */
 
@@ -1308,6 +1310,23 @@ typedef enum le_track_transport_wait {
   LE_TRACK_WAIT_FADE = 3,  /* a stop fades the track out */
 } le_track_transport_wait;
 
+/* The note values Quantize moves notes to, coarse to fine (SEG-306). */
+typedef enum le_quantize_note {
+  LE_QUANTIZE_OFF = 0,
+  LE_QUANTIZE_QUARTER = 1,
+  LE_QUANTIZE_EIGHTH = 2,
+  LE_QUANTIZE_EIGHTH_TRIPLET = 3,
+  LE_QUANTIZE_SIXTEENTH = 4,
+  LE_QUANTIZE_SIXTEENTH_TRIPLET = 5,
+} le_quantize_note;
+
+/* What a track with Quantize sounds. */
+typedef enum le_loop_quantize_state {
+  LE_LOOP_QUANTIZE_AS_PLAYED = 0, /* off, bypassed, or no beat to move to */
+  LE_LOOP_QUANTIZE_PREPARING = 1, /* its corrected copy is still to come */
+  LE_LOOP_QUANTIZE_CORRECTED = 2,
+} le_loop_quantize_state;
+
 typedef struct le_track_snapshot {
   le_fade_image fade;
   uint64_t fade_revision;
@@ -1495,6 +1514,13 @@ typedef struct le_track_snapshot {
    * waiting for its capture's end reads as that armed end (`pending`). */
   int32_t transport_wait;
   float transport_wait_progress;
+  /* Trailing (SEG-306): this track's Quantize note value (-1 inherits
+   * le_snapshot.loop_quantize and its amount, else a le_quantize_note), its
+   * amount in percent, and whether what sounds is corrected (a
+   * le_loop_quantize_state). */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_state;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -2167,6 +2193,12 @@ typedef struct le_snapshot {
    * created and never reset. The interval is known only to the callback, so
    * le_engine_tap_tempo answered LE_OK; the host reports each increase. */
   uint32_t tap_tempo_refusals;
+  /* Trailing (SEG-306): the Quantize note value every track inherits (a
+   * le_quantize_note), its amount in percent, and 1 while every track plays
+   * as played. */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_bypass;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
@@ -5188,6 +5220,26 @@ LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
                                             int32_t channel, int32_t value,
                                             uint64_t* request);
+/* Quantize (SEG-306): moves the notes of a recorded loop onto the beat, by
+ * [amount] percent of the way to the nearest line of [note] (a
+ * le_quantize_note). The take is kept. The cache worker renders a corrected
+ * copy, which the track crossfades to at the same position; until it lands the
+ * take plays as recorded, or the copy of the setting before. The lines divide
+ * the loop itself, so it needs a loop with a beat grid: in Free and Song, and
+ * with no grid, a track plays as recorded. [channel] -1 sets the default
+ * (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
+ * default and its amount). An overdub is heard as played until the loop it
+ * leaves is corrected again. LE_ERR_INVALID for a bad channel, note or
+ * amount. */
+LE_EXPORT int32_t le_engine_set_loop_quantize(le_engine* engine,
+                                              int32_t channel, int32_t note,
+                                              int32_t amount,
+                                              uint64_t* request);
+/* Plays every track as recorded ([on] 1), its Quantize setting kept, or
+ * corrected again (0). */
+LE_EXPORT int32_t le_engine_set_loop_quantize_bypass(le_engine* engine,
+                                                     int32_t on,
+                                                     uint64_t* request);
 /* Pitch across a retime (#1179 Part 4a-ii). A following track that plays
  * over another span than its take's either keeps its pitch (0 Unchanged,
  * the default): the cache worker renders the take time-stretched to the
@@ -5205,9 +5257,10 @@ LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_pitch_mode(le_engine* engine, int32_t channel,
                                           int32_t value, uint64_t* request);
 /* Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
- * tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
- * (a Bounce over a sounding effect tail lands only when the tail has ended),
- * INVALID for an absent/consumed/retired id; otherwise OK and fills result. */
+ * tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
+ * publication (a Bounce over a sounding effect tail lands only when the tail
+ * has ended), INVALID for an absent/consumed/retired id; otherwise OK and
+ * fills result. */
 LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
                                                uint64_t request,
                                                int32_t* result);

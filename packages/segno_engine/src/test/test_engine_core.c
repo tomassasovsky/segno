@@ -42050,6 +42050,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_instruments.h"
 #include "test_engine_midi_in.h"
 #include "test_engine_length.h"
+#include "test_engine_loop_quantize.h"
 #include "test_engine_backing.h"
 #include "test_engine_audition.h"
 #include "test_engine_render.h"
@@ -42298,6 +42299,7 @@ int main(void) {
   SHARD(run_engine_clock_tests);
   SHARD(run_engine_clock_send_tests);
   SHARD(run_tempo_follow_tests);
+  SHARD(run_loop_quantize_tests);
   SHARD(run_band_rhythm_tests);
   SHARD(run_track_wait_tests);
   if (getenv("SEGNO_FOLLOW_TESTS_ONLY")) return g_failures ? 1 : 0;

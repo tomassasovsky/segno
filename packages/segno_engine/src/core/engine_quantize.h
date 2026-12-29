@@ -16,19 +16,15 @@
 
 #include <stdint.h>
 
+#include "segno_engine_api.h" /* le_quantize_note */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* The note values, coarse to fine. */
-typedef enum le_quantize_note {
-  LE_QUANTIZE_OFF = 0,
-  LE_QUANTIZE_QUARTER = 1,
-  LE_QUANTIZE_EIGHTH = 2,
-  LE_QUANTIZE_EIGHTH_TRIPLET = 3,
-  LE_QUANTIZE_SIXTEENTH = 4,
-  LE_QUANTIZE_SIXTEENTH_TRIPLET = 5,
-} le_quantize_note;
+/* What one render takes: every lane of a track and its recorded effects' two
+ * sides. */
+#define LE_QUANTIZE_MAX_CHANNELS 24
 
 /* The lines a loop's hits move to. */
 typedef struct le_quantize_grid {

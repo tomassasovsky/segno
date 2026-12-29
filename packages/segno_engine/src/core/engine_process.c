@@ -5808,6 +5808,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
   }
   t->transpose_eff = 0;
   store_i32(&t->a_transpose_eff, 0);
+  store_i32(&t->a_src_out, 0);
   /* ...and so does a pitch bridge (#1675): the next buffer's
    * le_transpose_select starts it again over the new take, logged. */
   const int was_bridged = le_track_bridge_of(e, t)->on;
@@ -7464,6 +7465,19 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         e->tracks[ch].pitch_override = v;
         store_i32(&e->tracks[ch].a_pitch_override, v);
       }
+      atomic_store_explicit(&e->receipts[cmd->follow.slot].result, LE_OK,
+                             memory_order_relaxed);
+      break;
+    }
+    case LE_CMD_SET_LOOP_QUANTIZE:
+    case LE_CMD_LOOP_QUANTIZE_BYPASS: {
+      /* Quantize (SEG-306): the next verdict picks the source it wants. */
+      const int32_t ch = cmd->follow.channel;
+      store_i32(cmd->code == LE_CMD_LOOP_QUANTIZE_BYPASS
+                    ? &e->a_loop_quantize_bypass
+                : ch < 0 ? &e->a_loop_quantize
+                         : &e->tracks[ch].a_loop_quantize,
+                cmd->follow.value);
       atomic_store_explicit(&e->receipts[cmd->follow.slot].result, LE_OK,
                              memory_order_relaxed);
       break;
@@ -10059,9 +10073,11 @@ static inline void snapshot_track_fx(
 }
 
 /* Fills pick[0 .. lanes) with each lane's render for the key {rev, take,
- * semitones, out_len}; 0 (pick partly filled) unless every lane holds one. */
+ * semitones, quant, out_len}; 0 (pick partly filled) unless every lane holds
+ * one. */
 static int le_src_pick(le_engine* e, int t, int32_t lanes, uint32_t rev,
-                       int32_t take, int32_t semitones, int32_t out_len,
+                       int32_t take, int32_t semitones,
+                       const le_loop_quant* quant, int32_t out_len,
                        const le_wet_entry** pick) {
   le_track* tr = &e->tracks[t];
   for (int l = 0; l < lanes; ++l) {
@@ -10076,7 +10092,7 @@ static int le_src_pick(le_engine* e, int t, int32_t lanes, uint32_t rev,
         const le_wet_entry* c = atomic_load_explicit(&tr->lanes[l].a_src[i],
                                                      memory_order_acquire);
         if (c != NULL &&
-            le_src_entry_fits(c, rev, take, semitones, out_len, need)) {
+            le_src_entry_fits(c, rev, take, semitones, quant, out_len, need)) {
           pick[l] = c;
         }
       }
@@ -10086,10 +10102,34 @@ static int le_src_pick(le_engine* e, int t, int32_t lanes, uint32_t rev,
   return 1;
 }
 
+/* Fills pick[0 .. lanes) with the renders [tr] sounds now, 0 unless they are
+ * the wanted ones but for how Quantize moves the notes (SEG-306): after a
+ * change of that setting the track plays on as it was until the new render
+ * lands. They are pinned, so they last. None is coming with the cache off. */
+static int le_src_keep(le_engine* e, const le_track* tr, int32_t lanes,
+                       uint32_t rev, int32_t take, int32_t semitones,
+                       const le_loop_quant* quant, int32_t out_len,
+                       const le_wet_entry** pick) {
+  if (tr->src_ent[0] == NULL ||
+      le_loop_quant_same(&tr->src_ent[0]->quant, quant) ||
+      atomic_load_explicit(&e->a_fx_cache_cap, memory_order_relaxed) <= 0) {
+    return 0;
+  }
+  for (int l = 0; l < lanes; ++l) {
+    pick[l] = tr->src_ent[l];
+    if (pick[l] == NULL || !le_src_entry_fits(pick[l], rev, take, semitones,
+                                              &pick[l]->quant, out_len, 0)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 /* Selects each track's source for this buffer (#1179 Part 3a): its lanes'
- * renders when the track wants one — transposed and not bypassed, or
- * playing over another span with Pitch Unchanged (Part 4a-ii: a stretch to
- * the span, within the 0.5 % tolerance) — and EVERY active lane holds a
+ * renders when the track wants one — transposed and not bypassed, playing
+ * over another span with Pitch Unchanged (Part 4a-ii: a stretch to the span,
+ * within the 0.5 % tolerance), or with its notes moved (SEG-306) — and EVERY
+ * active lane holds a
  * render for its current key (content, pitch, length), else the dry takes
  * through the varispeed head, so a track never plays two lanes at two
  * pitches and its timing is exact either way. A track that wants a stretch
@@ -10115,15 +10155,31 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
     const le_wet_entry* pick[LE_MAX_LANES] = {NULL};
     const uint32_t rev =
         atomic_load_explicit(&tr->a_src_key, memory_order_acquire);
-    int engaged = (want != 0 || want_out != take) && lane_n[t] > 0 &&
-                  le_src_pick(e, t, lane_n[t], rev, take, want, want_out, pick);
+    const le_loop_quant quant = le_track_want_quant(e, tr);
+    if (quant.set != 0 && !tr->quant_on) le_track_disengage_prints(tr);
+    if (quant.set == 0 && tr->quant_on) {
+      /* The live chains hold corrected notes: a print waits for a complete
+       * lap of the take as played (#939). */
+      tr->bus_run.restart = 1;
+      for (int l = 0; l < LE_MAX_LANES; ++l) tr->lanes[l].run.restart = 1;
+    }
+    tr->quant_on = quant.set != 0;
+    int engaged = (want != 0 || want_out != take || quant.set != 0) &&
+                  lane_n[t] > 0 &&
+                  (le_src_pick(e, t, lane_n[t], rev, take, want, &quant,
+                               want_out, pick) ||
+                   le_src_keep(e, tr, lane_n[t], rev, take, want, &quant,
+                               want_out, pick));
     /* Off its span with no stretch render yet (Pitch Unchanged pending, or
      * refused by the cache cap): the pitch bridge plays the take at its own
      * pitch (#1675), from the track's plain Transpose render when every
-     * lane holds one, so a transposed track keeps its pitch too. */
+     * lane holds one, so a transposed track keeps its pitch too, and one
+     * with Quantize its corrected notes (or the ones it sounds now). */
     const int bridge = !engaged && want_out != take && lane_n[t] > 0;
-    if (bridge && want != 0) {
-      engaged = le_src_pick(e, t, lane_n[t], rev, take, want, take, pick);
+    if (bridge && (want != 0 || quant.set != 0)) {
+      engaged =
+          le_src_pick(e, t, lane_n[t], rev, take, want, &quant, take, pick) ||
+          le_src_keep(e, tr, lane_n[t], rev, take, want, &quant, take, pick);
     }
     le_track_bridge* tb = &e->bridges[t];
     int changed = bridge != tb->on;
@@ -10138,8 +10194,14 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
     int32_t len;
     (void)le_track_song_position(e, tr, &len);
     const int32_t F = seam_xfade_frames(e);
+    /* An overdub on a quantized track drops the corrected copy as it starts
+     * (SEG-306), so it fades too. */
+    const int32_t state = load_i32(&tr->a_state);
     const int32_t turn =
-        load_i32(&tr->a_state) == LE_TRACK_PLAYING && len >= 2 * F ? F : 0;
+        (state == LE_TRACK_PLAYING || state == LE_TRACK_OVERDUBBING) &&
+                len >= 2 * F
+            ? F
+            : 0;
     tr->prev_head = tr->head;
     tr->turn_frames = turn;
     tr->turn_left = turn;
@@ -12208,7 +12270,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
      * forward over the backward read. */
     if (tce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
         le_head_is_integral(&tr->head) &&
-        (tr->transpose_st == 0 || e->transpose_bypass) &&
+        (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
         !load_i32(&tr->a_track_cache_active) && trk_rp == 0 &&
 #ifdef LE_MIX_HEARD_TU
         le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t],
@@ -12509,7 +12571,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       }
       if (wce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
           le_head_is_integral(&tr->head) &&
-          (tr->transpose_st == 0 || e->transpose_bypass) &&
+          (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
           !load_i32(&ln->a_cache_active) && rp == 0 &&
           le_run_matches_print(tr, &ln->run)) {
 #ifdef LE_MIX_JOBS_TU
