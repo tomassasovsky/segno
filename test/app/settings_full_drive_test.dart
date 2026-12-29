@@ -19,6 +19,8 @@ import 'package:segno/app/monitor_migration.dart';
 import 'package:segno/appliance/cubit/visible_area_cubit.dart';
 import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/track_rename_result.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -397,6 +399,24 @@ void main() {
       });
     });
   }
+
+  test('a track rename is refused, and the old name stays once there is room '
+      '(SEG-152)', () async {
+    final tracks = TracksCubit(settings: settings);
+    addTearDown(tracks.close);
+    await tracks.rename(0, 'Vox');
+    final full = fillDrive();
+
+    final results = <TrackRenameResult>[];
+    await tracks.rename(0, 'Bass', onResult: results.add);
+    expect(results, [TrackRenameResult.failed]);
+    expect(tracks.state.given, {0: 'Vox'});
+    expect(await settings.loadTrackNames(), {0: 'Vox'});
+
+    full.deleteSync();
+    await settings.flush();
+    expect(stored().values, contains('{"0":"Vox"}'));
+  });
 
   test('a session opens and plays', () async {
     await start();
