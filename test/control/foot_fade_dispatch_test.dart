@@ -232,6 +232,22 @@ void main() {
     await _pump();
   }
 
+  test('Undo and Clear light once the Fade times can be used', () async {
+    final rig = _Rig();
+    try {
+      rig.control.setMode(InteractionMode.fade);
+      await _pump();
+      expect(rig.link.lastFrame!.isLit(PedalButton.undo), isFalse);
+      expect(rig.link.lastFrame!.isLit(PedalButton.clear), isFalse);
+      await rig.fade.load();
+      await _pump();
+      expect(rig.link.lastFrame!.isOn(PedalButton.undo), isTrue);
+      expect(rig.link.lastFrame!.isOn(PedalButton.clear), isTrue);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('entry selects the shared Default', () async {
     final rig = await enter();
     try {

@@ -32,6 +32,7 @@ import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
 /// running. State-based and mute-ignored — keyboard-muting every track does
@@ -285,6 +286,8 @@ PedalStateFrame projectFrame(
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
+  FadeDurations? fadeDurations,
+  TempoState tempoSettings = const TempoState(),
   bool overdubRed = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
@@ -330,6 +333,7 @@ PedalStateFrame projectFrame(
     tunerStates: tunerStates,
     sessionStates: sessionStates,
     backing: backing,
+    fadeDurations: fadeDurations,
     sessionHeld: onSessions ? sessionHeld : const {},
     pressed: pressed,
     clearFilling: clearFilling,
@@ -339,6 +343,7 @@ PedalStateFrame projectFrame(
     overlay,
     physicalCustomStates: physicalCustomStates,
     backing: backing,
+    tempoSettings: tempoSettings,
   );
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
@@ -454,6 +459,7 @@ List<PedalLedState?> projectPedalLights(
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
   FootBackingProjection? backing,
+  FadeDurations? fadeDurations,
   Set<PedalButton> sessionHeld = const {},
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
@@ -527,7 +533,12 @@ List<PedalLedState?> projectPedalLights(
         ((physicalCustomStates[button] ?? false) ? PedalLedState.lit : null);
   }
 
-  final jobs = modeJobs(looper, overlay, backing: backing);
+  final jobs = modeJobs(
+    looper,
+    overlay,
+    backing: backing,
+    fadeDurations: fadeDurations,
+  );
 
   PedalLedState? shown(PedalButton button) => switch (button) {
     // Always lit, in the mode's own colour, as the pedal always was.
@@ -675,11 +686,13 @@ PedalColor _dimmed(PedalColor colour) =>
 /// Stop, Undo, Clear all, the other bank) is not here, nor one that switches
 /// something on and off or chooses a speed, an input, a session or a file
 /// ([switchesOff]), nor one that chooses a track, which lights for the choice
-/// alone.
+/// alone. [fadeDurations] are the confirmed Fade times, null while the
+/// settings need recovery.
 Set<PedalButton> modeJobs(
   LooperState looper,
   ControlState overlay, {
   FootBackingProjection? backing,
+  FadeDurations? fadeDurations,
 }) {
   const undo = PedalButton.undo;
   const clear = PedalButton.clear;
@@ -707,7 +720,16 @@ Set<PedalButton> modeJobs(
           if (face.usable(button)) button,
       };
     case InteractionMode.fade:
-      return const {undo, clear};
+      final face = projectFootFade(
+        looper,
+        overlay.footFade,
+        bank: overlay.activeBank,
+        durations: fadeDurations,
+      );
+      return {
+        for (final button in const [undo, clear])
+          if (face.usable(button)) button,
+      };
     case InteractionMode.tempo:
       final face = projectFootTempo(looper, const TempoState());
       return {
@@ -822,12 +844,14 @@ bool _customJob(ControlState overlay, PedalButton button) {
 /// input, session or backing file a press would change to. A pedal that acts
 /// once, one that chooses a track, one with nothing to switch, and a track
 /// muted or out of the mix in Mute mode are not here. [physicalCustomStates]
-/// are the Custom pedals with an on and an off.
+/// are the Custom pedals with an on and an off, and [tempoSettings] says
+/// whether the click and the count-in can change.
 Set<PedalButton> switchesOff(
   LooperState looper,
   ControlState overlay, {
   Map<PedalButton, bool> physicalCustomStates = const {},
   FootBackingProjection? backing,
+  TempoState tempoSettings = const TempoState(),
 }) {
   final mode = overlay.mode;
   // The track pedals whose recorded track [isOff] holds for. A first take
@@ -863,10 +887,10 @@ Set<PedalButton> switchesOff(
           if (!on) button,
       };
     case InteractionMode.tempo:
-      final face = projectFootTempo(looper, const TempoState());
+      final face = projectFootTempo(looper, tempoSettings);
       return {
-        if (face.click == ClickMode.off) PedalButton.track2,
-        if (face.countInBars == 0) PedalButton.track3,
+        for (final button in const [PedalButton.track2, PedalButton.track3])
+          if (!face.isOn(button) && face.usable(button)) button,
       };
     case InteractionMode.transpose:
       // Its Hold turns Transpose off and on.

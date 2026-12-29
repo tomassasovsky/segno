@@ -368,7 +368,7 @@ Sources:
    Every other pedal is dark, even when a press on it works: one that does what
    it does in Tracks (Stop, Undo, Clear all, the other bank), a track not
    selected, a muted or stopped track in Mute mode, and a pedal that can do
-   nothing now (SEG-297). Every
+   nothing now, such as a locked click (SEG-297). Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from
    an engine round-trip. Colour is a per-mode, per-state map (#1297), edited in

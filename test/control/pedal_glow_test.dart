@@ -10,6 +10,8 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/model/tempo_state.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/pedal_lights.dart';
 
@@ -75,10 +77,17 @@ PedalStateFrame _frame(
   LooperState looper,
   ControlState overlay, {
   Set<PedalButton> pressed = const {},
+  bool fadeReady = true,
+  TempoState tempoSettings = const TempoState(
+    clickModeReady: true,
+    recordStartReady: true,
+  ),
 }) => projectFrame(
   looper,
   overlay,
   pressed: pressed,
+  fadeDurations: fadeReady ? FadeDurations() : null,
+  tempoSettings: tempoSettings,
   tunerStates: overlay.mode == InteractionMode.tuner
       ? {
           for (final MapEntry(:key, :value) in projectFootTuner(
@@ -159,6 +168,16 @@ void main() {
     );
     expect(_floor(_frame(at(ClickMode.playRec, 0), overlay)), '...#.#o...');
     expect(_floor(_frame(at(ClickMode.off, 2), overlay)), '...#.o#...');
+    // Neither can change: what is off is dark, what is on still shows.
+    PedalStateFrame locked(ClickMode click) =>
+        _frame(at(click, 0), overlay, tempoSettings: const TempoState());
+    expect(_floor(locked(ClickMode.off)), '...#......');
+    expect(_floor(locked(ClickMode.playRec)), '...#.#....');
+  });
+
+  test('Fade: Undo and Clear are dark until the times can be used', () {
+    final frame = _frame(_empty, _in(InteractionMode.fade), fadeReady: false);
+    expect(_floor(frame), '...#......');
   });
 
   test('Fade and Reverse: a track faded out or turned around is full', () {

@@ -70,6 +70,7 @@ import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/pending_step.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:session_repository/session_repository.dart'
@@ -436,6 +437,10 @@ class ControlCubit({
       ?_instruments?.holdChanges.listen((_) {
         if (!isClosed) _pushProjected();
       }),
+      // Fade's Undo and Clear light only while its times can be used.
+      fadeSettings.changes.listen((_) {
+        if (!isClosed) _pushProjected();
+      }),
     ];
     _eventsSub = _pedal.events.listen(_handleEvent);
     _statusSub = _pedal.statusChanges.listen(_onLinkStatus);
@@ -450,6 +455,8 @@ class ControlCubit({
         .map((_) => _projectBacking())
         .distinct()
         .listen(_onBackingProjection);
+    // Whether the click and the count-in can change lights their pedals.
+    _tempoSub = _tempo?.stream.listen((_) => _pushProjected());
     _looper.setFxReach(fxReachOf(state));
     _sendArmedTrack();
     if (_tunerSettings.live != state.tunerPreferences) {
@@ -1550,6 +1557,7 @@ class ControlCubit({
   );
   late final StreamSubscription<TunerPreferences> _tunerSub;
   StreamSubscription<Object?>? _backingSub;
+  StreamSubscription<TempoState>? _tempoSub;
 
   // The player's failure count last told on the stage.
   int _toldBackingFailures = 0;
@@ -5535,6 +5543,8 @@ class ControlCubit({
       openFill: _sessionsOpenFill(),
       pressed: {..._pressedButtons.keys, if (_floorPickLit) ?_floorPicked},
       clearFilling: _clearFills.keys.toSet(),
+      fadeDurations: _footFadeActions.durations,
+      tempoSettings: _tempo?.state ?? const TempoState(),
       overdubRed: _overdubRed,
     );
     if (_floorPicked case final picked? when !_floorPickLit) {
@@ -5835,6 +5845,7 @@ class ControlCubit({
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
     await _backingSub?.cancel();
+    await _tempoSub?.cancel();
     await Future.wait(_bindingDecisions.values.toList());
     await _restoreWait;
     _heldRestore.clear();
