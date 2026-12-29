@@ -1,4 +1,3 @@
-import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/audio_setup/view/level_labels.dart'
     show routingPlacementLabel;
 import 'package:segno/control/binding/control_value_target.dart';
@@ -36,7 +35,7 @@ String controlValueReadout(
   ClickVolumeTarget() => l10n.loopClickVolumeReadout(
     (target.toDomain(normalized) * 100).round(),
   ),
-  ClickModeValueTarget() => clickModeReadout(l10n, target.toDomain(normalized)),
+  ClickModeValueTarget() => hearClickLabel(l10n, target.toDomain(normalized)),
   CountInValueTarget() => countInLabels(l10n)[target.toDomain(normalized)]!,
   DecayValueTarget() => _decayReadout(l10n, target.toDomain(normalized)),
   OneShotValueTarget() =>
@@ -62,12 +61,3 @@ String controlValueReadout(
 String _decayReadout(AppLocalizations l10n, int percent) => percent == 0
     ? '${l10n.loopDecayOff} · ${l10n.loopDecayKeep}'
     : l10n.loopDecayPercent(percent);
-
-/// The four Hear click choices in the same words as the Loop settings row.
-String clickModeReadout(AppLocalizations l10n, ClickMode mode) =>
-    switch (mode) {
-      ClickMode.off => l10n.loopClickOff,
-      ClickMode.recFirst => l10n.loopClickFirst,
-      ClickMode.rec => l10n.loopClickRecording,
-      ClickMode.playRec => l10n.loopClickAlways,
-    };
