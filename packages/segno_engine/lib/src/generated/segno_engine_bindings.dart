@@ -1000,6 +1000,23 @@ external int le_engine_export_track_lane_heard(
   int max_frames,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_engine_fade_to(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int in$,
+  double seconds,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
 /// Publishes a track reconstructed by le_engine_import_layer with its history
 /// (#1164, #1168): `count` entries in le_engine_export_history order
 /// (`kinds[i]`, `skipped[i]`, `starts[i]`), the first `undo_count` of them on
@@ -2239,7 +2256,7 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/// Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
 /// (rounded up to a whole number of the largest active Sync division), the
@@ -3445,7 +3462,7 @@ external int le_engine_set_speed(
 
 /// Enables/disables loop<->grid sync (default ON). When on, finalizing the
 /// DEFINING loop establishes the grid relationship: with a tempo already set
-/// (manual/tapped/derived) the loop's whole-bar count is rounded to the
+/// (manual/tapped/derived) the loop is rounded to whole beats of the
 /// existing grid and the tempo is untouched; with no tempo set (source none)
 /// a tempo is derived from the loop per D7 (whole bars in the current
 /// signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -3866,11 +3883,15 @@ external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 /// pass. A take stops there whatever `when` says. A running count-in is
 /// cancelled instead.
 ///
-/// `all` stops the whole rig on one frame: every track that runs when the stop
-/// lands, one started since the call included, but for those a le_engine_play
-/// or le_engine_record called off meanwhile. A call on `channel` calls all of
-/// it off. `channel` itself may be stopped, empty or about to start. In Sync a
-/// stop of the running primary track is always one of the whole rig. A track
+/// `last` says that no other track is heard. A stop that then lands at once
+/// stops the whole rig: every track that runs, and what was about to start. One
+/// that waits stops `channel` alone, and a stop on a track that does not run
+/// stops nothing else.
+///
+/// In Sync a stop of the running primary track is always one of the whole rig,
+/// on one frame: every track that runs when it lands, one started since the
+/// call included, but for those a le_engine_play or le_engine_record called off
+/// meanwhile. A call on the primary calls all of it off. A track
 /// stopped alone stays stopped when a later start brings a stopped rig back.
 @ffi.Native<
   ffi.Int32 Function(
@@ -3886,7 +3907,7 @@ external int le_engine_stop_track_when(
   int channel,
   int when,
   double seconds,
-  int all,
+  int last,
 );
 
 /// Registers a tap; two taps set the tempo from their interval (intervals
@@ -3915,8 +3936,11 @@ external int le_engine_timing_track_gate(
 /// the opposite target on the callback, with a full traversal of [seconds]:
 /// finite, at least 0.01 and as long as asked, so a fade over several passes
 /// of a long loop is never cut short.
+/// Fade to moves the track to full level ([in] nonzero) or to silence. A track
+/// already there or on its way is left as it is, its time included, and the
+/// request succeeds, so a late or repeated one does no harm.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
-/// Both use bounded receipt storage and leave the image unchanged on refusal.
+/// All use bounded receipt storage and leave the image unchanged on refusal.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -12963,7 +12987,7 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (#1228 Part 3b): 1 while the loops do not run at the external
   /// clock's tempo: the change waits for a take, an overdub, an arm or a
-  /// count-in to end, or this loop cannot be retimed (no bar grid, or no room
+  /// count-in to end, or this loop cannot be retimed (no beat grid, or no room
   /// for the new length).
   @ffi.Int32()
   external int clock_tempo_held;
@@ -13822,6 +13846,11 @@ final class le_track_snapshot extends ffi.Struct {
 
   @ffi.Int32()
   external int loop_quantize_state;
+
+  /// The frames until it lands, 0 with none: for a stop of the whole rig, to
+  /// the end of the pass that stop plays out, on whichever track that is.
+  @ffi.Int32()
+  external int transport_wait_frames;
 }
 
 /// Per-track state machine, mirrored in le_snapshot.track_state.

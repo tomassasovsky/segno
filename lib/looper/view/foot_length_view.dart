@@ -19,6 +19,7 @@ String footLengthRefusalText(
   FootLengthRefusal.empty => l10n.footLengthEmpty,
   FootLengthRefusal.busy => l10n.footLengthBusy,
   FootLengthRefusal.incompatible => l10n.footLengthIncompatible,
+  FootLengthRefusal.oddBeats => l10n.footLengthOddBeats,
   FootLengthRefusal.capacity => l10n.footLengthCapacity,
   FootLengthRefusal.failed => l10n.footLengthFailure,
 };

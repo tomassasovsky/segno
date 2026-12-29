@@ -348,6 +348,13 @@ class FakeAudioEngine
   int _fadeRequest = 0;
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (result: EngineResult.invalid, request: 0);
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -512,7 +519,7 @@ class FakeAudioEngine
   }
 
   /// Every [stopTrackWhen], in order.
-  final List<({int channel, TrackStop when, double fadeSeconds, bool all})>
+  final List<({int channel, TrackStop when, double fadeSeconds, bool last})>
   trackStops = [];
 
   @override
@@ -520,13 +527,13 @@ class FakeAudioEngine
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) {
     trackStops.add((
       channel: channel,
       when: when,
       fadeSeconds: fadeSeconds,
-      all: all,
+      last: last,
     ));
     return EngineResult.ok;
   }
@@ -2383,6 +2390,7 @@ class _LengthTrack extends TrackSnapshot {
          captureVizPoints: source.captureVizPoints,
          wait: source.wait,
          waitProgress: source.waitProgress,
+         waitFrames: source.waitFrames,
          pendingTrigger: source.pendingTrigger,
          quantizeOverride: timing == null
              ? source.quantizeOverride

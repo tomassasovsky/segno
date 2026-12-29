@@ -980,6 +980,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->click_free_fpb = 0;
   engine->click_free_beat = 0;
   engine->click_free_lead = 0;
+  engine->click_loop = -1;
   engine->count_in_total = 0;
   engine->count_in_elapsed = 0;
   engine->count_in_beats = 0;

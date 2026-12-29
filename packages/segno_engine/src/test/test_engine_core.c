@@ -5592,15 +5592,15 @@ static void test_tempo_grid_math(void) {
   le_tempo_grid g34 = {120.0f, 3, 4, 1000};
   CHECK(fabs(le_grid_frames_per_bar(&g34) - 1500.0) < 1e-9);
 
-  /* bars_for_loop: nearest-bar rounding with the documented min-1 clamp.
-   * g44's bar is 2000 frames. */
-  CHECK(le_grid_bars_for_loop(&g44, 2000) == 1);
-  CHECK(le_grid_bars_for_loop(&g44, 3000) == 2); /* 1.5 rounds up */
-  CHECK(le_grid_bars_for_loop(&g44, 1800) == 1); /* 0.9 rounds to 1 */
-  CHECK(le_grid_bars_for_loop(&g44, 500) == 1);  /* quarter-bar: min-1 clamp */
-  CHECK(le_grid_bars_for_loop(&g44, 4900) == 2); /* 2.45 rounds down */
-  CHECK(le_grid_bars_for_loop(&g44, 0) == 0);
-  CHECK(le_grid_bars_for_loop(NULL, 2000) == 0);
+  /* beats_for_loop: nearest-beat rounding with the documented min-1 clamp
+   * (SEG-318). g44's beat is 500 frames. */
+  CHECK(le_grid_beats_for_loop(&g44, 2000) == 4);
+  CHECK(le_grid_beats_for_loop(&g44, 3000) == 6); /* no whole bars */
+  CHECK(le_grid_beats_for_loop(&g44, 1800) == 4); /* 3.6 rounds up */
+  CHECK(le_grid_beats_for_loop(&g44, 100) == 1);  /* min-1 clamp */
+  CHECK(le_grid_beats_for_loop(&g44, 4700) == 9); /* 9.4 rounds down */
+  CHECK(le_grid_beats_for_loop(&g44, 0) == 0);
+  CHECK(le_grid_beats_for_loop(NULL, 2000) == 0);
 
   /* Degenerate grids yield 0. */
   le_tempo_grid bad = {0.0f, 4, 4, 1000};
@@ -5657,7 +5657,7 @@ static void test_tempo_grid_next_boundary(void) {
   CHECK(le_grid_frames_per_beat_unit(&gnan) == 0.0);
   CHECK(le_grid_div_frames(&gnan, LE_GRID_DIV_QUARTER) == 0.0);
   CHECK(le_grid_next_boundary(&gnan, 0, LE_GRID_DIV_BAR) == -1);
-  CHECK(le_grid_bars_for_loop(&gnan, 4000) == 0);
+  CHECK(le_grid_beats_for_loop(&gnan, 4000) == 0);
 
   /* Past 2^52 frames double integer precision is gone: refuse, don't
    * mis-round. Just below the limit still works. */
@@ -6182,11 +6182,11 @@ static void test_clear_tempo_follows_the_tempo_lock(void) {
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.001f);
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
-  /* The finished loop sits on a bar grid: still refused, grid kept. */
+  /* The finished loop sits on a beat grid: still refused, grid kept. */
   CHECK(le_engine_record(e, 0) == LE_OK);
   tg_advance(e, 1900 + e->sample_rate / 100);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.loop_bars == 1);
+  CHECK(s.loop_beats == 1);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   tg_advance(e, 10);
   CHECK(le_engine_clear_tempo(e) == LE_ERR_NOT_READY);
@@ -6194,7 +6194,7 @@ static void test_clear_tempo_follows_the_tempo_lock(void) {
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.001f);
-  CHECK(s.loop_bars == 1);
+  CHECK(s.loop_beats == 1);
 
   /* Clearing the track releases the lock; the tempo survived the clear. */
   CHECK(le_engine_clear(e, 0) == LE_OK);
@@ -7868,7 +7868,8 @@ static void test_length_preset_n_bars_click_on_early_press_disarms(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING); /* not forced into overdub */
   CHECK(s.master_length_frames == 3000);
-  CHECK(s.loop_bars == 2); /* 3000 / 2000 fpbar = 1.5 -> round to 2 */
+  CHECK(s.loop_beats == 6); /* 3000 / 500 a beat: a bar and a half */
+  CHECK(s.loop_bars == 0);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* untouched */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
@@ -7903,7 +7904,8 @@ static void test_length_preset_n_bars_click_on_handoff_before_target(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING); /* hand-off always -> PLAYING */
   CHECK(s.master_length_frames == 3000);
-  CHECK(s.loop_bars == 2); /* 3000 / 2000 fpbar = 1.5 -> round to 2 */
+  CHECK(s.loop_beats == 6); /* 3000 / 500 a beat: a bar and a half */
+  CHECK(s.loop_bars == 0);
   CHECK(fabsf(s.tempo_bpm - 120.0f) < 0.01f); /* untouched */
   CHECK(s.tempo_source == LE_TEMPO_SOURCE_MANUAL);
 
@@ -8412,18 +8414,20 @@ static void test_surviving_grid_regrid_on_tempo_change(void) {
   CHECK(s.loop_bars == 2);
 
   /* Unlocked signature change: 3/4 at 120 is a 1500-frame bar, so the
-   * surviving 4000-frame master re-rounds to 3 bars (stale would be 2). */
+   * surviving 4000-frame master is still 8 beats, no longer whole bars. */
   CHECK(le_engine_set_time_signature(e, 3, 4) == LE_OK);
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
   CHECK(s.ts_num == 3);
-  CHECK(s.loop_bars == 3);
+  CHECK(s.loop_beats == 8);
+  CHECK(s.loop_bars == 0);
 
-  /* Unlocked tempo change: 60 bpm in 3/4 is a 3000-frame bar -> 1 bar. */
-  le_engine_set_tempo(e, 60.0f);
+  /* Unlocked tempo change: at 45 bpm a beat is 1333 frames -> 3, one bar. */
+  le_engine_set_tempo(e, 45.0f);
   tg_advance(e, 1);
   le_engine_get_snapshot(e, &s);
-  CHECK(fabsf(s.tempo_bpm - 60.0f) < 0.01f);
+  CHECK(fabsf(s.tempo_bpm - 45.0f) < 0.01f);
+  CHECK(s.loop_beats == 3);
   CHECK(s.loop_bars == 1);
 
   le_engine_destroy(e);
@@ -8641,16 +8645,16 @@ static void test_loop_subdiv_ratio_and_boundaries(void) {
   CHECK(le_grid_loop_next_subdiv(5, 1500, 0, 4) == -1);
 }
 
-/* A3 fixture: sr 1000, manual 120 bpm in 4/4 (nominal bar 2000 frames), and a
- * 3000-frame defining loop on track 0 — 1.5 nominal bars, which A1 rounds to
- * 2 bars. The LOOP-LOCKED grid therefore deliberately disagrees with the
- * nominal one: 8 beats over 3000 frames put the loop-locked bar at 1500 and
- * the quarter at 375, where nominal-BPM math says 2000 and 500. Boolean
+/* A3 fixture: sr 1000, manual 155 bpm in 4/4 (nominal beat 387.1 frames), and
+ * a 3000-frame defining loop on track 0 — 7.75 nominal beats, which rounds to
+ * 8. The LOOP-LOCKED grid therefore deliberately disagrees with the nominal
+ * one: 8 beats over 3000 frames put the loop-locked bar at 1500 and the
+ * quarter at 375, where nominal-BPM math says 1548 and 387. Boolean
  * quantize is ON (it gates IF arming happens; the division decides WHERE the
  * armed action fires). Master position is 1 on return. */
 static le_engine* qa_make_grid_engine(void) {
   le_engine* e = tg_make_engine(1000);
-  le_engine_set_tempo(e, 120.0f);
+  le_engine_set_tempo(e, 155.0f);
   tg_advance(e, 1);
   tg_record_defining_loop(e, 3000);
   timing_gate(e, 1);
@@ -28591,7 +28595,7 @@ static void test_perf_render_quantized_round_down_truncation_log_frame(void) {
 
   /* Track 0 defines a SILENT 3000-frame master (tg_record_defining_loop always
    * records silence); irrelevant to this test beyond establishing the grid. */
-  le_engine_set_tempo(e, 120.0f);
+  le_engine_set_tempo(e, 155.0f); /* as qa_make_grid_engine */
   tg_advance(e, 1);
   tg_record_defining_loop(e, loop_len); /* master position 1 on return */
   timing_gate(e, 1);
@@ -42216,6 +42220,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_bus_fault.h"
 #include "test_engine_live_track.h"
 #include "test_engine_first_tempo.h"
+#include "test_engine_click_lock.h"
 #include "test_engine_own_rate.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
@@ -42427,6 +42432,7 @@ int main(void) {
   SHARD(test_fade_samples);
   SHARD(test_fade_retrigger_and_stopped);
   SHARD(test_fade_any_length);
+  SHARD(test_fade_to);
   SHARD(test_fade_images_and_receipts);
   SHARD(test_fade_independent_tracks_and_capture);
   SHARD(test_fade_lane_cache_and_tails);
@@ -42594,6 +42600,20 @@ int main(void) {
   SHARD(test_click_loop_locked_downbeat_vs_beat_frequency);
   SHARD(test_click_sync_off_second_recording_follows_loop_beats);
   SHARD(test_click_sync_off_short_loop_repeats_downbeat);
+  SHARD(test_click_locks_in_multi);
+  SHARD(test_click_locks_in_sync);
+  SHARD(test_click_locks_in_song);
+  SHARD(test_click_locks_in_band);
+  SHARD(test_click_locks_in_free);
+  SHARD(test_click_keeps_the_tempo_of_the_take);
+  SHARD(test_click_new_grid_waits_for_its_beat);
+  SHARD(test_click_closing_a_take_sounds_once);
+  SHARD(test_click_closing_beat_is_not_lost);
+  SHARD(test_click_ignores_a_loop_without_tempo);
+  SHARD(test_click_odd_beats_do_not_halve);
+  SHARD(test_click_free_beat_goes_on);
+  SHARD(test_click_first_loop_in_every_mode);
+  SHARD(test_click_after_a_retime_of_a_beat_grid);
   SHARD(test_shared_count_in_late_join_and_cancel);
   SHARD(test_shared_count_in_order_pcm_and_fifo);
   SHARD(test_shared_count_in_play_cancel_and_resume);

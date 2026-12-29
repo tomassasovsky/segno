@@ -398,6 +398,14 @@ abstract interface class LooperTransport {
   /// Queues a callback-owned toggle, with a full-travel duration in seconds.
   RequestAdmission toggleFade({required int channel, required double seconds});
 
+  /// Queues a fade to full level ([fadeIn]) or to silence, with a full-travel
+  /// duration in seconds. A track already there or on its way is left as it is.
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  });
+
   /// Installs a complete image bound to observed native material/lifetime.
   RequestAdmission installFade({
     required int channel,
@@ -460,7 +468,7 @@ abstract interface class LooperTransport {
 
   /// Sets the Follow tempo default every track inherits ([channel] null,
   /// [follow] required) or track [channel]'s override ([follow] null
-  /// inherits), #1179. With content on a bar grid and a following track, a
+  /// inherits), #1179. With content on a beat grid and a following track, a
   /// song-tempo change retimes the recorded tracks
   /// ([EngineSnapshot.tempoFollow]). Admitted whenever the engine is
   /// configured; [EngineResult.invalid] for a bad channel or a default
@@ -495,13 +503,14 @@ abstract interface class LooperTransport {
   /// after fading out over [fadeSeconds]. The track's own Fade comes back
   /// once it is silent. A second call while the stop waits stops it now, and
   /// [play] calls the stop off. A capture ends first, on its record-timing
-  /// grid when it has one. With [all] every track that runs when the stop
-  /// lands stops with it, as with Sync's running primary track.
+  /// grid when it has one. [last] says no other track is heard: a stop that
+  /// lands at once then stops everything. Sync's running primary track always
+  /// takes the others along.
   EngineResult stopTrackWhen(
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   });
 
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track
@@ -819,7 +828,7 @@ abstract interface class TempoControl {
 
   /// Enables/disables loop↔grid sync (default on). When [on], finalizing the
   /// DEFINING loop establishes the grid relationship: with a tempo already
-  /// set, the loop's whole-bar count is rounded to the existing grid and the
+  /// set, the loop is counted in whole beats of the existing grid and the
   /// tempo is untouched; with no tempo set, a tempo is derived from the loop
   /// (D7) and [EngineSnapshot.tempoSource] becomes [TempoSource.derived].
   /// The loop's audio length is never altered either way. When off, the loop

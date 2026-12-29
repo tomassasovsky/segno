@@ -631,6 +631,11 @@ void main() {
       expect(await repository.loadTrackNames(), isEmpty);
     });
 
+    test('from a rename are stored as the others are', () async {
+      await repository.saveTrackRename({2: 'VOX'});
+      expect(await repository.loadTrackNames(), {2: 'VOX'});
+    });
+
     test('that cannot be read as names are as good as none', () async {
       await store.setString('track_names', '[1]');
       expect(await repository.loadTrackNames(), isNull);
@@ -1664,6 +1669,19 @@ void main() {
         expect(await repository.loadTunerInput(), -1);
       },
     );
+  });
+
+  test('how tracks start and stop is unset at first and round-trips '
+      '(SEG-201)', () async {
+    expect(await repository.loadTrackStart(), isNull);
+    expect(await repository.loadTrackStop(), isNull);
+    expect(await repository.loadStopInTracks(), isNull);
+    await repository.saveTrackStart('aligned');
+    await repository.saveTrackStop('end');
+    await repository.saveStopInTracks('stop');
+    expect(await repository.loadTrackStart(), 'aligned');
+    expect(await repository.loadTrackStop(), 'end');
+    expect(await repository.loadStopInTracks(), 'stop');
   });
 
   group('pedal timing', () {

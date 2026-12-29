@@ -668,6 +668,33 @@ class SettingsRepository {
   Future<void> saveTunerInput(int input) =>
       _store.setInt(_tunerInputKey, input < 0 ? -1 : input);
 
+  static const String _trackStartKey = 'transport.track_start';
+  static const String _trackStopKey = 'transport.track_stop';
+  static const String _stopInTracksKey = 'transport.stop_in_tracks';
+
+  /// Loads how a stopped track starts again, as the name the app saved, or
+  /// null for its default. An appliance preference, not Session state
+  /// (SEG-201), as the two below.
+  Future<String?> loadTrackStart() => _store.getString(_trackStartKey);
+
+  /// Saves how a stopped track starts again.
+  Future<void> saveTrackStart(String name) =>
+      _store.setString(_trackStartKey, name);
+
+  /// Loads when a track that is stopped falls silent, or null.
+  Future<String?> loadTrackStop() => _store.getString(_trackStopKey);
+
+  /// Saves when a track that is stopped falls silent.
+  Future<void> saveTrackStop(String name) =>
+      _store.setString(_trackStopKey, name);
+
+  /// Loads what STOP does in Tracks mode, or null.
+  Future<String?> loadStopInTracks() => _store.getString(_stopInTracksKey);
+
+  /// Saves what STOP does in Tracks mode.
+  Future<void> saveStopInTracks(String name) =>
+      _store.setString(_stopInTracksKey, name);
+
   static const String _pedalSetupKey = 'pedal.setup';
 
   /// Loads the persisted built-in footswitch setup blob, or `null` if unset.
@@ -2046,12 +2073,17 @@ class SettingsRepository {
   }
 
   /// Saves the names of the tracks on the stage, by channel, in one write.
-  Future<void> saveTrackNames(Map<int, String> names) => _store.setString(
-    _trackNamesKey,
-    jsonEncode({
-      for (final MapEntry(:key, :value) in names.entries) '$key': value,
-    }),
-  );
+  Future<void> saveTrackNames(Map<int, String> names) =>
+      _store.setString(_trackNamesKey, _encodeTrackNames(names));
+
+  /// [saveTrackNames] for a name the player gave: completes when the names are
+  /// on the drive, or throws and has the old ones back.
+  Future<void> saveTrackRename(Map<int, String> names) =>
+      _store.save({_trackNamesKey: _encodeTrackNames(names)});
+
+  static String _encodeTrackNames(Map<int, String> names) => jsonEncode({
+    for (final MapEntry(:key, :value) in names.entries) '$key': value,
+  });
 
   /// Loads the names the console gave its first [trackCount] tracks before a
   /// session carried its own (SEG-252). They are never written again, so a

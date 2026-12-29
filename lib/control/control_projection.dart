@@ -36,16 +36,15 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
-/// running. State-based and mute-ignored — keyboard-muting every track does
-/// NOT park (mute silences; only Stop freezes playheads).
+/// running or waiting to start. State-based and mute-ignored —
+/// keyboard-muting every track does NOT park (mute silences; only Stop
+/// freezes playheads).
 bool isParked(LooperState looper) {
   var anyContent = false;
   for (final t in looper.tracks) {
     if (!t.hasContent) continue;
     anyContent = true;
-    if (t.state == TrackState.playing || t.state == TrackState.overdubbing) {
-      return false;
-    }
+    if (t.isRunning || t.waitsToStart) return false;
   }
   return anyContent;
 }
@@ -90,21 +89,38 @@ bool showsSectionQueue(LooperState looper, InteractionMode mode) =>
     (mode == InteractionMode.mute &&
         looper.transport.looperMode == LooperMode.band);
 
-/// The footswitch that shows [queuedSongTrack] and how far its pill has
-/// filled, `0`..`254` of 255. No switch for a section on the other bank: its
-/// pill is not on the plate.
+/// Whether the pedal shows [channel] waiting to start (SEG-201): in Record
+/// and Mute mode, green as a waiting section is, whatever its mute.
+bool showsStartWait(LooperState looper, ControlState overlay, int channel) =>
+    overlay.mode.isPlateState &&
+    (looper.tracks.elementAtOrNull(channel)?.waitsToStart ?? false);
+
+/// The footswitch that shows [queuedSongTrack], or with none the first track
+/// on the plate that waits to start ([showsStartWait]; they all start
+/// together), and how far its pill has filled, `0`..`254` of 255. No switch
+/// for a track on the other bank: its pill is not on the plate.
 ({PedalButton? button, int progress}) queuedSongPill(
   LooperState looper,
   ControlState overlay,
 ) {
-  final queued = queuedSongTrack(looper, overlay);
+  final section = queuedSongTrack(looper, overlay);
+  final queued =
+      section ??
+      looper.tracks
+          .where(
+            (track) =>
+                overlay.bankContains(track.channel) &&
+                showsStartWait(looper, overlay, track.channel),
+          )
+          .firstOrNull
+          ?.channel;
   if (queued == null || !overlay.bankContains(queued)) {
     return (button: null, progress: 0);
   }
-  final progress = (looper.transport.songQueueProgress * 255).floor().clamp(
-    0,
-    254,
-  );
+  final share = section == null
+      ? looper.tracks[queued].waitProgress
+      : looper.transport.songQueueProgress;
+  final progress = (share * 255).floor().clamp(0, 254);
   return (
     button: PedalButton
         .values[PedalButton.track1.index + queued - overlay.bankBaseChannel],
@@ -137,7 +153,8 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// show each section with a take that is not muted. Record mode: the cursor
 /// and any capturing track read red, except a Song or Band section waiting
 /// to start ([queuedSongTrack]), which reads green for a waiting Play and
-/// red for a waiting Record (its pill fills) even on the cursor. FX mode:
+/// red for a waiting Record (its pill fills) even on the cursor. In both, a
+/// track waiting to start reads green ([showsStartWait]). FX mode:
 /// blue = the track's Track-stage chain is engaged. Custom mode: blue = the
 /// pedal has a function, and one that can be off is on.
 ///
@@ -158,6 +175,7 @@ PedalTrackLed projectTrackLed(
   final track = channel >= 0 && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  if (showsStartWait(looper, overlay, channel)) return PedalTrackLed.green;
   switch (overlay.mode) {
     case InteractionMode.mute:
       if (looper.transport.looperMode == LooperMode.song) {
@@ -260,6 +278,11 @@ PedalTrackLed projectTrackLed(
       // used to light from track N's chain and stay lit when you stomped it
       // off. Present-but-null is a stale binding: R25 says it lights nothing,
       // which the old reading could not honour either.
+      // In Inputs the track switches stand for inputs: their light is the
+      // switch light alone.
+      if (overlay.footFx.domain == FootMixerDomain.inputs) {
+        return PedalTrackLed.off;
+      }
       if (boundChains.containsKey(channel)) {
         return (boundChains[channel] ?? false)
             ? PedalTrackLed.blue
@@ -494,6 +517,7 @@ List<PedalLedState?> projectPedalLights(
           ? PedalLedState.recording
           : PedalLedState.playing;
     }
+    if (showsStartWait(looper, overlay, channel)) return PedalLedState.playing;
     return switch (mode) {
       // The armed track keeps its colour whatever it is doing; another one
       // lights only while it captures.
@@ -615,6 +639,10 @@ List<PedalLedState?> projectPedalLights(
                   )
           ? PedalLedState.selected
           : null,
+    PedalButton.bank
+        when mode == InteractionMode.fx &&
+            overlay.footFx.domain == FootMixerDomain.inputs =>
+      overlay.footFx.page > 0 ? PedalLedState.laterBank : null,
     PedalButton.bank =>
       overlay.activeBank == 1 ? PedalLedState.laterBank : null,
     // Slot-less pedals on the hold-less performance surfaces light only
@@ -732,6 +760,9 @@ Set<PedalButton> modeJobs(
         for (final button in const [undo, clear, bank])
           if (face.usable(button)) button,
       };
+    case InteractionMode.fx:
+      // As in Mixer: the next page, and on Hold tracks or inputs.
+      return const {bank};
     case InteractionMode.fade:
       final face = projectFootFade(
         looper,
@@ -826,7 +857,6 @@ Set<PedalButton> modeJobs(
     // or chooses.
     case InteractionMode.record:
     case InteractionMode.mute:
-    case InteractionMode.fx:
     case InteractionMode.reverse:
     case InteractionMode.peel:
     case InteractionMode.speed:

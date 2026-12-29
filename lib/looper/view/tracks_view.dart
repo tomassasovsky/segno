@@ -676,7 +676,7 @@ class _TrackSlot extends StatelessWidget {
           mode: mode,
           looperMode: looperMode,
           section: section,
-          queued: track.pending || waiting,
+          queued: track.pending || waiting || track.waitsToStart,
           parked: parked,
         ),
         clearFill: clearFill,

@@ -925,7 +925,8 @@ static void test_clock_retime_settles_on_a_long_loop(void) {
 }
 
 /* A stopped rig takes the master's tempo while it waits, so Play starts at
- * it; a loop with no bar grid cannot follow and says so. */
+ * it, half a bar as well as whole ones; a loop with no beat grid cannot follow
+ * and says so. */
 static void test_clock_retime_stopped_and_no_grid(void) {
   printf("test_clock_retime_stopped_and_no_grid\n");
   mi_fake_capture c;
@@ -942,6 +943,16 @@ static void test_clock_retime_stopped_and_no_grid(void) {
   le_engine_destroy(e);
 
   e = cl_rig(&c, 48000, 120.0f, 2); /* half a bar */
+  cl_follow(e, -1, 1);
+  m = cl_master_at(e, 100.0, 0.0, 0.0);
+  cl_run(e, &c, &m, 5 * 48000, 64, NULL);
+  s = mi_snapshot(e);
+  CHECK(fabsf(s.tempo_bpm - 100.0f) < 0.02f);
+  CHECK(abs(s.master_length_frames - 57600) <= 24);
+  CHECK(s.clock_tempo_held == 0 && s.loop_beats == 2);
+  le_engine_destroy(e);
+
+  e = cl_rig(&c, 48000, 120.0f, 0); /* no grid */
   cl_follow(e, -1, 1);
   m = cl_master_at(e, 100.0, 0.0, 0.0);
   cl_run(e, &c, &m, 5 * 48000, 64, NULL);

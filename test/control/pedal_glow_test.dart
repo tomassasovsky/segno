@@ -142,7 +142,7 @@ void main() {
     for (final (mode, empty, recorded) in const [
       (InteractionMode.record, '...##.....', '#..##.....'),
       (InteractionMode.mute, '...#......', '#..##.....'),
-      (InteractionMode.fx, '...#......', '#..##o....'),
+      (InteractionMode.fx, '...#.....#', '#..##o...#'),
       (InteractionMode.custom, '...####.##', '#..####.##'),
       (InteractionMode.mixer, '...##....#', '..###...##'),
       (InteractionMode.fade, '..##....#.', '..##ooo.#.'),

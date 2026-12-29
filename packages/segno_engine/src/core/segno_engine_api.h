@@ -1521,6 +1521,9 @@ typedef struct le_track_snapshot {
   int32_t loop_quantize;
   int32_t loop_quantize_amount;
   int32_t loop_quantize_state;
+  /* The frames until it lands, 0 with none: for a stop of the whole rig, to
+   * the end of the pass that stop plays out, on whichever track that is. */
+  int32_t transport_wait_frames;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -2170,7 +2173,7 @@ typedef struct le_snapshot {
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
   /* Trailing (#1228 Part 3b): 1 while the loops do not run at the external
    * clock's tempo: the change waits for a take, an overdub, an arm or a
-   * count-in to end, or this loop cannot be retimed (no bar grid, or no room
+   * count-in to end, or this loop cannot be retimed (no beat grid, or no room
    * for the new length). */
   int32_t clock_tempo_held;
   /* Trailing (#1228 Part 3b): how many times a tempo change on the external
@@ -2204,13 +2207,13 @@ typedef struct le_snapshot {
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
  * 4a). With no content, or only loops recorded before any tempo was set
  * (SEG-278), the tempo is free. With content that used the tempo it retimes
- * the shared clock only on a bar grid (Multi, Sync or Band with a tempo)
+ * the shared clock only on a beat grid (Multi, Sync or Band with a tempo)
  * with at least one track following, and never while a track records,
  * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
   LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
-  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
+  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no beat grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
   LE_TEMPO_FOLLOW_BUSY = 4,        /* locked while capture, arm or count-in */
 } le_tempo_follow_state;
@@ -2815,15 +2818,19 @@ typedef enum le_stop_when {
  * pass. A take stops there whatever `when` says. A running count-in is
  * cancelled instead.
  *
- * `all` stops the whole rig on one frame: every track that runs when the stop
- * lands, one started since the call included, but for those a le_engine_play
- * or le_engine_record called off meanwhile. A call on `channel` calls all of
- * it off. `channel` itself may be stopped, empty or about to start. In Sync a
- * stop of the running primary track is always one of the whole rig. A track
+ * `last` says that no other track is heard. A stop that then lands at once
+ * stops the whole rig: every track that runs, and what was about to start. One
+ * that waits stops `channel` alone, and a stop on a track that does not run
+ * stops nothing else.
+ *
+ * In Sync a stop of the running primary track is always one of the whole rig,
+ * on one frame: every track that runs when it lands, one started since the
+ * call included, but for those a le_engine_play or le_engine_record called off
+ * meanwhile. A call on the primary calls all of it off. A track
  * stopped alone stays stopped when a later start brings a stopped rig back. */
 LE_EXPORT int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
                                             int32_t when, float seconds,
-                                            int32_t all);
+                                            int32_t last);
 /* The Rec-mode Stop's mute (#1773): the next mute of each of track
  * `channel`'s lanes, if it lands while the track is stopped and the lane was
  * unmuted, leaves the lane's tail ringing: the gate stays open, so the Post
@@ -3220,7 +3227,7 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * back takes it again; the tempo VALUE and its source survive the clear (a
  * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
- * set_tempo and tap_tempo when a following track plays on a bar grid: the
+ * set_tempo and tap_tempo when a following track plays on a beat grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
 
 /* Sets the tempo in denominator-note beats per minute, clamped to 30..300.
@@ -3278,7 +3285,7 @@ LE_EXPORT int32_t le_engine_tap_tempo(le_engine* engine);
 
 /* Enables/disables loop<->grid sync (default ON). When on, finalizing the
  * DEFINING loop establishes the grid relationship: with a tempo already set
- * (manual/tapped/derived) the loop's whole-bar count is rounded to the
+ * (manual/tapped/derived) the loop is rounded to whole beats of the
  * existing grid and the tempo is untouched; with no tempo set (source none)
  * a tempo is derived from the loop per D7 (whole bars in the current
  * signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -5107,10 +5114,16 @@ LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
  * the opposite target on the callback, with a full traversal of [seconds]:
  * finite, at least 0.01 and as long as asked, so a fade over several passes
  * of a long loop is never cut short.
+ * Fade to moves the track to full level ([in] nonzero) or to silence. A track
+ * already there or on its way is left as it is, its time included, and the
+ * request succeeds, so a late or repeated one does no harm.
  * Install accepts amount/target 0..1; zero seconds requires amount == target.
- * Both use bounded receipt storage and leave the image unchanged on refusal. */
+ * All use bounded receipt storage and leave the image unchanged on refusal. */
 LE_EXPORT int32_t le_engine_toggle_fade(le_engine* engine, int32_t channel,
                                        float seconds, uint64_t* request);
+LE_EXPORT int32_t le_engine_fade_to(le_engine* engine, int32_t channel,
+                                   int32_t in, float seconds,
+                                   uint64_t* request);
 LE_EXPORT int32_t le_engine_install_fade(le_engine* engine, int32_t channel,
                                         const le_fade_image* image,
                                         uint64_t* request);
@@ -5217,7 +5230,7 @@ typedef enum le_length_edit {
 LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
                                         int32_t edit, uint64_t* request);
 
-/* Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/* Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
  * change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
  * master length becomes the recorded length scaled by recorded / new tempo
  * (rounded up to a whole number of the largest active Sync division), the

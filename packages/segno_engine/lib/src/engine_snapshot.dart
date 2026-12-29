@@ -881,6 +881,7 @@ class TrackSnapshot {
     this.captureVizPoints = 0,
     this.wait,
     this.waitProgress = 0,
+    this.waitFrames = 0,
     this.pendingTrigger = -1,
     this.quantizeOverride,
     this.quantizeDivOverride,
@@ -936,6 +937,7 @@ class TrackSnapshot {
       captureVizPoints = 0,
       wait = null,
       waitProgress = 0,
+      waitFrames = 0,
       pendingTrigger = -1,
       quantizeOverride = null,
       quantizeDivOverride = null,
@@ -1003,6 +1005,7 @@ class TrackSnapshot {
     captureVizPoints: native.capture_viz_points,
     wait: TrackWait.fromCode(native.transport_wait),
     waitProgress: native.transport_wait_progress,
+    waitFrames: native.transport_wait_frames,
     pendingTrigger: native.pending_trigger,
     quantizeOverride: native.quantize_override < 0
         ? null
@@ -1221,6 +1224,10 @@ class TrackSnapshot {
   /// How much of [wait] has gone, below 1: the wait ends by landing.
   final double waitProgress;
 
+  /// The frames until [wait] lands, 0 with none. A stop of the whole rig ends
+  /// with one track's pass, which every track it takes along counts to.
+  final int waitFrames;
+
   /// What the arm reported by [pending] waits for: `0` the quantize grid,
   /// `1` a signal at the recording input (Sound start), `2` a Band section
   /// toggle at the primary's loop top; `-1` while nothing is pending.
@@ -1315,6 +1322,7 @@ class TrackSnapshot {
           captureVizPoints == other.captureVizPoints &&
           wait == other.wait &&
           waitProgress == other.waitProgress &&
+          waitFrames == other.waitFrames &&
           pendingTrigger == other.pendingTrigger &&
           quantizeOverride == other.quantizeOverride &&
           quantizeDivOverride == other.quantizeDivOverride &&
@@ -1366,6 +1374,7 @@ class TrackSnapshot {
     captureVizPoints,
     wait,
     waitProgress,
+    waitFrames,
     pendingTrigger,
     quantizeOverride,
     quantizeDivOverride,
