@@ -9286,8 +9286,10 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on, int tc,
       if (!e->click_free_running) {
         e->click_free_running = 1;
         /* A tempo set or tapped while a take records counts from the take's
-         * start, where its loop will count from. */
-        const int32_t taken = le_click_taken(e, tc, st);
+         * start, where its loop will count from. An external clock's beats
+         * are its own (click_free_lead). */
+        const int32_t taken =
+            e->clock_source >= 0 ? 0 : le_click_taken(e, tc, st);
         const int32_t num = load_i32(&e->a_ts_num);
         e->click_free_fpb = nominal_fpb;
         e->click_free_frame = taken % nominal_fpb;
