@@ -364,12 +364,13 @@ class ConsoleRepository {
   );
 
   Future<String> _installId() async {
+    if (_spareInstallId case final id?) return id;
     try {
       return await _tokens.installId();
     } on TokenStoreException {
       if (_unread <= _maxUnread) rethrow;
       final random = Random.secure();
-      return _spareInstallId ??= base64Url.encode([
+      return _spareInstallId = base64Url.encode([
         for (var i = 0; i < 18; i++) random.nextInt(256),
       ]);
     }

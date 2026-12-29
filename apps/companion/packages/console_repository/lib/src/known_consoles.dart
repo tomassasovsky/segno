@@ -94,7 +94,10 @@ class KnownConsoles {
     try {
       await _tokens.write(id, token);
       // A broken store can take what it does not give back.
-      await _tokens.read(id);
+      if (await _tokens.read(id) != token) {
+        _unkept[id] = token;
+        return;
+      }
       _unkept.remove(id);
     } on TokenStoreException {
       _unkept[id] = token;

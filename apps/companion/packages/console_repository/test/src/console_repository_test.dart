@@ -481,6 +481,34 @@ void main() {
           rig.wait(400);
           expect(app.state.link, ConsoleLinkStatus.online);
           expect(app.state.refusal, isNull);
+
+          // Once more, as the same device.
+          unawaited(app.pair(home, code: '123456', deviceName: 'Tablet'));
+          rig.wait(400);
+          expect(app.state.link, ConsoleLinkStatus.online);
+          verify(tokens.installId).called(2);
+        });
+      });
+
+      test('links until the app ends when the system keeps no token', () {
+        inFakeTime((rig) {
+          final tokens = _MockTokenStore();
+          when(() => tokens.read(any())).thenAnswer((_) async => null);
+          when(tokens.installId).thenAnswer((_) async => 'install-1');
+          when(() => tokens.write(any(), any())).thenAnswer((_) async {});
+          unawaited(rig.app.close());
+          final app = rig.app = ConsoleRepository(
+            link: rig.network,
+            discovery: rig.discovery,
+            tokens: tokens,
+            documents: rig.documents,
+            version: '0.1.0',
+            language: () => 'en',
+            now: () => rig.now,
+          );
+          unawaited(app.pair(home, code: '123456', deviceName: 'Tablet'));
+          rig.wait(400);
+          expect(app.state.link, ConsoleLinkStatus.online);
         });
       });
 
