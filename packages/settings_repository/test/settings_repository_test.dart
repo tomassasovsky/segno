@@ -2654,6 +2654,57 @@ void main() {
       expect(old.outputSetup.level, {0: 0.25});
     });
 
+    test('is taken again when a rolled back version changed it', () async {
+      await repository.loadMixSettings('Scarlett');
+
+      final old = SettingsRepository(store: store);
+      final mix = await old.loadMixSettings(shared);
+      await old.replaceMixSettings(
+        device: shared,
+        mix: (
+          trackLevels: mix.trackLevels,
+          trackPans: mix.trackPans,
+          laneLevels: mix.laneLevels,
+          monitorLevels: mix.monitorLevels,
+          laneInputs: mix.laneInputs,
+          laneOutputs: mix.laneOutputs,
+          laneCounts: mix.laneCounts,
+          inputSetup: mix.inputSetup,
+          outputSetup: (level: {0: 0.1}, muted: {}, mono: {}, balance: {}),
+        ),
+      );
+      await old.clearInputName(device: shared, input: 0);
+      await old.saveOutputEnabled(device: shared, output: 3, enabled: true);
+
+      final updated = SettingsRepository(store: store);
+      final taken = await updated.loadMixSettings('Scarlett');
+      expect(taken.outputSetup.level, {0: 0.1});
+      expect(taken.outputSetup.muted, isEmpty);
+      expect(await updated.loadInputName(device: 'Scarlett', input: 0), isNull);
+      expect(
+        await updated.loadOutputEnabled(device: 'Scarlett', output: 3),
+        isNull,
+      );
+      expect(
+        await updated.loadOutputName(device: 'Scarlett', bus: 1),
+        'Phones',
+      );
+    });
+
+    for (final damaged in ['{', '[]', '{"inputSetups": 3}']) {
+      test('the names load beside a damaged mix: $damaged', () async {
+        store.values['mix_settings'] = damaged;
+        expect(
+          await repository.loadInputName(device: 'Scarlett', input: 0),
+          'Guitar',
+        );
+        await expectLater(
+          repository.loadMixSettings('Scarlett'),
+          throwsA(anything),
+        );
+      });
+    }
+
     test('a load that could not take it over fails and tries again', () async {
       store.failNextReadKey = 'mix_settings';
       await expectLater(

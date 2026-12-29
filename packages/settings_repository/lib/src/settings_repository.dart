@@ -1525,8 +1525,8 @@ class SettingsRepository {
   /// so whatever was set up for one was saved for all of them.
   static const _sharedInterface = 'Playback Device';
 
-  /// The interface that took over what was saved under [_sharedInterface].
-  static const _sharedAdoptedKey = 'interface_setup.adopted_by';
+  /// What an interface last took over from [_sharedInterface].
+  static const _sharedAdoptedKey = 'interface_setup.adopted';
 
   /// How many inputs, and outputs, a setup can name.
   static const _maxPorts = 32;
@@ -1536,10 +1536,12 @@ class SettingsRepository {
   /// Gives [device], the first interface to open under its own name, what was
   /// saved under [_sharedInterface]: input trims, pans and pairs, output
   /// settings, outputs switched off, and the inputs' and outputs' names. All
-  /// in one write, once. Not the record offset, which is measured again.
+  /// in one write, in place of anything older [device] had. Not the record
+  /// offset, which is measured again.
   ///
   /// The old values stay: an update that is rolled back reads them, and
-  /// without them an output turned down would play at full level.
+  /// without them an output turned down would play at full level. What the
+  /// player changes there is taken over once more after the next update.
   Future<void> _adoptSharedSetup(String device) async {
     if (const {
       '',
@@ -1549,33 +1551,50 @@ class SettingsRepository {
       return;
     }
     final adoption = _sharedAdoption ??= _serialize(() async {
-      if (await _store.getString(_sharedAdoptedKey) != null) return;
-      final values = <String, Object?>{};
-      final raw = await _store.getString(_mixSettingsKey);
-      if (raw != null) {
-        final json = jsonDecode(raw) as Map<String, dynamic>;
-        var found = false;
-        for (final key in const ['inputSetups', 'outputSetups']) {
-          final setups = json[key] as Map<String, dynamic>?;
-          final shared = setups?[_sharedInterface];
-          if (setups == null || shared == null) continue;
-          setups[device] = shared;
-          found = true;
-        }
-        if (found) values[_mixSettingsKey] = jsonEncode(json);
+      final mix = await _mixSettingsOrNull();
+      const setups = ['inputSetups', 'outputSetups'];
+      final shared = <String, Object?>{
+        for (final kind in setups)
+          if (mix?[kind] case final Map<String, dynamic> saved)
+            kind: ?saved[_sharedInterface],
+      };
+      final keys = [
+        for (var port = 0; port < _maxPorts; port++) ...[
+          (String name) => _inputNameKey(name, port),
+          (String name) => _outputNameKey(name, port),
+          (String name) => _outputEnabledKey(name, port),
+        ],
+      ];
+      final ports = <Object?>[
+        for (final (index, key) in keys.indexed)
+          if (index % 3 == 2)
+            await _store.getBool(key(_sharedInterface))
+          else
+            await _store.getString(key(_sharedInterface)),
+      ];
+      final adopted = await _store.getString(_sharedAdoptedKey);
+      if (adopted == null &&
+          shared.isEmpty &&
+          ports.every((value) => value == null)) {
+        return;
       }
-      for (var port = 0; port < _maxPorts; port++) {
-        for (final keyFor in [_inputNameKey, _outputNameKey]) {
-          final name = await _store.getString(keyFor(_sharedInterface, port));
-          if (name != null) values[keyFor(device, port)] = name;
+      final now = jsonEncode([shared, ports]);
+      if (now == adopted) return;
+      if (mix != null) {
+        for (final kind in setups) {
+          if (shared[kind] case final setup?) {
+            (mix[kind] as Map<String, dynamic>)[device] = setup;
+          }
         }
-        final enabled = await _store.getBool(
-          _outputEnabledKey(_sharedInterface, port),
-        );
-        if (enabled != null) values[_outputEnabledKey(device, port)] = enabled;
       }
-      if (values.isEmpty) return;
-      await _store.setAll({...values, _sharedAdoptedKey: device});
+      await _store.setAll({
+        if (shared.isNotEmpty) _mixSettingsKey: jsonEncode(mix),
+        for (final (index, key) in keys.indexed)
+          // A second time, what was cleared since is cleared here too.
+          if (ports[index] != null || adopted != null)
+            key(device): ports[index],
+        _sharedAdoptedKey: now,
+      });
     });
     try {
       await adoption;
@@ -1584,6 +1603,21 @@ class SettingsRepository {
       // its next try starts this again.
       if (identical(_sharedAdoption, adoption)) _sharedAdoption = null;
       rethrow;
+    }
+  }
+
+  /// The saved mix as it is stored, or null when there is none or it is not a
+  /// mix: [loadMixSettings] says so, and the port names still load.
+  Future<Map<String, dynamic>?> _mixSettingsOrNull() async {
+    final raw = await _store.getString(_mixSettingsKey);
+    if (raw == null) return null;
+    try {
+      return switch (jsonDecode(raw)) {
+        final Map<String, dynamic> mix => mix,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
     }
   }
 

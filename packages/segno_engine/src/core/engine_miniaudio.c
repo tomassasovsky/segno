@@ -402,7 +402,8 @@ static int32_t le_miniaudio_open(le_engine* engine, const le_config* config,
    * "Playback Device" (SEG-316). The interface's settings are saved under this
    * name, so take the one the device list shows. */
   if (engine->device.pContext->backend == ma_backend_alsa &&
-      engine->playback_id_set) {
+      engine->playback_id_set &&
+      strcmp(out->device_name, "Playback Device") == 0) {
     FILE* cards = fopen("/proc/asound/cards", "r");
     if (cards != NULL) {
       le_alsa_card_name_for_uid(cards, engine->playback_id.alsa,
