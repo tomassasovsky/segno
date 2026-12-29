@@ -24,6 +24,11 @@ class EditedCubit extends Cubit<EditedState> {
 
   // Whether a finger is on a fader: its level is not saved yet.
   bool _isTurning = false;
+  bool _isDrawing = false;
+
+  // Counts the reads and the changes here: a read that something came after is
+  // of an older edit.
+  int _latest = 0;
 
   void _found(List<LocalTake> local) {
     final folder = local
@@ -37,6 +42,7 @@ class EditedCubit extends Cubit<EditedState> {
 
   /// Reads the edit again: Edit covers this page and says nothing.
   Future<void> refresh() async {
+    final latest = ++_latest;
     final folder = _folder;
     if (folder?.files != TakeFiles.everyTrack) return _show(null);
     final TakeEdit? edit;
@@ -45,10 +51,12 @@ class EditedCubit extends Cubit<EditedState> {
         EditSource(takeId: _takeId, folder: folder!.path),
       );
     } on EditDocumentException {
-      return _show(null, trouble: EditedTrouble.unread);
+      if (latest == _latest) _show(null, trouble: EditedTrouble.unread);
+      return;
     }
+    if (latest != _latest) return;
     _show(edit);
-    if (edit != null) await _draw(edit);
+    await _draw();
   }
 
   void _show(TakeEdit? edit, {EditedTrouble? trouble}) {
@@ -71,20 +79,36 @@ class EditedCubit extends Cubit<EditedState> {
     );
   }
 
-  Future<void> _draw(TakeEdit edit) async {
-    for (final track in Iterable<int>.generate(edit.tracks.length)) {
-      final sounds = edit.columns.any(
-        (column) => column.cells[track].on && column.cells[track].dry,
-      );
-      if (!sounds || state.dry.containsKey(track)) continue;
+  /// Draws the pictures that are not there yet, one after the other: each reads
+  /// a whole recording.
+  Future<void> _draw() async {
+    if (_isDrawing) return;
+    _isDrawing = true;
+    final undrawable = <int>{};
+    while (!isClosed) {
+      final EditedState(:edit, :dry) = state;
+      if (edit == null) break;
+      final track = Iterable<int>.generate(edit.tracks.length)
+          .where(
+            (track) =>
+                !dry.containsKey(track) &&
+                !undrawable.contains(track) &&
+                edit.columns.any(
+                  (column) => column.cells[track].on && column.cells[track].dry,
+                ),
+          )
+          .firstOrNull;
+      if (track == null) break;
       try {
         final picture = await _edits.picture(edit, track: track, dry: true);
-        if (isClosed) return;
+        if (isClosed) break;
         emit(state._with(dry: {...state.dry, track: picture}));
       } on EditSourceException {
         // It is drawn without them.
+        undrawable.add(track);
       }
     }
+    _isDrawing = false;
   }
 
   /// Shows the edit, or the take as it was played.
@@ -141,6 +165,7 @@ class EditedCubit extends Cubit<EditedState> {
     final edit = state.edit;
     if (edit == null) return;
     _isTurning = true;
+    _latest++;
     final turned = edit.mixTrack(track, level: level);
     emit(state._with(edit: turned));
     if (!state.isPlaying) return;
@@ -154,8 +179,12 @@ class EditedCubit extends Cubit<EditedState> {
     final edit = state.edit;
     if (!_isTurning || edit == null) return;
     _isTurning = false;
+    _latest++;
     try {
       await _edits.save(edit);
+      if (!isClosed && state.trouble == EditedTrouble.unkept) {
+        emit(state._with(trouble: () => null));
+      }
     } on EditDocumentException {
       if (!isClosed) {
         emit(state._with(trouble: () => EditedTrouble.unkept));

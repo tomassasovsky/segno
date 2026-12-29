@@ -79,7 +79,9 @@ class const _SendDialog({
     final canSend = here != null || isThere;
     final hasTracks = here == TakeFiles.everyTrack;
     return BlocListener<SendCubit, SendState>(
-      listenWhen: (_, state) => state.step == SendStep.done,
+      // Once: a second pop would close the page under it.
+      listenWhen: (before, state) =>
+          before.step != state.step && state.step == SendStep.done,
       listener: (context, _) => Navigator.pop(context),
       child: CompanionDialog(
         title: l10n.takesSendTitle(name),

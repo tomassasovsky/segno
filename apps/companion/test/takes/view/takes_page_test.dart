@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/l10n/l10n.dart';
@@ -669,6 +671,33 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('closes only itself when the console goes away just then', (
+        tester,
+      ) async {
+        final sharing = Completer<void>();
+        takes
+          ..keep([localTake('a')])
+          ..onShare = () => sharing.future;
+        await open(tester);
+        await tester.tap(send());
+        await tester.pump();
+        edits.writing!.add(const Mixdown(progress: 1, files: ['/x.wav']));
+        await tester.pump();
+
+        // Both before the next frame.
+        sharing.complete();
+        await tester.idle();
+        console.link(ConsoleLinkStatus.lost);
+        await tester.idle();
+        await tester.pump();
+        // A page takes a while to go.
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(find.text('Send Paper Lanterns'), findsNothing);
+        expect(find.byType(TakesPage), findsOneWidget);
+        await close(tester);
+      });
+
       testWidgets('cannot give every track of a take that is only on the '
           'console, and says what comes first', (tester) async {
         await open(tester);
@@ -779,8 +808,12 @@ void main() {
 
       testWidgets('changes how loud a track of the edit is', (tester) async {
         await open(tester);
+        final opens = edits.opens;
         await tester.drag(find.byType(LevelFader).first, const Offset(0, 60));
         await tester.pump();
+        await tester.pump();
+        // Its own change is nothing to read again.
+        expect(edits.opens, opens);
         final EditTrack(:level) = edits.saved.single.tracks.first;
         expect(level, lessThan(1));
         // The take as it was played stays.
