@@ -30,6 +30,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -96,6 +97,7 @@ class AppRuntime {
       settings: settings,
     );
     tuner = TunerSettings(settings: settings);
+    transport = TrackTransportSettings(settings: settings);
     backingSettings = BackingSettings(
       log: AppLog.sink,
       repository: repository,
@@ -160,6 +162,7 @@ class AppRuntime {
     looper = LooperBloc(
       repository: repository,
       settings: settings,
+      transport: transport,
       mixSettings: mix,
       fxPersistence: fxPersistence,
       takeLocked: () => takeLocked,
@@ -185,6 +188,7 @@ class AppRuntime {
       ),
       fadeSettings: fade,
       tunerSettings: tuner,
+      transport: transport,
       pedal: pedal,
       performance: performance,
       controller: controllers,
@@ -271,6 +275,9 @@ class AppRuntime {
   /// Tuner.
   late final TunerSettings tuner;
 
+  /// How tracks start and stop, read by every control that does either.
+  late final TrackTransportSettings transport;
+
   /// The backing mix and click pan owners, and the player's one owner
   /// (#1200), with the cubit that presents it.
   late final BackingSettings backingSettings;
@@ -347,6 +354,7 @@ class AppRuntime {
       timing.load(),
       fade.load(),
       tuner.load(),
+      transport.load(),
       backingSettings.load(),
       backingPlayer.start(),
       ?instruments?.load(),
@@ -440,6 +448,7 @@ class AppRuntime {
       backingSettings.close,
       fade.close,
       tuner.close,
+      transport.close,
       ?instruments?.close,
       timing.close,
       record.close,

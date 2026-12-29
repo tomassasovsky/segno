@@ -52,6 +52,12 @@ ReadoutStateLook readoutStateLookOf(
   if (track.muted && track.state != 'empty') {
     return (word: l10n.readoutStateMuted, color: readoutPalette.muted);
   }
+  if (track.wait == TrackWait.start.name) {
+    return (word: l10n.readoutStateStarting, color: readoutPalette.playing);
+  }
+  if (track.wait.isNotEmpty) {
+    return (word: l10n.readoutStateStopping, color: readoutPalette.muted);
+  }
   return switch (track.state) {
     'playing' => (
       word: l10n.readoutStatePlaying,

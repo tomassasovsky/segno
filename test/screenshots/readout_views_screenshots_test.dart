@@ -138,6 +138,16 @@ void main() {
 
   const following = ReadoutViews(follow: true);
 
+  /// The first track, waiting to start or stop (SEG-201).
+  ReadoutTrack waitingTrack(TrackWait wait) => ReadoutTrack(
+    channel: tracks.first.channel,
+    name: tracks.first.name,
+    primary: tracks.first.primary,
+    bars: tracks.first.bars,
+    state: wait == TrackWait.start ? 'stopped' : 'playing',
+    wait: wait.name,
+  );
+
   PerformanceReadout readout({
     ReadoutViews views = views,
     bool song = false,
@@ -147,10 +157,16 @@ void main() {
     String mode = 'record',
     ReadoutTuner? tuner,
     ReadoutLevels? levels,
+    TrackWait? wait,
+    int waitBeatsLeft = 0,
     AppLocalizations? words,
   }) => PerformanceReadout(
-    selected: tracks.first,
-    tracks: tracks,
+    selected: wait == null ? tracks.first : waitingTrack(wait),
+    waitBeatsLeft: waitBeatsLeft,
+    tracks: [
+      if (wait == null) tracks.first else waitingTrack(wait),
+      ...tracks.skip(1),
+    ],
     beat: 1,
     loopBar: 3,
     loopBars: 4,
@@ -269,6 +285,22 @@ void main() {
     'countdown_section': (
       readout(song: true, songNext: 1, songBeatsLeft: 3),
       ReadoutView.song,
+    ),
+    'track_waits_to_start': (
+      readout(wait: TrackWait.start, waitBeatsLeft: 9),
+      ReadoutView.tracks,
+    ),
+    'track_waits_to_stop': (
+      readout(wait: TrackWait.end, waitBeatsLeft: 9),
+      ReadoutView.selectedTrack,
+    ),
+    'countdown_track_start': (
+      readout(wait: TrackWait.start, waitBeatsLeft: 3),
+      ReadoutView.selectedTrack,
+    ),
+    'countdown_track_stop': (
+      readout(wait: TrackWait.end, waitBeatsLeft: 3),
+      ReadoutView.selectedTrack,
     ),
     'countdown_count_in': (readout(countIn: 3), ReadoutView.time),
     'tuner': (
