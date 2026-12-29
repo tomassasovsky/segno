@@ -1516,9 +1516,11 @@ typedef struct {
   float fade_amount; /* stationary amount at the callback Clear boundary */
   int fade_ready;
   int32_t skipped; /* PEEL: how many PEEL entries sat above the LAYER this
-                    * peel consumed. Undo re-inserts that LAYER `skipped`
-                    * entries below the PEEL's position (clamped to the
-                    * bottom), restoring the exact pre-peel stack. */
+                    * peel consumed. On the undo stack they lie directly
+                    * beneath the PEEL; one that is given up is not counted
+                    * any more (le_undo_remove). Undo re-inserts that LAYER
+                    * `skipped` entries below the PEEL's position, restoring
+                    * the exact pre-peel stack. */
   int32_t start; /* LENGTH: the playhead map into `slot`'s image, index
                   * (i - start) mod len for live index i. */
   int32_t retempo; /* LENGTH (SEG-226): applying it keeps the beat count and
@@ -1830,7 +1832,8 @@ typedef struct le_track {
    * le_bounce_busy for why no slot can be taken on the track meanwhile. */
   struct le_bounce_bundle* bounce_inflight;
   int outstanding_count;
-  int queued_undo;   /* undo taps deferred until the in-flight layer retires */
+  int queued_undo;   /* undo taps deferred until the in-flight layer retires,
+                      * or the Clear they take back has applied */
   /* An undo's overdub punch-out has been posted and not yet applied.
    *
    * LE_CMD_RECORD does not bump a_state_acks, so le_effective_state cannot
@@ -2335,10 +2338,12 @@ typedef struct le_track {
   int32_t follow_override;
   _Atomic int32_t a_follow_override;
   /* Quantize (SEG-306): this track's own setting (le_loop_quant_pack; -1
-   * inherits the default), callback-owned; and whether it was moving notes at
-   * the last block, so no print of the take as played engages. */
+   * inherits the default), callback-owned. */
   _Atomic int32_t a_loop_quantize;
-  int32_t quant_on;
+  /* Whether the track wants other sound than its take as played, a pitch or
+   * moved notes, so no print of the take plays (le_transpose_select, each
+   * block). */
+  int32_t take_altered;
   int32_t log_play_len;
   /* The shared-clock length the take was laid down against (0: the current
    * one), callback-owned and published for control's punch-in guard. A
@@ -4382,6 +4387,21 @@ struct le_engine {
   struct le_rate_table* rate_tables;
   struct le_own_image* own_retired;
   uint32_t own_next_id;
+  /* When a pool slot may be freed (SEG-300, le_block_over in engine_core.h),
+   * at the end so no field the mixer reads moves. Control raises a_block_ticket
+   * when it takes a slot from the callback. A block reads it as it begins and
+   * stores what it read in a_block_ticket_done as it ends, so once that reaches
+   * a ticket, every block that may have begun with the slot is over. */
+  _Atomic uint64_t a_block_ticket;
+  _Atomic uint64_t a_block_ticket_done;
+  /* Control only from here on (engine_memory.h). The ticket of the last time
+   * the slot was taken from the callback, 0 for never. */
+  uint64_t slot_ticket[LE_MAX_TRACKS][LE_POOL_SLOTS];
+  uint64_t empty_ticket[LE_MAX_TRACKS]; /* seen EMPTY, no take waiting; 0: not */
+  int empty_clean[LE_MAX_TRACKS]; /* its own buffer was replaced since */
+  int32_t opened_seq;     /* the newest step a session brought (le_hist_entry) */
+  uint64_t mem_looked_at; /* a_frames at the last le_mem_look */
+  uint64_t steps_dropped; /* for the tests and bench_memory_full */
 };
 
 /* Points every chain owner at its rows of fx_param_store and fx_slot_meta, in

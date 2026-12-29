@@ -1,0 +1,81 @@
+/*
+ * engine_memory.h — how much memory may still be taken, and what is given up
+ * for it (SEG-300).
+ *
+ * The console has 8 GB and no swap, and the loops are locked in RAM
+ * (rt_alloc.h). The kernel grants a mapping whatever is free, so running out
+ * never shows as a failed allocation: it shows later, when the pages are
+ * written, and then the kernel ends the app. So a buffer is asked for here
+ * before it is taken, and LE_MEM_RESERVE_BYTES always stay free for the system
+ * and the app.
+ *
+ * What is free is what the kernel reports as available, less what was handed
+ * out and is not filled yet: a mapping costs nothing until its pages are
+ * faulted in, which the background prefaulter does at a steady pace
+ * (engine_prefault.h). Where the kernel does not report it (macOS and Windows,
+ * the development builds) there is no limit.
+ *
+ * What does not play gives way, in this order:
+ *   1. buffers that no loop and no Undo or Redo step uses;
+ *   2. the oldest Undo steps, of all tracks together;
+ *   3. Redo steps, the farthest first.
+ * An Undo step is a copy of the loop from before an edit. The loop itself holds
+ * everything that was played, so a step that goes takes no sound with it.
+ *
+ * All of it runs on the control thread. The callback only reports which blocks
+ * it has finished (le_block_over, engine_core.h), so no buffer is freed that it
+ * may still read.
+ */
+#ifndef SEGNO_ENGINE_MEMORY_H
+#define SEGNO_ENGINE_MEMORY_H
+
+#include <stdint.h>
+
+#include "segno_engine_api.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Bytes the kernel says can be allocated without swapping, or -1 when it does
+ * not say (not Linux, or /proc unreadable). Any thread. */
+int64_t le_mem_available(void);
+
+/* Whether [bytes] more can be allocated and still leave LE_MEM_RESERVE_BYTES,
+ * for a caller that has no engine (the decoder, on its own thread). */
+int le_mem_allows(int64_t bytes);
+
+/* Bytes that may still be taken: what is available, less the reserve and what
+ * is handed out and not filled yet. Negative when the reserve is being used,
+ * INT64_MAX when the free memory is not known. Control thread. */
+int64_t le_mem_free(le_engine* e);
+
+/* Who asks for room, which decides whether the newest step of all tracks may
+ * go for it. */
+typedef enum {
+  /* A further lap of an overdub: it stays. Without a buffer of its own the lap
+   * joins the step before it. */
+  LE_MEM_LAP = 0,
+  /* The first lap of an overdub: it goes, last of all. */
+  LE_MEM_OVERDUB = 1,
+  /* le_mem_look: whatever can go does, even when that is not enough. The
+   * newest step stays. */
+  LE_MEM_LOOK = 2
+} le_mem_who;
+
+/* Makes room for [bytes] more on [ch] (-1: on no track), giving up steps if it
+ * has to. The Redo steps of [ch] go first, since an overdub ends them anyway.
+ * Returns whether the bytes fit. When they do not, no step was given up, except
+ * for LE_MEM_LOOK. Control thread, never between choosing a pool slot and using
+ * it: a buffer no step names yet may be freed. */
+int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who);
+
+/* Four times a second while something records: restores the reserve when
+ * anything has used it, the app itself included. From the event drain. */
+void le_mem_look(le_engine* e);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SEGNO_ENGINE_MEMORY_H */
