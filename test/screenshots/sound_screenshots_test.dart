@@ -7,9 +7,13 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/fx_footswitches.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
@@ -43,9 +47,24 @@ void main() {
     bool refuses = false,
     Map<int, InputMonitor>? monitors,
     Map<int, InputMonitor> Function()? monitorsOf,
+    Map<FxBindingTarget, FxFootswitch> footswitches = const {},
+    Set<PedalCtrlJack> ctrl = const {PedalCtrlJack.ctrl1},
     Future<void> Function(WidgetTester tester)? then,
   }) => testWidgets(name, (tester) async {
     final harness = SoundHarness();
+    for (final MapEntry(:key, :value) in footswitches.entries) {
+      final now = harness.control.state;
+      final next = FxFootswitches(
+        now.globalBindings,
+        now.pedalSetup.external,
+      ).moved(key, value);
+      harness.control.put(
+        now.copyWith(
+          globalBindings: next.bindings,
+          pedalSetup: now.pedalSetup.copyWith(external: next.external),
+        ),
+      );
+    }
     // Made in the test, once the catalogue is there.
     if (monitorsOf?.call() ?? monitors case final monitors?) {
       when(harness.repository.allMonitors).thenReturn(monitors);
@@ -60,6 +79,7 @@ void main() {
     }
     await harness.pump(
       tester,
+      ctrl: ctrl,
       rig: (rig ?? soundBoardRig)(),
       page: page,
       locale: locale,
@@ -208,6 +228,144 @@ void main() {
       ),
     );
     page('sound_output', on: const FxDestination.output(0));
+
+    // Solo, Trails and a pedal's footswitch (SEG-246).
+    const loop = FxAddress(stage: FxStage.loop, lane: 0);
+    const reverb = FxSlotTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 't0 Reverb',
+    );
+    const drive = FxSlotTarget(address: loop, slotId: 't0-0 1 Overdrive');
+    void left(
+      String name, {
+      Map<FxBindingTarget, FxFootswitch> footswitches = const {},
+      LooperState Function() rig = soundPedalRig,
+      int track = 0,
+      Set<PedalCtrlJack> ctrl = const {PedalCtrlJack.ctrl1},
+      Future<void> Function(WidgetTester tester)? then,
+    }) => scene(
+      '$name$suffix',
+      page: SoundPage(initial: FxDestination.recordedTrack(track)),
+      rig: rig,
+      footswitches: footswitches,
+      ctrl: ctrl,
+      locale: locale,
+      largeText: large,
+      then: then,
+    );
+    Future<void> openFootswitch(WidgetTester tester) async {
+      await tester.tapAt(
+        tester.getRect(soundPedalArt('t0-0 1 Overdrive')).topCenter +
+            const Offset(0, 60),
+      );
+      await tester.pumpAndSettle();
+      await tapOn(tester, 'board_footswitch');
+    }
+
+    LooperState soloed() {
+      final rig = soundPedalRig();
+      return LooperState(
+        tracks: [
+          soundTrackWith(rig.tracks.first, solo: true),
+          ...rig.tracks.skip(1),
+        ],
+        status: rig.status,
+        outputBusCount: rig.outputBusCount,
+      );
+    }
+
+    final third = ConsoleFootswitch.all[2];
+    left('sound_solo', rig: soloed);
+    left('sound_trails', then: (tester) => tapOn(tester, 'board_trails'));
+    left(
+      'sound_footswitch_none',
+      footswitches: {reverb: third},
+      then: openFootswitch,
+    );
+    left(
+      'sound_footswitch',
+      footswitches: {reverb: third, drive: ConsoleFootswitch.all[0]},
+      then: openFootswitch,
+    );
+    left(
+      'sound_footswitch_jacks',
+      ctrl: PedalCtrlJack.values.toSet(),
+      footswitches: {
+        reverb: const JackFootswitch(PedalCtrlJack.ctrl2, 0),
+        drive: ConsoleFootswitch.all.last,
+      },
+      then: openFootswitch,
+    );
+    left(
+      'sound_footswitch_closeup',
+      footswitches: {reverb: third, drive: ConsoleFootswitch.all[0]},
+      then: (tester) async {
+        await openFootswitch(tester);
+        await tapOn(tester, 'board_footswitch');
+      },
+    );
+    left(
+      'sound_footswitch_board',
+      footswitches: {reverb: third, drive: ConsoleFootswitch.all[0]},
+    );
+    for (final (name, rig, track) in [
+      ('pair', soundPedalRig, 2),
+      ('box', soundPedalRig, 3),
+      ('deck', soundCrowdedRig, 0),
+      ('deck_two', soundCrowdedRig, 1),
+    ]) {
+      final on = [
+        for (final lane in [0, 1])
+          FxAddress(stage: FxStage.loop, index: track, lane: lane),
+        FxAddress(stage: FxStage.track, index: track),
+      ];
+      left(
+        'sound_footswitch_$name',
+        track: track,
+        rig: rig,
+        footswitches: {
+          for (final (i, target) in [
+            for (final address in on)
+              for (final fx in fxChainAt(rig(), address))
+                FxSlotTarget(address: address, slotId: fx.slotId!),
+          ].take(9).indexed)
+            target: ConsoleFootswitch.all[i],
+        },
+      );
+    }
+    // The footswitch of a whole track or input (SEG-246).
+    left(
+      'sound_footswitch_track',
+      then: (tester) => tapOn(tester, 'board_whole_footswitch'),
+    );
+    left(
+      'sound_footswitch_track_two',
+      footswitches: {
+        const FxChainTarget(FxAddress(stage: FxStage.track)):
+            ConsoleFootswitch.all[4],
+      },
+      then: (tester) => tapOn(tester, 'board_whole_footswitch'),
+    );
+    for (final (name, on) in [
+      ('none', <FxBindingTarget, FxFootswitch>{}),
+      (
+        'five',
+        {
+          const FxChainTarget(FxAddress(stage: FxStage.input)):
+              ConsoleFootswitch.all[4],
+        },
+      ),
+    ]) {
+      scene(
+        'sound_footswitch_input_$name$suffix',
+        page: const SoundPage(initial: FxDestination.liveInput(0)),
+        rig: soundPedalRig,
+        footswitches: on,
+        locale: locale,
+        largeText: large,
+        then: (tester) => tapOn(tester, 'board_whole_footswitch'),
+      );
+    }
     page('sound_all', on: const FxDestination.allTracks());
     page('sound_levels', then: (tester) => tapOn(tester, 'board_levels'));
 

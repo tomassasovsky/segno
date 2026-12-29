@@ -11,6 +11,8 @@ import 'package:segno_engine/segno_engine.dart'
         GridDivision,
         HistoryEntry,
         HistoryKind,
+        LoopQuantize,
+        LoopQuantizeNote,
         LooperMode,
         MonitorThrough,
         PitchMode,
@@ -40,6 +42,42 @@ void main() {
     clearPollAttempts: 4,
     syncDirectory: (_) {},
   );
+
+  test('a save without the input and output settings writes the takes and '
+      'keeps the settings its file has', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    final repository = repoFor(engine);
+    const pans = {0: -0.5};
+    const outputs = SessionOutputSetup(level: {0: 0.5});
+    const unknown = SessionSettings(interfaceKnown: false);
+    final dir = '${tempDir.path}/kept';
+    await repository.save(
+      dir,
+      settings: const SessionSettings(inputPans: pans, outputSetup: outputs),
+    );
+
+    engine.seedTrack(1, Float32List.fromList([2, 2, 2, 2]));
+    await repository.save(dir, settings: unknown);
+    final kept = (await repository.read(dir)).session;
+    expect(kept.tracks.map((t) => t.channel), [0, 1]);
+    expect(kept.inputPans, pans);
+    expect(kept.outputSetup, outputs);
+
+    // A new file has none to keep.
+    final fresh = '${tempDir.path}/fresh';
+    await repository.save(fresh, settings: unknown);
+    final written = (await repository.read(fresh)).session;
+    expect(written.tracks, hasLength(2));
+    expect(written.inputPans, isEmpty);
+
+    // Unless it is told whose to take.
+    final copy = '${tempDir.path}/copy';
+    await repository.save(copy, settings: unknown, setupOf: dir);
+    final copied = (await repository.read(copy)).session;
+    expect(copied.inputPans, pans);
+    expect(copied.outputSetup, outputs);
+  });
 
   test(
     'read rejects newer, too old and missing schema before inspecting stems',
@@ -119,18 +157,14 @@ void main() {
   });
 
   test(
-    'empty-track gain, pan and input setup survive a session save and read',
+    'empty-track gain, pan and input pans survive a session save and read',
     () async {
       final engine = FakeSessionEngine();
       final directory = '${tempDir.path}/empty-mix';
       const settings = SessionSettings(
         trackLevels: {7: .65},
         trackPans: {7: 0.75},
-        inputSetup: SessionInputSetup(
-          trimDb: {0: -6},
-          pan: {1: -0.5},
-          pairs: {2: 0.25},
-        ),
+        inputPans: {1: -0.5},
       );
 
       final saved = await repoFor(engine).save(directory, settings: settings);
@@ -139,9 +173,7 @@ void main() {
       expect(loaded.tracks, isEmpty);
       expect(loaded.trackLevels, {7: .65});
       expect(loaded.trackPans, {7: 0.75});
-      expect(loaded.inputSetup.trimDb, {0: -6});
-      expect(loaded.inputSetup.pan, {1: -0.5});
-      expect(loaded.inputSetup.pairs, {2: 0.25});
+      expect(loaded.inputPans, {1: -0.5});
     },
   );
 
@@ -170,7 +202,7 @@ void main() {
       final presets = {0: 4};
       final pans = {6: -0.6};
       final gains = {6: .7};
-      final trims = {2: 3.0};
+      final inputPans = {2: 0.3};
       final dir = '${tempDir.path}/detached';
       final pending = repoFor(engine).save(
         dir,
@@ -181,7 +213,7 @@ void main() {
           trackLengthPresetOverrides: presets,
           trackPans: pans,
           trackLevels: gains,
-          inputSetup: SessionInputSetup(trimDb: trims),
+          inputPans: inputPans,
         ),
       );
       // The save is waiting for the in-flight layer; these edits belong to the
@@ -193,7 +225,7 @@ void main() {
       presets[0] = 8;
       pans[6] = 0.4;
       gains[6] = 1.2;
-      trims.clear();
+      inputPans.clear();
       final saved = await pending;
       final read = (await repoFor(engine).read(dir)).session;
       for (final session in [saved, read]) {
@@ -203,7 +235,7 @@ void main() {
         expect(session.trackLengthPresetOverrides, {0: 4});
         expect(session.trackLevels, {6: .7});
         expect(session.trackPans, {6: -0.6});
-        expect(session.inputSetup.trimDb, {2: 3});
+        expect(session.inputPans, {2: 0.3});
       }
       expect(
         () => saved.trackOneShotOverrides[0] = true,
@@ -269,6 +301,9 @@ void main() {
       ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
       ..layerInFlightPolls = 1;
     final values = <String, double>{'Filter_Frequency': 440};
+    final drive = <String, double>{'PreDrive': 6};
+    final root = <String, double>{'RootKey': 60};
+    final sends = <double>[0.5];
     final pending = repoFor(engine).save(
       '${tempDir.path}/device',
       settings: SessionSettings(
@@ -282,6 +317,28 @@ void main() {
                 device: 'Drift',
                 preset: 'Bass One',
                 values: values,
+                zones: [SessionSampleZone(place: 'Click.wav', values: root)],
+                effects: [
+                  SessionSoundEffect(device: 'Saturator', values: drive),
+                ],
+                chains: [
+                  SessionSoundChain(
+                    sound: SessionAbletonSound(
+                      device: 'Drift',
+                      preset: 'Kick',
+                      values: values,
+                    ),
+                    sends: sends,
+                  ),
+                ],
+                returns: [
+                  SessionSoundReturn(
+                    effects: [
+                      SessionSoundEffect(device: 'Saturator', values: drive),
+                    ],
+                    sends: sends,
+                  ),
+                ],
               ),
               midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
@@ -292,9 +349,18 @@ void main() {
       ),
     );
     values['Filter_Frequency'] = 880;
+    drive['PreDrive'] = 12;
+    root['RootKey'] = 48;
+    sends[0] = 1;
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionAbletonSound;
     expect(sound.values, {'Filter_Frequency': 440});
+    expect(sound.zones.single.values, {'RootKey': 60});
+    expect(sound.effects.single.values, {'PreDrive': 6});
+    expect(sound.chains.single.sound.values, {'Filter_Frequency': 440});
+    expect(sound.chains.single.sends, [0.5]);
+    expect(sound.returns.single.effects.single.values, {'PreDrive': 6});
+    expect(sound.returns.single.sends, [0.5]);
     expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
   });
 
@@ -844,6 +910,8 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {1: PitchMode.unchanged},
+          defaultLoopQuantize: LoopQuantize(LoopQuantizeNote.eighth),
+          trackLoopQuantizeOverrides: {1: LoopQuantize.off},
           trackMonitorThrough: {
             0: MonitorThrough.armed,
             1: MonitorThrough.recording,
@@ -859,36 +927,45 @@ void main() {
       expect(session.trackFollowTempoOverrides, {0: true});
       expect(session.defaultPitchMode, PitchMode.followsSpeed);
       expect(session.trackPitchModeOverrides, {1: PitchMode.unchanged});
+      expect(
+        session.defaultLoopQuantize,
+        const LoopQuantize(LoopQuantizeNote.eighth),
+      );
+      expect(session.trackLoopQuantizeOverrides, {1: LoopQuantize.off});
       expect(session.trackMonitorThrough, {
         0: MonitorThrough.armed,
         1: MonitorThrough.recording,
       });
     });
 
-    test('a save keeps the speed, the bypass and each pitch the player set, '
-        'not the one the bypass plays', () async {
+    test('a save keeps the speed, the bypasses and each pitch the player set, '
+        'not the one the Transpose bypass plays', () async {
       final source = FakeSessionEngine()
         ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
         ..seedTrack(1, Float32List.fromList([2, 2, 2, 2]))
         ..speed = le.SpeedFactor.half
         ..transposeBypass = true
+        ..loopQuantizeBypass = true
         ..seedTranspose(1, -5);
       final dir = '${tempDir.path}/s';
       await repoFor(source).save(dir, settings: const SessionSettings());
       final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
       expect(session.speed, SpeedFactor.half);
       expect(session.transposeBypass, isTrue);
+      expect(session.loopQuantizeBypass, isTrue);
       expect(session.tracks.map((t) => t.transposeSemitones), [0, -5]);
 
       // Without takes there is nothing to play at a speed or to bypass.
       final empty = FakeSessionEngine()
         ..speed = le.SpeedFactor.half
-        ..transposeBypass = true;
+        ..transposeBypass = true
+        ..loopQuantizeBypass = true;
       final bare = '${tempDir.path}/bare';
       await repoFor(empty).save(bare, settings: const SessionSettings());
       final saved = (await repoFor(FakeSessionEngine()).read(bare)).session;
       expect(saved.speed, SpeedFactor.normal);
       expect(saved.transposeBypass, isFalse);
+      expect(saved.loopQuantizeBypass, isFalse);
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {

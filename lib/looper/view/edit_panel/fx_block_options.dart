@@ -12,16 +12,11 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
-import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A block's options (SEG-233, `FxOptions`), in a popover beside the block:
-/// on or off, its pedal in FX mode, Pre or Post, save the chain as a sound,
-/// and remove it.
-///
-/// One size whatever is chosen in it: the rows are fixed, and the
-/// placement row is there for every chain whose placement can change.
+/// on or off, its pedal in FX mode, save the chain as a sound, and remove it.
 class FxBlockOptions extends StatelessWidget {
   /// Creates an [FxBlockOptions].
   const new({
@@ -148,39 +143,6 @@ class FxBlockOptions extends StatelessWidget {
                   unawaited(openFxPedalAssignments());
                 },
               ),
-              if (destination.placementIsEditable)
-                EditOptionRow(
-                  key: const Key('fx_option_placement'),
-                  label: l10n.fxOptionPlacement,
-                  note: group.placement == FxPlacement.pre
-                      ? l10n.fxPlacementPreHint
-                      : l10n.fxPlacementPostHint,
-                  trailing: StageSegmented<FxPlacement>(
-                    options: [
-                      (FxPlacement.pre, l10n.fxPlacementPre),
-                      (FxPlacement.post, l10n.fxPlacementPost),
-                    ],
-                    value: group.placement,
-                    height: 44,
-                    fontSize: 22,
-                    padding: 20,
-                    minWidth: 96,
-                    onChanged: (placement) async {
-                      final result = await fx.setGroupPlacement(
-                        address,
-                        fxGroupId(group),
-                        placement,
-                      );
-                      if (context.mounted) {
-                        notifyFxEditResult(
-                          context,
-                          result,
-                          action: FxEditAction.setting,
-                        );
-                      }
-                    },
-                  ),
-                ),
               EditOptionRow(
                 key: const Key('fx_option_save'),
                 label: l10n.fxSaveChainAsSound,

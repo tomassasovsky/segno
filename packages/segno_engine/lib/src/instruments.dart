@@ -121,19 +121,19 @@ bool _sampleValid(
   return true;
 }
 
-/// The pads the drum sampler has, mirroring the eight the native
-/// `le_impulse_param` order holds.
-const int kImpulsePads = 8;
+/// The most pads a device plays samples on, Impulse's eight (the native
+/// `LE_PADS_MAX`).
+const int kPadsMax = 8;
 
-/// The settings each drum sampler pad takes, in the native
+/// The settings each of Impulse's pads takes, in the native
 /// `le_impulse_param` order from `LE_IMP_PAD_INDEX(pad, 0)`.
 const int kImpulsePadFields = LE_IMP_PAD_FIELDS;
 
-/// One pad's sample for the drum sampler: the sample, interleaved, in
-/// exactly one of [int16] and [float32], the frames it plays from [start]
-/// to [end], and its transient [markers], where its slices start.
+/// One pad's sample, for Impulse or the Drum Sampler: the sample, interleaved,
+/// in exactly one of [int16] and [float32], the frames it plays from [start] to
+/// [end], and its transient [markers], where its slices start.
 @immutable
-final class ImpulseSample {
+final class PadSample {
   /// The sample of pad [pad] (0..7), of [channels] (1 or 2) channels at
   /// [sampleRate].
   const new({
@@ -179,7 +179,7 @@ final class ImpulseSample {
   /// rate, and a sample and markers the sample player would take.
   bool get isValid =>
       pad >= 0 &&
-      pad < kImpulsePads &&
+      pad < kPadsMax &&
       start.isFinite &&
       end.isFinite &&
       sampleRate > 0 &&
@@ -199,6 +199,203 @@ const int kMaxInstrumentRemaps = LE_INST_MAX_REMAPS;
 
 /// Notes one remap plays, mirroring the native `LE_INST_REMAP_NOTES`.
 const int kMaxRemapNotes = LE_INST_REMAP_NOTES;
+
+/// The most effects one instrument slot takes (`LE_INST_FX_MAX`).
+const int kInstrumentEffectsMax = LE_INST_FX_MAX;
+
+/// An effect an instrument slot plays through (SEG-109). Mirrors the native
+/// `LE_INST_FX_*` ids; [params] is the effect's parameter count, its native
+/// `le_ifx_<effect>_param` order being the order its values go in, On first.
+enum InstrumentEffect {
+  /// A chain's volume and pan (`le_ifx_mixer_param`).
+  mixer(LE_INST_FX_MIXER),
+
+  /// Saturator (`le_ifx_saturator_param`).
+  saturator(LE_INST_FX_SATURATOR),
+
+  /// Delay (`le_ifx_delay_param`).
+  delay(LE_INST_FX_DELAY),
+
+  /// Reverb (`le_ifx_reverb_param`).
+  reverb(LE_INST_FX_REVERB),
+
+  /// Channel EQ (`le_ifx_channel_eq_param`).
+  channelEq(LE_INST_FX_CHANNEL_EQ),
+
+  /// Chorus-Ensemble (`le_ifx_chorus_param`).
+  chorus(LE_INST_FX_CHORUS),
+
+  /// Phaser-Flanger (`le_ifx_phaser_param`).
+  phaser(LE_INST_FX_PHASER),
+
+  /// Limiter (`le_ifx_limiter_param`).
+  limiter(LE_INST_FX_LIMITER),
+
+  /// EQ Eight (`le_ifx_eq_eight_param`).
+  eqEight(LE_INST_FX_EQ_EIGHT),
+
+  /// Utility (`le_ifx_utility_param`).
+  utility(LE_INST_FX_UTILITY),
+
+  /// Compressor (`le_ifx_compressor_param`).
+  compressor(LE_INST_FX_COMPRESSOR),
+
+  /// Drum Buss (`le_ifx_drum_buss_param`).
+  drumBuss(LE_INST_FX_DRUM_BUSS),
+
+  /// Echo (`le_ifx_echo_param`).
+  echo(LE_INST_FX_ECHO),
+
+  /// Redux (`le_ifx_redux_param`).
+  redux(LE_INST_FX_REDUX),
+
+  /// Glue Compressor (`le_ifx_glue_param`).
+  glueCompressor(LE_INST_FX_GLUE),
+
+  /// EQ Three (`le_ifx_eq_three_param`).
+  eqThree(LE_INST_FX_EQ_THREE),
+
+  /// Hybrid Reverb (`le_ifx_hybrid_param`).
+  hybridReverb(LE_INST_FX_HYBRID),
+
+  /// Overdrive (`le_ifx_overdrive_param`).
+  overdrive(LE_INST_FX_OVERDRIVE),
+
+  /// Pedal (`le_ifx_pedal_param`).
+  pedal(LE_INST_FX_PEDAL),
+
+  /// the older Chorus (`le_ifx_old_chorus_param`).
+  oldChorus(LE_INST_FX_OLD_CHORUS),
+
+  /// Auto Pan (`le_ifx_auto_pan_param`).
+  autoPan(LE_INST_FX_AUTO_PAN),
+
+  /// Shifter (`le_ifx_shifter_param`).
+  shifter(LE_INST_FX_SHIFTER),
+
+  /// Auto Filter (`le_ifx_auto_filter_param`).
+  autoFilter(LE_INST_FX_AUTO_FILTER),
+
+  /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER),
+
+  /// Multiband Dynamics (`le_ifx_multiband_param`).
+  multibandDynamics(LE_INST_FX_MULTIBAND),
+
+  /// Grain Delay (`le_ifx_grain_delay_param`).
+  grainDelay(LE_INST_FX_GRAIN_DELAY),
+
+  /// Erosion (`le_ifx_erosion_param`).
+  erosion(LE_INST_FX_EROSION),
+
+  /// Dynamic Tube (`le_ifx_tube_param`).
+  dynamicTube(LE_INST_FX_TUBE),
+
+  /// Vinyl Distortion (`le_ifx_vinyl_param`).
+  vinylDistortion(LE_INST_FX_VINYL),
+
+  /// Gate (`le_ifx_gate_param`).
+  gate(LE_INST_FX_GATE),
+
+  /// The older Flanger (`le_ifx_old_flanger_param`).
+  oldFlanger(LE_INST_FX_OLD_FLANGER),
+
+  /// The older Phaser (`le_ifx_old_phaser_param`).
+  oldPhaser(LE_INST_FX_OLD_PHASER),
+
+  /// The older Redux (`le_ifx_old_redux_param`).
+  oldRedux(LE_INST_FX_OLD_REDUX),
+
+  /// Filter Delay (`le_ifx_filter_delay_param`).
+  filterDelay(LE_INST_FX_FILTER_DELAY);
+
+  new(this.id);
+
+  /// The native effect id.
+  final int id;
+
+  /// How many parameters the effect takes.
+  int get params => switch (this) {
+    mixer => le_ifx_mixer_param.LE_IFX_MIXER_PARAMS.value,
+    saturator => le_ifx_saturator_param.LE_IFX_SAT_PARAMS.value,
+    delay => le_ifx_delay_param.LE_IFX_DELAY_PARAMS.value,
+    reverb => le_ifx_reverb_param.LE_IFX_REVERB_PARAMS.value,
+    channelEq => le_ifx_channel_eq_param.LE_IFX_CEQ_PARAMS.value,
+    chorus => le_ifx_chorus_param.LE_IFX_CHO_PARAMS.value,
+    phaser => le_ifx_phaser_param.LE_IFX_PHA_PARAMS.value,
+    limiter => le_ifx_limiter_param.LE_IFX_LIM_PARAMS.value,
+    eqEight => le_ifx_eq_eight_param.LE_IFX_EQ8_PARAMS.value,
+    utility => le_ifx_utility_param.LE_IFX_UTL_PARAMS.value,
+    compressor => le_ifx_compressor_param.LE_IFX_CMP_PARAMS.value,
+    drumBuss => le_ifx_drum_buss_param.LE_IFX_DB_PARAMS.value,
+    echo => le_ifx_echo_param.LE_IFX_ECHO_PARAMS.value,
+    redux => le_ifx_redux_param.LE_IFX_RDX_PARAMS.value,
+    glueCompressor => le_ifx_glue_param.LE_IFX_GLU_PARAMS.value,
+    eqThree => le_ifx_eq_three_param.LE_IFX_EQ3_PARAMS.value,
+    hybridReverb => le_ifx_hybrid_param.LE_IFX_HYBRID_PARAMS.value,
+    overdrive => le_ifx_overdrive_param.LE_IFX_OVD_PARAMS.value,
+    pedal => le_ifx_pedal_param.LE_IFX_PED_PARAMS.value,
+    oldChorus => le_ifx_old_chorus_param.LE_IFX_OCH_PARAMS.value,
+    autoPan => le_ifx_auto_pan_param.LE_IFX_APN_PARAMS.value,
+    shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
+    autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
+    oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
+    multibandDynamics => le_ifx_multiband_param.LE_IFX_MBD_PARAMS.value,
+    grainDelay => le_ifx_grain_delay_param.LE_IFX_GDL_PARAMS.value,
+    erosion => le_ifx_erosion_param.LE_IFX_ERO_PARAMS.value,
+    dynamicTube => le_ifx_tube_param.LE_IFX_TUB_PARAMS.value,
+    vinylDistortion => le_ifx_vinyl_param.LE_IFX_VNL_PARAMS.value,
+    gate => le_ifx_gate_param.LE_IFX_GAT_PARAMS.value,
+    oldFlanger => le_ifx_old_flanger_param.LE_IFX_OFL_PARAMS.value,
+    oldPhaser => le_ifx_old_phaser_param.LE_IFX_OPH_PARAMS.value,
+    oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
+    filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
+  };
+}
+
+/// A sound an effect plays, such as an impulse response.
+@immutable
+final class InstrumentEffectSound {
+  /// [samples], one channel after another, of [channels] at [sampleRate].
+  const new({
+    required this.samples,
+    required this.channels,
+    required this.sampleRate,
+  });
+
+  /// The samples: every frame of the first channel, then of the next.
+  final Float32List samples;
+
+  /// 1, 2, or 4: what the left input gives the left and the right, then what
+  /// the right input gives them.
+  final int channels;
+
+  /// Frames a second.
+  final int sampleRate;
+
+  /// How many frames each channel has.
+  int get frames => samples.length ~/ channels;
+}
+
+/// An effect and the value of each of its parameters.
+@immutable
+final class InstrumentEffectValues {
+  /// [effect] with [values], playing [sound].
+  const new(this.effect, this.values, {this.sound});
+
+  /// The effect.
+  final InstrumentEffect effect;
+
+  /// Its parameters, in its native order, On first.
+  final List<double> values;
+
+  /// The sound it plays; null for none. Only Hybrid Reverb takes one.
+  final InstrumentEffectSound? sound;
+
+  /// Whether [values] is one number for each of the effect's parameters.
+  bool get isComplete =>
+      values.length == effect.params && !values.any((v) => v.isNaN);
+}
 
 /// A device an instrument slot plays instead of a patch (SEG-109): a
 /// synthesizer with its own parameters, rendered in stereo. Mirrors the
@@ -235,9 +432,17 @@ enum InstrumentDevice {
   /// `InstrumentHost.setInstrumentSamples` gives its slot.
   sampler(LE_INST_DEVICE_SAMPLER),
 
-  /// The drum sampler, for Impulse presets (`le_impulse_param`). It plays
-  /// the pad samples `InstrumentHost.setImpulseSamples` gives its slot.
-  impulse(LE_INST_DEVICE_IMPULSE);
+  /// The drum pads, for Impulse presets (`le_impulse_param`). They play the
+  /// pad samples `InstrumentHost.setPadSamples` gives their slot.
+  impulse(LE_INST_DEVICE_IMPULSE),
+
+  /// Several instruments side by side, for racks: it takes no values, and
+  /// plays the chains `InstrumentHost.setInstrumentRack` gives its slot.
+  rack(LE_INST_DEVICE_RACK),
+
+  /// Live's Drum Sampler (`le_drum_sampler_param`). It plays the sample of
+  /// pad 0 `InstrumentHost.setPadSamples` gives its slot.
+  drumSampler(LE_INST_DEVICE_DRUM_SAMPLER);
 
   new(this.id);
 
@@ -256,8 +461,175 @@ enum InstrumentDevice {
     wavetable => le_wavetable_param.LE_WT_PARAMS.value,
     sampler => le_sampler_param.LE_SAMPLER_PARAMS.value,
     impulse => le_impulse_param.LE_IMPULSE_PARAMS.value,
+    rack => 0,
+    drumSampler => le_drum_sampler_param.LE_DRUM_SAMPLER_PARAMS.value,
   };
 }
+
+/// The most chains one rack holds, its returns and the chains of the racks
+/// inside it included (`LE_INST_CHAINS_MAX`).
+const int kRackChainsMax = LE_INST_CHAINS_MAX;
+
+/// The most returns one rack has (`LE_INST_SENDS_MAX`).
+const int kRackReturnsMax = LE_INST_SENDS_MAX;
+
+/// The keys or velocities a rack's chain plays, [low] to [high]: at their
+/// own velocity from [fadeLow] to [fadeHigh], and softer towards the ends.
+@immutable
+final class InstrumentRange {
+  /// A range, whole unless it says otherwise.
+  const new({
+    this.low = 0,
+    this.high = 127,
+    this.fadeLow = 0,
+    this.fadeHigh = 127,
+  });
+
+  /// The lowest it plays, 0..127.
+  final int low;
+
+  /// The highest it plays, 0..127.
+  final int high;
+
+  /// The lowest it plays at full velocity.
+  final int fadeLow;
+
+  /// The highest it plays at full velocity.
+  final int fadeHigh;
+
+  /// Whether the engine takes it.
+  bool get isValid =>
+      low >= 0 &&
+      low <= fadeLow &&
+      fadeLow <= fadeHigh &&
+      fadeHigh <= high &&
+      high <= 127;
+}
+
+/// What makes a rack's chain a pad: the one key it answers.
+@immutable
+final class InstrumentPad {
+  /// A pad on the key [note], playing [plays].
+  const new({required this.note, required this.plays, this.choke = 0});
+
+  /// The key it answers, 0..127.
+  final int note;
+
+  /// The note it plays its instrument at, 0..127.
+  final int plays;
+
+  /// Its group, 1..16: a pad of it silences the others. 0 for none.
+  final int choke;
+
+  /// Whether the engine takes it.
+  bool get isValid =>
+      _inRange(note, 0, 127) &&
+      _inRange(plays, 0, 127) &&
+      _inRange(choke, 0, LE_INST_CHOKE_GROUPS);
+}
+
+/// One chain of a rack: an instrument, or the rack its own chains name, with
+/// its effects and what it plays; or a return, which plays what the others
+/// send it (`le_inst_chain`).
+@immutable
+final class InstrumentRackChain {
+  /// A chain playing [device] with [values].
+  const new({
+    required InstrumentDevice this.device,
+    this.rack,
+    this.values = const [],
+    this.zones = const [],
+    this.samples = const [],
+    this.wavetables = const [],
+    this.effects = const [],
+    this.pad,
+    this.keys = const InstrumentRange(),
+    this.velocities = const InstrumentRange(),
+    this.out,
+    this.sends = const [],
+  });
+
+  /// A return of the rack that is chain [rack].
+  const new returning({
+    this.rack,
+    this.effects = const [],
+    this.out,
+    this.sends = const [],
+  }) : device = null,
+       values = const [],
+       zones = const [],
+       samples = const [],
+       wavetables = const [],
+       pad = null,
+       keys = const InstrumentRange(),
+       velocities = const InstrumentRange();
+
+  /// Its instrument, [InstrumentDevice.rack] for a rack of the chains that
+  /// name it, or null for a return.
+  final InstrumentDevice? device;
+
+  /// The chain, by its place in the list, that is the rack this is in; null
+  /// for the slot's own rack. It comes before this one.
+  final int? rack;
+
+  /// Its instrument's values, as `InstrumentHost.setInstrumentDevice` takes
+  /// them.
+  final List<double> values;
+
+  /// The zones a sample player plays.
+  final List<InstrumentSampleZone> zones;
+
+  /// The pads' samples Impulse or the Drum Sampler plays.
+  final List<PadSample> samples;
+
+  /// The wavetables Wavetable's oscillators play, in their order; an empty
+  /// one plays the built-in table.
+  final List<Float32List> wavetables;
+
+  /// Its effects in series, its volume and pan last.
+  final List<InstrumentEffectValues> effects;
+
+  /// The key a pad answers; null for a chain that plays [keys] and
+  /// [velocities].
+  final InstrumentPad? pad;
+
+  /// The keys it plays.
+  final InstrumentRange keys;
+
+  /// The velocities it plays.
+  final InstrumentRange velocities;
+
+  /// The return it plays into, by its place among its rack's; null for the
+  /// rack's own sound.
+  final int? out;
+
+  /// The gain it sends each of its rack's returns, in their order, 0..4;
+  /// those it leaves out get nothing.
+  final List<double> sends;
+
+  /// Whether every part of it is one the engine takes, alone.
+  bool get isValid =>
+      values.length == (device?.params ?? 0) &&
+      !values.any((v) => v.isNaN) &&
+      zones.length <= kSamplerZonesMax &&
+      zones.every((zone) => zone.isValid) &&
+      samples.length <= kPadsMax &&
+      samples.every((sample) => sample.isValid) &&
+      wavetables.length <= 2 &&
+      wavetables.every(_tableValid) &&
+      effects.length <= kInstrumentEffectsMax &&
+      effects.every((effect) => effect.isComplete) &&
+      (pad?.isValid ?? true) &&
+      keys.isValid &&
+      velocities.isValid &&
+      sends.length <= kRackReturnsMax &&
+      sends.every((gain) => gain >= 0 && gain <= 4);
+}
+
+/// Whether [samples] are whole frames of a wavetable, and not too many.
+bool _tableValid(Float32List samples) =>
+    samples.length % kWavetableFrame == 0 &&
+    samples.length <= kWavetableFrame * kWavetableFramesMax;
 
 /// What a remap matches.
 enum MidiRemapKind {

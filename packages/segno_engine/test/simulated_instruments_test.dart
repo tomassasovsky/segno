@@ -213,6 +213,51 @@ void main() {
     );
   });
 
+  test('takes effects as the engine does', () {
+    final mixer = InstrumentEffectValues(
+      InstrumentEffect.mixer,
+      engine.instrumentEffectDefaults(InstrumentEffect.mixer),
+    );
+    const quiet = InstrumentEffectValues(InstrumentEffect.mixer, [1, 0.5, 0]);
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: [mixer, mixer]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 1, values: quiet),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+    for (final (slot, index, values) in [
+      (0, 2, quiet),
+      (0, -1, quiet),
+      (0, 0, short),
+      (-1, 0, quiet),
+    ]) {
+      expect(
+        engine.setInstrumentEffectParams(
+          slot: slot,
+          index: index,
+          values: values,
+        ),
+        EngineResult.invalid,
+      );
+    }
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffects(
+        slot: 0,
+        effects: List.filled(kInstrumentEffectsMax + 1, quiet),
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+  });
+
   test('a slot plays a device in place of a patch, and back', () {
     final drift = List<double>.filled(InstrumentDevice.drift.params, 0.5);
     expect(
@@ -395,8 +440,65 @@ void main() {
     expect(InstrumentDevice.sampler.params, 230);
   });
 
+  test('a slot keeps the rack it was handed, and refuses a bad one', () {
+    final drift = InstrumentRackChain(
+      device: InstrumentDevice.drift,
+      values: List.filled(InstrumentDevice.drift.params, 0),
+    );
+    InstrumentRackChain rack({
+      List<double> values = const [],
+      InstrumentPad? pad,
+      InstrumentRange keys = const InstrumentRange(),
+      InstrumentRange velocities = const InstrumentRange(),
+      List<double> sends = const [],
+      List<Float32List> wavetables = const [],
+    }) => InstrumentRackChain(
+      device: InstrumentDevice.rack,
+      values: values,
+      pad: pad,
+      keys: keys,
+      velocities: velocities,
+      sends: sends,
+      wavetables: wavetables,
+    );
+    final chains = [
+      drift,
+      rack(
+        pad: const InstrumentPad(note: 36, plays: 60, choke: 1),
+        sends: const [0.5],
+        wavetables: [Float32List(0), Float32List(kWavetableFrame)],
+      ),
+      const InstrumentRackChain.returning(sends: [0, 1]),
+    ];
+    EngineResult hand(List<InstrumentRackChain> chains, {int slot = 1}) =>
+        engine.setInstrumentRack(slot: slot, chains: chains);
+    expect(hand(chains), EngineResult.ok);
+    expect(engine.instrumentCalls.last, 'setInstrumentRack');
+    expect(engine.simulatedRack(1), chains);
+    for (final bad in [
+      const InstrumentRackChain(device: InstrumentDevice.drift),
+      rack(values: const [1]),
+      rack(pad: const InstrumentPad(note: 128, plays: 60)),
+      rack(pad: const InstrumentPad(note: 36, plays: 60, choke: 17)),
+      rack(keys: const InstrumentRange(low: 5)),
+      rack(velocities: const InstrumentRange(high: 128)),
+      rack(sends: const [5]),
+      rack(sends: List.filled(kRackReturnsMax + 1, 0)),
+      rack(wavetables: [Float32List(3)]),
+    ]) {
+      expect(hand([bad]), EngineResult.invalid);
+    }
+    expect(hand(chains, slot: kMaxInstruments), EngineResult.invalid);
+    expect(hand(List.filled(kRackChainsMax + 1, drift)), EngineResult.invalid);
+    expect(engine.simulatedRack(1), chains);
+    expect(hand(const []), EngineResult.ok);
+    expect(engine.simulatedRack(1), isEmpty);
+    expect(InstrumentDevice.rack.params, 0);
+    engine.stop();
+  });
+
   test('a slot keeps the pad samples it was handed, and refuses bad ones', () {
-    final sample = ImpulseSample(
+    final sample = PadSample(
       pad: 2,
       start: 0,
       end: 3,
@@ -406,14 +508,18 @@ void main() {
       markers: const [0, 2, 4],
     );
     expect(
-      engine.setImpulseSamples(slot: 1, samples: [sample]),
+      engine.setPadSamples(
+        slot: 1,
+        device: InstrumentDevice.impulse,
+        samples: [sample],
+      ),
       EngineResult.ok,
     );
-    expect(engine.instrumentCalls.last, 'setImpulseSamples');
-    expect(engine.simulatedImpulseSamples(1), [sample]);
+    expect(engine.instrumentCalls.last, 'setPadSamples');
+    expect(engine.simulatedPadSamples(1), [sample]);
     expect(sample.frames, 4);
     for (final bad in [
-      ImpulseSample(
+      PadSample(
         pad: -1,
         start: 0,
         end: 1,
@@ -421,15 +527,15 @@ void main() {
         sampleRate: 44100,
         float32: Float32List(4),
       ),
-      ImpulseSample(
-        pad: kImpulsePads,
+      PadSample(
+        pad: kPadsMax,
         start: 0,
         end: 1,
         channels: 1,
         sampleRate: 44100,
         float32: Float32List(4),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: double.nan,
         end: 1,
@@ -437,7 +543,7 @@ void main() {
         sampleRate: 44100,
         float32: Float32List(4),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: 0,
         end: double.infinity,
@@ -445,7 +551,7 @@ void main() {
         sampleRate: 44100,
         float32: Float32List(4),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: 0,
         end: 1,
@@ -453,7 +559,7 @@ void main() {
         sampleRate: 0,
         float32: Float32List(4),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: 0,
         end: 1,
@@ -461,7 +567,7 @@ void main() {
         sampleRate: 10000000,
         float32: Float32List(4),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: 0,
         end: 1,
@@ -469,7 +575,7 @@ void main() {
         sampleRate: 44100,
         float32: Float32List(6),
       ),
-      ImpulseSample(
+      PadSample(
         pad: 0,
         start: 0,
         end: 1,
@@ -478,14 +584,8 @@ void main() {
         int16: Int16List(4),
         float32: Float32List(4),
       ),
-      const ImpulseSample(
-        pad: 0,
-        start: 0,
-        end: 1,
-        channels: 1,
-        sampleRate: 44100,
-      ),
-      ImpulseSample(
+      const PadSample(pad: 0, start: 0, end: 1, channels: 1, sampleRate: 44100),
+      PadSample(
         pad: 0,
         start: 0,
         end: 1,
@@ -496,28 +596,62 @@ void main() {
       ),
     ]) {
       expect(
-        engine.setImpulseSamples(slot: 1, samples: [bad]),
+        engine.setPadSamples(
+          slot: 1,
+          device: InstrumentDevice.impulse,
+          samples: [bad],
+        ),
         EngineResult.invalid,
       );
     }
     expect(
-      engine.setImpulseSamples(slot: kMaxInstruments, samples: [sample]),
-      EngineResult.invalid,
-    );
-    expect(
-      engine.setImpulseSamples(
-        slot: 1,
-        samples: List.filled(kImpulsePads + 1, sample),
+      engine.setPadSamples(
+        slot: kMaxInstruments,
+        device: InstrumentDevice.impulse,
+        samples: [sample],
       ),
       EngineResult.invalid,
     );
-    expect(engine.simulatedImpulseSamples(1), [sample]);
-    expect(engine.setImpulseSamples(slot: 1, samples: []), EngineResult.ok);
-    expect(engine.simulatedImpulseSamples(1), isEmpty);
     expect(
-      InstrumentDevice.impulse.params,
-      4 + kImpulsePads * kImpulsePadFields,
+      engine.setPadSamples(
+        slot: 1,
+        device: InstrumentDevice.impulse,
+        samples: List.filled(kPadsMax + 1, sample),
+      ),
+      EngineResult.invalid,
     );
+    expect(
+      engine.setPadSamples(
+        slot: 1,
+        device: InstrumentDevice.sampler,
+        samples: [sample],
+      ),
+      EngineResult.invalid,
+    );
+    // Each device keeps its own.
+    expect(
+      engine.setPadSamples(
+        slot: 1,
+        device: InstrumentDevice.drumSampler,
+        samples: [],
+      ),
+      EngineResult.ok,
+    );
+    expect(
+      engine.simulatedPadSamples(1, device: InstrumentDevice.drumSampler),
+      isEmpty,
+    );
+    expect(engine.simulatedPadSamples(1), [sample]);
+    expect(
+      engine.setPadSamples(
+        slot: 1,
+        device: InstrumentDevice.impulse,
+        samples: [],
+      ),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedPadSamples(1), isEmpty);
+    expect(InstrumentDevice.impulse.params, 4 + kPadsMax * kImpulsePadFields);
   });
 
   test('the voice limit steals the oldest voice, sustained ones first', () {

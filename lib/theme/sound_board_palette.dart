@@ -131,6 +131,9 @@ class const SoundBoardPalette({
   /// A tile of the bottom row.
   final Color tile = const Color(0xFF15151A),
 
+  /// What lies over the tile of a track another one's Solo silences.
+  final Color silenced = const Color(0xAD0B0B0E),
+
   /// The track numbers' box, and a number that is off in it.
   final Color pad = const Color(0xFF141418),
 
@@ -142,6 +145,9 @@ class const SoundBoardPalette({
 
   /// A choice in a popover.
   final Color choice = const Color(0xFF2E2E38),
+
+  /// A button in a popover with an arrow.
+  final Color popoverKey = const Color(0xFF32323D),
 
   /// An empty spot's dashes.
   final Color dashes = const Color(0xFF4A4A55),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/ableton_racks.dart';
 import 'package:instrument_repository/src/models/ableton_library.dart';
 
 /// Lists every preset file under a folder (`PresetLibrary.scan`). It
@@ -16,6 +17,7 @@ typedef PresetScan = Future<PresetLibrary> Function(
   void Function()? filesRead,
   LiveWavetables? wavetablesInto,
   LiveSamples? samplesInto,
+  bool Function(AbletonPreset rack)? keepsRack,
 });
 
 /// Where Internal's library is saved once read, or null to read it each time.
@@ -224,6 +226,7 @@ class AbletonLibraryRepository {
         filesRead: hold?.release,
         wavetablesInto: await _keptWavetables(),
         samplesInto: await _keptSamples(),
+        keepsRack: playsRack,
       );
       if (!current()) return;
       final entries = <AbletonPresetEntry>[];
@@ -233,7 +236,7 @@ class AbletonLibraryRepository {
         entries.add(_entryOf(entry, preset, place));
         // A whole library takes long enough to hold up the screen: frames
         // and taps get their turn after each preset it types.
-        if (abletonDevices.containsKey(preset.device)) {
+        if (abletonDevices.containsKey(preset.device) || preset.rack != null) {
           await Future<void>.delayed(Duration.zero);
           if (!current()) return;
         }
@@ -271,7 +274,7 @@ class AbletonLibraryRepository {
       final saved = _entriesOf(index!.read(files), where);
       if (saved != null) return saved;
     }
-    final found = await scan(root, stopped: () => false);
+    final found = await scan(root, stopped: () => false, keepsRack: playsRack);
     final entries = [
       for (final entry in found.entries)
         if (entry.preset case final preset?) _entryOf(entry, preset, where),
@@ -318,7 +321,8 @@ class AbletonLibraryRepository {
     PresetPlace where,
   ) {
     final table = abletonDevices[preset.device];
-    final sound = table?.soundOf(preset);
+    final rack = preset.kind == PresetKind.rack;
+    final sound = rack ? soundOfRack(preset) : table?.soundOf(preset);
     return AbletonPresetEntry(
       name: entry.name,
       device: preset.device,
@@ -328,7 +332,9 @@ class AbletonLibraryRepository {
       sound: sound,
       unplayable: sound != null
           ? null
-          : table == null || preset.kind != PresetKind.device
+          : rack
+          ? PresetUnplayable.rackNotSupported
+          : table == null
           ? PresetUnplayable.deviceNotSupported
           : table.needsUnplayed(preset)
           ? PresetUnplayable.partNotSupported
@@ -361,7 +367,9 @@ class AbletonLibraryRepository {
           for (final MapEntry(key: device, value: folders) in byDevice.entries)
             AbletonDeviceGroup(
               device: device,
-              playable: abletonDevices.containsKey(device),
+              playable:
+                  abletonDevices.containsKey(device) ||
+                  folders.values.any((each) => each.any((e) => e.playable)),
               folders: [
                 for (final name in folders.keys.toList()..sort())
                   AbletonFolder(

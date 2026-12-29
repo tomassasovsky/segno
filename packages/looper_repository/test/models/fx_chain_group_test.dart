@@ -699,50 +699,25 @@ void main() {
     });
   });
 
-  group('fxSetGroupPlacement', () {
-    test('moves every module of the rack, never half of it', () {
-      // Half a rack on either side of the loop player is not a state any
-      // accepted surface can draw, let alone one the player asked for.
-      final chain = [_fx('a', rackId: 'r1'), _fx('b', rackId: 'r1')];
-
-      final moved = fxSetGroupPlacement(chain, 0, 2, FxPlacement.pre);
-
-      expect(moved.every((fx) => fx.placement == FxPlacement.pre), isTrue);
-    });
-
-    test('lands the moved rack at the END of its new stage, not where it '
-        'stood', () {
-      // The accepted design's own words. A switch that dropped an instance
-      // into the middle of the other stage would be reordering it as well as
-      // re-staging it, and reorder is a separate, cancellable surface.
+  group('fxSetPlacement', () {
+    test('moves every entry and keeps their order', () {
       final chain = [
         _fx('a', placement: FxPlacement.pre),
-        _fx('b', placement: FxPlacement.pre),
-        _fx('c'),
+        _fx('b', rackId: 'r1'),
+        _fx('c', rackId: 'r1'),
       ];
-
-      final moved = fxSetGroupPlacement(chain, 0, 1, FxPlacement.post);
-
-      expect(_slots(moved), ['b', 'c', 'a']);
-      expect(fxPreCount(moved), 1);
+      for (final placement in FxPlacement.values) {
+        final next = fxSetPlacement(chain, placement);
+        expect(_slots(next), ['a', 'b', 'c']);
+        expect(next.map((fx) => fx.placement).toSet(), {placement});
+        expect(next[1].rack, chain[1].rack);
+      }
     });
 
-    test(
-      're-partitions the chain so the moved rack lands at its stage end',
-      () {
-        final chain = [
-          _fx('a', placement: FxPlacement.pre),
-          _fx('b', rackId: 'r1'),
-          _fx('c', rackId: 'r1'),
-          _fx('d'),
-        ];
-
-        final moved = fxSetGroupPlacement(chain, 1, 3, FxPlacement.pre);
-
-        expect(_slots(moved), ['a', 'b', 'c', 'd']);
-        expect(fxPreCount(moved), 3);
-      },
-    );
+    test('gives back the chain that is already there', () {
+      final chain = [_fx('a'), _fx('b')];
+      expect(fxSetPlacement(chain, FxPlacement.post), same(chain));
+    });
   });
 
   group('persistence', () {

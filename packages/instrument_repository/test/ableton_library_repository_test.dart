@@ -163,6 +163,7 @@ void main() {
               filesRead,
               wavetablesInto,
               samplesInto,
+              keepsRack,
             }) {
               scans++;
               return PresetLibrary.scan(root, stopped: stopped);
@@ -275,7 +276,7 @@ void main() {
         .presets;
     expect(tine.sound!.device, 'Operator');
     expect(vintage.unplayable, PresetUnplayable.partNotSupported);
-    // A device this build does not have, and every rack: not supported yet.
+    // A device this build does not have, and a rack it cannot play.
     final glide = library
         .byDevice('InstrumentUnknown')!
         .folders
@@ -288,10 +289,37 @@ void main() {
     final rack = library.byDevice('InstrumentGroupDevice')!;
     expect(
       rack.folders.single.presets.single.unplayable,
-      PresetUnplayable.deviceNotSupported,
+      PresetUnplayable.rackNotSupported,
     );
     // The drive's read was let go once it was read.
     expect(holds[drive]!.single.released, isTrue);
+  });
+
+  test('a rack of one instrument and its effects plays, from a drive and '
+      'from Internal', () async {
+    final rack = rackPreset([
+      rackChain([
+        chainDevice('Drift', driftStored()),
+        chainDevice('Reverb', effectStored('Reverb')),
+      ]),
+    ]);
+    writePreset(internal, 'Racks/Bass/Deep.adg', rack);
+    writePreset(usb, 'Racks/Bass/Wide.adg', rack);
+    await start();
+    drives.add([mounted()]);
+    final library = await settled();
+    final racks = library.byDevice('InstrumentGroupDevice')!;
+    expect(racks.playable, isTrue);
+    final wide = racks.folders
+        .expand((folder) => folder.presets)
+        .firstWhere((preset) => preset.name == 'Wide');
+    expect(wide.sound!.device, 'Drift');
+    expect(wide.sound!.effects, [effectOf('Reverb')]);
+    expect(presetNames(library, 'InstrumentGroupDevice'), [
+      'Bass/Deep',
+      'Bass/Wide',
+      'Racks/Layer',
+    ]);
   });
 
   test("a drive's wavetables are copied to Internal, which plays them "
@@ -371,6 +399,7 @@ void main() {
             filesRead,
             wavetablesInto,
             samplesInto,
+            keepsRack,
           }) async {
             if (root.path == usb.path) {
               await reading.future;
@@ -408,6 +437,7 @@ void main() {
             filesRead,
             wavetablesInto,
             samplesInto,
+            keepsRack,
           }) async {
             if (root.path == usb.path) await reading.future;
             return await PresetLibrary.scan(
@@ -467,6 +497,7 @@ void main() {
           filesRead,
           wavetablesInto,
           samplesInto,
+          keepsRack,
         }) async => throw StateError('broken'),
       );
       expect(library.scanning, isFalse);
@@ -561,6 +592,7 @@ void main() {
             filesRead,
             wavetablesInto,
             samplesInto,
+            keepsRack,
           }) async {
             final found = await PresetLibrary.scan(
               root,
@@ -603,6 +635,7 @@ void main() {
             filesRead,
             wavetablesInto,
             samplesInto,
+            keepsRack,
           }) async {
             filesRead?.call();
             if (root.path != drive.path) return const PresetLibrary([]);

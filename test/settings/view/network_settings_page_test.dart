@@ -97,6 +97,7 @@ class _PageWifiClient implements WifiClient {
       signal: up ? -40 : 0,
       autoConnect: Map.of(autoConnect),
       lastSsid: lastSsid,
+      wired: wired,
     );
   }
 
@@ -153,6 +154,13 @@ class _PageWifiClient implements WifiClient {
 
   @override
   Future<bool> checkConnectivity() async => internet;
+
+  /// The Ethernet port, null with no cable in it.
+  WiredStatus? wired;
+  bool wiredInternet = true;
+
+  @override
+  Future<bool> checkWiredConnectivity() async => wiredInternet;
 
   @override
   Future<void> holdReconnects({required bool hold}) async {}
@@ -735,6 +743,79 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Connected. Address 10.0.0.4'), findsNothing);
+    });
+  });
+
+  group('wired', () {
+    Finder block() => find.byKey(const Key('network_wired'));
+    Finder says(String text) =>
+        find.descendant(of: block(), matching: find.text(text));
+
+    testWidgets('is not there without a cable', (tester) async {
+      await pumpPage(tester);
+      expect(block(), findsNothing);
+    });
+
+    testWidgets('follows a cable going in, its address, and out again', (
+      tester,
+    ) async {
+      final client = await pumpPage(tester);
+      Future<void> port(WiredStatus? wired) async {
+        client
+          ..wired = wired
+          ..monitor.add(null);
+        await tester.pump(WifiCubit.changeSettle);
+        await tester.pumpAndSettle();
+      }
+
+      await port(const WiredStatus(connected: false, connecting: true));
+      expect(says('Connecting…'), findsOneWidget);
+      await port(const WiredStatus(connected: true, ip: '10.0.0.9'));
+      expect(says('Connected. Address 10.0.0.9'), findsOneWidget);
+      await port(const WiredStatus(connected: false));
+      expect(says('Not connected'), findsOneWidget);
+      await port(null);
+      expect(block(), findsNothing);
+      // The Wi-Fi block kept its own connection throughout.
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+    });
+
+    testWidgets('each connection answers for its own internet', (tester) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient()
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9')
+          ..wiredInternet = false,
+      );
+      expect(says('Connected. No internet. Address 10.0.0.9'), findsOneWidget);
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+    });
+
+    testWidgets('stays with Wi-Fi off, and has nothing to press', (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient(enabled: false)
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9'),
+      );
+      expect(find.text('Wi-Fi is off'), findsOneWidget);
+      expect(says('Connected. Address 10.0.0.9'), findsOneWidget);
+      expect(
+        find.descendant(of: block(), matching: find.byType(SetupFocusable)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('shows on a build with no serial', (tester) async {
+      await pumpPage(
+        tester,
+        client: _PageWifiClient()
+          ..wired = const WiredStatus(connected: true, ip: '10.0.0.9'),
+        facts: const UnsupportedConsoleFactsClient(),
+      );
+      expect(find.byKey(const Key('network_console')), findsNothing);
+      expect(block(), findsOneWidget);
     });
   });
 

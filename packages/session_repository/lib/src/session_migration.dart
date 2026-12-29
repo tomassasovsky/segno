@@ -98,6 +98,9 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   25: _addSpeedAndTranspose,
   26: _addRhythmTracks,
   27: _addFadePasses,
+  28: _addSoundParts,
+  29: _addSoundChains,
+  30: _addLoopQuantize,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -640,6 +643,27 @@ void _addRhythmTracks(Map<String, dynamic> m, SessionMigrationContext c) {
 void _addFadePasses(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'defaultFadePasses', 1.0);
   _fill(m, c, 'trackFadePassOverrides', <String, dynamic>{});
+}
+
+/// 28 → 29: a Live device's sound may carry its wavetables, samples and
+/// effects (SEG-109). An older session never held them, so nothing changes.
+void _addSoundParts(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 29 → 30: a Live device's sound may carry the chains and returns of a rack
+/// that plays several side by side, and its effects' samples (SEG-109). An
+/// older session never held them, so nothing changes.
+void _addSoundChains(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 30 → 31: Quantize (SEG-306). An older session was heard as it was
+/// recorded, so it opens with Quantize off on every track, whatever the live
+/// setting is.
+void _addLoopQuantize(Map<String, dynamic> m, SessionMigrationContext c) {
+  _fill(m, c, 'defaultLoopQuantize', <String, dynamic>{
+    'note': LoopQuantizeNote.off.name,
+    'amount': 100,
+  });
+  _fill(m, c, 'trackLoopQuantizeOverrides', <String, dynamic>{});
+  _fill(m, c, 'loopQuantizeBypass', false);
 }
 
 // ---- shared pieces ----

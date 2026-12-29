@@ -75,6 +75,11 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final length = readoutLength(
+      l10n,
+      bars: section.bars,
+      beats: section.beats,
+    );
     final color = now || next
         ? context.stagePalette.ink
         : done
@@ -105,9 +110,9 @@ class _Section extends StatelessWidget {
               ),
             ),
           ),
-          if (section.bars > 0)
+          if (length != null)
             AppText(
-              l10n.stageBarsFigure(section.bars),
+              length,
               style: readoutText(
                 context,
                 26,

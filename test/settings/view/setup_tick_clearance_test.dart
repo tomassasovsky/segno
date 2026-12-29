@@ -9,7 +9,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/model/playback_options.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
@@ -63,6 +65,9 @@ List<String> tickProblems(WidgetTester tester) {
 class _MockPlayback extends MockCubit<PlaybackOptions>
     implements PlaybackOptionsCubit;
 
+class _MockTransport extends MockCubit<TrackTransport>
+    implements TrackTransportCubit;
+
 class _MockMidi extends MockCubit<MidiSetupState> implements MidiSetupCubit;
 
 class _MockLooperRepository extends Mock implements LooperRepository;
@@ -76,6 +81,12 @@ Widget _withRig(Widget page) {
     playback,
     const Stream<PlaybackOptions>.empty(),
     initialState: const PlaybackOptions(),
+  );
+  final transport = _MockTransport();
+  whenListen(
+    transport,
+    const Stream<TrackTransport>.empty(),
+    initialState: const TrackTransport(),
   );
   final midi = _MockMidi();
   whenListen(
@@ -102,6 +113,7 @@ Widget _withRig(Widget page) {
     child: MultiBlocProvider(
       providers: [
         BlocProvider<PlaybackOptionsCubit>.value(value: playback),
+        BlocProvider<TrackTransportCubit>.value(value: transport),
         BlocProvider<MidiSetupCubit>.value(value: midi),
         BlocProvider.value(value: mockMidiSync()),
       ],

@@ -81,6 +81,9 @@ enum BoardGlyph {
   /// Add.
   plus('M12 4v16M4 12h16'),
 
+  /// A footswitch.
+  footswitch('M3 21h18M7 21v-3h10v3', circles: [(12, 9.3, 5.3)]),
+
   /// On or off.
   power('M12 3v9M6.5 6.5a8 8 0 1 0 11 0'),
 

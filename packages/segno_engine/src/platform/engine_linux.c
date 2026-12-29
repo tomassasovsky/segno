@@ -553,23 +553,9 @@ static int le_alsa_enumerate_cards(le_device_info* out, int32_t max,
   while (n < max && fgets(line, sizeof(line), f) != NULL) {
     /* Card header lines start with the index: " 2 [USB    ]: USB-Audio - Name".
      * The indented continuation line (the longname) has no leading digit. */
-    const char* p = line;
-    while (*p == ' ') ++p;
-    if (*p < '0' || *p > '9') continue;
-    const int card = (int)strtol(p, NULL, 10);
-    if (card < 0) continue;
-
-    /* Card name = text after " - " (the driver's card name, e.g. the friendly
-     * interface name), trimmed. */
-    char* name = strstr(line, " - ");
-    if (name == NULL) continue;
-    name += 3;
-    size_t len = strlen(name);
-    while (len > 0 && (name[len - 1] == '\n' || name[len - 1] == '\r' ||
-                       name[len - 1] == ' ')) {
-      name[--len] = '\0';
-    }
-    if (len == 0) continue;
+    int card = -1;
+    char name[256];
+    if (!le_alsa_card_from_line(line, &card, name, sizeof(name))) continue;
 
     /* Drop the SoC HDMI audio outputs — a live-looping appliance routes through
      * its audio interface, not the display's HDMI audio, so they are only clutter

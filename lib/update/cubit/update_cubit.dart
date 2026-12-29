@@ -72,7 +72,9 @@ class UpdateCubit({
     final autoCheck = await _settings.loadUpdateAutoCheck();
     final dismissed = await _settings.loadDismissedUpdateVersions();
     final savedChannel = await _settings.loadUpdateChannel();
-    if (savedChannel != null) {
+    // Only a change is written: on a full drive that fails, and would take
+    // the whole page with it.
+    if (savedChannel != null && savedChannel != _updates.channel) {
       await _updates.setChannel(savedChannel);
     }
     final current = await _updates.currentVersion();
@@ -416,11 +418,18 @@ class UpdateCubit({
     if (state.installInFlight) return;
     final channel = value ? 'experimental' : 'production';
     if (channel == state.channel) return;
+    // First: when the drive does not take it, nothing has changed, and the
+    // next start does not switch a channel the page never showed.
+    try {
+      await _updates.setChannel(channel);
+    } on Object catch (error, stackTrace) {
+      if (!isClosed) addError(error, stackTrace);
+      return;
+    }
+    await _settings.saveUpdateChannel(channel);
     if (state.phase == UpdatePhase.interrupted) {
       await _updates.clearInterrupted();
     }
-    await _updates.setChannel(channel);
-    await _settings.saveUpdateChannel(channel);
     if (isClosed) return;
     emit(
       state.copyWith(

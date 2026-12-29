@@ -449,6 +449,14 @@ class _BoardTileState extends State<_BoardTile> {
                       ?.hasContent ??
                   false),
         );
+    // Another track plays alone.
+    final silenced =
+        track != null &&
+        context.select<LooperBloc, bool>(
+          (b) =>
+              b.state.tracks.any((t) => t.solo) &&
+              !b.state.tracks.any((t) => t.channel == track && t.solo),
+        );
     final lit = selected && !levels;
     final ink = target
         ? context.soundBoardPalette.ink
@@ -604,6 +612,20 @@ class _BoardTileState extends State<_BoardTile> {
                     ),
                   ),
                 ),
+                if (track != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedOpacity(
+                        key: ValueKey(('board_silenced', track)),
+                        opacity: silenced ? 1 : 0,
+                        duration: still ? Duration.zero : boardBack,
+                        curve: boardEase,
+                        child: ColoredBox(
+                          color: context.soundBoardPalette.silenced,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (target)
                   Positioned.fill(
                     child: DecoratedBox(

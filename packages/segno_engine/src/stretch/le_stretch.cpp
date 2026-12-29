@@ -176,6 +176,55 @@ int32_t render_offline(const float* const* in, int32_t in_frames,
   return LE_STRETCH_OK;
 }
 
+/* Crosses from u to v over n frames, every channel with one gain. The two are
+ * versions of the same sound, so they are correlated, and a fixed law swells
+ * (equal-power, in phase) or dips (out of phase) by several dB. The crossfade
+ * is linear, a = 1 - b, scaled so its power is the linear blend of the two
+ * signals' own local powers:
+ *   g^2 (a^2 Puu + b^2 Pvv + 2 a b Puv) = a Puu + b Pvv,
+ * from sliding 2.5 ms sums, so the law follows the pair's correlation as it
+ * moves (r = 1 is plain equal-gain, r = 0 equal-power), capped at +12 dB where
+ * they cancel. The sums run over every channel, so a stereo image keeps its
+ * balance. Deterministic: the offline renderer replays the same arithmetic.
+ * out[] may be u or v itself. */
+void crossfade(const float* const* u, const float* const* v, int32_t channels,
+               int32_t n, int32_t sample_rate, float* const* out) {
+  const int32_t half = std::max(1, sample_rate / 800);
+  std::vector<double> suv((size_t)n + 1), suu((size_t)n + 1),
+      svv((size_t)n + 1);
+  for (int32_t k = 0; k < n; ++k) {
+    /* Accumulated straight onto the running sums, so one channel computes
+     * exactly what the mono render always did (one fused add per sum). */
+    double puv = suv[(size_t)k], puu = suu[(size_t)k], pvv = svv[(size_t)k];
+    for (int32_t ch = 0; ch < channels; ++ch) {
+      const double x = u[ch][(size_t)k];
+      const double y = v[ch][(size_t)k];
+      puv = puv + x * y;
+      puu = puu + x * x;
+      pvv = pvv + y * y;
+    }
+    suv[(size_t)k + 1] = puv;
+    suu[(size_t)k + 1] = puu;
+    svv[(size_t)k + 1] = pvv;
+  }
+  for (int32_t k = 0; k < n; ++k) {
+    const size_t lo = (size_t)std::max(0, k - half);
+    const size_t hi = (size_t)std::min(n, k + half + 1);
+    const double puv = suv[hi] - suv[lo], puu = suu[hi] - suu[lo],
+                 pvv = svv[hi] - svv[lo];
+    const double b = (double)k / (double)n, a = 1.0 - b;
+    const double mix = a * a * puu + b * b * pvv + 2.0 * a * b * puv;
+    const double want = a * puu + b * pvv;
+    const double g = mix * 16.0 > want && mix > 0.0
+                         ? std::sqrt(want / mix)
+                         : want > 0.0 ? 4.0 : 1.0;
+    for (int32_t ch = 0; ch < channels; ++ch) {
+      out[ch][k] =
+          (float)(g * (v[ch][(size_t)k] * b + u[ch][(size_t)k] * a));
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" {
@@ -346,52 +395,25 @@ int32_t le_stretch_render_loop_planar(const float* const* in,
       std::copy(outs[ch], outs[ch] + out_frames, out[ch]);
     }
     frames = out_frames; /* the lap's output length, below */
-    /* The head (v, fading in) and the run-out (u, fading out) are renders of
-     * the same input, so they are correlated, and a fixed law swells
-     * (equal-power, in phase) or dips (out of phase) by several dB at the
-     * loop point. The crossfade is linear, a = 1 - b, scaled so its power
-     * is the linear blend of the two signals' own local powers:
-     *   g^2 (a^2 Puu + b^2 Pvv + 2 a b Puv) = a Puu + b Pvv,
-     * from sliding 2.5 ms sums, so the law follows the pair's correlation as
-     * it moves (r = 1 is plain equal-gain, r = 0 equal-power), capped at
-     * +12 dB where they cancel. The sums run over every channel, so all of
-     * them take one gain and a stereo image keeps its balance at the loop
-     * point. Deterministic: the offline renderer replays the same
-     * arithmetic. */
-    const int32_t half = std::max(1, sample_rate / 800);
-    std::vector<double> suv((size_t)fold + 1), suu((size_t)fold + 1),
-        svv((size_t)fold + 1);
-    for (int32_t k = 0; k < fold; ++k) {
-      /* Accumulated straight onto the running sums, so one channel computes
-       * exactly what the mono render always did (one fused add per sum). */
-      double puv = suv[(size_t)k], puu = suu[(size_t)k], pvv = svv[(size_t)k];
-      for (int32_t ch = 0; ch < channels; ++ch) {
-        const double u = outs[ch][(size_t)frames + (size_t)k];
-        const double v = outs[ch][(size_t)k];
-        puv = puv + u * v;
-        puu = puu + u * u;
-        pvv = pvv + v * v;
-      }
-      suv[(size_t)k + 1] = puv;
-      suu[(size_t)k + 1] = puu;
-      svv[(size_t)k + 1] = pvv;
-    }
-    for (int32_t k = 0; k < fold; ++k) {
-      const size_t lo = (size_t)std::max(0, k - half);
-      const size_t hi = (size_t)std::min(fold, k + half + 1);
-      const double puv = suv[hi] - suv[lo], puu = suu[hi] - suu[lo],
-                   pvv = svv[hi] - svv[lo];
-      const double b = (double)k / (double)fold, a = 1.0 - b;
-      const double mix = a * a * puu + b * b * pvv + 2.0 * a * b * puv;
-      const double want = a * puu + b * pvv;
-      const double g = mix * 16.0 > want && mix > 0.0
-                           ? std::sqrt(want / mix)
-                           : want > 0.0 ? 4.0 : 1.0;
-      for (int32_t ch = 0; ch < channels; ++ch) {
-        out[ch][k] = (float)(g * (outs[ch][(size_t)k] * b +
-                                  outs[ch][(size_t)frames + (size_t)k] * a));
-      }
-    }
+    const float* tails[LE_STRETCH_MAX_CHANNELS];
+    for (int32_t ch = 0; ch < channels; ++ch) tails[ch] = outs[ch] + frames;
+    crossfade(tails, outs, channels, fold, sample_rate, out);
+    return LE_STRETCH_OK;
+  } catch (...) {
+    return LE_STRETCH_ERR_ALLOC;
+  }
+}
+
+int32_t le_stretch_crossfade(const float* const* from, const float* const* to,
+                             int32_t channels, int32_t frames,
+                             int32_t sample_rate,
+                             float* const* out) noexcept {
+  if (from == nullptr || to == nullptr || out == nullptr || channels < 1 ||
+      frames < 0 || sample_rate <= 0) {
+    return LE_STRETCH_ERR_INVALID;
+  }
+  try {
+    crossfade(from, to, channels, frames, sample_rate, out);
     return LE_STRETCH_OK;
   } catch (...) {
     return LE_STRETCH_ERR_ALLOC;
