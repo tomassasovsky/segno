@@ -180,6 +180,13 @@ void main() {
       expect(pedal(transpose, 'track1').job, startsWith('Select '));
     });
 
+    test('Quantize steps the picked tracks (SEG-306)', () {
+      final quantize = of(InteractionMode.quantize)!;
+      expect(pedal(quantize, 'undo').job, l10n.footQuantizeCoarser);
+      expect(pedal(quantize, 'clear').job, l10n.footQuantizeFiner);
+      expect(pedal(quantize, 'track1').job, startsWith('Select '));
+    });
+
     test("Custom's Stop, Undo and Rec/Play name the selected track "
         '(SEG-167)', () {
       ReadoutPedals custom(int selected) => readoutPedalsOf(
@@ -239,6 +246,7 @@ void main() {
       InteractionMode.speed,
       InteractionMode.tempo,
       InteractionMode.transpose,
+      InteractionMode.quantize,
       InteractionMode.bounce,
       InteractionMode.backing,
       InteractionMode.peel,

@@ -57,26 +57,32 @@ class FootReading extends StatelessWidget {
         // The unit takes the figure's nudge, so both stand on one line.
         AppTextOptics(
           opticalOffset: kAppTextOpticalOffset,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            spacing: 8,
-            children: [
-              FootFigure(text: value, size: size, colour: colour),
-              // A smaller value keeps the figures' line, so the meters of a
-              // row stay level.
-              if (size != figure) const FootFigure(text: '', size: figure),
-              if (unit != null)
-                AppText(
-                  unit,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w500,
-                    color: context.stagePalette.dim,
+          // A long unit (`triplet`) beside a wide figure, or larger text,
+          // shrinks to the column.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              spacing: 8,
+              children: [
+                FootFigure(text: value, size: size, colour: colour),
+                // A smaller value keeps the figures' line, so the meters of a
+                // row stay level.
+                if (size != figure) const FootFigure(text: '', size: figure),
+                if (unit != null)
+                  AppText(
+                    unit,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w500,
+                      color: context.stagePalette.dim,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 10),

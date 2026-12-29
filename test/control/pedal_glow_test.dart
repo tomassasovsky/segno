@@ -6,6 +6,7 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_mixer.dart';
+import 'package:segno/control/model/foot_quantize.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/tempo_state.dart';
@@ -116,6 +117,10 @@ ControlState _in(InteractionMode mode) => switch (mode) {
     mode: mode,
     footTranspose: const FootTransposeSelection(channels: {0}),
   ),
+  InteractionMode.quantize => ControlState(
+    mode: mode,
+    footQuantize: const FootQuantizeSelection(channels: {0}),
+  ),
   _ => ControlState(mode: mode),
 };
 
@@ -132,6 +137,7 @@ void main() {
       (InteractionMode.speed, 'o..#......', 'oo##oooo..'),
       (InteractionMode.tempo, 'o.o#ooo.o.', 'ooo#ooo.o.'),
       (InteractionMode.transpose, '#..#.....o', '#oo##oo.oo'),
+      (InteractionMode.quantize, 'o..#oooo.o', '#oo##ooooo'),
       (InteractionMode.bounce, '...#....#o', '...#ooo.#o'),
       (InteractionMode.backing, '...#......', '#oo##o..oo'),
       (InteractionMode.peel, 'o..#.....o', 'oo.##....o'),
