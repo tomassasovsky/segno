@@ -178,7 +178,7 @@ FootSessionsInterruption footSessionsInterruption(
     return FootSessionsInterruption.take;
   }
   if (recording) return FootSessionsInterruption.recording;
-  if (tracks.any((t) => t.state == TrackState.playing)) {
+  if (looper.isPlaying) {
     return FootSessionsInterruption.playback;
   }
   return FootSessionsInterruption.none;

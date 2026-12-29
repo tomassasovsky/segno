@@ -7,7 +7,9 @@
 #ifndef SEGNO_ENGINE_INTERNAL_H
 #define SEGNO_ENGINE_INTERNAL_H
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h> /* FILE */
 
 #include "le_device_backend.h"  /* le_device_backend (le_select_backend return) */
 #include "segno_engine_api.h"
@@ -149,6 +151,19 @@ int le_capture_source_is_loopback(const char* source);
  * 1 and USB). Returns 1, or 0 for a NULL id, an id with no card, or a name that
  * does not fit. Pure and unit-testable. */
 int le_alsa_ctl_name_from_uid(const char* uid, char* out, size_t cap);
+
+/* Reads one line of /proc/asound/cards. For a card's header line
+ * (" 2 [USB    ]: USB-Audio - Scarlett 4i4 USB") writes its index and its name,
+ * trimmed, and returns 1; returns 0 for the indented second line, a line with
+ * no name, or NULL. Pure and unit-testable. */
+int le_alsa_card_from_line(const char* line, int* card, char* name, size_t cap);
+
+/* Writes the name `cards` (an open /proc/asound/cards) gives the card behind
+ * device id `uid` (":1,0"), the one the device list shows. Returns 1, or 0,
+ * leaving `out` alone, for an id with no card number or a card that is not
+ * listed. */
+int le_alsa_card_name_for_uid(FILE* cards, const char* uid, char* out,
+                              size_t cap);
 
 /* ---- The interface's own routing (#1046, engine_interface.c) ---- */
 

@@ -677,6 +677,29 @@ static void test_joining_lane_follows_undo(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-96: a lane whose count is posted right behind a length edit joins on the
+ * edited image, though the edit is applied before the lane is there. */
+static void test_joining_lane_follows_length_edit(void) {
+  printf("test_joining_lane_follows_length_edit\n");
+  le_engine* e = le_engine_create();
+  uint64_t id;
+  CHECK(le_engine_configure(e, 48000, 2, 2, 48000) == LE_OK);
+  CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.25f, 0.0f, 2048, NULL, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  pump_two_lane(e, 0.0f, 0.0f, 2048, NULL, NULL);
+  le_track* t = &e->tracks[0];
+  const int32_t before = load_i32(&t->lanes[0].a_live);
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+  drain(e);
+  CHECK(le_lanes_active(t) == 2);
+  CHECK(load_i32(&t->lanes[0].a_live) != before);
+  CHECK(load_i32(&t->lanes[1].a_live) == load_i32(&t->lanes[0].a_live));
+  le_engine_destroy(e);
+}
+
 /* SEG-96: a lane that recorded an instrument holds a take like one that
  * recorded an input, so it cannot be removed, and added again silent. */
 static void test_instrument_lane_is_recoverable(void) {
@@ -699,6 +722,7 @@ static void test_instrument_lane_is_recoverable(void) {
 
 static void run_lane_stems_tests(void) {
   test_joining_lane_follows_undo();
+  test_joining_lane_follows_length_edit();
   test_instrument_lane_is_recoverable();
   test_late_lane_holds_every_image();
   test_rejoined_lane_drops_leftovers();
