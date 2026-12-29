@@ -35,7 +35,7 @@ const _quantizeOff = <String, dynamic>{
   'loopQuantizeBypass': false,
 };
 
-/// What every schema before 32 (SEG-308) leaves of its three instruments: none
+/// What every schema before 33 (SEG-308) leaves of its three instruments: none
 /// is a layer.
 final List<String> _layerNotes = [
   for (var slot = 0; slot < 3; slot++)
@@ -1079,12 +1079,30 @@ void main() {
       expect(bundle.session.loopQuantizeBypass, isFalse);
     });
 
-    test('schema 31 opens with none of its instruments a layer '
-        '(SEG-308)', () async {
+    test("schema 31 opens with its rack's chains as saved (SEG-109)", () async {
       final dir = copyFixture('v31_loop_quantize');
       final original = manifestOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion!.fromVersion, 31);
+      expect(conversion.manifest, {
+        ...withoutLayers(original),
+        'version': Session.formatVersion,
+      });
+      expect(conversion.notes, _layerNotes);
+      final sound =
+          bundle.session.instruments.definitions[2].sound
+              as SessionAbletonSound;
+      expect(sound.chains, hasLength(2));
+      expect(sound.chains.first.noteEffects, isEmpty);
+      expect(sound.chains.first.rests, const SessionChainRests());
+    });
+
+    test('schema 32 opens with none of its instruments a layer '
+        '(SEG-308)', () async {
+      final dir = copyFixture('v32_note_effects');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 32);
       expect(conversion.manifest, {
         ...withoutLayers(original),
         'version': Session.formatVersion,
@@ -1097,7 +1115,7 @@ void main() {
     });
 
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v32_layers');
+      final dir = copyFixture('v33_layers');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -1201,6 +1219,13 @@ void main() {
                 preset: 'Kick',
                 values: {'Global_Volume': 0.5},
               ),
+              noteEffects: [
+                SessionSoundEffect(
+                  device: 'MidiPitcher',
+                  values: {'Pitch': -12},
+                ),
+              ],
+              rests: SessionChainRests(pressure: 0.25, slide: 0.5),
               pad: SessionChainPad(note: 36, plays: 60, choke: 1),
               sends: [0.5],
             ),
@@ -1298,7 +1323,7 @@ void main() {
         (m) => m['trackFadePassOverrides'] = {'0': 3},
         (m) => ((m['tracks'] as List)[1] as Map).remove('transposeSemitones'),
       ]) {
-        final manifest = manifestOf(copyFixture('v32_layers'));
+        final manifest = manifestOf(copyFixture('v33_layers'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

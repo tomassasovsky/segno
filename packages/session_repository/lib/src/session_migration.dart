@@ -101,7 +101,8 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   28: _addSoundParts,
   29: _addSoundChains,
   30: _addLoopQuantize,
-  31: _addLayers,
+  31: _addNoteEffects,
+  32: _addLayers,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -667,7 +668,12 @@ void _addLoopQuantize(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'loopQuantizeBypass', false);
 }
 
-/// 31 → 32: an instrument says whether the keyboard always plays it
+/// 31 → 32: a rack's chain may carry what its notes pass before its
+/// instrument, and where that instrument's expression rests (SEG-109). An
+/// older session never held them, so nothing changes.
+void _addNoteEffects(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 32 → 33: an instrument says whether the keyboard always plays it
 /// (SEG-308). None of an older session's does.
 void _addLayers(Map<String, dynamic> m, SessionMigrationContext c) {
   final instruments = m['instruments'];

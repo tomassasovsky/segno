@@ -52,6 +52,7 @@ add_library(segno_engine SHARED
   core/engine_audition.c     # Library audition voice control API (#1178)
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
+  core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
   core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
@@ -86,6 +87,8 @@ add_library(segno_engine SHARED
   core/pad_samples.c         # the samples both play (pad_samples.h, SEG-109)
   core/instrument_fx.c       # the effects after an instrument (SEG-109)
   core/instrument_rack.c     # several instruments side by side (SEG-109)
+  core/instrument_note_fx.c  # the note effects of a rack's chain (SEG-109)
+  core/instrument_note_timed.c  # those that keep time (SEG-109)
   core/instrument_fx_auto_filter.c
   core/instrument_fx_auto_pan.c
   core/instrument_fx_channel_eq.c
@@ -117,8 +120,11 @@ add_library(segno_engine SHARED
   core/instrument_fx_phaser.c
   core/instrument_fx_redux.c
   core/instrument_fx_reverb.c
+  core/instrument_fx_roar.c
+  core/instrument_fx_roar_shapers.c
   core/instrument_fx_saturator.c
   core/instrument_fx_shifter.c
+  core/instrument_fx_spectral_time.c
   core/instrument_fx_tube.c
   core/instrument_fx_utility.c
   core/instrument_fx_vinyl.c
@@ -274,9 +280,10 @@ if(NOT MSVC)
     core/instrument_fx_old_chorus.c core/instrument_fx_old_flanger.c
     core/instrument_fx_old_phaser.c core/instrument_fx_old_redux.c
     core/instrument_fx_overdrive.c core/instrument_fx_pedal.c core/instrument_fx_phaser.c
-    core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_saturator.c
-    core/instrument_fx_shifter.c core/instrument_fx_tube.c core/instrument_fx_utility.c
-    core/instrument_fx_vinyl.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_roar.c
+    core/instrument_fx_roar_shapers.c core/instrument_fx_saturator.c
+    core/instrument_fx_shifter.c core/instrument_fx_spectral_time.c core/instrument_fx_tube.c
+    core/instrument_fx_utility.c core/instrument_fx_vinyl.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

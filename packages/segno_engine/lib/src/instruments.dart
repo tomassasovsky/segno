@@ -307,7 +307,13 @@ enum InstrumentEffect {
   oldRedux(LE_INST_FX_OLD_REDUX),
 
   /// Filter Delay (`le_ifx_filter_delay_param`).
-  filterDelay(LE_INST_FX_FILTER_DELAY);
+  filterDelay(LE_INST_FX_FILTER_DELAY),
+
+  /// Roar (`le_ifx_roar_param`).
+  roar(LE_INST_FX_ROAR),
+
+  /// Spectral Time (`le_ifx_spectral_time_param`).
+  spectralTime(LE_INST_FX_SPECTRAL_TIME);
 
   new(this.id);
 
@@ -350,6 +356,8 @@ enum InstrumentEffect {
     oldPhaser => le_ifx_old_phaser_param.LE_IFX_OPH_PARAMS.value,
     oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
     filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
+    roar => le_ifx_roar_param.LE_IFX_ROA_PARAMS.value,
+    spectralTime => le_ifx_spectral_time_param.LE_IFX_SPT_PARAMS.value,
   };
 }
 
@@ -466,6 +474,67 @@ enum InstrumentDevice {
   };
 }
 
+/// The most note effects one chain has (`LE_NOTE_FX_MAX`).
+const int kNoteEffectsMax = LE_NOTE_FX_MAX;
+
+/// What a rack's chain may play its notes through before its instrument.
+/// Mirrors the native `LE_NOTE_FX_*` ids.
+enum InstrumentNoteEffect {
+  /// Velocity (`le_nfx_velocity_param`).
+  velocity(LE_NOTE_FX_VELOCITY),
+
+  /// Chord (`le_nfx_chord_param`).
+  chord(LE_NOTE_FX_CHORD),
+
+  /// Pitch (`le_nfx_pitch_param`).
+  pitch(LE_NOTE_FX_PITCH),
+
+  /// Scale (`le_nfx_scale_param`).
+  scale(LE_NOTE_FX_SCALE),
+
+  /// Random (`le_nfx_random_param`).
+  random(LE_NOTE_FX_RANDOM),
+
+  /// Arpeggiator (`le_nfx_arp_param`).
+  arpeggiator(LE_NOTE_FX_ARPEGGIATOR),
+
+  /// Note Length (`le_nfx_length_param`).
+  noteLength(LE_NOTE_FX_LENGTH);
+
+  new(this.id);
+
+  /// The native effect id.
+  final int id;
+
+  /// How many parameters it takes.
+  int get params => switch (this) {
+    velocity => le_nfx_velocity_param.LE_NFX_VEL_PARAMS.value,
+    chord => le_nfx_chord_param.LE_NFX_CHORD_PARAMS.value,
+    pitch => le_nfx_pitch_param.LE_NFX_PITCH_PARAMS.value,
+    scale => le_nfx_scale_param.LE_NFX_SCALE_PARAMS.value,
+    random => le_nfx_random_param.LE_NFX_RANDOM_PARAMS.value,
+    arpeggiator => le_nfx_arp_param.LE_NFX_ARP_PARAMS.value,
+    noteLength => le_nfx_length_param.LE_NFX_LENGTH_PARAMS.value,
+  };
+}
+
+/// A note effect and the value of each of its parameters.
+@immutable
+final class InstrumentNoteEffectValues {
+  /// [effect] with [values].
+  const new(this.effect, this.values);
+
+  /// The effect.
+  final InstrumentNoteEffect effect;
+
+  /// Its parameters, in its native order.
+  final List<double> values;
+
+  /// Whether [values] is one number for each of the effect's parameters.
+  bool get isComplete =>
+      values.length == effect.params && !values.any((v) => v.isNaN);
+}
+
 /// The most chains one rack holds, its returns and the chains of the racks
 /// inside it included (`LE_INST_CHAINS_MAX`).
 const int kRackChainsMax = LE_INST_CHAINS_MAX;
@@ -542,6 +611,10 @@ final class InstrumentRackChain {
     this.samples = const [],
     this.wavetables = const [],
     this.effects = const [],
+    this.noteEffects = const [],
+    this.modulation,
+    this.pressure,
+    this.slide,
     this.pad,
     this.keys = const InstrumentRange(),
     this.velocities = const InstrumentRange(),
@@ -560,6 +633,10 @@ final class InstrumentRackChain {
        zones = const [],
        samples = const [],
        wavetables = const [],
+       noteEffects = const [],
+       modulation = null,
+       pressure = null,
+       slide = null,
        pad = null,
        keys = const InstrumentRange(),
        velocities = const InstrumentRange();
@@ -588,6 +665,19 @@ final class InstrumentRackChain {
 
   /// Its effects in series, its volume and pan last.
   final List<InstrumentEffectValues> effects;
+
+  /// What its notes pass before its instrument, in series.
+  final List<InstrumentNoteEffectValues> noteEffects;
+
+  /// Where its instrument's modulation wheel rests, 0..1; null for where that
+  /// of the rack it is in does. A wheel above it takes its place.
+  final double? modulation;
+
+  /// Where its instrument's pressure rests, as [modulation].
+  final double? pressure;
+
+  /// The slide its instrument's notes have, as [modulation].
+  final double? slide;
 
   /// The key a pad answers; null for a chain that plays [keys] and
   /// [velocities].
@@ -619,6 +709,13 @@ final class InstrumentRackChain {
       wavetables.every(_tableValid) &&
       effects.length <= kInstrumentEffectsMax &&
       effects.every((effect) => effect.isComplete) &&
+      noteEffects.length <= kNoteEffectsMax &&
+      noteEffects.every((effect) => effect.isComplete) &&
+      [
+        modulation,
+        pressure,
+        slide,
+      ].every((rest) => rest == null || (rest >= 0 && rest <= 1)) &&
       (pad?.isValid ?? true) &&
       keys.isValid &&
       velocities.isValid &&

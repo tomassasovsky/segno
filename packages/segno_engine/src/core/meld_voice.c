@@ -2328,8 +2328,8 @@ static void on_remove(le_meld* d, int32_t i) {
   d->on_n--;
 }
 
-int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t velocity, int chord) {
-  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, float velocity, int chord) {
+  if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   if (!chord) le_meld_note_off(d, origin);
   if (d->on_n == LE_MELD_HELD_MAX) {
     /* Segno: a 17th key held: the oldest leaves the table, and it ends as
@@ -2342,7 +2342,7 @@ int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t veloc
     live_note_off(d, old.key, old.origin);
   }
   /* Velocity / 127 */
-  const le_meld_key k = {note, (float)velocity / 127.0f, origin};
+  const le_meld_key k = {note, velocity / 127.0f, origin};
   d->on[d->on_n++] = k;
   live_note_on(d, &k);
   return 0;
@@ -2409,6 +2409,8 @@ void le_meld_expression(le_meld* d, int32_t kind, float value) {
   value = clampf(value, lo, 1.0f);
   if (kind == LE_SYNTH_BEND) {
     d->bend = value;
+  } else if (kind == LE_SYNTH_SLIDE) {
+    d->slide = value;
   } else if (kind == LE_SYNTH_MOD || kind == LE_SYNTH_PRESSURE) {
     controller_to_copies(d, kind, value);
   }
@@ -2454,7 +2456,7 @@ void le_meld_cut(le_meld* d) {
   d->glide_n = 0;
   d->chord = d->chord_timer = 0;
   memset(d->number_on, 0, sizeof(d->number_on));
-  d->bend = 0.0f;
+  d->bend = d->slide = 0.0f;
   controller_to_copies(d, LE_SYNTH_MOD, 0.0f);
   controller_to_copies(d, LE_SYNTH_PRESSURE, 0.0f);
 }
@@ -2601,7 +2603,7 @@ static void note_sources(const le_meld* d, const le_meld_voice* v, const le_meld
   sb[S_NOTE_BEND] = 0.0f;
   su[S_NOTE_BEND] = 0.5f;
   sb[S_PRESSURE] = su[S_PRESSURE] = cp->pressure.cur;
-  sb[S_SLIDE] = su[S_SLIDE] = 0.0f; /* Segno sends no per-note slide */
+  sb[S_SLIDE] = su[S_SLIDE] = d->slide;
   sb[S_MOD_WHEEL] = su[S_MOD_WHEEL] = cp->mod_wheel.cur;
   sb[S_RANDOM] = cp->random;
   su[S_RANDOM] = 0.5f * cp->random + 0.5f;

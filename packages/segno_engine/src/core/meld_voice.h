@@ -276,9 +276,9 @@ typedef struct le_meld {
   /* the Volume's last knob position and the gain it made (meld_voice.c
    * device_volume) */
   float vol_pos, vol_gain;
-  /* instrument-wide pitch bend -1..1 (the mod wheel and pressure reach
-   * each copy's smoothers, le_meld_copy) */
-  float bend;
+  /* instrument-wide pitch bend -1..1 and slide 0..1 (the mod wheel and
+   * pressure reach each copy's smoothers, le_meld_copy) */
+  float bend, slide;
   /* the smoothers' lengths in control ticks: 10 ms for the mod wheel,
    * 20 ms for pressure */
   int32_t mod_wheel_len, pressure_len;
@@ -342,7 +342,7 @@ void le_meld_set_values(le_meld* d, const float* values);
 /* Starts `note` at `velocity` (1..127) for `origin`. A held note of the same
  * origin is replaced first, unless `chord`. Returns 0, or -1 on bad
  * arguments. */
-int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_meld_note_on(le_meld* d, uint32_t origin, int32_t note, float velocity, int chord);
 
 /* Releases every held voice of `origin` (sustained if sustain holds). */
 void le_meld_note_off(le_meld* d, uint32_t origin);

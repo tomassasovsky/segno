@@ -166,7 +166,7 @@ int32_t le_electric_init(le_electric* d, int32_t sample_rate);
 void le_electric_set_values(le_electric* d, const float* values);
 /* Seeds the device's random stream (the engine's clock-seeded one). */
 void le_electric_seed(le_electric* d, uint32_t seed);
-int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_electric_note_on(le_electric* d, uint32_t origin, int32_t note, float velocity, int chord);
 void le_electric_note_off(le_electric* d, uint32_t origin);
 int32_t le_electric_sustain(le_electric* d, uint32_t origin, int on);
 void le_electric_expression(le_electric* d, int32_t kind, float value);
