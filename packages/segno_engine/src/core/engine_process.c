@@ -9785,7 +9785,12 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       } else if (le_take_full(e, tr, t)) {
         tr->length_preset_target_frames = 0; /* it does not get that far */
         tr->bar_end_state = 0;
-        request_master_finalize(e, tr, LE_TRACK_PLAYING, frame);
+        /* With a tempo set it ends on the beat, as a press would end it. */
+        if (tr->snap_end > 0 ||
+            load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE ||
+            !le_take_snap_press(e, tr, t, LE_TRACK_PLAYING)) {
+          request_master_finalize(e, tr, LE_TRACK_PLAYING, frame);
+        }
       }
     } else {
       tr->record_pos++;

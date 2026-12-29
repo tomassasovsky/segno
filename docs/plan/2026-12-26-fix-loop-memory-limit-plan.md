@@ -186,6 +186,8 @@ as one at the maximum does.
   between the recording and its limit counts as handed out.
 - **Over other loops it moves by whole lengths,** in Sync and Band from ½ to 1, 2
   and 4 loops. When the tempo comes from another device it moves by whole bars.
+  With a tempo set in Segno the take ends on the beat nearest to its limit, as a
+  press there would (SEG-321).
 - **In Multi, and with a fixed number of loops or bars,** the whole length must
   fit when Record is pressed.
 - **It counts from where in the loop the take began.** The control thread works

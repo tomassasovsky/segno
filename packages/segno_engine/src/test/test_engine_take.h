@@ -504,29 +504,34 @@ static void test_take_handed_over(void) {
   mem_rig_close(e);
 }
 
-/* A press waits for its beat (SEG-321), at the slowest tempo up to a second. The
- * memory may end in between: the take still gets there, and a Stop stops it. */
-static void test_take_reaches_its_beat_past_the_limit(void) {
-  printf("test_take_reaches_its_beat_past_the_limit\n");
-  enum { BEAT = 2 * TAKE_RATE, LINE = 3 * BEAT, CAP = LINE - 3000, AT = CAP - 500 };
+/* With a tempo set a loop is whole beats (SEG-321), also where the memory ends:
+ * a press before the limit still gets to its beat, at the slowest tempo up to a
+ * second later, and a Stop stops there. A take that nobody ends closes on the
+ * beat nearest to its limit. */
+static void test_take_ends_on_the_beat_at_its_limit(void) {
+  printf("test_take_ends_on_the_beat_at_its_limit\n");
+  enum { RECORD, STOP, NOBODY_BEFORE, NOBODY_AFTER, CASES };
+  enum { BEAT = 2 * TAKE_RATE, LINE = 3 * BEAT, OFF = 3000 };
   static float pcm[LINE];
-  for (int stop = 0; stop < 2; ++stop) {
+  for (int k = 0; k < CASES; ++k) {
+    const int32_t cap = k == NOBODY_AFTER ? LINE + OFF : LINE - OFF;
+    const int32_t at = cap - 500;
     le_engine* e = le_engine_create();
     CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, TAKE_MOST) == LE_OK);
     CHECK(le_engine_set_rec_dub(e, 0) == LE_OK);
     CHECK(le_engine_set_tempo(e, 30.0f) == LE_OK);
     drain(e);
     CHECK(le_engine_record(e, 0) == LE_OK);
-    take_run(e, 0, AT, -1);
+    take_run(e, 0, at, -1);
     g_mem_avail = LE_MEM_RESERVE_BYTES; /* nothing is free from here on */
     le_test_mem_available_hook = mem_avail_fixed;
-    store_i32(&e->a_take_cap[0], CAP);
-    CHECK((stop ? le_engine_stop_track(e, 0) : le_engine_record(e, 0)) ==
-          LE_OK);
-    take_run(e, AT, BEAT, 0);
-    CHECK(le_take_cap(e, 0) == CAP);
+    store_i32(&e->a_take_cap[0], cap);
+    if (k == RECORD) CHECK(le_engine_record(e, 0) == LE_OK);
+    if (k == STOP) CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    take_run(e, at, BEAT, 0);
+    CHECK(le_take_cap(e, 0) == cap);
     CHECK(load_i32(&e->tracks[0].a_state) ==
-          (stop ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+          (k == STOP ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
     CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == LINE);
     CHECK(le_engine_export_track(e, 0, pcm, LINE) == LINE);
     int wrong = 0;
@@ -549,7 +554,7 @@ static void run_take_tests(void) {
   test_take_of_a_fixed_length();
   test_take_is_whole_bars_of_another_clock();
   test_take_handed_over();
-  test_take_reaches_its_beat_past_the_limit();
+  test_take_ends_on_the_beat_at_its_limit();
   test_take_first_one_meets_the_end();
   test_take_over_a_loop_meets_the_end();
   le_test_mem_available_hook = test_mem_unknown;

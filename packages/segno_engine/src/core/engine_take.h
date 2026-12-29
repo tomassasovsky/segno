@@ -12,6 +12,8 @@
  *     Over another loop it is always a length the take can have, so nothing
  *     that was played is cut: the loop in Multi; half of it, one, two or four
  *     in Sync and Band. With the tempo from another device it is whole bars.
+ *     With a tempo of our own the callback ends the take on the beat nearest to
+ *     the limit, as a press there would (SEG-321).
  *   - It only goes up while the take runs. The callback may read it at any
  *     time.
  *   - What lies between the recording and its limit is spoken for
