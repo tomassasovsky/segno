@@ -762,6 +762,30 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    // A track's page has one screen of blocks, in the sheet too.
+    for (final (suffix, locale, large) in const [
+      ('', Locale('en'), false),
+      ('_es_large', Locale('es'), true),
+    ]) {
+      testWidgets("a track's page in the Setup sheet$suffix", (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          sheet: true,
+          locale: locale,
+          largeText: large,
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_sheet_loop_track$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
     testWidgets('eight tracks, four of them to clear', (tester) async {
       when(() => repository.looperModeBlock(LooperMode.multi)).thenReturn(
         const LooperModeBlock(LooperModeGate.spans, channels: [1, 3, 5, 7]),
