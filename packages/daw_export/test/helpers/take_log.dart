@@ -90,6 +90,10 @@ abstract final class TakeLog {
   static RawLogEntry clear(int frame, int channel) =>
       _ints(frame, 5, [channel]);
 
+  /// `LE_CMD_UNDO_TO_EMPTY`: Undo took the first take of [channel] back.
+  static RawLogEntry undoToEmpty(int frame, int channel) =>
+      _ints(frame, 39, [channel]);
+
   /// `LE_CMD_SET_LANE_MUTE`.
   static RawLogEntry laneMute(
     int frame,
