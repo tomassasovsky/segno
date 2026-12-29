@@ -1665,19 +1665,41 @@ class _QueuedWhen extends StatelessWidget {
     final fallback = queueTimingLabel(l10n, timing);
     if (!counting) return builder(fallback);
     switch (timing) {
+      // The last bar of a loop that is not whole bars ends at its start.
+      case QueueTiming.bar when tsNum > 0 && loopBeats % tsNum != 0:
+        return _BeatsToLoopStart(
+          loopBeats: loopBeats,
+          builder: (left) =>
+              builder(l10n.stageQueueStartsIn(math.min(tsNum - beat, left))),
+        );
       case QueueTiming.bar when tsNum > 0:
         return builder(l10n.stageQueueStartsIn(tsNum - beat));
       case QueueTiming.loopStart when loopBeats > 0:
-        return LivePlayhead<int>(
-          key: ValueKey(loopBeats),
-          select: (playhead) =>
-              math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
-          builder: (context, left) => builder(l10n.stageQueueStartsIn(left)),
+        return _BeatsToLoopStart(
+          loopBeats: loopBeats,
+          builder: (left) => builder(l10n.stageQueueStartsIn(left)),
         );
       case _:
         return builder(fallback);
     }
   }
+}
+
+/// Counts the beats left until the primary loop starts again, from its
+/// playhead.
+class _BeatsToLoopStart extends StatelessWidget {
+  const new({required this.loopBeats, required this.builder});
+
+  final int loopBeats;
+  final Widget Function(int left) builder;
+
+  @override
+  Widget build(BuildContext context) => LivePlayhead<int>(
+    key: ValueKey(loopBeats),
+    select: (playhead) =>
+        math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
+    builder: (context, left) => builder(left),
+  );
 }
 
 /// The bar along the column's foot while a held pedal clears the track: what
