@@ -1519,6 +1519,74 @@ class SettingsRepository {
     _monitorFxKey(input): null,
   });
 
+  // ---- the setup saved under a name every interface had ----
+
+  /// The name miniaudio gave every interface chosen on ALSA until SEG-316,
+  /// so whatever was set up for one was saved for all of them.
+  static const _sharedInterface = 'Playback Device';
+
+  /// The interface that took over what was saved under [_sharedInterface].
+  static const _sharedAdoptedKey = 'interface_setup.adopted_by';
+
+  /// How many inputs, and outputs, a setup can name.
+  static const _maxPorts = 32;
+
+  Future<void>? _sharedAdoption;
+
+  /// Gives [device], the first interface to open under its own name, what was
+  /// saved under [_sharedInterface]: input trims, pans and pairs, output
+  /// settings, outputs switched off, and the inputs' and outputs' names. All
+  /// in one write, once. Not the record offset, which is measured again.
+  ///
+  /// The old values stay: an update that is rolled back reads them, and
+  /// without them an output turned down would play at full level.
+  Future<void> _adoptSharedSetup(String device) async {
+    if (const {
+      '',
+      _sharedInterface,
+      'Default Playback Device',
+    }.contains(device)) {
+      return;
+    }
+    final adoption = _sharedAdoption ??= _serialize(() async {
+      if (await _store.getString(_sharedAdoptedKey) != null) return;
+      final values = <String, Object?>{};
+      final raw = await _store.getString(_mixSettingsKey);
+      if (raw != null) {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        var found = false;
+        for (final key in const ['inputSetups', 'outputSetups']) {
+          final setups = json[key] as Map<String, dynamic>?;
+          final shared = setups?[_sharedInterface];
+          if (setups == null || shared == null) continue;
+          setups[device] = shared;
+          found = true;
+        }
+        if (found) values[_mixSettingsKey] = jsonEncode(json);
+      }
+      for (var port = 0; port < _maxPorts; port++) {
+        for (final keyFor in [_inputNameKey, _outputNameKey]) {
+          final name = await _store.getString(keyFor(_sharedInterface, port));
+          if (name != null) values[keyFor(device, port)] = name;
+        }
+        final enabled = await _store.getBool(
+          _outputEnabledKey(_sharedInterface, port),
+        );
+        if (enabled != null) values[_outputEnabledKey(device, port)] = enabled;
+      }
+      if (values.isEmpty) return;
+      await _store.setAll({...values, _sharedAdoptedKey: device});
+    });
+    try {
+      await adoption;
+    } on Object {
+      // The caller's load fails, so nothing plays with the setup missing, and
+      // its next try starts this again.
+      if (identical(_sharedAdoption, adoption)) _sharedAdoption = null;
+      rethrow;
+    }
+  }
+
   // ---- structural output gate ----
 
   /// Loads hardware [output]'s gate flag on [device]. `null` means the key was
@@ -1535,6 +1603,7 @@ class SettingsRepository {
     required String device,
     required int output,
   }) async {
+    await _adoptSharedSetup(device);
     final stored = await _store.getBool(_outputEnabledKey(device, output));
     if (stored != null) return stored;
     final legacy = await _store.getBool(_legacyOutputEnabledKey(output));
@@ -1811,6 +1880,7 @@ class SettingsRepository {
 
   /// Reads one consistent mix and the selected device's setup.
   Future<StoredMixSettings> loadMixSettings(String device) async {
+    await _adoptSharedSetup(device);
     await _serializedWrite;
     final saved = await _readMixSettings();
     if (saved.legacyMonitorGain) {
@@ -2077,8 +2147,13 @@ class SettingsRepository {
   String _inputNameKey(String device, int input) => 'input_name.$device.$input';
 
   /// Loads the given name for [input] on [device], or `null` if it has none.
-  Future<String?> loadInputName({required String device, required int input}) =>
-      _store.getString(_inputNameKey(device, input));
+  Future<String?> loadInputName({
+    required String device,
+    required int input,
+  }) async {
+    await _adoptSharedSetup(device);
+    return await _store.getString(_inputNameKey(device, input));
+  }
 
   /// Saves the given [name] for [input] on [device].
   Future<void> saveInputName({
@@ -2113,8 +2188,13 @@ class SettingsRepository {
 
   /// Loads the given name for destination [bus] on [device], or `null` if it
   /// has none.
-  Future<String?> loadOutputName({required String device, required int bus}) =>
-      _store.getString(_outputNameKey(device, bus));
+  Future<String?> loadOutputName({
+    required String device,
+    required int bus,
+  }) async {
+    await _adoptSharedSetup(device);
+    return await _store.getString(_outputNameKey(device, bus));
+  }
 
   /// Saves the given [name] for destination [bus] on [device].
   Future<void> saveOutputName({
@@ -2144,6 +2224,7 @@ class SettingsRepository {
     required String device,
     required int inputCount,
   }) async {
+    await _adoptSharedSetup(device);
     await _serializedWrite;
     final setup = await _readInputSetup(device);
     return (

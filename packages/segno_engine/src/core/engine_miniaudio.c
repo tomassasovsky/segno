@@ -397,6 +397,19 @@ static int32_t le_miniaudio_open(le_engine* engine, const le_config* config,
   strncpy(out->device_name, engine->device.playback.name,
           sizeof(out->device_name) - 1);
   out->device_name[sizeof(out->device_name) - 1] = '\0';
+  /* On ALSA miniaudio reads the name by opening the device a second time. That
+   * fails while we hold it exclusively, and it then names every chosen card
+   * "Playback Device" (SEG-316). The interface's settings are saved under this
+   * name, so take the one the device list shows. */
+  if (engine->device.pContext->backend == ma_backend_alsa &&
+      engine->playback_id_set) {
+    FILE* cards = fopen("/proc/asound/cards", "r");
+    if (cards != NULL) {
+      le_alsa_card_name_for_uid(cards, engine->playback_id.alsa,
+                                out->device_name, sizeof(out->device_name));
+      fclose(cards);
+    }
+  }
   return LE_OK;
 }
 

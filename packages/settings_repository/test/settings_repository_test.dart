@@ -2522,4 +2522,147 @@ void main() {
       });
     });
   });
+
+  group('the setup saved while every interface had one name (SEG-316)', () {
+    const shared = 'Playback Device';
+
+    setUp(() async {
+      final before = SettingsRepository(store: store);
+      await before.replaceMixSettings(
+        device: shared,
+        mix: (
+          trackLevels: {0: 0.5},
+          trackPans: {},
+          laneLevels: {},
+          monitorLevels: {},
+          laneInputs: {},
+          laneOutputs: {},
+          laneCounts: {},
+          inputSetup: (trimDb: {0: 6.0}, pan: {}, pairs: {2: 0.0}),
+          outputSetup: (
+            level: {0: 0.25},
+            muted: {1: true},
+            mono: {},
+            balance: {},
+          ),
+        ),
+      );
+      await before.saveOutputEnabled(device: shared, output: 3, enabled: false);
+      await before.saveInputName(device: shared, input: 0, name: 'Guitar');
+      await before.saveOutputName(device: shared, bus: 1, name: 'Phones');
+      await before.saveLatencyOffsetFrames(
+        device: shared,
+        sampleRate: 48000,
+        bufferFrames: 64,
+        frames: 480,
+      );
+    });
+
+    test('goes to the first interface to open, and to no other', () async {
+      // Nothing is open yet, and an engine that still has no name for it.
+      await repository.loadMixSettings('');
+      await repository.loadMixSettings('Default Playback Device');
+
+      final mix = await repository.loadMixSettings('Scarlett');
+      expect(mix.inputSetup.trimDb, {0: 6.0});
+      expect(mix.inputSetup.pairs, {2: 0.0});
+      expect(mix.outputSetup.level, {0: 0.25});
+      expect(mix.outputSetup.muted, {1: true});
+      expect(mix.trackLevels, {0: 0.5});
+      expect(
+        await repository.loadOutputEnabled(device: 'Scarlett', output: 3),
+        isFalse,
+      );
+      expect(
+        await repository.loadInputName(device: 'Scarlett', input: 0),
+        'Guitar',
+      );
+      expect(
+        await repository.loadOutputName(device: 'Scarlett', bus: 1),
+        'Phones',
+      );
+
+      // Another interface, also after a restart, starts with its own.
+      for (final settings in [repository, SettingsRepository(store: store)]) {
+        final other = await settings.loadMixSettings('UMC1820');
+        expect(other.inputSetup.trimDb, isEmpty);
+        expect(other.outputSetup.level, isEmpty);
+        expect(
+          await settings.loadOutputEnabled(device: 'UMC1820', output: 3),
+          isNull,
+        );
+        expect(
+          await settings.loadInputName(device: 'UMC1820', input: 0),
+          isNull,
+        );
+      }
+    });
+
+    test('whichever value is read first', () async {
+      expect(
+        await repository.loadOutputName(device: 'Scarlett', bus: 1),
+        'Phones',
+      );
+      expect(
+        (await repository.loadInputSetup(
+          device: 'Scarlett',
+          inputCount: 4,
+        )).trimDb,
+        {0: 6.0},
+      );
+    });
+
+    test('leaves the record offset to be measured again', () async {
+      await repository.loadMixSettings('Scarlett');
+      expect(
+        await repository.loadLatencyOffsetFrames(
+          device: 'Scarlett',
+          sampleRate: 48000,
+          bufferFrames: 64,
+        ),
+        isNull,
+      );
+    });
+
+    test('is taken once: later edits hold over a restart', () async {
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.clearInputName(device: 'Scarlett', input: 0);
+      await repository.saveOutputEnabled(
+        device: 'Scarlett',
+        output: 3,
+        enabled: true,
+      );
+
+      final restarted = SettingsRepository(store: store);
+      expect(
+        await restarted.loadInputName(device: 'Scarlett', input: 0),
+        isNull,
+      );
+      expect(
+        await restarted.loadOutputEnabled(device: 'Scarlett', output: 3),
+        isNull,
+      );
+    });
+
+    test('stays readable to the version an update rolls back to', () async {
+      final before = {...store.values};
+      await repository.loadMixSettings('Scarlett');
+      for (final key in before.keys.where((key) => key != 'mix_settings')) {
+        expect(store.values[key], before[key], reason: key);
+      }
+      final old = await repository.loadMixSettings(shared);
+      expect(old.outputSetup.level, {0: 0.25});
+    });
+
+    test('a load that could not take it over fails and tries again', () async {
+      store.failNextReadKey = 'mix_settings';
+      await expectLater(
+        repository.loadMixSettings('Scarlett'),
+        throwsStateError,
+      );
+      expect((await repository.loadMixSettings('Scarlett')).outputSetup.level, {
+        0: 0.25,
+      });
+    });
+  });
 }

@@ -774,7 +774,7 @@ class AudioSetupCubit({
 
   /// The interface [pins] pin, as the player knows it: the host's catalog
   /// entry for the pin, playback first ("Scarlett 4i4 USB"), not the
-  /// engine's `engineName`, which on ALSA is the generic "Playback Device".
+  /// engine's `engineName`, which other systems may word another way.
   /// Without a catalog entry, the name it last had while present, and only
   /// then the engine's. [devices] is the catalog to read: a fresh one when
   /// the interface has just appeared, whose entry the picker's last scan

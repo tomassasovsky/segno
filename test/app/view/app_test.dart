@@ -2092,9 +2092,14 @@ void main() {
       ticks.add(null);
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(TracksView));
-      unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
-      await tester.pumpAndSettle();
-      expect(context.read<OutputsCubit>().state.names[1], 'Phones');
+      final outputs = context.read<OutputsCubit>();
+      unawaited(outputs.rename(1, 'Phones'));
+      // Settings queue behind work started outside the test's fake time.
+      for (var i = 0; i < 5 && outputs.state.names[1] == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+      }
+      expect(outputs.state.names[1], 'Phones');
       // The Power screen holds it, and it is said when that goes.
       noticesOf(tester).setHeld(held: true);
       for (var i = 1; i <= 3; i++) {
