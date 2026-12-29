@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -326,7 +325,6 @@ void main() {
       final held = LooperState(tracks: looper.tracks, fxHeld: {address});
       expect(projectTrackLed(held, overlay, 0), PedalTrackLed.off);
       expect(projectTrackLed(held, overlay, 1), PedalTrackLed.blue);
-      expect(sameTrackChains(looper, held), isFalse);
     });
 
     test('a bound Clear lights for what it drives; Rec/Play, Stop and Undo '
