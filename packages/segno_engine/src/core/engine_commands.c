@@ -1348,10 +1348,14 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
         if (le_test_fade_hook) le_test_fade_hook(engine, 6);
 #endif
         const int settled = le_commands_applied(engine);
+        /* The tap counts until then: a layer that ends may ask for memory, and
+         * a track with an Undo to come gives no step up (le_mem_track_busy). */
+        t->queued_undo++;
         le_command evt;
         while (le_ring_pop(&engine->evt_ring, &evt)) {
           le_handle_event(engine, &evt, 1);
         }
+        t->queued_undo--;
         if (le_restore_clear(engine, channel) == LE_OK) continue;
         /* Its Clear, or a command posted beside it, is still on its way: the
          * tap waits for the next drain. Refused with everything applied, it is

@@ -1263,6 +1263,56 @@ static void test_memory_counts_a_cleared_takes_spare_layer(void) {
   mem_rig_close(e);
 }
 
+/* Blocks until track 1's overdub has filled a layer: its report is in the ring,
+ * and there is no room for the layer after it. */
+static void mem_layer_ends_before_restore(le_engine* e, int stage) {
+  const le_track* t = &e->tracks[0];
+  if (stage != 6 || !t->undo_stack[t->undo_count - 1].fade_ready) return;
+  le_test_fade_hook = NULL;
+  float in[64] = {0}, out[128];
+  const uint32_t had = atomic_load(&e->evt_ring.tail);
+  for (int i = 0; i < 2 * MEM_LOOP / 64; ++i) {
+    le_engine_process(e, out, in, 64);
+    if (atomic_load(&e->evt_ring.tail) != had) break;
+  }
+  CHECK(atomic_load(&e->evt_ring.tail) != had);
+  mem_fill(e);
+  g_mem_budget = mem_held(e);
+}
+
+/* An Undo right behind a Clear waits for the callback (SEG-311). What another
+ * track asks for just before the loop comes back does not take that loop. */
+static void test_memory_keeps_the_loop_an_undo_brings_back(void) {
+  printf("test_memory_keeps_the_loop_an_undo_brings_back\n");
+  enum { LEN = MEM_LOOP };
+  static float before[LEN], after[LEN];
+  le_engine* e = mem_rig(1024 * MEM_MB, 4 * LEN, 0);
+  for (int32_t c = 0; c < 2; ++c) {
+    CHECK(le_engine_record(e, c) == LE_OK);
+    mem_rig_run(e, .25f, LEN, NULL);
+    CHECK(le_engine_record(e, c) == LE_OK);
+    mem_rig_run(e, 0.0f, LEN, NULL);
+    CHECK(load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING);
+  }
+  CHECK(le_engine_export_track(e, 0, before, LEN) == LEN);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  mem_rig_run(e, .01f, 1024, NULL);
+  CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(e->tracks[1].undo_count == 0);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(e->tracks[0].queued_undo == 1);
+  le_test_fade_hook = mem_layer_ends_before_restore;
+  mem_rig_run(e, 0.0f, 4096, NULL);
+  CHECK(le_test_fade_hook == NULL); /* it ran */
+  le_test_fade_hook = NULL;
+  CHECK(e->tracks[1].undo_count > 0);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  CHECK(le_engine_export_track(e, 0, after, LEN) == LEN);
+  CHECK(memcmp(before, after, sizeof(before)) == 0);
+  mem_rig_close(e);
+}
+
 /* The app takes memory while something records: within a quarter of a second as
  * many of the oldest steps are gone. While nothing records nothing goes. */
 static void test_memory_look(void) {
@@ -1858,6 +1908,7 @@ static void run_memory_tests(void) {
   test_memory_overdub_right_after_another();
   test_memory_short_loop_needs_no_spare();
   test_memory_counts_a_cleared_takes_spare_layer();
+  test_memory_keeps_the_loop_an_undo_brings_back();
   test_memory_look();
   test_memory_standbys_take_what_is_free();
   test_memory_callback_allocates_nothing();
