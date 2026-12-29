@@ -14,6 +14,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -589,6 +590,31 @@ void main() {
         expect(rig.control.state.footLengthRefusal, refusal);
       }
       expect(rig.looper.state.tracks[0].lengthFrames, 48000);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('halving an odd number of beats says so', () async {
+    final rig = await enter();
+    try {
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        masterLengthFrames: 48000,
+        loopBars: 0,
+        loopBeats: 7,
+      );
+      await _pump();
+      for (final (edit, refusal) in [
+        (LengthEdit.firstHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.lastHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.doubled, FootLengthRefusal.incompatible),
+      ]) {
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper).edit(0, edit),
+          refusal,
+        );
+      }
     } finally {
       await rig.close();
     }

@@ -2184,6 +2184,7 @@ void main() {
   for (final (scene, mode) in [
     ('multiply', InteractionMode.multiply),
     ('divide', InteractionMode.divide),
+    ('divide_beats', InteractionMode.divide),
     ('divide_bank', InteractionMode.divide),
     ('divide_empty', InteractionMode.divide),
     ('divide_overdub', InteractionMode.divide),
@@ -2208,10 +2209,12 @@ void main() {
       );
       seed(
         LooperState(
-          transport: const TransportState(
+          // Two bars, or 7 beats: a loop whose last bar is short.
+          transport: TransportState(
             deviceRunning: true,
             masterLengthFrames: 48000,
-            loopBars: 2,
+            loopBars: scene == 'divide_beats' ? 0 : 2,
+            loopBeats: scene == 'divide_beats' ? 7 : 8,
           ),
           status: const EngineStatus(
             isConnected: true,

@@ -9,6 +9,7 @@ void main() {
       state: 'recording',
       primary: true,
       bars: 4,
+      beats: 12,
     ),
     tsNum: 3,
     mode: 'fx',
@@ -19,6 +20,7 @@ void main() {
     beat: 2,
     loopBar: 3,
     loopBars: 4,
+    loopBeats: 12,
     song: true,
     songNow: 0,
     songNext: 1,
@@ -74,6 +76,7 @@ void main() {
       expect(track.state, 'empty');
       expect(track.primary, isFalse);
       expect(track.bars, 0);
+      expect(track.beats, 0);
       expect(track.defaultName, isFalse);
     });
 

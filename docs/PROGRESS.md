@@ -103,8 +103,14 @@ The other cases found in the five modes:
 every mode, 8 take lengths, 4 places to press Record on the next track, with
 "Recording" and "Always". A take closed off the beat is still divided evenly
 into its nearest whole beats; trimming it is SEG-226. The only loop cannot be
-halved at a kept tempo when it holds an odd number of beats
-(`le_reclock_whole_beats`); 7 beats used to pass as 8.
+halved at a kept tempo when it holds an odd number of beats, and the refusal
+says so; 7 beats used to pass as 8.
+
+On screen, a loop that is not whole bars gives its beats: on the readout's
+views, in the foot session preview and in the queued countdown. The readout's
+Time view counts its short last bar (1.1 to 2.3 for 7 beats) with three boxes,
+and the loop bar on the foot screens ends in a shorter segment. The track
+columns of the main stage still draw such a loop as one segment.
 
 ## December 2026 Record plays a take whose length is already set (SEG-317)
 

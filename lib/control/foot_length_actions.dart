@@ -24,10 +24,15 @@ class FootLengthActions {
   /// / Divide surface and every assigned Multiply or Divide.
   Future<FootLengthRefusal?> edit(int channel, LengthEdit edit) async {
     if (channel < 0 || channel >= 8) return FootLengthRefusal.empty;
-    final refusal = readFootLengthTrack(repository.state, channel).refusal;
-    if (refusal != null) return refusal;
+    final track = readFootLengthTrack(repository.state, channel);
+    if (track.refusal case final refusal?) return refusal;
     final result = await repository.editLength(channel: channel, edit: edit);
-    return footLengthRefusalOf(result);
+    final refusal = footLengthRefusalOf(result);
+    return refusal == FootLengthRefusal.incompatible &&
+            edit != LengthEdit.doubled &&
+            (track.totalBeats?.isOdd ?? false)
+        ? FootLengthRefusal.oddBeats
+        : refusal;
   }
 }
 
