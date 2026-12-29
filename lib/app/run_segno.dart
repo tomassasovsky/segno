@@ -378,7 +378,10 @@ Future<void> runSegno(
         touchCalibration: TouchCalibrationRepository(
           client: createTouchCalibrationClient(run: runProcess),
         ),
-        consoleFacts: ConsoleFactsRepository(client: consoleFacts),
+        consoleFacts: ConsoleFactsRepository(
+          client: consoleFacts,
+          log: AppLog.info,
+        ),
         guards: registry,
         storage: storage,
         appliance: appliance,

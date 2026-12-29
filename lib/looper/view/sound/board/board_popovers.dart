@@ -48,17 +48,21 @@ class BoardPopover extends StatelessWidget {
         excluding: !open,
         child: ExcludeSemantics(
           excluding: !open,
-          child: AnimatedOpacity(
-            opacity: open ? 1 : 0,
+          // From nothing the first time too, which AnimatedOpacity skips.
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: open ? 1 : 0),
             duration: still ? Duration.zero : const Duration(milliseconds: 180),
             curve: boardEase,
-            child: AnimatedScale(
-              scale: open ? 1 : 0.94,
-              alignment: origin,
+            builder: (context, shown, child) =>
+                Opacity(opacity: shown, child: child),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.94, end: open ? 1 : 0.94),
               duration: still
                   ? Duration.zero
                   : const Duration(milliseconds: 240),
               curve: const Cubic(0.2, 0.8, 0.3, 1),
+              builder: (context, size, child) =>
+                  Transform.scale(scale: size, alignment: origin, child: child),
               child: Container(
                 width: width,
                 padding: tip == null ? const EdgeInsets.all(12) : null,

@@ -46,6 +46,8 @@ abstract final class AppNoticeId {
   static const powerCycle = 'powerCycle';
   static const powerCycleDismiss = 'powerCycle_dismiss';
   static const weakCharger = 'weakCharger';
+  static const lowPower = 'lowPower';
+  static const lowPowerDismiss = 'lowPower_dismiss';
   static const update = 'update';
   static const updateAction = 'update_update';
   static const updateNotNow = 'update_notNow';
@@ -145,6 +147,22 @@ NoticeAction retryNoticeAction(
     recover().then((recovered) {
       if (recovered && !notices.isClosed) notices.clear(id);
     }),
+  ),
+);
+
+/// The Pi measures too little voltage from its supply (SEG-102): what to do,
+/// and a cross that runs [onDismiss].
+Notice lowPowerNotice({required void Function() onDismiss}) => Notice(
+  id: AppNoticeId.lowPower,
+  tone: NoticeTone.warning,
+  icon: NoticeIcon.plugZap,
+  title: (l10n) => l10n.lowPowerTitle,
+  body: (l10n) => l10n.lowPowerBody,
+  secondary: NoticeAction(
+    id: AppNoticeId.lowPowerDismiss,
+    label: (l10n) => l10n.dismiss,
+    closes: true,
+    onPressed: onDismiss,
   ),
 );
 

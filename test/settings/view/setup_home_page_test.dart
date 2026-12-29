@@ -236,6 +236,45 @@ void main() {
       expect(says('Rehearsal'), findsOneWidget);
     });
 
+    for (final (name, ssid, wired, text) in [
+      (
+        'names the wired link while Wi-Fi is not connected',
+        '',
+        const WiredStatus(connected: true, ip: '192.168.1.50'),
+        'Wired',
+      ),
+      (
+        'names the Wi-Fi network while both are up',
+        'Rehearsal',
+        const WiredStatus(connected: true, ip: '192.168.1.50'),
+        'Rehearsal',
+      ),
+      (
+        'says Not connected with a cable that gives no connection',
+        '',
+        const WiredStatus(connected: false),
+        'Not connected',
+      ),
+    ]) {
+      testWidgets('the Network line $name', (tester) async {
+        harness.wifi.reply = WifiStatus(
+          supported: true,
+          enabled: true,
+          connected: ssid.isNotEmpty,
+          ssid: ssid,
+          wired: wired,
+        );
+        await pumpHome(tester);
+        expect(
+          find.descendant(
+            of: tile(SetupDestination.network),
+            matching: find.text(text),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('the lines and pictures read the console', (tester) async {
       harness.wifi.reply = const WifiStatus(
         supported: true,
@@ -292,7 +331,7 @@ void main() {
             ),
           )
           .lines;
-      expect(art(SetupDestination.midi), [strings.setupBpmIn(84)]);
+      expect(art(SetupDestination.midi), [strings.setupBpmIn('84')]);
       expect(
         art(SetupDestination.storage).first,
         strings.setupSessionsCount(2),

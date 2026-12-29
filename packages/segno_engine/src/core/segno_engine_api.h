@@ -610,6 +610,9 @@ typedef enum le_command_code {
   /* Read the master loop as twice (arg_i > 0) or half (arg_i < 0) its bars,
    * keeping the audio (#1936, le_engine_scale_loop_bars). Never logged. */
   LE_CMD_SCALE_LOOP_BARS = 146,
+  /* Stop one track now, at the end of its pass, or faded out (SEG-201,
+   * le_engine_stop_track_when). The LE_CMD_STOP it ends in is logged. */
+  LE_CMD_STOP_TRACK = 147,
   LE_CMD_RENDER_FREEZE = 112, /* render recipe (#1202): the callback records
                                * every source's read law; never raw-posted */
   LE_CMD_BOUNCE = 113,         /* Bounce (#1202): installs a rendered result on
@@ -1297,6 +1300,14 @@ typedef struct le_fade_image {
   uint64_t lifetime, generation;
 } le_fade_image;
 
+/* What le_track_snapshot.transport_wait says (SEG-201). */
+typedef enum le_track_transport_wait {
+  LE_TRACK_WAIT_NONE = 0,
+  LE_TRACK_WAIT_START = 1, /* a Play waits for the loop's next top */
+  LE_TRACK_WAIT_END = 2,   /* a stop waits for the end of the pass */
+  LE_TRACK_WAIT_FADE = 3,  /* a stop fades the track out */
+} le_track_transport_wait;
+
 typedef struct le_track_snapshot {
   le_fade_image fade;
   uint64_t fade_revision;
@@ -1477,6 +1488,13 @@ typedef struct le_track_snapshot {
    * from the loop top, as many as the take has reached. When the take closes,
    * its shape is mapped onto the finished loop. */
   int32_t capture_viz_points;
+  /* Trailing (SEG-201): the start or the stop that waits on this track (a
+   * le_track_transport_wait), and how much of the wait has gone, 0..1. The
+   * progress stays below 1: the wait ends by landing. A Song or Band section
+   * waiting for another one is le_snapshot's song_queued_track, and a stop
+   * waiting for its capture's end reads as that armed end (`pending`). */
+  int32_t transport_wait;
+  float transport_wait_progress;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -2735,6 +2753,34 @@ LE_EXPORT int32_t le_engine_cancel_latency(le_engine* engine, uint32_t request);
  * undo — never a copy. */
 LE_EXPORT int32_t le_engine_record(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_stop_track(le_engine* engine, int32_t channel);
+
+/* How le_engine_stop_track_when stops a track (SEG-201). */
+typedef enum le_stop_when {
+  LE_STOP_NOW = 0,
+  LE_STOP_END = 1,  /* at the end of the pass it plays */
+  LE_STOP_FADE = 2, /* after fading out */
+} le_stop_when;
+
+/* Stops track `channel` alone (SEG-201). `when` is a le_stop_when; `seconds`
+ * is the fade-out's time from full level and is read with LE_STOP_FADE only.
+ * The track's own Fade is untouched: it comes back once the track is silent.
+ * A second call while the stop waits stops the track now, and
+ * le_engine_play calls it off. A track whose Play waits stays stopped.
+ *
+ * A first take or an overdub ends first, on its record-timing grid when it
+ * has one; an overdub stopped with LE_STOP_END records to the end of its
+ * pass. A take stops there whatever `when` says. A running count-in is
+ * cancelled instead.
+ *
+ * `all` stops the whole rig on one frame: every track that runs when the stop
+ * lands, one started since the call included, but for those a le_engine_play
+ * or le_engine_record called off meanwhile. A call on `channel` calls all of
+ * it off. `channel` itself may be stopped, empty or about to start. In Sync a
+ * stop of the running primary track is always one of the whole rig. A track
+ * stopped alone stays stopped when a later start brings a stopped rig back. */
+LE_EXPORT int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
+                                            int32_t when, float seconds,
+                                            int32_t all);
 /* The Rec-mode Stop's mute (#1773): the next mute of each of track
  * `channel`'s lanes, if it lands while the track is stopped and the lane was
  * unmuted, leaves the lane's tail ringing: the gate stays open, so the Post
@@ -2773,6 +2819,15 @@ LE_EXPORT int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
  * a Record on a section waiting to play turns that request into a Record.
  * Overdub and finish on the sounding section stay immediate. */
 LE_EXPORT int32_t le_engine_play(le_engine* engine, int32_t channel);
+/* Track start: Aligned (SEG-201). As le_engine_play, but the stopped track
+ * plays from its own beginning, and on a running shared loop it waits for
+ * that loop's next top (le_track_snapshot.transport_wait). It starts at once
+ * where there is no top to wait for: on a held rig, whose other tracks start
+ * with it, also from their beginnings, and in Free. Song's sections start
+ * from the top as it is. A Band section waits for a sounding one as in
+ * le_engine_play, and lands from its beginning. A second Play calls the wait
+ * off, as do a Record, a Stop and le_engine_cancel_arm. */
+LE_EXPORT int32_t le_engine_play_aligned(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_clear(le_engine* engine, int32_t channel);
 /* Clear that leaves a restore point: identical to le_engine_clear, except the
  * track's history survives with a LE_HIST_CLEAR entry pushed on top, so the next

@@ -94,6 +94,18 @@ extension PendingLaunchActionFromEngine on engine.PendingLaunchAction {
   PendingLaunchAction get toRepo => PendingLaunchAction.values.byName(name);
 }
 
+/// The engine's way to stop a track for this value.
+extension TrackStopEngine on TrackStop {
+  /// The engine value.
+  engine.TrackStop get toEngine => engine.TrackStop.values.byName(name);
+}
+
+/// The looper's waiting start or stop for an engine one.
+extension TrackWaitFromEngine on engine.TrackWait {
+  /// The looper value.
+  TrackWait get toRepo => TrackWait.values.byName(name);
+}
+
 /// The engine's fade image for this value.
 extension FadeImageEngine on FadeImage {
   /// The engine image.

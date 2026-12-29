@@ -79,6 +79,8 @@ export 'src/engine_snapshot.dart'
         TempoSource,
         TrackSnapshot,
         TrackState,
+        TrackStop,
+        TrackWait,
         TransposePitch,
         XrunKind,
         kMaxChannels,

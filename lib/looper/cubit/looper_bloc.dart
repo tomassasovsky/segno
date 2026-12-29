@@ -68,7 +68,7 @@ class LooperBloc({
       // poll-mirrored [state]: the snapshot is ~16 ms stale, so a fast
       // double-toggle inside the echo window would read the pre-toggle
       // value twice and re-apply the first flip (staying muted) instead of
-      // undoing it. Same discipline as `LooperTrackChainToggled` below.
+      // undoing it.
       (event, _) => _setMute(
         muted: !_repository.trackMuted(event.channel),
         channel: event.channel,
@@ -476,21 +476,6 @@ class LooperBloc({
       );
       if (!result.isOk) return;
       _persistAfterFx(FxAddress(stage: FxStage.track, index: event.channel));
-    });
-    on<LooperTrackChainToggled>((event, _) {
-      // Resolved here, against the repository's remembered intent — the same
-      // truth `ControlCubit` toggles from, and the same shape as the mute
-      // toggle above.
-      final result = _repository.setTrackChainEnabled(
-        channel: event.channel,
-        enabled: !_repository.trackChainEnabled(event.channel),
-      );
-      if (!result.isOk) return;
-      _fxPersistence.ordinaryChain(
-        FxAddress(stage: FxStage.track, index: event.channel),
-        enabled: _repository.trackChainEnabled(event.channel),
-      );
-      _persistTrackChain(event.channel);
     });
     on<LooperOutputEffectsChanged>((event, _) {
       final result = _repository.setOutputEffects(

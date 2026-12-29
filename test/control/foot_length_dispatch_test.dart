@@ -545,6 +545,32 @@ void main() {
     }
   });
 
+  test('Divide: a hold on Undo reads as fired only when the engine took it '
+      '(SEG-160)', () async {
+    final rig = await enter(mode: InteractionMode.divide);
+    Future<void> hold() async {
+      rig.press(PedalButton.undo);
+      await _pump(const Duration(milliseconds: 900));
+      rig.release(PedalButton.undo);
+      await _pump();
+    }
+
+    try {
+      rig.engine.nextUndoResult = le.EngineResult.invalid;
+      await hold();
+      expect(rig.engine.undoCalls, 1);
+      expect(rig.control.state.holdFirings, 0);
+      rig.engine.nextUndoResult = le.EngineResult.ok;
+      await hold();
+      expect(rig.engine.undoCalls, 2);
+      expect(rig.control.state.firedHold, PedalButton.undo);
+      expect(rig.control.state.holdFirings, 1);
+      expect(rig.engine.edits, isEmpty);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('every engine refusal shows its own notice, once', () async {
     final rig = await enter();
     try {
