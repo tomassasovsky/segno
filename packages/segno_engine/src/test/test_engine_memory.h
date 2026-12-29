@@ -1502,6 +1502,230 @@ static void test_memory_random_presses(void) {
   CHECK(went > (uint64_t)seeds * 8u); /* steps did go */
 }
 
+/* ---- pool slots the callback still has ---- */
+
+/* The slot a block plays is not used for anything new until that block is over,
+ * however many presses meet in it. An Undo takes the loop's slot from the
+ * callback at once, the overdub after it ends the Redo that held the slot, and a
+ * length edit wants one: it would write that slot, or free what it held, while
+ * the block plays it. */
+static void test_memory_leaves_the_slot_a_block_plays(void) {
+  printf("test_memory_leaves_the_slot_a_block_plays\n");
+  for (int heard = 0; heard < 2; ++heard) {
+    /* Each edit moves the loop one slot up, and a new take frees those below:
+     * so many are chosen before the one that played. */
+    for (int below = 1; below <= 4; ++below) {
+      le_engine* e = mem_rig(100 * MEM_MB, MEM_CAP, heard);
+      le_track* t = &e->tracks[0];
+      const le_record_image image = {.revision = 1, .lane_mask = 1,
+                                     .gain = {1.0f},
+                                     .heard_mask = (uint32_t)heard};
+      for (int take = 0; take < 2; ++take) {
+        CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+        mem_rig_run(e, .1f, 2048, NULL);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        mem_rig_run(e, 0.0f, 4096, NULL);
+        for (int i = 0; take == 0 && i < below; ++i) {
+          uint64_t id;
+          CHECK(le_engine_edit_length(e, 0, i % 2 ? LE_LENGTH_FIRST_HALF
+                                                  : LE_LENGTH_DOUBLE,
+                                      &id) == LE_OK);
+          mem_rig_run(e, 0.0f, 1024, NULL);
+        }
+        if (take == 0) CHECK(le_engine_clear(e, 0) == LE_OK);
+        mem_rig_run(e, 0.0f, 1024, NULL);
+      }
+      const int32_t was = load_i32(&t->lanes[0].a_live);
+      CHECK(was == below);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      mem_rig_run(e, .1f, 1024, NULL);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      CHECK(t->undo_count == 1);
+
+      float* bufs[1 + LE_HEARD_PLANES];
+      const int n = le_lane_slot_buffers(e, 0, 0, was, bufs);
+      CHECK(n == (heard ? 3 : 1));
+      static float before[1 + LE_HEARD_PLANES][MEM_CAP];
+      for (int k = 0; k < n; ++k) {
+        memcpy(before[k], bufs[k], 2048 * sizeof(float));
+      }
+      CHECK(before[0][100] != 0.0f);
+      uint64_t id;
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      CHECK(load_i32(&t->lanes[0].a_live) != was);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      CHECK(t->redo_count == 0);
+      CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+      for (int k = 0; k < t->outstanding_count; ++k) {
+        CHECK(t->outstanding_slots[k] != was);
+      }
+      float* now[1 + LE_HEARD_PLANES];
+      CHECK(le_lane_slot_buffers(e, 0, 0, was, now) == n);
+      for (int k = 0; k < n; ++k) {
+        CHECK(now[k] == bufs[k]);
+        CHECK(now[k] != bufs[k] ||
+              memcmp(now[k], before[k], 2048 * sizeof(float)) == 0);
+      }
+      /* The block is over: the slot is one of the free ones again. */
+      mem_rig_run(e, .1f, 256, NULL);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+      CHECK(le_block_over(e, e->slot_ticket[0][was]));
+      mem_rig_run(e, .1f, 8192, NULL); /* four laps, so three more layers */
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      int used = 0;
+      for (int k = 0; k < t->undo_count; ++k) {
+        used |= t->undo_stack[k].slot == was;
+      }
+      CHECK(used);
+      mem_rig_close(e);
+    }
+  }
+}
+
+/* Whether control still counts each layer slot the callback holds on [ch], and
+ * it has its buffer: a slot nobody counts is given out again, or freed as left
+ * over. Asked when nothing is on its way. The old slots of an EMPTY track do
+ * not matter, since its next take drops them; one that waits for a start does. */
+static int mem_slots_counted(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  const int used = load_i32(&t->a_state) != LE_TRACK_EMPTY;
+  const int32_t held[4] = {
+      used ? t->dub_slot : -1, used ? t->dub_spare : -1,
+      used ? t->dub_retire_slot : -1,
+      t->pending_image.revision != 0 ? t->pending_capture_shadow - 1 : -1};
+  for (int i = 0; i < 4; ++i) {
+    if (held[i] < 0) continue;
+    int counted = 0;
+    for (int k = 0; k < t->outstanding_count; ++k) {
+      counted |= t->outstanding_slots[k] == held[i];
+    }
+    if (!counted || t->lanes[0].pool[held[i]] == NULL) return 0;
+  }
+  return 1;
+}
+
+/* Presses that meet in one block do not make control lose count. */
+static void test_memory_counts_the_posted_slots(void) {
+  printf("test_memory_counts_the_posted_slots\n");
+  const le_record_image image = {.revision = 1, .lane_mask = 1, .gain = {1.0f}};
+  for (int with = 0; with < 2; ++with) {
+    /* A Clear ends an overdub, which reads as running until the block is over:
+     * a poll between two Records posts no slot for it. */
+    le_engine* e = mem_rig(100 * MEM_MB, MEM_CAP, 0);
+    le_track* t = &e->tracks[0];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .1f, 4096, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 4096, NULL);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .1f, 1024, NULL);
+    CHECK(load_i32(&t->a_layer_in_flight) && t->outstanding_count > 0);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    CHECK((with ? le_engine_record_with_image(e, 0, &image)
+                : le_engine_record(e, 0)) == LE_OK);
+    le_engine_drain_events(e);
+    CHECK(t->outstanding_count == 0);
+    (void)(with ? le_engine_record_with_image(e, 0, &image)
+                : le_engine_record(e, 0));
+    drain(e);
+    CHECK(mem_slots_counted(e, 0));
+    mem_rig_close(e);
+
+    /* With Rec/Dub a take comes with the slot of its first overdub. A second
+     * press in the block that starts it waits, so the slot is not forgotten. */
+    e = mem_rig(100 * MEM_MB, MEM_CAP, 0);
+    t = &e->tracks[0];
+    CHECK(le_engine_set_rec_dub(e, 1) == LE_OK);
+    drain(e);
+    CHECK((with ? le_engine_record_with_image(e, 0, &image)
+                : le_engine_record(e, 0)) == LE_OK);
+    const int posted = t->outstanding_count;
+    CHECK(posted > 0);
+    CHECK((with ? le_engine_record_with_image(e, 0, &image)
+                : le_engine_record(e, 0)) == LE_ERR_NOT_READY);
+    CHECK(t->outstanding_count == posted);
+    drain(e);
+    CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+    CHECK(mem_slots_counted(e, 0));
+    mem_rig_close(e);
+  }
+}
+
+/* The same with random presses in every mode, often several in one block, while
+ * room is made for more. */
+static void test_memory_counts_the_posted_slots_random(void) {
+  printf("test_memory_counts_the_posted_slots_random\n");
+  static const int32_t modes[] = {
+      LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_FREE,
+      LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_BAND};
+  le_test_mem_available_hook = mem_avail_fixed;
+  g_mem_avail = -1;
+  uint64_t went = 0;
+  for (uint32_t seed = 0; seed < 15; ++seed) {
+    mem_pair p = {.rng = (seed + 1u) * 2654435761u | 1u};
+    le_engine* e = le_engine_create();
+    CHECK(le_engine_configure(e, 8000, 1, 2, 4096) == LE_OK);
+    CHECK(le_engine_set_looper_mode(e, modes[seed % 5u]) == LE_OK);
+    CHECK(le_engine_set_rec_dub(e, (int32_t)(seed / 5u % 2u)) == LE_OK);
+    drain(e);
+    int ok = 1;
+    for (int i = 0; i < 1500 && ok; ++i) {
+      const int32_t ch = (int32_t)(mem_rand(&p) % 3u);
+      le_track* t = &e->tracks[ch];
+      const le_record_image image = {.revision = 1, .lane_mask = 1,
+                                     .gain = {1.0f},
+                                     .heard_mask = mem_rand(&p) % 2u};
+      switch (mem_rand(&p) % 20u) {
+        case 0: case 1: case 2: case 3: case 4: case 5:
+          (void)le_engine_record_with_image(e, ch, &image);
+          break;
+        case 6: case 7: (void)le_engine_record(e, ch); break;
+        case 8: case 9:
+          /* Not in the block of a Clear, which loses the loop (SEG-311). */
+          if (le_effective_state(t) == LE_TRACK_EMPTY) drain(e);
+          (void)le_engine_undo(e, ch);
+          break;
+        case 10: (void)le_engine_redo(e, ch); break;
+        case 11: (void)le_engine_clear_undoable(e, ch); break;
+        case 12: (void)le_engine_clear(e, ch); break;
+        case 13: (void)le_engine_peel(e, ch); break;
+        case 14: (void)le_engine_stop_track(e, ch); break;
+        case 15: (void)le_engine_play(e, ch); break;
+        case 16: (void)le_engine_stop_record_control(e, ch); break;
+        case 17: (void)le_engine_cancel_arm(e, ch); break;
+        case 18:
+          (void)le_engine_set_record_start(e, 0, (int32_t)(mem_rand(&p) % 2u),
+                                           LE_RECORD_START_SOUND);
+          break;
+        default: { /* up to four of the longest steps */
+          const int64_t bytes = 1 + (int64_t)(mem_rand(&p) % 65536u);
+          (void)mem_give_up(e, ch, bytes, LE_MEM_LAP, NULL);
+          break;
+        }
+      }
+      if (mem_rand(&p) % 2u) le_engine_drain_events(e);
+      if (mem_rand(&p) % 3u) continue; /* the next press in the same block */
+      static const int frames[] = {1, 17, 64, 300, 900, 2500};
+      float in[64], out[128];
+      for (int k = 0; k < 64; ++k) in[k] = .3f;
+      for (int n = frames[mem_rand(&p) % 6u]; n > 0; n -= 64) {
+        le_engine_process(e, out, in, (uint32_t)(n < 64 ? n : 64));
+      }
+      le_engine_drain_events(e);
+      drain(e); /* what the poll posted has run too */
+      for (int32_t c = 0; c < 3; ++c) ok &= mem_slots_counted(e, c);
+      if (!ok) printf("  FAIL: seed %u, press %d\n", seed, i);
+    }
+    CHECK(ok);
+    went += e->steps_dropped;
+    le_engine_destroy(e);
+  }
+  CHECK(went > 30); /* steps did go */
+  le_test_mem_available_hook = test_mem_unknown;
+}
+
 /* A session kept at the rate it was recorded at (SEG-288): its steps count for
  * what they hold and give it back at once, and the loop stays whole. So does a
  * take of it that was cleared for good. */
@@ -1570,6 +1794,9 @@ static void run_memory_tests(void) {
   test_memory_peel_on_redo_goes_with_its_overdub();
   test_memory_keeps_a_busy_track();
   test_memory_waits_for_the_block();
+  test_memory_leaves_the_slot_a_block_plays();
+  test_memory_counts_the_posted_slots();
+  test_memory_counts_the_posted_slots_random();
   test_memory_unused_buffers_first();
   test_memory_gives_back_an_erased_take();
   test_memory_opened_session();

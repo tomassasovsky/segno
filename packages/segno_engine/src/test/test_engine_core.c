@@ -21838,6 +21838,50 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+static void test_record_with_other_effects_waits_for_publication(void) {
+  printf("test_record_with_other_effects_waits_for_publication\n");
+  /* A take keeps its sound with effects in two planes, left and right (#1713).
+   * A press with another effects setting adds the two to the live slot, or
+   * drops them, one after the other, and a block that is running could find one
+   * and not the other. So the press waits for the block that empties the track,
+   * or that starts a take on it, as one that replaces them does. */
+  if (le_test_heard_force) return; /* no press changes them then */
+  for (int had = 0; had <= 1; ++had) {
+    for (int via = 0; via <= 2; ++via) { /* a Clear, an Undo, a first Record */
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, 4800) == LE_OK);
+      const le_record_image was = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f}, .heard_mask = (uint32_t)had};
+      const le_record_image other = {.revision = 2, .lane_mask = 1,
+                                     .gain = {1.0f}, .heard_mask = !had};
+      float out[2 * LOOP_N];
+      CHECK(le_engine_record_with_image(e, 0, &was) == LE_OK);
+      if (via < 2) {
+        process_const(e, .5f, LOOP_N, out);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        drain(e);
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+        CHECK((via == 0 ? le_engine_clear(e, 0) : le_engine_undo(e, 0)) == LE_OK);
+      }
+      const int32_t live = load_i32(&e->tracks[0].lanes[0].a_live);
+      float *l = NULL, *r = NULL, *l2 = NULL, *r2 = NULL;
+      CHECK(le_heard_planes(e, 0, 0, live, &l, &r) == had);
+      const uint64_t posted = e->commands_posted;
+      CHECK(le_engine_record_with_image(e, 0, &other) == LE_ERR_NOT_READY);
+      CHECK(e->commands_posted == posted);
+      CHECK(le_heard_planes(e, 0, 0, live, &l2, &r2) == had);
+      CHECK(l2 == l && r2 == r);
+      drain(e); /* that block is over */
+      if (via < 2) CHECK(le_engine_record_with_image(e, 0, &other) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+      CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
+                            &l, &r) == (via < 2 ? !had : had));
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* SEG-52: two empty tracks waiting on one count-in. The commit starts the
  * first, then the second start empties it again (close_active_capture) on the
  * same frame, with no command on that track to ticket. Record on it inside
@@ -42783,6 +42827,7 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_with_other_effects_waits_for_publication);
   SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
   SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
   SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);

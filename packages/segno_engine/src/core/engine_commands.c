@@ -165,7 +165,7 @@ void le_undo_remove(le_track* t, int32_t at, int32_t n) {
   le_undo_settle_peels(t);
 }
 
-/* The pool slot INDEX the next shadow acquisition on [t] selects, given the
+/* The pool slot INDEX the next shadow acquisition on [ch] selects, given the
  * history it will see: the first index that is neither the (shared) live index
  * nor named by the first `undo_count` / `redo_count` / `outstanding_count`
  * entries of the respective stacks. The same index names the snapshot in every
@@ -173,10 +173,17 @@ void le_undo_remove(le_track* t, int32_t at, int32_t n) {
  * track-level stacks plus lane 0's live index (all lanes share it). When every
  * index is in use, it names the slot of the oldest evictable undo entry and
  * stores that entry's stack position in *evict (else -1); -1 when nothing can
- * be freed. PURE: it evicts nothing and allocates nothing, so the capture
- * admission check in le_record_impl can preview exactly the slot the real
- * acquisition below will take, from the retained-history view that action
- * leaves behind, without a second selection policy.
+ * be freed. It evicts nothing and allocates nothing, so the capture admission
+ * check in le_record_impl can preview the slot the real acquisition below will
+ * take, from the retained-history view that action leaves behind, without a
+ * second selection policy.
+ *
+ * A slot that control has just taken from the callback is not free yet: the
+ * block that is running may still play it, and whoever gets it writes it, or
+ * gives it other buffers, at once (SEG-300, le_block_over). It is skipped until
+ * that block is over. A block can end between two calls, so a caller that has
+ * prepared for the slot takes that one (track_take_slot) and does not choose
+ * again.
  *
  * The LE_HIST_CLEAR skip is belt-and-braces, NOT a live path: a restore point
  * only sits on the undo stack while its track is EMPTY, and an EMPTY track
@@ -191,9 +198,12 @@ void le_undo_remove(le_track* t, int32_t at, int32_t n) {
  * PEEL entries (#1164) are evictable like LAYERs: losing one
  * costs a recovery step, never audio the track plays. A redo-side PEEL marker
  * names slot -1, which the `used` scan never matches, so it pins nothing. */
-static int track_select_slot(le_track* t, int undo_count, int redo_count,
-                             int outstanding_count, int* evict) {
+static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
+                             int redo_count, int outstanding_count,
+                             int* evict) {
   *evict = -1;
+  le_track* t = &engine->tracks[ch];
+  const uint64_t* ticket = engine->slot_ticket[ch];
   const int live = load_i32(&t->lanes[0].a_live);
   /* A Bounce in flight (#1202) names two slots no stack holds yet: the image
    * it installs and the live slot it files as history. */
@@ -211,36 +221,44 @@ static int track_select_slot(le_track* t, int undo_count, int redo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used) return i;
+    if (!used && le_block_over(engine, ticket[i])) return i;
   }
   for (int e = 0; e < undo_count; ++e) {
-    if (t->undo_stack[e].kind == LE_HIST_CLEAR) continue;
+    const le_hist_entry* h = &t->undo_stack[e];
+    if (h->kind == LE_HIST_CLEAR || !le_block_over(engine, ticket[h->slot])) {
+      continue;
+    }
     *evict = e;
-    return t->undo_stack[e].slot;
+    return h->slot;
   }
   return -1;
 }
 
-/* Acquires the slot track_select_slot names for the track's current stacks.
- * If the pool is full, evicts the oldest undo entry and reuses its slot (never
- * an audio-held one) — layers are fair game: losing the deepest one costs peel
- * depth and nothing else. Returns -1 only if nothing can be freed. Allocation
- * of the slot's buffers happens per lane in le_post_dub_shadows. An image the
- * slot held at a rate of its own is let go (SEG-288). */
-static int track_acquire_slot(le_engine* e, int32_t ch) {
+/* Takes the slot track_select_slot chose, with the entry to [evict]: when the
+ * pool is full the oldest undo entry goes and its slot is used again (never an
+ * audio-held one). Layers are fair game: losing the deepest one costs peel
+ * depth and nothing else. An image the slot held at a rate of its own is let go
+ * (SEG-288). */
+static void track_take_slot(le_engine* e, int32_t ch, int slot, int evict) {
   le_track* t = &e->tracks[ch];
-  int evict;
-  const int slot = track_select_slot(t, t->undo_count, t->redo_count,
-                                     t->outstanding_count, &evict);
   if (evict >= 0) {
     le_undo_remove(t, evict, 1);
     le_publish_undo_depth(t);
   }
   /* Handed out for new PCM: no key names it any more (a_src_key). */
-  if (slot >= 0) {
-    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
-    le_own_drop(e, ch, slot);
-  }
+  atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
+  le_own_drop(e, ch, slot);
+}
+
+/* Chooses a slot for the track's current stacks and takes it. Returns -1 only
+ * if nothing can be freed. Allocation of the slot's buffers happens per lane in
+ * le_post_dub_shadows. */
+static int track_acquire_slot(le_engine* e, int32_t ch) {
+  const le_track* t = &e->tracks[ch];
+  int evict;
+  const int slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
+                                     t->outstanding_count, &evict);
+  if (slot >= 0) track_take_slot(e, ch, slot, evict);
   return slot;
 }
 
@@ -782,7 +800,7 @@ static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
                           int redo_count, int immediate) {
   le_track* t = &e->tracks[ch];
   int evict;
-  const int slot = track_select_slot(t, t->undo_count, redo_count,
+  const int slot = track_select_slot(e, ch, t->undo_count, redo_count,
                                      t->outstanding_count, &evict);
   if (slot < 0) return 1; /* no slot to be had: the caller finds that out */
   const int64_t whole = le_shadow_bytes(e, ch, -1, frames, 0);
@@ -1829,12 +1847,13 @@ void le_engine_drain_events(le_engine* engine) {
     const int in_flight =
         atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire);
     /* Effective state, not raw a_state: a CLEAR / undo-to-empty pushed but not
-     * yet applied means this track is about to be EMPTY — pre-arming it would
-     * post a cap-sized slot straight into the clear's path (the same unacked
-     * window every control-side decision in this file guards with
-     * le_effective_state). */
-    const int recording = le_effective_state(t) == LE_TRACK_RECORDING;
-    if (in_flight) {
+     * yet applied means this track is about to be EMPTY — arming it would post
+     * a slot straight into the clear's path (the same unacked window every
+     * control-side decision in this file guards with le_effective_state). An
+     * overdub it ends still reads as in flight. */
+    const int32_t state = le_effective_state(t);
+    const int recording = state == LE_TRACK_RECORDING;
+    if (in_flight && state != LE_TRACK_EMPTY) {
       le_post_dub_shadows(engine, ch, LE_DUB_SHADOWS);
     } else if (recording &&
                le_capture_may_overdub(engine, ch,
@@ -2288,9 +2307,12 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
   le_track* t = &e->tracks[channel];
   const int live = load_i32(&t->lanes[0].a_live);
   /* Live and outstanding slots are excluded; history is not — the same
-   * selection le_record_impl previewed before admitting this preparation. */
+   * selection le_record_impl previewed before admitting this preparation. When
+   * a block has ended since, it may be a slot that waited for that block: the
+   * callback has let go of it, and nothing else had it meanwhile. */
   int evict;
-  const int shadow = track_select_slot(t, 0, 0, t->outstanding_count, &evict);
+  const int shadow =
+      track_select_slot(e, channel, 0, 0, t->outstanding_count, &evict);
   if (shadow < 0) return -1;
   const int slots[2] = {live, shadow};
   const int lanes = le_lanes_active(t);
@@ -2388,6 +2410,10 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     if (--missing + t->outstanding_count <= going) return 0;
   }
   unsigned char used[LE_POOL_SLOTS] = {0};
+  for (int i = 0; i < LE_POOL_SLOTS; ++i) {
+    /* This block may still play it: not free yet, as in track_select_slot. */
+    if (!le_block_over(e, e->slot_ticket[channel][i])) used[i] = 2;
+  }
   used[load_i32(&t->lanes[0].a_live)] = 2;
   for (int i = 0; i < t->outstanding_count; ++i)
     used[t->outstanding_slots[i]] = 2;
@@ -2909,9 +2935,9 @@ static int32_t le_record_preflight(le_engine* e, int channel,
 static int le_capture_prep_touches_pcm(const le_engine* e, le_track* t, int zero,
                                        int shadow, int32_t shadow_frames,
                                        uint32_t heard_mask) {
-  /* The take's heard image (#1713) replaces planes the same way. */
-  if (le_heard_capture_replaces((le_engine*)e, (int32_t)(t - e->tracks),
-                                heard_mask, zero)) {
+  /* The take's heard image (#1713) changes planes the same way. */
+  if (le_heard_capture_changes((le_engine*)e, (int32_t)(t - e->tracks),
+                               heard_mask, zero)) {
     return 1;
   }
   /* So is an image at a rate of its own (le_prepare_live_buffers). */
@@ -3112,6 +3138,14 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * (test_record_image_grid_clear_is_in_capture_batch). Cancellations (a
    * second press on a pending arm) prepare nothing and are exempt.
    *
+   * The same goes for the shadow slots that are posted (SEG-300). The
+   * preparation takes them all back (le_begin_empty_capture), which is right
+   * when this press starts a take, since the callback drops its slots then. But
+   * behind another start it is applied as the end of that take, and the
+   * callback would keep a slot that nothing here counts any more: it would be
+   * handed out again, or freed under the callback. A press with an internal
+   * CLEAR ahead of it is safe, because the CLEAR drops them.
+   *
    * Residual: emptyings the audio thread decides on its own have no command
    * of their own to ticket; the ticket then dates from the command that
    * scheduled them, so the firing block itself is not fenced. One is a
@@ -3126,7 +3160,9 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
    * take is refused as switch bounce — the take keeps recording and the host
    * drops its retry silently — where it used to become a void finish. Within
    * one block only bounce produces two presses (the pedal debounce is longer).
-   * Without a master nothing is touched, so it is still admitted. */
+   * Without a master, and with no shadow slot posted, nothing is touched, so
+   * it is still admitted. */
+  const int clear = redefine_grid && (has_master || t->cancel_pending);
   if (st == LE_TRACK_EMPTY &&
       !(engine->armed[channel] && load_i32(&t->a_pending) &&
         (sound_arm || quantized_arm || handoff_arm))) {
@@ -3141,24 +3177,25 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       int evict;
       if (image) {
         /* le_prepare_image_capture: live + outstanding excluded, history not. */
-        shadow = track_select_slot(t, 0, 0, t->outstanding_count, &evict);
+        shadow = track_select_slot(engine, channel, 0, 0, t->outstanding_count,
+                                   &evict);
       } else if (!sound_arm && !quantized_arm && !handoff_arm) {
         /* le_post_dub_shadows after RECORD: redo and outstanding are gone by
          * then (le_begin_empty_capture); the undo stack survives unless the
          * grid-redefining clear resets it or it is erased-take history that
          * le_drop_clear_history drops. Deferred primitive arms allocate their
          * shadow later, through the drain, so they prepare none now. */
-        const int history =
-            (redefine_grid && (has_master || t->cancel_pending)) ||
-                    t->clear_restore_pending || le_history_is_cleared(t)
-                ? 0
-                : t->undo_count;
-        shadow = track_select_slot(t, history, 0, 0, &evict);
+        const int history = clear || t->clear_restore_pending ||
+                                    le_history_is_cleared(t)
+                                ? 0
+                                : t->undo_count;
+        shadow = track_select_slot(engine, channel, history, 0, 0, &evict);
         shadow_frames = le_layer_slot_frames(engine, le_track_settled_len(t));
       }
     }
-    if (le_capture_prep_touches_pcm(engine, t, zero, shadow, shadow_frames,
-                                    image ? image->heard_mask : 0u) &&
+    if (((t->outstanding_count > 0 && !clear) ||
+         le_capture_prep_touches_pcm(engine, t, zero, shadow, shadow_frames,
+                                     image ? image->heard_mask : 0u)) &&
         !(load_i32(&t->a_state) == LE_TRACK_EMPTY &&
           t->empty_command <= atomic_load_explicit(&engine->a_commands_published,
                                                    memory_order_acquire))) {
@@ -3173,7 +3210,6 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
         engine->armed[channel] && load_i32(&t->a_pending);
     const int prearm = image && !cancelling_arm &&
         le_capture_may_overdub(engine, channel, capture_has_master);
-    const int clear = redefine_grid && (has_master || t->cancel_pending);
     /* A primitive start also posts one unmute a lane
      * (le_begin_empty_capture); its shadow is optional. Checked before any
      * history edit, so a press the ring cannot take changes nothing. */
@@ -4623,8 +4659,9 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
   /* Allocate every lane's buffer before the selection may evict the oldest
    * evictable entry, so an out-of-memory refusal changes nothing. */
   int evict;
-  const int32_t slot = track_select_slot(t, t->undo_count, t->redo_count,
-                                         t->outstanding_count, &evict);
+  const int32_t slot =
+      track_select_slot(e, channel, t->undo_count, t->redo_count,
+                        t->outstanding_count, &evict);
   if (slot < 0) return LE_ERR_CAPACITY;
   const int32_t want = le_layer_slot_frames(e, len);
   const int32_t lanes = le_lanes_active(t);
@@ -4647,8 +4684,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
                                       &hfresh[l][0], &hfresh[l][1]);
     }
   }
-  if (failed || track_acquire_slot(e, channel) != slot) {
-    /* the same pure selection, applied, or out of memory */
+  if (failed) { /* out of memory */
     for (int32_t l = 0; l < lanes; ++l) {
       le_rt_free(fresh[l]);
       le_rt_free(hfresh[l][0]);
@@ -4656,6 +4692,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
     }
     return LE_ERR_INVALID;
   }
+  track_take_slot(e, channel, slot, evict);
   for (int32_t l = 0; l < lanes; ++l) {
     if (fresh[l] != NULL) {
       le_free_audio_buffer(e, t->lanes[l].pool[slot]);
@@ -4781,7 +4818,7 @@ static void le_take_snap_collect(le_engine* e) {
     if (n > 0 && le_heard_has(e, ch, l, live) && !(heard & (1u << l))) return;
   }
   int evict;
-  const int32_t slot = track_select_slot(t, t->undo_count, t->redo_count,
+  const int32_t slot = track_select_slot(e, ch, t->undo_count, t->redo_count,
                                          t->outstanding_count, &evict);
   if (slot < 0) return;
   const int32_t want = le_layer_slot_frames(e, P);
@@ -4800,7 +4837,7 @@ static void le_take_snap_collect(le_engine* e) {
                                       &hfresh[l][0], &hfresh[l][1]);
     }
   }
-  if (failed || track_acquire_slot(e, ch) != slot) {
+  if (failed) {
     for (int32_t l = 0; l < lanes; ++l) {
       le_rt_free(fresh[l]);
       le_rt_free(hfresh[l][0]);
@@ -4808,6 +4845,7 @@ static void le_take_snap_collect(le_engine* e) {
     }
     return;
   }
+  track_take_slot(e, ch, slot, evict);
   for (int32_t l = 0; l < lanes; ++l) {
     if (fresh[l] != NULL) {
       le_free_audio_buffer(e, t->lanes[l].pool[slot]);

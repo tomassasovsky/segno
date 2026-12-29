@@ -44,9 +44,6 @@ const char* __tsan_default_suppressions(void) {
       "race:le_length_build_buffer\n"
       /* A sequence lock: a copy the callback wrote into is thrown away. */
       "race:le_heard_tail_build\n"
-      /* The effects image of a new take is swapped in on an emptied track,
-       * while the block that is running may still play or write the old one. */
-      "race:le_heard_alloc\n"
       /* Two takes cancelled within one block: control may take the first
        * one's report for the second's. */
       "race:le_fold_finish_held\n"
