@@ -493,11 +493,12 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
-                                                  int32_t marker_count) {
+                                                  int32_t marker_count,
+                                                  const le_sampler_warp* warp) {
   le_sampler* d = (le_sampler*)instance_at(engine, LE_INST_DEVICE_SAMPLER, slot, chain);
   if (d == NULL) return LE_ERR_INVALID;
   return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
-                                              sample_rate, markers, marker_count));
+                                              sample_rate, markers, marker_count, warp));
 }
 
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot,

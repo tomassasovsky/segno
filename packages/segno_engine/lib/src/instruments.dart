@@ -42,6 +42,93 @@ const int kSamplerFramesMax = LE_SAMPLER_FRAMES_MAX;
 /// The most transient markers one zone's sample holds.
 const int kSamplerMarkersMax = LE_SAMPLER_MARKERS_MAX;
 
+/// The most warp markers one zone holds.
+const int kSamplerWarpPointsMax = LE_SAMPLER_WARP_POINTS_MAX;
+
+/// How a warped zone follows the song's tempo, in the native
+/// `le_sampler_warp_mode` order.
+enum SampleWarpMode {
+  /// In segments, each at the note's pitch.
+  beats,
+
+  /// By the speed the sample is read at, whatever the note.
+  rePitch,
+}
+
+/// What fills the time a segment leaves when the song is slower than the
+/// sample, in the native `le_sampler_warp_repeat` order.
+enum SampleWarpRepeat {
+  /// Silence.
+  off,
+
+  /// The segment's second half, over again.
+  forward,
+
+  /// The segment's second half, back and forth.
+  backAndForth,
+}
+
+/// How a zone's sample follows the song's tempo.
+@immutable
+final class InstrumentSampleWarp {
+  /// A warp whose [frames] fall on [beats].
+  const new({
+    required this.mode,
+    required this.frames,
+    required this.beats,
+    this.repeat = SampleWarpRepeat.off,
+    this.grid = 0,
+    this.envelope = 1,
+    this.onsets = const [],
+  });
+
+  /// How it follows.
+  final SampleWarpMode mode;
+
+  /// What fills the time a segment leaves.
+  final SampleWarpRepeat repeat;
+
+  /// A segment's length in beats, or 0 for one from each of [onsets] to
+  /// the next.
+  final double grid;
+
+  /// 0..1: how long a segment takes to die away, or 1 to hold its level.
+  final double envelope;
+
+  /// The warp markers, 2 to [kSamplerWarpPointsMax]: frames, ascending.
+  final List<double> frames;
+
+  /// The beat each of [frames] falls on, ascending.
+  final List<double> beats;
+
+  /// Where the sample's notes and hits start, frames, ascending within the
+  /// sample.
+  final List<int> onsets;
+
+  /// Whether the engine takes the warp for a sample of [length] frames.
+  bool isValidFor(int length) =>
+      frames.length >= 2 &&
+      frames.length <= kSamplerWarpPointsMax &&
+      frames.length == beats.length &&
+      _ascending(frames) &&
+      _ascending(beats) &&
+      grid >= 0 &&
+      grid <= 64 &&
+      envelope >= 0 &&
+      envelope <= 1 &&
+      onsets.length <= kSamplerMarkersMax &&
+      _ascending(onsets) &&
+      (onsets.isEmpty || (onsets.first >= 0 && onsets.last <= length));
+
+  static bool _ascending(List<num> values) {
+    for (var i = 0; i < values.length; i++) {
+      if (!values[i].isFinite) return false;
+      if (i > 0 && values[i] <= values[i - 1]) return false;
+    }
+    return true;
+  }
+}
+
 /// One zone a sample player plays: its [kSamplerZoneSettings] settings in
 /// the zone order (`le_sampler_zone_setting`), its sample, interleaved,
 /// in exactly one of [int16] and [float32], and the sample's transient
@@ -56,6 +143,7 @@ final class InstrumentSampleZone {
     this.int16,
     this.float32,
     this.markers = const [],
+    this.warp,
   });
 
   /// The zone's settings, [kSamplerZoneSettings] of them.
@@ -78,18 +166,23 @@ final class InstrumentSampleZone {
   /// them.
   final List<int> markers;
 
+  /// How the sample follows the song's tempo, unless the device plays it
+  /// backward; null plays it as it is.
+  final InstrumentSampleWarp? warp;
+
   /// The sample's frames.
   int get frames => (int16?.length ?? float32?.length ?? 0) ~/ channels;
 
   /// Whether the engine takes the zone: its settings all finite and of the
-  /// right count, one sample of whole frames, 1 or 2 channels, a rate, and
-  /// markers in order within the sample.
+  /// right count, one sample of whole frames, 1 or 2 channels, a rate,
+  /// markers in order within the sample, and a [warp] it can follow.
   bool get isValid {
     return settings.length == kSamplerZoneSettings &&
         settings.every((v) => v.isFinite) &&
         sampleRate > 0 &&
         sampleRate < 1e7 &&
-        _sampleValid(int16, float32, channels, markers);
+        _sampleValid(int16, float32, channels, markers) &&
+        (warp?.isValidFor(frames) ?? true);
   }
 }
 

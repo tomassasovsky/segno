@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ableton_preset/src/sample_analysis.dart';
 import 'package:path/path.dart' as p;
 
 /// One sample a preset plays, decoded: its frames, channel after channel
@@ -15,6 +16,7 @@ final class LiveSample {
     this.int16,
     this.float32,
     this.markers = const [],
+    this.onsets = const [],
   }) : assert((int16 == null) != (float32 == null), 'one of the two');
 
   /// 1 or 2.
@@ -33,6 +35,11 @@ final class LiveSample {
   /// 0..[frames], from the analysis file Live keeps beside it; empty when
   /// there is none.
   final List<int> markers;
+
+  /// Where the sample's notes and hits start, frames in ascending order
+  /// within 0..[frames], from the same file: a sample stretched to the
+  /// tempo is cut there. Empty when there is none.
+  final List<int> onsets;
 
   /// How many frames the sample holds.
   int get frames => (int16?.length ?? float32!.length) ~/ channels;
@@ -122,8 +129,8 @@ final class LiveSamples {
   }
 
   /// The sample a preset names [relativePath], with the markers of its
-  /// analysis file ([markersOf]), or null when [folder] does not hold it or
-  /// it is not a file [decode] reads.
+  /// analysis file ([markersOf]) and its onsets, or null when [folder] does
+  /// not hold it or it is not a file [decode] reads.
   Future<LiveSample?> read(String relativePath) async {
     final parts = partsOf(relativePath);
     if (parts == null) return null;
@@ -132,27 +139,28 @@ final class LiveSamples {
       if (await file.length() > maxFileBytes) return null;
       final sample = decode(await file.readAsBytes());
       if (sample == null) return null;
-      final markers = await _markersBeside(file, sample.frames);
-      if (markers.isEmpty) return sample;
+      final analysis = await _analysisBeside(file);
+      if (analysis == null) return sample;
       return LiveSample(
         channels: sample.channels,
         sampleRate: sample.sampleRate,
         int16: sample.int16,
         float32: sample.float32,
-        markers: markers,
+        markers: markersOf(analysis, sample.frames),
+        onsets: readOnsets(analysis, sample.frames),
       );
     } on FileSystemException {
       return null;
     }
   }
 
-  static Future<List<int>> _markersBeside(File file, int frames) async {
+  static Future<Uint8List?> _analysisBeside(File file) async {
     final analysis = analysisOf(file);
     try {
-      if (await analysis.length() > maxFileBytes) return const [];
-      return markersOf(await analysis.readAsBytes(), frames);
+      if (await analysis.length() > maxFileBytes) return null;
+      return await analysis.readAsBytes();
     } on FileSystemException {
-      return const [];
+      return null;
     }
   }
 

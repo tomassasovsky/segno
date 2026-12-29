@@ -282,9 +282,55 @@ int32_t le_sampler_begin_samples(le_sampler* d) {
   return d->building != NULL ? 0 : -2;
 }
 
+/* Whether a sample of `frames` frames can be warped by `w`. */
+static int warp_valid(const le_sampler_warp* w, int32_t frames) {
+  if (w->mode < 0 || w->mode >= LE_SAMPLER_WARP_MODES || w->repeat < 0 ||
+      w->repeat >= LE_SAMPLER_WARP_REPEATS || !(w->grid >= 0.0 && w->grid <= 64.0) ||
+      !(w->envelope >= 0.0f && w->envelope <= 1.0f) || w->point_count < 2 ||
+      w->point_count > LE_SAMPLER_WARP_POINTS_MAX || w->frames == NULL || w->beats == NULL ||
+      w->onset_count < 0 || w->onset_count > LE_SAMPLER_MARKERS_MAX ||
+      (w->onset_count > 0 && w->onsets == NULL)) {
+    return 0;
+  }
+  for (int32_t i = 0; i < w->point_count; ++i) {
+    if (!isfinite(w->frames[i]) || !isfinite(w->beats[i])) return 0;
+    if (i > 0 && !(w->frames[i] > w->frames[i - 1] && w->beats[i] > w->beats[i - 1])) return 0;
+  }
+  for (int32_t i = 0; i < w->onset_count; ++i) {
+    if (w->onsets[i] < 0 || w->onsets[i] > frames) return 0;
+    if (i > 0 && w->onsets[i] <= w->onsets[i - 1]) return 0;
+  }
+  return 1;
+}
+
+/* The zone's warp, its arrays copied to `at`. */
+static void warp_take(le_smp_zone* z, const le_sampler_warp* w, double* at) {
+  le_smp_warp* t = &z->warp;
+  t->mode = w == NULL ? -1 : w->mode;
+  if (w == NULL) return;
+  const size_t points = (size_t)w->point_count;
+  memcpy(at, w->frames, points * sizeof(double));
+  memcpy(at + points, w->beats, points * sizeof(double));
+  int32_t* onsets = (int32_t*)(at + 2 * points);
+  if (w->onset_count > 0) memcpy(onsets, w->onsets, (size_t)w->onset_count * sizeof(int32_t));
+  t->repeat = w->repeat;
+  t->grid = w->grid;
+  t->envelope = w->envelope;
+  t->frame = at;
+  t->beat = at + points;
+  t->n = w->point_count;
+  t->onsets = onsets;
+  t->onset_n = w->onset_count;
+  t->marks = z->marks;
+  t->mark_n = z->mark_n;
+  t->frames = z->frames;
+  t->rate = z->rate;
+}
+
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
-                              double sample_rate, const int32_t* markers, int32_t marker_count) {
+                              double sample_rate, const int32_t* markers, int32_t marker_count,
+                              const le_sampler_warp* warp) {
   if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
       frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
       !(sample_rate > 0.0 && sample_rate < 1e7) || marker_count < 0 ||
@@ -297,13 +343,18 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
   for (int32_t i = 0; i < marker_count; ++i) {
     if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return -1;
   }
+  if (warp != NULL && !warp_valid(warp, frames)) return -1;
   le_smp_set* s = d->building;
   if (s->count >= LE_SAMPLER_ZONES_MAX) return -1;
   const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  /* the channels, then the markers at a 4-byte boundary */
+  /* the channels, then the markers at a 4-byte boundary, then the warp's
+   * arrays at an 8-byte one */
   const size_t marks_at = (span * (size_t)channels * elem + 3) & ~(size_t)3;
-  void* mem = calloc(marks_at + (size_t)marker_count * sizeof(int32_t), 1);
+  const size_t warp_at = (marks_at + (size_t)marker_count * sizeof(int32_t) + 7) & ~(size_t)7;
+  const size_t warp_size = warp == NULL ? 0
+      : (size_t)warp->point_count * 2 * sizeof(double) + (size_t)warp->onset_count * sizeof(int32_t);
+  void* mem = calloc(warp_at + warp_size, 1);
   if (mem == NULL) return -2;
   le_smp_zone* z = &s->zones[s->count];
   memset(z, 0, sizeof(*z));
@@ -333,6 +384,7 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
   if (marker_count > 0) memcpy(marks, markers, (size_t)marker_count * sizeof(int32_t));
   z->marks = marks;
   z->mark_n = marker_count;
+  warp_take(z, warp, (double*)((char*)mem + warp_at));
   s->count++;
   return 0;
 }
@@ -1180,6 +1232,26 @@ static void loop_set(le_smp_voice* v, double ls, double le, double xf, int32_t m
 static void set_detune(le_smp_voice* v, double m);
 static double detune_ratio(float cents);
 
+/* The song's tempo and the note's pitch, at most 48 semitones from the
+ * sample's own, for a warped zone's player. */
+static le_smp_warp_clock warp_clock(const le_sampler* d, const le_smp_voice* v) {
+  const double out = (double)d->sample_rate, unit = v->zone->rate / out;
+  const le_smp_warp_clock c = {
+      .beats = (double)d->bpm / 60.0 / out,
+      .ratio = fmin(fmax(v->ratio, unit * 0.0625), unit * 16.0),
+      .output = out,
+  };
+  return c;
+}
+
+/* A warped note starts at `from`, up to its loop's end or its own. */
+static void warp_start(const le_sampler* d, le_smp_voice* v, double from) {
+  const le_smp_warp* w = &v->zone->warp;
+  const le_smp_warp_clock c = warp_clock(d, v);
+  const double stop = v->loop ? v->sl_end + 1.0 - v->warp_fade : (double)v->stop_at / FRAC_ONE;
+  le_smp_stretch_start(&v->stretch, w, &c, from, le_smp_warp_beat(w, stop));
+}
+
 /* The note's start, its end (1 ms early with no loop, so its last ms fades
  * out) and its sustain and release loops, from Simpler's region or the
  * zone's own. A zone that starts inside its sustain loop plays at the
@@ -1240,6 +1312,9 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
     }
   }
   v->stop_at = fixed(stop);
+  /* a sample played backward is not warped */
+  v->warped = z->warp.mode >= 0 && !rev;
+  if (v->warped) warp_start(d, v, start);
 }
 
 /* ---- the readers ---- */
@@ -1737,7 +1812,12 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
     const double last = (double)(z->frames - 1);
     const double s0 = fmin(fmax((double)z->z[LE_SMP_ZONE_START], 0.0), last);
     const double s1 = fmin(fmax((double)z->z[LE_SMP_ZONE_END], s0), last);
-    one_start(d, &v->one, s1 - s0, v->ratio);
+    if (v->warped) {
+      const double beats = le_smp_warp_beat(&z->warp, s1) - le_smp_warp_beat(&z->warp, s0);
+      one_start(d, &v->one, beats / warp_clock(d, v).beats, 1.0);
+    } else {
+      one_start(d, &v->one, s1 - s0, v->ratio);
+    }
   }
   if (vi(d, LE_SMP_FILTER_ON)) voice_filter_tick(d, v);
   voice_gains(d, v, &v->gl, &v->gr);
@@ -2425,11 +2505,55 @@ static void loop_wrap(const le_sampler* d, le_smp_voice* v) {
   }
 }
 
+/* A warped note one sample on. Its loop starts over at its end, as a new
+ * note would (from the second time, the loop's crossfade earlier). Returns 1
+ * when it has ended. */
+static int warp_advance(le_sampler* d, le_smp_voice* v) {
+  le_smp_stretch* s = &v->stretch;
+  const le_smp_warp_clock c = warp_clock(d, v);
+  const double over = s->now + c.beats - s->stop;
+  if (over >= 0.0) {
+    if (v->loop) {
+      const double from = v->sl_start - v->warp_fade;
+      v->warp_fade = v->loop_fade;
+      warp_start(d, v, from);
+      s->now += over;
+      return 0;
+    }
+    if (v->stop_fade) steal_envelope(d, v);
+    v->stop_fade = 0;
+    const double end = le_smp_warp_beat(&v->zone->warp, (double)v->end_at / FRAC_ONE);
+    if (end <= s->now + c.beats) return 1;
+    s->stop = end;
+    s->ended = 0;
+  }
+  le_smp_stretch_step(s, &v->zone->warp, &c);
+  return 0;
+}
+
+/* A warped note's frame: its two readers, crossfading, at its segment's
+ * level. */
+static void read_warped(le_smp_voice* v, int stereo, float fm, float* l, float* r) {
+  const le_smp_stretch* s = &v->stretch;
+  const float in = s->rd.gain * s->fade * s->env;
+  read_frame(v, s->rd.pos, 2, stereo, fm, l, r);
+  *l = *l * in;
+  *r = *r * in;
+  if (s->fade_left > 0) {
+    const float out = s->tail.gain * (1.0f - s->fade) * s->env;
+    float tl, tr;
+    read_frame(v, s->tail.pos, 2, stereo, fm, &tl, &tr);
+    *l = *l + tl * out;
+    *r = *r + tr * out;
+  }
+}
+
 /* The readers one sample on: the loop wraps (and starts its crossfade),
  * the overshoot carried; 1 ms before the sample's end the envelope's
  * steal fade starts, and at the end the voice ends. Returns 1 when it has
  * ended. */
 static int voice_advance(le_sampler* d, le_smp_voice* v) {
+  if (v->warped) return warp_advance(d, v);
   v->rd.pos += v->inc;
   if (v->detune_held && (v->reverse ? v->rd.pos <= v->detune_end : v->rd.pos >= v->detune_end)) {
     v->detune_held = 0;
@@ -2514,7 +2638,8 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
     }
     /* the sample */
     float xl, xr;
-    read_frame(v, v->rd.pos, mode, stereo, fmk, &xl, &xr);
+    if (v->warped) read_warped(v, stereo, fmk, &xl, &xr);
+    else read_frame(v, v->rd.pos, mode, stereo, fmk, &xl, &xr);
     if (v->xfade_left > 0) {
       float tl, tr;
       read_frame(v, v->tail.pos, mode, stereo, fmk, &tl, &tr);
