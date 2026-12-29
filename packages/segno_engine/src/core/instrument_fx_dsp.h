@@ -41,6 +41,10 @@ extern const le_inst_fx le_ifx_auto_filter;
 extern const le_inst_fx le_ifx_old_auto_filter;
 extern const le_inst_fx le_ifx_multiband;
 extern const le_inst_fx le_ifx_grain_delay;
+extern const le_inst_fx le_ifx_erosion;
+extern const le_inst_fx le_ifx_tube;
+extern const le_inst_fx le_ifx_vinyl;
+extern const le_inst_fx le_ifx_gate;
 
 static inline float fx_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -123,6 +127,41 @@ static inline float fx_biquad_run(const fx_biquad* f, float* z, float x) {
   z[3] = z[2];
   z[2] = y;
   return y;
+}
+
+/* The same, each product rounded together with the sum it joins: near the
+ * bottom of the spectrum the difference is heard. */
+static inline float fx_biquad_fused(const fx_biquad* f, float* z, float x) {
+  float y = fmaf(f->b2, z[1], fmaf(f->b0, x, f->b1 * z[0]));
+  y = fmaf(-f->a2, z[3], fmaf(-f->a1, z[2], y));
+  z[1] = z[0];
+  z[0] = x;
+  z[3] = z[2];
+  z[2] = y;
+  return y;
+}
+
+/* A second-order band-pass `octaves` wide at `hz`, which it leaves as loud. */
+static inline fx_biquad fx_band_design(float hz, float octaves, float rate) {
+  const float w = fminf(hz * 6.2831855f * (1.0f / rate), 2.984513f);
+  const float s = le_sinf(w);
+  const float h = le_sinhf(octaves * 0.3465736f * w / s) * s;
+  const float n = 1.0f / (h + 1.0f);
+  return (fx_biquad){
+      .b0 = h * n, .b2 = -(h * n), .a1 = le_cosf(w) * -2.0f * n, .a2 = (1.0f - h) * n};
+}
+
+/* A sine `p` 512ths of a turn in, on a line between them. */
+static inline float fx_sine(float p) {
+  const int32_t i = (int32_t)p;
+  const float a = le_sinf((float)i * 0.012271847f);
+  return a + (le_sinf((float)(i + 1) * 0.012271847f) - a) * (p - (float)i);
+}
+
+/* From 0 to 1; `state` starts anywhere but at 0. */
+static inline float fx_random(int32_t* state) {
+  *state = (int32_t)((int64_t)*state * 48271 % 2147483647);
+  return (float)*state / 2147483648.0f;
 }
 
 /* The Bessel function a Kaiser window is made of, I0. Not on the audio thread. */

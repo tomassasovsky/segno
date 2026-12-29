@@ -283,7 +283,19 @@ enum InstrumentEffect {
   multibandDynamics(LE_INST_FX_MULTIBAND),
 
   /// Grain Delay (`le_ifx_grain_delay_param`).
-  grainDelay(LE_INST_FX_GRAIN_DELAY);
+  grainDelay(LE_INST_FX_GRAIN_DELAY),
+
+  /// Erosion (`le_ifx_erosion_param`).
+  erosion(LE_INST_FX_EROSION),
+
+  /// Dynamic Tube (`le_ifx_tube_param`).
+  dynamicTube(LE_INST_FX_TUBE),
+
+  /// Vinyl Distortion (`le_ifx_vinyl_param`).
+  vinylDistortion(LE_INST_FX_VINYL),
+
+  /// Gate (`le_ifx_gate_param`).
+  gate(LE_INST_FX_GATE);
 
   new(this.id);
 
@@ -318,6 +330,10 @@ enum InstrumentEffect {
     oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
     multibandDynamics => le_ifx_multiband_param.LE_IFX_MBD_PARAMS.value,
     grainDelay => le_ifx_grain_delay_param.LE_IFX_GDL_PARAMS.value,
+    erosion => le_ifx_erosion_param.LE_IFX_ERO_PARAMS.value,
+    dynamicTube => le_ifx_tube_param.LE_IFX_TUB_PARAMS.value,
+    vinylDistortion => le_ifx_vinyl_param.LE_IFX_VNL_PARAMS.value,
+    gate => le_ifx_gate_param.LE_IFX_GAT_PARAMS.value,
   };
 }
 
