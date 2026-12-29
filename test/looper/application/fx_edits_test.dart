@@ -320,6 +320,21 @@ void main() {
       expect(chain(other), [pedal('b')]);
     });
 
+    test('is refused at once when nothing was written, also while the audio '
+        'stands still', () async {
+      engine.hold();
+      put([pedal('a')]);
+      expect(
+        await edits
+            .replaceBoard([address])
+            .timeout(const Duration(seconds: 1))
+            .then((result) => result.status),
+        refused,
+      );
+      engine.callback();
+      expect(chain(), [pedal('a')]);
+    });
+
     test('comes back whole when the last edit of one chain is still on its '
         'way', () async {
       put([pedal('a')]);

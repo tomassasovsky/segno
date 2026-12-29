@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer';
+import 'dart:math';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_link_client/console_link_client.dart';
@@ -99,6 +101,7 @@ class ConsoleRepository {
 
   /// How often in a row the token could not be read.
   int _unread = 0;
+  String? _spareInstallId;
   Timer? _retry;
   Timer? _silence;
   Timer? _lost;
@@ -231,7 +234,9 @@ class ConsoleRepository {
   /// [kMaxDeviceNameLength] characters.
   ///
   /// Throws: a [LinkException] when the console refuses or is not there, a
-  /// [TokenStoreException] when this device can keep no id for itself.
+  /// [TokenStoreException] when this device can keep no id for itself. One that
+  /// can no longer read its pairing gets an id until the app ends, or it could
+  /// never pair again.
   Future<void> pair(
     ConsoleAddress address, {
     required String code,
@@ -241,7 +246,7 @@ class ConsoleRepository {
       address,
       code: code,
       deviceName: _shortened(deviceName),
-      installId: await _tokens.installId(),
+      installId: await _installId(),
     );
     await _known.keepToken(consoleId, token);
     await _known.load();
@@ -357,6 +362,18 @@ class ConsoleRepository {
         ? ConsoleRefusal.appTooOld
         : ConsoleRefusal.consoleTooOld,
   );
+
+  Future<String> _installId() async {
+    try {
+      return await _tokens.installId();
+    } on TokenStoreException {
+      if (_unread <= _maxUnread) rethrow;
+      final random = Random.secure();
+      return _spareInstallId ??= base64Url.encode([
+        for (var i = 0; i < 18; i++) random.nextInt(256),
+      ]);
+    }
+  }
 
   // Trying.
 

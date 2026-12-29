@@ -2022,7 +2022,7 @@ class PerformanceRepository {
       'events.log',
       for (final part in parts)
         if (part.stream < PerfTarget.rawStreamBase) part.file,
-      if (stemsRendered(dir)) ...[
+      if (_hasEveryStem(dir)) ...[
         _stemIndex,
         for (final folder in const ['stems/wet', 'stems/dry'])
           ..._wavsIn(dir, folder),
@@ -2037,11 +2037,9 @@ class PerformanceRepository {
 
   static const String _stemIndex = 'stems/stems.json';
 
-  /// Whether the take in [dir] has all its stems: the index of its last render,
-  /// `stems/stems.json`, is there (#1824) and says that none was lost. Another
-  /// take renders again ([renderStems]): one from before the lanes had stems
-  /// of their own, and one whose render ran out of room.
-  bool stemsRendered(String dir) {
+  /// Whether the last render of the take in [dir] lost no stem. One that lost
+  /// some still writes its index, with what there is ([stemsRendered]).
+  bool _hasEveryStem(String dir) {
     if (!_isDirectory('$dir/stems') || _fileBytes('$dir/$_stemIndex') == null) {
       return false;
     }
@@ -2302,13 +2300,18 @@ class PerformanceRepository {
   /// a take whose stems are coming from one that has none.
   String? get renderingTake => rendering ? _renderDir : null;
 
+  /// Whether the take in [dir] has rendered stems: the render's index,
+  /// `stems/stems.json`, is there (#1824). A take rendered before the lanes
+  /// had their own stems has none, and renders again ([renderStems]).
+  bool stemsRendered(String dir) => File('$dir/stems/stems.json').existsSync();
+
   /// Renders the stems of the finished take in [dir] in the engine's render
   /// slot, as its finalize does, and waits for the render: polled every
   /// [poll], [onProgress] told its fraction done, and stopped (the render
   /// cancelled, removing what it had begun) as soon as [cancelled] says so.
-  /// Returns whether the take has stems afterwards, those it could render:
-  /// false when the render could not start (the slot is busy), read no
-  /// manifest, was cancelled, or wrote no index.
+  /// Returns whether the take has its stems afterwards: false when the
+  /// render could not start (the slot is busy), read no manifest, was
+  /// cancelled, or wrote no index.
   Future<bool> renderStems(
     String dir, {
     bool Function()? cancelled,
@@ -2319,9 +2322,7 @@ class PerformanceRepository {
     _notifyCapturesChanged();
     while (true) {
       final progress = renderProgress;
-      if (progress.done) {
-        return !progress.failed && File('$dir/$_stemIndex').existsSync();
-      }
+      if (progress.done) return !progress.failed && stemsRendered(dir);
       if (cancelled?.call() ?? false) {
         _engine.renderCancel();
         return false;

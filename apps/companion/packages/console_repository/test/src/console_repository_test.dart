@@ -449,6 +449,41 @@ void main() {
         });
       });
 
+      test('links until the app ends on a device that can never read its '
+          'secrets again', () {
+        inFakeTime((rig) {
+          final tokens = _MockTokenStore();
+          when(() => tokens.read(any())).thenThrow(const TokenStoreException());
+          when(tokens.installId).thenThrow(const TokenStoreException());
+          // It takes a secret, and does not give it back.
+          when(() => tokens.write(any(), any())).thenAnswer((_) async {});
+          unawaited(rig.app.close());
+          final app = rig.app = ConsoleRepository(
+            link: rig.network,
+            discovery: rig.discovery,
+            tokens: tokens,
+            documents: rig.documents,
+            version: '0.1.0',
+            language: () => 'en',
+            now: () => rig.now,
+          );
+          unawaited(app.load());
+          rig.wait(400);
+          // It can be over soon, so the id of this device is not given up yet.
+          expect(
+            app.pair(home, code: '123456', deviceName: 'Tablet'),
+            throwsA(isA<TokenStoreException>()),
+          );
+          rig.wait(10000);
+          expect(app.state.refusal, ConsoleRefusal.unreadable);
+
+          unawaited(app.pair(home, code: '123456', deviceName: 'Tablet'));
+          rig.wait(400);
+          expect(app.state.link, ConsoleLinkStatus.online);
+          expect(app.state.refusal, isNull);
+        });
+      });
+
       test('links until the app ends when nothing can be kept', () {
         inFakeTime((rig) {
           final tokens = _MockTokenStore();

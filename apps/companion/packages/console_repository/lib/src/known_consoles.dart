@@ -93,6 +93,8 @@ class KnownConsoles {
   Future<void> keepToken(String id, String token) async {
     try {
       await _tokens.write(id, token);
+      // A broken store can take what it does not give back.
+      await _tokens.read(id);
       _unkept.remove(id);
     } on TokenStoreException {
       _unkept[id] = token;

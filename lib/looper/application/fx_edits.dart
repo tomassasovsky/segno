@@ -415,6 +415,8 @@ class FxEdits {
   /// audio the [session] now has: it replays the chains when it opens again.
   /// What was turned or switched on them meanwhile stays.
   Future<void> _putBack(List<_ChainWrite> written, int session) async {
+    // Nothing to wait for: the refusal is answered at once.
+    if (written.isEmpty) return;
     var left = written.reversed.toList();
     for (var tries = 0; left.isNotEmpty && tries < _backTries; tries++) {
       if (tries > 0) await Future<void>.delayed(_backWait);
