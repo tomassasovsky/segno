@@ -596,7 +596,7 @@ static int le_engine_reset_material(le_engine* engine,
     tr->follow_override = -1;
     store_i32(&tr->a_follow_override, -1);
     store_i32(&tr->a_loop_quantize, -1);
-    tr->quant_on = 0;
+    tr->take_altered = 0;
     tr->pitch_override = -1;
     store_i32(&tr->a_pitch_override, -1);
     store_i32(&tr->a_src_out, 0);
