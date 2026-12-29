@@ -2918,7 +2918,8 @@ LE_EXPORT int32_t le_engine_clear_undoable(le_engine* engine, int32_t channel);
  * re-clocks the loop. le_engine_crown_primary refuses the track as it does any
  * still busy, and after le_engine_cut_sound the take comes back stopped. A held
  * undo the mode or a sibling's defining take refuses by then is dropped, and
- * the next undo still restores the take. */
+ * the next undo still restores the take. le_engine_commands_settled is 0 while
+ * an undo is held. */
 LE_EXPORT int32_t le_engine_undo(le_engine* engine, int32_t channel);
 /* Projects the selected channels' next undo (redo = 0) or redo (redo = 1)
  * in ascending channel order without consuming history or posting commands.
@@ -5298,9 +5299,11 @@ LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
 /* Read-only control-thread query: 1 when every successfully queued command
  * has been consumed (including rejected/no-op outcomes) and the callback has
  * published its resulting snapshot values; 0 while pending, unconfigured or
- * null. Acquire this before taking the snapshot for a running-session save.
- * Does not wait or drain. Direct atomic setters need no command settlement;
- * active capture and pending overdub layers still require their own checks. */
+ * null. 0 too while le_engine_undo holds the undo of a clear, which a later
+ * le_engine_get_snapshot posts. Acquire this before taking the snapshot for a
+ * running-session save. Does not wait or drain. Direct atomic setters need no
+ * command settlement; active capture and pending overdub layers still require
+ * their own checks. */
 LE_EXPORT int32_t le_engine_commands_settled(le_engine* engine);
 
 /* ---- native USB MIDI input (foot-pedal control) ---- *

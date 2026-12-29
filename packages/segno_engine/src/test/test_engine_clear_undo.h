@@ -436,6 +436,39 @@ static void test_grid_presses_behind_a_held_clear_undo(void) {
   }
 }
 
+/* A save waits until its commands are settled and then reads the tracks: an
+ * Undo that was accepted counts, held or posted. */
+static void test_settled_waits_for_a_held_clear_undo(void) {
+  printf("test_settled_waits_for_a_held_clear_undo\n");
+  for (int state = 0; state < CU_CASES; ++state) {
+    for (int gap = 0; gap <= CU_BLOCK; gap += CU_BLOCK) {
+      const int failures = g_failures;
+      cu_rig r = cu_make(state);
+      CHECK(le_engine_clear_undoable(r.e, 0) == LE_OK);
+      cu_run(r.e, gap, 0.0f);
+      CHECK(le_engine_undo(r.e, 0) == LE_OK);
+      int blocks = 0;
+      while (!le_engine_commands_settled(r.e) && blocks < 40) {
+        cu_poll(r.e);
+        cu_run(r.e, CU_BLOCK, 0.0f);
+        ++blocks;
+      }
+      CHECK(blocks < 40);
+      CHECK(cu_is_back(&r));
+      le_engine_destroy(r.e);
+      CU_ROW(failures, "%s, %d frames", cu_names[state], gap);
+    }
+  }
+  /* Ending a performance capture needs only its own command applied. */
+  le_engine* e = history_fixture();
+  CHECK(perf_arm_dir(e, render_test_dir("held-clear-undo-disarm")) == LE_OK);
+  drain(e);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  le_engine_destroy(e);
+}
+
 /* Cut all sound is never refused, and leaves nothing playing: a take an Undo
  * is bringing back returns stopped, as it does when the cut finds it there. */
 static void test_cut_sound_behind_a_held_clear_undo(void) {
@@ -558,6 +591,7 @@ static void run_clear_undo_tests(void) {
   test_rig_stop_behind_a_held_clear_undo();
   test_presses_elsewhere_behind_a_held_clear_undo();
   test_grid_presses_behind_a_held_clear_undo();
+  test_settled_waits_for_a_held_clear_undo();
   test_cut_sound_behind_a_held_clear_undo();
   test_length_edit_behind_a_held_clear_undo();
   test_held_clear_undo_beside_a_cancelled_take();

@@ -1135,6 +1135,12 @@ static int le_any_clear_undo_held(const le_engine* engine) {
   return 0;
 }
 
+/* A held Undo was accepted and is no command yet: a caller that waits for its
+ * presses to land before it saves would save without the take. */
+int32_t le_engine_commands_settled(le_engine* engine) {
+  return le_commands_applied(engine) && !le_any_clear_undo_held(engine);
+}
+
 /* Before a command that would reach the callback ahead of that take: LE_OK once
  * the restore is posted, which this may do. A bad channel is the post's to
  * refuse. */
@@ -1226,7 +1232,7 @@ static void le_apply_queued_undo(le_engine* engine, int32_t channel) {
 #ifdef LE_NATIVE_TESTS
         if (le_test_fade_hook) le_test_fade_hook(engine, 6);
 #endif
-        const int settled = le_engine_commands_settled(engine);
+        const int settled = le_commands_applied(engine);
         le_command evt;
         while (le_ring_pop(&engine->evt_ring, &evt)) {
           le_handle_event(engine, &evt, 1);
@@ -1663,7 +1669,7 @@ static void le_bounce_groups_settle(le_engine* e); /* #1202 */
  * source would wait for it. From the snapshot poll, never inside a press, which
  * marks its arm before it posts it. */
 void le_arms_collect(le_engine* e) {
-  if (!le_engine_commands_settled(e)) return;
+  if (!le_commands_applied(e)) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (load_i32(&e->tracks[c].a_pending) == 0) e->armed[c] = 0;
   }
@@ -7288,7 +7294,7 @@ int32_t le_perf_disarm(le_engine* engine) {
     }
     if (boundaries < LE_PERF_QUIESCE_BOUNDARIES ||
         atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) ||
-        !le_engine_commands_settled(engine)) {
+        !le_commands_applied(engine)) {
       /* The callback is stalled — do NOT free (a possible in-flight push
        * would be a use-after-free). Keep the rings and drain allocated: the
        * queued disarm may not have applied yet. A later successful
@@ -7310,7 +7316,7 @@ int32_t le_perf_disarm(le_engine* engine) {
      * early return on a_perf_armed alone would leave a later orphan arm. */
     le_engine_process(engine, NULL, NULL, 0);
     if (atomic_load_explicit(&engine->a_perf_armed, memory_order_acquire) ||
-        !le_engine_commands_settled(engine)) return LE_ERR_DEVICE;
+        !le_commands_applied(engine)) return LE_ERR_DEVICE;
   }
 
   /* The audio thread has confirmed quiescent (or there is no concurrent
