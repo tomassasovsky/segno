@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
@@ -15,14 +16,15 @@ import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_popovers.dart';
+import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
@@ -32,6 +34,11 @@ import 'package:segno/theme/theme.dart';
 /// Where the menu of a pedal's footswitch is, its arrow on the button that
 /// opens it.
 const Rect boardFootswitchMenuPlace = Rect.fromLTWH(1010, 330, 760, 388);
+
+/// Where the menu of a whole board's footswitch is, its arrow on the button at
+/// [at] across that opens it.
+Rect boardWholeFootswitchMenuPlace(double at) =>
+    Rect.fromLTWH((at - 380).clamp(24, 1136), 122, 760, 388);
 
 /// What the footswitches turn on and off, as the page follows it.
 FxFootswitches watchFootswitches(BuildContext context) =>
@@ -67,15 +74,27 @@ String footswitchName(
   ),
 };
 
-/// Has [to] turn [pedal] on and off, or no footswitch, as one step.
+/// What the footswitches [on] are called together, or null for none.
+String? footswitchNames(
+  AppLocalizations l10n,
+  List<FxFootswitch> on, {
+  required FxFootswitches among,
+  bool short = false,
+}) => on.isEmpty
+    ? null
+    : [
+        for (final each in on)
+          footswitchName(l10n, each, among: among, short: short),
+      ].join(', ');
+
+/// Has [to] turn [target] on and off, or no footswitch, as one step.
 Future<void> setBoardFootswitch(
   BuildContext context,
-  BoardPedal pedal,
+  FxBindingTarget target,
   FxFootswitch? to, {
   required BoardEdits edits,
 }) async {
   final cubit = context.read<ControlCubit>();
-  final target = boardFootswitchTarget(pedal);
   final before = _read(cubit.state);
   if (before.moved(target, to) == before) return;
 
@@ -131,14 +150,22 @@ Future<void> setBoardFootswitch(
   );
 }
 
-/// The menu of a pedal's footswitch: every one there is, and what each turns
-/// already.
+/// The menu of the footswitch of a pedal, or of a whole board: every one there
+/// is, and what each turns already.
 class BoardFootswitchMenu extends StatelessWidget {
-  /// Creates a [BoardFootswitchMenu] for [pedal].
-  const new({required this.pedal, required this.edits, super.key});
+  /// Creates a [BoardFootswitchMenu] for [target].
+  const new({
+    required this.target,
+    required this.name,
+    required this.edits,
+    super.key,
+  });
 
-  /// The pedal.
-  final BoardPedal pedal;
+  /// The pedal, or the whole chain of a track or an input.
+  final FxBindingTarget target;
+
+  /// What [target] is called.
+  final String name;
 
   /// Keeps the change as a step.
   final BoardEdits edits;
@@ -151,20 +178,38 @@ class BoardFootswitchMenu extends StatelessWidget {
     ControlRig rig,
   ) {
     final l10n = context.l10n;
+    // A track with nothing in it is not one a footswitch is used for yet.
+    if (among.isAsItCame(on) &&
+        !among.turnedBy(on).any((own) => _isUsed(context, own.address.index))) {
+      return null;
+    }
     final names = [
       for (final target in among.turnedBy(on))
         ?switch (target) {
           FxSlotTarget() => fxSlotName(l10n, rig, target),
           FxRackTarget() => fxRackName(rig, target),
-          FxChainTarget(:final address) => fxStageLabel(
-            l10n,
-            context.read<TracksCubit>().state.names,
-            address,
-          ),
+          FxChainTarget(:final address) => switch (address.stage) {
+            FxStage.track => l10n.trackName(
+              context.read<TracksCubit>().state.names,
+              address.index,
+            ),
+            FxStage.input => watchInputName(context, address.index),
+            _ => fxStageLabel(
+              l10n,
+              context.read<TracksCubit>().state.names,
+              address,
+            ),
+          },
         },
     ];
     return names.isEmpty ? null : names.join(', ');
   }
+
+  static bool _isUsed(BuildContext context, int channel) =>
+      context.select<LooperBloc, bool>((b) {
+        final track = b.state.tracks.elementAtOrNull(channel);
+        return track != null && (track.hasContent || track.effects.isNotEmpty);
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +217,6 @@ class BoardFootswitchMenu extends StatelessWidget {
     final palette = context.soundBoardPalette;
     final among = watchFootswitches(context);
     final rig = context.select<ControlCubit, ControlRig>((c) => c.state.rig);
-    final target = boardFootswitchTarget(pedal);
     final chosen = among.of(target);
     final plugged = context.select<PedalCubit, List<PedalCtrlJack>>(
       (c) => [
@@ -190,7 +234,7 @@ class BoardFootswitchMenu extends StatelessWidget {
     final high = (228 - 12.0 * rows) / (rows + 1);
     final wide = jacks.length > 1 ? 108.0 : 228.0;
     void pick(FxFootswitch? on) =>
-        unawaited(setBoardFootswitch(context, pedal, on, edits: edits));
+        unawaited(setBoardFootswitch(context, target, on, edits: edits));
     return Padding(
       padding: const EdgeInsets.fromLTRB(34, 26, 34, 0),
       child: Column(
@@ -274,13 +318,15 @@ class BoardFootswitchMenu extends StatelessWidget {
                     child: FitText(
                       chosen.isEmpty
                           ? l10n.boardFootswitchNone
-                          : l10n.boardFootswitchTurns(
+                          : (target is FxChainTarget
+                                ? l10n.boardFootswitchTurnsAll
+                                : l10n.boardFootswitchTurns)(
                               chosen.length,
                               fxHeldList(l10n, [
                                 for (final on in chosen)
                                   footswitchName(l10n, on, among: among),
                               ]),
-                              fxBlockName(l10n, pedal.fx),
+                              name,
                             ),
                       style: TextStyle(
                         color: palette.ink,
@@ -290,7 +336,10 @@ class BoardFootswitchMenu extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (chosen.isNotEmpty)
+                // A track always has its own to go back to.
+                if (chosen.isNotEmpty &&
+                    !(target is FxChainTarget &&
+                        target.address.stage == FxStage.track))
                   BoardTap(
                     key: const Key('board_footswitch_none'),
                     semanticLabel: l10n.boardFootswitchClear,

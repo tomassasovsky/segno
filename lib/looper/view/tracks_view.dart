@@ -22,6 +22,8 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart'
+    show footQuantizeRefusalText;
 import 'package:segno/looper/view/foot_tempo_view.dart'
     show footTempoRefusalText;
 import 'package:segno/looper/view/foot_transpose_view.dart'
@@ -233,6 +235,18 @@ class _TracksBody extends StatelessWidget {
             onRefused(
               AppNoticeId.footTransposeRefused,
               (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A Quantize press that changed nothing says why.
+          listenWhen: (before, after) =>
+              before.footQuantizeFailure != after.footQuantizeFailure,
+          listener: (_, state) {
+            final refusal = state.footQuantizeRefusal;
+            onRefused(
+              AppNoticeId.footQuantizeRefused,
+              (l10n) => footQuantizeRefusalText(l10n, refusal),
             );
           },
         ),
@@ -490,7 +504,6 @@ class _TracksBody extends StatelessWidget {
                                       view: view,
                                       bars: barsOf(channel),
                                       quantizeDiv: chrome.quantizeDiv,
-                                      recDub: chrome.recDub,
                                       beats: beatsOf(channel),
                                       looperMode: chrome.looperMode,
                                       clearFill:
@@ -539,7 +552,6 @@ class _ChromeState extends Equatable {
     required this.bars,
     required this.beats,
     required this.quantizeDiv,
-    required this.recDub,
     required this.looperMode,
   });
 
@@ -558,7 +570,6 @@ class _ChromeState extends Equatable {
         for (final track in state.tracks) _beatsWithoutBars(track, state),
       ],
       quantizeDiv: state.transport.quantizeDiv,
-      recDub: state.transport.recDub,
       looperMode: state.transport.looperMode,
     );
   }
@@ -577,18 +588,10 @@ class _ChromeState extends Equatable {
   final List<int?> bars;
   final List<int?> beats;
   final GridDivision quantizeDiv;
-  final bool recDub;
   final LooperMode looperMode;
 
   @override
-  List<Object?> get props => [
-    channels,
-    bars,
-    beats,
-    quantizeDiv,
-    recDub,
-    looperMode,
-  ];
+  List<Object?> get props => [channels, bars, beats, quantizeDiv, looperMode];
 }
 
 /// One [TrackColumn], subscribed to nothing but its own [channel]'s [Track].
@@ -608,7 +611,6 @@ class _TrackSlot extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.quantizeDiv,
-    required this.recDub,
     required this.looperMode,
     required this.clearFill,
   });
@@ -624,7 +626,6 @@ class _TrackSlot extends StatelessWidget {
   /// of a sole loop, #1168), else null.
   final int? beats;
   final GridDivision quantizeDiv;
-  final bool recDub;
   final LooperMode looperMode;
 
   final TrackClearHold? clearFill;
@@ -647,6 +648,9 @@ class _TrackSlot extends StatelessWidget {
     );
     final startsAtLoopTop = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.takeStartsAtLoopTop(channel),
+    );
+    final recDub = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.pressEndsInOverdub(channel),
     );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
@@ -672,7 +676,7 @@ class _TrackSlot extends StatelessWidget {
           mode: mode,
           looperMode: looperMode,
           section: section,
-          queued: track.pending || waiting,
+          queued: track.pending || waiting || track.waitsToStart,
           parked: parked,
         ),
         clearFill: clearFill,

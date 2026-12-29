@@ -51,6 +51,18 @@ void main() {
       );
     });
 
+    test("the selected track's start or stop takes it over for its last bar "
+        'only (SEG-201)', () {
+      expect(
+        readoutTakeoverOf(const PerformanceReadout(waitBeatsLeft: 4)),
+        ReadoutTakeover.countdown,
+      );
+      expect(
+        readoutTakeoverOf(const PerformanceReadout(waitBeatsLeft: 5)),
+        ReadoutTakeover.none,
+      );
+    });
+
     test('Tuner mode shows the tuner while the readout follows the foot '
         'mode', () {
       expect(

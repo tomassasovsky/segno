@@ -1,5 +1,6 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/track_effects.dart';
 
 /// Resolves a typed [FxBindingTarget] against the live rig — the app-side
 /// half of the binding model (VGV).
@@ -38,7 +39,10 @@ extension FxBindingResolver on LooperRepository {
   List<FxBindingTarget> availableBindingTargets() {
     final targets = <FxBindingTarget>[];
     void add(FxAddress address, List<TrackEffect> entries) {
-      if (fxSoleRack(entries) == null) targets.add(FxChainTarget(address));
+      // A track whose recording brought effects is more than its own rack.
+      if (fxSoleRack(entries) == null || chainsWith(address).length > 1) {
+        targets.add(FxChainTarget(address));
+      }
       for (final group in fxChainGroups(entries)) {
         final rack = group.rack;
         if (rack != null) {
@@ -85,12 +89,39 @@ extension FxBindingResolver on LooperRepository {
     return targets;
   }
 
+  /// The chains that switch with the one at [address]: a track's own takes
+  /// those its recording brought from its inputs with it ([trackChains]).
+  List<FxAddress> chainsWith(FxAddress address) {
+    final track = address.stage != FxStage.track
+        ? null
+        : state.tracks
+              .where((track) => track.channel == address.index)
+              .firstOrNull;
+    return track == null
+        ? [address]
+        : [for (final chain in trackChains(track)) chain.address];
+  }
+
+  /// The chains to write when the one at [address] is switched. Off leaves an
+  /// empty chain as it is beside others with effects, so that what is added to
+  /// it later is heard; on reaches it too.
+  Set<FxAddress> chainsSwitchedWith(
+    FxAddress address, {
+    required bool enabled,
+  }) => {...chainsWith(address), if (enabled) address};
+
+  /// Whether the effects [target] switches are on by their own switch and
+  /// silent for want of room.
+  bool bindingHeld(FxBindingTarget target) =>
+      (bindingEnabled(target) ?? false) && !bindingOn(target)!;
+
   /// The target's current `enabled` state, or `null` when it does not
-  /// resolve.
+  /// resolve. A track's effects are on while any of its chains is.
   bool? bindingEnabled(FxBindingTarget target) {
     switch (target) {
       case FxChainTarget(:final address):
-        return chainEnabledAt(address);
+        if (chainEnabledAt(address) == null) return null;
+        return chainsWith(address).any((at) => chainEnabledAt(at) ?? false);
       case FxSlotTarget(:final address, :final slotId):
         final index = _slotIndex(address, slotId);
         if (index == null) return null;
@@ -107,9 +138,9 @@ extension FxBindingResolver on LooperRepository {
   bool? bindingOn(FxBindingTarget target) {
     final enabled = bindingEnabled(target);
     return switch (target) {
-      FxChainTarget(:final address) when enabled ?? false => !fxChainHeld(
+      FxChainTarget(:final address) when enabled ?? false => chainsWith(
         address,
-      ),
+      ).any((at) => (chainEnabledAt(at) ?? false) && !fxChainHeld(at)),
       _ => enabled,
     };
   }
@@ -153,10 +184,10 @@ extension FxBindingResolver on LooperRepository {
     final now = enabled ? bindingOn(target) : bindingEnabled(target);
     if (now != !enabled) return false;
     return switch (target) {
-      FxChainTarget(:final address) => setChainEnabledAt(
+      FxChainTarget(:final address) => _setChainsWith(
         address,
         enabled: enabled,
-      ).isOk,
+      ),
       FxSlotTarget(:final address, :final slotId) => _setSlotEnabled(
         address,
         slotId,
@@ -168,6 +199,17 @@ extension FxBindingResolver on LooperRepository {
         enabled: enabled,
       ).isOk,
     };
+  }
+
+  bool _setChainsWith(FxAddress address, {required bool enabled}) {
+    var written = false;
+    for (final at in chainsSwitchedWith(address, enabled: enabled)) {
+      if (chainEnabledAt(at) == enabled && !(enabled && fxChainHeld(at))) {
+        continue;
+      }
+      written = setChainEnabledAt(at, enabled: enabled).isOk || written;
+    }
+    return written;
   }
 
   /// The chain-level `enabled` flag at [address] (its effects power), or

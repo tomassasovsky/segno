@@ -133,6 +133,77 @@ void main() {
     },
   );
 
+  test('Quantize reaches the engine and the track says when its corrected '
+      'copy sounds, and that the bypass plays it as recorded '
+      '(SEG-306)', () async {
+    // Hits late of the beat by 60 ms, so there is something to move.
+    final late = Float32List(_bar);
+    for (var beat = 0; beat < 4; beat++) {
+      for (var i = 0; i < 800; i++) {
+        late[beat * _bar ~/ 4 + 480 + i] =
+            0.6 * math.exp(-i / 160) * math.sin(2 * math.pi * 440 * i / _rate);
+      }
+    }
+    expect(engine.clear(), le.EngineResult.ok);
+    engine.pump(frames: 256);
+    final subscription = repository.looperState.listen((_) {});
+    addTearDown(subscription.cancel);
+    final callback = Timer.periodic(
+      const Duration(milliseconds: 1),
+      (_) => engine.pump(frames: 0),
+    );
+    try {
+      await repository.applySession(
+        SessionRig(
+          baseLengthFrames: _bar,
+          loopBars: 1,
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          defaultLoopQuantize: const LoopQuantize(LoopQuantizeNote.quarter),
+          tracks: [
+            SessionRigTrack(
+              channel: 0,
+              fadeAmount: 1,
+              reversed: false,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [late],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 1,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    } finally {
+      callback.cancel();
+    }
+    expect(engine.play(), le.EngineResult.ok);
+    Future<void> reach(LoopQuantizeState state) async {
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      while (repository.state.tracks[0].loopQuantizeState != state &&
+          DateTime.now().isBefore(deadline)) {
+        await step();
+      }
+      expect(repository.state.tracks[0].loopQuantizeState, state);
+    }
+
+    await reach(LoopQuantizeState.corrected);
+    final bypass = repository.setLoopQuantizeBypass(bypassed: true);
+    await step();
+    expect(await bypass, EngineResult.ok);
+    await reach(LoopQuantizeState.asPlayed);
+    expect(repository.state.loopQuantizeBypass, isTrue);
+    expect(
+      repository.state.defaultLoopQuantize,
+      const LoopQuantize(LoopQuantizeNote.quarter),
+    );
+  });
+
   test('a Session recall of a retimed rig (#1179 Part 4b) commits the takes on '
       'the recorded master, retimes to the saved tempo, and installs the '
       'saved Follow vector even when it has no follower', () async {

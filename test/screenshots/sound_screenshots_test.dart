@@ -47,7 +47,7 @@ void main() {
     bool refuses = false,
     Map<int, InputMonitor>? monitors,
     Map<int, InputMonitor> Function()? monitorsOf,
-    Map<FxSlotTarget, FxFootswitch> footswitches = const {},
+    Map<FxBindingTarget, FxFootswitch> footswitches = const {},
     Set<PedalCtrlJack> ctrl = const {PedalCtrlJack.ctrl1},
     Future<void> Function(WidgetTester tester)? then,
   }) => testWidgets(name, (tester) async {
@@ -238,7 +238,7 @@ void main() {
     const drive = FxSlotTarget(address: loop, slotId: 't0-0 1 Overdrive');
     void left(
       String name, {
-      Map<FxSlotTarget, FxFootswitch> footswitches = const {},
+      Map<FxBindingTarget, FxFootswitch> footswitches = const {},
       LooperState Function() rig = soundPedalRig,
       int track = 0,
       Set<PedalCtrlJack> ctrl = const {PedalCtrlJack.ctrl1},
@@ -331,6 +331,39 @@ void main() {
           ].take(9).indexed)
             target: ConsoleFootswitch.all[i],
         },
+      );
+    }
+    // The footswitch of a whole track or input (SEG-246).
+    left(
+      'sound_footswitch_track',
+      then: (tester) => tapOn(tester, 'board_whole_footswitch'),
+    );
+    left(
+      'sound_footswitch_track_two',
+      footswitches: {
+        const FxChainTarget(FxAddress(stage: FxStage.track)):
+            ConsoleFootswitch.all[4],
+      },
+      then: (tester) => tapOn(tester, 'board_whole_footswitch'),
+    );
+    for (final (name, on) in [
+      ('none', <FxBindingTarget, FxFootswitch>{}),
+      (
+        'five',
+        {
+          const FxChainTarget(FxAddress(stage: FxStage.input)):
+              ConsoleFootswitch.all[4],
+        },
+      ),
+    ]) {
+      scene(
+        'sound_footswitch_input_$name$suffix',
+        page: const SoundPage(initial: FxDestination.liveInput(0)),
+        rig: soundPedalRig,
+        footswitches: on,
+        locale: locale,
+        largeText: large,
+        then: (tester) => tapOn(tester, 'board_whole_footswitch'),
       );
     }
     page('sound_all', on: const FxDestination.allTracks());

@@ -13,8 +13,16 @@ extension ExternalControlWriter on LooperRepository {
     required Map<FxParamTarget, double> parameters,
   }) {
     final rig = LooperRigReads(this);
+    // A track's effects switch together, each by its own word if it has one.
+    final powers = {
+      for (final MapEntry(:key, :value) in activations.entries)
+        if (key is FxChainTarget && rig.bindingResolves(key))
+          for (final at in chainsSwitchedWith(key.address, enabled: value))
+            FxChainTarget(at): value,
+      ...activations,
+    };
     final owners = <FxAddress>{
-      for (final target in activations.keys)
+      for (final target in powers.keys)
         if (rig.bindingResolves(target)) target.address,
       for (final target in parameters.keys)
         if (rig.valueResolves(target)) target.address,
@@ -22,12 +30,12 @@ extension ExternalControlWriter on LooperRepository {
     final press = <FxAddress, ({List<TrackEffect> entries, bool on})>{};
     for (final address in owners) {
       final original = chainEntriesAt(address);
-      final currentPower = bindingEnabled(FxChainTarget(address));
+      final currentPower = chainEnabledAt(address);
       if (original == null || currentPower == null) continue;
       // Racks first, as whole switches over their modules' own (#1711); an
       // activation of one module then still has the last word on it.
       var racked = original;
-      for (final MapEntry(key: target, value: on) in activations.entries) {
+      for (final MapEntry(key: target, value: on) in powers.entries) {
         if (target case FxRackTarget(address: final at, :final rackId)
             when at == address) {
           racked = fxWithRackEnabled(racked, rackId, enabled: on) ?? racked;
@@ -36,9 +44,9 @@ extension ExternalControlWriter on LooperRepository {
       press[address] = (
         entries: [
           for (final effect in racked)
-            _edited(effect, address, activations, parameters),
+            _edited(effect, address, powers, parameters),
         ],
-        on: activations[FxChainTarget(address)] ?? currentPower,
+        on: powers[FxChainTarget(address)] ?? currentPower,
       );
     }
     // Every chain of the press is weighed as landed (#1723): the side an
@@ -50,7 +58,7 @@ extension ExternalControlWriter on LooperRepository {
         // A chain switched off because it did not fit comes back on only
         // through its own switch, which weighs it (#1515); refused, the
         // write is not accepted.
-        if (activations[FxChainTarget(address)] ?? false) {
+        if (powers[FxChainTarget(address)] ?? false) {
           if (fxChainHeld(address) &&
               !setChainEnabledAt(address, enabled: true).isOk) {
             continue;
