@@ -63,8 +63,13 @@ class TakeStore {
     TakeRecord Function(TakeRecord record) edit,
   ) async {
     await _loaded;
-    final record = edit(_records[id] ?? const TakeRecord());
-    if (record.content != null) await _addPathOf(id);
+    TakeRecord changed() => edit(_records[id] ?? const TakeRecord());
+    var record = changed();
+    if (record.content != null && _paths[id] == null) {
+      await _addPathOf(id);
+      // Another change can have come meanwhile.
+      record = changed();
+    }
     _records[id] = record;
     _show();
     _changes.add(null);

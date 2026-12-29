@@ -104,7 +104,7 @@ void main() {
         });
       });
 
-      test('asks for a code again when the token cannot be read', () {
+      test('asks for a code again when there is no token', () {
         inFakeTime((rig) {
           rig.tokens.tokens.clear();
 
@@ -119,6 +119,33 @@ void main() {
           expect(rig.network.accesses, isEmpty);
           expect(rig.network.asked, hasLength(1));
         });
+      });
+    });
+
+    test('keeps the pairing when the token cannot be read for a while', () {
+      inFakeTime((rig) {
+        final tokens = _MockTokenStore();
+        when(() => tokens.read(any())).thenThrow(const TokenStoreException());
+        unawaited(rig.app.close());
+        final app = rig.app = ConsoleRepository(
+          link: rig.network,
+          discovery: rig.discovery,
+          tokens: tokens,
+          documents: rig.documents,
+          version: '0.1.0',
+          language: () => 'en',
+          now: () => rig.now,
+        );
+
+        unawaited(app.load());
+        rig.wait(5000);
+        expect(app.state.link, ConsoleLinkStatus.connecting);
+        expect(app.state.known, hasLength(1));
+        verifyNever(() => tokens.delete(any()));
+
+        when(() => tokens.read(any())).thenAnswer((_) async => 'secret');
+        rig.wait(2400);
+        expect(app.state.link, ConsoleLinkStatus.online);
       });
     });
 

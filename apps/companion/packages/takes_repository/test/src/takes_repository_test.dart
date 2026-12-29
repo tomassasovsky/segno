@@ -131,6 +131,21 @@ void main() {
         expect(await takes.local.first, isEmpty);
       });
 
+      test('keeps a star that comes while the folder is looked up', () async {
+        var asked = 0;
+        documents.onFolder = () async {
+          // First the download asks, and then the take that it finished.
+          if (++asked == 2) await takes.setKept('take-1', kept: true);
+        };
+
+        await get('take-1');
+
+        expect(asked, 2);
+        final after = await take('take-1');
+        expect(after.kept, isTrue);
+        expect(after.folder, isNotNull);
+      });
+
       test('says each change to everyone', () async {
         final first = expectLater(
           takes.local.map((takes) => takes.length),
@@ -297,6 +312,9 @@ class _Documents extends FakeDocumentStore {
   /// The calls that fail: `write`, `aside`, `folder`.
   final Set<String> broken = {};
 
+  /// What happens while a folder is asked for.
+  Future<void> Function()? onFolder;
+
   Future<T> _answer<T>(String call, String name, Future<T> Function() answer) =>
       broken.contains(call)
       ? Future.error(DocumentStoreException(name))
@@ -311,6 +329,8 @@ class _Documents extends FakeDocumentStore {
       _answer('aside', name, () => super.setAside(name));
 
   @override
-  Future<String> folder(String name) =>
-      _answer('folder', name, () => super.folder(name));
+  Future<String> folder(String name) async {
+    await onFolder?.call();
+    return await _answer('folder', name, () => super.folder(name));
+  }
 }

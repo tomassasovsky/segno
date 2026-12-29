@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:companion_protocol/companion_protocol.dart';
@@ -20,16 +21,31 @@ const _access = ConsoleAccess(
 const _seam = Duration(microseconds: 4251250);
 const _end = Duration(milliseconds: 6750);
 
+const _voice = VoicePlan(at: Duration.zero, from: Duration.zero, length: _end);
+
 const _quietBass = TakeBalance(tracks: {1: 0.5}, inputs: {0: 0});
 
 Duration _ms(int milliseconds) => Duration(milliseconds: milliseconds);
+
+/// A player whose files open when a test says so, for the paths in [waits].
+class _SlowPlayer extends FakeTakePlayer {
+  new({super.lengths});
+
+  final Map<String, Completer<void>> waits = {};
+
+  @override
+  Future<PlayerSource> load(String path) async {
+    await waits[path]?.future;
+    return await super.load(path);
+  }
+}
 
 void main() {
   group(TakesRepository, () {
     late Directory root;
     late TakeConsole console;
     late Map<String, Duration> lengths;
-    late FakeTakePlayer player;
+    late _SlowPlayer player;
     late TakesRepository takes;
     late List<Duration?> heard;
 
@@ -37,7 +53,7 @@ void main() {
       root = Directory.systemTemp.createTempSync('takes');
       console = await TakeConsole.at('${root.path}/console');
       lengths = {};
-      player = FakeTakePlayer(lengths: lengths);
+      player = _SlowPlayer(lengths: lengths);
       takes = TakesRepository(
         link: console,
         documents: FakeDocumentStore(root: '${root.path}/device'),
@@ -232,6 +248,84 @@ void main() {
           player.voices.map((voice) => voice.source.path),
           everyElement(contains('take-take-2')),
         );
+      });
+
+      test('leaves the files of the last one open when the one before it '
+          'comes late', () async {
+        await get();
+        await get(id: 'take-2');
+        final first = '${root.path}/device/take-take-1/master-001.wav';
+        final wait = player.waits[first] = Completer();
+
+        final late = takes.listen('take-1');
+        // Until it waits for its file.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await takes.listen('take-2');
+        wait.complete();
+        await late;
+
+        expect(player.voices, hasLength(2));
+        expect(
+          player.voices.map((voice) => voice.source.path),
+          everyElement(contains('take-take-2')),
+        );
+        // Nor does it open the rest of its own.
+        expect(player.open.where((path) => path.contains('take-1')), [first]);
+      });
+
+      test('runs, unheard, when everything is turned down', () async {
+        await get();
+        await takes.setBalance(
+          'take-1',
+          const TakeBalance(tracks: {0: 0, 1: 0}, inputs: {0: 0}),
+        );
+
+        await takes.listen('take-1');
+
+        final plan = player.voices.single.plan;
+        expect(plan.at, Duration.zero);
+        expect(plan.levels, [const VoiceLevel(Duration.zero, 0)]);
+      });
+
+      test('is over at once without a file that can be heard', () async {
+        await get(files: TakeFiles.mix);
+        for (final part in ['001', '002']) {
+          File('${root.path}/device/take-take-1/master-$part.wav').deleteSync();
+        }
+
+        await takes.listen('take-1');
+
+        expect(heard, [null]);
+      });
+
+      test('ends for who takes the player, and leaves it alone', () async {
+        await get();
+        await takes.listen('take-1');
+        final source = player.voices.first.source;
+
+        await player.claim(() {});
+        player
+          ..schedule(source, _voice)
+          ..moveTo(_ms(1000))
+          ..moveTo(_end);
+        await pumpEventQueue();
+
+        expect(heard, [null]);
+        expect(player.voices, hasLength(1));
+      });
+
+      test('does not start when the player is taken before', () async {
+        await get();
+        final first = '${root.path}/device/take-take-1/master-001.wav';
+        final wait = player.waits[first] = Completer();
+        final late = takes.listen('take-1');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        await player.claim(() {});
+        wait.complete();
+        await late;
+
+        expect(player.voices, isEmpty);
       });
 
       test('closes the files of the take before', () async {
