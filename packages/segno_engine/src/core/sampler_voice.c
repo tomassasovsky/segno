@@ -974,7 +974,9 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   if (ratio > 1024.0) ratio = 1024.0;
   const int changed = ratio != v->ratio;
   v->ratio = ratio;
-  if (z->warp.mode >= 0) v->warp_ratio = exp2((double)s / 12.0) * z->rate / (double)d->sample_rate;
+  if (z->warp.mode >= 0) {
+    v->warp_ratio = le_pow(2.0, (double)s / 12.0) * z->rate / (double)d->sample_rate;
+  }
   const double rate = ratio * v->loop_detune;
   v->inc = (int64_t)((v->reverse ? -rate : rate) * FRAC_ONE);
   if (changed && v->xfade_left > 0) xfade_rate(d, v);
