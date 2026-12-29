@@ -731,6 +731,9 @@ Set<PedalButton> modeJobs(
         for (final button in const [undo, clear, bank])
           if (face.usable(button)) button,
       };
+    case InteractionMode.fx:
+      // As in Mixer: the next page, and on Hold tracks or inputs.
+      return const {bank};
     case InteractionMode.fade:
       final face = projectFootFade(
         looper,
@@ -815,7 +818,6 @@ Set<PedalButton> modeJobs(
     // or chooses.
     case InteractionMode.record:
     case InteractionMode.mute:
-    case InteractionMode.fx:
     case InteractionMode.reverse:
     case InteractionMode.peel:
     case InteractionMode.speed:

@@ -353,7 +353,7 @@ Sources:
 4. LEDs represent function state: a toggle stays lit until toggled again. A
    pedal lights at full while what it switches is on, while it is the choice in
    use, and while it can do something that belongs to the mode: the volume and
-   next page in Mixer, the time in Fade, the tempo pedals in Tempo, the pitch in
+   next page in Mixer, Bank in FX, the time in Fade, the tempo pedals in Tempo, the pitch in
    Transpose, Double in Multiply, the halves in Divide, Next and Back in Bounce,
    the reference pitch and next page in Tuner, Save and the pages in Sessions,
    Play, Previous, Next and the next page in Backing, and in Custom every pedal

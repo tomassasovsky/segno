@@ -214,7 +214,7 @@ void main() {
     rig.control.selectTrack(5);
     await rig.openInputs();
     expect(rig.control.state.activeBank, 1);
-    expect(rig.on(PedalButton.bank), isFalse);
+    expect(rig.on(PedalButton.bank), isTrue);
     await rig.stomp(PedalButton.bank);
     expect(rig.control.state.footFx.page, 1);
     expect(rig.on(PedalButton.bank), isTrue);
