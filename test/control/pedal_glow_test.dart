@@ -127,22 +127,22 @@ void main() {
   group('on, dim or dark', () {
     for (final (mode, empty, recorded) in const [
       (InteractionMode.record, '...##.....', '#..##.....'),
-      (InteractionMode.mute, '...#......', '#..##oo...'),
+      (InteractionMode.mute, '...#......', '#..##.....'),
       (InteractionMode.fx, '...#......', '#..##o....'),
-      (InteractionMode.custom, '...#......', '#..#......'),
-      (InteractionMode.mixer, '...##.....', '...##.....'),
-      (InteractionMode.fade, '...#......', '...#ooo...'),
+      (InteractionMode.custom, '...####.##', '#..####.##'),
+      (InteractionMode.mixer, '...##....#', '..###...##'),
+      (InteractionMode.fade, '..##....#.', '..##ooo.#.'),
       (InteractionMode.reverse, '...#......', '...#ooo...'),
-      (InteractionMode.speed, '...#......', '..##......'),
-      (InteractionMode.tempo, '...#.oo...', '...#.oo...'),
-      (InteractionMode.transpose, '#..#......', '#..##.....'),
+      (InteractionMode.speed, '...#......', '..##oooo..'),
+      (InteractionMode.tempo, '..###oo.#.', '..###oo.#.'),
+      (InteractionMode.transpose, '#..#......', '#.###...#.'),
       (InteractionMode.bounce, '...#....#.', '...#....#.'),
-      (InteractionMode.backing, '...#......', '#..##.....'),
+      (InteractionMode.backing, '...#......', '#.###o..##'),
       (InteractionMode.peel, '...#......', '...##.....'),
-      (InteractionMode.tuner, '.#.##.....', '.#.##.....'),
-      (InteractionMode.multiply, '...#......', '...##.....'),
-      (InteractionMode.divide, '...#......', '...##.....'),
-      (InteractionMode.sessions, '...#......', '...#......'),
+      (InteractionMode.tuner, '.####o..#.', '.####o..#.'),
+      (InteractionMode.multiply, '...#......', '...##...#.'),
+      (InteractionMode.divide, '...#......', '..###...#.'),
+      (InteractionMode.sessions, '..##......', '..##......'),
     ]) {
       test(mode.name, () {
         expect(_floor(_frame(_empty, _in(mode))), empty);
@@ -170,16 +170,16 @@ void main() {
       ],
     );
     expect(_floor(_frame(looper, _in(InteractionMode.reverse))), '...##o....');
-    expect(_floor(_frame(looper, _in(InteractionMode.fade))), '...#oo....');
+    expect(_floor(_frame(looper, _in(InteractionMode.fade))), '..##oo..#.');
   });
 
-  test('Mute: a stopped track is dim while others play and while it would '
-      'not come back, and full while it would', () {
+  test('Mute: a stopped track is dark while it would not come back, and full '
+      'while it would', () {
     const looper = LooperState(
       tracks: [Track(state: TrackState.stopped, lengthFrames: 48000)],
     );
     const parked = ControlState(mode: InteractionMode.mute);
-    expect(_frame(looper, parked).isDim(PedalButton.track1), isTrue);
+    expect(_frame(looper, parked).isLit(PedalButton.track1), isFalse);
     expect(
       _frame(
         looper,
@@ -271,17 +271,20 @@ void main() {
     }
   });
 
-  test('a dim light is half the colour the pedal lights in, chosen ones '
-      'included', () {
-    const chosen = PedalColor(200, 40, 0);
-    final overlay = ControlState(
-      mode: InteractionMode.mute,
-      pedalSetup: const PedalSetup().copyWith(
-        leds: const PedalLedMap().withColour(PedalLight.playing, chosen),
-      ),
+  test('a dim light is half the colour the pedal lights in', () {
+    final on = const PedalColours().of(PedalButton.track2)!;
+    final frame = _frame(_recorded, _in(InteractionMode.speed));
+    expect(
+      frame.colorFor(PedalButton.track2),
+      PedalColor(on.r ~/ 2, on.g ~/ 2, on.b ~/ 2),
     );
-    final frame = _frame(_recorded, overlay);
-    expect(frame.colorFor(PedalButton.track1), chosen);
-    expect(frame.colorFor(PedalButton.track2), const PedalColor(100, 20, 0));
+    final twice = LooperState(
+      status: _recorded.status,
+      tracks: _recorded.tracks,
+      speed: SpeedFactor.twice,
+    );
+    final picked = _frame(twice, _in(InteractionMode.speed));
+    expect(picked.colorFor(PedalButton.track2), on);
+    expect(picked.isDim(PedalButton.undo), isTrue);
   });
 }

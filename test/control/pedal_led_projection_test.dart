@@ -441,7 +441,7 @@ void main() {
     }
   });
 
-  test('Mixer lights the selected channel white; Bank only while held', () {
+  test('Mixer lights the selected channel, and Bank for its next page', () {
     const overlay = ControlState(
       mode: InteractionMode.mixer,
       activeBank: 1,
@@ -450,7 +450,7 @@ void main() {
     final lights = _lights(_empty, overlay);
     expect(lights[PedalButton.track3], PedalLedState.selected);
     expect(lights[PedalButton.track1], isNull);
-    expect(lights[PedalButton.bank], isNull);
+    expect(lights[PedalButton.bank], PedalLedState.lit);
     expect(
       _lights(_empty, overlay, pressed: {PedalButton.bank})[PedalButton.bank],
       PedalLedState.pressed,
@@ -485,7 +485,8 @@ void main() {
     expect(lights[PedalButton.track2], isNull);
   });
 
-  test('Tuner lights the tuned input, Stop while muted, a later page', () {
+  test('Tuner lights the tuned input, Stop while muted, a later page, and the '
+      'reference pedals', () {
     const overlay = ControlState(mode: InteractionMode.tuner);
     final lights = _lights(
       _empty,
@@ -501,7 +502,8 @@ void main() {
     expect(lights[PedalButton.stop], PedalLedState.muted);
     expect(lights[PedalButton.bank], PedalLedState.laterBank);
     expect(lights[PedalButton.track1], isNull);
-    expect(lights[PedalButton.undo], isNull);
+    expect(lights[PedalButton.undo], PedalLedState.lit);
+    expect(lights[PedalButton.clear], PedalLedState.lit);
   });
 
   test('Sessions lights the open session and a later page, and nothing else '

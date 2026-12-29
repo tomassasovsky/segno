@@ -346,19 +346,26 @@ Sources:
    on the screens and the pedal lights takes the same time, and Clear track's
    hold keeps its short pause on top. A stored time that is not one of the
    three loads as the nearest (SEG-173).
-4. LEDs represent function state: a toggle stays lit until toggled again. While
-   what a pedal switches is off, the pedal lights dimly, in the colour it takes
-   when on: a muted or stopped track in Mute mode, a track not faded or not
-   reversed in Fade or Reverse, effects that are off in FX, the click and the
-   count-in in Tempo, Transpose turned off, Clear's option in Bounce, the
-   Tuner's mute, and a Custom pedal whose Press or Hold switches something. A
-   pedal in FX or Custom lights for the first of its Press and Hold that has
-   something to switch, on or off; effects that are gone, a chain with none,
-   and a track empty or still in its first take have nothing.
-   Every other pedal that is not on is dark, even when a press on it works:
-   one that acts once (Undo, Stop, Clear, opening a mode), a choice that is
-   not selected, a track with nothing to switch, and Bank on the first bank
-   (SEG-297). Every
+4. LEDs represent function state: a toggle stays lit until toggled again. A
+   pedal lights at full while what it switches is on, while it is the choice in
+   use, and while it can do something that belongs to the mode: the volume and
+   next page in Mixer, the time in Fade, the tempo pedals in Tempo, the pitch in
+   Transpose, Double in Multiply, the halves in Divide, Next and Back in Bounce,
+   the reference pitch and next page in Tuner, Save and the pages in Sessions,
+   Play, Previous, Next and the next page in Backing, and in Custom every pedal
+   whose Press (or whose Hold, with no Press) acts once or opens a mode, and
+   Bank. A pedal lights dimly, in the colour it takes when on, while what it
+   switches is off: a track not faded or not reversed in Fade or Reverse,
+   effects that are off in FX, the click and the count-in in Tempo, Transpose
+   turned off, Clear's option in Bounce, the Tuner's mute, a Custom pedal that
+   switches something; and for a speed, tuner input, session or backing file not
+   in use. A pedal in FX or Custom lights for the first of its Press and Hold
+   that has something to switch, on or off; effects that are gone, a chain with
+   none, and a track empty or still in its first take have nothing.
+   Every other pedal is dark, even when a press on it works: one that does what
+   it does in Tracks (Stop, Undo, Clear all, the other bank), a track not
+   selected, a muted or stopped track in Mute mode, and a pedal that can do
+   nothing now (SEG-297). Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from
    an engine round-trip. Colour is a per-mode, per-state map (#1297), edited in
