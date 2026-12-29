@@ -39776,7 +39776,9 @@ static void test_whole_track_prints_after_every_part_changes(void) {
     le_lane_cache_info info;
     le_engine_get_track_cache(e, 0, &info); /* the new keys, settling */
     pump_frames(e, 0.0f, CACHE_SETTLE);
-    for (int k = 0; k < 100; ++k) {
+    /* Up to 60 s: the render thread yields to everything else, and a busy CI
+     * machine took more than 5 s. The fault never ends, however long. */
+    for (int k = 0; k < 1200; ++k) {
       le_engine_get_track_cache(e, 0, &info);
       if (info.state == LE_CACHE_CACHED) break;
       test_sleep_ms(50);
