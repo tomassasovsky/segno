@@ -313,7 +313,10 @@ bool Function(int channel) stageTrackCards(BuildContext context) {
     for (final track in looper.tracks) {
       final channel = track.channel;
       if (channel ~/ ControlState.tracksPerBank != bank) continue;
-      final cue = track.pending || looper.songWaitingSection == channel;
+      final cue =
+          track.pending ||
+          track.wait != null ||
+          looper.songWaitingSection == channel;
       if (cue) continue;
       mask |= 1 << channel;
     }

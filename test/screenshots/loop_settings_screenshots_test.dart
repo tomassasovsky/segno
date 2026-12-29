@@ -14,6 +14,8 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
@@ -355,6 +357,8 @@ void main() {
           ),
     );
     addTearDown(playback.close);
+    final transport = TrackTransportSettings(settings: settings);
+    addTearDown(() => unawaited(transport.close()));
     final timingOwner = RecordTimingSettings(
       log: silentLog,
       repository: repository,
@@ -389,6 +393,9 @@ void main() {
             BlocProvider(create: (_) => RecordOptionsCubit(settings: options)),
             BlocProvider<PlaybackOptionsCubit>(
               create: (_) => PlaybackOptionsCubit(settings: playback),
+            ),
+            BlocProvider(
+              create: (_) => TrackTransportCubit(settings: transport),
             ),
             BlocProvider.value(value: timing),
             BlocProvider.value(value: tracks),
@@ -450,6 +457,9 @@ void main() {
         ('second', l10n.setupLoopSecondTitle),
         ('length', l10n.setupLoopLengthTitle),
         ('bars', l10n.setupLoopTempoToolsTitle),
+        ('track_start', l10n.setupTrackStartTitle),
+        ('track_stop', l10n.setupTrackStopTitle),
+        ('stop_in_tracks', l10n.setupStopInTracksTitle),
         ('quantize', l10n.loopQuantizeTitle),
       ]) {
         final mark = find.byKey(Key('explain_$title'));
@@ -932,10 +942,7 @@ void main() {
           trackOverrides: const {1: PitchMode.followsSpeed},
         ),
       );
-      await tester.drag(
-        find.byKey(const Key('loop_length_auto')),
-        const Offset(0, -700),
-      );
+      await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
@@ -955,10 +962,7 @@ void main() {
         trackOverrides: const {1: false},
       ),
     );
-    await tester.drag(
-      find.byKey(const Key('loop_length_auto')),
-      const Offset(0, -700),
-    );
+    await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('loop_scope_track_1')));
     await tester.pumpAndSettle();

@@ -7466,6 +7466,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         const int32_t was = le_nominal_fpb(e);
         store_f32(&e->a_tempo_bpm_bits, tapped);
         store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_TAPPED);
+        regrid_surviving_master(e);
         le_tempo_moved(e, was);
       }
       break;
@@ -9160,6 +9161,17 @@ static int32_t le_click_loop(le_engine* e, int tc, const int32_t* st) {
   return found;
 }
 
+/* How far the longest take under way has come, 0 when none records. */
+static int32_t le_click_taken(const le_engine* e, int tc, const int32_t* st) {
+  int32_t taken = 0;
+  for (int32_t t = 0; t < tc; ++t) {
+    if (st[t] == LE_TRACK_RECORDING && e->tracks[t].record_pos > taken) {
+      taken = e->tracks[t].record_pos;
+    }
+  }
+  return taken;
+}
+
 /* Puts the free-running count where track [ch]'s loop is: the loop divided
  * into its nearest whole beats at the tempo in force, as a shared loop is. */
 static void le_click_follow(le_engine* e, int32_t ch) {
@@ -9273,8 +9285,15 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on, int tc,
       e->click_loop = loop;
       if (!e->click_free_running) {
         e->click_free_running = 1;
-        e->click_free_frame = 0;
-        e->click_free_beat = 0;
+        /* A tempo set or tapped while a take records counts from the take's
+         * start, where its loop will count from. An external clock's beats
+         * are its own (click_free_lead). */
+        const int32_t taken =
+            e->clock_source >= 0 ? 0 : le_click_taken(e, tc, st);
+        const int32_t num = load_i32(&e->a_ts_num);
+        e->click_free_fpb = nominal_fpb;
+        e->click_free_frame = taken % nominal_fpb;
+        e->click_free_beat = num > 0 ? taken / nominal_fpb % num : 0;
       }
       if (loop >= 0) {
         le_click_follow(e, loop);
