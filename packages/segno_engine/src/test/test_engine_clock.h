@@ -2700,13 +2700,13 @@ static void test_clock_loss_snapped_take(void) {
 }
 
 /* With Keep playing, an end the player queued on the loop's top comes there,
- * and the take plays. With Stop loops, or in rec/dub, where it would overdub
- * from there, it ends at the loss. */
+ * and the take plays, in rec/dub too: a later take in Multi plays after its
+ * press (SEG-317). With Stop loops it ends at the loss. */
 static void test_clock_loss_queued_end(void) {
   printf("test_clock_loss_queued_end\n");
   for (int kind = 0; kind < 5; ++kind) {
     const int into_dub = kind == 4;
-    const int stop = (kind & 1) || into_dub, dub = kind >> 1 == 1;
+    const int stop = kind & 1, dub = kind >> 1 == 1;
     mi_fake_capture c;
     le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1 + dub, 96000, 120.0f, 4);
     CHECK(le_engine_set_clock_sync(e, 0, 0, kind & 1) == LE_OK);

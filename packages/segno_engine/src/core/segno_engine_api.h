@@ -3898,7 +3898,9 @@ LE_EXPORT int32_t le_engine_set_track_length_presets(
     le_engine* engine, const int32_t* bars, int32_t count);
 
 /* Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
- * with a record press continues into overdub instead of playback. A stop press
+ * with a record press continues into overdub instead of playback, except on a
+ * take whose length is already set (a later take in Multi, a primary recorded
+ * again beside another loop): that one plays. A stop press
  * always ends in playback/stopped. Independent of this setting, a track recorded
  * over an existing master that auto-finishes (reaches its loop length with no
  * press) always continues into overdub, so layering stays live rather than

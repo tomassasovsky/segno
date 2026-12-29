@@ -3988,12 +3988,12 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
       break;
     case LE_TRACK_RECORDING: {
       /* Second press finalizes. In rec/dub mode it continues into overdub
-       * instead of playback; the shadow slot pre-armed during RECORDING (see
-       * le_engine_record / le_engine_drain_events) lets this first wrap's pass
-       * back up on write and retire as its own undo layer, unless the loop was
+       * instead of playback (le_press_end_state); the shadow slot pre-armed
+       * during RECORDING (see le_engine_record / le_engine_drain_events) lets
+       * this first wrap's pass back up on write and retire as its own undo layer, unless the loop was
        * too short for that post to land (then it merges — see le_dub_boundary).
        * A stop press ends in playback/stopped (handle_stop), never overdub. */
-      const int32_t end = e->rec_dub ? LE_TRACK_OVERDUBBING : LE_TRACK_PLAYING;
+      const int32_t end = le_press_end_state(e, ch);
       if (e->clock.length == 0) {
         if (le_take_snap_press(e, t, ch, end)) break; /* SEG-226 */
         request_master_finalize(e, t, end, frame); /* defers for the seam crossfade */
