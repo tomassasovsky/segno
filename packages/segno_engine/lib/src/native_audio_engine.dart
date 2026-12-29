@@ -86,7 +86,7 @@ class NativeAudioEngine implements AudioEngine {
   @override
   String get deviceName {
     _checkAlive();
-    return le_engine_device_name(_engine).cast<Utf8>().toDartString();
+    return readNativeText(le_engine_device_name(_engine));
   }
 
   @override

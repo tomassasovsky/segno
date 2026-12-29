@@ -3855,7 +3855,8 @@ a take's chains, where it used to hold each effect as it stood at arm.
   record offset are saved for each interface on its own.
 - The first interface opened after the update takes over what was saved under
   the shared name (`SettingsRepository`, `_adoptSharedSetup`), except the record
-  offset, which is measured again. The old values stay for a rollback.
+  offset, which is measured again. The saved mix carries the mark that this is
+  done, and the old values stay for a rollback.
 
 ## December 2026 Startup lights (SEG-270)
 

@@ -1525,13 +1525,11 @@ class SettingsRepository {
   /// so whatever was set up for one was saved for all of them.
   static const _sharedInterface = 'Playback Device';
 
-  /// What an interface last took over from [_sharedInterface].
-  static const _sharedAdoptedKey = 'interface_setup.adopted';
+  /// In [_mixSettingsKey]: an interface took over the shared setup.
+  static const _sharedTakenKey = 'sharedSetupTaken';
 
   /// How many inputs, and outputs, a setup can name.
   static const _maxPorts = 32;
-
-  Future<void>? _sharedAdoption;
 
   /// Gives [device], the first interface to open under its own name, what was
   /// saved under [_sharedInterface]: input trims, pans and pairs, output
@@ -1539,9 +1537,11 @@ class SettingsRepository {
   /// in one write, in place of anything older [device] had. Not the record
   /// offset, which is measured again.
   ///
-  /// The old values stay: an update that is rolled back reads them, and
-  /// without them an output turned down would play at full level. What the
-  /// player changes there is taken over once more after the next update.
+  /// The mix says itself that this is done, so putting an earlier mix back
+  /// also puts this back. The old values stay: an update that is rolled back
+  /// reads them, and without them an output turned down would play at full
+  /// level. A mix saved by that older version does not say it is done, so the
+  /// next update takes over what was changed there.
   Future<void> _adoptSharedSetup(String device) async {
     if (const {
       '',
@@ -1550,105 +1550,53 @@ class SettingsRepository {
     }.contains(device)) {
       return;
     }
-    final adoption = _sharedAdoption ??= _takeSharedSetup(device);
-    try {
-      await adoption;
-    } on Object {
-      // The caller's load fails, so nothing plays with the setup missing, and
-      // its next try starts this again.
-      if (identical(_sharedAdoption, adoption)) _sharedAdoption = null;
-      rethrow;
-    }
-  }
-
-  static const _setupKinds = ['inputSetups', 'outputSetups'];
-
-  /// Every key a port's name or switch is saved under, by interface name.
-  late final List<({String Function(String device) key, bool flag})> _portKeys =
-      [
-        for (var port = 0; port < _maxPorts; port++) ...[
-          (key: (device) => _inputNameKey(device, port), flag: false),
-          (key: (device) => _outputNameKey(device, port), flag: false),
-          (key: (device) => _outputEnabledKey(device, port), flag: true),
-        ],
-      ];
-
-  Future<void> _takeSharedSetup(String device) async {
     // Nothing writes under the shared name any more, so this first look needs
     // no turn in the write queue. Mostly there is nothing to take.
-    if (await _sharedSetupDue() == null) return;
+    if ((await _sharedSetupFor(device)).isEmpty) return;
     await _serialize(() async {
-      final due = await _sharedSetupDue();
-      if (due == null) return;
-      final mix = await _mixSettingsOrNull();
-      for (final MapEntry(key: kind, value: setup) in due.setups.entries) {
-        (mix![kind] as Map<String, dynamic>)[device] = setup;
-      }
-      await _store.setAll({
-        if (due.setups.isNotEmpty) _mixSettingsKey: jsonEncode(mix),
-        for (final (index, port) in _portKeys.indexed)
-          // A second time, what was cleared since is cleared here too.
-          if (due.ports[index] != null || due.again)
-            port.key(device): due.ports[index],
-        _sharedAdoptedKey: due.record,
-      });
+      final values = await _sharedSetupFor(device);
+      if (values.isNotEmpty) await _store.setAll(values);
     });
   }
 
-  /// What is saved under [_sharedInterface] and not yet taken over, or null.
-  /// `again` says that an earlier state of it was.
-  Future<
-    ({
-      Map<String, Object?> setups,
-      List<Object?> ports,
-      bool again,
-      String record,
-    })?
-  >
-  _sharedSetupDue() async {
-    final mix = await _mixSettingsOrNull();
-    final setups = <String, Object?>{
-      for (final kind in _setupKinds)
-        if (mix?[kind] case final Map<String, dynamic> saved)
-          kind: ?saved[_sharedInterface],
-    };
-    final ports = <Object?>[
-      for (final port in _portKeys)
-        if (port.flag)
-          await _store.getBool(port.key(_sharedInterface))
-        else
-          await _store.getString(port.key(_sharedInterface)),
-    ];
-    final adopted = await _store.getString(_sharedAdoptedKey);
-    if (adopted == null &&
-        setups.isEmpty &&
-        ports.every((value) => value == null)) {
-      return null;
-    }
-    final record = jsonEncode([setups, ports]);
-    return record == adopted
-        ? null
-        : (
-            setups: setups,
-            ports: ports,
-            again: adopted != null,
-            record: record,
-          );
-  }
-
-  /// The saved mix as it is stored, or null when there is none or it is not a
-  /// mix: [loadMixSettings] says so, and the port names still load.
-  Future<Map<String, dynamic>?> _mixSettingsOrNull() async {
-    final raw = await _store.getString(_mixSettingsKey);
-    if (raw == null) return null;
+  /// What to write for [device] to take over the shared setup; empty when it
+  /// was taken over, there is none, or the mix is damaged. That last one is
+  /// [loadMixSettings]'s to say.
+  Future<Map<String, Object>> _sharedSetupFor(String device) async {
+    final Object? mix;
     try {
-      return switch (jsonDecode(raw)) {
-        final Map<String, dynamic> mix => mix,
-        _ => null,
-      };
+      mix = jsonDecode(await _store.getString(_mixSettingsKey) ?? '{}');
     } on FormatException {
-      return null;
+      return const {};
     }
+    if (mix is! Map<String, dynamic> || mix[_sharedTakenKey] == true) {
+      return const {};
+    }
+    var found = false;
+    for (final kind in const ['inputSetups', 'outputSetups']) {
+      if (mix[kind] case final Map<String, dynamic> setups) {
+        if (setups[_sharedInterface] case final Object setup) {
+          setups[device] = setup;
+          found = true;
+        }
+      }
+    }
+    final ports = <String, Object>{};
+    for (var port = 0; port < _maxPorts; port++) {
+      for (final keyFor in [_inputNameKey, _outputNameKey]) {
+        if (await _store.getString(keyFor(_sharedInterface, port))
+            case final name?) {
+          ports[keyFor(device, port)] = name;
+        }
+      }
+      if (await _store.getBool(_outputEnabledKey(_sharedInterface, port))
+          case final enabled?) {
+        ports[_outputEnabledKey(device, port)] = enabled;
+      }
+    }
+    if (!found && ports.isEmpty) return const {};
+    mix[_sharedTakenKey] = true;
+    return {...ports, _mixSettingsKey: jsonEncode(mix)};
   }
 
   // ---- structural output gate ----
@@ -1855,6 +1803,7 @@ class SettingsRepository {
     }
     return _SavedMixSettings(
       legacyMonitorGain: legacyMonitorGain,
+      sharedSetupTaken: json[_sharedTakenKey] == true,
       trackLevels: values(json['trackLevels']),
       pans: values(json['pans']),
       levels: levels,
@@ -1912,7 +1861,8 @@ class SettingsRepository {
         saved.laneOutputs.isEmpty &&
         saved.laneCounts.isEmpty &&
         setups.isEmpty &&
-        outputs.isEmpty) {
+        outputs.isEmpty &&
+        !saved.sharedSetupTaken) {
       return _store.remove(_mixSettingsKey);
     }
     return _store.setString(
@@ -1938,6 +1888,7 @@ class SettingsRepository {
         },
         'inputSetups': setups,
         'outputSetups': outputs,
+        if (saved.sharedSetupTaken) _sharedTakenKey: true,
       }),
     );
   }
@@ -2789,6 +2740,7 @@ class _SavedMixSettings {
     Map<String, StoredInputSetup>? inputSetups,
     Map<String, StoredOutputSetup>? outputSetups,
     this.legacyMonitorGain = false,
+    this.sharedSetupTaken = false,
   }) : trackLevels = trackLevels ?? {},
        pans = pans ?? {},
        levels = levels ?? {},
@@ -2811,4 +2763,7 @@ class _SavedMixSettings {
 
   /// A pre-range live-input gain was read as unity and should be written back.
   final bool legacyMonitorGain;
+
+  /// An interface took over the setup saved for every interface (SEG-316).
+  final bool sharedSetupTaken;
 }

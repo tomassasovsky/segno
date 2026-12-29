@@ -2656,47 +2656,80 @@ void main() {
 
     test('is taken again when a rolled back version changed it', () async {
       await repository.loadMixSettings('Scarlett');
-
-      final old = SettingsRepository(store: store);
-      final mix = await old.loadMixSettings(shared);
-      await old.replaceMixSettings(
-        device: shared,
-        mix: (
-          trackLevels: mix.trackLevels,
-          trackPans: mix.trackPans,
-          laneLevels: mix.laneLevels,
-          monitorLevels: mix.monitorLevels,
-          laneInputs: mix.laneInputs,
-          laneOutputs: mix.laneOutputs,
-          laneCounts: mix.laneCounts,
-          inputSetup: mix.inputSetup,
-          outputSetup: (level: {0: 0.1}, muted: {}, mono: {}, balance: {}),
-        ),
-      );
-      await old.clearInputName(device: shared, input: 0);
-      await old.saveOutputEnabled(device: shared, output: 3, enabled: true);
+      // The older version writes the mix without the mark it does not know.
+      final mix = jsonDecode(store.values['mix_settings']! as String) as Map
+        ..remove('sharedSetupTaken');
+      ((mix['outputSetups'] as Map)[shared] as Map)['level'] = {'0': 0.1};
+      store.values['mix_settings'] = jsonEncode(mix);
 
       final updated = SettingsRepository(store: store);
       final taken = await updated.loadMixSettings('Scarlett');
       expect(taken.outputSetup.level, {0: 0.1});
-      expect(taken.outputSetup.muted, isEmpty);
-      expect(await updated.loadInputName(device: 'Scarlett', input: 0), isNull);
+    });
+
+    test('is taken again when an earlier mix is put back', () async {
+      final before = await repository.readMixSettingsCheckpoint();
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.restoreMixSettingsCheckpoint(before);
+      expect((await repository.loadMixSettings('Scarlett')).outputSetup.level, {
+        0: 0.25,
+      });
+    });
+
+    test('stays taken through mix edits, also an empty one', () async {
+      await repository.loadMixSettings('Scarlett');
+      await repository.replaceMixSettings(
+        device: 'Scarlett',
+        mix: (
+          trackLevels: {},
+          trackPans: {},
+          laneLevels: {},
+          monitorLevels: {},
+          laneInputs: {},
+          laneOutputs: {},
+          laneCounts: {},
+          inputSetup: (trimDb: {}, pan: {}, pairs: {}),
+          outputSetup: (level: {}, muted: {}, mono: {}, balance: {}),
+        ),
+      );
+      await repository.clearInputName(device: 'Scarlett', input: 0);
+
+      final restarted = SettingsRepository(store: store);
+      final mix = await restarted.loadMixSettings('Scarlett');
+      expect(mix.inputSetup.trimDb, isEmpty);
+      expect(mix.outputSetup.level, isEmpty);
       expect(
-        await updated.loadOutputEnabled(device: 'Scarlett', output: 3),
+        await restarted.loadInputName(device: 'Scarlett', input: 0),
         isNull,
       );
+    });
+
+    test('names alone are taken once too', () async {
+      store.values.remove('mix_settings');
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.saveInputName(
+        device: 'Scarlett',
+        input: 0,
+        name: 'Bass',
+      );
       expect(
-        await updated.loadOutputName(device: 'Scarlett', bus: 1),
-        'Phones',
+        await SettingsRepository(store: store)
+            .loadInputName(device: 'Scarlett', input: 0),
+        'Bass',
       );
     });
 
     for (final damaged in ['{', '[]', '{"inputSetups": 3}']) {
-      test('the names load beside a damaged mix: $damaged', () async {
+      test('own names load beside a damaged mix: $damaged', () async {
         store.values['mix_settings'] = damaged;
+        await repository.saveInputName(
+          device: 'Scarlett',
+          input: 1,
+          name: 'Vocal',
+        );
         expect(
-          await repository.loadInputName(device: 'Scarlett', input: 0),
-          'Guitar',
+          await repository.loadInputName(device: 'Scarlett', input: 1),
+          'Vocal',
         );
         await expectLater(
           repository.loadMixSettings('Scarlett'),
