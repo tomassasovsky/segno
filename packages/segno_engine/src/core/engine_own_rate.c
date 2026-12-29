@@ -431,16 +431,39 @@ void le_own_publish(le_engine* e, int32_t ch, int32_t slot,
   atomic_store_explicit(&e->own_image[ch][slot], img, memory_order_release);
 }
 
-void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
-  if (e->own_count[ch] == 0) return;
+/* Takes the image off its slot, for the caller to retire or release. */
+static struct le_own_image* le_own_take(le_engine* e, int32_t ch,
+                                        int32_t slot) {
+  if (e->own_count[ch] == 0) return NULL;
   struct le_own_image* img = le_own_at(e, ch, slot);
-  if (img == NULL) return;
+  if (img == NULL) return NULL;
   atomic_store_explicit(&e->own_image[ch][slot], NULL, memory_order_release);
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (le_own_heard(img, l)) le_heard_slots_add(e, &e->heard[ch][l], -1);
   }
   --e->own_count[ch];
   atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
+  return img;
+}
+
+void le_own_free(le_engine* e, int32_t ch, int32_t slot) {
+  le_own_release(le_own_take(e, ch, slot));
+}
+
+int64_t le_own_bytes(const le_engine* e, int32_t ch, int32_t slot) {
+  const struct le_own_image* img = le_own_at(e, ch, slot);
+  if (img == NULL) return 0;
+  int64_t n = 0;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    n += img->pcm[l] != NULL;
+    for (int p = 0; p < LE_HEARD_PLANES; ++p) n += img->plane[p][l] != NULL;
+  }
+  return n * ((int64_t)img->frames + img->table->taps) * (int64_t)sizeof(float);
+}
+
+void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
+  struct le_own_image* img = le_own_take(e, ch, slot);
+  if (img == NULL) return;
   img->ticket = e->commands_posted + 1;
   img->next_retired = e->own_retired;
   e->own_retired = img;
