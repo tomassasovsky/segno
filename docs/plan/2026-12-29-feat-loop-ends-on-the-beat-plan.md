@@ -3,7 +3,7 @@ title: "feat: with a tempo set, a loop ends on the nearest beat"
 type: feat
 date: 2026-12-29
 issue: SEG-321
-status: waiting for approval
+status: approved 2026-12-29
 ---
 
 # With a tempo set, a loop ends on the nearest beat
@@ -62,12 +62,11 @@ It does not apply when:
 Later takes in Multi, Sync and Band already take their length from the first
 loop, so they do not change.
 
-## To decide with the approval
+## Decided with the approval
 
-**Should Free do this too?** Recommended: yes. The click follows the loop in
-Free as well, and measured the same drift there. Tracks still have their own
-lengths; each just lasts whole beats. The alternative is to leave Free exactly
-as pressed, and accept the drift there.
+**Free does this too.** The click follows the loop in Free as well, and the same
+drift was measured there. Tracks still have their own lengths; each lasts whole
+beats.
 
 ## How it is built
 
@@ -84,9 +83,8 @@ length.
    and the position written to the performance log.
 3. **A loop of one beat.** The code assumes at least two beats and a press at
    most a third of a beat late. It must hold for one beat and half a beat.
-4. **Undo keeps the tempo.** The entry is restored with `retempo`, which
-   changes the tempo only when it was derived. Add a test for a set and a
-   tapped tempo.
+4. **Undo keeps the tempo.** The entry that Undo restores moves the tempo
+   only when it was derived. Add a test for a set and a tapped tempo.
 
 ### Order with SEG-226
 
@@ -117,5 +115,4 @@ and Free.
 ## Acceptance
 
 With a tempo set, closing a loop up to half a beat early or late gives a loop
-that stays on the click for as long as it plays, in every mode the approval
-includes, and Undo gives the pressed length back.
+that stays on the click for as long as it plays, in all five modes, and Undo gives the pressed length back.
