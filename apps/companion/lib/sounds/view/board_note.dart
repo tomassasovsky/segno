@@ -45,7 +45,9 @@ class const BoardNote({super.key}) extends StatelessWidget {
       builder: (context, state) {
         final words = _words(state, l10n);
         final shown = state.shownInput;
-        if (words == null) return const SizedBox.shrink();
+        // An input that is gone has no name to say, but its cable stays.
+        final hasChoice = shown != null && state.runInputs.length > 1;
+        if (words == null && !hasChoice) return const SizedBox.shrink();
         return Padding(
           padding: EdgeInsets.symmetric(vertical: context.scale(4)),
           child: Wrap(
@@ -53,7 +55,7 @@ class const BoardNote({super.key}) extends StatelessWidget {
             runSpacing: context.scale(6),
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (shown != null && state.runInputs.length > 1)
+              if (hasChoice)
                 Semantics(
                   container: true,
                   explicitChildNodes: true,
@@ -67,10 +69,11 @@ class const BoardNote({super.key}) extends StatelessWidget {
                     onSelected: context.read<SoundsCubit>().chooseInput,
                   ),
                 ),
-              Text(
-                words,
-                style: context.type.small.copyWith(color: context.colors.sub),
-              ),
+              if (words != null)
+                Text(
+                  words,
+                  style: context.type.small.copyWith(color: context.colors.sub),
+                ),
             ],
           ),
         );

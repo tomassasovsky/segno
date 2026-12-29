@@ -239,7 +239,7 @@ Future<void> runSegno(
     sources: [ConsoleCtrlSource(pedalRepository)],
   );
   final settings = SettingsRepository(
-    store: SharedPreferencesKeyValueStore(),
+    store: _settingsStore(),
     // The ALSA period count is part of the latency-calibration key: #809 made
     // it move the playback start threshold, so a record offset measured under
     // one period count is stale under another. Only the Linux engine reads
@@ -278,7 +278,7 @@ Future<void> runSegno(
     capturesRoot: defaultExportDirectory,
     diskSpace: (path) async => volumes(path),
   );
-  final facts = ConsoleFactsRepository(client: consoleFacts);
+  final facts = ConsoleFactsRepository(client: consoleFacts, log: AppLog.info);
   // Phones and tablets over the network, off until the player turns them on.
   // It opens no port here: the app starts it after its first frame.
   final companion = CompanionRepository(
@@ -338,7 +338,12 @@ Future<void> runSegno(
   // the per-input routing graph. Runs before the engine-start branch (and so on
   // the mock path and a first launch too), independent of whether a saved audio
   // config exists.
-  await runMonitorMigration(settings);
+  // One whose settings cannot be read now runs again at the next start.
+  try {
+    await runMonitorMigration(settings);
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('monitor migration stopped', error: error, stack: stack);
+  }
 
   // Auto-start the engine and lands directly on the looper (no first-run gate).
   // The mock flavor opens a deterministic default config; the native flavor
@@ -349,12 +354,26 @@ Future<void> runSegno(
   if (startConfig != null) {
     looper.startEngine(startConfig);
   } else {
-    final result = await tryAutoStartEngine(
-      repository: looper,
-      settings: settings,
-      mixSettings: mixSettings,
-    );
-    audioRecoveryConfig = result.recoveryConfig;
+    try {
+      final result = await tryAutoStartEngine(
+        repository: looper,
+        settings: settings,
+        mixSettings: mixSettings,
+      );
+      audioRecoveryConfig = result.recoveryConfig;
+    } on KeyValueStoreException catch (error, stack) {
+      // The settings cannot be read now. The app opens without audio, which
+      // Setup can start.
+      AppLog.error('audio auto-start stopped', error: error, stack: stack);
+    }
+  }
+
+  // For Setup, after the start, which may have saved another one.
+  StoredAudioConfig? savedAudioConfig;
+  try {
+    savedAudioConfig = await settings.loadAudioConfig();
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('saved audio not read', error: error, stack: stack);
   }
 
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
@@ -381,6 +400,7 @@ Future<void> runSegno(
         midiDeviceRepository: midiDeviceRepository,
         pedalRepository: pedalRepository,
         audioRecoveryConfig: audioRecoveryConfig,
+        savedAudioConfig: savedAudioConfig,
         settings: settings,
         mixSettings: mixSettings,
         readout: readout,
@@ -401,6 +421,9 @@ Future<void> runSegno(
         guards: registry,
         storage: storage,
         appliance: appliance,
+        cardSharesTouchController: appliance
+            ? soundCardSharesTouchController
+            : null,
         console: console,
         // The factory effects catalogue, through the app's asset bundle.
         fxCatalogue: FxCatalogueRepository(
@@ -476,6 +499,19 @@ ConsoleServicesRepository consoleServicesFor(
     notify: main ? openNotify() : null,
   );
 }
+
+/// Where the settings are kept. On Linux a file that a full drive or a power
+/// cut leaves whole (SEG-303); elsewhere the platform's own preferences.
+KeyValueStore _settingsStore() => Platform.isLinux
+    ? JsonFileKeyValueStore(
+        syncDirectory: _syncSettingsDirectory,
+        log: AppLog.warn,
+      )
+    : SharedPreferencesKeyValueStore();
+
+/// Off the UI isolate: a dragged fader is saved several times a second.
+Future<void> _syncSettingsDirectory(String path) =>
+    Isolate.run(() => const NativeStorageIo().syncDirectory(path));
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it
 /// is durable when this returns, not only once the filesystem next commits.

@@ -45,6 +45,9 @@ class FakeCompanionServer implements CompanionServerClient, CompanionServer {
   int get port => openPort!;
 
   @override
+  void endDownload(String deviceId) {}
+
+  @override
   Future<void> close() async {
     openPort = null;
     requests = null;

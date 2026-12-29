@@ -192,8 +192,7 @@ class TakeDownloader {
       final total = _bytesOf(files);
       var bytes = 0;
       for (final file in files) {
-        final record = await _store.record(order.takeId);
-        final isHere = record.tags[file.name] == file.etag;
+        final isHere = await _store.has(order.takeId, file);
         final to = '$folder/${file.name}';
         if (!isHere) await File(to).parent.create(recursive: true);
         if (run != _run) return null;

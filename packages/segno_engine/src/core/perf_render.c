@@ -927,8 +927,10 @@ static float le_pr_segment_sample(const le_pr_segment* seg, uint64_t f,
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
   const float* ob = seg->turn_src != NULL ? seg->turn_src : seg->image;
+  const le_bridge_src rs = le_bridge_buffer(rb);
+  const le_bridge_src os = le_bridge_buffer(ob);
   float bx = 0.0f, by = 0.0f;
-  le_bridge_frame(&br->lane, on, old_on, rb, ob, seg->image_len, &head, g,
+  le_bridge_frame(&br->lane, on, old_on, &rs, &os, seg->image_len, &head, g,
                   index, into, clock, br->offset, br->hop, br->sample_rate,
                   &bx, &by);
   float x =
@@ -976,8 +978,9 @@ static float le_pr_tail_sample(const le_pr_segment* seg, double* index,
   const int32_t numer = (seg->bridge_bits >> 8) & 0xff;
   const int32_t denom = (seg->bridge_bits >> 16) & 0xff;
   const double g = denom > 0 ? (double)numer / (double)denom : 1.0;
+  const le_bridge_src rs = le_bridge_buffer(rb);
   float x = 0.0f, y = 0.0f;
-  le_bridge_frame(&br->lane, 1, 0, rb, NULL, seg->image_len, &head, g, *index,
+  le_bridge_frame(&br->lane, 1, 0, &rs, NULL, seg->image_len, &head, g, *index,
                   0, clock, br->offset, br->hop, br->sample_rate, &x, &y);
   return x;
 }
@@ -3867,7 +3870,8 @@ static void le_pr_channel_seal(le_pr_channel_run* c) {
 
 /* Writes `stems/stems.json` (#1824, docs/formats/performance-manifest-
  * format.md): every lane stem this render published, by track and lane, so
- * a reader lists them rather than guessing which lanes a track had. Written
+ * a reader lists them rather than guessing which lanes a track had, and
+ * `partial` when a stem it should have is missing or wrong. Written
  * under `.part`, synced and published like a stem. Returns 0 when it could
  * not be written: then there is none, a reader finds no stems, and the
  * render reports every track failed. */
@@ -3884,8 +3888,10 @@ static int le_pr_write_stem_index(const char* capture_dir,
   }
   int ok = fprintf(f, "{\"version\":1,\"lanes\":[") > 0;
   int first = 1;
+  int partial = 0;
   for (int i = 0; i < count && ok; ++i) {
     const le_pr_channel_run* c = &runs[i];
+    partial |= !c->ok;
     if (!c->dry_file.published && !c->wet_file.published) continue;
     ok = fprintf(f, "%s{\"channel\":%d,\"lane\":%d", first ? "" : ",",
                  c->channel, c->lane) > 0;
@@ -3900,7 +3906,8 @@ static int le_pr_write_stem_index(const char* capture_dir,
     ok = ok && fputc('}', f) != EOF;
     first = 0;
   }
-  ok = ok && fprintf(f, "]}\n") > 0 && fflush(f) == 0;
+  ok = ok && fprintf(f, "]%s}\n", partial ? ",\"partial\":true" : "") > 0 &&
+       fflush(f) == 0;
 #if defined(_WIN32)
   ok = ok && _commit(_fileno(f)) == 0;
 #else

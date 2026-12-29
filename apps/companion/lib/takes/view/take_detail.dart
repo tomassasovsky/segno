@@ -48,13 +48,17 @@ class _TakeDetailViewState extends State<TakeDetailView> {
     }
   }
 
-  void _listen([Duration from = Duration.zero]) => unawaited(
-    context.read<ListeningCubit>().listen(
-      name: widget.take.name,
-      at: widget.take.at,
-      from: from,
-    ),
-  );
+  void _listen([Duration from = Duration.zero]) {
+    // A newer take does not come in its place now.
+    context.read<TakesCubit>().open(widget.take);
+    unawaited(
+      context.read<ListeningCubit>().listen(
+        name: widget.take.name,
+        at: widget.take.at,
+        from: from,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -204,22 +208,14 @@ class const _EditButton({required final Take take}) extends StatelessWidget {
       (cubit) => cubit.state.link == ConsoleLinkStatus.online,
     );
     final isComing = context.select<DownloadCubit, bool>(
-      (cubit) =>
-          cubit.state.isComing(take.id) &&
-          cubit.state.of(take.id)?.files == TakeFiles.everyTrack,
+      (cubit) => cubit.state.areComing(take.id),
     );
     final canGet = isThere && !isComing && take.stems == StemsStatus.ready;
     return CompanionButton(
       label: l10n.takesDownload,
       icon: CompanionIcons.download,
       onPressed: canGet
-          ? () => unawaited(
-              context.read<DownloadCubit>().getTracks(
-                take.id,
-                name: take.name,
-                at: take.at,
-              ),
-            )
+          ? () => unawaited(context.read<DownloadCubit>().getTracks(take.id))
           : null,
     );
   }

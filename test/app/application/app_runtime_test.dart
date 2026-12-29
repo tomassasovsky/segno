@@ -176,6 +176,13 @@ void main() {
         chains: any(named: 'chains'),
       ),
     ).thenReturn('fp');
+    when(
+      () => sessions.editsFingerprint(
+        settings: any(named: 'settings'),
+        stopMuted: any(named: 'stopMuted'),
+        chains: any(named: 'chains'),
+      ),
+    ).thenReturn('fp');
     when(() => sessions.releaseSessionId(any())).thenAnswer((_) async {});
     exportsDirectory = '.';
     performance = PerformanceRepository(
@@ -447,6 +454,13 @@ void main() {
     when(
       () => sessions.fingerprint(
         settings: any(named: 'settings'),
+        chains: any(named: 'chains'),
+      ),
+    ).thenReturn('edited');
+    when(
+      () => sessions.editsFingerprint(
+        settings: any(named: 'settings'),
+        stopMuted: any(named: 'stopMuted'),
         chains: any(named: 'chains'),
       ),
     ).thenReturn('edited');

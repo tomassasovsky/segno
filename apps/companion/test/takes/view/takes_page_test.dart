@@ -94,6 +94,39 @@ void main() {
       });
     });
 
+    group('the take that plays', () {
+      setUp(() => takes.keep([localTake('a')]));
+
+      testWidgets('goes on when a newer one comes', (tester) async {
+        await pumpPage(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        console.list([item('new'), item('a', name: 'Paper Lanterns')]);
+        await tester.pump();
+        await tester.pump();
+
+        expect(button('Stop'), findsOneWidget);
+        expect(find.text('Paper Lanterns'), findsNWidgets(2));
+        expect(takes.calls, isNot(contains('pause')));
+        await close(tester);
+      });
+
+      testWidgets('goes on when the screen is turned', (tester) async {
+        await pumpPage(tester);
+        await tester.tap(button('Listen'));
+        await tester.pump();
+
+        for (final size in [_phone, _wide]) {
+          tester.useScreen(size);
+          await tester.pump();
+          await tester.pump();
+          expect(button('Stop'), findsOneWidget);
+        }
+        expect(takes.calls, isNot(contains('pause')));
+        await close(tester);
+      });
+    });
+
     group('on a phone', () {
       testWidgets('shows the list, then the take, and goes back with the '
           'button and with the system', (tester) async {

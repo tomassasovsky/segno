@@ -33,11 +33,20 @@ import '../../helpers/test_mix_settings.dart';
 
 const _sampleRate = 48000;
 
-/// The native engine with an interface that has a name, as every real one
-/// does: the console keeps input settings under it.
+/// The native engine with an interface that has a name while it is open, as
+/// every real one does: the console keeps input settings under it.
 class CompanionRigEngine extends PumpedNativeEngine {
   @override
-  String get deviceName => 'Test interface';
+  String get deviceName => _open ? 'Test interface' : '';
+
+  bool _open = false;
+
+  @override
+  le.EngineResult start(le.EngineConfig config) {
+    final started = super.start(config);
+    _open = started.isOk;
+    return started;
+  }
 
   @override
   List<le.AudioDevice> enumerateDevices() => const [];

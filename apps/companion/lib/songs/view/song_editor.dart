@@ -10,6 +10,7 @@ import 'package:companion/songs/view/remove_song_dialog.dart';
 import 'package:companion/songs/view/session_button.dart';
 import 'package:companion/songs/view/song_text_field.dart';
 import 'package:companion/songs/view/songs_page.dart';
+import 'package:companion/songs/view/undo_message.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -183,11 +184,23 @@ class const _SongLength({required final Duration length})
 
 class const _UndoButton({required final bool canUndo}) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => CompanionButton.icon(
-    icon: CompanionIcons.undo,
-    label: context.l10n.undo,
-    onPressed: canUndo ? context.read<SongsCubit>().undo : null,
-  );
+  Widget build(BuildContext context) {
+    final songs = context.read<SongsCubit>();
+    // A finger here does not end a go at a field first: only while the player
+    // types is it known that the undo means what is typed.
+    return TextFieldTapRegion(
+      child: CompanionButton.icon(
+        icon: CompanionIcons.undo,
+        label: context.l10n.undo,
+        onPressed: canUndo
+            ? () {
+                songs.undo();
+                FocusManager.instance.primaryFocus?.unfocus();
+              }
+            : null,
+      ),
+    );
+  }
 }
 
 class const _RemoveButton({required final Song song}) extends StatelessWidget {
@@ -210,12 +223,13 @@ class const _RemoveButton({required final Song song}) extends StatelessWidget {
         // The song that a phone would show in its place is any other one.
         if (context.mounted) SongsView.showList(context);
     }
-    toasts.show(
-      removal == SongRemoval.fromSet
+    showUndoMessage(
+      toasts,
+      message: removal == SongRemoval.fromSet
           ? l10n.songsTakenOut(song.name)
           : l10n.songsDeleted(song.name),
-      action: l10n.undo,
-      onAction: songs.undo,
+      songs: songs,
+      l10n: l10n,
     );
   }
 

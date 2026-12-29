@@ -473,6 +473,135 @@ void main() {
         expect(tracks[1].sounding, [(from: 0, to: 50000)]);
       });
 
+      test('have the lanes they mixed, and are heard by those alone', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [
+            TakeLog.track(0, 'empty', pans: [0, 0]),
+            TakeLog.track(1, 'playing', muted: {0}),
+          ],
+          disarmTracks: [
+            TakeLog.track(0, 'playing'),
+            TakeLog.track(1, 'playing', pans: [0, 0.5]),
+          ],
+        );
+        TakeLog.write(dir.path, [
+          TakeLog.armed(),
+          TakeLog.laneCount(0, 0, 2),
+          TakeLog.laneCount(0, 1, 1),
+          TakeLog.laneCount(5000, 0, 1),
+          // The pan of a track goes to every lane it could have.
+          for (var lane = 0; lane < 8; lane++)
+            TakeLog.lanePan(6000, 0, lane, -0.25),
+          TakeLog.recordStart(7000, 0),
+          TakeLog.recordEnd(10000, 0),
+          TakeLog.laneMute(20000, 0, 0, on: true),
+          TakeLog.laneCount(60000, 1, 2),
+        ]);
+
+        final tracks = read().tracks;
+        expect(tracks[0].lanes.map((l) => (l.lane, l.pan)), [(0, -0.25)]);
+        expect(tracks[0].sounding, [(from: 10000, to: 20000)]);
+        expect(tracks[1].lanes.map((l) => (l.lane, l.pan)), [
+          (0, 0.0),
+          (1, 0.5),
+        ]);
+        expect(tracks[1].sounding, [(from: 60000, to: 100000)]);
+      });
+
+      test('have the lanes the snapshots list in a log without a count', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'empty')],
+        );
+        TakeLog.write(version: 16, dir.path, [
+          TakeLog.armed(),
+          for (var lane = 0; lane < 8; lane++)
+            TakeLog.lanePan(5000, 0, lane, 0.5),
+          TakeLog.recordStart(7000, 0),
+          TakeLog.recordEnd(10000, 0),
+          TakeLog.laneMute(20000, 0, 0, on: true),
+        ]);
+
+        final track = read().tracks.single;
+        expect(track.lanes.map((l) => (l.lane, l.pan)), [(0, 0.5)]);
+        expect(track.sounding, [(from: 10000, to: 20000)]);
+      });
+
+      test('are heard again after a clear, which unmutes them', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'playing')],
+        );
+        TakeLog.write(dir.path, [
+          TakeLog.armed(),
+          TakeLog.laneMute(10000, 0, 0, on: true),
+          TakeLog.clear(20000, 0),
+          TakeLog.applied(30000, 0, playing: true),
+          TakeLog.clear(40000, 0),
+          // A mute that waited for the end of a cleared take.
+          TakeLog.laneMute(40000, 0, 0, on: true),
+          TakeLog.recordStart(50000, 0),
+          TakeLog.recordEnd(60000, 0),
+        ]);
+
+        expect(read().tracks.single.sounding, [
+          (from: 0, to: 10000),
+          (from: 30000, to: 40000),
+          (from: 60000, to: 100000),
+        ]);
+      });
+
+      test('play again after the Undo of a clear in a log without edges', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'playing')],
+        );
+        TakeLog.write(version: 17, dir.path, [
+          TakeLog.armed(),
+          TakeLog.clear(10000, 0),
+          TakeLog.applied(20000, 0, playing: true),
+          TakeLog.stop(30000, 0),
+          TakeLog.play(40000, 0),
+        ]);
+
+        expect(read().tracks.single.playing, [
+          (from: 0, to: 10000),
+          (from: 20000, to: 30000),
+          (from: 40000, to: 100000),
+        ]);
+      });
+
+      test('do not play from a take a Stop or a Clear ended in a log '
+          'without edges', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'empty'), TakeLog.track(1, 'empty')],
+        );
+        TakeLog.write(version: 17, dir.path, [
+          TakeLog.armed(),
+          TakeLog.recordStart(10000, 0),
+          TakeLog.stop(20000, 0),
+          TakeLog.recordEnd(20240, 0),
+          TakeLog.play(30000, 0),
+          TakeLog.recordStart(40000, 1),
+          TakeLog.clear(50000, 1),
+          TakeLog.recordEnd(50000, 1),
+          TakeLog.play(60000, 1),
+          TakeLog.recordStart(70000, 1),
+          TakeLog.recordEnd(80000, 1),
+        ]);
+
+        final tracks = read().tracks;
+        expect(tracks[0].playing, [(from: 30000, to: 100000)]);
+        expect(tracks[1].playing, [(from: 80000, to: 100000)]);
+      });
+
       test('stay in one range when nothing between is heard as a gap', () {
         TakeLog.writeManifest(
           dir.path,

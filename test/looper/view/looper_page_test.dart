@@ -25,7 +25,9 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -87,6 +89,8 @@ void main() {
       );
       await tempo.load();
       addTearDown(() => unawaited(tempo.close()));
+      final transport = TrackTransportSettings(settings: settings);
+      addTearDown(transport.close);
       final playback = PlaybackSettings(
         log: silentLog,
         repository: repository,
@@ -182,6 +186,9 @@ void main() {
               ),
               BlocProvider<PlaybackOptionsCubit>(
                 create: (_) => PlaybackOptionsCubit(settings: playback),
+              ),
+              BlocProvider<TrackTransportCubit>(
+                create: (_) => TrackTransportCubit(settings: transport),
               ),
               BlocProvider<RecordOptionsCubit>(
                 create: (_) => RecordOptionsCubit(settings: recordOptions),

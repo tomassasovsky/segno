@@ -53,6 +53,10 @@ enum FootLengthRefusal {
   /// tempo than the take's.
   incompatible,
 
+  /// The only loop is an odd number of beats, so it has no half in whole
+  /// beats.
+  oddBeats,
+
   /// The doubled loop would not fit in the loop memory.
   capacity,
 
@@ -267,9 +271,8 @@ class FootLengthProjection extends Equatable {
   /// The selected track.
   FootLengthTrack get selected => tracks[cursor];
 
-  /// Whether a press or a hold of [button] does something now: the screen's
-  /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here (`usablePedals`).
+  /// Whether a press or a hold of [button] does something now: what the
+  /// screen's card reads. Rec/Play and Stop do their looper jobs here.
   bool usable(PedalButton button, InteractionMode mode) =>
       switch (rolesFor(mode)[button]!) {
         FootLengthPedal(

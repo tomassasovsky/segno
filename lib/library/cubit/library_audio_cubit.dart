@@ -63,6 +63,14 @@ class LibraryAudioCubit({
 
   int _renames = 0;
   int _selectRequest = 0;
+
+  /// The file asked for ([showRecording], [showSaved]), by its key, until
+  /// one is selected or another folder is opened.
+  String? _requested;
+
+  /// Counts what was asked for: a load begun before the newest is dropped,
+  /// as the newest has its own.
+  int _requests = 0;
   int _previewRequest = 0;
   Timer? _previewTimer;
   bool _previewSeenPlaying = false;
@@ -86,12 +94,23 @@ class LibraryAudioCubit({
   /// list that does not read is emptied and marked
   /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
   /// stays as it was, so the running item keeps its progress and `Cancel`.
+  /// A file asked for is selected once its list has it; a recording the list
+  /// does not have says why ([LibraryAudioState.unlisted]).
   Future<void> load() async {
     final renames = _renames;
+    final requests = _requests;
     final recordings = await _readRecordings();
     final mixdowns = await _readMixdowns();
     final saved = await _readSaved();
-    if (isClosed) return;
+    final sought = _requested;
+    final unlisted =
+        sought == null ||
+            recordings == null ||
+            state.folder != LibraryAudioFolder.performances ||
+            recordings.any((i) => i.key == sought)
+        ? null
+        : await _whyUnlisted(sought);
+    if (isClosed || requests != _requests) return;
     // A rename since has made the list old.
     if (renames != _renames) return await load();
     final running = state.export is LibraryExportRunning;
@@ -123,8 +142,11 @@ class LibraryAudioCubit({
         mixdowns: shownMixdowns,
         saved: shownSaved,
         clearSelection: !keep,
+        unlisted: _requested == null ? null : unlisted,
       ),
     );
+    final found = state.items.where((i) => i.key == _requested).firstOrNull;
+    if (found != null) await select(found);
   }
 
   /// The finished recordings, or null when they do not read.
@@ -169,6 +191,7 @@ class LibraryAudioCubit({
   /// Shows [folder]'s list.
   void openFolder(LibraryAudioFolder folder) {
     if (folder == state.folder) return;
+    _requested = null;
     stopPreview();
     emit(
       state.copyWith(
@@ -183,13 +206,33 @@ class LibraryAudioCubit({
   }
 
   /// Shows the file just saved at [path], selected in its list.
-  Future<void> showSaved(String path) async {
-    openFolder(LibraryAudioFolder.saved);
-    search('');
+  Future<void> showSaved(String path) => _show(LibraryAudioFolder.saved, path);
+
+  /// Shows the recording in the directory [path], selected in Performances;
+  /// one the list does not have says why ([LibraryAudioState.unlisted]).
+  Future<void> showRecording(String path) =>
+      _show(LibraryAudioFolder.performances, path);
+
+  Future<void> _show(LibraryAudioFolder folder, String path) async {
+    openFolder(folder);
+    stopPreview();
+    // Selected afresh, so the list scrolls to it even if it was selected.
+    emit(state.copyWith(query: '', clearSelection: true));
+    _requests++;
+    _requested = path;
     await load();
-    if (isClosed) return;
-    final item = state.saved.where((i) => i.key == path).firstOrNull;
-    if (item != null) await select(item);
+  }
+
+  Future<LibraryUnlisted> _whyUnlisted(String path) async {
+    if (path.startsWith('${await _performance.exportsRoot()}/')) {
+      return const LibraryRecordingGone();
+    }
+    final drive = _storage.current
+        .where((d) => d.readable && path.startsWith('${d.mountPoint}/'))
+        .firstOrNull;
+    return drive != null && _performance.readManifest(path) == null
+        ? const LibraryRecordingGone()
+        : LibraryRecordingOnDrive(drive?.label);
   }
 
   /// Whether the last copy failed and the selected item has said so: moving
@@ -201,6 +244,7 @@ class LibraryAudioCubit({
 
   /// Selects [item] and reads its waveform.
   Future<void> select(LibraryAudioItem item) async {
+    _requested = null;
     final request = ++_selectRequest;
     if (state.preview?.key != item.key) stopPreview();
     emit(

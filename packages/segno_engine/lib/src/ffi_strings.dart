@@ -22,6 +22,16 @@ String readNativeString(
   return utf8.decode(bytes, allowMalformed: true);
 }
 
+/// Reads a NUL-terminated native string that may end inside a character: ALSA
+/// cuts a sound card's name at a byte count (SEG-316).
+String readNativeText(Pointer<Char> text) {
+  final bytes = <int>[];
+  for (var i = 0; text[i] != 0; i++) {
+    bytes.add(text[i] & 0xff);
+  }
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
 /// Writes [value] as a NUL-terminated UTF-8 C string into the native fixed-size
 /// char array [dst], truncating to fit (one byte reserved for the
 /// terminator).

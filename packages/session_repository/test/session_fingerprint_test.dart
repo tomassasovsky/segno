@@ -94,6 +94,62 @@ void main() {
     });
   });
 
+  test('neither fingerprint holds the input pans, output settings and routes, '
+      'which the caller compares', () {
+    final repository = SessionRepository(
+      engine: FakeSessionEngine(),
+      guards: GuardRegistry(),
+      syncDirectory: (_) {},
+    );
+    const settings = SessionSettings(
+      inputPans: {0: 0.5},
+      outputSetup: SessionOutputSetup(level: {0: 0.5}),
+      laneInputs: {(3, 0): 1},
+      laneOutputs: {(3, 0): 1},
+      laneCounts: {3: 2},
+    );
+    expect(
+      repository.fingerprint(settings: settings),
+      repository.fingerprint(settings: const SessionSettings()),
+    );
+    expect(
+      repository.editsFingerprint(settings: settings, stopMuted: const {}),
+      repository.editsFingerprint(
+        settings: const SessionSettings(),
+        stopMuted: const {},
+      ),
+    );
+  });
+
+  group('editsFingerprint', () {
+    late FakeSessionEngine engine;
+    late SessionRepository repository;
+
+    setUp(() {
+      engine = FakeSessionEngine()
+        ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+      repository = SessionRepository(
+        engine: engine,
+        guards: GuardRegistry(),
+        syncDirectory: (_) {},
+      );
+    });
+
+    String edits({Set<(int, int)> stopMuted = const {}}) =>
+        repository.editsFingerprint(
+          settings: const SessionSettings(),
+          stopMuted: stopMuted,
+        );
+
+    test("reads a lane muted by Stop as not muted, and the player's mute as "
+        'an edit', () {
+      final before = edits();
+      engine.setLaneMute(muted: true);
+      expect(edits(stopMuted: {(0, 0)}), before);
+      expect(edits(), isNot(before));
+    });
+  });
+
   group('liveSession', () {
     test('is the manifest a save would write, without tracks, audio or '
         'name', () {

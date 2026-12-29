@@ -11,6 +11,7 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart'
     show computerKeyLabel;
@@ -40,15 +41,6 @@ class TracksCommands {
 
   /// The host view's build context (blocs, l10n, and semantics are read here).
   final BuildContext context;
-
-  /// Whether any track is currently playing, overdubbing, or recording — the
-  /// predicate the `Space` handler and the Play/Stop All toggle both read.
-  bool anyActive(LooperState state) => state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.state == TrackState.overdubbing ||
-        t.state == TrackState.recording,
-  );
 
   /// Whether any track would actually sound on a play-all: it holds a loop and
   /// is not muted. When false, every loaded track is muted (or there is no
@@ -149,6 +141,7 @@ class TracksCommands {
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
       InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
@@ -296,6 +289,7 @@ class TracksCommands {
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
         mode == InteractionMode.transpose ||
+        mode == InteractionMode.quantize ||
         mode == InteractionMode.tempo ||
         mode == InteractionMode.bounce ||
         mode == InteractionMode.backing ||
@@ -333,7 +327,7 @@ class TracksCommands {
       // Mirror the on-screen toggle: stop when active, otherwise play — but
       // only when something would actually sound. Swallow the key regardless
       // so a blocked play does not beep.
-      final active = anyActive(bloc.state);
+      final active = bloc.state.isPlaying;
       if (active || anyPlayable(bloc.state)) {
         togglePlayAll(playing: active);
       }
@@ -343,7 +337,15 @@ class TracksCommands {
       clearAll();
       return KeyEventResult.handled;
     }
+    final fxInputs =
+        mode == InteractionMode.fx &&
+        overlay.state.footFx.domain == FootMixerDomain.inputs;
     if (key == LogicalKeyboardKey.keyB) {
+      // Bank's press on FX mode's Inputs turns their page.
+      if (fxInputs) {
+        overlay.nextFootFxPage();
+        return KeyEventResult.handled;
+      }
       final nextBank = overlay.state.activeBank == 0 ? 1 : 0;
       // Reveals the other bank and keeps the selection — the pedal BANK
       // footswitch semantics, via the same intent (#1960).
@@ -374,6 +376,16 @@ class TracksCommands {
     final digit = _digitOf(key);
     if (digit != null) {
       final channel = digit - 1;
+      // On FX mode's Inputs, 1–4 are the four track pedals over the page in
+      // view, and the selected track stays.
+      if (fxInputs) {
+        if (channel < ControlState.tracksPerBank) {
+          overlay.activateFootFxPedal(
+            PedalButton.values[PedalButton.track1.index + channel],
+          );
+        }
+        return KeyEventResult.handled;
+      }
       if (channel <= 7) {
         overlay.selectTrack(channel); // moves the cursor and reveals its bank
         switch (mode) {
@@ -402,6 +414,7 @@ class TracksCommands {
           case InteractionMode.reverse:
           case InteractionMode.speed:
           case InteractionMode.transpose:
+          case InteractionMode.quantize:
           case InteractionMode.tempo:
           case InteractionMode.bounce:
           case InteractionMode.backing:
@@ -431,10 +444,7 @@ class TracksCommands {
           (t) => t.channel == selected,
           orElse: () => const Track(),
         );
-        final playing =
-            track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing ||
-            track.state == TrackState.recording;
+        final playing = track.isActive;
         bloc.add(
           playing ? LooperStopPressed(selected) : LooperPlayPressed(selected),
         );
@@ -887,7 +897,7 @@ void onPerformanceRecorderState(
         : (l10n) => perfSavedFacts(l10n, duration, recorded),
     action: NoticeAction(
       label: (l10n) => l10n.stageLibrary,
-      onPressed: () => unawaited(openLibrary()),
+      onPressed: () => unawaited(openLibrary(recording: result.path)),
     ),
     // Kept until read: an Open or New session's own notice arrives around
     // the same time and would replace it unread, and a take that did not

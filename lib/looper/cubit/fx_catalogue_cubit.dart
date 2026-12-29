@@ -19,7 +19,7 @@ class FxCatalogueCubit extends Cubit<FxCatalogueState> {
   final LogSink _log;
 
   /// Reads the catalogue, unless it is read or being read. A read that
-  /// failed is tried again, and the repository answers it the same way.
+  /// failed is tried again.
   void load() {
     if (state.status
         case FxCatalogueStatus.loading || FxCatalogueStatus.loaded) {

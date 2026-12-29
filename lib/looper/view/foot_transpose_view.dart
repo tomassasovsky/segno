@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_record_contact.dart';
 import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -47,8 +48,8 @@ class FootTransposeView extends StatelessWidget {
           context.l10n.displayTrackName(cubit.state.nameOf(cursor), cursor),
     );
     // Then Rec/Play acts as the foot lands, with no hold.
-    final recordsOnContact = context.select<LooperBloc, bool>(
-      (bloc) => transposeRecordsOnContact(bloc.state, cursor),
+    final onContact = context.select<LooperBloc, bool>(
+      (bloc) => recordsOnContact(bloc.state, cursor),
     );
     // The selection spans both banks and moves together, so the Bank card
     // says how many of it are out of sight.
@@ -85,7 +86,7 @@ class FootTransposeView extends StatelessWidget {
           PedalButton.recPlay: FootPedal(
             button: PedalButton.recPlay,
             press: cursorName,
-            hold: recordsOnContact
+            hold: onContact
                 ? null
                 : projection.bypassed
                 ? l10n.footTransposeHoldEnable

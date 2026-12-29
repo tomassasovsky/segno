@@ -19,6 +19,10 @@ class FakeRequests implements CompanionRequests {
   /// What every question throws, when it is set.
   Exception? failure;
   bool hasRoom = true;
+
+  /// Whether the console still knows its devices.
+  bool isPaired = true;
+  void Function()? onFiles;
   void Function()? onMayConnect;
   void Function(CompanionConnection connection)? onConnected;
 
@@ -60,6 +64,7 @@ class FakeRequests implements CompanionRequests {
   @override
   Future<String?> deviceOf(String token) async {
     if (failure case final failure?) throw failure;
+    if (!isPaired) return null;
     return switch (token) {
       FakeRequests.token => 'tablet',
       phoneToken => 'phone',
@@ -81,7 +86,10 @@ class FakeRequests implements CompanionRequests {
   }
 
   @override
-  Future<ServedTake?> files(String takeId) async => takes[takeId];
+  Future<ServedTake?> files(String takeId) async {
+    onFiles?.call();
+    return takes[takeId];
+  }
 
   @override
   Future<PeaksReply> peaks(String takeId) async => peaksReply;

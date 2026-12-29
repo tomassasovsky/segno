@@ -54,6 +54,7 @@ class SoLoudTakePlayer implements TakePlayer {
 
   Future<void> _loads = Future.value();
   int? _sampleRate;
+  void Function()? _onLost;
 
   // Where this player's clock is zero on the engine's, or null while it stands.
   Duration? _zero;
@@ -209,6 +210,14 @@ class SoLoudTakePlayer implements TakePlayer {
       voice.end = end;
       _engine.stopScheduled(voice.handle, end, fadeOut: _fade);
     }
+  }
+
+  @override
+  Future<void> claim(void Function() onLost) {
+    final before = _onLost;
+    _onLost = onLost;
+    if (before != onLost) before?.call();
+    return stopAll();
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/songs/cubit/songs_cubit.dart';
 import 'package:companion/songs/view/song_text_field.dart';
+import 'package:companion/songs/view/undo_message.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,10 +21,11 @@ class const PartEditor({
   void _remove(BuildContext context, SongPart part) {
     final songs = context.read<SongsCubit>()..removePart();
     final l10n = context.l10n;
-    CompanionToasts.of(context).show(
-      l10n.songsPartRemoved(part.name),
-      action: l10n.undo,
-      onAction: songs.undo,
+    showUndoMessage(
+      CompanionToasts.of(context),
+      message: l10n.songsPartRemoved(part.name),
+      songs: songs,
+      l10n: l10n,
     );
   }
 

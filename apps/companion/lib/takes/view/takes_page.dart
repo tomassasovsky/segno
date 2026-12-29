@@ -30,6 +30,9 @@ class const TakesView({super.key}) extends StatefulWidget {
 }
 
 class _TakesViewState extends State<TakesView> {
+  /// The take goes on when the screen is turned and it moves in the tree.
+  final GlobalKey _detail = GlobalKey();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -53,9 +56,12 @@ class _TakesViewState extends State<TakesView> {
     final shown = wide ? open ?? first : open;
     final detail = shown == null
         ? null
-        : isGone && open != null
-        ? TakeGone(take: shown)
-        : TakeDetail(key: ValueKey(shown.id), take: shown);
+        : KeyedSubtree(
+            key: _detail,
+            child: isGone && open != null
+                ? TakeGone(take: shown)
+                : TakeDetail(key: ValueKey(shown.id), take: shown),
+          );
     if (wide) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
