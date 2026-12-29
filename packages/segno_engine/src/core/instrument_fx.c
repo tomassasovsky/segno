@@ -125,6 +125,7 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_resonators,
     &le_ifx_corpus,
     &le_ifx_beat_repeat,
+    &le_ifx_spectral_resonator,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {

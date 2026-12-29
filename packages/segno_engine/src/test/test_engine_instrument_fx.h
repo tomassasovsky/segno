@@ -226,7 +226,7 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR,
                                   LE_INST_FX_SPECTRAL_TIME, LE_INST_FX_VOCODER,
                                   LE_INST_FX_RESONATORS, LE_INST_FX_CORPUS,
-                                  LE_INST_FX_BEAT_REPEAT};
+                                  LE_INST_FX_BEAT_REPEAT, LE_INST_FX_SPECTRAL_RESONATOR};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -583,6 +583,16 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_BRP_MIX] = 1.0f;
         then[LE_IFX_BRP_FILTER_ON] = 1.0f;
         then[LE_IFX_BRP_VOLUME] = 0.7f;
+        break;
+      case LE_INST_FX_SPECTRAL_RESONATOR:
+        v[LE_IFX_SRS_MODE] = 2.0f;
+        v[LE_IFX_SRS_RATE] = 0.6f;
+        v[LE_IFX_SRS_PITCH] = 1.0f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_SRS_RATE] = 0.9f;
+        then[LE_IFX_SRS_FREQUENCY] = 200.0f;
+        then[LE_IFX_SRS_UNISON] = 2.0f;
+        then[LE_IFX_SRS_DRY_WET] = 0.7f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -3736,6 +3746,8 @@ static void test_instrument_fx_latency(void) {
       {LE_INST_FX_SPECTRAL_TIME, 48000, LE_IFX_SPT_RESOLUTION, 5120, 0, 3.0f, 1.0f},
       {LE_INST_FX_SPECTRAL_TIME, 96000, LE_IFX_SPT_RESOLUTION, 1280, 0, 0.0f, 1.0f},
       {LE_INST_FX_SPECTRAL_TIME, 48000, LE_IFX_SPT_DRY_AT_ONCE, 0, 0, 1.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_RESONATOR, 48000, 0, 1536, 0, 1.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_RESONATOR, 96000, LE_IFX_SRS_DRY_WET, 1536, 0, 0.0f, 1.0f},
   };
   CHECK(le_fx_strip_latency(NULL) == 0);
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -3761,6 +3773,255 @@ static void ifx_two_tones(int32_t rate, int32_t n, float out[2][IFX_LONG]) {
     out[0][i] = (float)(0.5 * sin(turn * 220.0 * i) + 0.2 * sin(turn * 3000.0 * i));
     out[1][i] = (float)(0.4 * sin(turn * 330.0 * i));
   }
+}
+
+/* How far apart two outputs are from `from` on, at the most. */
+static float ifx_apart(float a[2][IFX_LONG], float b[2][IFX_LONG], int32_t from, int32_t n) {
+  float most = 0.0f;
+  for (int32_t i = from; i < n; ++i) {
+    most = fmaxf(most, fmaxf(fabsf(a[0][i] - b[0][i]), fabsf(a[1][i] - b[1][i])));
+  }
+  return most;
+}
+
+/* `d` over the first `n` frames of the input, into the output. */
+static void srs_go(void* d, int32_t n) {
+  memcpy(g_ifx_out, g_ifx_in, sizeof(g_ifx_out));
+  for (int32_t at = 0; at < n; at += 500) {
+    le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR)
+        ->process(d, g_ifx_out[0] + at, g_ifx_out[1] + at, n - at < 500 ? n - at : 500);
+  }
+}
+
+static void* srs_new(int32_t rate, const float* v) {
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR);
+  void* d = calloc(1, e->size(rate));
+  CHECK(d != NULL);
+  e->init(d, rate, v);
+  return d;
+}
+
+/* The fresh effect with `set` over the first `n` frames of the input. */
+static void srs_run_once(const ifx_setting* set, int32_t sets, int32_t rate, int32_t n) {
+  float v[LE_IFX_SRS_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_RESONATOR, v, LE_IFX_SRS_PARAMS) == LE_OK);
+  for (int32_t i = 0; i < sets && set[i].p != 0; ++i) v[set[i].p] = set[i].to;
+  void* d = srs_new(rate, v);
+  srs_go(d, n);
+  free(d);
+}
+
+/* Noise for `loud` frames, then none. */
+static void srs_noise(int32_t loud) {
+  uint32_t x = 1;
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < loud; ++i) {
+    for (int c = 0; c < 2; ++c) {
+      x = x * 1664525u + 1013904223u;
+      g_ifx_in[c][i] = (float)(int32_t)x * 0x1p-32f;
+    }
+  }
+}
+
+static void test_instrument_fx_spectral_resonator(void) {
+  printf("test_instrument_fx_spectral_resonator\n");
+  static const struct {
+    int32_t rate;
+    ifx_setting set[8];
+    float want[8]; /* frames 3000, 9000, 15000 and 21000, left and right */
+  } kinds[] = {
+      {48000,
+       {{LE_IFX_SRS_BY_NOTE, 1}},
+       {-0.0998951f, -0.1155929f, -0.1072080f, -0.1021960f, -0.0039818f, 0.1196185f, -0.0017597f,
+        0.1017715f}},
+      {48000, /* with a peak that is held down */
+       {{LE_IFX_SRS_FREQUENCY, 75}, {LE_IFX_SRS_SHIFT, -3.348007f},
+        {LE_IFX_SRS_STRETCH, 0.015625f}, {LE_IFX_SRS_DECAY, 1.17721f},
+        {LE_IFX_SRS_HIGH_DAMP, 0.7222222f}, {LE_IFX_SRS_LOW_DAMP, 0.5f}, {LE_IFX_SRS_INPUT, 6},
+        {LE_IFX_SRS_DRY_WET, 0.5f}},
+       {0.0078166f, -0.5227858f, 0.3746176f, 0.5762028f, -0.3539099f, -0.3867276f, 0.1058744f,
+        0.0767645f}},
+      {44100,
+       {{LE_IFX_SRS_BY_NOTE, 1}},
+       {0.1126578f, 0.1048552f, 0.0233375f, 0.0893639f, -0.0401121f, 0.0679871f, -0.0493158f,
+        0.0447103f}},
+      {96000,
+       {{LE_IFX_SRS_BY_NOTE, 1}},
+       {0.3923452f, 0.2604809f, 0.1128534f, 0.0871421f, -0.1188844f, -0.0965541f, -0.4208941f,
+        -0.2665975f}},
+      {48000, /* tuned by notes that never come: the sound itself, late */
+       {{LE_IFX_SRS_NOTES, 1}, {LE_IFX_SRS_POLY, 1}, {LE_IFX_SRS_DRY_WET, 0.5f}},
+       {0.0920967f, -0.1689630f, 0.2617804f, 0.2452768f, -0.3796286f, -0.2810715f, 0.2435018f,
+        0.2704341f}},
+      {48000, /* or it rings where it was */
+       {{LE_IFX_SRS_NOTES, 1}},
+       {0.1083855f, 0.0518191f, 0.0488748f, 0.1077059f, 0.2577223f, 0.0315041f, -0.8789828f,
+        -0.9524150f}},
+  };
+  enum { N = 21001 };
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    for (int32_t i = 0; i < N; ++i) {
+      const double t = i / (double)kinds[k].rate;
+      g_ifx_in[0][i] = (float)(0.5 * sin(220.0 * t) + 0.2 * sin(3000.0 * t));
+      g_ifx_in[1][i] = (float)(0.4 * sin(330.0 * t));
+    }
+    srs_run_once(kinds[k].set, 8, kinds[k].rate, N);
+    for (int i = 0; i < 8; ++i) {
+      const float got = g_ifx_out[i & 1][3000 + i / 2 * 6000], want = kinds[k].want[i];
+      if (!(fabsf(got - want) < 2e-5f)) printf("  %d, %d: %g for %g\n", (int)k, i, got, want);
+      CHECK(fabsf(got - want) < 2e-5f);
+    }
+  }
+}
+
+/* What rings on after a burst: which sines, how loud and for how long. */
+static void test_instrument_fx_spectral_resonator_rings(void) {
+  printf("test_instrument_fx_spectral_resonator_rings\n");
+  enum { N = 48000 };
+  srs_noise(4800);
+  /* the harmonics of a note, 6 dB quieter each fifth of a second */
+  static const ifx_setting two[] = {{LE_IFX_SRS_FREQUENCY, 440}, {LE_IFX_SRS_DECAY, 2}};
+  srs_run_once(two, 2, 48000, N);
+  for (int n = 1; n <= 3; ++n) {
+    const double at = ifx_holds(440.0f * (float)n, 9600, 9600);
+    CHECK(at > 1e-3 && ifx_holds(440.0f * ((float)n + 0.5f), 9600, 9600) < 0.02 * at);
+    CHECK(fabs(20.0 * log10(ifx_holds(440.0f * (float)n, 19200, 9600) / at) + 6.0) < 0.05);
+  }
+  /* four sines for one, up on the left and down on the right */
+  static const ifx_setting more[] = {{LE_IFX_SRS_FREQUENCY, 440}, {LE_IFX_SRS_DECAY, 20},
+                                     {LE_IFX_SRS_HARMONICS, 1}, {LE_IFX_SRS_UNISON, 2},
+                                     {LE_IFX_SRS_UNISON_AMOUNT, 0.8f}};
+  srs_run_once(more, 5, 48000, N);
+  for (int c = 0; c < 2; ++c) {
+    if (c == 1) memcpy(g_ifx_out[0], g_ifx_out[1], sizeof(g_ifx_out[0]));
+    for (int u = 0; u < 4; ++u) {
+      const float by = (float)u * 440.0f * (exp2f(0.8f / 12.0f) - 1.0f);
+      const double there = ifx_holds(440.0f + (c == 0 ? by : -by), 9600, 38400);
+      CHECK(there > 1e-3);
+      if (u > 0) CHECK(ifx_holds(440.0f + (c == 0 ? -by : by), 9600, 38400) < 0.2 * there);
+    }
+  }
+  /* 3 harmonics are 2: what the parameter keeps falls just short */
+  static const ifx_setting count[3][1] = {
+      {{LE_IFX_SRS_HARMONICS, 2}}, {{LE_IFX_SRS_HARMONICS, 3}}, {{LE_IFX_SRS_HARMONICS, 4}}};
+  srs_run_once(count[0], 1, 48000, 9600);
+  memcpy(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref));
+  srs_run_once(count[1], 1, 48000, 9600);
+  CHECK(memcmp(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref)) == 0);
+  srs_run_once(count[2], 1, 48000, 9600);
+  CHECK(memcmp(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref)) != 0);
+  /* a grain rings from its start on: none, then twice as loud */
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < N; ++i) {
+    g_ifx_in[0][i] = g_ifx_in[1][i] = 0.1f * sinf(6.2831855f * 0.01f * (float)(i % 100));
+  }
+  static const ifx_setting grains[] = {{LE_IFX_SRS_FREQUENCY, 480}, {LE_IFX_SRS_HARMONICS, 1},
+                                       {LE_IFX_SRS_DECAY, 0.3f}, {LE_IFX_SRS_MODE, 3},
+                                       {LE_IFX_SRS_RATE, 0.5f}};
+  srs_run_once(grains, 5, 48000, N);
+  float least = 1.0f, most = 0.0f;
+  for (int32_t at = 4800; at + 500 <= N; at += 500) {
+    float peak = 0.0f;
+    for (int32_t i = 0; i < 500; ++i) peak = fmaxf(peak, fabsf(g_ifx_out[0][at + i]));
+    least = fminf(least, peak);
+    most = fmaxf(most, peak);
+  }
+  CHECK(least < 0.03f && most > 0.12f && most < 0.21f);
+}
+
+/* Sines that rang and are taken away do not ring on when they are back. */
+static void test_instrument_fx_spectral_resonator_fewer(void) {
+  printf("test_instrument_fx_spectral_resonator_fewer\n");
+  enum { N = 48000 };
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR);
+  float v[LE_IFX_SRS_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_RESONATOR, v, LE_IFX_SRS_PARAMS) == LE_OK);
+  v[LE_IFX_SRS_FREQUENCY] = 60.0f;
+  v[LE_IFX_SRS_DECAY] = 20.0f;
+  v[LE_IFX_SRS_VOICES] = 1.0f;
+  v[LE_IFX_SRS_UNISON] = 3.0f;
+  void* d = srs_new(48000, v);
+  srs_noise(N);
+  srs_go(d, N);
+  CHECK(ifx_energy(g_ifx_out, 24000, N) > 1.0);
+  /* only the lowest 512 for a second, whose own ring dies away at once; the
+   * sound is a tone below them all, so that it does not fall asleep */
+  v[LE_IFX_SRS_UNISON] = 0.0f;
+  v[LE_IFX_SRS_DECAY] = 0.01f;
+  e->set_values(d, v);
+  for (int32_t i = 0; i < N; ++i) g_ifx_in[0][i] = g_ifx_in[1][i] = 0.001f;
+  srs_go(d, N);
+  CHECK(ifx_peak(g_ifx_out, N) > 0.0f && ifx_energy(g_ifx_out, 24000, N) < 0.1);
+  v[LE_IFX_SRS_UNISON] = 3.0f;
+  v[LE_IFX_SRS_DECAY] = 20.0f;
+  e->set_values(d, v);
+  srs_go(d, N);
+  const double back = ifx_energy(g_ifx_out, 0, N);
+  if (!(back < 1.0)) printf("  %g\n", back);
+  CHECK(back < 1.0);
+  free(d);
+}
+
+/* Each way it moves its sines: at every rate the sound stays about as loud
+ * and changes, and it is the same each time. */
+static void test_instrument_fx_spectral_resonator_moves(void) {
+  printf("test_instrument_fx_spectral_resonator_moves\n");
+  enum { N = 48000 };
+  srs_noise(N);
+  static float still[2][IFX_LONG];
+  static const ifx_setting none[] = {{LE_IFX_SRS_DECAY, 0.5f}};
+  srs_run_once(none, 1, 48000, N);
+  memcpy(still, g_ifx_out, sizeof(still));
+  const double plain = ifx_energy(still, 9600, N);
+  for (int mode = 1; mode <= 3; ++mode) {
+    float v[LE_IFX_SRS_PARAMS];
+    CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_RESONATOR, v, LE_IFX_SRS_PARAMS) == LE_OK);
+    v[LE_IFX_SRS_DECAY] = 0.5f;
+    v[LE_IFX_SRS_MODE] = (float)mode;
+    v[LE_IFX_SRS_PITCH] = 0.5f;
+    v[LE_IFX_SRS_RATE] = 0.6f;
+    void* d = srs_new(48000, v);
+    srs_go(d, N);
+    const double moved = ifx_energy(g_ifx_out, 9600, N);
+    if (!(moved > 0.3 * plain && moved < 3.0 * plain)) printf("  %d: %g\n", mode, moved / plain);
+    CHECK(moved > 0.3 * plain && moved < 3.0 * plain);
+    CHECK(ifx_apart(g_ifx_out, still, 9600, N) > 0.05f);
+    memcpy(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref));
+    CHECK(le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR)->reset(d) == 1);
+    srs_go(d, N);
+    CHECK(memcmp(g_ifx_out, g_ifx_ref, sizeof(g_ifx_ref)) == 0);
+    /* another rate, mode, and number of sines while it sounds */
+    for (int i = 0; i < 12; ++i) {
+      v[LE_IFX_SRS_RATE] = (float)(i % 5) * 0.25f;
+      v[LE_IFX_SRS_MODE] = (float)((mode + i / 3) % 4);
+      v[LE_IFX_SRS_UNISON] = (float)(i % 4);
+      v[LE_IFX_SRS_VOICES] = (float)(1 + i % 3);
+      v[LE_IFX_SRS_NOTES] = (float)(i % 2);
+      le_inst_fx_find(LE_INST_FX_SPECTRAL_RESONATOR)->set_values(d, v);
+      srs_go(d, 6000);
+      CHECK(ifx_peak(g_ifx_out, 6000) < 5.0f);
+    }
+    free(d);
+  }
+}
+
+/* Once all is quiet it plays nothing at all, and comes back with a sound. */
+static void test_instrument_fx_spectral_resonator_waits(void) {
+  printf("test_instrument_fx_spectral_resonator_waits\n");
+  enum { N = 48000 };
+  float v[LE_IFX_SRS_PARAMS];
+  CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_RESONATOR, v, LE_IFX_SRS_PARAMS) == LE_OK);
+  void* d = srs_new(48000, v);
+  srs_noise(4800);
+  srs_go(d, N);
+  const double first = ifx_energy(g_ifx_out, 0, N);
+  CHECK(first > 1.0);
+  CHECK(ifx_energy(g_ifx_out, 40000, N) == 0.0);
+  srs_go(d, N);
+  CHECK(ifx_peak(g_ifx_out, 512) == 0.0f); /* nothing is left of the first */
+  const double again = ifx_energy(g_ifx_out, 0, N);
+  CHECK(again > 0.8 * first && again < 1.25 * first);
+  free(d);
 }
 
 static void test_instrument_fx_vocoder(void) {
@@ -4149,15 +4410,6 @@ static void ifx_at_beat(le_fx_slot* s, double at, double lap, int runs, int32_t 
   }
 }
 
-/* How far apart two outputs are from `from` on, at the most. */
-static float ifx_apart(float a[2][IFX_LONG], float b[2][IFX_LONG], int32_t from, int32_t n) {
-  float most = 0.0f;
-  for (int32_t i = from; i < n; ++i) {
-    most = fmaxf(most, fmaxf(fabsf(a[0][i] - b[0][i]), fabsf(a[1][i] - b[1][i])));
-  }
-  return most;
-}
-
 /* What moves an effect at the tempo has its place in the song: the same for
  * every pass of the same bar, however the song came to it, and another in
  * between. */
@@ -4413,6 +4665,11 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_spectral_time_lets_go();
   test_instrument_fx_spectral_time_anew();
   test_instrument_fx_spectral_time_any();
+  test_instrument_fx_spectral_resonator();
+  test_instrument_fx_spectral_resonator_rings();
+  test_instrument_fx_spectral_resonator_fewer();
+  test_instrument_fx_spectral_resonator_moves();
+  test_instrument_fx_spectral_resonator_waits();
   test_instrument_fx_vocoder();
   test_instrument_fx_vocoder_changes();
   test_instrument_fx_resonators();
