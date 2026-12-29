@@ -71,6 +71,29 @@ void main() {
     expect(AbletonSound.fromJson(sound.toJson()), sound);
   });
 
+  test('a chain keeps time with an arpeggio and a note length', () {
+    final sound = soundOf([
+      effect('MidiArpeggiator', const {
+        'SyncState': 'true',
+        'SyncedRate': '6',
+        'Hold': 'false',
+        'TransposeMode': '2',
+      }),
+      effect('MidiNoteLength', const {'Mode': 'true', 'TimeLength': '250'}),
+      drift,
+    ])!;
+    final native = rackPartsOf(sound)!.single.loaded()!;
+    expect(native.noteEffects.map((e) => e.effect), [
+      InstrumentNoteEffect.arpeggiator,
+      InstrumentNoteEffect.noteLength,
+    ]);
+    expect(native.noteEffects.first.values.take(11), [
+      ...[1, 1, 1, 1, 6, 1, 1, 1, 1, 0, 2],
+    ]);
+    expect(native.noteEffects.last.values, [1, 1, 1, 1, 250, 1, 1, 1, 1]);
+    expect(native.isValid, isTrue);
+  });
+
   test('leaves out an effect that is off or changes only how notes end', () {
     for (final idle in [
       effect('MidiPitcher', const {'On': 'false'}),
@@ -86,6 +109,11 @@ void main() {
       (
         "the set's scale",
         effect('MidiScale', const {'UseCurrentScale': 'true'}),
+      ),
+      ('a groove', effect('MidiArpeggiator', const {'Groove': '1'})),
+      (
+        'a scale but major and minor',
+        effect('MidiArpeggiator', const {'TransposeMode': '3'}),
       ),
       ('no number', effect('MidiRandom', const {'Chance': 'often'})),
       ('no end', effect('MidiRandom', const {'Chance': 'Infinity'})),

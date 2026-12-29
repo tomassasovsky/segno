@@ -120,30 +120,6 @@ static float le_fade_own(const le_engine* e, const le_track* t) {
   return w->fade_kept ? w->keep.target : (float)t->fade.amount;
 }
 
-/* Whether something waits for the loop's top, which the clock runs on to with
- * no track running (SEG-201): a Play, or the Band section after one whose
- * stop has landed. */
-static int le_wait_runs_loop(const le_engine* e) {
-  return e->start_waits != 0u || (e->song_target >= 0 && e->song_edge == 2);
-}
-
-/* Whether the transport is HELD: no track is playing, recording, or
- * overdubbing and none waits for the loop's top, so the loop clock sits at
- * the top (advance_transport_frame's idle branch). The audio-thread twin of
- * le_transport_active on the control side — the unpark rule below fires only
- * from this state. */
-static int le_transport_held(le_engine* e) {
-  if (le_wait_runs_loop(e)) return 0;
-  for (int32_t c = 0; c < e->track_count; ++c) {
-    const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
-        st == LE_TRACK_OVERDUBBING) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
 /* Whether any track is capturing (a take or an overdub pass). */
 static int le_any_capturing(le_engine* e) {
   for (int32_t c = 0; c < e->track_count; ++c) {

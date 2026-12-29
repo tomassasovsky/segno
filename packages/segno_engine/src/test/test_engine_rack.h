@@ -411,9 +411,12 @@ static void nfx_play(void* to, int32_t key, float velocity) {
   g_nfx.velocity[g_nfx.n++] = velocity;
 }
 
+static le_note_time g_nfx_time = {.frame = 1.0, .second = 2.0, .bar = 4.0};
+static const le_note_out g_nfx_out = {&g_nfx_time, nfx_play, &g_nfx};
+
 static void nfx_note(le_note_fx* fx, uint32_t origin, int32_t note, float velocity) {
   g_nfx.n = 0;
-  le_note_fx_note(fx, origin, note, velocity, 0, nfx_play, &g_nfx);
+  le_note_fx_note(fx, origin, note, velocity, 0, &g_nfx_out);
 }
 
 static le_note_fx* nfx_one(int32_t effect, const float* v) {
@@ -426,7 +429,7 @@ static le_note_fx* nfx_one(int32_t effect, const float* v) {
 static int32_t nfx_key(le_note_fx* fx, int32_t note) {
   nfx_note(fx, (uint32_t)note, note, 100.0f);
   const int32_t key = g_nfx.n > 0 && g_nfx.velocity[g_nfx.n - 1] > 0.0f ? g_nfx.key[g_nfx.n - 1] : -1;
-  le_note_fx_off(fx, (uint32_t)note, nfx_play, &g_nfx);
+  le_note_fx_off(fx, (uint32_t)note, &g_nfx_out);
   CHECK(!le_note_fx_held(fx, (uint32_t)note));
   return key;
 }
@@ -530,7 +533,7 @@ static void test_note_fx_hold(void) {
   nfx_note(fx, 2, 67, 80.0f);
   CHECK(g_nfx.n == 3 && g_nfx.key[0] == 79 && g_nfx.velocity[0] == 80.0f);
   g_nfx.n = 0;
-  le_note_fx_off(fx, 1, nfx_play, &g_nfx);
+  le_note_fx_off(fx, 1, &g_nfx_out);
   CHECK(g_nfx.n == 3 && g_nfx.key[2] == 79 && g_nfx.velocity[2] == 0.0f);
   CHECK(!le_note_fx_held(fx, 1) && le_note_fx_held(fx, 2));
   /* a strike takes the place of what its origin holds; one that joins a chord
@@ -538,12 +541,12 @@ static void test_note_fx_hold(void) {
   nfx_note(fx, 2, 40, 80.0f);
   CHECK(g_nfx.n == 6 && g_nfx.velocity[2] == 0.0f && g_nfx.key[3] == 52);
   g_nfx.n = 0;
-  le_note_fx_note(fx, 2, 41, 80.0f, 1, nfx_play, &g_nfx);
+  le_note_fx_note(fx, 2, 41, 80.0f, 1, &g_nfx_out);
   CHECK(g_nfx.n == 3 && g_nfx.velocity[0] == 80.0f);
   g_nfx.n = 0;
-  le_note_fx_off_matching(fx, 0xf0, 0x10, nfx_play, &g_nfx);
+  le_note_fx_off_matching(fx, 0xf0, 0x10, &g_nfx_out);
   CHECK(g_nfx.n == 0);
-  le_note_fx_off_matching(fx, 0xf0, 0, nfx_play, &g_nfx);
+  le_note_fx_off_matching(fx, 0xf0, 0, &g_nfx_out);
   CHECK(g_nfx.n == 6 && !le_note_fx_held(fx, 2));
   nfx_note(fx, 3, 60, 80.0f);
   le_note_fx_cut(fx);
@@ -592,7 +595,8 @@ static void test_note_fx_bounds(void) {
   le_note_fx* fx = NULL;
   CHECK(le_note_fx_new(ids, LE_NOTE_FX_MAX, v, &fx) == LE_OK);
   int32_t played = 0;
-  le_note_fx_note(fx, 1, 60, 100.0f, 0, nfx_count, &played);
+  const le_note_out count = {&g_nfx_time, nfx_count, &played};
+  le_note_fx_note(fx, 1, 60, 100.0f, 0, &count);
   CHECK(played > 100 && played <= 2048);
   le_note_fx_free(fx);
   const float any[LE_NFX_RANDOM_PARAMS] = {1, 12, 1, 0, 0};
