@@ -359,24 +359,25 @@ class AppRuntime {
   /// Starts independent restores together; callers can observe load failures.
   Future<void> start() {
     if (_closing) return Future<void>.value();
-    return _startFuture ??= Future.wait<void>([
-      tempo.load(),
-      playback.load(),
-      record.load(),
-      timing.load(),
-      fade.load(),
-      tuner.load(),
-      transport.load(),
-      backingSettings.load(),
-      backingPlayer.start(),
-      ?instruments?.load(),
-      control.load(),
-      setlists.load(),
-    ]).then((_) async {
-      await session.recordBaseline();
-      // The stage names the next song of a set that was being played.
-      if (setlists.state.playing != null) await session.refreshSessions();
-    });
+    return _startFuture ??=
+        Future.wait<void>([
+          tempo.load(),
+          playback.load(),
+          record.load(),
+          timing.load(),
+          fade.load(),
+          tuner.load(),
+          transport.load(),
+          backingSettings.load(),
+          backingPlayer.start(),
+          ?instruments?.load(),
+          control.load(),
+          setlists.load(),
+        ]).then((_) async {
+          await session.recordBaseline();
+          // The stage names the next song of a set that was being played.
+          if (setlists.state.playing != null) await session.refreshSessions();
+        });
   }
 
   /// Retires controls, recovers on explicit retry, and confirms durable writes.

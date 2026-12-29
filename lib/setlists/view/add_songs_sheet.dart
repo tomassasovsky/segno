@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_glyphs.dart';
+import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_sheet_route.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';

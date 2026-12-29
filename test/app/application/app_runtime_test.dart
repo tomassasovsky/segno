@@ -142,10 +142,8 @@ void main() {
     engine = FakeAudioEngine();
     ticks = StreamController.broadcast(sync: true);
     addTearDown(ticks.close);
-    repository = LooperRepository(
-      engine: engine,
-      ticker: ticks.stream,
-    )..startEngine(const EngineConfig());
+    repository = LooperRepository(engine: engine, ticker: ticks.stream)
+      ..startEngine(const EngineConfig());
     store = _ReadGateStore();
     settings = SettingsRepository(store: store);
     final controllers = ControllerRepository(sources: const []);
@@ -1104,7 +1102,10 @@ void main() {
             Setlist(
               id: 'setlist-1',
               name: 'Gig',
-              songs: [SetlistSong(session: 'a'), SetlistSong(session: 'b')],
+              songs: [
+                SetlistSong(session: 'a'),
+                SetlistSong(session: 'b'),
+              ],
             ),
           ],
           playing: SetlistPosition(setlist: 'setlist-1', song: 'a'),
