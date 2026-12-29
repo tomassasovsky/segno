@@ -24,6 +24,9 @@ class const TakeDetail({
 
   /// Opens the take to change it, once every track of it is here.
   required final VoidCallback onEdit,
+
+  /// Gets every track of it, and stays here.
+  required final VoidCallback onDownload,
   super.key,
 }) extends StatelessWidget {
   @override
@@ -49,13 +52,14 @@ class const TakeDetail({
         ),
       ),
     ],
-    child: TakeDetailView(take: take, onEdit: onEdit),
+    child: TakeDetailView(take: take, onEdit: onEdit, onDownload: onDownload),
   );
 }
 
 class const TakeDetailView({
   required final Take take,
   required final VoidCallback onEdit,
+  required final VoidCallback onDownload,
   super.key,
 }) extends StatefulWidget {
   @override
@@ -144,7 +148,10 @@ class _TakeDetailViewState extends State<TakeDetailView> {
           Padding(
             padding: side.add(EdgeInsets.only(top: scale(14), bottom: 26)),
             child: BalanceSection(
-              onDownload: take.here == TakeFiles.everyTrack ? null : onEdit,
+              onDownload:
+                  take.here == TakeFiles.everyTrack || !take.canHaveTracks
+                  ? null
+                  : widget.onDownload,
             ),
           ),
         ],

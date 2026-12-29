@@ -470,6 +470,34 @@ void main() {
         await close(tester);
       });
 
+      for (final (stems, text) in [
+        (StemsStatus.coming, _l10n.takesComing),
+        (StemsStatus.none, _l10n.takesNoTracks),
+      ]) {
+        testWidgets('says why the tracks cannot come: ${stems.name}', (
+          tester,
+        ) async {
+          // The mix is here, and the console has not said more yet.
+          console = TakesConsole()..link(ConsoleLinkStatus.lost);
+          takes.keep([localTake('a')]);
+          await open(tester);
+          console
+            ..list([item('a', stems: stems)])
+            ..link(ConsoleLinkStatus.online);
+          await tester.pump();
+          await tester.pump();
+          expect(
+            find.descendant(
+              of: find.byType(CompanionDialog),
+              matching: find.text(text),
+            ),
+            findsOneWidget,
+          );
+          expect(isEnabled(tester, 'Download'), isFalse);
+          await close(tester);
+        });
+      }
+
       testWidgets('waits after another recording, and can be left', (
         tester,
       ) async {
@@ -565,6 +593,18 @@ void main() {
         await tester.tap(find.text('Download'));
         await tester.pump();
         expect(find.text(_l10n.takesDownloadTitle), findsOneWidget);
+
+        // There is no router here: opening Edit would fail.
+        takes.come(comingTake('a', files: TakeFiles.everyTrack));
+        await tester.pump();
+        takes
+          ..keep([localTake('a', files: TakeFiles.everyTrack)])
+          ..come(null);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(_l10n.takesDownloadTitle), findsNothing);
+        expect(find.byType(LevelFader), findsNWidgets(8));
         await close(tester);
       });
 
