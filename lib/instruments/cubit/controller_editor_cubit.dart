@@ -83,14 +83,19 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   ) {
     final instrument = settings.repository.workingCopy.byId(id);
     final midi = instrument?.midi ?? const MidiNoteInput();
+    final keys = instrument?.keys.mappings ?? const <KeyMapping>[];
+    final editor = kind == ControllerKind.buttons
+        ? _draftOf(instrument?.buttonNotes ?? const [])
+        : null;
     return ControllerEditorState(
       kind: kind,
       instrumentId: id,
       midi: midi,
-      keys: instrument?.keys.mappings ?? const [],
-      editor: kind == ControllerKind.buttons
-          ? _draftOf(instrument?.buttonNotes ?? const [])
-          : null,
+      midiOpened: midi,
+      keys: keys,
+      keysOpened: keys,
+      editor: editor,
+      editorBefore: editor,
       ports: _ports(connection, midi.deviceId),
     );
   }
@@ -208,23 +213,20 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
   /// Opens the mapping editor on a new row.
   void addMapping() {
     if (!state.canAdd) return;
-    _change(state.copyWith(editor: () => const MappingDraft()));
+    _openEditor(const MappingDraft());
   }
 
   /// Opens the mapping editor on row [index].
   void editMapping(int index) {
     final sources = state.sources;
     if (index < 0 || index >= sources.length) return;
-    _change(
-      state.copyWith(
-        editor: () => _draftOf(
-          state.rowNotes[index],
-          index: index,
-          source: sources[index],
-        ),
-      ),
+    _openEditor(
+      _draftOf(state.rowNotes[index], index: index, source: sources[index]),
     );
   }
+
+  void _openEditor(MappingDraft draft) =>
+      _change(state.copyWith(editor: () => draft, editorBefore: draft));
 
   static MappingDraft _draftOf(
     List<int> notes, {
@@ -264,6 +266,10 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
           d.learning == MappingLearn.notes ? null : MappingLearn.notes,
     ),
   );
+
+  /// Stops Learn, whichever it was, keeping what it heard.
+  void stopLearn() =>
+      _edit((d) => d.copyWith(learning: () => null, keyRefused: false));
 
   /// The key labelled [label] went down while Learn waits for a computer
   /// key: a letter, number or punctuation key becomes the control; any

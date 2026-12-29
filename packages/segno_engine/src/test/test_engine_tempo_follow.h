@@ -541,8 +541,10 @@ static void test_follow_length_on_the_bar(void) {
   drain(e);
   CHECK(le_engine_record(e, 0) == LE_OK);
   tf_process(e, NULL, 8010, 0.25f);
+  tg_keep_pressed_length(e, 1);
   CHECK(le_engine_record(e, 0) == LE_OK);
   tf_process(e, NULL, 1024, 0.0f);
+  tg_keep_pressed_length(e, 0);
   le_snapshot s = tf_snap(e);
   CHECK(s.master_length_frames == 8010 && s.loop_bars == 1);
   CHECK(s.recorded_tempo_bpm == 120.0f);
@@ -1248,7 +1250,7 @@ static void test_follow_undo_after_a_mode_switch(void) {
  * before it can still be redone, and compares in frames with it. */
 static void test_follow_redo_beside_a_new_loop(void) {
   printf("test_follow_redo_beside_a_new_loop\n");
-  static const int32_t loops[] = {TF_LEN, 5000};
+  static const int32_t loops[] = {TF_LEN, 6000};
   for (int k = 0; k < 2; ++k) {
     le_engine* e = tf_fixture(2, 1, 4 * TF_LEN);
     tf_tempo(e, 90.0f, TF_LEN90);

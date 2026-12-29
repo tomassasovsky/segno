@@ -141,8 +141,7 @@ class FadeSettings {
   /// [edit] returns the durations with [address] changed, or null for no
   /// change.
   ///
-  /// A [relative] edit is never replaced by a later one while it waits: each
-  /// step counts.
+  /// A [relative] edit is never replaced while it waits: each step counts.
   Future<void> _edit(
     Object? address,
     FadeDurations? Function(FadeDurations live) edit, {
@@ -158,7 +157,7 @@ class FadeSettings {
     final outcome = await owner.update(
       edit,
       address: address,
-      edit: relative ? Object() : null,
+      relative: relative,
     );
     if (!outcome.isOk && outcome.status != SettingStatus.superseded) {
       throw StateError('Fade duration edit was not applied: ${outcome.status}');

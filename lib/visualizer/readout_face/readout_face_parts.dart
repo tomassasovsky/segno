@@ -52,6 +52,12 @@ ReadoutStateLook readoutStateLookOf(
   if (track.muted && track.state != 'empty') {
     return (word: l10n.readoutStateMuted, color: readoutPalette.muted);
   }
+  if (track.wait == TrackWait.start.name) {
+    return (word: l10n.readoutStateStarting, color: readoutPalette.playing);
+  }
+  if (track.wait.isNotEmpty) {
+    return (word: l10n.readoutStateStopping, color: readoutPalette.muted);
+  }
   return switch (track.state) {
     'playing' => (
       word: l10n.readoutStatePlaying,
@@ -75,12 +81,24 @@ String readoutTrackName(AppLocalizations l10n, ReadoutTrack track) =>
     track.defaultName ? l10n.defaultTrackName(track.channel + 1) : track.name;
 
 /// What the readout writes for [track]'s length: the take's count while it
-/// records, else its whole bars; null with neither.
+/// records, else its whole bars or beats; null with none of them.
 String? readoutTrackLength(AppLocalizations l10n, ReadoutTrack track) {
   final count = track.captureCount;
   if (count != null) return captureCountText(l10n, count);
-  return track.bars > 0 ? l10n.stageBarsFigure(track.bars) : null;
+  return readoutLength(l10n, bars: track.bars, beats: track.beats);
 }
+
+/// A loop's length in bars, or in beats when they do not make whole bars;
+/// null when nothing counts it.
+String? readoutLength(
+  AppLocalizations l10n, {
+  required int bars,
+  required int beats,
+}) => bars > 0
+    ? l10n.stageBarsFigure(bars)
+    : beats > 0
+    ? l10n.stageBeatsFigure(beats)
+    : null;
 
 /// The transport legend state of [track] — its `TrackState` token with muted
 /// overlaying it — or `empty` when nothing is selected or the token is one

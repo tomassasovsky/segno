@@ -9,13 +9,16 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart'
     show computerKeyLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
@@ -38,15 +41,6 @@ class TracksCommands {
 
   /// The host view's build context (blocs, l10n, and semantics are read here).
   final BuildContext context;
-
-  /// Whether any track is currently playing, overdubbing, or recording — the
-  /// predicate the `Space` handler and the Play/Stop All toggle both read.
-  bool anyActive(LooperState state) => state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.state == TrackState.overdubbing ||
-        t.state == TrackState.recording,
-  );
 
   /// Whether any track would actually sound on a play-all: it holds a loop and
   /// is not muted. When false, every loaded track is muted (or there is no
@@ -147,6 +141,7 @@ class TracksCommands {
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
       InteractionMode.tempo => l10n.actionModeTempo,
       InteractionMode.bounce => l10n.actionModeBounce,
       InteractionMode.backing => l10n.actionModeBacking,
@@ -160,24 +155,14 @@ class TracksCommands {
 
   /// Announces the state an FX-chain toggle on [channel] lands in.
   ///
-  /// Reads the chain power the bloc's state holds, which the repository
-  /// republishes as soon as any surface flips the chain, so it is the value
-  /// `LooperTrackChainToggled`'s handler then negates.
-  ///
-  /// Call BEFORE dispatching: the event is queued, so this reads the
-  /// pre-flip value either way, and announcing its negation is the landing
-  /// state. Shared by the number keys and the track tiles so the two cannot
-  /// drift.
+  /// Reads the track's effects as the bloc's state holds them, before the
+  /// toggle, and announces what it lands in.
   void announceFxChainToggle(int channel) {
-    final enabled =
-        context
-            .read<LooperBloc>()
-            .state
-            .tracks
-            .where((track) => track.channel == channel)
-            .firstOrNull
-            ?.chainEnabled ??
-        true;
+    final state = context.read<LooperBloc>().state;
+    final track = state.tracks
+        .where((track) => track.channel == channel)
+        .firstOrNull;
+    final enabled = track == null || trackEffectsOn(track, state.fxHeld);
     _announce(
       enabled
           ? context.l10n.a11yTrackFxChainOff
@@ -304,6 +289,7 @@ class TracksCommands {
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
         mode == InteractionMode.transpose ||
+        mode == InteractionMode.quantize ||
         mode == InteractionMode.tempo ||
         mode == InteractionMode.bounce ||
         mode == InteractionMode.backing ||
@@ -341,7 +327,7 @@ class TracksCommands {
       // Mirror the on-screen toggle: stop when active, otherwise play — but
       // only when something would actually sound. Swallow the key regardless
       // so a blocked play does not beep.
-      final active = anyActive(bloc.state);
+      final active = bloc.state.isPlaying;
       if (active || anyPlayable(bloc.state)) {
         togglePlayAll(playing: active);
       }
@@ -351,7 +337,15 @@ class TracksCommands {
       clearAll();
       return KeyEventResult.handled;
     }
+    final fxInputs =
+        mode == InteractionMode.fx &&
+        overlay.state.footFx.domain == FootMixerDomain.inputs;
     if (key == LogicalKeyboardKey.keyB) {
+      // Bank's press on FX mode's Inputs turns their page.
+      if (fxInputs) {
+        overlay.nextFootFxPage();
+        return KeyEventResult.handled;
+      }
       final nextBank = overlay.state.activeBank == 0 ? 1 : 0;
       // Reveals the other bank and keeps the selection — the pedal BANK
       // footswitch semantics, via the same intent (#1960).
@@ -377,12 +371,21 @@ class TracksCommands {
     // they also toggle mute on that track; in FX mode they are the keyboard
     // twin of the FX face's track switches: key N is switch ((N-1) % 4) + 1
     // in bank (N-1) ~/ 4, and runs that switch's FX binding there (#1229
-    // review L2). An unbound switch toggles the track's own chain, dispatched
-    // through the bloc so it persists the chain envelope exactly as the FX
-    // dock does.
+    // review L2). An unbound switch toggles the track's effects, as its
+    // footswitch does.
     final digit = _digitOf(key);
     if (digit != null) {
       final channel = digit - 1;
+      // On FX mode's Inputs, 1–4 are the four track pedals over the page in
+      // view, and the selected track stays.
+      if (fxInputs) {
+        if (channel < ControlState.tracksPerBank) {
+          overlay.activateFootFxPedal(
+            PedalButton.values[PedalButton.track1.index + channel],
+          );
+        }
+        return KeyEventResult.handled;
+      }
       if (channel <= 7) {
         overlay.selectTrack(channel); // moves the cursor and reveals its bank
         switch (mode) {
@@ -395,24 +398,23 @@ class TracksCommands {
                 PedalButton.values[PedalButton.track1.index + channel % 4];
             final bank = channel ~/ ControlState.tracksPerBank;
             // A chain held off for room is refused with a notice there.
-            final held = bloc.state.fxHeld.contains(
+            final held = fxChainsWith(
+              bloc.state,
               FxAddress(stage: FxStage.track, index: channel),
-            );
+            ).any(bloc.state.fxHeld.contains);
             if (held ||
                 overlay.state.bindings.lookup(button, bank: bank) != null) {
               overlay.activateFootFxPedal(button);
               break;
             }
-            // The bloc resolves the flip against the repository's remembered
-            // intent — deriving it here from the polled snapshot would read a
-            // missing channel as "off" and dispatch enable forever.
             announceFxChainToggle(channel);
-            bloc.add(LooperTrackChainToggled(channel));
+            overlay.toggleTrackChain(channel);
           case InteractionMode.mixer:
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
           case InteractionMode.transpose:
+          case InteractionMode.quantize:
           case InteractionMode.tempo:
           case InteractionMode.bounce:
           case InteractionMode.backing:
@@ -442,10 +444,7 @@ class TracksCommands {
           (t) => t.channel == selected,
           orElse: () => const Track(),
         );
-        final playing =
-            track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing ||
-            track.state == TrackState.recording;
+        final playing = track.isActive;
         bloc.add(
           playing ? LooperStopPressed(selected) : LooperPlayPressed(selected),
         );
@@ -898,7 +897,7 @@ void onPerformanceRecorderState(
         : (l10n) => perfSavedFacts(l10n, duration, recorded),
     action: NoticeAction(
       label: (l10n) => l10n.stageLibrary,
-      onPressed: () => unawaited(openLibrary()),
+      onPressed: () => unawaited(openLibrary(recording: result.path)),
     ),
     // Kept until read: an Open or New session's own notice arrives around
     // the same time and would replace it unread, and a take that did not
