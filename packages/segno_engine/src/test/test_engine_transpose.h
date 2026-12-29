@@ -552,6 +552,137 @@ static void test_transpose_no_print_while_transposed(void) {
   le_engine_destroy(e);
 }
 
+/* Two engines with the same two-input take, a filter on each input and a
+ * drive on the whole track: [0] prints them, [1] has no cache, so it plays
+ * the take as recorded through the live chains whatever the pitch. */
+typedef struct tp_pair {
+  le_engine* e[2];
+  float step; /* the largest difference between the two since it was zeroed */
+} tp_pair;
+
+static void tp_pair_run(tp_pair* p, int frames, int playing_in) {
+  float in[2 * 64], out[2][2 * 64];
+  for (int at = 0; at < frames; at += 64) {
+    const int n = frames - at < 64 ? frames - at : 64;
+    for (int i = 0; i < n; ++i) {
+      const double t = (double)(at + i) / TP_SR;
+      in[2 * i] = playing_in ? 0.3f * (float)sin(2.0 * M_PI * 220.0 * t) : 0.0f;
+      in[2 * i + 1] =
+          playing_in ? 0.3f * (float)sin(2.0 * M_PI * 330.0 * t) : 0.0f;
+    }
+    for (int k = 0; k < 2; ++k) {
+      le_engine_process(p->e[k], out[k], in, (uint32_t)n);
+    }
+    p->step = fmaxf(p->step, cache_max_diff(out[0], out[1], 2 * n, 0));
+  }
+}
+
+static tp_pair tp_pair_create(void) {
+  tp_pair p = {.step = 0.0f};
+  for (int k = 0; k < 2; ++k) {
+    le_engine* e = p.e[k] = le_engine_create();
+    CHECK(le_engine_configure(e, TP_SR, 2, 2, 30000) == LE_OK);
+    if (k == 1) CHECK(le_engine_set_fx_cache_cap(e, 0) == LE_OK);
+    CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+    for (int l = 0; l < 2; ++l) {
+      CHECK(le_engine_set_lane_input(e, 0, l, l) == LE_OK);
+      CHECK(le_engine_set_lane_output(e, 0, l, 0x3) == LE_OK);
+    }
+    drain(e);
+    le_engine_record(e, 0);
+  }
+  tp_pair_run(&p, TP_LEN, 1);
+  for (int k = 0; k < 2; ++k) {
+    le_engine_record(p.e[k], 0);
+    drain(p.e[k]);
+  }
+  tp_pair_run(&p, 1024, 1); /* the seam continuation, then PLAYING */
+  for (int k = 0; k < 2; ++k) {
+    for (int l = 0; l < 2; ++l) {
+      CHECK(le_engine_set_lane_fx_count(p.e[k], 0, l, 1, 1) == LE_OK);
+      CHECK(le_engine_set_lane_fx(p.e[k], 0, l, 0, LE_FX_FILTER) == LE_OK);
+    }
+    CHECK(le_engine_set_track_fx(p.e[k], 0, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_track_fx_count(p.e[k], 0, 1, 1) == LE_OK);
+    drain(p.e[k]);
+  }
+  return p;
+}
+
+/* Runs until the whole track plays from its print, for [laps] laps at most.
+ * Returns the loop tops played, the one in the block it engages in included,
+ * or -1; [at_top]: that block played one. */
+static int tp_pair_engage(tp_pair* p, int laps, int* at_top) {
+  int tops = 0;
+  int32_t pos = cache_master_pos(p->e[0]);
+  for (int at = 0; at < laps * TP_LEN; at += 64) {
+    (void)wt_tick(p->e[0]);
+    tp_pair_run(p, 64, 0);
+    const int32_t now = cache_master_pos(p->e[0]);
+    *at_top = pos == 0 || (now < pos && now != 0); /* it played frame 0 */
+    tops += *at_top;
+    pos = now;
+    if (wt_tick(p->e[0]).engaged) return tops;
+  }
+  return -1;
+}
+
+/* When the pitch leaves, by a return to 0 or by the bypass, the chains play
+ * the take live for a complete lap and the prints take over at the loop top
+ * after it, without a step (SEG-314). Early and late in a lap alike. */
+static void test_transpose_prints_return_after_pitch(void) {
+  printf("test_transpose_prints_return_after_pitch\n");
+  for (int pass = 0; pass < 4; ++pass) {
+    const int bypass = pass & 1;
+    const int32_t leave_at = pass & 2 ? TP_LEN - 1600 : 1600;
+    tp_pair p = tp_pair_create();
+    le_engine* e = p.e[0];
+    int at_top = 0;
+    uint64_t id;
+    CHECK(tp_pair_engage(&p, 6, &at_top) >= 0);
+    /* The bypass alone changes nothing on a track at pitch 0. */
+    for (int on = 1; on >= 0; --on) {
+      CHECK(le_engine_set_transpose_bypass(e, on, &id) == LE_OK);
+      tp_pair_run(&p, 64, 0);
+      fade_result(e, id, LE_OK);
+      CHECK(wt_tick(e).engaged);
+    }
+    id = tp_install(e, 0, 5);
+    for (int at = 0; at < 4 * TP_LEN && tp_effective(e, 0) != 5; at += 64) {
+      le_lane_cache_info info;
+      le_engine_get_transpose_cache(e, 0, &info);
+      test_sleep_ms(1);
+      tp_pair_run(&p, 64, 0);
+    }
+    fade_result(e, id, LE_OK);
+    CHECK(tp_effective(e, 0) == 5);
+    /* Two laps at the pitch, then on to where it leaves. */
+    p.step = 0.0f;
+    CHECK(tp_pair_engage(&p, 2, &at_top) == -1);
+    CHECK(p.step > 0.1f); /* the comparison hears the pitch */
+    tp_pair_run(&p, (leave_at + TP_LEN - cache_master_pos(e)) % TP_LEN, 0);
+    if (bypass) {
+      CHECK(le_engine_set_transpose_bypass(e, 1, &id) == LE_OK);
+    } else {
+      id = tp_install(e, 0, 0);
+    }
+    /* Past the crossfade from the pitched take, and the filter's memory. */
+    tp_pair_run(&p, 1024, 0);
+    fade_result(e, id, LE_OK);
+    CHECK(tp_effective(e, 0) == 0);
+    p.step = 0.0f;
+    const int tops = tp_pair_engage(&p, 6, &at_top);
+    tp_pair_run(&p, 2 * TP_LEN, 0);
+    if (tops != 2 || !at_top || !(p.step <= CACHE_TOL) || !wt_tick(e).engaged) {
+      printf("  FAIL: %s at %d: engaged at top %d (on a top: %d), step %g\n",
+             bypass ? "bypass" : "back to 0", leave_at, tops, at_top,
+             (double)p.step);
+      g_failures++;
+    }
+    for (int k = 0; k < 2; ++k) le_engine_destroy(p.e[k]);
+  }
+}
+
 /* L2: a stopped transposed track keeps its render: another track's job that
  * needs the room is refused instead, and the stopped track's next Play
  * sounds the pitch at once. L3: a configure resets pitch and bypass with
@@ -730,6 +861,7 @@ static void run_transpose_tests(void) {
   test_transpose_arm_while_transposed();
   test_transpose_two_lanes_move_together();
   test_transpose_no_print_while_transposed();
+  test_transpose_prints_return_after_pitch();
   test_transpose_stopped_render_kept_and_configure();
   test_transpose_reopen_keeps_speed_and_pitch();
 }

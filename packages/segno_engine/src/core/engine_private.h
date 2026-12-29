@@ -2335,10 +2335,12 @@ typedef struct le_track {
   int32_t follow_override;
   _Atomic int32_t a_follow_override;
   /* Quantize (SEG-306): this track's own setting (le_loop_quant_pack; -1
-   * inherits the default), callback-owned; and whether it was moving notes at
-   * the last block, so no print of the take as played engages. */
+   * inherits the default), callback-owned. */
   _Atomic int32_t a_loop_quantize;
-  int32_t quant_on;
+  /* Whether the track wants other sound than its take as played, a pitch or
+   * moved notes, so no print of the take plays (le_transpose_select, each
+   * block). */
+  int32_t take_altered;
   int32_t log_play_len;
   /* The shared-clock length the take was laid down against (0: the current
    * one), callback-owned and published for control's punch-in guard. A

@@ -6426,7 +6426,6 @@ static void le_bounce_set_transforms(le_engine* e, le_track* t,
     /* As LE_CMD_TRANSPOSE: the sounding pitch follows with its render. */
     t->transpose_st = g->transpose_st;
     store_i32(&t->a_transpose_st, g->transpose_st);
-    le_track_disengage_prints(t);
   }
   if (g->reversed) {
     t->head.reversed = 1;
@@ -7740,7 +7739,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       if (result == LE_OK) {
         t->transpose_st = target;
         store_i32(&t->a_transpose_st, target);
-        if (target != 0) le_track_disengage_prints(t);
       }
       atomic_store_explicit(&e->receipts[cmd->transpose.slot].result, result,
                              memory_order_relaxed);
@@ -7750,9 +7748,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_TRANSPOSE_BYPASS:
       e->transpose_bypass = cmd->transpose.semitones != 0;
       store_i32(&e->a_transpose_bypass, e->transpose_bypass);
-      for (int c = 0; c < e->track_count && !e->transpose_bypass; ++c) {
-        if (e->tracks[c].transpose_st != 0) le_track_disengage_prints(&e->tracks[c]);
-      }
       atomic_store_explicit(&e->receipts[cmd->transpose.slot].result, LE_OK,
                              memory_order_relaxed);
       atomic_fetch_add_explicit(&e->a_bypass_applied, 1, memory_order_release);
@@ -10381,14 +10376,17 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
     const uint32_t rev =
         atomic_load_explicit(&tr->a_src_key, memory_order_acquire);
     const le_loop_quant quant = le_track_want_quant(e, tr);
-    if (quant.set != 0 && !tr->quant_on) le_track_disengage_prints(tr);
-    if (quant.set == 0 && tr->quant_on) {
-      /* The live chains hold corrected notes: a print waits for a complete
-       * lap of the take as played (#939). */
+    /* A print is of the take as played: none plays while the track wants a
+     * pitch or moved notes. */
+    const int altered = want != 0 || quant.set != 0;
+    if (altered && !tr->take_altered) le_track_disengage_prints(tr);
+    if (!altered && tr->take_altered) {
+      /* The live chains hold the altered take: a print waits for a complete
+       * lap of the take as played (#939, SEG-314). */
       tr->bus_run.restart = 1;
       for (int l = 0; l < LE_MAX_LANES; ++l) tr->lanes[l].run.restart = 1;
     }
-    tr->quant_on = quant.set != 0;
+    tr->take_altered = altered;
     int engaged = (want != 0 || want_out != take || quant.set != 0) &&
                   lane_n[t] > 0 &&
                   (le_src_pick(e, t, lane_n[t], rev, take, want, &quant,
@@ -12495,7 +12493,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
      * forward over the backward read. */
     if (tce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
         le_head_is_integral(&tr->head) &&
-        (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
+        !tr->take_altered &&
         !load_i32(&tr->a_track_cache_active) && trk_rp == 0 &&
 #ifdef LE_MIX_HEARD_TU
         le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t],
@@ -12796,7 +12794,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       }
       if (wce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
           le_head_is_integral(&tr->head) &&
-          (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
+          !tr->take_altered &&
           !load_i32(&ln->a_cache_active) && rp == 0 &&
           le_run_matches_print(tr, &ln->run)) {
 #ifdef LE_MIX_JOBS_TU
