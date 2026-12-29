@@ -1941,6 +1941,9 @@ void main() {
         'tempoFollow',
         'tapTempoRefusals', // moves with a refused tap, not per callback
         'pitchMode',
+        // Quantize (SEG-306): settings, not callback-rate counters.
+        'loopQuantize',
+        'loopQuantizeBypass',
         'quantize',
         'autoRecord',
         'overdubFeedback',

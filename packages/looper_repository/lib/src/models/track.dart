@@ -49,6 +49,8 @@ class Track extends Equatable {
     this.transposeRefused = false,
     this.followTempoOverride,
     this.pitchModeOverride,
+    this.loopQuantizeOverride,
+    this.loopQuantizeState = LoopQuantizeState.asPlayed,
     this.pitchEffectiveCents = 0,
     this.muted = false,
     this.pan = 0,
@@ -122,6 +124,14 @@ class Track extends Equatable {
   /// This track's Pitch override (#1179); null inherits
   /// `LooperState.defaultPitchMode`.
   final PitchMode? pitchModeOverride;
+
+  /// This track's Quantize setting (SEG-306); null inherits
+  /// `LooperState.defaultLoopQuantize`.
+  final LoopQuantize? loopQuantizeOverride;
+
+  /// What the track sounds with its Quantize setting: the take as recorded, a
+  /// corrected copy, or whatever it sounded before while that is prepared.
+  final LoopQuantizeState loopQuantizeState;
 
   /// The pitch a tempo retime puts on what the track sounds now, in cents
   /// (#1179): 0 at its own tempo, while the pitch bridge keeps the pitch
@@ -366,6 +376,8 @@ class Track extends Equatable {
     transposeRefused,
     followTempoOverride,
     pitchModeOverride,
+    loopQuantizeOverride,
+    loopQuantizeState,
     pitchEffectiveCents,
     muted,
     pan,

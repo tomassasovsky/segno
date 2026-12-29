@@ -302,6 +302,7 @@ void main() {
     Future<void> Function(TempoSettings tempo, RecordSettings options)? prepare,
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
+    InheritSnapshot<LoopQuantize>? loopQuantize,
     Locale? locale,
     bool sheet = false,
     bool largeText = false,
@@ -346,6 +347,12 @@ void main() {
           pitchMode ??
           InheritSnapshot(
             defaultValue: PitchMode.unchanged,
+            trackOverrides: const {},
+          ),
+      loopQuantize:
+          loopQuantize ??
+          InheritSnapshot(
+            defaultValue: LoopQuantize.off,
             trackOverrides: const {},
           ),
     );
@@ -453,6 +460,7 @@ void main() {
         ('track_start', l10n.setupTrackStartTitle),
         ('track_stop', l10n.setupTrackStopTitle),
         ('stop_in_tracks', l10n.setupStopInTracksTitle),
+        ('quantize', l10n.loopQuantizeTitle),
       ]) {
         final mark = find.byKey(Key('explain_$title'));
         await tester.ensureVisible(mark);
@@ -764,6 +772,30 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    // A track's page has one screen of blocks, in the sheet too.
+    for (final (suffix, locale, large) in const [
+      ('', Locale('en'), false),
+      ('_es_large', Locale('es'), true),
+    ]) {
+      testWidgets("a track's page in the Setup sheet$suffix", (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          sheet: true,
+          locale: locale,
+          largeText: large,
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_sheet_loop_track$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
     testWidgets('eight tracks, four of them to clear', (tester) async {
       when(() => repository.looperModeBlock(LooperMode.multi)).thenReturn(
         const LooperModeBlock(LooperModeGate.spans, channels: [1, 3, 5, 7]),
@@ -977,6 +1009,94 @@ void main() {
       matchesGoldenFile('goldens/recording_sound_recovery.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // Quantize (SEG-306): for every track and for one, with a beat to snap to,
+  // while a loop is prepared, and dimmed with its reason.
+  for (final (suffix, locale, large) in const [
+    ('', Locale('en'), false),
+    ('_es', Locale('es'), false),
+    ('_large', Locale('en'), true),
+    ('_es_large', Locale('es'), true),
+  ]) {
+    for (final (name, mode, syncTempo, note, state) in const [
+      (
+        'on',
+        LooperMode.multi,
+        true,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.corrected,
+      ),
+      (
+        'preparing',
+        LooperMode.multi,
+        true,
+        LoopQuantizeNote.sixteenthTriplet,
+        LoopQuantizeState.preparing,
+      ),
+      (
+        'free',
+        LooperMode.free,
+        true,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.asPlayed,
+      ),
+      (
+        'no_sync',
+        LooperMode.multi,
+        false,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.asPlayed,
+      ),
+    ]) {
+      testWidgets('Quantize $name$suffix', (tester) async {
+        final own = LoopQuantize(note, amount: 70);
+        await pump(
+          tester,
+          page: LoopSettingsTab.playback,
+          locale: locale,
+          largeText: large,
+          loopQuantize: InheritSnapshot(
+            defaultValue: LoopQuantize(note),
+            trackOverrides: {1: own},
+          ),
+          state: LooperState(
+            tracks: [
+              for (var i = 0; i < 4; i++)
+                Track(
+                  channel: i,
+                  state: TrackState.playing,
+                  lengthFrames: 384000,
+                  loopQuantizeOverride: i == 1 ? own : null,
+                  loopQuantizeState: state,
+                ),
+            ],
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+              masterLengthFrames: 384000,
+              looperMode: mode,
+              syncTempo: syncTempo,
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_quantize_$name$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile(
+            'goldens/loop_settings_quantize_${name}_track$suffix.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   // SEG-293: a tempo the loops cannot follow, said by the Tempo block.
   for (final locale in const [Locale('en'), Locale('es')]) {

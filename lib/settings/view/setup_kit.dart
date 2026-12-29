@@ -610,6 +610,7 @@ class SetupOption extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.autofocus = false,
     super.key,
   });
@@ -640,6 +641,10 @@ class SetupOption extends StatelessWidget {
   /// width, rather than beside it: for a narrow card with height to spare.
   final bool underTick;
 
+  /// Whether it dims while disabled even as the chosen one, for a choice that
+  /// is kept but does nothing now.
+  final bool dimChosen;
+
   /// Whether it takes focus when its page opens.
   final bool autofocus;
 
@@ -668,7 +673,7 @@ class SetupOption extends StatelessWidget {
         autofocus: autofocus,
         onActivate: onTap,
         child: Opacity(
-          opacity: onTap == null && !selected ? 0.4 : 1,
+          opacity: onTap == null && (dimChosen || !selected) ? 0.4 : 1,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
@@ -854,6 +859,7 @@ class SetupChoice<T> extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.flex,
     this.enabled,
     this.keyOf,
@@ -888,6 +894,10 @@ class SetupChoice<T> extends StatelessWidget {
   /// ([SetupOption.underTick]).
   final bool underTick;
 
+  /// Whether a disabled row dims its chosen option too
+  /// ([SetupOption.dimChosen]).
+  final bool dimChosen;
+
   /// Each option's share of the row; equal when null.
   final int Function(T value)? flex;
 
@@ -920,6 +930,7 @@ class SetupChoice<T> extends StatelessWidget {
                 minHeight: minHeight,
                 size: size,
                 underTick: underTick,
+                dimChosen: dimChosen,
                 onTap: onChanged == null || !(enabled?.call(value) ?? true)
                     ? null
                     : () => onChanged(value),

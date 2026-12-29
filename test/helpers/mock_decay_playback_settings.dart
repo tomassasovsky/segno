@@ -17,6 +17,7 @@ class MockDecayPlaybackSettings extends Mock
     OneShotSnapshot? oneShot,
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
+    InheritSnapshot<LoopQuantize>? loopQuantize,
   }) {
     registerFallbackValue(const DecayAddress.defaults());
     registerFallbackValue(const OneShotAddress.defaults());
@@ -30,6 +31,7 @@ class MockDecayPlaybackSettings extends Mock
         oneShotReady: oneShotSnapshot != null,
         followTempo: followTempo,
         pitchMode: pitchMode,
+        loopQuantize: loopQuantize,
       ),
     );
     when(() => stream).thenAnswer((_) => _states.stream);

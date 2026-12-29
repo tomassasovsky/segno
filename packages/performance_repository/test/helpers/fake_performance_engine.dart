@@ -612,6 +612,14 @@ class FakePerformanceEngine
       (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
   EngineResult? readRequestResult(int request) => EngineResult.invalid;
 
   @override

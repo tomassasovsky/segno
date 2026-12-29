@@ -3186,7 +3186,7 @@
             }
         }
     },
-    "loopLengthCapacityNotApplied": "Not applied: this preset exceeds the maximum loop length. Increase the limit in Settings, Device, or choose fewer bars. Current length: {current}.",
+    "loopLengthCapacityNotApplied": "Not applied: over the loop limit. Raise it in Settings, Device. Current length: {current}.",
     "@loopLengthCapacityNotApplied": {
         "description": "Shown beside an editable bar count when the engine refuses it because the preset exceeds the configured maximum loop duration.",
         "placeholders": {
@@ -3267,6 +3267,89 @@
     "loopAudioNotePitchFollows": "Faster raises the pitch. Slower lowers it.",
     "@loopAudioNotePitchFollows": {
         "description": "Note under Pitch when it follows the speed."
+    },
+    "loopQuantizeTitle": "Quantize",
+    "@loopQuantizeTitle": {
+        "description": "Setup > Loop: the setting that moves a recorded loop's notes onto the beat."
+    },
+    "explainLoopQuantize": "Moves the notes in a recorded loop onto the beat. The recording is kept, so Off brings back what you played.",
+    "@explainLoopQuantize": {
+        "description": "The bubble behind the ? after Quantize."
+    },
+    "loopQuantizeOff": "Off",
+    "@loopQuantizeOff": {
+        "description": "Quantize choice: the loop plays as recorded."
+    },
+    "loopQuantizeQuarter": "1/4",
+    "@loopQuantizeQuarter": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeEighth": "1/8",
+    "@loopQuantizeEighth": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeEighthTriplet": "1/8 triplet",
+    "@loopQuantizeEighthTriplet": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeSixteenth": "1/16",
+    "@loopQuantizeSixteenth": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeSixteenthTriplet": "1/16 triplet",
+    "@loopQuantizeSixteenthTriplet": {
+        "description": "Quantize note value."
+    },
+    "loopQuantizeHelpOff": "Loops play as recorded.",
+    "@loopQuantizeHelpOff": {
+        "description": "Help under Quantize while it is off."
+    },
+    "loopQuantizeHelpOn": "Notes move to the nearest {note}.",
+    "@loopQuantizeHelpOn": {
+        "description": "Help under Quantize; note is the chosen note value, such as 1/8 triplet.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "loopQuantizePreparing": "Preparing. The old version plays on.",
+    "@loopQuantizePreparing": {
+        "description": "Help under Quantize while the corrected loop is not ready yet."
+    },
+    "loopQuantizeNoBeat": "{mode} mode has no shared beat to snap to. Choose Multi, Sync or Band to use it.",
+    "@loopQuantizeNoBeat": {
+        "description": "Why Quantize is dimmed; mode is Free or Song.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "loopQuantizeNoSync": "Tempo sync is off in this session, so its loops have no beat to snap to.",
+    "@loopQuantizeNoSync": {
+        "description": "Why Quantize is dimmed in a session whose loops do not follow the tempo."
+    },
+    "loopQuantizeAsPlayed": "As played",
+    "@loopQuantizeAsPlayed": {
+        "description": "The low end of the Quantize amount."
+    },
+    "loopQuantizeOnTheBeat": "On the beat",
+    "@loopQuantizeOnTheBeat": {
+        "description": "The high end of the Quantize amount."
+    },
+    "loopQuantizeAmount": "{percent}%",
+    "@loopQuantizeAmount": {
+        "description": "The Quantize amount.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "loopQuantizeAmountLabel": "Quantize amount",
+    "@loopQuantizeAmountLabel": {
+        "description": "Accessible name of the Quantize amount slider."
     },
     "loopSettingsRefused": "Could not apply this change",
     "@loopSettingsRefused": {
@@ -3582,6 +3665,14 @@
     "pitchModeSettingsRecoveryTitle": "Pitch settings need recovery",
     "@pitchModeSettingsRecoveryTitle": {
         "description": "Persistent recovery title for a Pitch preference."
+    },
+    "loopQuantizeSettingsRefusedTitle": "Quantize change was not applied",
+    "@loopQuantizeSettingsRefusedTitle": {
+        "description": "Quantize preference could not be confirmed."
+    },
+    "loopQuantizeSettingsRecoveryTitle": "Quantize settings need recovery",
+    "@loopQuantizeSettingsRecoveryTitle": {
+        "description": "Persistent recovery title for a Quantize preference."
     },
     "decaySettingsRefusedTitle": "Decay change was not applied",
     "@decaySettingsRefusedTitle": {
@@ -11734,7 +11825,7 @@
     "@setupLoopTracksTitle": {
         "description": "Setup > Loop: the block that opens one track's own settings"
     },
-    "setupLoopTracksHelp": "A track can keep its own length, start, playback and pitch.",
+    "setupLoopTracksHelp": "A track can keep its own length, start, playback, pitch and Quantize.",
     "@setupLoopTracksHelp": {
         "description": "Setup > Loop: the help under Each track"
     },

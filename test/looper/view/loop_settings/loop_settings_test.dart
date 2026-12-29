@@ -77,6 +77,8 @@ void main() {
   late Map<int, bool> confirmedTrackFollow;
   late PitchMode confirmedPitch;
   late Map<int, PitchMode> confirmedTrackPitch;
+  late LoopQuantize confirmedQuantize;
+  late Map<int, LoopQuantize> confirmedTrackQuantize;
   late bool followRecovery;
   late RecordTiming confirmedTiming;
   late GridDivision rememberedDivision;
@@ -103,6 +105,8 @@ void main() {
     registerFallbackValue(PitchMode.unchanged);
     registerFallbackValue(<int, bool>{});
     registerFallbackValue(<int, PitchMode>{});
+    registerFallbackValue(LoopQuantize.off);
+    registerFallbackValue(<int, LoopQuantize>{});
   });
 
   setUp(() {
@@ -131,6 +135,8 @@ void main() {
     confirmedTrackFollow = {};
     confirmedPitch = PitchMode.unchanged;
     confirmedTrackPitch = {};
+    confirmedQuantize = LoopQuantize.off;
+    confirmedTrackQuantize = {};
     followRecovery = false;
     confirmedTiming = RecordTiming.immediately;
     rememberedDivision = GridDivision.off;
@@ -236,6 +242,36 @@ void main() {
       confirmedPitch = call.namedArguments[#defaultMode] as PitchMode;
       confirmedTrackPitch = Map.of(
         call.namedArguments[#trackOverrides] as Map<int, PitchMode>,
+      );
+      return EngineResult.ok;
+    });
+    // Quantize (SEG-306).
+    when(() => repository.defaultLoopQuantize)
+        .thenAnswer((_) => confirmedQuantize);
+    when(() => repository.trackLoopQuantizeOverrides)
+        .thenAnswer((_) => Map.unmodifiable(confirmedTrackQuantize));
+    when(() => repository.loopQuantizeRecoveryRequired).thenReturn(false);
+    when(() => repository.loopQuantizeFailures)
+        .thenAnswer((_) => const Stream<EngineResult>.empty());
+    when(() => repository.settleLoopQuantize())
+        .thenAnswer((_) async => EngineResult.ok);
+    when(() => repository.loopQuantizeRestartIntent).thenAnswer(
+      (_) => (
+        defaultValue: confirmedQuantize,
+        trackOverrides: Map<int, LoopQuantize>.unmodifiable(
+          confirmedTrackQuantize,
+        ),
+      ),
+    );
+    when(
+      () => repository.setLoopQuantizeSettings(
+        defaultValue: any(named: 'defaultValue'),
+        trackOverrides: any(named: 'trackOverrides'),
+      ),
+    ).thenAnswer((call) {
+      confirmedQuantize = call.namedArguments[#defaultValue] as LoopQuantize;
+      confirmedTrackQuantize = Map.of(
+        call.namedArguments[#trackOverrides] as Map<int, LoopQuantize>,
       );
       return EngineResult.ok;
     });
@@ -627,6 +663,16 @@ void main() {
         oneShot: entry.value,
       );
     }
+    await settings.restoreLoopQuantizeCheckpoint(
+      channel: null,
+      code: confirmedQuantize.code,
+    );
+    for (final entry in confirmedTrackQuantize.entries) {
+      await settings.restoreLoopQuantizeCheckpoint(
+        channel: entry.key,
+        code: entry.value.code,
+      );
+    }
     await settings.restoreRecordTimingCheckpoint((
       quantize: confirmedTiming.quantize,
       division: rememberedDivision.code,
@@ -807,6 +853,53 @@ void main() {
     // The refusal's message goes by itself.
     await tester.pump(const Duration(seconds: 7));
   });
+
+  for (final (locale, large) in const [
+    (Locale('en'), false),
+    (Locale('en'), true),
+    (Locale('es'), false),
+    (Locale('es'), true),
+  ]) {
+    testWidgets("a refused length fits a track's page with Use default "
+        '$locale, large text $large', (tester) async {
+      final failures = StreamController<EngineResult>.broadcast();
+      addTearDown(failures.close);
+      when(() => repository.lengthSettingsFailures)
+          .thenAnswer((_) => failures.stream);
+      when(
+        () => repository.setTrackLengthPreset(
+          channel: any(named: 'channel'),
+          bars: any(named: 'bars'),
+        ),
+      ).thenAnswer((_) {
+        failures.add(EngineResult.capacity);
+        return EngineResult.capacity;
+      });
+      await pump(
+        tester,
+        initial: LoopSettingsTab.recording,
+        state: const LooperState(
+          tracks: [Track(), Track(channel: 1, lengthPresetOverride: 8)],
+          transport: TransportState(looperMode: LooperMode.song),
+        ),
+        locale: locale,
+        textScaler: large ? const SmallTextScaler() : TextScaler.noScaling,
+      );
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_1')));
+      await tester.pumpAndSettle();
+      await tapIn(tester, find.byKey(const Key('loop_stepper_plus')));
+      await tester.pumpAndSettle();
+      final l10n = l10nOf(tester);
+      expect(
+        find.text(l10n.loopLengthCapacityNotApplied(l10n.lengthPresetBars(8))),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('loop_length_use_default')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // The refusal's message goes by itself.
+      await tester.pump(const Duration(seconds: 7));
+    });
+  }
 
   for (final remount in [false, true]) {
     testWidgets(
@@ -1556,6 +1649,7 @@ void main() {
         'loop_timing_quarter',
         'loop_audio_follow_on',
         'loop_audio_pitch_unchanged',
+        'loop_quantize_off',
         'loop_scope_track_0',
       ]) {
         expect(find.byKey(Key(key)), findsOneWidget, reason: key);
@@ -2924,6 +3018,210 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_audio_pitch_follows')));
       await tester.pumpAndSettle();
       expect(confirmedPitch, PitchMode.followsSpeed);
+    });
+  });
+
+  group('Quantize (SEG-306)', () {
+    LooperState rig({
+      LooperMode mode = LooperMode.multi,
+      bool syncTempo = true,
+      List<LoopQuantizeState> states = const [
+        LoopQuantizeState.asPlayed,
+        LoopQuantizeState.asPlayed,
+      ],
+      LoopQuantize? own,
+    }) => LooperState(
+      tracks: [
+        for (final (i, state) in states.indexed)
+          Track(
+            channel: i,
+            state: TrackState.playing,
+            lengthFrames: 96000,
+            loopQuantizeOverride: i == 1 ? own : null,
+            loopQuantizeState: state,
+          ),
+      ],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        masterLengthFrames: 96000,
+        looperMode: mode,
+        syncTempo: syncTempo,
+      ),
+    );
+    final slider = find.byKey(const Key('loop_quantize_amount'));
+    SetupOption option(WidgetTester tester, String note) =>
+        tester.widget(find.byKey(Key('loop_quantize_$note')));
+    Future<void> openTrack(WidgetTester tester, int track) async {
+      await tapIn(tester, find.byKey(Key('loop_scope_track_$track')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a note value and an amount write the default, and Off keeps '
+        'the amount, dimmed', (tester) async {
+      await pump(tester, state: rig());
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.loopQuantizeHelpOff), findsOneWidget);
+      expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+
+      await tapIn(tester, find.byKey(const Key('loop_quantize_eighth')));
+      await tester.pumpAndSettle();
+      expect(confirmedQuantize, const LoopQuantize(LoopQuantizeNote.eighth));
+      expect(find.text(l10n.loopQuantizeHelpOn('1/8')), findsOneWidget);
+
+      // A place between two steps lands on the nearest 5%.
+      final track = tester.getRect(
+        find.descendant(of: slider, matching: find.byType(SetupSliderTrack)),
+      );
+      await tester.tapAt(track.centerLeft + Offset(track.width * 0.62, 0));
+      await tester.pumpAndSettle();
+      expect(
+        confirmedQuantize,
+        const LoopQuantize(LoopQuantizeNote.eighth, amount: 60),
+      );
+
+      await tapIn(tester, find.byKey(const Key('loop_quantize_off')));
+      await tester.pumpAndSettle();
+      expect(
+        confirmedQuantize,
+        const LoopQuantize(LoopQuantizeNote.off, amount: 60),
+      );
+      expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+      expect(tester.widget<SetupSlider>(slider).label, '60%');
+      expect(confirmedTrackQuantize, isEmpty);
+    });
+
+    testWidgets('a drag shows the amount and sets it once, when it ends', (
+      tester,
+    ) async {
+      confirmedQuantize = const LoopQuantize(LoopQuantizeNote.quarter);
+      await pump(tester, state: rig());
+      await tester.ensureVisible(slider);
+      await tester.pump();
+      final track = tester.getRect(
+        find.descendant(of: slider, matching: find.byType(SetupSliderTrack)),
+      );
+      final drag = await tester.startGesture(track.center);
+      await drag.moveBy(const Offset(-40, 0));
+      await drag.moveTo(track.centerLeft + Offset(track.width * 0.25, 0));
+      await tester.pump();
+      expect(tester.widget<SetupSlider>(slider).label, '25%');
+      expect(confirmedQuantize.amount, 100);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(confirmedQuantize.amount, 25);
+    });
+
+    testWidgets('a track keeps a setting of its own, and Use default clears '
+        'it', (tester) async {
+      confirmedQuantize = const LoopQuantize(
+        LoopQuantizeNote.quarter,
+        amount: 80,
+      );
+      await pump(tester, state: rig());
+      final l10n = l10nOf(tester);
+      await openTrack(tester, 1);
+      expect(
+        find.text(
+          '${l10n.loopOriginDefault} · ${l10n.loopQuantizeHelpOn('1/4')}',
+        ),
+        findsOneWidget,
+      );
+      await tapIn(
+        tester,
+        find.byKey(const Key('loop_quantize_sixteenthTriplet')),
+      );
+      await tester.pumpAndSettle();
+      expect(confirmedTrackQuantize, {
+        1: const LoopQuantize(LoopQuantizeNote.sixteenthTriplet, amount: 80),
+      });
+      expect(
+        find.text(
+          '${l10n.loopOriginCustom} · '
+          '${l10n.loopQuantizeHelpOn('1/16 triplet')}',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupLoopTrackOwn(1)), findsOneWidget);
+      await openTrack(tester, 1);
+      await tapIn(tester, find.byKey(const Key('loop_quantize_use_default')));
+      await tester.pumpAndSettle();
+      expect(confirmedTrackQuantize, isEmpty);
+      expect(option(tester, 'quarter').selected, isTrue);
+    });
+
+    for (final (name, state, why) in [
+      (
+        'Free mode',
+        rig(mode: LooperMode.free),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoBeat('Free'),
+      ),
+      (
+        'Song mode',
+        rig(mode: LooperMode.song),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoBeat('Song'),
+      ),
+      (
+        'tempo sync off',
+        rig(syncTempo: false),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoSync,
+      ),
+      (
+        'tempo sync off in Free mode',
+        rig(mode: LooperMode.free, syncTempo: false),
+        (AppLocalizations l10n) => l10n.loopQuantizeNoSync,
+      ),
+    ]) {
+      testWidgets('$name dims it, says why and keeps the choice', (
+        tester,
+      ) async {
+        confirmedTrackQuantize = {
+          1: const LoopQuantize(LoopQuantizeNote.eighth, amount: 70),
+        };
+        confirmedMode = state.transport.looperMode;
+        await pump(tester, state: state);
+        final l10n = l10nOf(tester);
+        expect(find.text(why(l10n)), findsOneWidget);
+        await openTrack(tester, 1);
+        expect(find.text(why(l10n)), findsOneWidget);
+        expect(
+          find.byKey(const Key('loop_quantize_use_default')),
+          findsNothing,
+        );
+        expect(option(tester, 'eighth').selected, isTrue);
+        expect(option(tester, 'eighth').onTap, isNull);
+        expect(option(tester, 'eighth').dimChosen, isTrue);
+        expect(tester.widget<SetupSlider>(slider).onChanged, isNull);
+        expect(tester.widget<SetupSlider>(slider).label, '70%');
+      });
+    }
+
+    testWidgets('says Preparing until the new version plays, for the tracks '
+        'the page is about', (tester) async {
+      const own = LoopQuantize(LoopQuantizeNote.eighth);
+      const sixteenth = LoopQuantize(LoopQuantizeNote.sixteenth);
+      confirmedQuantize = sixteenth;
+      confirmedTrackQuantize = {1: own};
+      const corrected = LoopQuantizeState.corrected;
+      const preparing = LoopQuantizeState.preparing;
+      await pump(
+        tester,
+        state: rig(own: own, states: const [corrected, preparing]),
+      );
+      final l10n = l10nOf(tester);
+      // Track 2 has its own setting: the defaults are in force.
+      expect(find.text(l10n.loopQuantizePreparing), findsNothing);
+      await openTrack(tester, 1);
+      expect(
+        find.text('${l10n.loopOriginCustom} · ${l10n.loopQuantizePreparing}'),
+        findsOneWidget,
+      );
+      states.add(rig(own: own, states: const [corrected, corrected]));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.loopQuantizePreparing), findsNothing);
     });
   });
 

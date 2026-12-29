@@ -51,6 +51,8 @@ class LooperState extends Equatable {
     this.tempoFollow = TempoFollowState.free,
     this.defaultFollowTempo = false,
     this.defaultPitchMode = PitchMode.unchanged,
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.loopQuantizeBypass = false,
     this.fxHeld = const {},
     this.fxHoldNotice = const [],
     this.undoableClear = UndoableClear.none,
@@ -180,6 +182,13 @@ class LooperState extends Equatable {
 
   /// The Pitch default every track inherits (#1179).
   final PitchMode defaultPitchMode;
+
+  /// The Quantize setting every track inherits (SEG-306): the repository's
+  /// accepted one, `Track.loopQuantizeOverride` beside it.
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  final bool loopQuantizeBypass;
 
   /// The last clear that can still be undone as one edit: one track's
   /// clear or a Clear all, while every track it cleared still holds its
@@ -429,6 +438,8 @@ class LooperState extends Equatable {
     tempoFollow,
     defaultFollowTempo,
     defaultPitchMode,
+    defaultLoopQuantize,
+    loopQuantizeBypass,
     fxHeld,
     fxHoldNotice,
     undoableClear,

@@ -176,6 +176,10 @@ void main() {
             defaultValue: looper.defaultPitchMode,
             trackOverrides: looper.trackPitchModeOverrides,
           ),
+          loopQuantize: InheritSnapshot(
+            defaultValue: looper.defaultLoopQuantize,
+            trackOverrides: looper.trackLoopQuantizeOverrides,
+          ),
         ),
       );
       final manifest = jsonDecode(
@@ -266,6 +270,10 @@ void main() {
             defaultValue: PitchMode.unchanged,
             trackOverrides: const {},
           ),
+          loopQuantize: InheritSnapshot(
+            defaultValue: LoopQuantize.off,
+            trackOverrides: const {},
+          ),
         ),
         isA<SessionSettings>()
             .having((s) => s.loopBars, 'loopBars', 7)
@@ -353,6 +361,10 @@ void main() {
             defaultValue: looper.defaultPitchMode,
             trackOverrides: looper.trackPitchModeOverrides,
           ),
+          loopQuantize: InheritSnapshot(
+            defaultValue: looper.defaultLoopQuantize,
+            trackOverrides: looper.trackLoopQuantizeOverrides,
+          ),
         );
         final repository = SessionRepository(
           guards: GuardRegistry(),
@@ -436,6 +448,10 @@ void main() {
           pitchMode: InheritSnapshot(
             defaultValue: looper.defaultPitchMode,
             trackOverrides: looper.trackPitchModeOverrides,
+          ),
+          loopQuantize: InheritSnapshot(
+            defaultValue: looper.defaultLoopQuantize,
+            trackOverrides: looper.trackLoopQuantizeOverrides,
           ),
         );
         expect(inherited.trackRecordTimingOverrides, isEmpty);
@@ -1065,9 +1081,12 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {0: PitchMode.unchanged},
+          defaultLoopQuantize: LoopQuantize(LoopQuantizeNote.eighth),
+          trackLoopQuantizeOverrides: {0: LoopQuantize.off},
           trackMonitorThrough: {0: MonitorThrough.recording},
           speed: SpeedFactor.half,
           transposeBypass: true,
+          loopQuantizeBypass: true,
           tracks: [
             SessionTrack(
               channel: 0,
@@ -1104,9 +1123,15 @@ void main() {
       expect(rig.trackFollowTempoOverrides, {0: true});
       expect(rig.defaultPitchMode, PitchMode.followsSpeed);
       expect(rig.trackPitchModeOverrides, {0: PitchMode.unchanged});
+      expect(
+        rig.defaultLoopQuantize,
+        const LoopQuantize(LoopQuantizeNote.eighth),
+      );
+      expect(rig.trackLoopQuantizeOverrides, {0: LoopQuantize.off});
       expect(rig.trackMonitorThrough, {0: MonitorThrough.recording});
       expect(rig.speed, SpeedFactor.half);
       expect(rig.transposeBypass, isTrue);
+      expect(rig.loopQuantizeBypass, isTrue);
       expect(rig.tracks.single.transposeSemitones, 7);
     });
 
@@ -1672,9 +1697,15 @@ void main() {
       trackFollowTempoOverrides: const {1: true},
       defaultPitchMode: PitchMode.followsSpeed,
       trackPitchModeOverrides: const {2: PitchMode.unchanged},
+      defaultLoopQuantize: const LoopQuantize(
+        LoopQuantizeNote.sixteenth,
+        amount: 80,
+      ),
+      trackLoopQuantizeOverrides: const {3: LoopQuantize.off},
       trackMonitorThrough: const {1: MonitorThrough.armed},
       speed: SpeedFactor.twice,
       transposeBypass: true,
+      loopQuantizeBypass: true,
       instruments: const SessionInstruments(
         tombstones: [SessionTombstone(slot: 0, name: 'Keys')],
       ),
@@ -1743,11 +1774,14 @@ void main() {
         'trackFollowTempoOverrides',
         'defaultPitchMode',
         'trackPitchModeOverrides',
+        'defaultLoopQuantize',
+        'trackLoopQuantizeOverrides',
         'trackMonitorThrough',
         'instruments',
         'trackNames',
         'speed',
         'transposeBypass',
+        'loopQuantizeBypass',
       });
       final defaults = const Session(
         sampleRate: 48000,
@@ -1766,7 +1800,7 @@ void main() {
 
     test('keeps every field and drops exactly the tracks, the grid, the '
         'crown, the recorded tempo and length, the speed, the Transpose '
-        'bypass, and the name', () {
+        'and Quantize bypasses, and the name', () {
       final source = full.toJson();
       final expected = {
         for (final entry in source.entries)
@@ -1780,6 +1814,7 @@ void main() {
         'recordedLengthFrames': 0,
         'speed': 'normal',
         'transposeBypass': false,
+        'loopQuantizeBypass': false,
       };
 
       expect(jsonEncode(full.forNewLoop().toJson()), jsonEncode(expected));

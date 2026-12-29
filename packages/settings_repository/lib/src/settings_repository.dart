@@ -2371,8 +2371,8 @@ class SettingsRepository {
     });
   }
 
-  /// Follow tempo and Pitch (#1179 Audio & tempo): a default and eight
-  /// track overrides each, one nullable bool per address like Loop/Once.
+  /// Follow tempo, Pitch (#1179 Audio & tempo) and Quantize (SEG-306): a
+  /// default and eight track overrides each, one nullable scalar per address.
   /// Pitch stores whether it follows the speed (absent default: Unchanged).
   String _audioTempoKey(String name, int? channel) {
     if (channel != null && (channel < 0 || channel >= 8)) {
@@ -2414,6 +2414,24 @@ class SettingsRepository {
     final key = _audioTempoKey('pitch_follows_speed', channel);
     return _serialize(() async {
       await _writeBoolScalar(key, followsSpeed, 'Pitch was not confirmed');
+    });
+  }
+
+  /// Reads an exact nullable Quantize scalar (`LoopQuantize.code`).
+  Future<int?> readLoopQuantizeCheckpoint({required int? channel}) async {
+    final key = _audioTempoKey('loop_quantize', channel);
+    await _serializedWrite;
+    return await _store.getInt(key);
+  }
+
+  /// Saves/removes and verifies one exact Quantize scalar.
+  Future<void> restoreLoopQuantizeCheckpoint({
+    required int? channel,
+    required int? code,
+  }) {
+    final key = _audioTempoKey('loop_quantize', channel);
+    return _serialize(() async {
+      await _writeIntScalar(key, code, 'Quantize was not confirmed');
     });
   }
 

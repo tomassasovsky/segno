@@ -495,6 +495,11 @@ class _AppState extends State<App> {
       recovery: (l10n) => l10n.pitchModeSettingsRecoveryTitle,
       refused: (l10n) => l10n.pitchModeSettingsRefusedTitle,
     ),
+    OwnedSetting.loopQuantize => (
+      id: AppNoticeId.loopQuantizeSettings,
+      recovery: (l10n) => l10n.loopQuantizeSettingsRecoveryTitle,
+      refused: (l10n) => l10n.loopQuantizeSettingsRefusedTitle,
+    ),
     OwnedSetting.instruments => (
       id: AppNoticeId.instrumentsSettings,
       recovery: (l10n) => l10n.instrumentsSettingsRecoveryTitle,
