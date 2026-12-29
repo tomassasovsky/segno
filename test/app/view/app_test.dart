@@ -2092,14 +2092,9 @@ void main() {
       ticks.add(null);
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(TracksView));
-      final outputs = context.read<OutputsCubit>();
-      unawaited(outputs.rename(1, 'Phones'));
-      // Settings queue behind work started outside the test's fake time.
-      for (var i = 0; i < 5 && outputs.state.names[1] == null; i++) {
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-        await tester.pumpAndSettle();
-      }
-      expect(outputs.state.names[1], 'Phones');
+      unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
+      await tester.pumpAndSettle();
+      expect(context.read<OutputsCubit>().state.names[1], 'Phones');
       // The Power screen holds it, and it is said when that goes.
       noticesOf(tester).setHeld(held: true);
       for (var i = 1; i <= 3; i++) {
@@ -6367,6 +6362,53 @@ void main() {
           .browseBank(1);
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.activeBank, 1);
+    });
+
+    testWidgets("on FX mode's Inputs the readout follows an instrument's name "
+        '(SEG-298)', (tester) async {
+      _console(tester);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        isRunning: true,
+        devicePresent: true,
+        inputChannels: 0,
+      );
+      void instrument(String name) => repository.setInstrumentSources([
+        LiveSource.instrument(slot: 0, instrument: 'piano', name: name),
+      ]);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream)
+        ..startEngine(const EngineConfig());
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      instrument('Keys');
+      repository.setMonitorEffects(
+        input: kInstrumentSourceBase,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+      );
+      Future<void> tick() async {
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      await tick();
+      final control =
+          tester.element(find.byType(LooperPage)).read<ControlCubit>()
+            ..setMode(InteractionMode.fx)
+            ..switchFootFxDomain();
+      await tick();
+      String job() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Track 1')
+          .job;
+      expect(job(), 'Turn Keys chain off');
+
+      final before = control.state;
+      instrument('Organ');
+      await tick();
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(job(), 'Turn Organ chain off');
     });
 
     testWidgets("in Custom the readout's Undo drops the track's name when only "

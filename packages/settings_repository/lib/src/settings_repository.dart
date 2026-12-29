@@ -1550,52 +1550,7 @@ class SettingsRepository {
     }.contains(device)) {
       return;
     }
-    final adoption = _sharedAdoption ??= _serialize(() async {
-      final mix = await _mixSettingsOrNull();
-      const setups = ['inputSetups', 'outputSetups'];
-      final shared = <String, Object?>{
-        for (final kind in setups)
-          if (mix?[kind] case final Map<String, dynamic> saved)
-            kind: ?saved[_sharedInterface],
-      };
-      final keys = [
-        for (var port = 0; port < _maxPorts; port++) ...[
-          (String name) => _inputNameKey(name, port),
-          (String name) => _outputNameKey(name, port),
-          (String name) => _outputEnabledKey(name, port),
-        ],
-      ];
-      final ports = <Object?>[
-        for (final (index, key) in keys.indexed)
-          if (index % 3 == 2)
-            await _store.getBool(key(_sharedInterface))
-          else
-            await _store.getString(key(_sharedInterface)),
-      ];
-      final adopted = await _store.getString(_sharedAdoptedKey);
-      if (adopted == null &&
-          shared.isEmpty &&
-          ports.every((value) => value == null)) {
-        return;
-      }
-      final now = jsonEncode([shared, ports]);
-      if (now == adopted) return;
-      if (mix != null) {
-        for (final kind in setups) {
-          if (shared[kind] case final setup?) {
-            (mix[kind] as Map<String, dynamic>)[device] = setup;
-          }
-        }
-      }
-      await _store.setAll({
-        if (shared.isNotEmpty) _mixSettingsKey: jsonEncode(mix),
-        for (final (index, key) in keys.indexed)
-          // A second time, what was cleared since is cleared here too.
-          if (ports[index] != null || adopted != null)
-            key(device): ports[index],
-        _sharedAdoptedKey: now,
-      });
-    });
+    final adoption = _sharedAdoption ??= _takeSharedSetup(device);
     try {
       await adoption;
     } on Object {
@@ -1604,6 +1559,81 @@ class SettingsRepository {
       if (identical(_sharedAdoption, adoption)) _sharedAdoption = null;
       rethrow;
     }
+  }
+
+  static const _setupKinds = ['inputSetups', 'outputSetups'];
+
+  /// Every key a port's name or switch is saved under, by interface name.
+  late final List<({String Function(String device) key, bool flag})> _portKeys =
+      [
+        for (var port = 0; port < _maxPorts; port++) ...[
+          (key: (device) => _inputNameKey(device, port), flag: false),
+          (key: (device) => _outputNameKey(device, port), flag: false),
+          (key: (device) => _outputEnabledKey(device, port), flag: true),
+        ],
+      ];
+
+  Future<void> _takeSharedSetup(String device) async {
+    // Nothing writes under the shared name any more, so this first look needs
+    // no turn in the write queue. Mostly there is nothing to take.
+    if (await _sharedSetupDue() == null) return;
+    await _serialize(() async {
+      final due = await _sharedSetupDue();
+      if (due == null) return;
+      final mix = await _mixSettingsOrNull();
+      for (final MapEntry(key: kind, value: setup) in due.setups.entries) {
+        (mix![kind] as Map<String, dynamic>)[device] = setup;
+      }
+      await _store.setAll({
+        if (due.setups.isNotEmpty) _mixSettingsKey: jsonEncode(mix),
+        for (final (index, port) in _portKeys.indexed)
+          // A second time, what was cleared since is cleared here too.
+          if (due.ports[index] != null || due.again)
+            port.key(device): due.ports[index],
+        _sharedAdoptedKey: due.record,
+      });
+    });
+  }
+
+  /// What is saved under [_sharedInterface] and not yet taken over, or null.
+  /// `again` says that an earlier state of it was.
+  Future<
+    ({
+      Map<String, Object?> setups,
+      List<Object?> ports,
+      bool again,
+      String record,
+    })?
+  >
+  _sharedSetupDue() async {
+    final mix = await _mixSettingsOrNull();
+    final setups = <String, Object?>{
+      for (final kind in _setupKinds)
+        if (mix?[kind] case final Map<String, dynamic> saved)
+          kind: ?saved[_sharedInterface],
+    };
+    final ports = <Object?>[
+      for (final port in _portKeys)
+        if (port.flag)
+          await _store.getBool(port.key(_sharedInterface))
+        else
+          await _store.getString(port.key(_sharedInterface)),
+    ];
+    final adopted = await _store.getString(_sharedAdoptedKey);
+    if (adopted == null &&
+        setups.isEmpty &&
+        ports.every((value) => value == null)) {
+      return null;
+    }
+    final record = jsonEncode([setups, ports]);
+    return record == adopted
+        ? null
+        : (
+            setups: setups,
+            ports: ports,
+            again: adopted != null,
+            record: record,
+          );
   }
 
   /// The saved mix as it is stored, or null when there is none or it is not a
