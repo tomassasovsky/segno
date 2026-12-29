@@ -21,6 +21,7 @@ static void test_device_ranges(void) {
       {"wavetable", LE_WT_PARAMS, le_wavetable_clamp},
       {"sampler", LE_SAMPLER_PARAMS, le_sampler_clamp},
       {"impulse", LE_IMPULSE_PARAMS, le_impulse_clamp},
+      {"drumSampler", LE_DRUM_SAMPLER_PARAMS, le_drum_sampler_clamp},
   };
   enum { DEVICES = sizeof(devices) / sizeof(devices[0]) };
   int32_t next[DEVICES] = {0};

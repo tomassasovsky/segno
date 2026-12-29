@@ -1170,16 +1170,17 @@ static void ins_device_samples(le_engine* e, int32_t slot, int32_t id) {
     CHECK(le_engine_commit_instrument_rack(e, slot) == LE_OK);
     return;
   }
-  if (id != LE_INST_DEVICE_SAMPLER && id != LE_INST_DEVICE_IMPULSE) return;
+  const int pads = id == LE_INST_DEVICE_IMPULSE || id == LE_INST_DEVICE_DRUM_SAMPLER;
+  if (id != LE_INST_DEVICE_SAMPLER && !pads) return;
   static float wave[INS_SR];
   for (int32_t i = 0; i < INS_SR; ++i) wave[i] = 0.5f * sinf(6.2831853f * 220.0f * (float)i / INS_SR);
-  if (id == LE_INST_DEVICE_IMPULSE) {
-    /* the drum sampler's first pad, played by key 60 */
-    const double pad[LE_IMPULSE_ZONE_SETTINGS] = {0.0, 0.0, (double)(INS_SR - 1)};
-    CHECK(le_engine_begin_impulse_samples(e, slot, -1) == LE_OK);
-    CHECK(le_engine_add_impulse_sample(e, slot, -1, pad, NULL, wave, INS_SR, 1, INS_SR, NULL, 0) ==
+  if (pads) {
+    /* the first pad, which Impulse plays by key 60 */
+    const double pad[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, (double)(INS_SR - 1)};
+    CHECK(le_engine_begin_pad_samples(e, id, slot, -1) == LE_OK);
+    CHECK(le_engine_add_pad_sample(e, id, slot, -1, pad, NULL, wave, INS_SR, 1, INS_SR, NULL, 0) ==
           LE_OK);
-    CHECK(le_engine_commit_impulse_samples(e, slot, -1) == LE_OK);
+    CHECK(le_engine_commit_pad_samples(e, id, slot, -1) == LE_OK);
     return;
   }
   float z[LE_SAMPLER_ZONE_SETTINGS] = {0};
@@ -1196,7 +1197,7 @@ static void ins_device_samples(le_engine* e, int32_t slot, int32_t id) {
   CHECK(le_engine_commit_instrument_samples(e, slot, -1) == LE_OK);
 }
 
-/* A key every device plays: the drum sampler plays only its pads' keys. */
+/* A key every device plays: Impulse plays only its pads' keys. */
 static int32_t ins_device_key(int32_t id) { return id == LE_INST_DEVICE_IMPULSE ? 60 : 57; }
 
 /* Every device under the budget, the review's case: with the limit filled
@@ -1361,7 +1362,7 @@ static void test_engine_drift_refusals(void) {
   CHECK(le_engine_set_instrument_device(e, LE_MAX_INSTRUMENTS, LE_INST_DEVICE_DRIFT, NULL) ==
         LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_NONE, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_DRUM_SAMPLER + 1, NULL) == LE_ERR_INVALID);
   float values[LE_DRIFT_PARAMS];
   for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
   values[LE_DRIFT_GLIDE] = NAN;
