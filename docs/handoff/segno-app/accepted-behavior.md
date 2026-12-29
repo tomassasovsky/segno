@@ -100,8 +100,10 @@ Sources:
    button. Encoder press enters a draft, turn adjusts, press commits and Back
    cancels. Outside a draft a turn moves focus to the next or previous control
    and a press activates it. On the Stage, with nothing open above it, a turn
-   stays master volume (the level in foot Mixer) and a press opens Settings
-   (#1276). Changing target/editor cancels unfinished edits; unrelated saves do
+   stays master volume and a press opens Settings (#1276). Three foot modes use
+   the turn for the value they set: the level in foot Mixer; in Fade the
+   selected time, one Undo/Clear step per detent in the unit in use; in the
+   Tuner the A4 reference, 1 Hz per detent within 420–460 Hz (SEG-170). Changing target/editor cancels unfinished edits; unrelated saves do
    not commit them. Focus scrolls into view, stays inside unclipped bounds, is
    trapped in the active dialog and returns to the opener. Fixed/readout controls
    never enter focus. Rename/password entry uses a fixed bottom keyboard sheet:
@@ -250,6 +252,9 @@ Sources:
    Pair/unpair preserves routes and recordings. Use reported stereo grouping,
    not guessed adjacency when repairing a different interface. Mono Pan/stereo
    Balance affect live input and future capture; unlink restores prior mono pans.
+   Trims, pans, pairs and the output mix are kept per audio interface. An
+   interface that opens or changes while running brings its own, or the
+   defaults; nothing carries over from the one before.
 9. Recording trim is capture gain, independent from analog preamp and live Mixer
    level. Lower software trim cannot repair clipped source audio. Hear live is
    Off/Auto/On; Auto follows armed/capturing tracks using that source. Input Mixer
@@ -298,8 +303,9 @@ Sources:
    Undo and Clear say their action is fixed. MODE has the modes its Press and
    its Hold enter, defaulting to Mute on Press and Custom on Hold, and a note
    that in Custom, FX and the other modes it exits. BANK has a note that it
-   switches the track pedals between bank A and bank B and, outside Custom
-   mode, held, starts and stops performance recording; neither can be changed.
+   switches the track pedals between bank A and bank B and, held, starts and
+   stops performance recording in Tracks (Record and Mute) and switches between
+   tracks and inputs in FX and Mixer; none of it can be changed.
    Tapping BANK again while it is selected shows the other bank; a track
    pedal then edits that bank's pair. Shared transport assignments do not
    duplicate across banks, while the four track positions have A/B
@@ -314,6 +320,7 @@ Sources:
    Save whose result is not known; a Save refused because the controls are more
    than the pedals can hold, which keeps the draft and shows until a jack is
    edited; a Save that failed; a saved setup that cannot be read; or Saved.
+   Every page with a Save button asks before Back drops unsaved edits.
    Clear custom assignments covers both banks and gestures, preserves fixed
    controls and LED colors, and offers Restore within the draft. Unrelated
    saves cannot apply unfinished assignments.
@@ -344,7 +351,26 @@ Sources:
    on the screens and the pedal lights takes the same time, and Clear track's
    hold keeps its short pause on top. A stored time that is not one of the
    three loads as the nearest (SEG-173).
-4. LEDs represent function state: a toggle stays lit until toggled again. Every
+4. LEDs represent function state: a toggle stays lit until toggled again. A
+   pedal lights at full while what it switches is on, while it is the choice in
+   use, and while it can do something that belongs to the mode: the volume and
+   next page in Mixer, Bank in FX, the time in Fade, the tempo pedals in Tempo, the pitch in
+   Transpose, Double in Multiply, the halves in Divide, Next and Back in Bounce,
+   the reference pitch and next page in Tuner, Save and the pages in Sessions,
+   Play, Previous, Next and the next page in Backing, and in Custom every pedal
+   whose Press (or whose Hold, with no Press) acts once or opens a mode, and
+   Bank. A pedal lights dimly, in the colour it takes when on, while what it
+   switches is off: a track not faded or not reversed in Fade or Reverse,
+   effects that are off in FX, the click and the count-in in Tempo, Transpose
+   turned off, Clear's option in Bounce, the Tuner's mute, a Custom pedal that
+   switches something; and for a speed, tuner input, session or backing file not
+   in use. A pedal in FX or Custom lights for the first of its Press and Hold
+   that has something to switch, on or off; effects that are gone, a chain with
+   none, and a track empty or still in its first take have nothing.
+   Every other pedal is dark, even when a press on it works: one that does what
+   it does in Tracks (Stop, Undo, Clear all, the other bank), a track not
+   selected, a muted or stopped track in Mute mode, and a pedal that can do
+   nothing now, such as a locked click (SEG-297). Every
    press lights its pedal at once while held, MODE included, whether or not the
    press was accepted: the light comes from the press event itself, never from
    an engine round-trip. Colour is a per-mode, per-state map (#1297), edited in
@@ -376,11 +402,11 @@ Sources:
 | Function | Accepted behavior |
 | --- | --- |
 | Mute | Stays on the normal track columns. Track pedals mute/unmute without stopping playback; Mode restores normal controls. With Track Hold set to Clear track, holding a track pedal clears it as in Record, and the mute press acts on release instead, cancelled by a clear that fires, so nothing sounds or parks first (#1671); a capturing track is not cleared from Mute. With any other Track Hold the mute stays on contact; Arm overdub runs only in Record. |
-| FX | Four visible logical assignments plus Bank for four more; stateful activation, clear current actions and Exit. |
+| FX | Opens on Tracks: each track pedal turns its track's effects on and off, and Bank switches bank. Hold Bank switches Tracks/Inputs, as in Mixer by foot; it does not record a performance here. In Inputs each track pedal turns the effects of one input or instrument on and off, saved as a switch on the screen is, a linked pair as one; Bank pages four, and the normal track bank stays. A pedal with a footswitch assignment keeps it in both views, its hold too, and the screen names what it drives: the first page of Inputs uses the bank A assignments, the second bank B, later pages none. An input with no effects does nothing and is dark, also when the pedal is assigned to that input's own effects; its hold still works. An input whose effects do not fit the effects budget is not turned on, and a notice says so. While the page that assigns the pedals is open, FX is on Tracks, on the bank whose assignments were in use: Bank changes the bank it edits and Hold Bank does nothing; closing it goes back to the inputs. Stateful activation, clear current actions and Exit (SEG-298). |
 | Transpose | Select tracks across banks; Undo/Clear lower/raise one semitone; hold either resets selection. Range ±12; timing unchanged. Global bypass preserves stored pitches and selection. Exit retains changes. |
 | Mixer by foot | One channel at a time. Tracks controls loop playback level; Inputs controls live monitoring only. Track/channel hold mutes without losing level. Undo/Clear step level; hold resets unity. Bank pages four; hold Bank switches Tracks/Inputs. Eighteen-input paging is supported. |
 | Reverse | Each track pedal immediately toggles direction at its current position. Speed/pitch stay unchanged; stopped stays stopped. LED shows reverse; a small normal-Tracks marker remains after Exit. |
-| Fade | Tap a track fades out/in; tapping mid-fade reverses continuously. Hold selects its duration. Shared four-second default, optional per-track 0.5–30 second overrides. Undo/Clear adjust, holds restore inheritance; hold Bank selects Defaults. Saved Mixer level and transport remain separate; fades continue after Exit. |
+| Fade | Tap a track fades out/in; tapping mid-fade reverses continuously. Hold selects its duration. Shared four-second default, optional per-track 0.5–30 second overrides. Undo/Clear adjust, holds restore inheritance; hold Bank selects Defaults. Saved Mixer level and transport remain separate; fades continue after Exit. An assigned All tracks · Fade moves the recorded tracks together: while any is up or fading in, those fade out and the others stay; once all are out, all fade in. Muted and stopped tracks fade as the others do; a track still on its first take is left out (SEG-155). |
 | Speed | Whole recorded loop uses absolute ½×, 1×, 2×, 4× or 8×; speed couples pitch. Repeated 2× stays 2×. Normal restores only that factor. Live inputs/backing/click are unaffected. |
 | Multiply / Divide | Separately assignable. One selected track: Double repeats its material; direct First half or Last half retains that region. No intermediate chooser. Pitch/speed unchanged; omitted material is recoverable through history. Reject incompatible mode lengths rather than alter other tracks. |
 | Peel | Remove the latest overdub layer, preserve the original, disable if none remain, recover through audio history. Undo brings back the last layer peeled on this visit, whichever track is selected; pressed again, the one peeled before it. It does nothing before a Peel, or once the track has a newer edit. A layer that a Redo peels again on this visit is one Undo brings back. A keyboard Undo and an assigned Undo command do the same in Peel; an Undo assigned to a named track keeps that track (SEG-157). |
@@ -548,15 +574,22 @@ Sources:
    Complete appliance backup separately reviews sessions, recordings, backing,
    presets and settings; Restore and restart explicitly replaces appliance data.
 9. Recall restores musical setup: audio/layers/history, timing, FX, routes,
-   input pair/trim, mix/performing state, instruments, expression ranges,
+   input pans, mix/performing state, instruments, expression ranges,
    musical MIDI assignments and prepared backing. It preserves current physical
    interface/format/latency, input/output aliases, CTRL hardware
-   type/calibration, real connections, global MIDI enable/sync settings, catalogues,
+   type/calibration, input trims and stereo pairs, real connections, global MIDI enable/sync settings, catalogues,
    performance recordings and appliance preferences. The pedal setup belongs to
    the console, not the session (SEG-197): a session carries no pedal map, so
    opening one keeps the console's FX pedal assignments, Custom actions and
    colours. A session saved with its own FX pedal map still opens; that map is
-   not applied. No held contacts or running gestures are restored: a load ends
+   not applied. Input trims and stereo pairs, a pair's Balance included, are the
+   console's too, kept per interface (SEG-204): opening a session or starting a
+   New session leaves them as they are, and those an older session saved are not
+   applied. Takes recorded from a pair play the same without it, and their inputs
+   then record as two mono ones. A take recorded from one side of what is now a
+   pair stays as it was, and so do its track's inputs until the track is cleared;
+   an empty track records both. The right input of a pair is heard as the left
+   one is. The monitors' level and pan come back with the session. No held contacts or running gestures are restored: a load ends
    every gesture in flight and forgets the last Custom action each pedal ran.
    Files retain stable identities across copies/references.
 10. Recovery opens from the pending Library transaction. Missing/damaged recorded
@@ -626,6 +659,8 @@ Sources:
    Calibration gathers targets, then tests before Keep; cancel, timeout, disconnect
    or failed save preserves the old profile. Encoder cancellation remains possible
    with bad touch alignment. Production profiles bind the correct physical panel.
+   A screen that cannot be calibrated keeps its row, faded, with the reason. The
+   console leaves out Keyboard shortcuts, since it has no keyboard (SEG-190).
 7. Storage shows actual Internal/USB capacity and shared transfer state. Eject is
    unavailable during USB work; successful OS unmount alone allows Safe to remove.
    Cancel/failure retains the drive; reconnect cannot be consumed by an old callback.
