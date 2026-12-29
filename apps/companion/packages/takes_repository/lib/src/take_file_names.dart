@@ -39,12 +39,11 @@ abstract final class TakeFileNames {
   /// Whether [name] is a track as it was heard.
   static bool isWetStem(String name) => _stem.firstMatch(name)?[1] == 'wet';
 
-  /// Whether [name] is a dry stem of the track at [channel].
-  static bool isDryStem(String name, {required int channel}) =>
-      switch (_stem.firstMatch(name)) {
-        final match? => match[1] == 'dry' && int.parse(match[2]!) == channel,
-        null => false,
-      };
+  /// The channel of the track whose dry stem [name] is, or null.
+  static int? dryChannelOf(String name) => switch (_stem.firstMatch(name)) {
+    final match? when match[1] == 'dry' => int.parse(match[2]!),
+    _ => null,
+  };
 
   /// The frames of the mix in [files].
   static int framesOf(List<TakeFileInfo> files) => files

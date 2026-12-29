@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:takes_repository/takes_repository.dart';
 
 import '../../playing/scripted_console.dart';
+import '../../takes/drawn_files.dart' show drawnFiles;
 import '../drawn_edit.dart';
 import '../scripted_edits.dart';
 
@@ -110,49 +111,112 @@ void main() {
         },
       );
 
-      group('when the console has the take too', () {
-        setUp(
-          () => when(() => console.value<TakesInfo>(StateKeys.takes))
-              .thenReturn(
-                const TakesInfo([
-                  TakeItem(
-                    id: 'take-1',
-                    name: 'Paper Lanterns',
-                    seconds: 130,
-                    stems: StemsStatus.ready,
-                    bytes: 1,
-                  ),
-                ]),
-              ),
-        );
+      group('when a file is not whole', () {
+        void tell({StemsStatus? stems, bool isOnline = true}) {
+          when(() => console.state).thenReturn(
+            ConsoleState(
+              link: isOnline
+                  ? ConsoleLinkStatus.online
+                  : ConsoleLinkStatus.lost,
+            ),
+          );
+          when(() => console.value<TakesInfo>(StateKeys.takes)).thenReturn(
+            TakesInfo([
+              if (stems != null)
+                TakeItem(
+                  id: 'take-1',
+                  name: 'Paper Lanterns',
+                  seconds: 130,
+                  stems: stems,
+                  bytes: 1,
+                ),
+            ]),
+          );
+        }
+
+        setUp(() => takes.areWhole = false);
 
         blocTest<EditCubit, EditState>(
-          'lets Takes get the tracks again after it cannot be opened',
-          setUp: () => edits.edit = null,
+          'lets Takes get the tracks again, and opens it once they are here',
+          setUp: () => tell(stems: StemsStatus.ready),
           build: build,
-          act: open,
-          expect: () => [const EditUnavailable(EditHindrance.broken)],
-          verify: (_) => expect(takes.lacking, ['take-1']),
+          act: (cubit) async {
+            await open(cubit);
+            expect(takes.lacking, ['take-1']);
+            expect(cubit.state, const EditUnavailable(EditHindrance.notHere));
+            takes
+              ..areWhole = true
+              ..have([drawnTake()]);
+            await pumpEventQueue();
+          },
+          verify: (cubit) => expect(cubit.state, isA<EditReady>()),
         );
 
         blocTest<EditCubit, EditState>(
-          'and after a file of it is missing',
-          setUp: () => edits.isMissingFile = true,
+          'opens the saved edit all the same while the console is away',
+          setUp: () {
+            tell(stems: StemsStatus.ready, isOnline: false);
+            edits.isMissingFile = true;
+          },
           build: build,
           act: open,
           verify: (cubit) {
             expect(cubit.state, isA<EditReady>());
-            expect(takes.lacking, ['take-1']);
+            expect(takes.lacking, isEmpty);
           },
         );
 
         blocTest<EditCubit, EditState>(
-          'and not when all of it is well',
+          'begins no edit without a track that may come again',
+          setUp: () {
+            tell(stems: StemsStatus.ready, isOnline: false);
+            edits = ScriptedEdits(take: drawnFiles());
+          },
           build: build,
           act: open,
-          verify: (_) => expect(takes.lacking, isEmpty),
+          expect: () => [const EditUnavailable(EditHindrance.broken)],
+        );
+
+        blocTest<EditCubit, EditState>(
+          'begins with what is left of a take that is only here',
+          setUp: () {
+            tell();
+            edits = ScriptedEdits(take: drawnFiles());
+          },
+          build: build,
+          act: open,
+          verify: (cubit) {
+            expect(cubit.state, isA<EditReady>());
+            expect(takes.lacking, isEmpty);
+          },
         );
       });
+
+      blocTest<EditCubit, EditState>(
+        'keeps the tracks when all of them are whole and the player fails',
+        setUp: () {
+          edits.isMissingFile = true;
+          when(() => console.state)
+              .thenReturn(const ConsoleState(link: ConsoleLinkStatus.online));
+          when(() => console.value<TakesInfo>(StateKeys.takes)).thenReturn(
+            const TakesInfo([
+              TakeItem(
+                id: 'take-1',
+                name: 'Paper Lanterns',
+                seconds: 130,
+                stems: StemsStatus.ready,
+                bytes: 1,
+              ),
+            ]),
+          );
+        },
+        build: build,
+        act: open,
+        verify: (cubit) {
+          expect(cubit.state, isA<EditReady>());
+          expect(takes.lacking, isEmpty);
+        },
+      );
     });
 
     group('change', () {
@@ -927,6 +991,28 @@ void main() {
       build: () => PlayheadCubit(edits: edits),
       act: (cubit) => cubit.goTo(4),
       expect: () => [4.0],
+    );
+
+    blocTest<PlayheadCubit, double>(
+      'stays at the start when that is moved and moved back',
+      build: () => PlayheadCubit(edits: edits),
+      act: (cubit) => cubit
+        ..keepIn((from: 0, to: 60))
+        ..keepIn((from: 20, to: 60))
+        ..keepIn((from: 5, to: 60))
+        ..keepIn((from: 0, to: 60)),
+      verify: (cubit) => expect(cubit.state, 0),
+    );
+
+    blocTest<PlayheadCubit, double>(
+      'is at its place again when that was trimmed away and comes back',
+      build: () => PlayheadCubit(edits: edits),
+      act: (cubit) => cubit
+        ..keepIn((from: 0, to: 60))
+        ..goTo(.5)
+        ..keepIn((from: 40, to: 60))
+        ..keepIn((from: 0, to: 60)),
+      expect: () => [.5, 0, .5],
     );
 
     blocTest<PlayheadCubit, double>(

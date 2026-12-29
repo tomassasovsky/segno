@@ -77,6 +77,19 @@ class EditCubit extends Cubit<EditState> {
   }
 
   Future<void> _open(LocalTake take, TakeFolder folder) async {
+    final isWhole = await _takes.isWhole(_takeId);
+    if (isClosed) return;
+    final told = _console.value<TakesInfo>(StateKeys.takes)?.items;
+    final stems = told?.where((item) => item.id == _takeId).firstOrNull?.stems;
+    if (!isWhole &&
+        stems == StemsStatus.ready &&
+        _console.state.link == ConsoleLinkStatus.online) {
+      // Takes offers its tracks again, and it opens once they are here.
+      _isOpening = false;
+      return await _takes.lacksTracks(_takeId);
+    }
+    final isOnlyHere =
+        told != null && (stems == null || stems == StemsStatus.none);
     final source = EditSource(takeId: take.id, folder: folder.path);
     TakeEdit? edit;
     EditNotice? notice;
@@ -86,14 +99,17 @@ class EditCubit extends Cubit<EditState> {
       notice = EditNotice(EditNoticeKind.unread);
     }
     try {
-      edit ??= _begin(take, await _edits.read(source));
+      // Without what is missing it would be saved so for good, while the
+      // console may still have it.
+      if (edit == null && (isWhole || isOnlyHere)) {
+        edit = _begin(take, await _edits.read(source));
+      }
     } on EditSourceException {
       // The same as a take without a track.
     }
     if (isClosed) return;
     if (edit == null || edit.tracks.isEmpty) {
-      emit(const EditUnavailable(EditHindrance.broken));
-      return await _getAgain();
+      return emit(const EditUnavailable(EditHindrance.broken));
     }
     emit(
       EditReady(name: folder.name, history: EditHistory(edit), notice: notice),
@@ -102,20 +118,8 @@ class EditCubit extends Cubit<EditState> {
       await _edits.prepare(edit);
     } on EditSourceException {
       // Play says it, to a player who wants to hear it.
-      await _getAgain();
     }
     await _draw();
-  }
-
-  /// Lets Takes offer the tracks again when the console can give them. A take
-  /// that is only here keeps what it has.
-  Future<void> _getAgain() async {
-    final takes = _console.value<TakesInfo>(StateKeys.takes)?.items ?? const [];
-    if (takes.any(
-      (take) => take.id == _takeId && take.stems == StemsStatus.ready,
-    )) {
-      await _takes.lacksTracks(_takeId);
-    }
   }
 
   /// [take] as it was played, with its trim and its balance.

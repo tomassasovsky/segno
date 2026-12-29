@@ -10,7 +10,7 @@ class PlayheadCubit extends Cubit<double> {
   new({required EditRepository edits}) : super(0) {
     _column = edits.column.listen((column) {
       // It stays where it was stopped.
-      if (column != null) emit(column);
+      if (column != null) goTo(column);
     });
   }
 
@@ -18,15 +18,26 @@ class PlayheadCubit extends Cubit<double> {
 
   FrameRange? _kept;
 
-  void goTo(double column) => emit(column);
+  /// The frame of the take that it was sent to or that was heard last. Null at
+  /// the start of what is kept, wherever that is.
+  double? _place;
+
+  void goTo(double column) {
+    final kept = _kept;
+    _place = kept == null || column == 0
+        ? null
+        : kept.from + column * (kept.to - kept.from);
+    emit(column);
+  }
 
   /// Stays at its place in a take without loops when another stretch of it,
-  /// [kept], is its only column.
+  /// [kept], is its only column. One that was trimmed away and comes back is at
+  /// its place again.
   void keepIn(FrameRange kept) {
-    final before = _kept;
+    if (kept == _kept) return;
     _kept = kept;
-    if (before == null || before == kept) return;
-    final place = before.from + state * (before.to - before.from);
+    final place = _place;
+    if (place == null) return;
     emit(((place - kept.from) / (kept.to - kept.from)).clamp(0.0, 1.0));
   }
 

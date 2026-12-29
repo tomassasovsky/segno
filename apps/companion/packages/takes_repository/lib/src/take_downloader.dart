@@ -56,26 +56,30 @@ class TakeOrder {
   final int? channel;
 
   /// Those of [listed] that this order is for. Without stems there is nothing
-  /// to balance, and the mix is all there is to have.
-  List<TakeFileInfo> of(List<TakeFileInfo> listed) {
-    final channel = this.channel;
+  /// to balance, and the mix is all there is to have. The dry stems of the
+  /// channels in [dry] belong to every track of a take that had them.
+  List<TakeFileInfo> of(List<TakeFileInfo> listed, {required Set<int> dry}) {
     if (channel != null) {
       return [
         for (final file in listed)
-          if (TakeFileNames.isDryStem(file.name, channel: channel)) file,
+          if (TakeFileNames.dryChannelOf(file.name) == channel) file,
       ];
     }
-    final everyTrack = files == TakeFiles.everyTrack && hasStems(listed);
+    final everyTrack = bringsTracks(listed);
     return [
       for (final file in listed)
         if (TakeFileNames.isMix(file.name) ||
-            everyTrack && TakeFileNames.isOneSound(file.name))
+            everyTrack &&
+                (TakeFileNames.isOneSound(file.name) ||
+                    dry.contains(TakeFileNames.dryChannelOf(file.name))))
           file,
     ];
   }
 
-  /// Whether the console has finished the stems of the take it [listed].
-  static bool hasStems(List<TakeFileInfo> listed) =>
+  /// Whether this order brings every track: the console has finished the stems
+  /// of the take it [listed].
+  bool bringsTracks(List<TakeFileInfo> listed) =>
+      files == TakeFiles.everyTrack &&
       listed.any((file) => file.name == TakeFileNames.stemIndex);
 
   /// The JSON that [TakeOrder.fromJson] reads.
@@ -187,7 +191,8 @@ class TakeDownloader {
   ) async {
     try {
       final reply = await _link.takeFiles(access, order.takeId);
-      final files = order.of(reply.files);
+      final record = await _store.record(order.takeId);
+      final files = order.of(reply.files, dry: record.content?.dry ?? const {});
       final folder = await _store.folderOf(order.takeId);
       final total = _bytesOf(files);
       var bytes = 0;
@@ -209,7 +214,7 @@ class TakeDownloader {
       if (run != _run) return null;
       await _store.change(
         order.takeId,
-        (record) => _finished(record, order, reply),
+        (record) => _finished(record, order, reply, files),
       );
       return null;
     } on LinkException catch (e) {
@@ -230,24 +235,34 @@ class TakeDownloader {
     TakeRecord record,
     TakeOrder order,
     TakeFilesReply reply,
+    List<TakeFileInfo> files,
   ) {
     final content = record.content;
     if (order.channel case final channel?) {
-      return order.of(reply.files).isEmpty || content == null
+      return files.isEmpty || content == null
           ? record
           : record.copyWith(content: content.withDry(channel));
     }
-    final everyTrack =
-        content?.files == TakeFiles.everyTrack ||
-        order.files == TakeFiles.everyTrack && TakeOrder.hasStems(reply.files);
+    final bringsTracks = order.bringsTracks(reply.files);
+    final everyTrack = content?.files == TakeFiles.everyTrack || bringsTracks;
+    final names = {for (final file in files) file.name};
     return record.copyWith(
+      // One that the console does not have any more would be missing forever.
+      files: bringsTracks
+          ? {
+              for (final MapEntry(:key, :value) in record.files.entries)
+                if (names.contains(key)) key: value,
+            }
+          : null,
       content: TakeContent(
         files: everyTrack ? TakeFiles.everyTrack : TakeFiles.mix,
         name: order.name,
         at: order.at,
         sampleRate: reply.sampleRate,
         frames: TakeFileNames.framesOf(reply.files),
-        dry: content?.dry ?? const {},
+        dry: bringsTracks
+            ? {...names.map(TakeFileNames.dryChannelOf).nonNulls}
+            : content?.dry ?? const {},
       ),
     );
   }

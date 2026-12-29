@@ -45,7 +45,13 @@ class const _DownloadDialog({required final String takeId})
     final l10n = context.l10n;
     return BlocListener<DownloadCubit, DownloadState>(
       listenWhen: (_, state) => state.finished == takeId,
-      listener: (context, _) => Navigator.pop(context, true),
+      // The player can have closed it since the last frame. A second pop would
+      // close the page under it.
+      listener: (context, _) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) {
+          Navigator.pop(context, true);
+        }
+      },
       child: CompanionDialog(
         title: l10n.takesDownloadTitle,
         closeLabel: l10n.close,

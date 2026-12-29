@@ -11,7 +11,8 @@ import 'package:take_player_client/src/voice_plan.dart';
 /// last one sees it end.
 abstract interface class TakePlayer {
   /// Opens the file at [path]. A second call for it gives the same source,
-  /// until [close].
+  /// until [close] or until another file is there: that is opened anew, and
+  /// the voices of the one before it end.
   ///
   /// The player runs at the rate of the files it has open. One of another rate
   /// closes those before it.

@@ -25,6 +25,7 @@ class DownloadCubit extends Cubit<DownloadState> {
       }),
       _takes.download.listen(_heard),
       _console.states.listen(_linked),
+      _console.watchValue<TakesInfo>(StateKeys.takes).listen((_) => _settle()),
     ];
   }
 
@@ -39,16 +40,23 @@ class DownloadCubit extends Cubit<DownloadState> {
   Timer? _retry;
   Set<String> _whole = const {};
 
-  /// The takes whose tracks are to come and are not here yet. The repository
-  /// gets one take at a time and forgets the one before, so this does not. The
-  /// last one is the next.
+  /// What the repository gets now. It gets one take at a time and forgets the
+  /// one before, so this does not.
+  TakeDownload? _current;
+
+  /// The takes whose tracks are to come and are not here yet: the one that
+  /// comes now, and those that wait. The last one is the next.
   final List<String> _wanted = [];
+
+  /// What could not come, by take, until the take is begun again or the console
+  /// comes back.
+  final Map<String, TakeDownload> _failed = {};
 
   /// Gets every track of a take in place of what comes now, which goes on after
   /// it. The console has to be there.
   Future<void> getTracks(String takeId) async {
     final access = _console.access;
-    final item = _itemOf(takeId);
+    final item = _told?.where((item) => item.id == takeId).firstOrNull;
     if (access == null || item == null || !_isOnline) return;
     await _takes.get(
       takeId,
@@ -63,70 +71,72 @@ class DownloadCubit extends Cubit<DownloadState> {
   /// time.
   Future<void> stop(String takeId) async {
     _wanted.remove(takeId);
-    if (takeId == _current) return await _takes.stopDownload();
-    emit(DownloadState(download: state.download, next: _next, failed: _failed));
+    if (takeId == _comingTracks) return await _takes.stopDownload();
+    _settle();
   }
 
-  TakeItem? _itemOf(String takeId) => _console
-      .value<TakesInfo>(StateKeys.takes)
-      ?.items
-      .where((item) => item.id == takeId)
-      .firstOrNull;
+  List<TakeItem>? get _told =>
+      _console.value<TakesInfo>(StateKeys.takes)?.items;
 
-  List<String> get _next => [
-    for (final id in _wanted)
-      if (id != _current) id,
-  ];
+  /// The take whose tracks the repository gets, or null.
+  String? get _comingTracks =>
+      _current?.files == TakeFiles.everyTrack ? _current!.takeId : null;
 
-  String? _current;
-  TakeDownload? _failed;
+  static bool _isOver(TakeDownload? download) =>
+      download == null ||
+      download.halt == DownloadHalt.space ||
+      download.halt == DownloadHalt.gone;
 
   void _heard(TakeDownload? download) {
     _retry?.cancel();
     if (download?.halt == DownloadHalt.console && _isOnline) {
       _retry = Timer(_again, _resume);
     }
-    final before = state.download;
-    final hadTracks = before?.files == TakeFiles.everyTrack;
-    _current = download?.takeId;
-    if (_failed?.takeId == _current) _failed = null;
-    if (download?.files == TakeFiles.everyTrack) {
-      _wanted.remove(_current);
-      if (download?.halt != DownloadHalt.gone) _wanted.add(_current!);
-    } else if (download == null && hadTracks) {
-      _wanted.remove(before!.takeId);
+    final before = _comingTracks;
+    _current = download;
+    if (download == null) {
+      // Its tracks are here, or somebody stopped them.
+      _wanted.remove(before);
+      return _settle(
+        finished: before != null && _whole.contains(before) ? before : null,
+      );
     }
-    emit(
-      DownloadState(
-        download: download,
-        next: _next,
-        finished:
-            download == null && hadTracks && _whole.contains(before!.takeId)
-            ? before.takeId
-            : null,
-        failed: _failed,
-      ),
-    );
-    if (download == null ||
-        download.halt == DownloadHalt.space ||
-        download.halt == DownloadHalt.gone) {
-      _goOn();
+    final TakeDownload(:takeId, :files, :halt) = download;
+    _failed.remove(takeId);
+    if (_isOver(download)) {
+      // Nor is it tried again now: two without room would take turns forever.
+      if (files == TakeFiles.everyTrack || halt == DownloadHalt.gone) {
+        _wanted.remove(takeId);
+      }
+      // Edit says itself what it cannot get for a track.
+      if (files != null) _failed[takeId] = download;
+    } else if (files == TakeFiles.everyTrack) {
+      _wanted
+        ..remove(takeId)
+        ..add(takeId);
     }
+    _settle();
   }
 
   void _linked(ConsoleState console) {
     final wasOnline = _isOnline;
     _isOnline = console.link == ConsoleLinkStatus.online;
     if (!_isOnline || wasOnline) return;
-    if (state.download == null) return _goOn();
-    switch (state.download?.halt) {
-      // There may be room by now.
+    // There may be room by now, and whoever asks for one that was gone hears
+    // it again.
+    _wanted.insertAll(0, [
+      for (final TakeDownload(:takeId, :files, :halt) in _failed.values)
+        if (files == TakeFiles.everyTrack && halt == DownloadHalt.space) takeId,
+    ]);
+    _failed.clear();
+    switch (_current?.halt) {
       case DownloadHalt.console || DownloadHalt.space:
         _resume();
       case DownloadHalt.gone:
         unawaited(_takes.stopDownload());
-      // It goes on by itself.
+      // It goes on by itself, or there is none.
       case DownloadHalt.recording || null:
+        _settle();
     }
   }
 
@@ -137,20 +147,26 @@ class DownloadCubit extends Cubit<DownloadState> {
     }
   }
 
-  /// Gets the tracks that another download came before, in place of one that
-  /// cannot go on.
-  void _goOn() {
-    if (!_isOnline) return;
-    // One that the console deleted meanwhile never comes.
-    _wanted.removeWhere((id) => _itemOf(id) == null);
-    final takeId = _next.lastOrNull;
-    if (takeId == null) return;
-    if (state.download case final halted?) {
-      _failed = halted;
-      // Two that have no room would take turns forever.
-      _wanted.remove(halted.takeId);
+  /// Says how things are, and begins with the next take when nothing comes.
+  void _settle({String? finished}) {
+    if (_told case final told?) {
+      // One that the console deleted never comes.
+      final ids = {for (final item in told) item.id};
+      _wanted.removeWhere((id) => !ids.contains(id));
     }
-    unawaited(getTracks(takeId));
+    final next = [
+      for (final id in _wanted)
+        if (id != _comingTracks) id,
+    ];
+    emit(
+      DownloadState(
+        download: _current,
+        next: next,
+        finished: finished,
+        failed: Map.of(_failed),
+      ),
+    );
+    if (_isOver(_current) && next.isNotEmpty) unawaited(getTracks(next.last));
   }
 
   @override

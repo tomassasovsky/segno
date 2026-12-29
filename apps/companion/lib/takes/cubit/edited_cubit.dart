@@ -22,13 +22,22 @@ class EditedCubit extends Cubit<EditedState> {
   late final List<StreamSubscription<void>> _hearing;
   TakeFolder? _folder;
 
-  // Whether a finger is on a fader: its level is not saved yet.
+  // Whether a finger is on a fader.
   bool _isTurning = false;
+
+  // The levels that are not saved yet, by track. Whatever edit is read has
+  // them too.
+  final Map<int, double> _levels = {};
+
+  // The read that goes on, and whether the edit can be another one since it
+  // began.
+  Future<void>? _reading;
+  bool _isStale = false;
+
   bool _isDrawing = false;
 
-  // Counts the reads and the changes here: a read that something came after is
-  // of an older edit.
-  int _latest = 0;
+  // The tracks that could not be drawn since the last refresh.
+  Set<int> _undrawable = {};
 
   void _found(List<LocalTake> local) {
     final folder = local
@@ -42,26 +51,45 @@ class EditedCubit extends Cubit<EditedState> {
 
   /// Reads the edit again: Edit covers this page and says nothing.
   Future<void> refresh() async {
-    final latest = ++_latest;
-    final folder = _folder;
-    if (folder?.files != TakeFiles.everyTrack) return _show(null);
-    final TakeEdit? edit;
-    try {
-      edit = await _edits.open(
-        EditSource(takeId: _takeId, folder: folder!.path),
-      );
-    } on EditDocumentException {
-      if (latest == _latest) _show(null, trouble: EditedTrouble.unread);
-      return;
+    _isStale = true;
+    _undrawable = {};
+    if (_reading case final reading?) {
+      await reading;
+    } else {
+      final done = Completer<void>();
+      _reading = done.future;
+      while (_isStale) {
+        _isStale = false;
+        await _read();
+      }
+      _reading = null;
+      done.complete();
     }
-    if (latest != _latest) return;
-    _show(edit);
     await _draw();
   }
 
-  void _show(TakeEdit? edit, {EditedTrouble? trouble}) {
-    if (isClosed || _isTurning) return;
-    if (edit == null) unawaited(stop());
+  Future<void> _read() async {
+    final folder = _folder;
+    if (folder?.files != TakeFiles.everyTrack) return _show(null);
+    try {
+      _show(
+        await _edits.open(EditSource(takeId: _takeId, folder: folder!.path)),
+      );
+    } on EditDocumentException {
+      _show(null, trouble: EditedTrouble.unread);
+    }
+  }
+
+  void _show(TakeEdit? read, {EditedTrouble? trouble}) {
+    if (isClosed) return;
+    if (read == null) {
+      _levels.clear();
+      unawaited(stop());
+    }
+    final edit = _levels.entries.fold(
+      read,
+      (edit, turned) => edit?.mixTrack(turned.key, level: turned.value),
+    );
     final EditedState(edit: before, :isChosen, :dry, :isPlaying, :position) =
         state;
     // Said once: the next time there is none, which is no trouble.
@@ -84,10 +112,10 @@ class EditedCubit extends Cubit<EditedState> {
   Future<void> _draw() async {
     if (_isDrawing) return;
     _isDrawing = true;
-    final undrawable = <int>{};
     while (!isClosed) {
       final EditedState(:edit, :dry) = state;
       if (edit == null) break;
+      final undrawable = _undrawable;
       final track = Iterable<int>.generate(edit.tracks.length)
           .where(
             (track) =>
@@ -104,7 +132,7 @@ class EditedCubit extends Cubit<EditedState> {
         if (isClosed) break;
         emit(state._with(dry: {...state.dry, track: picture}));
       } on EditSourceException {
-        // It is drawn without them.
+        // It is drawn without them, until a refresh.
         undrawable.add(track);
       }
     }
@@ -165,7 +193,7 @@ class EditedCubit extends Cubit<EditedState> {
     final edit = state.edit;
     if (edit == null) return;
     _isTurning = true;
-    _latest++;
+    _levels[track] = level;
     final turned = edit.mixTrack(track, level: level);
     emit(state._with(edit: turned));
     if (!state.isPlaying) return;
@@ -176,10 +204,16 @@ class EditedCubit extends Cubit<EditedState> {
 
   /// The finger is lifted.
   Future<void> release() async {
-    final edit = state.edit;
-    if (!_isTurning || edit == null) return;
+    if (!_isTurning) return;
     _isTurning = false;
-    _latest++;
+    // The edit that is read can be newer than the one on the fader.
+    while (_reading != null) {
+      await _reading;
+    }
+    final edit = state.edit;
+    // The next time that the finger is lifted saves all of them.
+    if (_isTurning || edit == null || _levels.isEmpty) return;
+    _levels.clear();
     try {
       await _edits.save(edit);
       if (!isClosed && state.trouble == EditedTrouble.unkept) {
@@ -195,8 +229,9 @@ class EditedCubit extends Cubit<EditedState> {
   @override
   Future<void> close() async {
     // A finger that is still down made a change too.
-    unawaited(release());
+    final released = release();
     await stop();
+    await released;
     await Future.wait([for (final heard in _hearing) heard.cancel()]);
     await super.close();
   }

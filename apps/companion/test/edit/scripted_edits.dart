@@ -136,6 +136,9 @@ class ScriptedTakes extends Fake implements TakesRepository {
   /// The channels whose dry stems were asked for.
   final List<int> asked = [];
 
+  /// Whether every file is as it came.
+  bool areWhole = true;
+
   /// The takes whose tracks are to be got again.
   final List<String> lacking = [];
   int pauses = 0;
@@ -190,7 +193,28 @@ class ScriptedTakes extends Fake implements TakesRepository {
   Future<void> share(List<String> paths) async => shared.addAll(paths);
 
   @override
-  Future<void> lacksTracks(String takeId) async => lacking.add(takeId);
+  Future<bool> isWhole(String takeId) async => areWhole;
+
+  // As the real one: only the mix of it is here then.
+  @override
+  Future<void> lacksTracks(String takeId) async {
+    lacking.add(takeId);
+    have([
+      for (final LocalTake(:id, :folder!) in _takes)
+        LocalTake(
+          id: id,
+          folder: TakeFolder(
+            path: folder.path,
+            files: TakeFiles.mix,
+            name: folder.name,
+            at: folder.at,
+            sampleRate: folder.sampleRate,
+            frames: folder.frames,
+            dry: folder.dry,
+          ),
+        ),
+    ]);
+  }
 
   @override
   Future<void> stopDownload() async {

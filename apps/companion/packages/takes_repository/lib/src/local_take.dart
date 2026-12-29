@@ -63,7 +63,8 @@ class TakeFolder extends Equatable {
   /// How long it is.
   final int frames;
 
-  /// The channels of the tracks whose dry stems are here too.
+  /// The channels of the tracks whose dry stems are here too, or come again
+  /// with every track.
   final Set<int> dry;
 
   @override

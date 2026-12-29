@@ -26,10 +26,13 @@ class TakeListening {
   );
 
   // The files that are open, for as long as one take is listened to.
-  final Set<PlayerSource> _open = {};
+  final Set<PlayerSource> _sources = {};
 
   // Counts what starts and stops: whoever finds another number was replaced.
   int _run = 0;
+
+  // The number of the start that still opens its files, or null.
+  int? _starting;
   _Playing? _playing;
 
   /// Where it is in the trim, and null once nothing plays any more.
@@ -45,6 +48,20 @@ class TakeListening {
     final run = await _end();
     final folder = take.folder;
     if (run != _run || folder == null) return;
+    _starting = run;
+    try {
+      await _begin(take, folder, from: from, run: run);
+    } finally {
+      if (_starting == run) _starting = null;
+    }
+  }
+
+  Future<void> _begin(
+    LocalTake take,
+    TakeFolder folder, {
+    required Duration from,
+    required int run,
+  }) async {
     await _player.claim(_lose);
     Duration timeOf(int frame) => Duration(
       microseconds: (frame * Duration.microsecondsPerSecond / folder.sampleRate)
@@ -119,8 +136,10 @@ class TakeListening {
 
   /// Someone else has the player now, whose voices are not to be stopped.
   void _lose() {
+    final isStarting = _starting == _run;
     _run++;
-    _leave();
+    // Whoever started it hears that nothing comes of it.
+    if (!_leave() && isStarting) _position.add(null);
   }
 
   /// Does not hear the player any more. Whether anything played.
@@ -203,7 +222,7 @@ class TakeListening {
     if (run != _run) return parts;
     // Those of the take before. The mix of this one stays, for when the balance
     // is as it was again.
-    _open.removeWhere((source) {
+    _sources.removeWhere((source) {
       if (source.path.startsWith('${folder.path}/')) return false;
       unawaited(_player.close(source));
       return true;
@@ -267,7 +286,7 @@ class TakeListening {
     for (final name in names) {
       if (run != _run) break;
       final source = await _player.load('${folder.path}/$name');
-      _open.add(source);
+      _sources.add(source);
       parts.add(
         _Part(
           source: source,

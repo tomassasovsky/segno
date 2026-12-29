@@ -128,6 +128,7 @@ void main() {
         File('$path/$lost').deleteSync();
         File('$path/$cut').writeAsBytesSync([1, 2, 3]);
 
+        expect(await takes.isWhole('take-1'), isFalse);
         await takes.lacksTracks('take-1');
         expect((await folder())!.files, TakeFiles.mix);
         expect(
@@ -149,6 +150,51 @@ void main() {
           File('$path/$cut').readAsBytesSync(),
           File('${console.folder.path}/$cut').readAsBytesSync(),
         );
+        expect(await takes.isWhole('take-1'), isTrue);
+      });
+
+      test('brings the dry stems that it had again with every track', () async {
+        await get(TakeFiles.everyTrack);
+        await takes.getDry('take-1', access: _access, channel: 1);
+        final TakeFolder(:path, :dry) = (await folder())!;
+        expect(dry, {1});
+        const lost = 'stems/dry/track1-lane0.wav';
+        File('$path/$lost').deleteSync();
+        // Also after the app was closed.
+        takes = start();
+        expect(await takes.isWhole('take-1'), isFalse);
+
+        await takes.lacksTracks('take-1');
+        expect(
+          await takes.bytesOf(
+            'take-1',
+            access: _access,
+            files: TakeFiles.everyTrack,
+          ),
+          File('${console.folder.path}/$lost').lengthSync(),
+        );
+        console.asked.clear();
+        await get(TakeFiles.everyTrack);
+
+        expect(console.names, [lost]);
+        expect((await folder())!.dry, {1});
+        expect(await takes.isWhole('take-1'), isTrue);
+      });
+
+      test('does not miss a file that the console has no more', () async {
+        await get(TakeFiles.everyTrack);
+        await takes.getDry('take-1', access: _access, channel: 1);
+        final path = (await folder())!.path;
+        const lost = 'stems/dry/track1-lane0.wav';
+        for (final folder in [path, console.folder.path]) {
+          File('$folder/$lost').deleteSync();
+        }
+
+        await takes.lacksTracks('take-1');
+        await get(TakeFiles.everyTrack);
+
+        expect((await folder())!.dry, isEmpty);
+        expect(await takes.isWhole('take-1'), isTrue);
       });
 
       test('has only the mix of a take without stems', () async {

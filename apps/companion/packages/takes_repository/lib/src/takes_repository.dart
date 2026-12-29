@@ -53,8 +53,10 @@ class TakesRepository {
     final order = TakeOrder(takeId: takeId, name: '', at: null, files: files);
     try {
       final reply = await _link.takeFiles(access, takeId);
+      final content = (await _store.record(takeId)).content;
+      final wanted = order.of(reply.files, dry: content?.dry ?? const {});
       var bytes = 0;
-      for (final file in order.of(reply.files)) {
+      for (final file in wanted) {
         if (!await _store.has(takeId, file)) bytes += file.bytes;
       }
       return bytes;
@@ -106,8 +108,11 @@ class TakesRepository {
     );
   }
 
-  /// Some track of a take is missing or damaged. From now on only its mix is
-  /// here, until [get] has brought what is not whole again.
+  /// Whether every file that came of a take is still here, as long as it was.
+  Future<bool> isWhole(String takeId) => _store.isWhole(takeId);
+
+  /// Some file of a take is not whole any more. From now on only its mix is
+  /// here, until [get] has brought every track again.
   Future<void> lacksTracks(String takeId) => _store.change(
     takeId,
     (record) => record.copyWith(content: record.content?.mixOnly),

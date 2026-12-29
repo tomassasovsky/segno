@@ -314,7 +314,8 @@ void main() {
         expect(player.voices, hasLength(1));
       });
 
-      test('does not start when the player is taken before', () async {
+      test('does not start when the player is taken before, and says that it '
+          'is over', () async {
         await get();
         final first = '${root.path}/device/take-take-1/master-001.wav';
         final wait = player.waits[first] = Completer();
@@ -326,6 +327,7 @@ void main() {
         await late;
 
         expect(player.voices, isEmpty);
+        expect(heard, [null]);
       });
 
       test('closes the files of the take before', () async {

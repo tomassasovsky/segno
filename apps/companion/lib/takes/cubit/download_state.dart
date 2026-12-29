@@ -11,16 +11,13 @@ class const DownloadState({
   /// The take whose tracks were all here just now.
   final String? finished,
 
-  /// The one that could not come, so that the next one took its place.
-  final TakeDownload? failed,
+  /// Those that could not come, by take.
+  final Map<String, TakeDownload> failed = const {},
 }) extends Equatable {
   /// The download of the take [takeId], or null when none runs, waits or
   /// failed.
-  TakeDownload? of(String takeId) => download?.takeId == takeId
-      ? download
-      : failed?.takeId == takeId
-      ? failed
-      : null;
+  TakeDownload? of(String takeId) =>
+      download?.takeId == takeId ? download : failed[takeId];
 
   /// Whether the take [takeId] comes, now or once the console lets it.
   bool isComing(String takeId) =>

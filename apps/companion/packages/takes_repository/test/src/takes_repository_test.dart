@@ -200,7 +200,7 @@ void main() {
           'takes': {
             'none': 5,
             'odd': {
-              'tags': 3,
+              'files': {'events.log': 'first'},
               'content': {'files': 'mix'},
               'trim': [1],
               'tracks': {'0': 'loud', 'x': 1, '2': 0.5},
