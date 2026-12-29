@@ -82,10 +82,15 @@ class WaitingEdits {
       final edits = [..._waiting.values];
       _waiting.clear();
       for (final edit in edits) {
-        final refused = _refusal(edit.revision) ?? edit.refusal();
-        edit.answer.complete(
-          refused == null ? edit.write() : CommandAnswer.refused(refused),
-        );
+        // One that breaks must not take the others with it.
+        try {
+          final refused = _refusal(edit.revision) ?? edit.refusal();
+          edit.answer.complete(
+            refused == null ? edit.write() : CommandAnswer.refused(refused),
+          );
+        } on Object catch (error, stack) {
+          edit.answer.completeError(error, stack);
+        }
       }
     }
     _flushing = false;

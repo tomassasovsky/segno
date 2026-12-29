@@ -151,7 +151,7 @@ class MixArea extends BridgeArea {
       playing: playing,
       // The lock reads the engine, so it is asked last.
       canPlay: canResume(state, takeLocked: false) && !_takeLocked(),
-      canStop: playing && !_recording(state),
+      canStop: _canStop(state),
       bpm: liveTempoOf(state),
       loopBpm: state.loopBpm,
       numerator: state.transport.tsNum,
@@ -223,15 +223,15 @@ class MixArea extends BridgeArea {
           InputKind.unknown => InputSource.unknown,
         };
 
-  /// Whether anything runs or is about to, so that Stop has something to end.
-  static bool _playing(LooperState state) =>
-      state.isPlaying ||
-      state.transport.countingIn ||
-      state.tracks.any((track) => track.pendingLaunch != null);
+  /// Whether anything runs or records, or is about to.
+  static bool _playing(LooperState state) => state.isPlaying || _canStop(state);
 
-  /// Whether a track records its first take, which Stop leaves alone.
-  static bool _recording(LooperState state) =>
-      state.tracks.any((track) => track.state == TrackState.recording);
+  /// Whether Stop has something to end. It leaves a first take alone.
+  static bool _canStop(LooperState state) =>
+      state.transport.countingIn ||
+      state.tracks.any(
+        (track) => track.isRunning || track.pendingLaunch != null,
+      );
 
   /// The highest levels since the last call.
   LiveLevels levels() => _peaks.take(SoundRig.of(_looper.lastState));
@@ -469,20 +469,29 @@ class MixArea extends BridgeArea {
         : const CommandAnswer.refused(CommandReason.notReady);
   }
 
-  /// Stops everything that plays, or ends a count-in.
+  /// Stops everything that plays, or ends a count-in. A first take goes on.
   Future<CommandAnswer> stop() async {
     final state = _looper.state;
-    if (_recording(state)) {
-      return const CommandAnswer.refused(CommandReason.wouldInterrupt);
+    if (!_canStop(state)) {
+      return _playing(state)
+          ? const CommandAnswer.refused(CommandReason.wouldInterrupt)
+          : const CommandAnswer.ok();
     }
-    if (!_playing(state)) return const CommandAnswer.ok();
     // It stops what the last poll showed, which misses a loop closed since.
-    await _shows((state) => _playing(state) && !_recording(state));
+    final running = _runningOf(state);
+    await _shows(
+      (state) => _canStop(state) && _runningOf(state).containsAll(running),
+    );
     _control.parkAll();
-    return await _shows((state) => !_playing(state))
+    return await _shows((state) => !_canStop(state))
         ? const CommandAnswer.ok()
         : const CommandAnswer.refused(CommandReason.notReady);
   }
+
+  static Set<int> _runningOf(LooperState state) => {
+    for (final track in state.tracks)
+      if (track.isRunning) track.channel,
+  };
 
   /// Whether the rig shows [done] within [_showTime].
   Future<bool> _shows(bool Function(LooperState state) done) async {

@@ -48,6 +48,9 @@ class PairingCodes {
     _onChanged();
   }
 
+  /// Refuses the code that [installId] paired with from now on.
+  void forget(String installId) => _used.remove(installId);
+
   /// Why [ask] may not pair, or null when it may.
   RouteReason? refusalOf(PairAsk ask) {
     if (_code == null) return RouteReason.pairingClosed;

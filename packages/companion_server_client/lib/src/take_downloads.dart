@@ -86,6 +86,11 @@ class TakeDownloads {
     }
   }
 
+  /// Ends the download of [deviceId], if it has one.
+  void end(String deviceId) {
+    if (_running.remove(deviceId) case final response?) _cut(response);
+  }
+
   /// Ends every download.
   Future<void> close() {
     _cutAll();
