@@ -13,6 +13,7 @@ import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/text_fit.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -80,7 +81,11 @@ void main() {
     initialState: state,
   );
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Locale? locale,
+    bool largeText = false,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -97,6 +102,8 @@ void main() {
           child: const Scaffold(body: FootLengthView()),
         ),
       ),
+      locale: locale,
+      largeText: largeText,
     );
   }
 
@@ -134,9 +141,39 @@ void main() {
     expect((undo.press, undo.hold), ('Keep bar 1', 'Undo'));
     // Only its first take: a hold still undoes it, which empties the track.
     expect((undo.pressAvailable, undo.holdAvailable), (true, true));
-    expect(find.text('First half · bar 1'), findsOneWidget);
-    expect(find.text('Last half · bar 2'), findsOneWidget);
+    expect(find.text('First half'), findsOneWidget);
+    expect(find.text('bar 1'), findsOneWidget);
+    expect(find.text('Last half'), findsOneWidget);
+    expect(find.text('bar 2'), findsOneWidget);
   });
+
+  for (final mode in [InteractionMode.multiply, InteractionMode.divide]) {
+    for (final bars in [2, 128]) {
+      testWidgets('${mode.name}: the tiles of $bars bars say their words whole '
+          'in Spanish with large text', (tester) async {
+        await tester.runAsync(loadBundledFonts);
+        given(ControlState(mode: mode));
+        when(() => looper.state).thenReturn(
+          LooperState(
+            transport: TransportState(
+              deviceRunning: true,
+              masterLengthFrames: 48000,
+              loopBars: bars,
+            ),
+            status: _rig.status,
+            tracks: _rig.tracks,
+          ),
+        );
+        await pump(tester, locale: const Locale('es'), largeText: true);
+        final selected = find.byKey(const ValueKey(0));
+        expect(
+          find.descendant(of: selected, matching: find.byType(FootFigure)),
+          findsOneWidget,
+        );
+        expect(clippedTexts(tester, within: selected), isEmpty);
+      });
+    }
+  }
 
   testWidgets("Divide: a screen reader's long-press on Undo undoes", (
     tester,
@@ -219,6 +256,31 @@ void main() {
         contacts[PedalButton.track2]!,
       ),
     ).called(1);
+  });
+
+  testWidgets('a loop of 7 beats has a short last segment', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(
+        transport: TransportState(
+          deviceRunning: true,
+          masterLengthFrames: 84000,
+          loopBeats: 7,
+        ),
+        status: EngineStatus(sampleRate: 48000),
+        tracks: [Track(state: TrackState.playing, lengthFrames: 84000)],
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.divide));
+    await pump(tester);
+    final segments = tester.widgetList<Expanded>(
+      find.descendant(
+        of: find.byType(FootLoopBar).first,
+        matching: find.byType(Expanded),
+      ),
+    );
+    expect([for (final segment in segments) segment.flex], [4, 3]);
   });
 
   testWidgets('every refusal has its own notice text', (tester) async {

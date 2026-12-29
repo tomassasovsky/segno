@@ -1857,7 +1857,7 @@ static int le_transport_active(le_engine* engine, int32_t except) {
       return 1;
     }
     /* A Play waiting for the loop's top keeps the clock running (SEG-201). */
-    const uint32_t wait = atomic_load_explicit(&engine->wait[c].a_wait,
+    const uint64_t wait = atomic_load_explicit(&engine->wait[c].a_wait,
                                                memory_order_relaxed);
     if (c != except && (wait & 0xFFu) == LE_TRACK_WAIT_START) return 1;
   }
@@ -4040,14 +4040,14 @@ static int32_t le_request_admit(le_engine* e, le_command* cmd,
 }
 
 static int32_t le_fade_admit(le_engine* e, int32_t channel,
-                             le_fade_image image, int install,
+                             le_fade_image image, le_fade_op op,
                              uint64_t* request) {
   if (request) *request = 0;
   if (!e || !request || channel < 0 || channel >= e->track_count ||
       !le_fade_image_valid(&image)) return LE_ERR_INVALID;
   if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) return LE_ERR_NOT_RUNNING;
   if (image.lifetime != e->fade_lifetime) return LE_ERR_INVALID;
-  le_command cmd = {.code = LE_CMD_FADE, .fade = {channel, 0, install, image}};
+  le_command cmd = {.code = LE_CMD_FADE, .fade = {channel, 0, op, image}};
   return le_request_admit(e, &cmd, &cmd.fade.slot, request);
 }
 
@@ -4188,6 +4188,39 @@ int32_t le_engine_set_pitch_mode(le_engine* e, int32_t channel, int32_t value,
   if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) return LE_ERR_NOT_RUNNING;
   le_command cmd = {.code = LE_CMD_SET_PITCH_MODE,
                     .follow = {channel, 0, value}};
+  return le_request_admit(e, &cmd, &cmd.follow.slot, request);
+}
+
+/* Quantize (SEG-306): see le_engine_set_loop_quantize's contract. Settings,
+ * admitted whenever configured, like Follow tempo. */
+int32_t le_engine_set_loop_quantize(le_engine* e, int32_t channel,
+                                    int32_t note, int32_t amount,
+                                    uint64_t* request) {
+  if (request) *request = 0;
+  if (!e || !request || channel < -1 || channel >= e->track_count ||
+      note < (channel < 0 ? LE_QUANTIZE_OFF : -1) ||
+      note > LE_QUANTIZE_SIXTEENTH_TRIPLET || amount < 0 || amount > 100) {
+    return LE_ERR_INVALID;
+  }
+  if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  le_command cmd = {.code = LE_CMD_SET_LOOP_QUANTIZE,
+                    .follow = {channel, 0,
+                               note < 0 ? -1
+                                        : le_loop_quant_pack(note, amount)}};
+  return le_request_admit(e, &cmd, &cmd.follow.slot, request);
+}
+
+int32_t le_engine_set_loop_quantize_bypass(le_engine* e, int32_t on,
+                                           uint64_t* request) {
+  if (request) *request = 0;
+  if (!e || !request) return LE_ERR_INVALID;
+  if (!atomic_load_explicit(&e->a_configured, memory_order_acquire)) {
+    return LE_ERR_NOT_RUNNING;
+  }
+  le_command cmd = {.code = LE_CMD_LOOP_QUANTIZE_BYPASS,
+                    .follow = {-1, 0, on != 0}};
   return le_request_admit(e, &cmd, &cmd.follow.slot, request);
 }
 
@@ -4498,6 +4531,14 @@ static void le_take_snap_build(float* dst, const float* src, const float* head,
   if (P >= 2 * n) le_seam_fold_head(dst, src + P, n);
 }
 
+/* Whether what was read of the snapped close published as [seq] is whole: no
+ * later close has begun to write over it. */
+static int le_take_snap_rec_stands(le_engine* e, uint32_t seq) {
+  atomic_thread_fence(memory_order_acquire);
+  return atomic_load_explicit(&e->a_snap_rec_begin, memory_order_relaxed) ==
+         seq;
+}
+
 /* SEG-226: files the Undo entry of a snapped close (control thread, from the
  * event drain). The callback published the close at the block start after
  * it: the press's length P, the snapped length G, the live slot and the
@@ -4516,6 +4557,7 @@ static void le_take_snap_collect(le_engine* e) {
   const int32_t live = e->snap_rec_slot;
   const uint32_t heard = e->snap_rec_heard;
   const uint32_t rev = e->snap_rec_rev;
+  if (!le_take_snap_rec_stands(e, seq)) return; /* a newer close replaces it */
   if (ch < 0 || ch >= e->track_count) {
     e->snap_rec_seen = seq;
     return;
@@ -4609,7 +4651,7 @@ static void le_take_snap_collect(le_engine* e) {
    * image is not the take's, and the slot (on no stack) is free again. */
   if (atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev ||
       load_i32(&t->lanes[0].a_live) != live ||
-      atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire) != seq) {
+      !le_take_snap_rec_stands(e, seq)) {
     for (int32_t l = 0; l < lanes; ++l) {
       (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
     }
@@ -4628,6 +4670,9 @@ static void le_take_snap_collect(le_engine* e) {
  * dropped from the top of the Undo stack (its slot, on no stack, is free
  * again), so Undo goes on beneath it as if the snap had none. */
 static void le_take_snap_prune(le_engine* e) {
+  /* Each track's length is its own there, whatever the others hold. */
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return;
   int busy = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) ++busy;
@@ -4706,20 +4751,31 @@ static void le_length_collect(le_engine* e, le_track* t) {
   store_i32(&t->a_redo_depth, t->redo_count);
 }
 
-int32_t le_engine_toggle_fade(le_engine* e, int32_t channel, float seconds,
-                              uint64_t* request) {
+/* A fade of the track's current material to [target] (a toggle ignores it). */
+static int32_t le_fade_start(le_engine* e, int32_t channel, float target,
+                             float seconds, le_fade_op op, uint64_t* request) {
   if (request) *request = 0;
   if (!e || channel < 0 || channel >= e->track_count ||
       !isfinite(seconds) || seconds < LE_FADE_MIN_SECONDS) return LE_ERR_INVALID;
-  const le_fade_image image = {1, 1, seconds, e->fade_lifetime,
+  const le_fade_image image = {1, target, seconds, e->fade_lifetime,
       atomic_load_explicit(&e->tracks[channel].a_fade_generation, memory_order_seq_cst)};
-  return le_fade_admit(e, channel, image, 0, request);
+  return le_fade_admit(e, channel, image, op, request);
+}
+
+int32_t le_engine_toggle_fade(le_engine* e, int32_t channel, float seconds,
+                              uint64_t* request) {
+  return le_fade_start(e, channel, 1, seconds, LE_FADE_TOGGLE, request);
+}
+
+int32_t le_engine_fade_to(le_engine* e, int32_t channel, int32_t in,
+                          float seconds, uint64_t* request) {
+  return le_fade_start(e, channel, in ? 1 : 0, seconds, LE_FADE_TO, request);
 }
 
 int32_t le_engine_install_fade(le_engine* e, int32_t channel,
                                const le_fade_image* image, uint64_t* request) {
   if (!image) { if (request) *request = 0; return LE_ERR_INVALID; }
-  return le_fade_admit(e, channel, *image, 1, request);
+  return le_fade_admit(e, channel, *image, LE_FADE_INSTALL, request);
 }
 
 int32_t le_engine_read_request_result(le_engine* e, uint64_t request,
@@ -4880,7 +4936,7 @@ int32_t le_engine_stop_record_park(le_engine* engine, int32_t channel,
 }
 
 int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
-                                  int32_t when, float seconds, int32_t all) {
+                                  int32_t when, float seconds, int32_t last) {
   if (!engine || channel < 0 || channel >= engine->track_count ||
       when < LE_STOP_NOW || when > LE_STOP_FADE ||
       (when == LE_STOP_FADE && (!isfinite(seconds) || seconds < 0.0f))) {
@@ -4906,7 +4962,7 @@ int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
       engine, (le_command){.code = LE_CMD_STOP_TRACK,
                            .stop_track = {.channel = channel,
                                           .when = (uint8_t)when,
-                                          .all = all != 0,
+                                          .last = last != 0,
                                           .grid = (uint8_t)grid,
                                           .seconds = seconds}});
   if (rc != LE_OK) return rc;

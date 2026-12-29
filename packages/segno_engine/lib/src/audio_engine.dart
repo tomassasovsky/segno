@@ -374,6 +374,11 @@ abstract interface class EngineMetering {
   /// lanes summed), for per-track waveform thumbnails. Per-lane waveforms are
   /// not exposed yet.
   Float32List readTrackVisual(int channel);
+
+  /// Where the notes of [channel]'s loop were played and where they are heard
+  /// (SEG-306), as pairs (played, heard) in `0..1` of the loop. Null while they
+  /// are being looked for: asking starts that, so ask again.
+  Float32List? readLoopNotes(int channel);
 }
 
 /// Per-track looper transport + recording-behaviour settings.
@@ -392,6 +397,14 @@ abstract interface class LooperTransport {
 
   /// Queues a callback-owned toggle, with a full-travel duration in seconds.
   RequestAdmission toggleFade({required int channel, required double seconds});
+
+  /// Queues a fade to full level ([fadeIn]) or to silence, with a full-travel
+  /// duration in seconds. A track already there or on its way is left as it is.
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  });
 
   /// Installs a complete image bound to observed native material/lifetime.
   RequestAdmission installFade({
@@ -455,7 +468,7 @@ abstract interface class LooperTransport {
 
   /// Sets the Follow tempo default every track inherits ([channel] null,
   /// [follow] required) or track [channel]'s override ([follow] null
-  /// inherits), #1179. With content on a bar grid and a following track, a
+  /// inherits), #1179. With content on a beat grid and a following track, a
   /// song-tempo change retimes the recorded tracks
   /// ([EngineSnapshot.tempoFollow]). Admitted whenever the engine is
   /// configured; [EngineResult.invalid] for a bad channel or a default
@@ -467,8 +480,20 @@ abstract interface class LooperTransport {
   /// to a following track's pitch. Admitted like [setFollowTempo].
   RequestAdmission setPitchMode({int? channel, PitchMode? mode});
 
+  /// Sets the Quantize default ([channel] null, [value] required) or track
+  /// [channel]'s own ([value] null inherits), SEG-306: the notes of a recorded
+  /// loop move onto the beat, the take kept. A corrected copy is rendered in
+  /// the background and [TrackSnapshot.loopQuantizeState] says when it sounds.
+  /// Admitted like [setFollowTempo]; [EngineResult.invalid] also for an amount
+  /// outside 0 to 100.
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value});
+
+  /// Plays every track as recorded, its Quantize setting kept, or corrected
+  /// again (SEG-306).
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed});
+
   /// Consumes a completed Fade, Reverse, Speed, Transpose, length, Follow
-  /// tempo or Pitch callback result; null means still pending.
+  /// tempo, Pitch or Quantize callback result; null means still pending.
   EngineResult? readRequestResult(int request);
 
   /// Halts track [channel]'s playback, retaining the loop buffer.
@@ -478,13 +503,14 @@ abstract interface class LooperTransport {
   /// after fading out over [fadeSeconds]. The track's own Fade comes back
   /// once it is silent. A second call while the stop waits stops it now, and
   /// [play] calls the stop off. A capture ends first, on its record-timing
-  /// grid when it has one. With [all] every track that runs when the stop
-  /// lands stops with it, as with Sync's running primary track.
+  /// grid when it has one. [last] says no other track is heard: a stop that
+  /// lands at once then stops everything. Sync's running primary track always
+  /// takes the others along.
   EngineResult stopTrackWhen(
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   });
 
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track
@@ -638,7 +664,9 @@ abstract interface class LooperTransport {
   EngineResult finalizeTake({required int channel});
 
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-  /// with a record press continues into overdub instead of playback.
+  /// with a record press continues into overdub instead of playback. A take
+  /// whose length is already set plays: a later take in Multi, or a primary
+  /// recorded again beside another loop.
   EngineResult setRecDub({required bool enabled});
 
   /// Sets whether a free first take's close snaps to the take's own beat
@@ -800,7 +828,7 @@ abstract interface class TempoControl {
 
   /// Enables/disables loop↔grid sync (default on). When [on], finalizing the
   /// DEFINING loop establishes the grid relationship: with a tempo already
-  /// set, the loop's whole-bar count is rounded to the existing grid and the
+  /// set, the loop is counted in whole beats of the existing grid and the
   /// tempo is untouched; with no tempo set, a tempo is derived from the loop
   /// (D7) and [EngineSnapshot.tempoSource] becomes [TempoSource.derived].
   /// The loop's audio length is never altered either way. When off, the loop
@@ -2133,6 +2161,20 @@ abstract interface class InstrumentHost {
   EngineResult setImpulseSamples({
     required int slot,
     required List<ImpulseSample> samples,
+  });
+
+  /// Hands [slot] the [chains] its rack plays, at most [kRackChainsMax]: a
+  /// slot whose device is [InstrumentDevice.rack] plays them from the next
+  /// block, those before fading out; none plays nothing. Everything in them
+  /// is copied on the calling thread. The slot keeps them until others are
+  /// handed over, whatever device it plays meanwhile.
+  /// [EngineResult.invalid] for another slot or a chain the engine does not
+  /// take ([InstrumentRackChain.isValid]; one in a rack that is not before
+  /// it), [EngineResult.capacity] when memory runs out (nothing changed),
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]

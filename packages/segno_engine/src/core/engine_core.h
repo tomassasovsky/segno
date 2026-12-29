@@ -80,7 +80,7 @@ static inline void le_waits_reset(le_engine* e) {
     w->fade_kept = 0;
     w->fading = 0;
     w->alone = 0;
-    atomic_store_explicit(&w->a_wait, 0u, memory_order_relaxed);
+    atomic_store_explicit(&w->a_wait, UINT64_C(0), memory_order_relaxed);
   }
 }
 

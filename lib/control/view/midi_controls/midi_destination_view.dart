@@ -2,13 +2,13 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/control/view/midi_controls/midi_destination.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/looper/view/tempo_labels.dart' show countInLabels;
+import 'package:segno/looper/view/tempo_labels.dart'
+    show countInLabels, hearClickLabel;
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -185,7 +185,7 @@ class _Endpoint extends StatelessWidget {
           for (final mode in ClickModeValueTarget.choices)
             (
               mode.name,
-              clickModeReadout(l10n, mode),
+              hearClickLabel(l10n, mode),
               const ClickModeValueTarget().fromDomain(mode),
             ),
         ],

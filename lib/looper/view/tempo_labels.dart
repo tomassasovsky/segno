@@ -53,3 +53,11 @@ String? tempoLockLine(
         TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
         TempoFollowState.busy => l10n.readoutPanelBusy,
       };
+
+/// What each Hear click choice is called, wherever it is offered or read.
+String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
+  ClickMode.off => l10n.loopClickOff,
+  ClickMode.rec => l10n.loopClickRecording,
+  ClickMode.recFirst => l10n.loopClickFirst,
+  ClickMode.playRec => l10n.loopClickAlways,
+};

@@ -2599,8 +2599,8 @@ void main() {
               AppNoticeId.recordTimingSettings,
               () => timing.owner.ready,
             ),
-            // Follow tempo and Pitch read as null until their owner is
-            // ready.
+            // Follow tempo, Pitch and Quantize read as null until their owner
+            // is ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
               () => playback.state.followTempo != null,
@@ -2608,6 +2608,10 @@ void main() {
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
               () => playback.state.pitchMode != null,
+            ),
+            OwnedSetting.loopQuantize => (
+              AppNoticeId.loopQuantizeSettings,
+              () => playback.state.loopQuantize != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2621,7 +2625,9 @@ void main() {
             ..publishRecordStartCommands = key != OwnedSetting.recordStart
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
-                key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
+                key == OwnedSetting.followTempo ||
+                    key == OwnedSetting.pitchMode ||
+                    key == OwnedSetting.loopQuantize
                 ? le.EngineResult.invalid
                 : le.EngineResult.ok
             ..commandsAreSettled = false;
@@ -2645,6 +2651,10 @@ void main() {
             ),
             OwnedSetting.pitchMode => playback.setPitchMode(
               mode: PitchMode.followsSpeed,
+              channel: 2,
+            ),
+            OwnedSetting.loopQuantize => playback.setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth),
               channel: 2,
             ),
             OwnedSetting.decay ||
@@ -6354,6 +6364,53 @@ void main() {
       expect(windowService.readouts.last.activeBank, 1);
     });
 
+    testWidgets("on FX mode's Inputs the readout follows an instrument's name "
+        '(SEG-298)', (tester) async {
+      _console(tester);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        isRunning: true,
+        devicePresent: true,
+        inputChannels: 0,
+      );
+      void instrument(String name) => repository.setInstrumentSources([
+        LiveSource.instrument(slot: 0, instrument: 'piano', name: name),
+      ]);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream)
+        ..startEngine(const EngineConfig());
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      instrument('Keys');
+      repository.setMonitorEffects(
+        input: kInstrumentSourceBase,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+      );
+      Future<void> tick() async {
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      await tick();
+      final control =
+          tester.element(find.byType(LooperPage)).read<ControlCubit>()
+            ..setMode(InteractionMode.fx)
+            ..switchFootFxDomain();
+      await tick();
+      String job() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Track 1')
+          .job;
+      expect(job(), 'Turn Keys chain off');
+
+      final before = control.state;
+      instrument('Organ');
+      await tick();
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(job(), 'Turn Organ chain off');
+    });
+
     testWidgets("in Custom the readout's Undo drops the track's name when only "
         'the clear history changes (SEG-167)', (tester) async {
       _console(tester);
@@ -7229,6 +7286,72 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('"Use it" on an interface with no input drafts it without the '
+        'absent input (SEG-315)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      le.AudioDevice output(String id, String name) =>
+          le.AudioDevice(id: id, name: name, isDefault: false, isInput: false);
+      engine.devices = [output(':0,0', 'Built-in')];
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: settings),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midiDeviceRepository,
+          settings: settings,
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+          savedAudioConfig: const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':2,0',
+            captureDeviceId: ':2,1',
+          ),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pump();
+      final audio = tester
+          .element(find.byType(Navigator).first)
+          .read<AudioSetupCubit>();
+      expect(audio.state.captureDeviceId, ':2,1');
+
+      engine.devices = [
+        output(':0,0', 'Built-in'),
+        output(':3,0', 'Output box'),
+      ];
+      audio.refreshDevices();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await pressNoticeAction(tester, AppNoticeId.audioPlugged);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byType(DevicePage), findsOneWidget);
+      expect(audio.state.draft?.playbackDeviceId, ':3,0');
+      expect(audio.state.draft?.captureDeviceId, '');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('macOS PlatformMenuBar survives MaterialApp theme rebuild and '
         'DevTools select-widget override without remounting', (tester) async {

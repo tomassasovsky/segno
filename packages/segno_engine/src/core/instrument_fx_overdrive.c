@@ -224,6 +224,12 @@ static void ovd_process(void* p, float* left, float* right, int32_t frames) {
   }
 }
 
+static int32_t ovd_latency(int32_t sample_rate, const float* v) {
+  (void)sample_rate;
+  (void)v;
+  return 5;
+}
+
 const le_inst_fx le_ifx_overdrive = {
     .id = LE_INST_FX_OVERDRIVE,
     .params = LE_IFX_OVD_PARAMS,
@@ -234,4 +240,5 @@ const le_inst_fx le_ifx_overdrive = {
     .set_values = ovd_set_values,
     .reset = ovd_reset,
     .process = ovd_process,
+    .latency = ovd_latency,
 };
