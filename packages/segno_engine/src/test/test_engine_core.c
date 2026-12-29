@@ -40453,16 +40453,38 @@ static void cache_over_drive(le_engine* e, int t, int l) {
   CHECK(le_engine_set_lane_fx_count(e, t, l, 1, 1) == LE_OK); /* Pre */
 }
 
-/* Plays [laps] laps with a poll and a moment for the worker every 1024
- * frames, and counts the lanes of track 0 that play a print and the prints
- * rendered for them. */
+/* Whether a render is in progress on any track. A poll, like every read. */
+static int cache_over_rendering(le_engine* e) {
+  le_lane_cache_info info;
+  int busy = 0;
+  for (int t = 0; t < 2; ++t) {
+    for (int l = 0; l < LE_MAX_LANES; ++l) {
+      le_engine_get_lane_cache(e, t, l, &info);
+      busy |= info.state == LE_CACHE_RENDERING;
+    }
+    le_engine_get_track_cache(e, t, &info);
+    busy |= info.state == LE_CACHE_RENDERING;
+    le_engine_get_transpose_cache(e, t, &info);
+    busy |= info.state == LE_CACHE_RENDERING;
+  }
+  return busy;
+}
+
+/* Plays [laps] laps with a poll every 1024 frames, each after the renders in
+ * progress have landed, so the worker's speed does not matter. Counts the
+ * lanes of track 0 that play a print and the prints rendered for them. An
+ * engine that never stops rendering ends the wait after 3 s. */
 static void cache_over_play(le_engine* e, int laps, int* playing,
                             int* renders) {
+  int wait_ms = 3000;
   for (int k = 0; k < laps * CACHE_OVER_LOOP; k += 1024) {
     pump_frames(e, 0.0f, 1024);
-    le_engine_drain_events(e);
-    test_sleep_ms(2);
+    while (cache_over_rendering(e) && wait_ms > 0) {
+      test_sleep_ms(1);
+      --wait_ms;
+    }
   }
+  CHECK(wait_ms > 0);
   *playing = *renders = 0;
   for (int l = 0; l < LE_MAX_LANES; ++l) {
     *playing += cache_engaged(e, 0, l);
