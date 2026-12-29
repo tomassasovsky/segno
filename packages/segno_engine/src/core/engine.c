@@ -596,7 +596,7 @@ static int le_engine_reset_material(le_engine* engine,
     tr->follow_override = -1;
     store_i32(&tr->a_follow_override, -1);
     store_i32(&tr->a_loop_quantize, -1);
-    tr->quant_on = 0;
+    tr->take_altered = 0;
     tr->pitch_override = -1;
     store_i32(&tr->a_pitch_override, -1);
     store_i32(&tr->a_src_out, 0);
@@ -617,6 +617,9 @@ static int le_engine_reset_material(le_engine* engine,
     store_i32(&tr->a_settled_take_id, 0);
     tr->empty_len = 0;
     tr->clear_restore_slot = -1;
+    memset(engine->slot_ticket[t], 0, sizeof(engine->slot_ticket[t]));
+    engine->empty_ticket[t] = 0;
+    engine->empty_clean[t] = 0;
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &tr->lanes[l];
       /* Free any buffers from a previous configuration. */
@@ -2081,7 +2084,7 @@ int32_t le_push_cmd(le_engine* engine, le_command cmd) {
   return LE_OK;
 }
 
-int32_t le_engine_commands_settled(le_engine* engine) {
+int le_commands_applied(const le_engine* engine) {
   if (engine == NULL ||
       !atomic_load_explicit(&engine->a_configured, memory_order_acquire)) return 0;
   return engine->commands_posted ==
