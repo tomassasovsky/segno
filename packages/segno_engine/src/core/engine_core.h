@@ -726,6 +726,8 @@ void le_resample_row(double r, int32_t half, double frac, float* row);
 #ifdef LE_NATIVE_TESTS
 /* Overrides the MemAvailable reading (engine_memory.c; bytes, -1 = unknown). */
 extern int64_t (*le_test_mem_available_hook)(void);
+/* Called by le_engine_hold_read once a block is copied (SEG-300). */
+extern void (*le_test_hold_copied_hook)(le_engine* e);
 /* Overrides the decoder's I/O work budget (bytes read plus seeks) when
  * positive, so a test can prove the bound exists. */
 extern int64_t le_test_decode_budget;

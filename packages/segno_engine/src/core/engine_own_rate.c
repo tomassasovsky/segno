@@ -10,6 +10,7 @@
 
 #include "engine_core.h"
 #include "engine_heard.h"
+#include "engine_hold.h"
 #include "rt_alloc.h"
 
 /* One copy of the reads, so every caller gets the same samples. */
@@ -797,11 +798,13 @@ void le_own_retire(le_engine* e, struct le_own_slot* own) {
 }
 
 void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
-  le_own_retire(e, le_own_unlink(e, ch, slot));
+  struct le_own_slot* own = le_own_unlink(e, ch, slot);
+  if (!le_hold_take_own(e, ch, slot, own)) le_own_retire(e, own);
 }
 
 void le_own_free(le_engine* e, int32_t ch, int32_t slot) {
-  le_own_slot_free(le_own_unlink(e, ch, slot));
+  struct le_own_slot* own = le_own_unlink(e, ch, slot);
+  if (!le_hold_take_own(e, ch, slot, own)) le_own_slot_free(own);
 }
 
 int64_t le_own_bytes(const struct le_own_image* img) {

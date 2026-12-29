@@ -1,7 +1,8 @@
 /* Loops recorded at another rate under the memory rule (SEG-288, SEG-300): a
- * pass over one is refused without the memory for what it writes, and an image
- * counts once however many steps have it. Included by test_engine_core.c after
- * test_engine_own_rate.h (uses the rig of test_engine_memory.h). */
+ * pass over one is refused without the memory for what it writes, an image
+ * counts once however many steps have it, and a save reads one whatever becomes
+ * of its slot. Included by test_engine_core.c after test_engine_own_rate.h and
+ * test_engine_hold.h (uses the rig of test_engine_memory.h). */
 
 /* Over a second at MEM_RATE, so an overdub asks for one layer at a time, and
  * recorded at half of that, so an image takes less than the buffers do. */
@@ -186,7 +187,7 @@ static void test_own_memory_of_a_layer_in_an_opened_slot(void) {
       mem_rig_run(e, 0.0f, 1024, NULL);
       /* Every slot but these two is in use, so the pass takes that one. */
       for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
-        if (s != undone && s != omem_live(e)) e->slot_ticket[0][s] = UINT64_MAX;
+        if (s != undone && s != omem_live(e)) t->held[s]++;
       }
       CHECK(le_own_unwritable(e, 0, undone) && !le_own_alone(e, 0, undone));
       const int64_t img =
@@ -327,6 +328,190 @@ static void test_own_memory_counts_an_image_once(void) {
   mem_rig_close(e);
 }
 
+/* What a save reads of image [id], which it began to read as [clean]. Not ready
+ * while a pass starts or ends over it, never another. */
+static int omem_reads_clean(le_engine* e, int32_t id, const float* clean,
+                            int32_t at) {
+  static float buf[HOLD_BLOCK];
+  uint32_t stamp = 0;
+  const int32_t n = OMEM_LEN - at < HOLD_BLOCK ? OMEM_LEN - at : HOLD_BLOCK;
+  const int32_t got =
+      le_engine_hold_read(e, id, 0, 0, at, HOLD_BLOCK, buf, &stamp);
+  if (got == LE_ERR_NOT_READY) return 0;
+  CHECK(got == n);
+  CHECK(memcmp(buf, clean + at, (size_t)n * sizeof(float)) == 0);
+  return 1;
+}
+
+/* The same, and what was heard of it: [heard]. */
+static int omem_reads(le_engine* e, int32_t id, const float* clean,
+                      const float* heard, int32_t at) {
+  static float buf[2 * HOLD_BLOCK];
+  uint32_t stamp = 0;
+  if (!omem_reads_clean(e, id, clean, at)) return 0;
+  const int32_t n = OMEM_LEN - at < HOLD_BLOCK ? OMEM_LEN - at : HOLD_BLOCK;
+  const int32_t got =
+      le_engine_hold_read(e, id, 0, 1, at, HOLD_BLOCK, buf, &stamp);
+  if (got == LE_ERR_NOT_READY) return 0;
+  CHECK(got == n);
+  CHECK(memcmp(buf, heard + 2 * at, (size_t)n * 2 * sizeof(float)) == 0);
+  return 1;
+}
+
+/* A save reads the loop, and one of its steps, while the player overdubs it,
+ * undoes, erases it and records another: each image to its end as it was. */
+static void test_own_memory_held_images(void) {
+  printf("test_own_memory_held_images\n");
+  enum { HELD = 3 };
+  static float clean[HELD][OMEM_LEN], heard[HELD][2 * OMEM_LEN];
+  le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 1, 1);
+  le_track* t = &e->tracks[0];
+  /* As with a device: what is on its way will arrive. */
+  atomic_store(&e->a_running, 1);
+  int32_t ids[HELD];
+  /* The step and the loop as recorded, and the loop after a pass over a part. */
+  for (int i = 0; i < HELD; ++i) {
+    if (i == 2) omem_pass(e, OMEM_HEARD, 8192);
+    CHECK(le_engine_export_layer(e, 0, 0, i, clean[i], OMEM_LEN) == OMEM_LEN);
+    CHECK(le_engine_export_layer_heard(e, 0, 0, i, heard[i], OMEM_LEN) ==
+          OMEM_LEN);
+    ids[i] = le_engine_hold_image(e, 0, i);
+    CHECK(ids[i] > 0);
+  }
+  CHECK(memcmp(clean[1], clean[2], sizeof(clean[1])) != 0);
+  const struct le_own_slot* own = le_own_at(e, 0, omem_live(e));
+  CHECK(le_own_needs(own) != NULL && load_i32(&((struct le_own_slot*)own)->a_made) > 0);
+  int reads = 0, at = 0;
+#define OMEM_READ_ALL()                                          \
+  for (int i = 0; i < HELD; ++i) {                               \
+    reads += omem_reads(e, ids[i], clean[i], heard[i], at);      \
+    at = (at + 7919) % OMEM_LEN;                                 \
+  }
+  /* Two passes over all of it, one of them cut short, and back again. */
+  for (int pass = 0; pass < 2; ++pass) {
+    CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+    for (int k = 0; k < (pass ? 40 : 200); ++k) {
+      mem_rig_run(e, .1f, 256, NULL);
+      OMEM_READ_ALL();
+    }
+    CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+    for (int k = 0; k < 200; ++k) {
+      mem_rig_run(e, 0.0f, 256, NULL);
+      OMEM_READ_ALL();
+    }
+  }
+  while (t->undo_count > 2) {
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 256, NULL);
+    OMEM_READ_ALL();
+  }
+  /* The loop goes, and another takes its slot. */
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  OMEM_READ_ALL();
+  CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+  for (int k = 0; k < 100; ++k) {
+    mem_rig_run(e, .3f, 256, NULL);
+    OMEM_READ_ALL();
+  }
+  CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+  for (int k = 0; k < 100; ++k) {
+    mem_rig_run(e, 0.0f, 256, NULL);
+    OMEM_READ_ALL();
+  }
+  CHECK(reads > 1000);
+  /* Memory runs out: what the save still reads as a loop stays. */
+  g_mem_budget = 0;
+  (void)le_mem_make_room(e, -1, 0, LE_MEM_LOOK);
+  for (int k = 1; k < HELD; ++k) {
+    CHECK(omem_reads(e, ids[k], clean[k], heard[k], 12345));
+  }
+  uint32_t stamp = 0;
+  CHECK(le_engine_hold_read(e, ids[0], 0, 0, 0, 0, NULL, &stamp) ==
+        LE_ERR_NOT_FOUND); /* the step gave way */
+  g_mem_budget = OMEM_PLENTY;
+#undef OMEM_READ_ALL
+  for (int i = 0; i < HELD; ++i) {
+    CHECK(le_engine_hold_release(e, ids[i]) == LE_OK);
+  }
+  CHECK(e->hold_live == 0);
+  /* What only the save still had goes once the callback is past it, and what
+   * nothing uses with the next question for memory. */
+  CHECK(e->own_retired != NULL);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(!le_mem_make_room(e, -1, 2 * OMEM_PLENTY, LE_MEM_LAP));
+  CHECK(e->own_retired == NULL && mem_own_held(e) == 0);
+  CHECK(own_wrong(e) == NULL);
+  atomic_store(&e->a_running, 0);
+  mem_rig_close(e);
+
+  /* A step the save still reads after its track was erased and its lanes were
+   * changed is the hold's alone, and gives way for memory all the same. */
+  e = omem_rig(LE_LOOPER_MODE_FREE, 1, 0);
+  CHECK((ids[0] = le_engine_hold_image(e, 0, 0)) > 0);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2048, NULL);
+  CHECK(le_engine_set_lane_count(e, 0, 2) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(mem_own_held(e) == 0 && e->holds[0].marks != NULL);
+  CHECK(omem_reads_clean(e, ids[0], clean[0], 4321));
+  g_mem_budget = 0;
+  (void)le_mem_make_room(e, -1, 0, LE_MEM_LOOK);
+  CHECK(le_engine_hold_read(e, ids[0], 0, 0, 0, 0, NULL, &stamp) ==
+        LE_ERR_NOT_FOUND);
+  CHECK(e->holds[0].marks == NULL);
+  CHECK(le_engine_hold_release(e, ids[0]) == LE_OK);
+  mem_rig_close(e);
+
+  /* The device is opened at another rate while a save reads: all of it goes. */
+  e = omem_rig(LE_LOOPER_MODE_FREE, 1, 1);
+  for (int i = 0; i < 2; ++i) CHECK((ids[i] = le_engine_hold_image(e, 0, i)) > 0);
+  CHECK(le_engine_configure(e, 48000, 1, 2, MEM_LOOP) == LE_OK);
+  CHECK(e->own_retired == NULL && mem_own_held(e) == 0);
+  for (int i = 0; i < 2; ++i) {
+    CHECK(le_engine_hold_read(e, ids[i], 0, 0, 0, 0, NULL, &stamp) ==
+          LE_ERR_NOT_FOUND);
+    CHECK(le_engine_hold_release(e, ids[i]) == LE_OK);
+  }
+  mem_rig_close(e);
+}
+
+/* A save that is still busy with other images reads this one last. By then the
+ * loop has been in a layer without buffers, was brought back by an Undo, which
+ * gave it new ones, and has made room for another take. */
+static void test_own_memory_held_until_read(void) {
+  printf("test_own_memory_held_until_read\n");
+  static float clean[OMEM_LEN], heard[2 * OMEM_LEN];
+  for (int back = 0; back < 2; ++back) { /* a take over it as well, or not */
+    le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 1);
+    atomic_store(&e->a_running, 1);
+    omem_export(e, clean);
+    CHECK(le_engine_export_layer_heard(e, 0, 0, 0, heard, OMEM_LEN) ==
+          OMEM_LEN);
+    const int32_t id = le_engine_hold_image(e, 0, 0);
+    CHECK(id > 0);
+    omem_pass(e, OMEM_HEARD, 8192);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    if (back) omem_pass(e, OMEM_HEARD, 8192);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    mem_rig_run(e, 0.0f, 2048, NULL);
+    CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+    mem_rig_run(e, .3f, 2 * OMEM_LEN, NULL);
+    CHECK(omem_press(e, OMEM_HEARD) == LE_OK);
+    mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+    int32_t read = 0;
+    for (int32_t at = 0; at < OMEM_LEN; at += HOLD_BLOCK) {
+      read += omem_reads(e, id, clean, heard, at);
+    }
+    CHECK(read == (OMEM_LEN + HOLD_BLOCK - 1) / HOLD_BLOCK);
+    CHECK(le_engine_hold_release(e, id) == LE_OK);
+    atomic_store(&e->a_running, 0);
+    mem_rig_close(e);
+  }
+}
+
 static void run_own_memory_tests(void) {
   test_own_memory_of_a_pass();
   test_own_memory_of_a_pass_after_an_undo();
@@ -334,4 +519,6 @@ static void run_own_memory_tests(void) {
   test_own_memory_of_a_joined_lane();
   test_own_memory_undo_under_a_waiting_press();
   test_own_memory_counts_an_image_once();
+  test_own_memory_held_images();
+  test_own_memory_held_until_read();
 }

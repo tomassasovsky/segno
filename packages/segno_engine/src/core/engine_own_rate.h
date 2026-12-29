@@ -232,7 +232,8 @@ int32_t le_engine_import_own(le_engine* engine, int32_t channel,
 
 /* Lets go of what a slot has of an image: it is handed out for new audio, or
  * its content is replaced. Its buffers stay. A no-op for a slot without one.
- * The callback may still be reading it: it is freed later (le_own_collect). */
+ * A save that reads the slot gets it (le_hold_take_own); else it goes the way
+ * of le_own_retire. */
 void le_own_drop(le_engine* e, int32_t ch, int32_t slot);
 
 /* The same for a slot no block can be reading any more: the memory is given
