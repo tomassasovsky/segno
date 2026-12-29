@@ -1671,8 +1671,8 @@ class ControlCubit({
   // modes leave to, however many of them were opened in between (SEG-292).
   InteractionMode _footReturn = InteractionMode.record;
 
-  // The resume set of a stopped Mute the player left, for the way back.
-  // Empty once the rig runs again, or after Record.
+  // The resume set of a stopped Mute the player left, for the way back and
+  // for [resumeAll]. Empty once the rig runs again, or after Record.
   Set<int> _mutedResume = const {};
 
   // FX alone returns to the mode that entered it, another foot mode
@@ -2548,11 +2548,18 @@ class ControlCubit({
     return accepted;
   }
 
+  /// The latched resume set. In a mode opened from a stopped Mute it is the
+  /// one the player left there.
+  Set<int> get _latch =>
+      state.parkedResume.isNotEmpty || state.mode == InteractionMode.mute
+      ? state.parkedResume
+      : _mutedResume;
+
   /// What a parked Mute-mode Rec/Play starts outside Song: the latched set,
   /// else every track with a take, with one section in Band.
   Set<int> _resumeSet() => _oneSection(
-    state.parkedResume.isNotEmpty
-        ? state.parkedResume
+    _latch.isNotEmpty
+        ? _latch
         : {
             for (final track in _tracks)
               if (_playable(track)) track.channel,
@@ -2625,15 +2632,19 @@ class ControlCubit({
               track.lanes.any((lane) => lane.mutedByStop),
         ),
       );
-      if (state.parkedResume.isEmpty && stopped != null) {
+      if (_latch.isEmpty && stopped != null) {
         resume
           ..removeWhere(live.isSection)
           ..add(stopped);
       }
     }
-    // Only Mute mode lets the player deselect a stopped track. Elsewhere one
-    // left out of the latch and not muted was unmuted since, to be heard.
-    var accepted = state.mode != InteractionMode.mute || _muteLeftOut(resume);
+    // Only Mute mode lets the player deselect a stopped track, and that holds
+    // in a mode opened from it. A track left out of a Stop's own latch and
+    // not muted was unmuted since, to be heard.
+    final chosen =
+        state.mode == InteractionMode.mute ||
+        (state.parkedResume.isEmpty && _mutedResume.isNotEmpty);
+    var accepted = !chosen || _muteLeftOut(resume);
     for (final channel in resume) {
       for (final (index, lane) in live.tracks[channel].lanes.indexed) {
         if (lane.mutedByStop &&
@@ -2658,7 +2669,7 @@ class ControlCubit({
 
   /// The section a stopped Song starts: see [_songRecPlay].
   int? _songSection() {
-    final remembered = state.parkedResume
+    final remembered = _latch
         .where((channel) => _playable(_trackAt(channel)))
         .firstOrNull;
     final selected = _playable(_trackAt(state.cursor)) ? state.cursor : null;
@@ -5539,6 +5550,19 @@ class ControlCubit({
     // `_l` falls back to the repository's state before the first event.
     final wasParked = isParked(_l);
     final rhythmBefore = _l.transport.rhythmTracks;
+    if (_mutedResume.isNotEmpty) {
+      // A track the player unmutes is one to hear, as a press in Mute mode
+      // has it. One that no longer has a take leaves, as from parkedResume.
+      _mutedResume = {
+        for (final track in looperState.tracks)
+          if (_playable(track) &&
+              (_mutedResume.contains(track.channel) ||
+                  (!track.muted &&
+                      (_trackAt(track.channel)?.muted ?? false) &&
+                      !looperState.isSection(track.channel))))
+            track.channel,
+      };
+    }
     _looperState = looperState;
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();

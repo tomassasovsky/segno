@@ -36,6 +36,10 @@ abstract final class TakeLog {
   static RawLogEntry locked(int frame, int length, {int position = 0}) =>
       _ints(frame, 302, [length, position]);
 
+  /// `LE_PLOG_RECORD_START`.
+  static RawLogEntry recordStart(int frame, int channel) =>
+      _ints(frame, 300, [channel]);
+
   /// `LE_PLOG_RECORD_END`.
   static RawLogEntry recordEnd(int frame, int channel) =>
       _ints(frame, 301, [channel, 1]);
@@ -71,6 +75,11 @@ abstract final class TakeLog {
   static RawLogEntry edge(int frame, int channel, {required bool playing}) =>
       _ints(frame, 323, [channel, 0, if (playing) 3 else 4]);
 
+  /// `LE_PLOG_SOURCE_APPLIED`: an image became what [channel] plays, as
+  /// after the Undo of a Clear.
+  static RawLogEntry applied(int frame, int channel, {required bool playing}) =>
+      _ints(frame, 322, [channel, 1, if (playing) 3 else 4]);
+
   /// `LE_CMD_STOP`.
   static RawLogEntry stop(int frame, int channel) => _ints(frame, 3, [channel]);
 
@@ -88,6 +97,10 @@ abstract final class TakeLog {
     int lane, {
     required bool on,
   }) => _lane(frame, 29, channel, lane, on ? 1 : 0);
+
+  /// `LE_CMD_SET_LANE_COUNT`.
+  static RawLogEntry laneCount(int frame, int channel, int count) =>
+      _ints(frame, 74, [channel, 0, count]);
 
   /// `LE_CMD_SET_LANE_PAN`.
   static RawLogEntry lanePan(int frame, int channel, int lane, double pan) =>
