@@ -2178,12 +2178,14 @@ typedef struct le_track {
   int32_t xfade_capture;
   int32_t xfade_len;
   int32_t xfade_end_state;
-  /* A free first take's close snapped to its own beat (SEG-226), audio-
-   * thread-local, all 0 when not. snap_press: the length the press would
-   * have given. snap_end: an early press's beat line, which the take
+  /* A first take's close snapped to the beat, its own (SEG-226) or the set
+   * tempo's (SEG-321), audio-thread-local, all 0 when not. snap_press: the
+   * length the press would have given. snap_at: where a take that had to
+   * close before its line had got to (le_take_close_early). snap_end: an early press's beat line, which the take
    * records up to before it closes, with the end state the press asked
    * for. */
   int32_t snap_press;
+  int32_t snap_at;
   int32_t snap_cut; /* the beat line the take closes at */
   int32_t snap_end;
   int32_t snap_end_state;
@@ -3972,8 +3974,9 @@ struct le_engine {
   /* SEG-226: a free first take's close snaps to its own beat. Control-
    * thread default, read on the audio thread at the press. */
   _Atomic int32_t a_take_snap;
-  /* SEG-226: what the Undo of a snapped close needs. Only the defining take
-   * snaps, so there is one at a time. snap_head holds, per lane, the clean
+  /* What the Undo of a snapped close needs, one close at a time: Free and
+   * Song may close a second take before control filed the first, whose Undo
+   * entry is then dropped. snap_head holds, per lane, the clean
    * head and both heard planes' heads as they were before the seam fold:
    * plane (l * 3 + p) at snap_head + (l * 3 + p) * snap_head_cap, where
    * snap_head_cap is the seam (sample rate / 100). Prefaulted at configure;
@@ -3995,6 +3998,8 @@ struct le_engine {
   int32_t snap_rec_ch, snap_rec_press, snap_rec_len, snap_rec_n, snap_rec_slot;
   uint32_t snap_rec_heard, snap_rec_rev;
   _Atomic uint32_t a_snap_rec_seq;
+  /* Ahead of a_snap_rec_seq while the callback writes any of the above. */
+  _Atomic uint32_t a_snap_rec_begin;
   uint32_t snap_rec_seen;
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the

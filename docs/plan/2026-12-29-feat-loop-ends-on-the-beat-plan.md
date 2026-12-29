@@ -42,6 +42,9 @@ because it finds the beat by listening. Here the tempo gives the beat.
   one beat long.
 - **Undo** gives back the loop at the length it was pressed, and keeps the
   tempo. Redo trims it again.
+- **Record on another track** closes the first take at once, since one track
+  records at a time. If its beat is still ahead, the rest of the loop is
+  silent, and the loop plays on in time.
 - There is no setting and no message. With a tempo set, this is how a loop
   closes.
 

@@ -1844,15 +1844,28 @@ static void le_capture_viz_settle(le_engine* e, int32_t ch, int32_t len,
   }
 }
 
-/* SEG-226: forgets a snapped close, once it finalized or its take ended. */
+/* Forgets a snapped close (SEG-226, SEG-321), once it finalized or its take
+ * ended. */
 static inline void le_take_snap_reset(le_track* t) {
   t->snap_press = 0;
+  t->snap_at = 0;
   t->snap_cut = 0;
   t->snap_end = 0;
   t->snap_end_state = 0;
 }
 
 static void le_take_fade_start(le_engine* e, le_track* t, int32_t len);
+
+/* Marks the snapped close's Undo material as being written, until
+ * le_take_snap_publish raises the sequence to the same number: control reads
+ * none of it meanwhile. */
+static inline void le_take_snap_rec_begin(le_engine* e) {
+  atomic_store_explicit(
+      &e->a_snap_rec_begin,
+      atomic_load_explicit(&e->a_snap_rec_seq, memory_order_relaxed) + 1u,
+      memory_order_relaxed);
+  atomic_thread_fence(memory_order_release);
+}
 
 static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
                             uint64_t frame) {
@@ -1861,16 +1874,26 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   end_state = le_consume_pending_mutes(e, t, end_state, 1, frame);
   const int32_t len = t->record_pos > 0 ? t->record_pos : 1;
   le_take_fade_start(e, t, len);
-  /* A close that snapped to the take's beat (SEG-226) plays on from the
+  /* A close that snapped to the beat (SEG-226, SEG-321) plays on from the
    * frames a late press recorded past the line, however the close came
    * (deferred for the seam, or cut short by a hand-off or a freeze): always
-   * less than the loop, which holds at least two beats and the press at
-   * most a third of one. */
+   * less than the loop, which holds at least one beat and the press at most
+   * half of one. One that had to close before its line (le_take_close_early)
+   * plays on from where the take had got to. */
   int32_t phase = 0;
-  if (t->snap_press > len && len == t->snap_cut) phase = t->snap_press - len;
+  if (len == t->snap_cut) {
+    phase = t->snap_at > 0         ? t->snap_at
+            : t->snap_press > len ? t->snap_press - len
+                                   : 0;
+  }
   if (phase >= len) phase = 0;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
-    atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
+    /* The count is of beats heard in the take: with a tempo set, closing on
+     * the beat is how every loop closes, and nothing reports it. */
+    if (load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
+      atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
+    }
+    le_take_snap_rec_begin(e);
     /* What its Undo needs, published at the next block start (once the
      * heard post-pass has folded and saved this block's images). */
     const int32_t ch = (int32_t)(t - e->tracks);
@@ -1919,14 +1942,15 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
    * SESSION, for session import), with the position of this frame. After the
    * mix, the shared clock still ticks on this frame and the next one plays
    * position + 1; a track's own clock does not, and the next frame plays its
-   * index 0, so this frame's position is the loop's last (SEG-259). */
+   * index [phase], so this frame's position is the one before (SEG-259). */
   le_plog_push(e, frame,
               (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
                            .lock_log = {len, free_mode && e->fire_after_mix
-                                                 ? len - 1
+                                                 ? (phase + len - 1) % len
                                                  : phase}});
   if (free_mode) {
     le_loop_clock_set_length(&t->free_clock, len);
+    t->free_clock.position = phase;
     t->free_iteration = 0; /* this track's own loop just (re)started */
     /* Re-arm this track's own viz bucket cursor (mirrors the loop_viz_bucket
      * re-arm master finalizes get for free by always being preceded by an
@@ -2734,7 +2758,7 @@ static int le_clock_bar_end(le_engine* e, le_track* t, int32_t end_state) {
 static void request_master_finalize(le_engine* e, le_track* t,
                                     int32_t end_state, uint64_t frame) {
   if (t->xfade_capture > 0) return; /* already deferring — ignore re-entry */
-  /* A take that snapped (SEG-226) closes on its own beat, not the clock's
+  /* A take that snapped (SEG-226, SEG-321) closes on its beat, not the clock's
    * bar; a late press closes at its line, which the take recorded past. */
   if (t->snap_cut <= 0 && le_clock_bar_end(e, t, end_state)) return;
   const int32_t len = t->snap_cut > 0 && t->snap_cut < t->record_pos
@@ -2759,12 +2783,42 @@ static void request_master_finalize(le_engine* e, le_track* t,
   }
 }
 
-/* SEG-226: the length a free first take's close at [t]'s record head snaps
- * to, or 0 when it stands as pressed. The take is one the beat analysis is
+/* SEG-321: the beat line nearest to [t]'s record head at the set tempo,
+ * counted from the take's start (the later one from half way, never the
+ * start itself), or 0 when nothing sets one: no tempo, loops not on the
+ * tempo, an external clock (which ends takes on its own bars), a set length,
+ * or no room in the loop memory for the line and the seam after it. */
+static int32_t le_take_tempo_line(const le_engine* e, le_track* t) {
+  if (load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE ||
+      !load_i32(&e->a_sync_tempo) || e->clock_source >= 0 ||
+      load_i32(&t->a_length_preset_bars) > 0 ||
+      t->length_preset_target_frames > 0) {
+    return 0;
+  }
+  int32_t num = load_i32(&e->a_ts_num);
+  if (num <= 0) num = 4;
+  const le_tempo_grid g = {load_f32(&e->a_tempo_bpm_bits), num,
+                           load_i32(&e->a_ts_den),
+                           e->sample_rate > 0 ? e->sample_rate : 48000};
+  const double beat = le_grid_frames_per_beat_unit(&g);
+  if (!(beat > 0.0)) return 0;
+  const int32_t press = t->record_pos > 0 ? t->record_pos : 1;
+  const int64_t line = llround(le_grid_beats_for_loop(&g, press) * beat);
+  if (line <= 0 || line + seam_xfade_frames(e) > e->max_loop_frames) return 0;
+  return (int32_t)line;
+}
+
+/* The length a first take's close at [t]'s record head snaps to, or 0 when it
+ * stands as pressed. With a tempo set, the nearest beat (SEG-321). With none
+ * (SEG-226), the take is one the beat analysis is
  * hearing, the worker has a clear grid for it, and the press lands within a
  * third of a beat and 300 ms of a whole beat count of at least two, which
  * has room for the seam after it. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
+  if (load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE) {
+    const int32_t line = le_take_tempo_line(e, t);
+    return line == t->record_pos ? 0 : line;
+  }
   if (!load_i32(&e->a_take_snap) || !e->ana_on || e->ana_track != ch ||
       !le_analysis_wanted(e, ch)) {
     return 0;
@@ -2784,7 +2838,7 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
   return (int32_t)line;
 }
 
-/* SEG-226: a close press on a free first take. Returns 1 when the take
+/* A close press on a first take (SEG-226, SEG-321). Returns 1 when the take
  * keeps recording, because it is already closing on the beat or the press
  * came early and now records up to its line; 0 when the caller closes it
  * now (at the line a late press passed, through snap_cut, or as pressed). */
@@ -2804,6 +2858,48 @@ static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
     return 1;
   }
   return 0;
+}
+
+/* Readies a first take to finalize on this frame, with no more of it to come:
+ * another track takes the input over, or the take is frozen or cancelled. A
+ * close in its seam keeps the length it was given. Any other lands on the
+ * beat as a press does (SEG-321). A line still ahead is reached with silence,
+ * and the loop plays on from where the take ended. Bounded: at most half a
+ * beat is written. */
+static void le_take_close_early(le_engine* e, le_track* t) {
+  if (t->xfade_capture > 0) {
+    t->record_pos = t->xfade_len;
+    t->xfade_capture = 0;
+    return;
+  }
+  const int32_t line = le_take_tempo_line(e, t);
+  const int32_t at = t->record_pos;
+  if (line <= 0 || line == at) return;
+  if (t->snap_press <= 0) t->snap_press = at;
+  t->snap_cut = line;
+  t->snap_end = 0;
+  if (line > at) {
+    /* A first take is written as it comes, with no a_record_offset. */
+    const size_t gap = (size_t)(line - at) * sizeof(float);
+    const int32_t ch = (int32_t)(t - e->tracks);
+    for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+      const int32_t live = load_i32(&t->lanes[l].a_live);
+      float* b = t->lanes[l].pool[live];
+      if (b == NULL || t->lanes[l].pool_cap[live] < line) continue;
+      memset(b + at, 0, gap);
+      const le_heard* h = &e->heard[ch][l];
+      for (int k = 0; k < LE_HEARD_PLANES; ++k) {
+        float* plane = le_heard_plane(h, k, live);
+        if (plane != NULL && h->cap[live] >= line) {
+          memset(plane + at, 0, gap);
+        }
+      }
+    }
+    int32_t tail_end;
+    (void)le_take_taper_ends(e, t, line, 0, 1, &tail_end);
+    t->snap_at = at;
+  }
+  t->record_pos = line;
 }
 
 /* Sync/Band quantize decision (B3, D16): the ratio of the primary's [base]
@@ -3862,11 +3958,9 @@ static void close_active_capture(le_engine* e, int32_t except_ch,
             (tr->xfade_capture > 0 && tr->xfade_end_state == LE_TRACK_STOPPED);
         /* Hand-off is immediate (one capturer): if this master was mid seam-
          * crossfade deferral, lock its intended length and finalize now without
-         * the crossfade rather than keep it recording alongside the new track. */
-        if (tr->xfade_capture > 0) {
-          tr->record_pos = tr->xfade_len;
-          tr->xfade_capture = 0;
-        }
+         * the crossfade rather than keep it recording alongside the new track;
+         * otherwise it still ends on the beat (SEG-321). */
+        le_take_close_early(e, tr);
         /* Provably already 0 on this branch — a trailing seam overlap is armed
          * only by finalize_new_track, which is only reachable with a defining
          * loop, and this is the no-loop one (#728). Cleared anyway so the
@@ -4012,7 +4106,7 @@ static void handle_record(le_engine* e, int32_t ch, uint64_t frame) {
        * A stop press ends in playback/stopped (handle_stop), never overdub. */
       const int32_t end = le_press_end_state(e, ch);
       if (e->clock.length == 0) {
-        if (le_take_snap_press(e, t, ch, end)) break; /* SEG-226 */
+        if (le_take_snap_press(e, t, ch, end)) break; /* waits for the beat */
         request_master_finalize(e, t, end, frame); /* defers for the seam crossfade */
       } else {
         finalize_new_track(e, t, end, frame, 1);
@@ -4142,7 +4236,7 @@ static void le_stop_now(le_engine* e, int32_t ch, uint64_t frame) {
   const int32_t st = load_i32(&t->a_state);
   if (st == LE_TRACK_RECORDING) {
     if (e->clock.length == 0) {
-      if (le_take_snap_press(e, t, ch, LE_TRACK_STOPPED)) return; /* SEG-226 */
+      if (le_take_snap_press(e, t, ch, LE_TRACK_STOPPED)) return; /* waits for the beat */
       request_master_finalize(e, t, LE_TRACK_STOPPED, frame); /* defers for crossfade */
     } else {
       finalize_new_track(e, t, LE_TRACK_STOPPED, frame, 1); /* round up to whole loops */
@@ -5257,10 +5351,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
       /* Nothing captured yet: nothing to freeze, and no one-frame master. */
     } else if (st == LE_TRACK_RECORDING) {
       if (e->clock.length == 0) {
-        if (t->xfade_capture > 0) {
-          t->record_pos = t->xfade_len; /* lock the intended length, no fade */
-          t->xfade_capture = 0;
-        }
+        le_take_close_early(e, t);
         finalize_master(e, t, LE_TRACK_STOPPED, frame);
       } else {
         /* No fold: nothing is captured after a freeze, so the taper fades
@@ -5411,6 +5502,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
  * kept as their fold runs (le_take_snap_save_heard). */
 static void le_take_snap_save(le_engine* e, le_track* t, int32_t len) {
   const int32_t F = seam_xfade_frames(e);
+  le_take_snap_rec_begin(e);
   e->snap_save_ch = (int32_t)(t - e->tracks);
   e->snap_save_len = len;
   if (e->snap_head == NULL || F > e->snap_head_cap) {
@@ -7144,10 +7236,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         atomic_fetch_add_explicit(&t->a_state_acks, 1, memory_order_release);
         break;
       }
-      if (t->xfade_capture > 0) {
-        t->record_pos = t->xfade_len; /* the intended length, no fade */
-        t->xfade_capture = 0;
-      }
       int32_t len = 0, anchor = 0;
       if (t->record_pos <= 0) {
         /* Nothing captured: the take never established anything, so the
@@ -7161,6 +7249,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         }
       } else {
         if (e->clock.length == 0) {
+          le_take_close_early(e, t);
           finalize_master(e, t, LE_TRACK_PLAYING, frame);
         } else {
           /* Nothing to fold into a held take, so the taper fades its tail
@@ -9679,7 +9768,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
          * length. The buffer room was checked when the deferral was armed. */
         if (--tr->xfade_capture == 0) finalize_master_xfade(e, tr, frame);
       } else if (tr->snap_end > 0 && tr->record_pos >= tr->snap_end) {
-        /* SEG-226: an early press's take reached its beat line. */
+        /* An early press's take reached its beat line. */
         const int32_t end_state = tr->snap_end_state;
         tr->snap_end = 0;
         request_master_finalize(e, tr, end_state, frame);

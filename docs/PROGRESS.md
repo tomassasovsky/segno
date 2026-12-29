@@ -37,7 +37,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-321 | With a tempo set, a loop ends on the nearest beat ([plan](plan/2026-12-29-feat-loop-ends-on-the-beat-plan.md)) | plan | needs-plan-approval | `docs/loop-ends-on-the-beat-plan` |
 | SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page, from the approved drawing (#2374): in review. p6, the foot mode, is drawn and approved, and comes next. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p7` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
@@ -82,6 +81,33 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 With a tempo set, a loop ends on the nearest beat (SEG-321)
+
+A take that sets a loop's length used to keep the length it was closed at, so
+the click, which divides the loop into whole beats, drifted from its notes by
+about as much as the press was off. It now ends on the nearest beat of the
+tempo, at least one beat long, in all five modes
+([plan](plan/2026-12-29-feat-loop-ends-on-the-beat-plan.md)):
+
+- A late press ends the loop on the beat just passed, and it plays on in time.
+- An early press records on to the next beat. Another press meanwhile does
+  nothing.
+- Record on another track closes the first take at once. If its beat is still
+  ahead, the rest of the loop is silent and the loop plays on in time. A take
+  that Clear or Undo ends comes back on whole beats too.
+- The first Undo gives back the length that was pressed, with the tempo as it
+  was; Redo ends it on the beat again. In Free and Song each track keeps that
+  Undo; in the other modes it goes once a second track has content.
+
+A take keeps the length it was pressed at when no tempo is set (SEG-226), loops
+are not on the tempo, the track has a set length, an external clock runs, or
+the beat does not fit in the loop memory.
+
+`test_engine_beat_close.h` compares a take closed up to 249 ms early or late,
+sample by sample and click included, with the same take closed on the beat.
+The random sessions of SEG-320 check that every new loop is whole beats. Not
+tried on the console yet.
+
 ## December 2026 Odd and random presses against the click and the tempo lock (SEG-320)
 
 `test_engine_click_storm.h` plays 46 written sequences and 12 random sessions
@@ -120,12 +146,11 @@ The other cases found in the five modes:
 - With "Always", closing a first take on a beat could click twice.
 
 `test_engine_click_lock.h` compares the click with the loop frame by frame:
-every mode, 8 take lengths, 4 places to press Record on the next track, with
-"Recording" and "Always". A take closed off the beat is still divided evenly
+every mode, 8 places to close the take, 4 places to press Record on the next track, with
+"Recording" and "Always". A loop off the beat is divided evenly
 into its nearest whole beats, so the click drifts from its notes by up to about
-as much as the press was late or early. SEG-226 leaves out takes with a tempo
-set, so nothing covers this yet. The only loop cannot be
-halved at a kept tempo when it holds an odd number of beats, and the refusal
+as much as it is off; since SEG-321 a take ends on the beat. The only loop
+cannot be halved at a kept tempo when it holds an odd number of beats, and the refusal
 says so; 7 beats used to pass as 8.
 
 On screen, a loop that is not whole bars gives its beats: on the readout's
