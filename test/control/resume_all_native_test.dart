@@ -412,6 +412,32 @@ void main() {
         expect(await rig.heard(), {0, 1});
       });
 
+      test('plays a take that comes back after its Clear', () async {
+        rig.control.setMode(InteractionMode.mixer);
+        expect(rig.repository.clear(channel: 1), EngineResult.ok);
+        await rig.settle();
+        expect(rig.tracks[1].hasContent, isFalse);
+        expect(rig.repository.undo(channel: 1), EngineResult.ok);
+        await rig.settle();
+        expect(rig.tracks[1].hasContent, isTrue);
+        expect(rig.running, isEmpty);
+        await rig.play();
+        expect(await rig.heard(), {0, 1});
+      });
+
+      test('keeps the deselected track out when the chosen one comes back '
+          'after its Clear', () async {
+        rig.control
+          ..trackPressed(1)
+          ..setMode(InteractionMode.mixer);
+        expect(rig.repository.clear(), EngineResult.ok);
+        await rig.settle();
+        expect(rig.repository.undo(), EngineResult.ok);
+        await rig.settle();
+        await rig.play();
+        expect(await rig.heard(), {0});
+      });
+
       test('plays every track left when the chosen one is cleared', () async {
         rig.control
           ..trackPressed(1)

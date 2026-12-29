@@ -87,6 +87,24 @@ void main() {
     },
   );
 
+  test('a chain whose recipe the engine dropped takes the next one', () async {
+    List<TrackEffect> only(TrackEffectType type) => [BuiltInEffect(type: type)];
+    engine.publishRecipes = false;
+    expect(
+      repo.setTrackEffects(channel: 0, effects: only(TrackEffectType.drive)),
+      EngineResult.ok,
+    );
+    engine.pendingRecipeRevisions.clear();
+    expect(await repo.settleFxRecipes(), EngineResult.invalid);
+
+    engine.publishRecipes = true;
+    expect(
+      repo.setTrackEffects(channel: 0, effects: only(TrackEffectType.filter)),
+      EngineResult.ok,
+    );
+    expect(await repo.settleFxRecipes(), EngineResult.ok);
+  });
+
   test(
     'a queued replacement refuses another edit until its exact revision',
     () async {

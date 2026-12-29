@@ -386,7 +386,8 @@ void main() {
         repo.companionFiles(capture).where((f) => f.startsWith('stems')),
         isEmpty,
       );
-      expect(repo.stemsRendered(dir), isTrue);
+      // A caller that needs them renders again.
+      expect(repo.stemsRendered(dir), isFalse);
     });
 
     test('leaves the stems out when their index is no text', () async {

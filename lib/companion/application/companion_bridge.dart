@@ -54,11 +54,12 @@ class CompanionBridge implements CompanionConsole {
     required SessionControls sessionControls,
     required PerformanceRepository performance,
     required bool Function() takeLocked,
-    required this._shutsDown,
+    required bool Function() shutsDown,
     required LogSink log,
   }) : _looper = looper,
        _fxPersistence = fxPersistence,
        _performance = performance,
+       _consoleShutsDown = shutsDown,
        _log = log {
     _fx = FxArea(
       looper: looper,
@@ -67,6 +68,7 @@ class CompanionBridge implements CompanionConsole {
       fxEdits: fxEdits,
       fxCatalogue: fxCatalogue,
       undo: _undo,
+      shutsDown: _shutsDown,
       log: log,
     );
     _mix = MixArea(
@@ -119,8 +121,7 @@ class CompanionBridge implements CompanionConsole {
   final FxChainPersistence _fxPersistence;
   final PerformanceRepository _performance;
 
-  /// Whether the console saves its last state and takes no change any more.
-  final bool Function() _shutsDown;
+  final bool Function() _consoleShutsDown;
   final LogSink _log;
   final _undo = EditUndo();
   late final MixArea _mix;
@@ -140,6 +141,10 @@ class CompanionBridge implements CompanionConsole {
   bool _pending = false;
   bool _started = false;
   bool _closed = false;
+
+  /// Whether the console saves its last state and takes no change any more: a
+  /// change would be heard, and may never be saved.
+  bool _shutsDown() => _closed || _consoleShutsDown();
 
   /// Starts to follow the owners.
   void start() {
@@ -209,8 +214,7 @@ class CompanionBridge implements CompanionConsole {
 
   @override
   Future<CommandAnswer> run(Command command, {required String deviceId}) async {
-    // A change would be heard, and may never be saved.
-    if (_closed || _shutsDown()) {
+    if (_shutsDown()) {
       return const CommandAnswer.refused(CommandReason.notReady);
     }
     try {

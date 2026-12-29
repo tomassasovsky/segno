@@ -284,6 +284,17 @@ void main() {
     });
   });
 
+  test('takes no first tempo while the audio is stopped', () async {
+    final rig = await CompanionRig.boot();
+    rig.looper.stopEngine();
+    // It could not be taken back.
+    expect(
+      await rig.run(const SetTempo(120)),
+      _refused(CommandReason.notReady),
+    );
+    expect(await rig.settings.loadTempoBpm(), isNot(120));
+  });
+
   group('Play and Stop, over the native engine', () {
     test('Stop leaves a first take alone', () async {
       final rig = await CompanionRig.boot();
@@ -338,6 +349,26 @@ void main() {
 
       expect(await rig.run(const Stop()), _ok);
       expect(rig.looper.lastState.tracks[1].waitsToStart, isFalse);
+      expect(rig.transport.playing, isFalse);
+    });
+
+    test('Stop reaches a start that waits since the last poll', () async {
+      final rig = await CompanionRig.boot();
+      await rig.record(0, length: const Duration(milliseconds: 1500));
+      await rig.record(1);
+      expect(rig.looper.stopTrack(channel: 1), EngineResult.ok);
+      await rig.until(
+        () => rig.track(1).state == TrackState.stopped,
+        what: 'track stopped',
+      );
+      expect(rig.looper.play(channel: 1, aligned: true), EngineResult.ok);
+      // The engine has it, and the console has not heard of it.
+      rig.engine.pump(frames: 0);
+      expect(rig.looper.state.tracks[1].waitsToStart, isTrue);
+      expect(rig.looper.lastState.tracks[1].waitsToStart, isFalse);
+
+      expect(await rig.run(const Stop()), _ok);
+      expect(rig.looper.state.tracks[1].waitsToStart, isFalse);
       expect(rig.transport.playing, isFalse);
     });
 

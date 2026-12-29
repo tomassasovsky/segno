@@ -1647,8 +1647,10 @@ class LooperRepository {
       }
       _drainHistoryFx();
       _pushOwedChains();
+      // Read first, as the callback may apply the last recipe in between.
+      final idle = _engine.commandsSettled;
       if (fxRecipesSettled) return EngineResult.ok;
-      if (_engine.commandsSettled) return EngineResult.invalid;
+      if (idle) return EngineResult.invalid;
       await Future<void>.delayed(pollInterval);
     }
     if (generation != _mixGeneration ||
@@ -10112,12 +10114,17 @@ class LooperRepository {
     final key = (owner, channel, lane);
     final pending = _fxPending[key];
     if (pending != null) {
+      // Once the engine has taken every command, a recipe that did not apply
+      // was dropped, and the chain takes the next one. Read before the
+      // revision: the callback may apply it in between.
+      final idle = _engine.commandsSettled;
       if (_engine.fxRecipeRevision(
-            owner: owner,
-            channel: channel,
-            lane: lane,
-          ) !=
-          pending) {
+                owner: owner,
+                channel: channel,
+                lane: lane,
+              ) !=
+              pending &&
+          !idle) {
         return (result: EngineResult.notReady, effects: effects, handles: {});
       }
       _fxPending.remove(key);

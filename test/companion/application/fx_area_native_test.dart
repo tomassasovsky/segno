@@ -1,13 +1,16 @@
 @Tags(['fuzz'])
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
+import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/companion/application/fx_area.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/l10n/gen/app_localizations_es.dart';
@@ -76,6 +79,30 @@ extension on CompanionRig {
 
   Future<void> saveSounds(List<FxUserPreset> sounds) =>
       settings.saveFxUserPresets(FxUserPreset.encodeAll(sounds));
+}
+
+/// Holds the next save of a track's pedals until [gate].
+class _SlowStore extends FakeKeyValueStore {
+  Completer<void>? gate;
+  bool waits = false;
+
+  @override
+  Future<void> setString(String key, String value) async {
+    if (gate != null && key.startsWith('track_fx_chain')) {
+      waits = true;
+      await gate!.future;
+    }
+    await super.setString(key, value);
+  }
+
+  @override
+  Future<void> remove(String key) async {
+    if (gate != null && key.startsWith('track_fx_chain')) {
+      waits = true;
+      await gate!.future;
+    }
+    await super.remove(key);
+  }
 }
 
 FxUserPreset _mine(String id, String name) => FxUserPreset(
@@ -551,6 +578,25 @@ void main() {
       expect(rig.lit('track:0'), isEmpty);
     });
 
+    test('puts nothing of a session into the one opened while it was '
+        'saved', () async {
+      final store = _SlowStore();
+      final rig = await CompanionRig.boot(
+        store: store,
+        catalogue: TestFxCatalogue(loaded: readyMade),
+      );
+      await rig.add('Overdrive', chain: 'track:0');
+      store.gate = Completer<void>();
+      final slot = rig.pedals('track:0').single.slot;
+      final removing = rig.run(RemovePedal(chain: 'track:0', slot: slot));
+      await rig.until(() => store.waits, what: 'save of the edit');
+      await rig.looper.applySession(const SessionRig());
+      store.gate!.complete();
+
+      expect(await removing, _refused(CommandReason.notFound));
+      expect(rig.pedals('track:0'), isEmpty);
+    });
+
     test('takes a sound back whole, once there is room', () async {
       final rig = await twoInputs();
       final before = rig.lit('track:0');
@@ -677,6 +723,19 @@ void main() {
         () => shelf.saved.single.name == 'My keys',
         what: 'keys on the shelf',
       );
+    });
+
+    test('loads no sound once the console shuts down', () async {
+      final rig = await boot();
+      await rig.saveSounds([_mine('mine-1', 'My voice')]);
+      // It is looked for, and the last save begins.
+      final loading = rig.run(const LoadSound(spot: _voice, sound: 'mine-1'));
+      rig.runtime.power.shutDown(
+        const PowerSnapshot(),
+        save: () async => throw StateError('full'),
+      );
+      expect(await loading, _refused(CommandReason.notReady));
+      expect(rig.pedals(_voice), isEmpty);
     });
 
     test('has a shelf without the ready-made sounds', () async {

@@ -49,6 +49,12 @@ class CompanionRigEngine extends PumpedNativeEngine {
   }
 
   @override
+  le.EngineResult stop() {
+    _open = false;
+    return super.stop();
+  }
+
+  @override
   List<le.AudioDevice> enumerateDevices() => const [];
 
   /// The input whose mute the engine refuses, or null for none.
@@ -115,8 +121,10 @@ class CompanionRigEngine extends PumpedNativeEngine {
   bool broken = false;
 
   @override
-  EngineSnapshot snapshot() =>
-      broken ? throw StateError('no engine') : super.snapshot();
+  EngineSnapshot snapshot() => broken
+      ? throw StateError('no engine')
+      // The pumped one says that it always runs.
+      : super.snapshot().copyWith(isRunning: _open);
 }
 
 /// A console with its real owners over the native engine, and the bridge on

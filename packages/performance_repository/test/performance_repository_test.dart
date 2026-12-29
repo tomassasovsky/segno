@@ -4402,6 +4402,15 @@ void main() {
       expect(await repo.renderStems(dir), isFalse);
     });
 
+    test('a render that loses a stem again still gives the others', () async {
+      writeIndex();
+      File('$dir/stems/stems.json')
+          .writeAsStringSync('{"lanes":[],"partial":true}');
+      expect(repo.stemsRendered(dir), isFalse);
+      expect(await repo.renderStems(dir), isTrue);
+      expect(repo.stemsRendered(dir), isFalse);
+    });
+
     test('a busy render slot renders nothing', () async {
       engine.renderBeginResult = le.EngineResult.alreadyRunning;
       expect(await repo.renderStems(dir), isFalse);

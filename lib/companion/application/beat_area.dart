@@ -285,27 +285,39 @@ class BeatArea extends BridgeArea {
     required String deviceId,
   }) async {
     final SetKitSound(:kit, :sound) = command;
-    final old = _instrument(kit)?.sound;
     // The player's own kit has no sound of these, and would be lost.
-    if (old is! PatchSound ||
-        !_kitSounds.contains(old.id) ||
-        !_kitSounds.contains(sound)) {
+    if (!_isKitSound(_instrument(kit)?.sound) || !_kitSounds.contains(sound)) {
       return const CommandAnswer.refused(CommandReason.notFound);
     }
-    // Choosing it again would put its parameters back.
-    if (old.id == sound) return const CommandAnswer.ok();
     final settings = instruments!;
     final revision = looper.sessionRevision;
+    // What it plays when this write has its turn, which others may change
+    // until then.
+    Sound? old;
     final answer = await _set(
       settings.owner,
-      () => settings.chooseSound(kit, sound),
+      () => settings.chooseSound(
+        kit,
+        sound,
+        replaces: (current) {
+          old = current;
+          // Choosing it again would put its parameters back.
+          return current is PatchSound &&
+              _isKitSound(current) &&
+              current.id != sound;
+        },
+      ),
     );
-    final left = _instrument(kit)?.sound;
-    if (answer.status != ResultStatus.ok ||
-        left is! PatchSound ||
-        left.id != sound) {
-      return answer;
+    if (answer.status != ResultStatus.ok) return answer;
+    final replaced = old;
+    if (replaced is! PatchSound || !_isKitSound(replaced)) {
+      return const CommandAnswer.refused(CommandReason.notFound);
     }
+    final left = PatchSound(
+      id: sound,
+      params: settings.repository.soundDefaults(sound)!,
+    );
+    if (replaced.id == sound || _instrument(kit)?.sound != left) return answer;
     return CommandAnswer.ok(
       reason: answer.reason,
       // Its id alone would bring it back without what the player had tuned.
@@ -315,11 +327,14 @@ class BeatArea extends BridgeArea {
           revision: revision,
           stands: () => _instrument(kit)?.sound == left,
           back: () =>
-              _set(settings.owner, () => settings.restoreSound(kit, old)),
+              _set(settings.owner, () => settings.restoreSound(kit, replaced)),
         ),
       ),
     );
   }
+
+  bool _isKitSound(Sound? sound) =>
+      sound is PatchSound && _kitSounds.contains(sound.id);
 
   Instrument? _instrument(String id) =>
       instruments?.repository.workingCopy.byId(id);

@@ -524,6 +524,52 @@ void main() {
         expect(tracks[1].sounding, [(from: 60000, to: 100000)]);
       });
 
+      test('give a lane that joins while they play its own pan', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'playing')],
+        );
+        TakeLog.write(dir.path, [
+          TakeLog.armed(),
+          TakeLog.laneCount(0, 0, 1),
+          // Lane 0 is in the mix, and lane 1 is not there yet.
+          for (var lane = 0; lane < 8; lane++)
+            TakeLog.lanePan(10000, 0, lane, 0.25),
+          TakeLog.laneCount(20000, 0, 2),
+          TakeLog.lanePan(20000, 0, 1, 0.5),
+          TakeLog.lanePan(30000, 0, 1, -1),
+        ]);
+
+        expect(read().tracks.single.lanes.map((l) => (l.lane, l.pan)), [
+          (0, 0.0),
+          (1, 0.5),
+        ]);
+      });
+
+      test('hold nothing after a take that a Clear ended', () {
+        TakeLog.writeManifest(
+          dir.path,
+          frames: 100000,
+          armTracks: [TakeLog.track(0, 'playing')],
+        );
+        TakeLog.write(dir.path, [
+          TakeLog.armed(),
+          TakeLog.laneCount(0, 0, 1),
+          TakeLog.clear(10000, 0),
+          TakeLog.recordStart(20000, 0),
+          // The engine still ends the take, stopped.
+          TakeLog.clear(30000, 0),
+          TakeLog.recordEnd(30000, 0),
+          TakeLog.edge(30000, 0, playing: false),
+          TakeLog.laneCount(40000, 0, 2),
+        ]);
+
+        final track = read().tracks.single;
+        expect(track.lanes.map((l) => l.lane), [0]);
+        expect(track.playing, [(from: 0, to: 10000)]);
+      });
+
       test('have the lanes the snapshots list in a log without a count', () {
         TakeLog.writeManifest(
           dir.path,
