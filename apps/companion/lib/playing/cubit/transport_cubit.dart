@@ -110,8 +110,6 @@ class TransportCubit extends Cubit<TransportState> {
     final to = SetTempo(
       bpm.clamp(TransportState.minTempo, TransportState.maxTempo),
     );
-    // Nothing puts back that there was none.
-    if (old == 0) return unawaited(_console.send(to));
     if (_hold?.ended ?? false) unawaited(_endHold());
     (_hold ??= _console.hold(back: SetTempo(old))).turn(to);
   }

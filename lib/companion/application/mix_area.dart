@@ -45,6 +45,7 @@ class MixArea extends BridgeArea {
     required this._instruments,
     required this._performance,
     required this._takeLocked,
+    required bool Function() shutsDown,
     required this._looksOf,
     required this._now,
     required this._log,
@@ -52,6 +53,7 @@ class MixArea extends BridgeArea {
          mix: _mix,
          looper: _looper,
          fxPersistence: _fxPersistence,
+         shutsDown: shutsDown,
        );
 
   /// The most gain a track takes. An input takes no more than 1.
@@ -425,13 +427,13 @@ class MixArea extends BridgeArea {
     return next == null ? CommandReason.noRoom : null;
   }
 
-  /// Sets the tempo.
+  /// Sets the tempo, or clears it with 0.
   Future<CommandAnswer> setTempo(SetTempo command) async {
     final bpm = command.bpm;
     final (slowest, fastest) = kTempoRange;
     final state = _looper.state;
     final refused =
-        _outside(bpm, from: slowest, to: fastest) ??
+        (bpm == 0 ? null : _outside(bpm, from: slowest, to: fastest)) ??
         (_fxPersistence.sessionTransitionActive
             ? CommandReason.sessionBusy
             : clockOwnsTempo(state)
@@ -442,7 +444,9 @@ class MixArea extends BridgeArea {
     if (refused != null) return CommandAnswer.refused(refused);
     CommandReason? unsaved;
     try {
-      final result = await _tempo.setTempo(bpm);
+      final result = bpm == 0
+          ? await _tempo.clearTempo()
+          : await _tempo.setTempo(bpm);
       if (!result.isOk) return answerOf(result);
     } on Object catch (error, stack) {
       // It saves last, so the tempo is heard all the same.

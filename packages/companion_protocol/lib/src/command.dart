@@ -287,7 +287,7 @@ final class SetInputRecords extends Command {
   List<Object?> get props => [input, channel, on];
 }
 
-/// Sets the tempo.
+/// Sets the tempo, or clears it.
 final class SetTempo extends Command {
   /// Creates a [SetTempo].
   const new(this.bpm);
@@ -296,7 +296,7 @@ final class SetTempo extends Command {
   factory fromJson(Map<String, Object?> json) =>
       SetTempo(json.readDouble('bpm'));
 
-  /// 30 to 300.
+  /// 30 to 300, or 0 for none.
   final double bpm;
 
   @override

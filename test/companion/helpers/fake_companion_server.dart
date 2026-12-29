@@ -73,6 +73,9 @@ class FakeCompanionConnection implements CompanionConnection {
   @override
   final String deviceId;
 
+  /// The device sends [message].
+  void say(ClientMessage message) => _fromDevice.add(message);
+
   @override
   Stream<ClientMessage> get messages => _fromDevice.stream;
 

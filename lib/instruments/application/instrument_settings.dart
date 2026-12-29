@@ -450,6 +450,10 @@ class InstrumentSettings {
     );
   }
 
+  /// Puts back the [sound] that [id] played, with its parameters.
+  Future<SettingOutcome> restoreSound(String id, PatchSound sound) =>
+      _edit(id, (i) => i.copyWith(sound: sound));
+
   /// Commits a Live device preset's [sound] for [id]: every value it holds
   /// is applied. Rejected when this build cannot play it.
   Future<SettingOutcome> chooseAbletonPreset(String id, AbletonSound sound) {

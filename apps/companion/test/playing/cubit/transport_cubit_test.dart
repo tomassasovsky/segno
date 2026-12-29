@@ -141,7 +141,7 @@ void main() {
       );
 
       blocTest(
-        'begins at 120 when there is none, with nothing to put back',
+        'begins at 120 when there is none, which undo brings back',
         setUp: () => console.transport(bpm: 0),
         build: build,
         act: (cubit) async {
@@ -150,8 +150,8 @@ void main() {
           cubit.faster();
         },
         verify: (_) {
-          expect(console.sent, const [SetTempo(120)]);
-          expect(console.holds, isEmpty);
+          expect(console.holds.single.turned, const [SetTempo(120)]);
+          expect(console.holds.single.back, const SetTempo(0));
         },
       );
 

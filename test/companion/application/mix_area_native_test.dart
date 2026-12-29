@@ -7,6 +7,8 @@ import 'package:companion_protocol/companion_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 
 import '../helpers/companion_rig.dart';
@@ -265,6 +267,11 @@ void main() {
       expect(await rig.run(const SetTempo(96)), _ok);
       expect(rig.transport.bpm, 96);
       expect(await rig.settings.loadTempoBpm(), 96);
+      // As it was before the first one.
+      expect(await rig.run(const SetTempo(0)), _ok);
+      expect(rig.transport.bpm, 0);
+      expect(await rig.settings.loadTempoBpm(), 0);
+      expect(await rig.run(const SetTempo(96)), _ok);
 
       await rig.startTake(0);
       expect(rig.transport.tempoLocked, isTrue);
@@ -390,6 +397,31 @@ void main() {
       ]) {
         expect(await rig.run(command), _refused(CommandReason.sessionBusy));
       }
+    });
+
+    test('are refused once the console shuts down', () async {
+      final rig = await CompanionRig.boot();
+      final work = await hold(rig);
+      const edit = SetTrackLevel(channel: 0, gain: .1);
+      final waiting = rig.run(edit);
+
+      // The transport stops and the settings go to the disk.
+      rig.runtime.power.shutDown(
+        const PowerSnapshot(),
+        save: () async => throw StateError('full'),
+      );
+      expect(rig.runtime.power.state.phase, PowerPhase.saving);
+      expect(await rig.run(edit), _refused(CommandReason.notReady));
+      work.complete();
+      expect(await waiting, _refused(CommandReason.notReady));
+
+      // It failed, and the player stays on.
+      await rig.until(
+        () => rig.runtime.power.state.phase == PowerPhase.saveFailed,
+        what: 'failure',
+      );
+      rig.runtime.power.dismiss();
+      expect(await rig.run(edit), _ok);
     });
 
     test('closing the bridge refuses them', () async {

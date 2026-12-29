@@ -17,6 +17,7 @@ class WaitingEdits {
     required this._mix,
     required this._looper,
     required this._fxPersistence,
+    required this._shutsDown,
   }) {
     _transitions = _fxPersistence.sessionTransitions.listen((active) {
       // What waits was meant for the session that goes.
@@ -27,6 +28,7 @@ class WaitingEdits {
   final MixSettingsCoordinator _mix;
   final LooperRepository _looper;
   final FxChainPersistence _fxPersistence;
+  final bool Function() _shutsDown;
   late final StreamSubscription<bool> _transitions;
   final _waiting = <Object, _WaitingEdit>{};
   bool _flushing = false;
@@ -59,7 +61,7 @@ class WaitingEdits {
   }
 
   CommandReason? _refusal(int revision) {
-    if (_closed) return CommandReason.notReady;
+    if (_closed || _shutsDown()) return CommandReason.notReady;
     if (_fxPersistence.sessionTransitionActive) {
       return CommandReason.sessionBusy;
     }

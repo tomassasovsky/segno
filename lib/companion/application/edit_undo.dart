@@ -1,50 +1,52 @@
+import 'package:companion_protocol/companion_protocol.dart' show CommandAnswer;
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/looper/application/fx_edits.dart';
 
 /// The pedals of a chain and its switch.
 typedef ChainState = ({List<TrackEffect> entries, bool on});
 
-/// A change of the pedals that can be taken back.
+/// Whether the chains, which [now] reads, are still as a change [left] them.
+bool chainsStand(
+  Map<FxAddress, ChainState> left,
+  ChainState Function(FxAddress address) now,
+) => left.entries.every((each) {
+  final (:entries, :on) = now(each.key);
+  final before = each.value;
+  return on == before.on &&
+      entries.length == before.entries.length &&
+      entries.indexed.every((e) => _same(e.$2, before.entries[e.$1]));
+});
+
+bool _same(TrackEffect a, TrackEffect b) =>
+    a.slotId == b.slotId &&
+    a.enabled == b.enabled &&
+    a.placement == b.placement &&
+    a.channels == b.channels &&
+    a.rack == b.rack &&
+    switch ((a, b)) {
+      (final BuiltInEffect a, final BuiltInEffect b) =>
+        // A knob that was turned and put back comes back rounded.
+        a.params.indexed.every((p) => (p.$2 - b.params[p.$1]).abs() < .0005),
+      (final PluginEffect a, final PluginEffect b) => mapEquals(
+        a.paramValues,
+        b.paramValues,
+      ),
+      _ => false,
+    };
+
+/// A change that can be taken back.
 class EditStep {
   /// Creates an [EditStep] of the session [revision].
-  const new({required this.revision, required this.left, required this.back});
+  const new({required this.revision, required this.stands, required this.back});
 
   /// The session it was made in.
   final int revision;
 
-  /// How it left each chain that it touched.
-  final Map<FxAddress, ChainState> left;
+  /// Whether what it changed is still as it left it.
+  final bool Function() stands;
 
   /// Takes it back.
-  final Future<FxEditStatus> Function() back;
-
-  /// Whether the chains, which [now] reads, are still as it left them.
-  bool stands(ChainState Function(FxAddress address) now) =>
-      left.entries.every((each) {
-        final (:entries, :on) = now(each.key);
-        final before = each.value;
-        return on == before.on &&
-            entries.length == before.entries.length &&
-            entries.indexed.every((e) => _same(e.$2, before.entries[e.$1]));
-      });
-
-  static bool _same(TrackEffect a, TrackEffect b) =>
-      a.slotId == b.slotId &&
-      a.enabled == b.enabled &&
-      a.placement == b.placement &&
-      a.channels == b.channels &&
-      a.rack == b.rack &&
-      switch ((a, b)) {
-        (final BuiltInEffect a, final BuiltInEffect b) =>
-          // A knob that was turned and put back comes back rounded.
-          a.params.indexed.every((p) => (p.$2 - b.params[p.$1]).abs() < .0005),
-        (final PluginEffect a, final PluginEffect b) => mapEquals(
-          a.paramValues,
-          b.paramValues,
-        ),
-        _ => false,
-      };
+  final Future<CommandAnswer> Function() back;
 }
 
 /// The changes that each device can still take back, by the keys it was given
@@ -62,7 +64,7 @@ class EditUndo {
       // Those of another session cannot be taken back.
       ..removeWhere((_, old) => old.revision != step.revision);
     if (steps.length == _most) steps.remove(steps.keys.first);
-    final key = 'fx-${++_last}';
+    final key = 'edit-${++_last}';
     steps[key] = step;
     return key;
   }

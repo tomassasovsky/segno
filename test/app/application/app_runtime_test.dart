@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -245,6 +246,36 @@ void main() {
       await pumpEventQueue();
 
       expect(companionServer.binds, 0);
+    });
+
+    test('change nothing once the last save runs', () async {
+      await runtime.start();
+      runtime.startCompanion();
+      await pumpEventQueue();
+      final connection = companionServer.connect('a');
+      final greeted = Completer<int>();
+      final answered = Completer<CommandAnswer>();
+      connection.onMessage = (message) {
+        if (message case Snapshot(:final revision)) greeted.complete(revision);
+        if (message case Result(:final answer)) answered.complete(answer);
+      };
+      final revision = await greeted.future;
+
+      final saved = Completer<void>();
+      runtime.power.shutDown(const PowerSnapshot(), save: () => saved.future);
+      connection.say(
+        Do(
+          id: 1,
+          revision: revision,
+          at: Timeline.now,
+          command: const SetTempo(96),
+        ),
+      );
+
+      expect(
+        await answered.future,
+        const CommandAnswer.refused(CommandReason.notReady),
+      );
     });
 
     test('hear that the console shuts down before a cubit closes', () async {

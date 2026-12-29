@@ -78,6 +78,30 @@ class CompanionRigEngine extends PumpedNativeEngine {
     return super.instrumentRelease(origin);
   }
 
+  /// Whether the stems of a take wait for [makeStems].
+  bool holdStems = false;
+  String? _heldTake;
+
+  @override
+  le.EngineResult renderBegin(String captureDir) {
+    if (!holdStems) return super.renderBegin(captureDir);
+    _heldTake = captureDir;
+    return le.EngineResult.ok;
+  }
+
+  @override
+  le.PerformanceRenderProgress renderPoll() => _heldTake == null
+      ? super.renderPoll()
+      : const le.PerformanceRenderProgress(done: false, progressPercent: 0);
+
+  /// Makes the stems that waited.
+  void makeStems() {
+    holdStems = false;
+    final take = _heldTake!;
+    _heldTake = null;
+    expect(renderBegin(take), le.EngineResult.ok);
+  }
+
   /// Whether the engine breaks when it is asked how things are.
   bool broken = false;
 
@@ -253,6 +277,7 @@ class CompanionRig {
       sessionControls: sessions.controls,
       performance: performance,
       takeLocked: () => locked || runtime.takeLocked,
+      shutsDown: () => runtime.shutsDown,
       log: log.sink,
     );
     _ends.addAll([

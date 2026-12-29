@@ -277,6 +277,7 @@ class AppRuntime {
               sessionControls: sessions.controls,
               performance: performance,
               takeLocked: () => takeLocked,
+              shutsDown: () => shutsDown,
               log: AppLog.sink,
             ),
           );
@@ -374,6 +375,10 @@ class AppRuntime {
       power.state.isUiUp ||
       fxPersistence.sessionTransitionActive ||
       _looper.state.status.starting;
+
+  /// Whether the last save runs or is done: a change from now on would be
+  /// heard and never kept. It ends when the player stays on.
+  bool get shutsDown => _closing || power.state.isShuttingDown;
 
   /// Starts independent restores together; callers can observe load failures.
   Future<void> start() {
