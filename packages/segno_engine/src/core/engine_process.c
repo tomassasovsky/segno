@@ -2686,12 +2686,12 @@ static void le_dub_stop_tail(le_engine* e, le_track* t) {
 }
 
 /* How far a take may write past its limit: to a line it was told to end on
- * just before, and for its seam. The memory for it is counted
- * (engine_take.c). */
+ * just before, which is at most half a beat of the slowest tempo away, a second
+ * (SEG-321), and for its seam. The memory for it is counted (engine_take.c). */
 static int32_t le_take_reach(le_engine* e, le_track* t) {
   const int32_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
   const int64_t reach =
-      (int64_t)le_take_cap(e, (int32_t)(t - e->tracks)) + rate / 2;
+      (int64_t)le_take_cap(e, (int32_t)(t - e->tracks)) + rate + rate / 4;
   return reach < e->max_loop_frames ? (int32_t)reach : e->max_loop_frames;
 }
 
