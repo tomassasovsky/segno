@@ -302,7 +302,7 @@ class _BarTile extends StatelessWidget {
       children: [
         AppText(
           label,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 18,

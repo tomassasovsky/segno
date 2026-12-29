@@ -13,6 +13,7 @@ import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/text_fit.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
@@ -80,7 +81,11 @@ void main() {
     initialState: state,
   );
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Locale? locale,
+    bool largeText = false,
+  }) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -97,6 +102,8 @@ void main() {
           child: const Scaffold(body: FootLengthView()),
         ),
       ),
+      locale: locale,
+      largeText: largeText,
     );
   }
 
@@ -137,6 +144,18 @@ void main() {
     expect(find.text('First half · bar 1'), findsOneWidget);
     expect(find.text('Last half · bar 2'), findsOneWidget);
   });
+
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    for (final largeText in [false, true]) {
+      testWidgets('Divide: both halves say their bars whole '
+          '(${locale.languageCode}, large text $largeText)', (tester) async {
+        await tester.runAsync(loadBundledFonts);
+        given(const ControlState(mode: InteractionMode.divide));
+        await pump(tester, locale: locale, largeText: largeText);
+        expect(clippedTexts(tester, within: find.byType(FootColumns)), isEmpty);
+      });
+    }
+  }
 
   testWidgets("Divide: a screen reader's long-press on Undo undoes", (
     tester,

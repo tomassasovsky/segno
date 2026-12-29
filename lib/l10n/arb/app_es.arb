@@ -2990,7 +2990,7 @@
     "stageMenuRecordSaving": "Guardando la toma",
     "stageMenuBacking": "Acompañamiento",
     "stageMenuBackingLine": "{name} · {at} de {length}",
-    "stageMenuBackingNone": "Agrega archivos desde Biblioteca › Audio",
+    "stageMenuBackingNone": "Agrégalo en Biblioteca",
     "libraryMySounds": "Mis sonidos · {saved} guardados, {onDrive} en {drive}",
     "libraryMySoundsNote": "Sonidos que guardaste de una cadena",
     "libraryMySoundsLine": "Agregar copia los sonidos de la unidad a Mis sonidos. Si un nombre ya está, primero te pregunta.",
