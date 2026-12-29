@@ -13,10 +13,11 @@
 /// The catalogue lists what the rig can actually DO. An entry whose operation
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
-/// not wired to a control yet (Transpose and Bounce) are absent here, and the
-/// part that wires each one adds its entries with it. Reverse, Fade, Multiply
-/// and Divide are in (see [TrackOperation]), and Speed is in as
-/// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
+/// not wired to a control yet are absent here, and the part that wires each
+/// one adds its entries with it. Bounce is in as its mode, and Backing as its
+/// mode and its commands. Reverse, Fade, Transpose, Multiply and Divide are in
+/// (see [TrackOperation]), and Speed is in as [ControlCommand]s.
+/// [ControlActionGroup] carries the accepted headings,
 /// including the ones no entry sits under yet, so a later part adds actions
 /// rather than re-deciding the shape of the picker.
 ///
@@ -69,7 +70,7 @@ enum ControlActionGroup {
   /// live on the FX-mode Stop (#1229).
   fx,
 
-  /// Backing-track playback. Empty until the audio library part.
+  /// Backing-track playback (SEG-60).
   backing,
 
   /// Session commands: New session and Save.
@@ -164,6 +165,12 @@ enum TrackOperation {
   /// Solo or unsolo the track.
   solo('solo'),
 
+  /// Play the track again if it is stopped (SEG-201).
+  play('play'),
+
+  /// Stop the track: now, at its end or faded out, as Track stop says.
+  stop('stop'),
+
   /// Erase the track's audio (recoverable through the clear restore point).
   clear('clear'),
 
@@ -178,6 +185,12 @@ enum TrackOperation {
 
   /// Turn the track's playback direction around at its current position.
   reverse('reverse'),
+
+  /// Raise the track one semitone, its timing unchanged (#1179).
+  transposeUp('transpose-up'),
+
+  /// Lower the track one semitone.
+  transposeDown('transpose-down'),
 
   /// Remove the track's newest overdub layer; Undo puts it back.
   peel('peel'),
@@ -204,6 +217,14 @@ enum TrackOperation {
     return null;
   }
 
+  /// The semitones a Transpose operation moves a track by, or null for
+  /// every other operation.
+  int? get transposeStep => switch (this) {
+    TrackOperation.transposeUp => 1,
+    TrackOperation.transposeDown => -1,
+    _ => null,
+  };
+
   /// Whether this operation may be applied to every track at once.
   ///
   /// Clear may not: erasing the whole rig is [ControlCommand.clearAll], ONE
@@ -211,8 +232,11 @@ enum TrackOperation {
   /// undo steps behind a single stomp. Peel may not for the same reason:
   /// eight edits with eight undo steps behind one stomp. Neither may Multiply
   /// and Divide: eight length edits behind one stomp leave eight undo steps
-  /// too, and most rigs would refuse several of them (#1168).
+  /// too, and most rigs would refuse several of them (#1168). Playing them
+  /// all is [ControlCommand.playAll], and Stop is one track's.
   bool get allowsAllTracks => switch (this) {
+    TrackOperation.play ||
+    TrackOperation.stop ||
     TrackOperation.clear ||
     TrackOperation.peel ||
     TrackOperation.multiply ||
@@ -229,6 +253,9 @@ enum ControlCommand {
 
   /// The Stop action for the current mode.
   stop('command:stop'),
+
+  /// Unmute and play every track that holds audio (SEG-201).
+  playAll('command:play-all'),
 
   /// Undo the latest audio edit on the selected track.
   undo('command:undo'),
@@ -279,7 +306,28 @@ enum ControlCommand {
   speedFourfold('speed:fourfold'),
 
   /// Play every recorded track at eight times the speed.
-  speedEightfold('speed:eightfold');
+  speedEightfold('speed:eightfold'),
+
+  /// Play or pause the backing file, or play the one just selected (SEG-60).
+  backingPlay('backing:play'),
+
+  /// Stop the backing and go back to its start.
+  backingStop('backing:stop'),
+
+  /// Select the backing file before the selected one.
+  backingPrevious('backing:previous'),
+
+  /// Select the backing file after the selected one.
+  backingNext('backing:next'),
+
+  /// Move the loaded backing file ten seconds back.
+  backingRewind('backing:rewind'),
+
+  /// Move the loaded backing file ten seconds on.
+  backingForward('backing:forward'),
+
+  /// Change what happens at the end of the file: Stop, Repeat, Next.
+  backingEnd('backing:end');
 
   new(this.key);
 
@@ -395,11 +443,11 @@ final class UnavailableAction extends ControlAction {
   List<Object?> get props => [key];
 }
 
-/// Enters an interaction mode, or returns to Tracks when the rig is already
-/// in it.
+/// Enters an interaction mode, or leaves it when the rig is already in it.
 ///
 /// One action rather than an enter/leave pair, because a foot has one switch:
-/// the accepted design's `Exit` IS `mode:tracks`, and every other mode action
+/// the accepted design's `Exit` IS `mode:tracks`, which leaves any other mode
+/// for the player's Record or Mute as MODE does, and every other mode action
 /// doubles as its own way out. Nothing here can strand the performer in a
 /// mode whose door they cannot find, which is the failure this shape exists
 /// to prevent.
@@ -425,6 +473,11 @@ final class ModeAction extends ControlAction {
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
     InteractionMode.speed => 'speed',
+    InteractionMode.transpose => 'transpose',
+    InteractionMode.quantize => 'quantize',
+    InteractionMode.tempo => 'tempo',
+    InteractionMode.bounce => 'bounce',
+    InteractionMode.backing => 'backing',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',
@@ -460,6 +513,13 @@ final class CommandAction extends ControlAction {
     ControlCommand.trackFxOn => ControlActionGroup.fx,
     ControlCommand.newLoop ||
     ControlCommand.saveSession => ControlActionGroup.sessions,
+    ControlCommand.backingPlay ||
+    ControlCommand.backingStop ||
+    ControlCommand.backingPrevious ||
+    ControlCommand.backingNext ||
+    ControlCommand.backingRewind ||
+    ControlCommand.backingForward ||
+    ControlCommand.backingEnd => ControlActionGroup.backing,
     // Speed applies to every recorded track at once.
     _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,

@@ -4,6 +4,8 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _stateWith(
   List<Track> tracks, {
   int masterLengthFrames = 48000,
@@ -248,7 +250,7 @@ void main() {
   group('projectFrame', () {
     test('carries the overlay cursor / bank / mode onto the wire', () {
       final looper = _stateWith(_tracksWith(const []), masterLengthFrames: 0);
-      const overlay = ControlState(cursor: 5, activeBank: 1);
+      const overlay = ControlState(cursor: 5, activeBank: 1, trackBank: 1);
       final frame = projectFrame(looper, overlay);
       expect(frame.selectedTrack, 5);
       expect(frame.activeBank, 1);
@@ -274,6 +276,32 @@ void main() {
         );
       }
       expect(modes.values.toSet(), hasLength(4)); // no two modes collide
+    });
+
+    test('overdub in red (Setup › Appearance) lights the ring and the '
+        'Rec/Play pedal red (SEG-229)', () {
+      final frame = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+        overdubRed: true,
+      );
+      expect(frame.globalColor, GlobalColor.red);
+      final amber = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+      );
+      expect(
+        frame.pedalColors[PedalButton.recPlay.index],
+        isNot(amber.pedalColors[PedalButton.recPlay.index]),
+      );
     });
 
     test('global color: recording red, overdub amber, playing green', () {
@@ -310,7 +338,7 @@ void main() {
         ).globalColor,
         GlobalColor.green,
       );
-      // Recording while another loop plays: amber (the blend).
+      // Recording while another loop plays: red, the take's own colour.
       expect(
         projectFrame(
           _stateWith(
@@ -321,7 +349,7 @@ void main() {
           ),
           overlay,
         ).globalColor,
-        GlobalColor.amber,
+        GlobalColor.red,
       );
     });
 
@@ -455,15 +483,15 @@ void main() {
       expect(frame.colorFor(PedalButton.track2), ledWhite);
     });
 
-    test('under a fill it reads its state: playing green, recording red', () {
+    test('under a fill it reads its state: armed and recording red', () {
       final frame = projectFrame(
         looper,
         record,
         pressed: const {PedalButton.track1, PedalButton.track2},
         clearFilling: const {PedalButton.track1, PedalButton.track2},
       );
-      expect(frame.isLit(PedalButton.track1), isTrue);
-      expect(frame.colorFor(PedalButton.track1), ledGreen);
+      expect(frame.isOn(PedalButton.track1), isTrue);
+      expect(frame.colorFor(PedalButton.track1), ledRed);
       expect(frame.colorFor(PedalButton.track2), ledRed);
     });
 
@@ -474,7 +502,7 @@ void main() {
         pressed: const {PedalButton.track4},
         clearFilling: const {PedalButton.track4},
       );
-      expect(frame.isLit(PedalButton.track4), isTrue);
+      expect(frame.isOn(PedalButton.track4), isTrue);
       expect(frame.colorFor(PedalButton.track4), ledWhite);
     });
 
@@ -483,6 +511,48 @@ void main() {
         projectFrame(looper, record, clearFilling: const {PedalButton.track1}),
         projectFrame(looper, record),
       );
+    });
+  });
+
+  group('a track waiting to start (SEG-201)', () {
+    LooperState rig({double progress = 0.5}) => _stateWith(
+      _tracksWith([
+        const Track(state: TrackState.playing, lengthFrames: 48000),
+        Track(
+          channel: 1,
+          state: TrackState.stopped,
+          lengthFrames: 48000,
+          wait: TrackWait.start,
+          waitProgress: progress,
+        ),
+      ]),
+    );
+
+    test('reads green with its pill filling, in Record and in Mute', () {
+      for (final mode in [InteractionMode.record, InteractionMode.mute]) {
+        final frame = projectFrame(rig(), ControlState(mode: mode, cursor: 1));
+        expect(frame.trackLeds[1], PedalTrackLed.green, reason: mode.name);
+        expect(frame.queuedButton, PedalButton.track2, reason: mode.name);
+        expect(frame.queuedProgress, 127, reason: mode.name);
+      }
+    });
+
+    test('does not count as parked, and shows no fill in other modes', () {
+      final waiting = _stateWith(
+        _tracksWith(const [
+          Track(
+            state: TrackState.stopped,
+            lengthFrames: 48000,
+            wait: TrackWait.start,
+          ),
+        ]),
+      );
+      expect(isParked(waiting), isFalse);
+      final frame = projectFrame(
+        waiting,
+        const ControlState(mode: InteractionMode.fade),
+      );
+      expect(frame.queuedButton, isNull);
     });
   });
 
@@ -520,7 +590,7 @@ void main() {
       expect(frame.trackLeds[5], PedalTrackLed.red);
       expect(frame.queuedButton, PedalButton.track2);
       expect(frame.queuedProgress, 127);
-      expect(frame.isLit(PedalButton.track2), isTrue);
+      expect(frame.isOn(PedalButton.track2), isTrue);
       expect(frame.colorFor(PedalButton.track2), ledGreen);
       // On the cursor itself the wait wins until the section starts.
       final onCursor = projectFrame(song(), const ControlState(cursor: 1));
@@ -579,7 +649,7 @@ void main() {
       expect(a.queuedProgress, 0);
       final b = projectFrame(
         song(queued: 5),
-        const ControlState(activeBank: 1),
+        const ControlState(activeBank: 1, trackBank: 1),
       );
       expect(b.queuedButton, PedalButton.track2);
     });

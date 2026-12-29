@@ -9,17 +9,21 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart'
     show computerKeyLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:session_repository/session_repository.dart'
     show SessionConversionChange;
 
@@ -37,15 +41,6 @@ class TracksCommands {
 
   /// The host view's build context (blocs, l10n, and semantics are read here).
   final BuildContext context;
-
-  /// Whether any track is currently playing, overdubbing, or recording — the
-  /// predicate the `Space` handler and the Play/Stop All toggle both read.
-  bool anyActive(LooperState state) => state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.state == TrackState.overdubbing ||
-        t.state == TrackState.recording,
-  );
 
   /// Whether any track would actually sound on a play-all: it holds a loop and
   /// is not muted. When false, every loaded track is muted (or there is no
@@ -66,10 +61,13 @@ class TracksCommands {
   }
 
   /// Clears every track — the same whole-rig reset the pedal's CLEAR makes
-  /// (tracks wiped and re-armed, mode back to record, cursor home) — and
-  /// announces it.
+  /// (tracks wiped and re-armed, mode back to record) — and announces it when
+  /// it cleared a take. One that waits for the audio is said by its message.
   void clearAll() {
-    unawaited(context.read<ControlCubit>().clearAll());
+    final control = context.read<ControlCubit>();
+    final before = control.state.clearAllPulse;
+    control.clearAll();
+    if (control.state.clearAllPulse == before) return;
     _announce(context.l10n.a11yAllCleared);
   }
 
@@ -92,18 +90,31 @@ class TracksCommands {
   /// actively capturing — the engine rejects it then, and a screen reader must
   /// never hear "Undone" for a no-op. (An undo tapped in the brief
   /// post-punch-out window is queued engine-side and DOES apply, so it
-  /// announces normally.)
+  /// announces normally.) In Peel it brings back the last peeled layer, as the
+  /// Undo pedal does there.
   void undo(int channel) {
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      final undone = context.l10n.a11yUndone;
+      control.undoPeel(onUndone: () => _announce(undone));
+      return;
+    }
     if (_isCapturing(channel)) return;
     context.read<LooperBloc>().add(LooperUndoPressed(channel));
     _announce(context.l10n.a11yUndone);
   }
 
   /// Redoes the last undone layer on [channel] and announces it (skipped, like
-  /// [undo], while the track is actively capturing).
+  /// [undo], while the track is actively capturing). In Peel the controls run
+  /// it, so a layer it peels again is one the Undo there brings back.
   void redo(int channel) {
     if (_isCapturing(channel)) return;
-    context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    final control = context.read<ControlCubit>();
+    if (control.state.mode == InteractionMode.peel) {
+      control.redo(channel);
+    } else {
+      context.read<LooperBloc>().add(LooperRedoPressed(channel));
+    }
     _announce(context.l10n.a11yRedone);
   }
 
@@ -121,14 +132,19 @@ class TracksCommands {
     final overlay = context.read<ControlCubit>()..toggleMode();
     final l10n = context.l10n;
     _announce(switch (overlay.state.mode) {
-      InteractionMode.record => l10n.a11yModeRecord,
-      InteractionMode.mute => l10n.a11yModeMute,
+      InteractionMode.record => l10n.plateStateRecord,
+      InteractionMode.mute => l10n.plateStateMute,
       InteractionMode.fx => l10n.a11yModeFx,
       InteractionMode.custom => l10n.a11yModeCustom,
       InteractionMode.mixer => l10n.actionModeMixer,
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
       InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.transpose => l10n.actionModeTranspose,
+      InteractionMode.quantize => l10n.loopQuantizeTitle,
+      InteractionMode.tempo => l10n.actionModeTempo,
+      InteractionMode.bounce => l10n.actionModeBounce,
+      InteractionMode.backing => l10n.actionModeBacking,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -139,24 +155,14 @@ class TracksCommands {
 
   /// Announces the state an FX-chain toggle on [channel] lands in.
   ///
-  /// Reads the chain power the bloc's state holds, which the repository
-  /// republishes as soon as any surface flips the chain, so it is the value
-  /// `LooperTrackChainToggled`'s handler then negates.
-  ///
-  /// Call BEFORE dispatching: the event is queued, so this reads the
-  /// pre-flip value either way, and announcing its negation is the landing
-  /// state. Shared by the number keys and the track tiles so the two cannot
-  /// drift.
+  /// Reads the track's effects as the bloc's state holds them, before the
+  /// toggle, and announces what it lands in.
   void announceFxChainToggle(int channel) {
-    final enabled =
-        context
-            .read<LooperBloc>()
-            .state
-            .tracks
-            .where((track) => track.channel == channel)
-            .firstOrNull
-            ?.chainEnabled ??
-        true;
+    final state = context.read<LooperBloc>().state;
+    final track = state.tracks
+        .where((track) => track.channel == channel)
+        .firstOrNull;
+    final enabled = track == null || trackEffectsOn(track, state.fxHeld);
     _announce(
       enabled
           ? context.l10n.a11yTrackFxChainOff
@@ -282,11 +288,16 @@ class TracksCommands {
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
         mode == InteractionMode.speed ||
+        mode == InteractionMode.transpose ||
+        mode == InteractionMode.quantize ||
+        mode == InteractionMode.tempo ||
+        mode == InteractionMode.bounce ||
+        mode == InteractionMode.backing ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
       if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.keyM) {
-        overlay.setMode(InteractionMode.record);
+        overlay.exitMode();
         return KeyEventResult.handled;
       }
       // Let focused Material controls activate through the ancestor Shortcuts.
@@ -309,14 +320,14 @@ class TracksCommands {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyG) {
-      unawaited(openFx());
+      unawaited(openSound());
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {
       // Mirror the on-screen toggle: stop when active, otherwise play — but
       // only when something would actually sound. Swallow the key regardless
       // so a blocked play does not beep.
-      final active = anyActive(bloc.state);
+      final active = bloc.state.isPlaying;
       if (active || anyPlayable(bloc.state)) {
         togglePlayAll(playing: active);
       }
@@ -326,7 +337,15 @@ class TracksCommands {
       clearAll();
       return KeyEventResult.handled;
     }
+    final fxInputs =
+        mode == InteractionMode.fx &&
+        overlay.state.footFx.domain == FootMixerDomain.inputs;
     if (key == LogicalKeyboardKey.keyB) {
+      // Bank's press on FX mode's Inputs turns their page.
+      if (fxInputs) {
+        overlay.nextFootFxPage();
+        return KeyEventResult.handled;
+      }
       final nextBank = overlay.state.activeBank == 0 ? 1 : 0;
       // Reveals the other bank and keeps the selection — the pedal BANK
       // footswitch semantics, via the same intent (#1960).
@@ -352,12 +371,21 @@ class TracksCommands {
     // they also toggle mute on that track; in FX mode they are the keyboard
     // twin of the FX face's track switches: key N is switch ((N-1) % 4) + 1
     // in bank (N-1) ~/ 4, and runs that switch's FX binding there (#1229
-    // review L2). An unbound switch toggles the track's own chain, dispatched
-    // through the bloc so it persists the chain envelope exactly as the FX
-    // dock does.
+    // review L2). An unbound switch toggles the track's effects, as its
+    // footswitch does.
     final digit = _digitOf(key);
     if (digit != null) {
       final channel = digit - 1;
+      // On FX mode's Inputs, 1–4 are the four track pedals over the page in
+      // view, and the selected track stays.
+      if (fxInputs) {
+        if (channel < ControlState.tracksPerBank) {
+          overlay.activateFootFxPedal(
+            PedalButton.values[PedalButton.track1.index + channel],
+          );
+        }
+        return KeyEventResult.handled;
+      }
       if (channel <= 7) {
         overlay.selectTrack(channel); // moves the cursor and reveals its bank
         switch (mode) {
@@ -369,19 +397,27 @@ class TracksCommands {
             final button =
                 PedalButton.values[PedalButton.track1.index + channel % 4];
             final bank = channel ~/ ControlState.tracksPerBank;
-            if (overlay.state.bindings.lookup(button, bank: bank) != null) {
+            // A chain held off for room is refused with a notice there.
+            final held = fxChainsWith(
+              bloc.state,
+              FxAddress(stage: FxStage.track, index: channel),
+            ).any(bloc.state.fxHeld.contains);
+            if (held ||
+                overlay.state.bindings.lookup(button, bank: bank) != null) {
               overlay.activateFootFxPedal(button);
               break;
             }
-            // The bloc resolves the flip against the repository's remembered
-            // intent — deriving it here from the polled snapshot would read a
-            // missing channel as "off" and dispatch enable forever.
             announceFxChainToggle(channel);
-            bloc.add(LooperTrackChainToggled(channel));
+            overlay.toggleTrackChain(channel);
           case InteractionMode.mixer:
           case InteractionMode.fade:
           case InteractionMode.reverse:
           case InteractionMode.speed:
+          case InteractionMode.transpose:
+          case InteractionMode.quantize:
+          case InteractionMode.tempo:
+          case InteractionMode.bounce:
+          case InteractionMode.backing:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -408,10 +444,7 @@ class TracksCommands {
           (t) => t.channel == selected,
           orElse: () => const Track(),
         );
-        final playing =
-            track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing ||
-            track.state == TrackState.recording;
+        final playing = track.isActive;
         bloc.add(
           playing ? LooperStopPressed(selected) : LooperPlayPressed(selected),
         );
@@ -448,8 +481,18 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   final session = state.droppedAudio == DroppedAudio.undoable
       ? context.read<SessionCubit>()
       : null;
+  // First, so the outcome goes up over it and this is said whole after it: a
+  // detailed message another one covers waits its turn.
+  final keptApart = sessionKeptApartNotice(state);
+  if (keptApart != null) notices.show(keptApart);
+  if (state.status == SessionStatus.failure &&
+      state.error == SessionError.saveFailed) {
+    unawaited(_showSaveFailed(notices, context.read<StorageCubit>(), state));
+    return;
+  }
   final notice = sessionOutcomeNotice(
     state,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {
@@ -460,14 +503,49 @@ void showSessionOutcome(BuildContext context, SessionState state) {
   if (notice != null) notices.show(notice);
 }
 
+/// Says that a save failed at once, and that Internal is nearly full with it
+/// (SEG-174). Its space is read on occasions only, so it is read now, and the
+/// message still on screen is said again when the reading changes it.
+Future<void> _showSaveFailed(
+  NoticesCubit notices,
+  StorageCubit storage,
+  SessionState state,
+) async {
+  final low = storage.state.lowInternalSpace;
+  final notice = sessionOutcomeNotice(state, lowInternalSpace: low)!;
+  notices.show(notice);
+  await storage.refresh();
+  if (notices.isClosed || storage.state.lowInternalSpace == low) return;
+  if (!identical(notices.state.message?.notice, notice)) return;
+  notices.show(sessionOutcomeNotice(state, lowInternalSpace: !low)!);
+}
+
+/// The message for an action that left the outgoing session as it was, since
+/// the rig held less audio, and saved the rig as a session of its own
+/// (SEG-138), or null when it did not. A message of its own beside the
+/// outcome's, so neither takes the other's room.
+Notice? sessionKeptApartNotice(SessionState state) {
+  final apart = state.savedApart;
+  if (apart == null) return null;
+  return Notice(
+    id: AppNoticeId.sessionKeptApart,
+    title: (l10n) => l10n.sessionKeptApart(apart.session, apart.changes),
+    detailed: true,
+  );
+}
+
 /// The message for a settled session action, or null when the outcome is
 /// shown elsewhere (the Library's own result, a boot recovery).
 ///
 /// A Save that dropped the open session's audio (SEG-110) says so, with
-/// [undoDroppedAudio] as its Undo while the takes can still come back.
+/// [undoDroppedAudio] as its Undo while the takes can still come back. With
+/// [holdsBounce], a Save says that a Bounce's Undo and Redo stay out of it. A
+/// failed save says with [lowInternalSpace] that Internal is nearly full.
 Notice? sessionOutcomeNotice(
   SessionState state, {
+  bool holdsBounce = false,
   VoidCallback? undoDroppedAudio,
+  bool lowInternalSpace = false,
 }) {
   Notice confirm(NoticeText title, {NoticeText? body}) => Notice(
     id: AppNoticeId.session,
@@ -484,6 +562,8 @@ Notice? sessionOutcomeNotice(
         body: body,
         action: action,
       );
+  String notKept(AppLocalizations l10n) => l10n.sessionSavedBounceNotKept;
+  final bounceNotKept = holdsBounce ? notKept : null;
   final name = state.currentSessionName ?? '';
   switch (state.status) {
     case SessionStatus.success:
@@ -506,11 +586,14 @@ Notice? sessionOutcomeNotice(
                 : null,
           );
         case SessionOutcome.saved:
-          return confirm((l10n) => l10n.sessionSaved);
+          return confirm((l10n) => l10n.sessionSaved, body: bounceNotKept);
         // A quick Save with no open session names the session itself (plan
         // D4); the message says which name it took.
         case SessionOutcome.savedAs:
-          return confirm((l10n) => l10n.sessionSavedAs(name));
+          return confirm(
+            (l10n) => l10n.sessionSavedAs(name),
+            body: bounceNotKept,
+          );
         case SessionOutcome.loaded:
           final conversion = state.conversion;
           if (conversion == null) {
@@ -528,7 +611,9 @@ Notice? sessionOutcomeNotice(
           return refuse((l10n) => l10n.sessionTrackNamesNotSaved);
         // A New session asked by foot had no sheet to say the session stays
         // (19/02), so the stage says it, when a session was saved.
-        case SessionOutcome.newLoop when state.keptSessionName != null:
+        // [sessionKeptApartNotice] says it when the rig was saved apart.
+        case SessionOutcome.newLoop
+            when state.keptSessionName != null && state.savedApart == null:
           final kept = state.keptSessionName!;
           return Notice(
             id: AppNoticeId.session,
@@ -582,9 +667,16 @@ Notice? sessionOutcomeNotice(
           loadFailed,
           body: (l10n) => l10n.sessionLoadModeMismatch,
         ),
+        SessionError.audioDamaged => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadAudioDamaged,
+        ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,
         SessionError.busy => refuse((l10n) => l10n.operationBusy(busy)),
+        SessionError.saveFailed when lowInternalSpace => refuse(
+          (l10n) => l10n.sessionSaveFailedLowSpace,
+        ),
         SessionError.saveFailed => refuse((l10n) => l10n.librarySaveFailed),
         SessionError.currentSessionProtected => refuse(
           (l10n) => l10n.libraryDeleteCurrentRefused,
@@ -601,6 +693,9 @@ Notice? sessionOutcomeNotice(
         SessionError.templateDoesNotFit => refuse(
           (l10n) => l10n.sessionTemplateDoesNotFit,
         ),
+        SessionError.templateInputsChanged => refuse(
+          (l10n) => l10n.sessionTemplateInputsChanged,
+        ),
         // The new session started all the same, so a foot's New session still
         // says which session it kept.
         SessionError.newLoopNotSaved => refuse(
@@ -610,11 +705,14 @@ Notice? sessionOutcomeNotice(
             null => null,
           },
         ),
-        // nameCollision is answered inside the Library's name sheet; here it
-        // falls back to the generic error. corruptLayers is a rare
-        // corrupt/foreign-bundle refusal: the generic message, carrying the
-        // exception's own description, is enough.
+        SessionError.corruptLayers when target != null => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLayersUnreadable(target),
+        ),
+        // A taken name is answered inside the Library's name sheet; here it
+        // falls back to the generic error.
         SessionError.nameCollision ||
+        SessionError.folderNameCollision ||
         SessionError.corruptLayers ||
         SessionError.unknown ||
         null => refuse((l10n) => l10n.sessionErrorGeneric(details)),
@@ -662,9 +760,9 @@ void onPerformanceArmRefusedWhileFinishing(
   );
 }
 
-/// Reacts to a settled [PerformanceRecorderCubit] transition: opens the
-/// completion sheet when a capture finishes, or says in the top bar why a
-/// capture did not start or was not kept. Boot-time crash salvage opens
+/// Reacts to a settled [PerformanceRecorderCubit] transition: says in the
+/// band that a take was saved, or why a take did not start or was not
+/// kept. Boot-time crash salvage opens
 /// nothing here: it recovers silently in the repository (D-SALVAGE, #679);
 /// only a press refused while it runs is answered (#1633).
 /// Wired as the `TracksView`'s performance [BlocListener].
@@ -677,15 +775,34 @@ void onPerformanceRecorderState(
     NoticeTone tone = NoticeTone.warning,
     NoticeText? body,
     NoticeAction? action,
-  }) => context.read<NoticesCubit>().show(
-    Notice(
-      id: AppNoticeId.performance,
-      tone: tone,
-      title: title,
-      body: body,
-      action: action,
-    ),
-  );
+    bool detailed = false,
+    bool explains = false,
+    bool delivered = false,
+  }) {
+    // The stage can be gone by the time a held notice shows.
+    final notices = context.read<NoticesCubit>();
+    final hold = context.read<SavedNoticeHold>();
+    void show() => notices.show(
+      Notice(
+        id: AppNoticeId.performance,
+        tone: tone,
+        title: title,
+        body: body,
+        action: action,
+        detailed: detailed,
+        explains: explains,
+      ),
+    );
+    // What is said about a delivered take waits until the band's pill has
+    // gone (SEG-242); any other says itself now, after a held one.
+    if (delivered) {
+      hold.show(show);
+    } else {
+      hold.flush();
+      show();
+    }
+  }
+
   // A refused arm has to say so. Silently doing nothing is indistinguishable
   // from a dead control, and the operator would simply press again (#640).
   if (state is PerformanceRecorderIdle && state.lowDiskBlocked) {
@@ -724,7 +841,10 @@ void onPerformanceRecorderState(
       (l10n) => switch (takeFailed) {
         PerformanceTakeFailure.notSaved => l10n.perfTakeNotSaved,
         PerformanceTakeFailure.notFinished => l10n.perfTakeNotFinished,
+        PerformanceTakeFailure.driveLost => l10n.perfStoppedVolumeLost,
       },
+      // Said after the Power screen too, if that is up.
+      explains: true,
     );
     return;
   }
@@ -747,44 +867,58 @@ void onPerformanceRecorderState(
     );
     return;
   }
-  // Entering Rendering opens the dialog on its rendering face; entering
-  // Completed opens it for a capture the operator hid (or one whose render
-  // was instant). While it is already up it morphs in place — the show
-  // function refuses to stack a second copy.
-  // A take that stopped on its own (#1767) stopped with nobody there: no
-  // dialog waits for them; PerformanceAutoStopNotice tells them when they
-  // come back.
-  // A take an Open or a New session ended (#1229, #1910) is not drawn over the
-  // new session either: the stage says it was saved once it is delivered.
-  // One that did not come out whole, or that dropped frames, still opens
-  // the dialog, which is where the player reads what is wrong with it.
-  if (state is PerformanceRecorderRendering) {
-    if (!state.stoppedOnItsOwn && !state.endedBySessionChange) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
+  // While a take is written the band's timer says so (SEG-232); nothing
+  // opens over the stage.
+  if (state is! PerformanceRecorderCompleted) return;
+  if (state.discarded) {
+    say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
     return;
   }
-  if (state is PerformanceRecorderCompleted) {
-    if (state.discarded) {
-      say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
-    } else if (state.endedBySessionChange &&
-        state.result is PerformanceRecordDone &&
-        !state.hadGlitch) {
-      context.read<NoticesCubit>().show(
-        Notice(
-          id: AppNoticeId.performance,
-          tone: NoticeTone.success,
-          title: (l10n) => l10n.perfSavedBySessionChange,
-          body: (l10n) => l10n.perfSavedFindInLibrary,
-          // Kept: the session's own notice arrives around the same time
-          // and would otherwise replace it unread.
-          detailed: true,
-        ),
-      );
-    } else if (!perfStoppedOnItsOwn(state.result)) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
-  }
+  final result = state.result;
+  // A take that stopped on its own is said when the player is back
+  // (PerformanceAutoStopNotice).
+  if (result == null || result is PerformanceRecordStoppedEarly) return;
+  // Saved (`Performance recording: saved`): the take's length and tracks,
+  // and the way to the Library, where it is renamed or deleted. One that
+  // did not come out whole, or that dropped frames, says that instead.
+  final duration = state.duration;
+  final recorded = {for (final t in state.tracks) ?t.group}.length;
+  say(
+    (l10n) => switch (result) {
+      PerformanceRecordPartial() => l10n.perfPartial,
+      _ when state.hadGlitch => l10n.perfCaptureGlitch,
+      _ => l10n.perfSaved,
+    },
+    tone: result is PerformanceRecordDone && !state.hadGlitch
+        ? NoticeTone.success
+        : NoticeTone.warning,
+    body: duration == null
+        ? null
+        : (l10n) => perfSavedFacts(l10n, duration, recorded),
+    action: NoticeAction(
+      label: (l10n) => l10n.stageLibrary,
+      onPressed: () => unawaited(openLibrary(recording: result.path)),
+    ),
+    // Kept until read: an Open or New session's own notice arrives around
+    // the same time and would replace it unread, and a take that did not
+    // come out whole has to be seen.
+    detailed:
+        state.endedBySessionChange ||
+        result is! PerformanceRecordDone ||
+        state.hadGlitch,
+    delivered: true,
+  );
+}
+
+/// `6:12 · 4 tracks`: how long a saved take ran, `1:15:04` past the hour,
+/// and the looper tracks it recorded, when it recorded any.
+String perfSavedFacts(AppLocalizations l10n, Duration duration, int tracks) {
+  final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+  final length = duration.inHours > 0
+      ? '${duration.inHours}:'
+            '${(duration.inMinutes % 60).toString().padLeft(2, '0')}:$seconds'
+      : '${duration.inMinutes}:$seconds';
+  return tracks == 0 ? length : l10n.perfSavedFacts(length, tracks);
 }
 
 /// Try again on the notice that says [count] takes could not be recovered

@@ -8,12 +8,12 @@
   "dictionaryDefinitions": [
     {
       "name": "vgv_allowed",
-      "path": "https://raw.githubusercontent.com/verygoodopensource/very_good_dictionaries/main/allowed.txt",
+      "path": "./cspell/allowed.txt",
       "description": "Allowed VGV Spellings"
     },
     {
       "name": "vgv_forbidden",
-      "path": "https://raw.githubusercontent.com/verygoodopensource/very_good_dictionaries/main/forbidden.txt",
+      "path": "./cspell/forbidden.txt",
       "description": "Forbidden VGV Spellings"
     }
   ],
@@ -55,6 +55,7 @@
     "midlap",
     "sdfs",
     "Autogain",
+    "Aeros",
     "Behringer",
     "pthread",
     "relock",
@@ -567,6 +568,7 @@
     "hostsample",
     "hotplug",
     "hotspot",
+    "hwmon",
     "hwsync",
     "hypot",
     "identificados",
@@ -1226,6 +1228,7 @@
     "uapi",
     "UART",
     "udevadm",
+    "veml",
     "udevd",
     "ulps",
     "unacked",
@@ -1521,6 +1524,7 @@
     "oversamplers",
     "coefs",
     "GLES",
+    "multiband",
     "multisampled",
     "debugfs",
     "EVIOCGNAME",

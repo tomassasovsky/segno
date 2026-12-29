@@ -5,11 +5,11 @@ import 'package:segno/looper/model/owned_setting.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// An Audio & tempo Loop setting (#1179): a default and eight track
-/// overrides, one stored nullable bool each, confirmed by one callback
-/// receipt for the whole vector. The two families differ only in their
-/// stored keys, their repository vector and their default.
-sealed class _InheritFamily<T extends Object>
-    implements SettingsFamily<InheritSnapshot<T>, bool?> {
+/// overrides, one stored nullable scalar [S] each, confirmed by one callback
+/// receipt for the whole vector. The families differ only in their stored
+/// keys and scalar, their repository vector and their default.
+sealed class _InheritFamily<T extends Object, S extends Object>
+    implements SettingsFamily<InheritSnapshot<T>, S?> {
   const new(this._repository, this._settings);
 
   final LooperRepository _repository;
@@ -19,11 +19,11 @@ sealed class _InheritFamily<T extends Object>
   T get absentDefault;
 
   /// The stored scalar for [value], and back.
-  bool encode(T value);
-  T decode({required bool stored});
+  S encode(T value);
+  T decode(S stored);
 
-  Future<bool?> read(int? channel);
-  Future<void> write(int? channel, {required bool? stored});
+  Future<S?> read(int? channel);
+  Future<void> write(int? channel, S? stored);
 
   EngineResult requestVector(T defaultValue, Map<int, T> overrides);
 
@@ -37,15 +37,15 @@ sealed class _InheritFamily<T extends Object>
       value.trackOverrides.keys.every((channel) => channel >= 0 && channel < 8);
 
   @override
-  Future<bool?> readCheckpoint(Object? address) =>
+  Future<S?> readCheckpoint(Object? address) =>
       read((address! as AudioTempoAddress).channel);
 
   @override
-  Future<void> writeCheckpoint(Object? address, bool? checkpoint) =>
-      write((address! as AudioTempoAddress).channel, stored: checkpoint);
+  Future<void> writeCheckpoint(Object? address, S? checkpoint) =>
+      write((address! as AudioTempoAddress).channel, checkpoint);
 
   @override
-  bool? checkpointOf(InheritSnapshot<T> durable, Object? address, bool? _) {
+  S? checkpointOf(InheritSnapshot<T> durable, Object? address, S? _) {
     final value = durable.at(address! as AudioTempoAddress);
     return value == null ? null : encode(value);
   }
@@ -69,21 +69,21 @@ sealed class _InheritFamily<T extends Object>
 
   /// An absent default restores [absentDefault]; an absent track inherits.
   @override
-  InheritSnapshot<T> restoreValue(Map<Object?, bool?> checkpoints) {
+  InheritSnapshot<T> restoreValue(Map<Object?, S?> checkpoints) {
     final stored = checkpoints[const AudioTempoAddress.defaults()];
     return InheritSnapshot(
-      defaultValue: stored == null ? absentDefault : decode(stored: stored),
+      defaultValue: stored == null ? absentDefault : decode(stored),
       trackOverrides: {
         for (var channel = 0; channel < 8; channel++)
-          if (checkpoints[AudioTempoAddress.track(channel)] case final bool v)
-            channel: decode(stored: v),
+          if (checkpoints[AudioTempoAddress.track(channel)] case final S v)
+            channel: decode(v),
       },
     );
   }
 
   /// Removing the key restores the default or inheritance.
   @override
-  bool? repair(Object? address) => null;
+  S? repair(Object? address) => null;
 
   @override
   InheritSnapshot<T> get durable {
@@ -114,7 +114,7 @@ sealed class _InheritFamily<T extends Object>
 /// Follow tempo: whether a song-tempo change retimes a track (true) or it
 /// keeps its recorded speed. An absent default is On (E15): the page that
 /// turns it off ships with it.
-final class FollowTempoFamily extends _InheritFamily<bool> {
+final class FollowTempoFamily extends _InheritFamily<bool, bool> {
   /// Binds the family to its repository receipt and its stored keys.
   const new({
     required LooperRepository repository,
@@ -131,14 +131,14 @@ final class FollowTempoFamily extends _InheritFamily<bool> {
   bool encode(bool value) => value;
 
   @override
-  bool decode({required bool stored}) => stored;
+  bool decode(bool stored) => stored;
 
   @override
   Future<bool?> read(int? channel) =>
       _settings.readFollowTempoCheckpoint(channel: channel);
 
   @override
-  Future<void> write(int? channel, {required bool? stored}) =>
+  Future<void> write(int? channel, bool? stored) =>
       _settings.restoreFollowTempoCheckpoint(channel: channel, follow: stored);
 
   @override
@@ -178,7 +178,7 @@ final class FollowTempoFamily extends _InheritFamily<bool> {
 
 /// Pitch: what a retime does to a following track's pitch. Stored as
 /// whether it follows the speed; an absent default is Unchanged.
-final class PitchModeFamily extends _InheritFamily<PitchMode> {
+final class PitchModeFamily extends _InheritFamily<PitchMode, bool> {
   /// Binds the family to its repository receipt and its stored keys.
   const new({
     required LooperRepository repository,
@@ -195,7 +195,7 @@ final class PitchModeFamily extends _InheritFamily<PitchMode> {
   bool encode(PitchMode value) => value == PitchMode.followsSpeed;
 
   @override
-  PitchMode decode({required bool stored}) =>
+  PitchMode decode(bool stored) =>
       stored ? PitchMode.followsSpeed : PitchMode.unchanged;
 
   @override
@@ -203,7 +203,7 @@ final class PitchModeFamily extends _InheritFamily<PitchMode> {
       _settings.readPitchFollowsSpeedCheckpoint(channel: channel);
 
   @override
-  Future<void> write(int? channel, {required bool? stored}) =>
+  Future<void> write(int? channel, bool? stored) =>
       _settings.restorePitchFollowsSpeedCheckpoint(
         channel: channel,
         followsSpeed: stored,
@@ -241,4 +241,83 @@ final class PitchModeFamily extends _InheritFamily<PitchMode> {
 
   @override
   EngineResult recover() => _repository.recoverPitchModeSettings();
+}
+
+/// Quantize (SEG-306): the note value a recorded loop's notes move to and how
+/// far. Stored as `LoopQuantize.code`; an absent default is Off.
+final class LoopQuantizeFamily extends _InheritFamily<LoopQuantize, int> {
+  /// Binds the family to its repository receipt and its stored keys.
+  const new({
+    required LooperRepository repository,
+    required SettingsRepository settings,
+  }) : super(repository, settings);
+
+  @override
+  OwnedSetting get key => OwnedSetting.loopQuantize;
+
+  @override
+  LoopQuantize get absentDefault => LoopQuantize.off;
+
+  @override
+  bool validate(InheritSnapshot<LoopQuantize> value) =>
+      super.validate(value) &&
+      value.defaultValue.isValid &&
+      value.trackOverrides.values.every((setting) => setting.isValid);
+
+  @override
+  int encode(LoopQuantize value) => value.code;
+
+  @override
+  LoopQuantize decode(int stored) =>
+      LoopQuantize.fromCode(stored) ??
+      (throw FormatException('unknown Quantize code: $stored'));
+
+  /// Throws for a code no setting has, so Retry repairs it.
+  @override
+  Future<int?> read(int? channel) async {
+    final code = await _settings.readLoopQuantizeCheckpoint(channel: channel);
+    if (code != null) decode(code);
+    return code;
+  }
+
+  @override
+  Future<void> write(int? channel, int? stored) =>
+      _settings.restoreLoopQuantizeCheckpoint(channel: channel, code: stored);
+
+  @override
+  EngineResult requestVector(
+    LoopQuantize defaultValue,
+    Map<int, LoopQuantize> overrides,
+  ) => _repository.setLoopQuantizeSettings(
+    defaultValue: defaultValue,
+    trackOverrides: overrides,
+  );
+
+  @override
+  ({LoopQuantize defaultValue, Map<int, LoopQuantize> overrides})
+  get restartIntent {
+    final intent = _repository.loopQuantizeRestartIntent;
+    return (
+      defaultValue: intent.defaultValue,
+      overrides: intent.trackOverrides,
+    );
+  }
+
+  @override
+  InheritSnapshot<LoopQuantize> get live => InheritSnapshot(
+    defaultValue: _repository.defaultLoopQuantize,
+    trackOverrides: _repository.trackLoopQuantizeOverrides,
+  );
+
+  @override
+  bool get recoveryRequired => _repository.loopQuantizeRecoveryRequired;
+
+  @override
+  Stream<EngineResult> get failures => _repository.loopQuantizeFailures;
+
+  @override
+  Future<EngineResult> settle() => _repository.settleLoopQuantize();
+
+  @override
+  EngineResult recover() => _repository.recoverLoopQuantizeSettings();
 }

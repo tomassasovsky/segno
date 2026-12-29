@@ -8,7 +8,11 @@
 library;
 
 export 'src/drive_export.dart'
-    show DriveExportCancelled, DriveExportFile, DriveExportPlan;
+    show
+        DriveExportCancelled,
+        DriveExportFile,
+        DriveExportPlan,
+        DriveExportProgress;
 export 'src/models/conflict_policy.dart' show ConflictPolicy, NameConflict;
 export 'src/models/eject_outcome.dart'
     show

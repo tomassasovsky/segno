@@ -36,9 +36,10 @@ final class RefreshSessionsCommand extends SessionCommand {
 /// What the console's controls and its sessions share, so neither the
 /// control layer nor the session layer calls the other.
 ///
-/// - The signal that a session loaded ([sessionLoaded]) and the release of
-///   every held momentary before a session transition ([releaseHeld]),
-///   which the session layer sends and the control layer follows ([follow]).
+/// - The signals that a session loaded ([sessionLoaded]) and that the one
+///   loaded is a new session ([newSessionStarted]), and the release of every
+///   held momentary before a session transition ([releaseHeld]), which the
+///   session layer sends and the control layer follows ([follow]).
 /// - The session commands a control sends ([commands]), which the session
 ///   layer follows.
 ///
@@ -53,15 +54,17 @@ class SessionControls {
   final _followers = <_Follower>[];
   final _commands = StreamController<SessionCommand>.broadcast(sync: true);
 
-  /// Follows each session load with [loaded] and each release of held
-  /// momentaries with [release]. The control layer follows from its
+  /// Follows each session load with [loaded], each new session with
+  /// [newSession] after its load, and each release of held momentaries with
+  /// [release]. The control layer follows from its
   /// constructor and calls the returned function when it closes, which stops
   /// following.
   void Function() follow({
     required void Function() loaded,
     required void Function() release,
+    void Function()? newSession,
   }) {
-    final follower = _Follower(loaded, release);
+    final follower = _Follower(loaded, release, newSession);
     _followers.add(follower);
     return () => _followers.remove(follower);
   }
@@ -71,6 +74,14 @@ class SessionControls {
   void sessionLoaded() {
     for (final follower in [..._followers]) {
       follower.loaded();
+    }
+  }
+
+  /// Tells the followers the session just loaded is a new one. A follower's
+  /// throw reaches the caller.
+  void newSessionStarted() {
+    for (final follower in [..._followers]) {
+      follower.newSession?.call();
     }
   }
 
@@ -93,8 +104,9 @@ class SessionControls {
 
 /// One follower of the session loads and the releases.
 final class _Follower {
-  new(this.loaded, this.release);
+  new(this.loaded, this.release, this.newSession);
 
   final void Function() loaded;
   final void Function() release;
+  final void Function()? newSession;
 }

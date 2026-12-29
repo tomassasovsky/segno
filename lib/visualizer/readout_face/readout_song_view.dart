@@ -75,11 +75,16 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final length = readoutLength(
+      l10n,
+      bars: section.bars,
+      beats: section.beats,
+    );
     final color = now || next
-        ? StagePalette.ink
+        ? context.stagePalette.ink
         : done
-        ? ReadoutPalette.faint
-        : StagePalette.muted;
+        ? context.readoutPalette.faint
+        : context.stagePalette.muted;
     final tag = now && barsLeft > 0
         ? l10n.readoutSectionBarsLeft(barsLeft)
         : next
@@ -97,20 +102,30 @@ class _Section extends StatelessWidget {
               readoutTrackName(l10n, section),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: readoutText(40, color: color, weight: FontWeight.w700),
+              style: readoutText(
+                context,
+                40,
+                color: color,
+                weight: FontWeight.w700,
+              ),
             ),
           ),
-          if (section.bars > 0)
+          if (length != null)
             AppText(
-              l10n.stageBarsFigure(section.bars),
-              style: readoutText(26, color: StagePalette.muted),
+              length,
+              style: readoutText(
+                context,
+                26,
+                color: context.stagePalette.muted,
+              ),
             ),
           if (tag != null)
             AppText(
               tag,
               style: readoutText(
+                context,
                 26,
-                color: ReadoutPalette.playing,
+                color: context.readoutPalette.playing,
                 weight: FontWeight.w700,
               ),
             ),
@@ -123,7 +138,7 @@ class _Section extends StatelessWidget {
         key: key,
         height: 84,
         child: ReadoutDashedBox(
-          color: ReadoutPalette.playing,
+          color: context.readoutPalette.playing,
           radius: 14,
           child: row,
         ),
@@ -133,10 +148,12 @@ class _Section extends StatelessWidget {
       key: key,
       height: 84,
       decoration: BoxDecoration(
-        color: now ? ReadoutPalette.sectionNow : null,
+        color: now ? context.readoutPalette.sectionNow : null,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: now ? ReadoutPalette.playing : ReadoutPalette.tileEdge,
+          color: now
+              ? context.readoutPalette.playing
+              : context.readoutPalette.tileEdge,
           width: now ? 3 : 2,
         ),
       ),

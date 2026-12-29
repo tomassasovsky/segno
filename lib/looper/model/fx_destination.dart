@@ -108,17 +108,6 @@ class FxDestination extends Equatable {
   bool get isAllTracks =>
       kind == FxDestinationKind.recordedTrack && index == allTracksIndex;
 
-  /// Whether this destination's placement is the player's to choose.
-  ///
-  /// Live inputs and individual recorded tracks or parts carry the Pre/Post
-  /// switch; All tracks and the outputs omit it because their stage is fixed
-  /// after their respective mixes (accepted design, FX 4).
-  bool get placementIsEditable => switch (kind) {
-    FxDestinationKind.liveInput => true,
-    FxDestinationKind.recordedTrack => !isAllTracks,
-    FxDestinationKind.output => false,
-  };
-
   /// Which placement a NEW instance takes here: inputs default Pre, recorded
   /// destinations default Post, and the fixed stages resolve to Post.
   FxPlacement get defaultPlacement =>

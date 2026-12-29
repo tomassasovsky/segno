@@ -10,6 +10,7 @@ void main() {
         ..follow(
           loaded: () => heard.add('loaded'),
           release: () => heard.add('release'),
+          newSession: () => heard.add('new session'),
         )
         ..commands.listen(
           (command) => heard.add(switch (command) {
@@ -21,12 +22,21 @@ void main() {
         )
         ..releaseHeld()
         ..sessionLoaded()
+        ..newSessionStarted()
         ..command(const NewSessionCommand())
         ..command(const SaveSessionCommand())
         ..command(const OpenSessionCommand('a'))
         ..command(const RefreshSessionsCommand());
 
-      expect(heard, ['release', 'loaded', 'new', 'save', 'open a', 'refresh']);
+      expect(heard, [
+        'release',
+        'loaded',
+        'new session',
+        'new',
+        'save',
+        'open a',
+        'refresh',
+      ]);
     });
 
     test('a send with no follower does nothing, and is not kept for a '

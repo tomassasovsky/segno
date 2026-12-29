@@ -20,6 +20,7 @@ class ControlState extends Equatable {
     this.pedalSetupRuntimeUnsaved = false,
     this.footMixer = const FootMixerSelection(),
     this.footMixerFailure = 0,
+    this.footFx = const FootMixerSelection(),
     this.footFade = const FootFadeSelection(),
     this.footFadeFailure = 0,
     this.footFadeRefusedEmpty = 0,
@@ -27,12 +28,29 @@ class ControlState extends Equatable {
     this.footReverseRefusedEmpty = 0,
     this.footSpeedFailure = 0,
     this.footSpeedRefusedEmpty = false,
+    this.footTranspose = const FootTransposeSelection(),
+    this.footTransposeFailure = 0,
+    this.footTransposeRefusal = FootTransposeRefusal.busy,
+    this.footQuantize = const FootQuantizeSelection(),
+    this.footQuantizeFailure = 0,
+    this.footQuantizeRefusal = FootQuantizeRefusal.select,
+    this.footTempoFailure = 0,
+    this.footTempoRefusal = FootTempoRefusal.busy,
+    this.footTempoRefusedClear = false,
+    this.footBounce = const FootBounceSelection(),
+    this.footBounceNotices = 0,
+    this.footBounceNotice = FootBounceNotice.failed,
+    this.footBounceNoticeTrack = 0,
+    this.footBackingPage = 0,
+    this.footBackingFailures = 0,
+    this.footBackingFailure,
+    this.footPeeled = const [],
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
+    this.trackClearHold = TrackClearHold.none,
     this.assignedActionFailure = 0,
     this.assignedActionRefusal,
-    this.assignedActionLowDisk = false,
     this.footTuner = const FootTunerSelection(),
     this.footSessions = const FootSessionsSelection(),
     this.sessionCatalogue = const FootSessionCatalogue(),
@@ -40,7 +58,9 @@ class ControlState extends Equatable {
     this.footTunerFailure = 0,
     this.footTunerRefusal = FootTunerRefusal.armFailed,
     this.pendingHolds = const <PedalButton>{},
-    this.holdThreshold = const Duration(milliseconds: 800),
+    this.firedHold,
+    this.holdFirings = 0,
+    this.holdTime = PedalHoldTime.medium,
     this.footFxFailure = 0,
     this.footFxRefusal = FootFxRefusal.unavailable,
     this.fxSwitches = const <PedalButton, FxSwitchReading>{},
@@ -48,14 +68,17 @@ class ControlState extends Equatable {
     this.fxStopChangeNotice = false,
     this.footLengthFailure = 0,
     this.footLengthRefusal = FootLengthRefusal.failed,
-    this.footLengthOutcome = FootLengthOutcome.none,
     this.cursor = 0,
     this.activeBank = 0,
+    this.trackBank = 0,
+    this.customBank = 0,
     this.excluded = const <int>{},
     this.parkedResume = const <int>{},
     this.globalBindings = PedalBindingSet.empty,
     this.heldMomentary = const <PedalBindingKey>{},
     this.clearAllPulse = 0,
+    this.clearAllSessionRefusals = 0,
+    this.performanceToggleRequest = 0,
     this.midiMappings = MidiMappingSet.empty,
     this.midiControlEnabled = true,
     this.midiLoaded = false,
@@ -139,6 +162,10 @@ class ControlState extends Equatable {
   /// Repeated failed Mixer mute actions notify the current flow once each.
   final int footMixerFailure;
 
+  /// What FX mode's track pedals show: Tracks, whose page is [activeBank], or
+  /// a page of Inputs. Its channel is unused.
+  final FootMixerSelection footFx;
+
   /// Transient Fade time selection; the visible bank is [activeBank].
   final FootFadeSelection footFade;
 
@@ -166,6 +193,67 @@ class ControlState extends Equatable {
   /// recorded track to apply to.
   final bool footSpeedRefusedEmpty;
 
+  /// Transient Transpose selection, across both banks; the visible bank is
+  /// [activeBank].
+  final FootTransposeSelection footTranspose;
+
+  /// Each refused Transpose change, from the face or an assignment,
+  /// notifies the current flow once; the notice reads
+  /// [footTransposeRefusal].
+  final int footTransposeFailure;
+
+  /// Why the latest [footTransposeFailure] happened.
+  final FootTransposeRefusal footTransposeRefusal;
+
+  /// Transient Quantize selection, across both banks (SEG-306).
+  final FootQuantizeSelection footQuantize;
+
+  /// Each Quantize press that changed nothing notifies once; the notice reads
+  /// [footQuantizeRefusal].
+  final int footQuantizeFailure;
+
+  /// Why the latest [footQuantizeFailure] happened.
+  final FootQuantizeRefusal footQuantizeRefusal;
+
+  /// Each refused Tempo pedal notifies the current flow once; the notice
+  /// reads [footTempoRefusal].
+  final int footTempoFailure;
+
+  /// Why the latest [footTempoFailure] happened.
+  final FootTempoRefusal footTempoRefusal;
+
+  /// Whether the latest [footTempoFailure] was Clear tempo, whose notice
+  /// says that the tempo stayed before it says why.
+  final bool footTempoRefusedClear;
+
+  /// The Bounce flow; the mode's entry starts it afresh.
+  final FootBounceSelection footBounce;
+
+  /// Counts what the Bounce mode has to say; the notice reads
+  /// [footBounceNotice].
+  final int footBounceNotices;
+
+  /// The latest of [footBounceNotices].
+  final FootBounceNotice footBounceNotice;
+
+  /// The track [FootBounceNotice.landed] names.
+  final int footBounceNoticeTrack;
+
+  /// The page of four files the Backing face shows (SEG-60).
+  final int footBackingPage;
+
+  /// How many times a Play from the Backing face or an assigned control could
+  /// not load its file; the notice compares it and says
+  /// [footBackingFailure].
+  final int footBackingFailures;
+
+  /// Why the latest of [footBackingFailures] did not play.
+  final BackingFailure? footBackingFailure;
+
+  /// The layers peeled on this visit to Peel, oldest first: what its Undo
+  /// brings back.
+  final List<FootPeeled> footPeeled;
+
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
   final int footPeelFailure;
@@ -173,11 +261,17 @@ class ControlState extends Equatable {
   /// Why the latest refused Peel press removed nothing.
   final FootPeelRefusal footPeelRefusal;
 
-  /// Which switches the Custom face draws lit: exactly the switch LEDs the
-  /// cubit projects in Custom mode, published so the face cannot disagree
-  /// with the plate (#1229). Empty outside Custom mode. Derived by the cubit
+  /// Which Custom switches are on: what the cubit projects the switch LEDs
+  /// from in Custom mode, published so the face cannot disagree with the
+  /// plate (#1229). A switch with no on and off is left out. Empty outside
+  /// Custom mode. Derived by the cubit
   /// on every projection, never edited.
   final Map<PedalButton, bool> customLit;
+
+  /// The track a held pedal is clearing, while its fill runs (#1534): the
+  /// column draws the clearing bar from it (SEG-229). Derived by the cubit
+  /// on every projection, never edited.
+  final TrackClearHold trackClearHold;
 
   /// Each refused assigned action (a Custom switch, a CTRL switch or a MIDI
   /// control) that has no notice of its own notifies once; the notice names
@@ -186,10 +280,6 @@ class ControlState extends Equatable {
 
   /// The action the latest [assignedActionFailure] refused.
   final ControlAction? assignedActionRefusal;
-
-  /// Whether the latest [assignedActionFailure] was a Record performance
-  /// refused for want of disk room, which says so in the recorder's words.
-  final bool assignedActionLowDisk;
 
   /// The foot Tuner's transient page and mute while the mode is up (#1229).
   /// Reset on every Tuner entry; never stored.
@@ -221,9 +311,22 @@ class ControlState extends Equatable {
   /// a wall-clock step (no RTC, NTP after boot) cannot move it.
   final Set<PedalButton> pendingHolds;
 
-  /// How long a contact must last to become a Hold — the loaded pedal
-  /// long-press threshold every gesture uses.
-  final Duration holdThreshold;
+  /// The pedal whose Hold fired last, or null before any did. With
+  /// [holdFirings] it tells a face that a pending hold left [pendingHolds]
+  /// because it fired, not because the pedal was let go (the hold fill's
+  /// pop against its drain).
+  final PedalButton? firedHold;
+
+  /// How many Holds have fired on a face, so the same pedal firing twice is
+  /// two changes.
+  final int holdFirings;
+
+  /// How long a pedal is held for its Hold (Setup › Pedals).
+  final PedalHoldTime holdTime;
+
+  /// How long a contact must last to become a Hold: [holdTime], which every
+  /// gesture and every fill uses.
+  Duration get holdThreshold => holdTime.duration;
 
   /// Each refused FX-mode stomp notifies once; the notice reads
   /// [footFxRefusal] (#1229).
@@ -257,20 +360,26 @@ class ControlState extends Equatable {
   /// Why the latest refused Multiply / Divide changed nothing.
   final FootLengthRefusal footLengthRefusal;
 
-  /// The latest Multiply or Divide the surface made on this visit, for the
-  /// length panel's outcome line; [FootLengthOutcome.none] outside a visit.
-  final FootLengthOutcome footLengthOutcome;
-
   /// The ONE track cursor, shared by every surface (`0..7`). Rec-mode
   /// Rec/Play, Stop, Undo and Redo target it. Clamped to a valid channel by
   /// the looper reducer; reset by clear-all.
   final int cursor;
 
-  /// The visible bank (`0` = A, `1` = B). A stored bit: bank BROWSE without
-  /// moving the cursor is a real flow (arming the other bank's tracks in mute
-  /// mode). Any cursor write also sets `bank = cursor ~/ 4`, so the cursor
-  /// can never hide behind the other bank.
+  /// The bank in view (`0` = A, `1` = B): what the pedals reach, the LEDs
+  /// show and the readout names. A stored bit: bank BROWSE without moving the
+  /// cursor is a real flow (arming the other bank's tracks in Mute).
+  ///
+  /// Record and Mute view [trackBank], and Custom views [customBank]. Every
+  /// other mode opens on [trackBank] ([entering]), pages on its own
+  /// ([viewing]) and drops its page on the way out.
   final int activeBank;
+
+  /// The tracks' bank, shared by Record and Mute. Paging in a foot mode
+  /// leaves it; selecting a track outside Custom sets it.
+  final int trackBank;
+
+  /// The bank of Custom assignments last in view, kept between visits.
+  final int customBank;
 
   /// Mute-mode opt-outs: tracks the user deliberately pulled out of the mix.
   /// A sounding track outside this set is ALWAYS armed —
@@ -318,6 +427,15 @@ class ControlState extends Equatable {
   /// Never invalidated — a sequence number, only ever incremented.
   final int clearAllPulse;
 
+  /// Each Clear all refused because a session is opening notifies once
+  /// (SEG-294).
+  final int clearAllSessionRefusals;
+
+  /// The number of the latest request to start or stop a performance take, a
+  /// one-shot cue like [clearAllPulse]: the app passes each to the recorder
+  /// and its answer to [ControlCubit.answerPerformanceToggle] (SEG-147).
+  final int performanceToggleRequest;
+
   /// The remap in force: the console's, the only one. A session carries no
   /// pedal map (SEG-197).
   PedalBindingSet get bindings => globalBindings;
@@ -349,6 +467,32 @@ class ControlState extends Equatable {
     return first == null ? null : (binding: first, held: false);
   }
 
+  /// This state on arriving in [next], on the bank that mode opens on and
+  /// with the stored mute-mode intent cleared. The mode and the bank change in
+  /// one state, so the LEDs never show one mode on another's bank.
+  ControlState entering(InteractionMode next) => copyWith(
+    mode: next,
+    activeBank: next == InteractionMode.custom ? customBank : trackBank,
+    excluded: const <int>{},
+    parkedResume: const <int>{},
+    footPeeled: const [],
+  );
+
+  /// This state with [bank] in view, remembered where [mode] keeps its bank.
+  ControlState viewing(int bank) => copyWith(
+    activeBank: bank,
+    trackBank: mode.isPlateState ? bank : null,
+    customBank: mode == InteractionMode.custom ? bank : null,
+  );
+
+  /// This state with [channel] selected and its bank in view. In Custom the
+  /// bank in view is a page of assignments, so only the cursor moves.
+  ControlState selecting(int channel) {
+    if (mode == InteractionMode.custom) return copyWith(cursor: channel);
+    final bank = channel ~/ tracksPerBank;
+    return copyWith(cursor: channel, activeBank: bank, trackBank: bank);
+  }
+
   /// The first channel of the visible bank (`0` for A, `4` for B).
   int get bankBaseChannel => activeBank * tracksPerBank;
 
@@ -366,6 +510,7 @@ class ControlState extends Equatable {
     bool? pedalSetupRuntimeUnsaved,
     FootMixerSelection? footMixer,
     int? footMixerFailure,
+    FootMixerSelection? footFx,
     FootFadeSelection? footFade,
     int? footFadeFailure,
     int? footFadeRefusedEmpty,
@@ -373,12 +518,29 @@ class ControlState extends Equatable {
     int? footReverseRefusedEmpty,
     int? footSpeedFailure,
     bool? footSpeedRefusedEmpty,
+    FootTransposeSelection? footTranspose,
+    int? footTransposeFailure,
+    FootTransposeRefusal? footTransposeRefusal,
+    FootQuantizeSelection? footQuantize,
+    int? footQuantizeFailure,
+    FootQuantizeRefusal? footQuantizeRefusal,
+    int? footTempoFailure,
+    FootTempoRefusal? footTempoRefusal,
+    bool? footTempoRefusedClear,
+    FootBounceSelection? footBounce,
+    int? footBounceNotices,
+    FootBounceNotice? footBounceNotice,
+    int? footBounceNoticeTrack,
+    int? footBackingPage,
+    int? footBackingFailures,
+    BackingFailure? footBackingFailure,
+    List<FootPeeled>? footPeeled,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
+    TrackClearHold? trackClearHold,
     int? assignedActionFailure,
     ControlAction? assignedActionRefusal,
-    bool? assignedActionLowDisk,
     FootTunerSelection? footTuner,
     FootSessionsSelection? footSessions,
     FootSessionCatalogue? sessionCatalogue,
@@ -386,7 +548,9 @@ class ControlState extends Equatable {
     int? footTunerFailure,
     FootTunerRefusal? footTunerRefusal,
     Set<PedalButton>? pendingHolds,
-    Duration? holdThreshold,
+    PedalButton? firedHold,
+    int? holdFirings,
+    PedalHoldTime? holdTime,
     int? footFxFailure,
     FootFxRefusal? footFxRefusal,
     Map<PedalButton, FxSwitchReading>? fxSwitches,
@@ -394,14 +558,17 @@ class ControlState extends Equatable {
     bool? fxStopChangeNotice,
     int? footLengthFailure,
     FootLengthRefusal? footLengthRefusal,
-    FootLengthOutcome? footLengthOutcome,
     int? cursor,
     int? activeBank,
+    int? trackBank,
+    int? customBank,
     Set<int>? excluded,
     Set<int>? parkedResume,
     PedalBindingSet? globalBindings,
     Set<PedalBindingKey>? heldMomentary,
     int? clearAllPulse,
+    int? clearAllSessionRefusals,
+    int? performanceToggleRequest,
     MidiMappingSet? midiMappings,
     bool? midiControlEnabled,
     bool? midiLoaded,
@@ -424,6 +591,7 @@ class ControlState extends Equatable {
         pedalSetupPersistenceUncertain ?? this.pedalSetupPersistenceUncertain,
     footMixer: footMixer ?? this.footMixer,
     footMixerFailure: footMixerFailure ?? this.footMixerFailure,
+    footFx: footFx ?? this.footFx,
     footFade: footFade ?? this.footFade,
     footFadeFailure: footFadeFailure ?? this.footFadeFailure,
     footFadeRefusedEmpty: footFadeRefusedEmpty ?? this.footFadeRefusedEmpty,
@@ -432,12 +600,29 @@ class ControlState extends Equatable {
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
     footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
     footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
+    footTranspose: footTranspose ?? this.footTranspose,
+    footTransposeFailure: footTransposeFailure ?? this.footTransposeFailure,
+    footTransposeRefusal: footTransposeRefusal ?? this.footTransposeRefusal,
+    footQuantize: footQuantize ?? this.footQuantize,
+    footQuantizeFailure: footQuantizeFailure ?? this.footQuantizeFailure,
+    footQuantizeRefusal: footQuantizeRefusal ?? this.footQuantizeRefusal,
+    footTempoFailure: footTempoFailure ?? this.footTempoFailure,
+    footTempoRefusal: footTempoRefusal ?? this.footTempoRefusal,
+    footTempoRefusedClear: footTempoRefusedClear ?? this.footTempoRefusedClear,
+    footBounce: footBounce ?? this.footBounce,
+    footBounceNotices: footBounceNotices ?? this.footBounceNotices,
+    footBounceNotice: footBounceNotice ?? this.footBounceNotice,
+    footBounceNoticeTrack: footBounceNoticeTrack ?? this.footBounceNoticeTrack,
+    footBackingPage: footBackingPage ?? this.footBackingPage,
+    footBackingFailures: footBackingFailures ?? this.footBackingFailures,
+    footBackingFailure: footBackingFailure ?? this.footBackingFailure,
+    footPeeled: footPeeled ?? this.footPeeled,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
+    trackClearHold: trackClearHold ?? this.trackClearHold,
     assignedActionFailure: assignedActionFailure ?? this.assignedActionFailure,
     assignedActionRefusal: assignedActionRefusal ?? this.assignedActionRefusal,
-    assignedActionLowDisk: assignedActionLowDisk ?? this.assignedActionLowDisk,
     footTuner: footTuner ?? this.footTuner,
     footSessions: footSessions ?? this.footSessions,
     sessionCatalogue: sessionCatalogue ?? this.sessionCatalogue,
@@ -445,7 +630,9 @@ class ControlState extends Equatable {
     footTunerFailure: footTunerFailure ?? this.footTunerFailure,
     footTunerRefusal: footTunerRefusal ?? this.footTunerRefusal,
     pendingHolds: pendingHolds ?? this.pendingHolds,
-    holdThreshold: holdThreshold ?? this.holdThreshold,
+    firedHold: firedHold ?? this.firedHold,
+    holdFirings: holdFirings ?? this.holdFirings,
+    holdTime: holdTime ?? this.holdTime,
     footFxFailure: footFxFailure ?? this.footFxFailure,
     footFxRefusal: footFxRefusal ?? this.footFxRefusal,
     fxSwitches: fxSwitches ?? this.fxSwitches,
@@ -453,14 +640,19 @@ class ControlState extends Equatable {
     fxStopChangeNotice: fxStopChangeNotice ?? this.fxStopChangeNotice,
     footLengthFailure: footLengthFailure ?? this.footLengthFailure,
     footLengthRefusal: footLengthRefusal ?? this.footLengthRefusal,
-    footLengthOutcome: footLengthOutcome ?? this.footLengthOutcome,
     cursor: cursor ?? this.cursor,
     activeBank: activeBank ?? this.activeBank,
+    trackBank: trackBank ?? this.trackBank,
+    customBank: customBank ?? this.customBank,
     excluded: excluded ?? this.excluded,
     parkedResume: parkedResume ?? this.parkedResume,
     globalBindings: globalBindings ?? this.globalBindings,
     heldMomentary: heldMomentary ?? this.heldMomentary,
     clearAllPulse: clearAllPulse ?? this.clearAllPulse,
+    clearAllSessionRefusals:
+        clearAllSessionRefusals ?? this.clearAllSessionRefusals,
+    performanceToggleRequest:
+        performanceToggleRequest ?? this.performanceToggleRequest,
     midiMappings: midiMappings ?? this.midiMappings,
     midiControlEnabled: midiControlEnabled ?? this.midiControlEnabled,
     midiLoaded: midiLoaded ?? this.midiLoaded,
@@ -485,6 +677,7 @@ class ControlState extends Equatable {
     pedalSetupRuntimeUnsaved,
     footMixer,
     footMixerFailure,
+    footFx,
     footFade,
     footFadeFailure,
     footFadeRefusedEmpty,
@@ -492,12 +685,29 @@ class ControlState extends Equatable {
     footReverseRefusedEmpty,
     footSpeedFailure,
     footSpeedRefusedEmpty,
+    footTranspose,
+    footTransposeFailure,
+    footTransposeRefusal,
+    footQuantize,
+    footQuantizeFailure,
+    footQuantizeRefusal,
+    footTempoFailure,
+    footTempoRefusal,
+    footTempoRefusedClear,
+    footBounce,
+    footBounceNotices,
+    footBounceNotice,
+    footBounceNoticeTrack,
+    footBackingPage,
+    footBackingFailures,
+    footBackingFailure,
+    footPeeled,
     footPeelFailure,
     footPeelRefusal,
     customLit,
+    trackClearHold,
     assignedActionFailure,
     assignedActionRefusal,
-    assignedActionLowDisk,
     footTuner,
     footSessions,
     sessionCatalogue,
@@ -505,7 +715,9 @@ class ControlState extends Equatable {
     footTunerFailure,
     footTunerRefusal,
     pendingHolds,
-    holdThreshold,
+    firedHold,
+    holdFirings,
+    holdTime,
     footFxFailure,
     footFxRefusal,
     fxSwitches,
@@ -513,14 +725,17 @@ class ControlState extends Equatable {
     fxStopChangeNotice,
     footLengthFailure,
     footLengthRefusal,
-    footLengthOutcome,
     cursor,
     activeBank,
+    trackBank,
+    customBank,
     excluded,
     parkedResume,
     globalBindings,
     heldMomentary,
     clearAllPulse,
+    clearAllSessionRefusals,
+    performanceToggleRequest,
     midiMappings,
     midiControlEnabled,
     midiLoaded,
@@ -531,4 +746,33 @@ class ControlState extends Equatable {
     midiSaveError,
     midiLevels,
   ];
+}
+
+/// A held track pedal's clear, while its fill runs: which [channel] it
+/// clears and how long the fill takes from when it started.
+class TrackClearHold extends Equatable {
+  /// Creates a [TrackClearHold].
+  const new({
+    required this.channel,
+    required this.fillTime,
+    this.elapsed = Duration.zero,
+  });
+
+  /// No track is being cleared.
+  static const none = TrackClearHold(channel: -1, fillTime: Duration.zero);
+
+  /// The channel the hold clears when it fires, or -1: the pedal's position
+  /// in the current bank, which a bank change during the hold moves.
+  final int channel;
+
+  /// How long the fill runs before the hold clears.
+  final Duration fillTime;
+
+  /// How far the hold had run when this was projected, so a bar that shows
+  /// it again (after a newer hold settles first) starts where the hold is.
+  /// Not part of equality: it changes on every projection.
+  final Duration elapsed;
+
+  @override
+  List<Object?> get props => [channel, fillTime];
 }

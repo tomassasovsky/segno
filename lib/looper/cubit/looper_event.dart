@@ -98,6 +98,32 @@ final class LooperTrackPanChanged extends LooperChannelEvent {
   List<Object?> get props => [channel, pan];
 }
 
+/// Track [channel]'s level moved [steps] fader steps from the live value,
+/// as a turn of the encoder moves it: steps queued behind a write each
+/// count.
+final class LooperVolumeStepped extends LooperChannelEvent {
+  /// Creates a [LooperVolumeStepped].
+  const new(super.channel, this.steps);
+
+  /// Signed steps.
+  final int steps;
+
+  @override
+  List<Object?> get props => [channel, steps];
+}
+
+/// Track [channel]'s pan moved by [delta] from the live value.
+final class LooperTrackPanStepped extends LooperChannelEvent {
+  /// Creates a [LooperTrackPanStepped].
+  const new(super.channel, this.delta);
+
+  /// The change, a part of `-1..1`.
+  final double delta;
+
+  @override
+  List<Object?> get props => [channel, delta];
+}
+
 /// Track [channel] was soloed or un-soloed (accepted design, Mixer): while
 /// any track is soloed, only soloed tracks route. Not persisted: Solo is a
 /// performance state the engine drops on restart.
@@ -169,6 +195,18 @@ final class LooperInputPanChanged extends LooperInputEvent {
 
   @override
   List<Object?> get props => [input, pan];
+}
+
+/// Mono hardware [input]'s pan moved by [delta] from the live value.
+final class LooperInputPanStepped extends LooperInputEvent {
+  /// Creates a [LooperInputPanStepped].
+  const new(super.input, this.delta);
+
+  /// The change, a part of `-1..1`.
+  final double delta;
+
+  @override
+  List<Object?> get props => [input, delta];
 }
 
 /// The stereo pair whose lower (even) member is [input] was linked or
@@ -288,14 +326,6 @@ final class LooperOutputBalanceChanged extends LooperOutputEvent {
 final class LooperCutSoundPressed extends LooperEvent {
   /// Creates a [LooperCutSoundPressed].
   const new();
-}
-
-/// [channel] was crowned the primary track (Sync/Band, D18;
-/// `crownPrimary` — D20). No "un-crown" event exists — the only way to move
-/// the crown is to crown a different channel.
-final class LooperCrownPrimaryPressed extends LooperChannelEvent {
-  /// Creates a [LooperCrownPrimaryPressed].
-  const new(super.channel);
 }
 
 /// Base for events targeting one [lane] of a track [channel].
@@ -875,22 +905,6 @@ final class LooperTrackEffectsChanged extends LooperChannelEvent {
   List<Object?> get props => [channel, effects];
 }
 
-/// Track [channel]'s Track-stage chain was FLIPPED, mirroring
-/// [LooperMuteToggled]. An absolute write goes through
-/// `FxCubit.setChainEnabled`.
-///
-/// The surfaces that toggle rather than set (the tracks tiles, the number
-/// keys) must not compute the new value themselves: their only reading of the
-/// flag is the ~16 ms-polled `LooperState`, which is missing entirely before
-/// the engine publishes tracks and stale for a poll after any other surface
-/// flips the same chain. The handler resolves it against the repository's
-/// remembered intent instead, so every surface agrees on what "the other way"
-/// means.
-final class LooperTrackChainToggled extends LooperChannelEvent {
-  /// Creates a [LooperTrackChainToggled].
-  const new(super.channel);
-}
-
 /// Output destination [bus]'s post-sum chain was replaced with [effects].
 final class LooperOutputEffectsChanged extends LooperEvent {
   /// Creates a [LooperOutputEffectsChanged].
@@ -1047,9 +1061,9 @@ final class LooperFxHoldNoticeDismissed extends LooperEvent {
   const new();
 }
 
-/// The player dismissed the notice that effects are kept for outputs the
-/// open device lacks (#1421); the chains stay kept.
-final class LooperOutputFxWaitingDismissed extends LooperEvent {
-  /// Creates a [LooperOutputFxWaitingDismissed].
+/// The player dismissed the notice that the rig uses inputs or outputs the
+/// open device lacks (#1421); what uses them stays as it is.
+final class LooperMissingPortsDismissed extends LooperEvent {
+  /// Creates a [LooperMissingPortsDismissed].
   const new();
 }

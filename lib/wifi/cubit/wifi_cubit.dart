@@ -8,7 +8,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 part 'wifi_state.dart';
 
 /// Drives the Network page: status, scan, join, disconnect, forget, radio,
-/// Connect automatically, password changes and the internet check.
+/// Connect automatically, password changes and the internet check. The wired
+/// link is only read and checked: NetworkManager runs it.
 ///
 /// Lives as long as the page does, so nothing here runs while it is shut.
 /// While it is open ([start]) it follows the console the way a phone's Wi-Fi
@@ -45,11 +46,15 @@ class WifiCubit({
   /// every few seconds.
   static const monitorRestart = Duration(seconds: 5);
 
+  /// How long the open page waits before it reads the status again when the
+  /// first read failed, until one answers.
+  static const firstReadRetry = Duration(seconds: 5);
+
   /// The longest wait before a monitor is started again.
   static const monitorRestartMax = Duration(minutes: 1);
 
   /// How often the open page looks at the internet (#1270 D14): one HEAD
-  /// request to the update host per period, for one connection.
+  /// request to the update host per period, for each connection.
   static const connectivityInterval = Duration(seconds: 30);
 
   /// How much sooner than [connectivityInterval] a check may follow the last
@@ -61,6 +66,10 @@ class WifiCubit({
 
   /// The last internet check: which connection, and when.
   ({String ssid, DateTime at})? _lastCheck;
+
+  /// The last internet check over the wired link: from which address, and
+  /// when.
+  ({String ip, DateTime at})? _lastWiredCheck;
 
   /// Generation stamp for [connect]. Each new join (and each cancel) bumps
   /// it; a loop that wakes from an await holding a stale stamp is abandoned —
@@ -91,6 +100,7 @@ class WifiCubit({
   Future<Object?>? _scan;
 
   StreamSubscription<void>? _changes;
+  Timer? _firstReadTimer;
   Timer? _settleTimer;
   Timer? _monitorRestart;
   Timer? _scanTimer;
@@ -109,18 +119,53 @@ class WifiCubit({
 
   /// Loads the state, then follows it while the page is open: the monitor's
   /// changes, a scan every [scanInterval] and the internet every
-  /// [connectivityInterval]. All of it stops when the cubit closes.
+  /// [connectivityInterval]. A first read that fails is tried again every
+  /// [firstReadRetry], and the rest starts once one answers. All of it stops
+  /// when the cubit closes.
   Future<void> start() async {
     await load();
-    if (isClosed || !state.supported) return;
+    await _startFollowing();
+  }
+
+  Future<void> _startFollowing() async {
+    if (isClosed) return;
+    if (!state.settled) {
+      _firstReadTimer = Timer(
+        firstReadRetry,
+        () => unawaited(_retryFirstRead()),
+      );
+      return;
+    }
+    if (!state.supported) return;
     _watch();
     _scanTimer = Timer.periodic(scanInterval, (_) => unawaited(_scanQuietly()));
-    _connectivityTimer = Timer.periodic(
-      connectivityInterval,
-      (_) => unawaited(checkConnectivity()),
-    );
+    _connectivityTimer = Timer.periodic(connectivityInterval, (_) {
+      unawaited(checkConnectivity());
+      unawaited(checkWiredConnectivity());
+    });
     if (state.status.enabled) await scan();
   }
+
+  /// Reads the status again after a first read that failed. Quiet: the
+  /// failure stays on screen until a read answers.
+  Future<void> _retryFirstRead() async {
+    try {
+      final status = await _repository.status();
+      if (isClosed) return;
+      emit(_read(status).copyWith(clearError: true));
+    } on Object catch (e) {
+      if (isClosed) return;
+      emit(state.copyWith(errorMessage: '$e'));
+    }
+    await _startFollowing();
+  }
+
+  /// [state] with the [status] a load read.
+  WifiState _read(WifiStatus status) => state.copyWith(
+    settled: true,
+    supported: status.supported && _repository.isSupported,
+    status: status,
+  );
 
   /// Listens to the monitor. [restarted]: an earlier one ended, and what
   /// changed while none ran is read at once.
@@ -211,6 +256,7 @@ class WifiCubit({
         next.disconnecting) {
       _lastCheck = null;
     }
+    if (!(next.status.wired?.connected ?? false)) _lastWiredCheck = null;
     if (_changedWhileBusy &&
         change.currentState.busy &&
         !change.nextState.busy) {
@@ -221,6 +267,7 @@ class WifiCubit({
 
   @override
   Future<void> close() async {
+    _firstReadTimer?.cancel();
     _settleTimer?.cancel();
     _monitorRestart?.cancel();
     _scanTimer?.cancel();
@@ -242,13 +289,7 @@ class WifiCubit({
     try {
       final status = await _repository.status();
       if (isClosed) return;
-      emit(
-        state.copyWith(
-          supported: status.supported && _repository.isSupported,
-          status: status,
-          busy: false,
-        ),
-      );
+      emit(_read(status).copyWith(busy: false));
     } on Object catch (e) {
       if (isClosed) return;
       emit(state.copyWith(busy: false, errorMessage: '$e'));
@@ -741,6 +782,31 @@ class WifiCubit({
       final online = await _repository.checkConnectivity();
       if (isClosed || _lastCheck != check) return;
       emit(state.copyWith(internet: (ssid: ssid, online: online)));
+    } on Object {
+      return;
+    }
+  }
+
+  /// Asks whether the internet answers over the wired link, as
+  /// [checkConnectivity] does over Wi-Fi and as often. Nothing the page does
+  /// to Wi-Fi holds it: the check goes over the Ethernet port alone.
+  Future<void> checkWiredConnectivity() async {
+    final wired = state.status.wired;
+    if (isClosed || wired == null || !wired.connected) return;
+    final ip = wired.ip;
+    final now = _clock();
+    final last = _lastWiredCheck;
+    if (last != null &&
+        last.ip == ip &&
+        now.difference(last.at) < connectivityInterval - connectivitySlack) {
+      return;
+    }
+    final check = (ip: ip, at: now);
+    _lastWiredCheck = check;
+    try {
+      final online = await _repository.checkWiredConnectivity();
+      if (isClosed || _lastWiredCheck != check) return;
+      emit(state.copyWith(wiredInternet: (ip: ip, online: online)));
     } on Object {
       return;
     }

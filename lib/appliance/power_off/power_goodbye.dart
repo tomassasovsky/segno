@@ -12,7 +12,7 @@ import 'package:segno/theme/theme.dart';
 const Color kPowerGoodbyeFill = Color(0xFF08080A);
 
 /// What the Track display shows for [state] (pen 32). It keeps the track
-/// display through Power options, Save As, a refusal and a fast save, and
+/// display through Power options, a refusal and a fast save, and
 /// takes over only once a save is slow or the goodbye comes (owner, #1553).
 /// Restarting shows only while [installsUpdate]; a plain restart is the bare
 /// Plymouth field on its way to the boot splash.
@@ -29,8 +29,11 @@ ReadoutGoodbye readoutGoodbyeOf(
   PowerPhase.idle ||
   PowerPhase.refuse ||
   PowerPhase.options ||
-  PowerPhase.saveAs ||
-  PowerPhase.saveFailed => ReadoutGoodbye.none,
+  PowerPhase.confirmDiscard ||
+  PowerPhase.confirmRecording ||
+  PowerPhase.recordingStopped ||
+  PowerPhase.saveFailed ||
+  PowerPhase.resetFailed => ReadoutGoodbye.none,
 };
 
 /// The step's line, as the Saving face lists it: what it does while it runs
@@ -40,6 +43,10 @@ String powerStepLabel(
   PowerStep step, {
   bool done = false,
 }) => switch (step) {
+  PowerStep.finishRecording =>
+    done ? l10n.powerStepFinishRecordingDone : l10n.powerStepFinishRecording,
+  PowerStep.renderStems =>
+    done ? l10n.powerStepRenderStemsDone : l10n.powerStepRenderStems,
   PowerStep.stopPlayback =>
     done ? l10n.powerStepStopPlaybackDone : l10n.powerStepStopPlayback,
   PowerStep.saveSettings =>
@@ -106,14 +113,17 @@ class PowerGoodbye extends StatelessWidget {
       case PowerPhase.idle:
       case PowerPhase.refuse:
       case PowerPhase.options:
-      case PowerPhase.saveAs:
+      case PowerPhase.confirmDiscard:
+      case PowerPhase.confirmRecording:
+      case PowerPhase.recordingStopped:
       case PowerPhase.saveFailed:
+      case PowerPhase.resetFailed:
         return const SizedBox.shrink();
     }
     return AbsorbPointer(
       child: ColoredBox(
         key: const Key('power_goodbye'),
-        color: SystemPalette.ground,
+        color: context.systemPalette.ground,
         // Drawn over the app, outside its routes: the Material gives the
         // faces the theme's text style in place of the app's error style.
         child: Material(
@@ -146,8 +156,8 @@ class _SavingFace extends StatelessWidget {
         AppText(
           session == null ? l10n.powerSaving : l10n.powerSavingSession(session),
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 56,
             fontWeight: FontWeight.w700,
           ),
@@ -156,7 +166,12 @@ class _SavingFace extends StatelessWidget {
           steps: [
             for (var i = 0; i < steps.length; i++)
               (
-                label: powerStepLabel(l10n, steps[i], done: i < current),
+                label: switch (state.stemsPercent) {
+                  final percent?
+                      when i == current && steps[i] == PowerStep.renderStems =>
+                    l10n.powerStepRenderStemsPercent(percent),
+                  _ => powerStepLabel(l10n, steps[i], done: i < current),
+                },
                 progress: i < current
                     ? SystemStepProgress.done
                     : i == current
@@ -170,7 +185,7 @@ class _SavingFace extends StatelessWidget {
               ? l10n.powerSavingThenRestart
               : l10n.powerSavingThenOff,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: SystemPalette.faint, fontSize: 26),
+          style: TextStyle(color: context.systemPalette.faint, fontSize: 26),
         ),
       ],
     );
@@ -201,19 +216,19 @@ class _SafeToSwitchOffFace extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: SystemPalette.green, width: 6),
+            border: Border.all(color: context.systemPalette.green, width: 6),
           ),
-          child: const SystemGlyphIcon(
+          child: SystemGlyphIcon(
             SystemGlyph.check,
             size: 96,
-            color: SystemPalette.green,
+            color: context.systemPalette.green,
             stroke: 2.4,
           ),
         ),
         AppText(
           l10n.powerSafeToSwitchOff,
           textAlign: TextAlign.center,
-          style: _faceTitle,
+          style: _faceTitle(context),
         ),
         if (saved != null || unplugToApply)
           _FaceLines(
@@ -247,7 +262,7 @@ class _RestartingFace extends StatelessWidget {
         AppText(
           l10n.powerRestarting,
           textAlign: TextAlign.center,
-          style: _faceTitle,
+          style: _faceTitle(context),
         ),
         _FaceLines(
           lines: [
@@ -263,8 +278,8 @@ class _RestartingFace extends StatelessWidget {
   }
 }
 
-const TextStyle _faceTitle = TextStyle(
-  color: StagePalette.ink,
+TextStyle _faceTitle(BuildContext context) => TextStyle(
+  color: context.stagePalette.ink,
   fontSize: 64,
   // Inter's normal line height, as the boards' browser lays it out.
   height: 1.21,
@@ -288,7 +303,7 @@ class _FaceLines extends StatelessWidget {
             line,
             key: key,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: StagePalette.muted, fontSize: 30),
+            style: TextStyle(color: context.stagePalette.muted, fontSize: 30),
           ),
       ],
     );

@@ -104,28 +104,49 @@ final class SessionPatchSound extends SessionSound {
 
 /// A Live device's sound (schema 21): the device, the preset it was read
 /// from and every parameter's value by its name in the preset, the values
-/// Segno plays (the preset file itself is not needed). Stored as the
-/// definition's `ableton` object with exactly `device`, `preset` and
-/// `values`.
+/// Segno plays (the preset file itself is not needed). Since schema 29, also
+/// the wavetables and samples it plays, by their places in Live's Core
+/// Library, and the effects of the rack it was read from; since schema 30,
+/// also the chains that rack plays side by side and its returns. Stored as the
+/// definition's `ableton` object with `device`, `preset` and `values`, and
+/// `wavetables`, `zones`, `effects`, `chains` and `returns` where it has any.
 final class SessionAbletonSound extends SessionSound {
   /// Creates a [SessionAbletonSound].
-  const new({required this.device, required this.preset, required this.values});
+  const new({
+    required this.device,
+    required this.preset,
+    required this.values,
+    this.wavetables = const [],
+    this.zones = const [],
+    this.effects = const [],
+    this.chains = const [],
+    this.returns = const [],
+  });
 
   factory _fromJson(Object? json) {
-    final m = _object(json, const {'device', 'preset', 'values'});
-    final values = m['values'];
-    if (values is! Map<String, dynamic>) {
-      throw const FormatException('invalid session device values');
-    }
+    final m = _object(
+      json,
+      const {'device', 'preset', 'values'},
+      optional: const {'wavetables', 'zones', 'effects', 'chains', 'returns'},
+    );
     return SessionAbletonSound(
       device: _string(m['device']),
       preset: _string(m['preset']),
-      values: Map.unmodifiable({
-        for (final MapEntry(:key, :value) in values.entries)
-          key: value is num && value.isFinite
-              ? value.toDouble()
-              : throw const FormatException('invalid session device value'),
-      }),
+      values: _values(m['values']),
+      wavetables: List.unmodifiable(
+        _list(m['wavetables'] ?? const <Object>[]).map(_string),
+      ),
+      zones: List.unmodifiable(
+        _list(m['zones'] ?? const <Object>[]).map(SessionSampleZone._fromJson),
+      ),
+      effects: _soundEffects(m['effects']),
+      chains: List.unmodifiable(
+        _list(m['chains'] ?? const <Object>[]).map(SessionSoundChain._fromJson),
+      ),
+      returns: List.unmodifiable(
+        _list(m['returns'] ?? const <Object>[])
+            .map(SessionSoundReturn._fromJson),
+      ),
     );
   }
 
@@ -139,26 +160,384 @@ final class SessionAbletonSound extends SessionSound {
   /// Every parameter's value, by name, as written.
   final Map<String, double> values;
 
-  @override
-  Map<String, dynamic> toJson() => {
-    'ableton': {'device': device, 'preset': preset, 'values': values},
+  /// The wavetables its oscillators play, by place, in oscillator order.
+  final List<String> wavetables;
+
+  /// The samples it plays, and where on the keyboard.
+  final List<SessionSampleZone> zones;
+
+  /// The effects its rack plays after it, in series.
+  final List<SessionSoundEffect> effects;
+
+  /// What its rack plays side by side, or a drum rack's pads.
+  final List<SessionSoundChain> chains;
+
+  /// The returns its rack's chains send to.
+  final List<SessionSoundReturn> returns;
+
+  /// This sound with every list and map copied and unmodifiable.
+  SessionAbletonSound detached() => SessionAbletonSound(
+    device: device,
+    preset: preset,
+    values: Map.unmodifiable(values),
+    wavetables: List.unmodifiable(wavetables),
+    zones: List.unmodifiable([
+      for (final zone in zones)
+        SessionSampleZone(
+          place: zone.place,
+          values: Map.unmodifiable(zone.values),
+        ),
+    ]),
+    effects: List.unmodifiable([for (final e in effects) e._detached()]),
+    chains: List.unmodifiable([for (final c in chains) c._detached()]),
+    returns: List.unmodifiable([for (final r in returns) r._detached()]),
+  );
+
+  Map<String, dynamic> _body() => {
+    'device': device,
+    'preset': preset,
+    'values': values,
+    if (wavetables.isNotEmpty) 'wavetables': wavetables,
+    if (zones.isNotEmpty) 'zones': [for (final z in zones) z._toJson()],
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e._toJson()],
+    if (chains.isNotEmpty) 'chains': [for (final c in chains) c._toJson()],
+    if (returns.isNotEmpty) 'returns': [for (final r in returns) r._toJson()],
   };
+
+  @override
+  Map<String, dynamic> toJson() => {'ableton': _body()};
 
   @override
   bool operator ==(Object other) =>
       other is SessionAbletonSound &&
       other.device == device &&
       other.preset == preset &&
-      _mapEquals(values, other.values);
+      _mapEquals(values, other.values) &&
+      _listEquals(wavetables, other.wavetables) &&
+      _listEquals(zones, other.zones) &&
+      _listEquals(effects, other.effects) &&
+      _listEquals(chains, other.chains) &&
+      _listEquals(returns, other.returns);
 
   @override
   int get hashCode => Object.hash(
     device,
     preset,
-    Object.hashAllUnordered(
-      values.entries.map((e) => Object.hash(e.key, e.value)),
-    ),
+    _valuesHash(values),
+    Object.hashAll(wavetables),
+    Object.hashAll(zones),
+    Object.hashAll(effects),
+    Object.hashAll(chains),
+    Object.hashAll(returns),
   );
+}
+
+/// A sample a device's sound plays, and where on the keyboard (schema 29).
+@immutable
+final class SessionSampleZone {
+  /// Creates a [SessionSampleZone].
+  const new({required this.place, required this.values});
+
+  factory _fromJson(Object? json) {
+    final m = _object(json, const {'place', 'values'});
+    return SessionSampleZone(
+      place: _string(m['place']),
+      values: _values(m['values']),
+    );
+  }
+
+  /// The sample's place in Live's Core Library.
+  final String place;
+
+  /// Each setting, by name, as written.
+  final Map<String, double> values;
+
+  Map<String, dynamic> _toJson() => {'place': place, 'values': values};
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionSampleZone &&
+      other.place == place &&
+      _mapEquals(values, other.values);
+
+  @override
+  int get hashCode => Object.hash(place, _valuesHash(values));
+}
+
+/// An effect a rack plays after its instrument (schema 29).
+@immutable
+final class SessionSoundEffect {
+  /// Creates a [SessionSoundEffect].
+  const new({
+    required this.device,
+    required this.values,
+    this.samples = const [],
+  });
+
+  factory _fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {'device', 'values'},
+      optional: const {'samples'},
+    );
+    return SessionSoundEffect(
+      device: _string(m['device']),
+      values: _values(m['values']),
+      samples: List.unmodifiable(
+        _list(m['samples'] ?? const <Object>[]).map(_string),
+      ),
+    );
+  }
+
+  /// The effect's element name in a preset, kept even when this build does
+  /// not play it.
+  final String device;
+
+  /// Every parameter's value, by name, as written.
+  final Map<String, double> values;
+
+  /// The samples of the impulse response it plays, by their places in Live's
+  /// Core Library (schema 30).
+  final List<String> samples;
+
+  SessionSoundEffect _detached() => SessionSoundEffect(
+    device: device,
+    values: Map.unmodifiable(values),
+    samples: List.unmodifiable(samples),
+  );
+
+  Map<String, dynamic> _toJson() => {
+    'device': device,
+    'values': values,
+    if (samples.isNotEmpty) 'samples': samples,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionSoundEffect &&
+      other.device == device &&
+      _mapEquals(values, other.values) &&
+      _listEquals(samples, other.samples);
+
+  @override
+  int get hashCode =>
+      Object.hash(device, _valuesHash(values), Object.hashAll(samples));
+}
+
+/// The keys or velocities a rack's chain plays, `0..127`: from [low] to
+/// [high], at their own velocity from [fadeLow] to [fadeHigh].
+@immutable
+final class SessionChainRange {
+  /// A range, whole unless it says otherwise.
+  const new({
+    this.low = 0,
+    this.high = 127,
+    this.fadeLow = 0,
+    this.fadeHigh = 127,
+  });
+
+  factory _fromJson(Object? json) {
+    if (_ints(json) case [final low, final high, final from, final to]) {
+      return SessionChainRange(
+        low: low,
+        high: high,
+        fadeLow: from,
+        fadeHigh: to,
+      );
+    }
+    throw const FormatException('invalid session chain range');
+  }
+
+  /// The lowest it plays.
+  final int low;
+
+  /// The highest it plays.
+  final int high;
+
+  /// The lowest it plays at full velocity.
+  final int fadeLow;
+
+  /// The highest it plays at full velocity.
+  final int fadeHigh;
+
+  List<int> _toJson() => [low, high, fadeLow, fadeHigh];
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionChainRange && _listEquals(_toJson(), other._toJson());
+
+  @override
+  int get hashCode => Object.hash(low, high, fadeLow, fadeHigh);
+}
+
+/// What makes a chain a drum rack's pad: the key it answers.
+@immutable
+final class SessionChainPad {
+  /// Creates a [SessionChainPad].
+  const new({required this.note, required this.plays, required this.choke});
+
+  factory _fromJson(Object? json) {
+    if (_ints(json) case [final note, final plays, final choke]) {
+      return SessionChainPad(note: note, plays: plays, choke: choke);
+    }
+    throw const FormatException('invalid session pad');
+  }
+
+  /// The key it answers.
+  final int note;
+
+  /// The note it plays its instrument at.
+  final int plays;
+
+  /// Its choke group, or 0 for none.
+  final int choke;
+
+  List<int> _toJson() => [note, plays, choke];
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionChainPad && _listEquals(_toJson(), other._toJson());
+
+  @override
+  int get hashCode => Object.hash(note, plays, choke);
+}
+
+/// One of the sounds a rack plays side by side (schema 30).
+@immutable
+final class SessionSoundChain {
+  /// Creates a [SessionSoundChain].
+  const new({
+    required this.sound,
+    this.pad,
+    this.keys = const SessionChainRange(),
+    this.velocities = const SessionChainRange(),
+    this.output,
+    this.sends = const [],
+  });
+
+  factory _fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {'sound'},
+      optional: const {'pad', 'keys', 'velocities', 'output', 'sends'},
+    );
+    SessionChainRange range(String key) => m.containsKey(key)
+        ? SessionChainRange._fromJson(m[key])
+        : const SessionChainRange();
+    return SessionSoundChain(
+      sound: SessionAbletonSound._fromJson(m['sound']),
+      pad: m.containsKey('pad') ? SessionChainPad._fromJson(m['pad']) : null,
+      keys: range('keys'),
+      velocities: range('velocities'),
+      output: m.containsKey('output') ? _int(m['output']) : null,
+      sends: _gains(m['sends']),
+    );
+  }
+
+  /// What it plays, its volume and pan the last of its effects.
+  final SessionAbletonSound sound;
+
+  /// The key it answers in a drum rack, or null for a chain that plays
+  /// [keys] and [velocities].
+  final SessionChainPad? pad;
+
+  /// The keys it plays.
+  final SessionChainRange keys;
+
+  /// The velocities it plays.
+  final SessionChainRange velocities;
+
+  /// The return it plays into, or null for the rack's own sound.
+  final int? output;
+
+  /// The gain it sends each of its rack's returns, in their order.
+  final List<double> sends;
+
+  SessionSoundChain _detached() => SessionSoundChain(
+    sound: sound.detached(),
+    pad: pad,
+    keys: keys,
+    velocities: velocities,
+    output: output,
+    sends: List.unmodifiable(sends),
+  );
+
+  Map<String, dynamic> _toJson() => {
+    'sound': sound._body(),
+    if (pad case final pad?) 'pad': pad._toJson(),
+    if (keys != const SessionChainRange()) 'keys': keys._toJson(),
+    if (velocities != const SessionChainRange())
+      'velocities': velocities._toJson(),
+    'output': ?output,
+    if (sends.isNotEmpty) 'sends': sends,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionSoundChain &&
+      other.sound == sound &&
+      other.pad == pad &&
+      other.keys == keys &&
+      other.velocities == velocities &&
+      other.output == output &&
+      _listEquals(sends, other.sends);
+
+  @override
+  int get hashCode =>
+      Object.hash(sound, pad, keys, velocities, output, Object.hashAll(sends));
+}
+
+/// A return of a rack: effects that play what its chains send it
+/// (schema 30).
+@immutable
+final class SessionSoundReturn {
+  /// Creates a [SessionSoundReturn].
+  const new({this.effects = const [], this.output, this.sends = const []});
+
+  factory _fromJson(Object? json) {
+    final m = _object(
+      json,
+      const {},
+      optional: const {'effects', 'output', 'sends'},
+    );
+    return SessionSoundReturn(
+      effects: _soundEffects(m['effects']),
+      output: m.containsKey('output') ? _int(m['output']) : null,
+      sends: _gains(m['sends']),
+    );
+  }
+
+  /// Its effects in series, its volume and pan last.
+  final List<SessionSoundEffect> effects;
+
+  /// The return it plays into, or null for the rack's own sound.
+  final int? output;
+
+  /// The gain it sends each return, in their order.
+  final List<double> sends;
+
+  SessionSoundReturn _detached() => SessionSoundReturn(
+    effects: List.unmodifiable([for (final e in effects) e._detached()]),
+    output: output,
+    sends: List.unmodifiable(sends),
+  );
+
+  Map<String, dynamic> _toJson() => {
+    if (effects.isNotEmpty) 'effects': [for (final e in effects) e._toJson()],
+    'output': ?output,
+    if (sends.isNotEmpty) 'sends': sends,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SessionSoundReturn &&
+      other.output == output &&
+      _listEquals(effects, other.effects) &&
+      _listEquals(sends, other.sends);
+
+  @override
+  int get hashCode =>
+      Object.hash(output, Object.hashAll(effects), Object.hashAll(sends));
 }
 
 /// One instrument definition: its identity, engine slot, name, sound, its
@@ -549,6 +928,33 @@ int _int(Object? raw) =>
 
 bool _bool(Object? raw) =>
     raw is bool ? raw : throw const FormatException('expected a boolean');
+
+Map<String, double> _values(Object? raw) => raw is Map<String, dynamic>
+    ? Map.unmodifiable({
+        for (final MapEntry(:key, :value) in raw.entries)
+          key: value is num && value.isFinite
+              ? value.toDouble()
+              : throw const FormatException('invalid session device value'),
+      })
+    : throw const FormatException('invalid session device values');
+
+int _valuesHash(Map<String, double> values) => Object.hashAllUnordered(
+  values.entries.map((e) => Object.hash(e.key, e.value)),
+);
+
+/// The effects [raw] lists, none when it is left out.
+List<SessionSoundEffect> _soundEffects(Object? raw) => List.unmodifiable(
+  _list(raw ?? const <Object>[]).map(SessionSoundEffect._fromJson),
+);
+
+/// The gains [raw] lists, none when it is left out.
+List<double> _gains(Object? raw) => List.unmodifiable(
+  _list(raw ?? const <Object>[]).map(
+    (gain) => gain is num && gain.isFinite
+        ? gain.toDouble()
+        : throw const FormatException('invalid session rack send'),
+  ),
+);
 
 List<int> _ints(Object? raw) => List<int>.unmodifiable(_list(raw).map(_int));
 

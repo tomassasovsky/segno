@@ -54,6 +54,18 @@ void main() {
       expect(() => WavCodec.decodeFloat32(bytes), throwsFormatException);
     });
 
+    test('rejects a file cut short', () {
+      final bytes = WavCodec.encodeFloat32(
+        samples: Float32List.fromList([0, 0]),
+        sampleRate: 48000,
+        channels: 1,
+      );
+      expect(
+        () => WavCodec.decodeFloat32(bytes.sublist(0, bytes.length - 1)),
+        throwsFormatException,
+      );
+    });
+
     test('rejects a WAVE with no data chunk', () {
       final header = Uint8List(12)
         ..setRange(0, 4, 'RIFF'.codeUnits)

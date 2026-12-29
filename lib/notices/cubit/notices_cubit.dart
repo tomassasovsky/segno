@@ -132,7 +132,9 @@ class NoticesCubitOf<L>({Stopwatch Function()? stopwatch})
 
   /// Makes [notice] a must-act message until [clear] is called with its id.
   ///
-  /// Raising an id that stands replaces it and makes it the newest.
+  /// Raising an id that stands replaces what it says and keeps its place
+  /// among the standing messages, so a message that reports progress does
+  /// not hide the others of its tone.
   void raise(NoticeOf<L> notice) {
     final shown = _shown(notice);
     _waiting.removeWhere((waiting) => waiting.id == notice.id);
@@ -143,10 +145,16 @@ class NoticesCubitOf<L>({Stopwatch Function()? stopwatch})
     emit(
       state._copyWith(
         message: () => message,
+        // A standing message raised again (a backup's progress) keeps its
+        // place, so it does not move ahead of the others of its tone.
         banners: [
           for (final banner in state.banners)
-            if (banner.notice.id != notice.id) banner,
-          shown,
+            if (banner.notice.id == notice.id)
+              banner.renewed(notice)
+            else
+              banner,
+          if (!state.banners.any((banner) => banner.notice.id == notice.id))
+            shown,
         ],
         tracks: _tracksWithout(notice.id),
       ),

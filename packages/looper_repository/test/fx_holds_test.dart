@@ -80,6 +80,51 @@ final _playing = le.EngineSnapshot(
   ],
 );
 
+/// Two empty tracks on input 0, the first waiting on the engine's
+/// [trigger] code (0 the grid, 1 a sound), -1 for none.
+le.EngineSnapshot _twoEmpty({
+  int trigger = -1,
+  le.TrackState second = le.TrackState.empty,
+}) => le.EngineSnapshot(
+  isRunning: true,
+  sampleRate: 96000,
+  bufferFrames: 64,
+  inputChannels: 8,
+  outputChannels: 4,
+  framesProcessed: 0,
+  xrunCount: 0,
+  inputRms: 0,
+  inputPeak: 0,
+  outputRms: 0,
+  latencyState: le.LatencyState.idle,
+  measuredLatencyMs: -1,
+  tracks: [
+    for (var t = 0; t < 2; t++)
+      le.TrackSnapshot(
+        state: t == 0 ? le.TrackState.empty : second,
+        volume: 1,
+        muted: false,
+        lengthFrames: 0,
+        undoDepth: 0,
+        rms: 0,
+        peak: 0,
+        pending: trigger >= 0 && t == 0,
+        pendingTrigger: t == 0 ? trigger : -1,
+        lanes: const [
+          le.LaneSnapshot(
+            inputChannel: 0,
+            outputMask: 3,
+            volume: 1,
+            muted: false,
+            lengthFrames: 0,
+            rms: 0,
+            peak: 0,
+          ),
+        ],
+      ),
+  ],
+);
+
 FxAddress _input(int index) => FxAddress(stage: FxStage.input, index: index);
 
 FxAddress _lane(int track, [int lane = 0]) =>
@@ -435,6 +480,66 @@ void main() {
         expect(repo.laneEffects(1, 0), hasLength(10));
         await pumpEventQueue();
         expect(printed, [1]);
+      });
+
+      for (final (trigger, preCount, what) in [
+        (1, 0, 'does not count the take it replaces'),
+        (0, 9, 'counts a take waiting for the bar'),
+      ]) {
+        test('a press that waits for a sound $what', () {
+          final post = [
+            for (final fx in _rack())
+              (fx as BuiltInEffect).copyWith(placement: FxPlacement.post),
+          ];
+          engine
+            ..publishRecordImages = false
+            ..nextSnapshot = _twoEmpty();
+          repo
+            ..setRecordStartSettings(
+              countInBars: 0,
+              soundStart: true,
+              editKind: RecordStartEditKind.sound,
+            )
+            ..setLaneInput(channel: 1, lane: 0, inputChannel: 0)
+            ..setMonitorEffects(input: 0, effects: post);
+          expect(repo.record(), EngineResult.ok);
+          engine.nextSnapshot = _twoEmpty(trigger: trigger);
+          // The rack fits beside the input's once, not twice.
+          expect(repo.record(channel: 1), EngineResult.ok);
+          expect(engine.lastRecordImage!.laneFx[0]!.preCount, preCount);
+        });
+      }
+
+      test('an overdub that ends the wait for a sound frees the room its take '
+          'held', () {
+        final post = [
+          for (final fx in _rack())
+            (fx as BuiltInEffect).copyWith(placement: FxPlacement.post),
+        ];
+        engine
+          ..publishRecordImages = false
+          ..nextSnapshot = _twoEmpty(second: le.TrackState.playing);
+        repo
+          ..setRecordStartSettings(
+            countInBars: 0,
+            soundStart: true,
+            editKind: RecordStartEditKind.sound,
+          )
+          ..setMonitorEffects(input: 0, effects: post);
+        final room = repo.fxRoomNs;
+        expect(repo.record(), EngineResult.ok);
+        engine.nextSnapshot = _twoEmpty(
+          trigger: 1,
+          second: le.TrackState.playing,
+        );
+        expect(repo.fxRoomNs, lessThan(room));
+        expect(repo.record(channel: 1), EngineResult.ok);
+        // The engine dropped the wait at the press; the next read says so.
+        engine
+          ..pendingImages.remove(0)
+          ..nextSnapshot = _twoEmpty(second: le.TrackState.overdubbing);
+        repo.setVolume(.5, channel: 1);
+        expect(repo.fxRoomNs, room);
       });
 
       test("R2 never holds a heard take's Post entries", () {

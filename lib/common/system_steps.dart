@@ -52,9 +52,10 @@ class SystemSteps extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: switch (step.progress) {
-                          SystemStepProgress.done => StagePalette.muted,
-                          SystemStepProgress.now => StagePalette.ink,
-                          SystemStepProgress.todo => SystemPalette.faint,
+                          SystemStepProgress.done => context.stagePalette.muted,
+                          SystemStepProgress.now => context.stagePalette.ink,
+                          SystemStepProgress.todo =>
+                            context.systemPalette.faint,
                         },
                         fontSize: 30,
                         fontWeight: FontWeight.w600,
@@ -80,17 +81,17 @@ class _StepMark extends StatelessWidget {
     return SizedBox.square(
       dimension: 40,
       child: switch (progress) {
-        SystemStepProgress.done => const DecoratedBox(
-          key: Key('system_step_done'),
+        SystemStepProgress.done => DecoratedBox(
+          key: const Key('system_step_done'),
           decoration: BoxDecoration(
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
             shape: BoxShape.circle,
           ),
           child: Center(
             child: SystemGlyphIcon(
               SystemGlyph.check,
               size: 24,
-              color: SystemPalette.ground,
+              color: context.systemPalette.ground,
               stroke: 3,
             ),
           ),
@@ -102,7 +103,7 @@ class _StepMark extends StatelessWidget {
           key: const Key('system_step_todo'),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: SystemPalette.line, width: 3),
+            border: Border.all(color: context.systemPalette.line, width: 3),
           ),
         ),
       },
@@ -145,12 +146,21 @@ class _TurningRingState extends State<_TurningRing>
   @override
   Widget build(BuildContext context) => RotationTransition(
     turns: _turn,
-    child: const CustomPaint(painter: _RingPainter()),
+    child: CustomPaint(
+      painter: _RingPainter(
+        systemPalette: context.systemPalette,
+        stagePalette: context.stagePalette,
+      ),
+    ),
   );
 }
 
 class _RingPainter extends CustomPainter {
-  const new();
+  const new({required this.systemPalette, required this.stagePalette});
+
+  final SystemPalette systemPalette;
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -160,19 +170,21 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = width;
     canvas
-      ..drawArc(rect, 0, math.pi * 2, false, paint..color = SystemPalette.line)
+      ..drawArc(rect, 0, math.pi * 2, false, paint..color = systemPalette.line)
       // The CSS ring's top border: the quarter from -135° to -45°.
       ..drawArc(
         rect,
         -math.pi * 3 / 4,
         math.pi / 2,
         false,
-        paint..color = StagePalette.ink,
+        paint..color = stagePalette.ink,
       );
   }
 
   @override
-  bool shouldRepaint(_RingPainter oldDelegate) => false;
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      oldDelegate.systemPalette != systemPalette ||
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// The start-up's progress: [value] of a 10 px bar, [width] wide.
@@ -194,14 +206,14 @@ class SystemBar extends StatelessWidget {
       height: 10,
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
-        color: SystemPalette.track,
+        color: context.systemPalette.track,
         borderRadius: BorderRadius.circular(5),
       ),
       child: FractionallySizedBox(
         widthFactor: value.clamp(0, 1),
         child: Container(
           decoration: BoxDecoration(
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
             borderRadius: BorderRadius.circular(5),
           ),
         ),

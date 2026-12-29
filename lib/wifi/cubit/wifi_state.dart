@@ -4,6 +4,7 @@ part of 'wifi_cubit.dart';
 class WifiState extends Equatable {
   /// Creates a [WifiState].
   const new({
+    this.settled = false,
     this.supported = false,
     this.status = WifiStatus.unsupported,
     this.networks = const [],
@@ -17,7 +18,12 @@ class WifiState extends Equatable {
     this.failedSsid,
     this.leftSsid,
     this.internet,
+    this.wiredInternet,
   });
+
+  /// Whether the status has been read. Until it has, [supported] and
+  /// [status] are only their defaults, and nothing is known about the radio.
+  final bool settled;
 
   /// Whether the appliance WiFi helper is available.
   final bool supported;
@@ -72,6 +78,11 @@ class WifiState extends Equatable {
   /// of the same name that nobody checked.
   final ({String ssid, bool online})? internet;
 
+  /// The last internet check over the wired link: the address it was made
+  /// from and whether the internet answered. Null until one has run, and
+  /// again whenever the link drops.
+  final ({String ip, bool online})? wiredInternet;
+
   /// The network the console dropped without being asked to: the saved
   /// network that was active last, while the radio is on and nothing is
   /// associated or joining. Null otherwise.
@@ -95,12 +106,25 @@ class WifiState extends Equatable {
         !check.online;
   }
 
+  /// Whether the wired link is up but the last check of it found no internet.
+  bool get wiredNoInternet {
+    final wired = status.wired;
+    final check = wiredInternet;
+    return wired != null &&
+        wired.connected &&
+        check != null &&
+        check.ip == wired.ip &&
+        !check.online;
+  }
+
   /// Returns a copy with the given fields replaced.
   ///
   /// A status that is connected clears [leftSsid]: once the console is on a
   /// network again, the next drop is a loss whatever came before. A status
-  /// that is not connected, or a join in flight, clears [internet].
+  /// that is not connected, or a join in flight, clears [internet]. One whose
+  /// wired link is not connected clears [wiredInternet].
   WifiState copyWith({
+    bool? settled,
     bool? supported,
     WifiStatus? status,
     List<WifiNetwork>? networks,
@@ -114,6 +138,7 @@ class WifiState extends Equatable {
     String? failedSsid,
     String? leftSsid,
     ({String ssid, bool online})? internet,
+    ({String ip, bool online})? wiredInternet,
     bool clearError = false,
     bool clearConnectingSsid = false,
   }) {
@@ -122,6 +147,7 @@ class WifiState extends Equatable {
         ? null
         : (connectingSsid ?? this.connectingSsid);
     return WifiState(
+      settled: settled ?? this.settled,
       supported: supported ?? this.supported,
       status: nextStatus,
       networks: networks ?? this.networks,
@@ -138,11 +164,15 @@ class WifiState extends Equatable {
       internet: nextStatus.connected && nextConnectingSsid == null
           ? (internet ?? this.internet)
           : null,
+      wiredInternet: nextStatus.wired?.connected ?? false
+          ? (wiredInternet ?? this.wiredInternet)
+          : null,
     );
   }
 
   @override
   List<Object?> get props => [
+    settled,
     supported,
     status,
     networks,
@@ -156,5 +186,6 @@ class WifiState extends Equatable {
     failedSsid,
     leftSsid,
     internet,
+    wiredInternet,
   ];
 }

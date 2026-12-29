@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
@@ -84,6 +85,7 @@ void main() {
   AudioSetupCubit buildCubit({
     Duration deviceRefreshInterval = const Duration(seconds: 1),
     LogSink log = silentLog,
+    bool Function(int card)? cardSharesTouchController,
   }) => AudioSetupCubit(
     log: log,
     repository: repository,
@@ -91,7 +93,235 @@ void main() {
     guards: guards,
     backing: backing,
     deviceRefreshInterval: deviceRefreshInterval,
+    cardSharesTouchController: cardSharesTouchController,
   );
+
+  group('the USB port (SEG-302)', () {
+    const name = 'Scarlett 4i4 USB';
+    const open = EngineStatus(
+      deviceName: 'Playback Device',
+      sampleRate: 48000,
+      bufferFrames: 32,
+      isConnected: true,
+      devicePresent: true,
+    );
+    const unplugged = EngineStatus(
+      deviceName: 'Playback Device',
+      sampleRate: 48000,
+      bufferFrames: 32,
+      isConnected: true,
+    );
+
+    /// The cards looked at, and what the next look finds.
+    late List<int> looked;
+    late bool shared;
+
+    setUp(() {
+      looked = [];
+      shared = true;
+      when(() => repository.state).thenReturn(const LooperState(status: open));
+      when(() => repository.lastEngineConfig).thenReturn(
+        const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':2,0'),
+      );
+      when(repository.devices).thenReturn(const [
+        AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+        AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: true),
+      ]);
+    });
+
+    AudioSetupCubit console() {
+      final cubit = buildCubit(
+        cardSharesTouchController: (card) {
+          looked.add(card);
+          return shared;
+        },
+      );
+      addTearDown(cubit.close);
+      return cubit;
+    }
+
+    Future<void> tick(EngineStatus status) async {
+      when(() => repository.state).thenReturn(LooperState(status: status));
+      stateController.add(LooperState(status: status));
+      await pumpEventQueue();
+    }
+
+    test('names the interface on the shared port, looking once', () async {
+      final cubit = console();
+      expect(cubit.state.sharedPortDevice, name);
+      await tick(open);
+      await tick(open);
+      expect(looked, [2]);
+    });
+
+    test('names an interface that was not plugged in at the start', () async {
+      const config = EngineConfig(
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,0',
+      );
+      when(() => repository.state).thenReturn(const LooperState());
+      when(() => repository.lastEngineConfig).thenReturn(null);
+      final devices = repository.devices();
+      when(repository.devices).thenReturn(const []);
+      final cubit = console();
+      await tick(const EngineStatus());
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      expect(looked, isEmpty);
+
+      // Plugged in: the recovery starts the engine on the saved config.
+      when(repository.devices).thenReturn(devices);
+      when(() => repository.lastEngineConfig).thenReturn(config);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(looked, [2]);
+    });
+
+    test('says nothing on the right port', () {
+      shared = false;
+      expect(console().state.sharedPortDevice, isEmpty);
+    });
+
+    test('says nothing off the console', () async {
+      final cubit = buildCubit();
+      addTearDown(cubit.close);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+    });
+
+    test('does not look when no sound card is pinned', () {
+      for (final id in ['', 'Scarlett', 'hw:2,0']) {
+        when(() => repository.lastEngineConfig)
+            .thenReturn(EngineConfig(playbackDeviceId: id));
+        expect(console().state.sharedPortDevice, isEmpty);
+      }
+      expect(looked, isEmpty);
+    });
+
+    group('with one interface to play and another to record', () {
+      const input = 'Babyface Pro';
+      late Set<int> onSharedPort;
+
+      setUp(() {
+        when(() => repository.lastEngineConfig).thenReturn(
+          const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':3,0'),
+        );
+        when(repository.devices).thenReturn(const [
+          AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+          AudioDevice(id: ':3,0', name: input, isDefault: false, isInput: true),
+        ]);
+      });
+
+      AudioSetupCubit console() {
+        final cubit = buildCubit(
+          cardSharesTouchController: (card) {
+            looked.add(card);
+            return onSharedPort.contains(card);
+          },
+        );
+        addTearDown(cubit.close);
+        return cubit;
+      }
+
+      for (final (ports, named) in [
+        (<int>{}, ''),
+        ({2}, name),
+        ({3}, input),
+        ({2, 3}, name),
+      ]) {
+        test('names "$named" with cards $ports on the shared port', () {
+          onSharedPort = ports;
+          expect(console().state.sharedPortDevice, named);
+        });
+      }
+
+      test('looks at each once', () async {
+        onSharedPort = {3};
+        console();
+        await tick(open);
+        await tick(open);
+        expect(looked, [2, 3]);
+      });
+
+      test('names the one that records once the other is moved', () async {
+        onSharedPort = {2, 3};
+        final cubit = console();
+        await tick(unplugged);
+        onSharedPort = {3};
+        await tick(open);
+        expect(cubit.state.sharedPortDevice, input);
+      });
+
+      test('looks again, dismissed or not, when only the one that records '
+          'is changed', () async {
+        onSharedPort = {3, 4};
+        when(repository.devices).thenReturn(const [
+          AudioDevice(id: ':2,0', name: name, isDefault: false, isInput: false),
+          AudioDevice(id: ':3,0', name: input, isDefault: false, isInput: true),
+          AudioDevice(id: ':4,0', name: 'MiC', isDefault: false, isInput: true),
+        ]);
+        final cubit = console()..dismissSharedPort();
+        expect(cubit.state.sharedPortDevice, input);
+        when(() => repository.lastEngineConfig).thenReturn(
+          const EngineConfig(playbackDeviceId: ':2,0', captureDeviceId: ':4,0'),
+        );
+        cubit
+          ..editDevice(playbackDeviceId: ':2,0', captureDeviceId: ':4,0')
+          ..applyDraft();
+        expect(cubit.state.sharedPortDevice, 'MiC');
+        expect(cubit.state.sharedPortDismissed, isFalse);
+      });
+    });
+
+    test('clears when unplugged and stays clear once moved', () async {
+      final cubit = console();
+      await tick(unplugged);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      shared = false;
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      expect(looked, [2, 2]);
+    });
+
+    test('a dismissal lasts until it is plugged in again', () async {
+      final cubit = console()..dismissSharedPort();
+      expect(cubit.state.sharedPortDismissed, isTrue);
+      // A reopen, as when the buffer changes: audio starts again.
+      await tick(
+        const EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          recordOffsetOwed: true,
+        ),
+      );
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(cubit.state.sharedPortDismissed, isTrue);
+
+      await tick(unplugged);
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+      expect(cubit.state.sharedPortDismissed, isFalse);
+    });
+
+    test('looks again once audio has started, as the touch screens may come '
+        'up last', () async {
+      shared = false;
+      when(() => repository.state).thenReturn(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            warmingUp: true,
+          ),
+        ),
+      );
+      final cubit = console();
+      expect(cubit.state.sharedPortDevice, isEmpty);
+      shared = true;
+      await tick(open);
+      expect(cubit.state.sharedPortDevice, name);
+    });
+  });
 
   test('initial state has sensible defaults', () {
     final cubit = buildCubit();
@@ -1067,7 +1297,6 @@ void main() {
       const LatencyResult(LatencyOutcome.noReturn),
       const LatencyResult(LatencyOutcome.timedOut),
       const LatencyResult(LatencyOutcome.cancelled),
-      const LatencyResult.refused(EngineResult.invalid),
     ]) {
       test('a measurement that ends ${outcome.outcome.name} leaves 0, saves '
           'nothing and says so', () async {
@@ -1086,6 +1315,18 @@ void main() {
         verify(() => repository.measureLoopbackLatency()).called(1);
       });
     }
+
+    test('a measurement the engine refused leaves 0 and saves nothing, and is '
+        'not told as a loopback that failed', () async {
+      final cubit = await owe(scarlett());
+
+      measurement.complete(const LatencyResult.refused(EngineResult.invalid));
+      await pumpEventQueue();
+
+      verify(() => repository.setRecordOffset(0)).called(1);
+      expect(await saved(), isNull);
+      expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+    });
 
     test('two runs that disagree save nothing and say so', () async {
       final runs = [
@@ -1247,6 +1488,36 @@ void main() {
       expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
     });
 
+    for (final owed in [true, false]) {
+      test('an interface with no loopback uses the offset saved under the '
+          'shared name, owed: $owed (SEG-316)', () async {
+        await settings.saveLatencyOffsetFrames(
+          device: 'Playback Device',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          frames: 410,
+        );
+        await owe(scarlett(loopback: 0, owed: owed));
+
+        verify(() => repository.setRecordOffset(410)).called(1);
+        verifyNever(() => repository.setRecordOffset(0));
+      });
+    }
+
+    test('an interface with a loopback is measured, whatever was saved under '
+        'the shared name (SEG-316)', () async {
+      await settings.saveLatencyOffsetFrames(
+        device: 'Playback Device',
+        sampleRate: 48000,
+        bufferFrames: 32,
+        frames: 410,
+      );
+      await owe(scarlett());
+
+      verify(() => repository.measureLoopbackLatency()).called(1);
+      verifyNever(() => repository.setRecordOffset(410));
+    });
+
     test('a profile that nothing owes is never measured', () async {
       await owe(scarlett(owed: false, offset: 50));
 
@@ -1298,6 +1569,151 @@ void main() {
 
       expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
       expect(await saved(), 320);
+    });
+
+    group('Measure on the page', () {
+      setUp(() {
+        when(() => repository.cancelLatency()).thenReturn(null);
+        when(() => repository.stopTrack(channel: any(named: 'channel')))
+            .thenReturn(EngineResult.ok);
+      });
+
+      /// A page on a Scarlett whose cable result, 320, is saved and in use.
+      Future<AudioSetupCubit> onCableResult({int loopback = 1 << 4}) async {
+        await settings.saveLatencyOffsetFrames(
+          device: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          frames: 320,
+        );
+        final cubit = await owe(
+          scarlett(owed: false, offset: 320, loopback: loopback),
+        );
+        clearInteractions(repository);
+        return cubit;
+      }
+
+      test(
+        'measures through the loopback, and replaces a cable result',
+        () async {
+          final cubit = await onCableResult();
+
+          cubit.measure();
+
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.measuring);
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(guards.active.single.kind, GuardKind.calibration);
+          measurement.complete(
+            const LatencyResult.done(offsetFrames: 292, latencyMs: 6.08),
+          );
+          await pumpEventQueue();
+
+          verify(() => repository.measureLoopbackLatency()).called(2);
+          verify(() => repository.setRecordOffset(292)).called(1);
+          expect(await saved(), 292);
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(guards.active, isEmpty);
+        },
+      );
+
+      for (final loopback in [1 << 4, 0]) {
+        test('during a warm-up opens nothing and measures nothing '
+            '(loopback mask $loopback)', () async {
+          final cubit = await owe(
+            LooperState(
+              status: EngineStatus(
+                deviceName: 'Scarlett 4i4',
+                sampleRate: 48000,
+                bufferFrames: 32,
+                isConnected: true,
+                devicePresent: true,
+                excludedInputMask: loopback,
+                warmingUp: true,
+              ),
+            ),
+          );
+
+          cubit
+            ..measure()
+            ..openCableTest();
+          await pumpEventQueue();
+
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+          expect(guards.active, isEmpty);
+          verifyNever(() => repository.measureLoopbackLatency());
+        });
+      }
+
+      test('a run the engine refused opens no cable test', () async {
+        final cubit = await onCableResult();
+
+        cubit.measure();
+        measurement.complete(
+          const LatencyResult.refused(EngineResult.notReady),
+        );
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+        expect(cubit.state.measurePhase, MeasurePhase.idle);
+        expect(await saved(), 320);
+      });
+
+      test('with no loopback opens the cable test', () async {
+        final cubit = await onCableResult(loopback: 0);
+
+        cubit.measure();
+
+        expect(cubit.state.measurePhase, MeasurePhase.cable);
+        verifyNever(() => repository.measureLoopbackLatency());
+      });
+
+      test('a loopback that fails keeps the offset and opens the cable '
+          'test', () async {
+        final cubit = await onCableResult();
+
+        cubit.measure();
+        measurement.complete(const LatencyResult(LatencyOutcome.noReturn));
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.failed);
+        expect(cubit.state.measurePhase, MeasurePhase.cable);
+        verify(() => repository.setRecordOffset(320)).called(1);
+        expect(await saved(), 320);
+        expect(guards.active, isEmpty);
+      });
+
+      test('leaving the page ends it: the offset stays and nothing '
+          'opens', () async {
+        final cubit = await onCableResult();
+
+        cubit
+          ..measure()
+          ..cancelMeasure();
+        verify(() => repository.cancelLatency()).called(1);
+        measurement.complete(const LatencyResult(LatencyOutcome.cancelled));
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+        expect(cubit.state.measurePhase, MeasurePhase.idle);
+        expect(await saved(), 320);
+      });
+
+      test('is refused while a take records', () async {
+        final cubit = await onCableResult();
+        live = LooperState(
+          status: live.status,
+          tracks: const [Track(state: TrackState.recording)],
+        );
+        stateController.add(live);
+        await pumpEventQueue();
+
+        cubit.measure();
+
+        expect(cubit.state.refusal, const ApplyRefusal.busy('capture'));
+        verifyNever(() => repository.measureLoopbackLatency());
+      });
     });
 
     test('closing mid-measurement cancels it', () async {
@@ -1504,7 +1920,7 @@ void main() {
 
     test(
       'periodically re-enumerates so a later-plugged device appears',
-      () async {
+      () => fakeAsync((async) {
         final cubit = buildCubit(
           deviceRefreshInterval: const Duration(milliseconds: 10),
         )..beginDeviceScan();
@@ -1512,10 +1928,10 @@ void main() {
 
         when(repository.devices).thenReturn(const [plugged]);
         // Let the refresh timer fire (interval 10ms; ample margin).
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+        async.elapse(const Duration(milliseconds: 80));
 
         expect(cubit.state.devices, const [plugged]);
-      },
+      }),
     );
 
     group('the poll is gated on a picker (#649)', () {
@@ -1525,50 +1941,59 @@ void main() {
       // nothing is rendering the list.
       const interval = Duration(milliseconds: 10);
 
-      test('never re-enumerates while no picker is mounted', () async {
-        final cubit = buildCubit(deviceRefreshInterval: interval);
-        addTearDown(cubit.close);
-        // The one enumeration at construction hydrates the initial state.
-        verify(repository.devices).called(1);
+      test(
+        'never re-enumerates while no picker is mounted',
+        () => fakeAsync((async) {
+          final cubit = buildCubit(deviceRefreshInterval: interval);
+          addTearDown(cubit.close);
+          // The one enumeration at construction hydrates the initial state.
+          verify(repository.devices).called(1);
 
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+          async.elapse(const Duration(milliseconds: 80));
 
-        verifyNever(repository.devices);
-      });
+          verifyNever(repository.devices);
+        }),
+      );
 
-      test('beginDeviceScan enumerates at once, then keeps polling', () async {
-        final cubit = buildCubit(deviceRefreshInterval: interval);
-        addTearDown(cubit.close);
-        verify(repository.devices).called(1);
-        when(repository.devices).thenReturn(const [plugged]);
+      test(
+        'beginDeviceScan enumerates at once, then keeps polling',
+        () => fakeAsync((async) {
+          final cubit = buildCubit(deviceRefreshInterval: interval);
+          addTearDown(cubit.close);
+          verify(repository.devices).called(1);
+          when(repository.devices).thenReturn(const [plugged]);
 
-        cubit.beginDeviceScan();
+          cubit.beginDeviceScan();
 
-        // Immediately, so opening a picker never shows a stale list.
-        expect(cubit.state.devices, const [plugged]);
-        verify(repository.devices).called(1);
+          // Immediately, so opening a picker never shows a stale list.
+          expect(cubit.state.devices, const [plugged]);
+          verify(repository.devices).called(1);
 
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+          async.elapse(const Duration(milliseconds: 80));
 
-        verify(repository.devices).called(greaterThan(1));
-      });
+          verify(repository.devices).called(greaterThan(1));
+        }),
+      );
 
-      test('endDeviceScan stops it again', () async {
-        final cubit = buildCubit(deviceRefreshInterval: interval)
-          ..beginDeviceScan()
-          ..endDeviceScan();
-        addTearDown(cubit.close);
-        // Construction + the scope's own immediate refresh.
-        verify(repository.devices).called(2);
+      test(
+        'endDeviceScan stops it again',
+        () => fakeAsync((async) {
+          final cubit = buildCubit(deviceRefreshInterval: interval)
+            ..beginDeviceScan()
+            ..endDeviceScan();
+          addTearDown(cubit.close);
+          // Construction + the scope's own immediate refresh.
+          verify(repository.devices).called(2);
 
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+          async.elapse(const Duration(milliseconds: 80));
 
-        verifyNever(repository.devices);
-      });
+          verifyNever(repository.devices);
+        }),
+      );
 
       test(
         'two overlapping pickers keep the poll alive between them',
-        () async {
+        () => fakeAsync((async) {
           // A route transition mounts the incoming surface before the outgoing
           // one disposes; the poll must survive that handover.
           final cubit = buildCubit(deviceRefreshInterval: interval)
@@ -1578,10 +2003,10 @@ void main() {
           addTearDown(cubit.close);
 
           when(repository.devices).thenReturn(const [plugged]);
-          await Future<void>.delayed(const Duration(milliseconds: 80));
+          async.elapse(const Duration(milliseconds: 80));
 
           expect(cubit.state.devices, const [plugged]);
-        },
+        }),
       );
 
       test('an unbalanced endDeviceScan is inert', () {

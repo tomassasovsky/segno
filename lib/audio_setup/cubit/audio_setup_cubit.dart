@@ -30,6 +30,12 @@ class AudioSetupCubit({
   required final GuardRegistry _guards,
   required final BackingRepository _backing,
 
+  /// The config saved at the start, or null when there was none. Setup shows
+  /// it while nothing has opened (SEG-315).
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  final StoredAudioConfig? _savedConfig,
+
   /// Cadence of the gated re-enumeration poll (see [beginDeviceScan]).
   ///
   /// A non-positive interval means DO NOT re-enumerate periodically at all.
@@ -38,6 +44,12 @@ class AudioSetupCubit({
   /// left live for the length of the test body fails it however promptly the
   /// cubit is closed afterwards.
   final Duration _deviceRefreshInterval = const Duration(seconds: 1),
+
+  /// Whether a sound card is on the USB controller the touch screens use
+  /// (SEG-302). Null off the console, where no port is the wrong one.
+  // The editor's bloc parser reads this nullable parameter as a method.
+  // ignore: prefer_void_public_cubit_methods
+  final bool Function(int card)? _cardSharesTouchController,
 }) extends Cubit<AudioSetupState> {
   /// Creates an [AudioSetupCubit] backed by [_repository], persisting the
   /// config through [_settings]. [_guards] is the app's operation table, and
@@ -58,7 +70,9 @@ class AudioSetupCubit({
         hydrateConfig: true,
       ),
     );
+    _nameSavedInterface();
     _followWarmUp(_repository.state.status);
+    _checkUsbPort(_repository.state.status);
     unawaited(_syncRecordOffset());
   }
 
@@ -92,15 +106,26 @@ class AudioSetupCubit({
   /// the warm-up can be told against what was asked.
   EngineConfig? _warmUpTarget;
 
+  /// Whether a config has opened in this run of the app.
+  late bool _opened = _repository.lastEngineConfig != null;
+
   /// Previous pinned-device presence, to detect lost/restored transitions; and
   /// the last device name seen while present, so a disconnect banner can name
   /// the device even after the snapshot stops reporting it.
   bool? _lastDevicePresent;
 
-  /// The pin the interface last answered to while present, and its name.
+  /// The pin the interface last answered to while present, and its name; the
+  /// saved ones until it has been present.
   (String, String) _lastPresent = ('', '');
 
+  /// The open interface whose USB port was last looked at, and whether audio
+  /// was still starting then; null while no interface is open.
+  ({String playback, String capture, bool starting})? _portChecked;
+
   String get _lastPresentDeviceName => _lastPresent.$2;
+
+  /// The last pin the device list named, and that name: the one to save.
+  (String, String) _lastListed = ('', '');
 
   // ------------------------------------------------------------- the draft
 
@@ -193,9 +218,12 @@ class AudioSetupCubit({
     );
   }
 
-  /// Whether the last open failed and nothing runs: then the selection on
-  /// screen is not running either, and applying it again is how to retry.
-  bool get _failed => state.status == AudioSetupStatus.error;
+  /// Whether the last open failed and nothing runs, a start that did not open
+  /// included: then the selection on screen is not running either, and
+  /// applying it again is how to retry.
+  bool get _failed =>
+      state.status == AudioSetupStatus.error ||
+      _repository.lastEngineConfig == null;
 
   /// Applies [next] now, or asks first when music is playing (pen 28/04).
   void _requestApply(AudioSetupState next) {
@@ -245,13 +273,125 @@ class AudioSetupCubit({
     emit(state.copyWith(applyPhase: ApplyPhase.idle));
   }
 
-  // ------------------------------------------------------- the cable test
+  // ------------------------------------------------- measuring the delay
 
-  /// The calibration guard a running cable test holds.
+  /// The calibration guard a measurement the player asked for holds: the
+  /// cable test, or [measure]'s run through the loopback.
   OperationGuard? _measureGuard;
 
+  /// Measure on the Device page: the round trip through the interface's own
+  /// loopback, set and saved in place of whatever was, a cable result
+  /// included, since the player asked for it. Refused while a take runs or
+  /// audio is still starting ([EngineStatus.starting]), and it stops the
+  /// tracks and the backing track, as the cable test does.
+  ///
+  /// With no loopback on the interface ([EngineStatus.excludedInputMask]), or
+  /// when it did not return, the cable test opens instead.
+  void measure() {
+    if (!state.hasLoopback) {
+      openCableTest();
+      return;
+    }
+    if (!_canMeasure ||
+        state.engineStatus.starting ||
+        state.draft != null ||
+        state.measurePhase != MeasurePhase.idle &&
+            state.measurePhase != MeasurePhase.done &&
+            state.measurePhase != MeasurePhase.cancelled) {
+      return;
+    }
+    final guard = _enterCalibration();
+    if (guard == null) return;
+    final status = state.engineStatus;
+    emit(
+      state.copyWith(
+        loopbackMeasure: LoopbackMeasure.measuring,
+        clearRefusal: true,
+      ),
+    );
+    unawaited(_runLoopbackMeasure(guard, status));
+  }
+
+  Future<void> _runLoopbackMeasure(
+    OperationGuard guard,
+    EngineStatus status,
+  ) async {
+    final key = _profileKey(status);
+    ({int? offset, bool interrupted, bool refused}) measured;
+    try {
+      measured = await _measureThroughLoopback(status);
+    } on Object catch (error) {
+      _log.error('record offset: loopback measurement failed: $error');
+      measured = (offset: null, interrupted: false, refused: false);
+    } finally {
+      _releaseMeasureGuard(guard);
+    }
+    if (isClosed) return;
+    final live = _repository.state.status;
+    if (live.starting ||
+        !live.isConnected ||
+        !live.devicePresent ||
+        _profileKey(live) != key) {
+      // The device left or reopened meanwhile. Its own owed offset is what
+      // counts; once that is being measured, the row is telling about it.
+      if (!_syncingOffset) {
+        emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      }
+      return;
+    }
+    final offset = measured.offset;
+    if (offset != null) {
+      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      _setRecordOffset(key, offset, owed: false);
+      await _saveMeasuredOffset(status, offset);
+      return;
+    }
+    // A first run that returned has already moved the engine's offset.
+    _repository.setRecordOffset(status.recordOffsetFrames);
+    if (measured.interrupted || measured.refused) {
+      // The player left the page, something else ended it, or it never ran:
+      // no answer about the loopback, so nothing to offer a cable for.
+      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      return;
+    }
+    emit(state.copyWith(loopbackMeasure: LoopbackMeasure.failed));
+    openCableTest();
+  }
+
+  /// Takes the calibration guard for a measurement the player asked for and
+  /// stops the tracks and the backing track (D4), or shows the refusal and
+  /// returns `null` while a take or another operation runs.
+  OperationGuard? _enterCalibration() {
+    final busy = _busyKind(GuardKind.calibration);
+    if (busy != null) {
+      emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
+      return null;
+    }
+    final OperationGuard guard;
+    try {
+      guard = _guards.enter(
+        GuardKind.calibration,
+        const GuardScope.internal(),
+        purpose: 'latency measurement',
+      );
+    } on GuardRefused catch (refused) {
+      emit(
+        state.copyWith(
+          refusal: ApplyRefusal.busy(refused.blockers.first.kind.name),
+        ),
+      );
+      return null;
+    }
+    _measureGuard = guard;
+    for (final track in _repository.state.tracks) {
+      _repository.stopTrack(channel: track.channel);
+    }
+    if (_backing.state.playing) _backing.stop();
+    return guard;
+  }
+
   /// Opens the cable test (pen 28/03): refused while a take runs (D3), and
-  /// unavailable while the interface is not there.
+  /// unavailable while the interface is not there or audio is still starting.
   void openCableTest() {
     if (!_canMeasure ||
         state.draft != null ||
@@ -265,6 +405,7 @@ class AudioSetupCubit({
       emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
       return;
     }
+    if (state.engineStatus.starting) return;
     emit(
       state.copyWith(
         measurePhase: MeasurePhase.cable,
@@ -289,31 +430,8 @@ class AudioSetupCubit({
   /// is saved under the device, rate and buffer it was measured on.
   void startCableTest(int output, int input) {
     if (state.measurePhase == MeasurePhase.running || !_canMeasure) return;
-    final busy = _busyKind(GuardKind.calibration);
-    if (busy != null) {
-      emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
-      return;
-    }
-    final OperationGuard guard;
-    try {
-      guard = _guards.enter(
-        GuardKind.calibration,
-        const GuardScope.internal(),
-        purpose: 'latency measurement',
-      );
-    } on GuardRefused catch (refused) {
-      emit(
-        state.copyWith(
-          refusal: ApplyRefusal.busy(refused.blockers.first.kind.name),
-        ),
-      );
-      return;
-    }
-    _measureGuard = guard;
-    for (final track in _repository.state.tracks) {
-      _repository.stopTrack(channel: track.channel);
-    }
-    if (_backing.state.playing) _backing.stop();
+    final guard = _enterCalibration();
+    if (guard == null) return;
     final status = state.engineStatus;
     emit(
       state.copyWith(
@@ -384,10 +502,17 @@ class AudioSetupCubit({
     );
   }
 
-  /// Closes the cable test, cancelling a run in flight: the offset stays as
-  /// it was. Leaving the page does this too.
+  /// Closes the cable test, cancelling a run in flight, or [measure]'s run
+  /// through the loopback: the offset stays as it was. Leaving the page does
+  /// this too. The automatic loopback measurement is not the page's to stop.
   void cancelMeasure() {
-    if (isClosed || state.measurePhase == MeasurePhase.idle) return;
+    if (isClosed) return;
+    if (_measureGuard != null &&
+        state.loopbackMeasure == LoopbackMeasure.measuring) {
+      _repository.cancelLatency();
+      return;
+    }
+    if (state.measurePhase == MeasurePhase.idle) return;
     if (state.measurePhase == MeasurePhase.running) {
       _repository.cancelLatency();
     }
@@ -447,8 +572,8 @@ class AudioSetupCubit({
           (t) => t.isCapturing || t.pending || t.pendingLaunch != null,
         );
     if (takeRunning) return GuardKind.capture.name;
-    // The automatic loopback measurement (#1541): an Apply or the cable test
-    // would cut it.
+    // A loopback measurement (#1541): an Apply or the cable test would cut
+    // it.
     if (state.loopbackMeasure == LoopbackMeasure.measuring) {
       return GuardKind.calibration.name;
     }
@@ -649,20 +774,23 @@ class AudioSetupCubit({
 
   /// The interface [pins] pin, as the player knows it: the host's catalog
   /// entry for the pin, playback first ("Scarlett 4i4 USB"), not the
-  /// engine's `engineName`, which on ALSA is the generic "Playback Device".
+  /// engine's `engineName`, which other systems may word another way.
   /// Without a catalog entry, the name it last had while present, and only
   /// then the engine's. [devices] is the catalog to read: a fresh one when
   /// the interface has just appeared, whose entry the picker's last scan
-  /// may not hold.
+  /// may not hold. [pin] names that one of the two instead.
   String _interfaceName(
     String engineName, {
     AudioSetupState? pins,
     List<AudioDevice>? devices,
+    String? pin,
   }) {
     final config = pins ?? state;
-    final id = config.playbackDeviceId.isNotEmpty
-        ? config.playbackDeviceId
-        : config.captureDeviceId;
+    final id =
+        pin ??
+        (config.playbackDeviceId.isNotEmpty
+            ? config.playbackDeviceId
+            : config.captureDeviceId);
     for (final device in devices ?? state.devices) {
       if (id.isNotEmpty && device.id == id && device.name.isNotEmpty) {
         return device.name;
@@ -671,6 +799,40 @@ class AudioSetupCubit({
     final (lastId, lastName) = _lastPresent;
     if (lastId == id && lastName.isNotEmpty) return lastName;
     return engineName;
+  }
+
+  /// The name the device list gives the interface [pins] pin, playback
+  /// first, or gave it last; empty when it has not been listed.
+  String _listedName(AudioSetupState pins, List<AudioDevice> devices) {
+    final id = pins.playbackDeviceId.isNotEmpty
+        ? pins.playbackDeviceId
+        : pins.captureDeviceId;
+    if (id.isEmpty) return '';
+    for (final device in devices) {
+      if (device.id == id && device.name.isNotEmpty) {
+        _lastListed = (id, device.name);
+        break;
+      }
+    }
+    return _lastListed.$1 == id ? _lastListed.$2 : '';
+  }
+
+  /// Names the pinned interface as it was saved, so a start without it can
+  /// say which one is missing.
+  void _nameSavedInterface() {
+    final saved = _savedConfig;
+    if (saved == null ||
+        saved.deviceName.isEmpty ||
+        saved.playbackDeviceId != state.playbackDeviceId ||
+        saved.captureDeviceId != state.captureDeviceId) {
+      return;
+    }
+    final id = saved.playbackDeviceId.isNotEmpty
+        ? saved.playbackDeviceId
+        : saved.captureDeviceId;
+    if (id.isEmpty) return;
+    _lastPresent = _lastListed = (id, saved.deviceName);
+    emit(state.copyWith(connectivityDeviceName: saved.deviceName));
   }
 
   /// The name the host gives the interface [config] pins, or its id.
@@ -743,6 +905,7 @@ class AudioSetupCubit({
       );
     }
     emit(settled);
+    _checkUsbPort(live);
     unawaited(_settings.saveAudioConfig(_storedConfig(settled)));
   }
 
@@ -799,6 +962,9 @@ class AudioSetupCubit({
     maxLoopMinutes: config.maxLoopMinutes,
     playbackDeviceId: config.playbackDeviceId,
     captureDeviceId: config.captureDeviceId,
+    // The device list's, never the engine's generic one. An interface the
+    // list does not hold yet is named when it is seen present.
+    deviceName: _listedName(config, config.devices),
   );
 
   /// Converts a minute cap to engine frames at [sampleRate]; `0` (engine
@@ -859,7 +1025,35 @@ class AudioSetupCubit({
     emit(state.copyWith(devices: _repository.devices()));
   }
 
+  /// Takes the interface the first open runs, when the start opened none: the
+  /// recovery may open one that is not the saved one (the console picks one
+  /// when none is saved). A draft that had not moved the interface follows.
+  void _adoptFirstOpen(EngineStatus status) {
+    if (_opened || !status.isConnected) return;
+    _opened = true;
+    final config = _repository.lastEngineConfig;
+    if (config == null) return;
+    final draft = state.draft;
+    final follows =
+        draft != null &&
+        draft.playbackDeviceId == state.playbackDeviceId &&
+        draft.captureDeviceId == state.captureDeviceId;
+    emit(
+      state.copyWith(
+        playbackDeviceId: config.playbackDeviceId,
+        captureDeviceId: config.captureDeviceId,
+        draft: follows
+            ? draft.copyWith(
+                playbackDeviceId: config.playbackDeviceId,
+                captureDeviceId: config.captureDeviceId,
+              )
+            : draft,
+      ),
+    );
+  }
+
   void _onLooperState(LooperState looper) {
+    _adoptFirstOpen(looper.status);
     emit(
       _projectFromRepository(
         looper,
@@ -868,6 +1062,7 @@ class AudioSetupCubit({
     );
     _reconcileDraft();
     _detectConnectivity(looper.status);
+    _checkUsbPort(looper.status);
     _followWarmUp(looper.status);
     unawaited(_syncRecordOffset());
   }
@@ -972,13 +1167,12 @@ class AudioSetupCubit({
           ? state.playbackDeviceId
           : state.captureDeviceId;
       final listed = state.devices.any((device) => device.id == id);
-      _lastPresent = (
-        id,
-        _interfaceName(
-          status.deviceName,
-          devices: listed || id.isEmpty ? null : _repository.devices(),
-        ),
-      );
+      final devices = listed || id.isEmpty
+          ? state.devices
+          : _repository.devices();
+      _lastPresent = (id, _interfaceName(status.deviceName, devices: devices));
+      final name = _listedName(state, devices);
+      if (name.isNotEmpty) unawaited(_settings.saveAudioDeviceName(name));
     }
     if (present && state.deviceConnectivity == DeviceConnectivity.waiting) {
       // The awaited interface is here and running: the strip has nothing
@@ -997,6 +1191,71 @@ class AudioSetupCubit({
       ),
     );
   }
+
+  /// Looks at the USB port of the interface that is open (SEG-302), or of
+  /// both when one plays and another records: once when they open, and once
+  /// more when audio has started, as the touch screens may come up after the
+  /// interface at boot. Moving either unplugs it, which ends the message and
+  /// any dismissal. With both on the shared port the message names the one
+  /// that plays, then the other once that is moved.
+  void _checkUsbPort(EngineStatus status) {
+    final shares = _cardSharesTouchController;
+    if (shares == null) return;
+    if (!status.isConnected || !status.devicePresent) {
+      _portChecked = null;
+      emit(state.copyWith(sharedPortDevice: '', sharedPortDismissed: false));
+      return;
+    }
+    // What is open, not the state's pins: those are read when the page's
+    // state is made, before the interface is there on a start without it.
+    final open = _repository.lastEngineConfig;
+    final playback = open?.playbackDeviceId ?? '';
+    final capture = open?.captureDeviceId ?? '';
+    final now = (
+      playback: playback,
+      capture: capture,
+      starting: status.starting,
+    );
+    final before = _portChecked;
+    if (now == before) return;
+    _portChecked = now;
+    final shared = {playback, capture}.where((id) {
+      final card = _alsaCard(id);
+      return card != null && shares(card);
+    }).firstOrNull;
+    final listed = state.devices.any((device) => device.id == shared);
+    final name = shared == null
+        ? ''
+        : _interfaceName(
+            status.deviceName,
+            pin: shared,
+            devices: listed ? null : _repository.devices(),
+          );
+    if (shared != null && state.sharedPortDevice != name) {
+      _log.warn(
+        'audio interface: $name shares its USB controller with a touch screen',
+      );
+    }
+    emit(
+      state.copyWith(
+        sharedPortDevice: name,
+        sharedPortDismissed:
+            state.sharedPortDismissed &&
+            before?.playback == playback &&
+            before?.capture == capture,
+      ),
+    );
+  }
+
+  /// The sound card in an ALSA device id (`:2,0`), or null for any other.
+  static int? _alsaCard(String id) {
+    final match = RegExp(r'^:(\d+),').firstMatch(id);
+    return match == null ? null : int.parse(match[1]!);
+  }
+
+  /// Takes the message about the USB port away until the interface is
+  /// plugged in again.
+  void dismissSharedPort() => emit(state.copyWith(sharedPortDismissed: true));
 
   static DeviceConnectivity _restoredConnectivity(EngineReopened? reopen) {
     if (reopen == null || reopen.retainedAll) {
@@ -1017,9 +1276,12 @@ class AudioSetupCubit({
   /// until it is. With none saved and a loopback on the interface
   /// ([EngineStatus.excludedInputMask]) it is measured first, and saved
   /// under the profile as the cable test saves. A measurement that fails
-  /// leaves 0, saves nothing, and says so on the latency row; the next owed
-  /// offset of that profile tries again. A saved offset is never measured
-  /// over, so a cable result is never replaced.
+  /// leaves 0, saves nothing, and says so on the latency row (one the engine
+  /// refused never ran, so it says nothing); the next owed offset of that
+  /// profile tries again. With no loopback, the one saved while every
+  /// interface had one name is used (SEG-316). A saved offset is never measured
+  /// over here, so only a press of Measure ([measure]) replaces a cable
+  /// result.
   ///
   /// Not during a warm-up (#1533): nothing records on its buffer, and the
   /// switch owes the player's.
@@ -1077,7 +1339,13 @@ class AudioSetupCubit({
       _setRecordOffset(key, saved, owed: owed);
       return;
     }
-    if (!owed || status.excludedInputMask == 0) {
+    if (status.excludedInputMask == 0) {
+      final shared = await _sharedOffset(status);
+      if (isClosed) return;
+      _setRecordOffset(key, shared ?? 0, owed: owed);
+      return;
+    }
+    if (!owed) {
       _setRecordOffset(key, 0, owed: owed);
       return;
     }
@@ -1085,7 +1353,7 @@ class AudioSetupCubit({
     final measured = await _measureThroughLoopback(status);
     if (isClosed) return;
     final live = _repository.state.status;
-    if (measured.interrupted &&
+    if ((measured.interrupted || measured.refused) &&
             (!live.devicePresent || !live.isConnected || live.warmingUp) ||
         _profileKey(state.engineStatus) != key) {
       // The device left or reopened meanwhile: its own owed offset comes
@@ -1096,13 +1364,26 @@ class AudioSetupCubit({
     }
     final offset = measured.offset;
     if (offset == null) {
-      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.failed));
+      emit(
+        state.copyWith(
+          loopbackMeasure: measured.refused
+              ? LoopbackMeasure.idle
+              : LoopbackMeasure.failed,
+        ),
+      );
       _setRecordOffset(key, 0, owed: owed);
       return;
     }
     // Heard first, saved after: a slow write must not hold the outputs.
     emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
     _setRecordOffset(key, offset, owed: owed);
+    await _saveMeasuredOffset(status, offset);
+  }
+
+  /// Saves an [offset] measured through the loopback under [status]'s
+  /// device, rate and buffer. One that cannot be saved is logged and still
+  /// used until the next open.
+  Future<void> _saveMeasuredOffset(EngineStatus status, int offset) async {
     try {
       await _settings.saveLatencyOffsetFrames(
         device: status.deviceName,
@@ -1131,24 +1412,39 @@ class AudioSetupCubit({
     }
   }
 
+  /// The offset saved while every interface had one name (SEG-316), or `null`
+  /// when there is none, [status]'s device has its own, or it cannot be read.
+  Future<int?> _sharedOffset(EngineStatus status) async {
+    try {
+      return await _settings.loadSharedLatencyOffsetFrames(
+        device: status.deviceName,
+        sampleRate: status.sampleRate,
+        bufferFrames: status.bufferFrames,
+      );
+    } on Object catch (error) {
+      _log.error('record offset: shared offset unreadable: $error');
+      return null;
+    }
+  }
+
   /// Measures the round trip through the interface's loopback. While it
   /// runs an Apply and the cable test are refused ([_busyKind]). Twice, as it
-  /// runs right after a reopen: a period the device dropped in the window
-  /// would move the peak, and a saved offset is never measured again.
+  /// can run right after a reopen: a period the device dropped in the window
+  /// would move the peak, and a saved offset is kept.
   /// The offset is the measured one when both agree within
   /// [_loopbackTolerance] frames, or `null` when they do not or one did not
   /// return; `interrupted` says a run was cancelled (the device left, or the
-  /// engine reopened) rather than measured.
-  Future<({int? offset, bool interrupted})> _measureThroughLoopback(
-    EngineStatus status,
-  ) async {
+  /// engine reopened) rather than measured, and `refused` that the engine
+  /// did not start one. Neither says anything about the loopback.
+  Future<({int? offset, bool interrupted, bool refused})>
+  _measureThroughLoopback(EngineStatus status) async {
     final profile =
         '${status.deviceName} ${status.sampleRate} Hz / '
         '${status.bufferFrames}';
     final offsets = <int>[];
     for (var run = 0; run < 2; run++) {
       final result = await _repository.measureLoopbackLatency();
-      if (isClosed) return (offset: null, interrupted: true);
+      if (isClosed) return (offset: null, interrupted: true, refused: false);
       if (result.outcome != LatencyOutcome.done || result.offsetFrames <= 0) {
         _log.warn(
           'record offset: loopback measurement of $profile failed: '
@@ -1157,6 +1453,7 @@ class AudioSetupCubit({
         return (
           offset: null,
           interrupted: result.outcome == LatencyOutcome.cancelled,
+          refused: result.outcome == LatencyOutcome.refused,
         );
       }
       offsets.add(result.offsetFrames);
@@ -1166,13 +1463,13 @@ class AudioSetupCubit({
         'record offset: loopback measurements of $profile disagree: '
         '${offsets.join(' and ')} frames',
       );
-      return (offset: null, interrupted: false);
+      return (offset: null, interrupted: false, refused: false);
     }
     _log.info(
       'record offset: $profile measured through the loopback: '
       '${offsets[1]} frames',
     );
-    return (offset: offsets[1], interrupted: false);
+    return (offset: offsets[1], interrupted: false, refused: false);
   }
 
   /// How far apart two loopback measurements may land and still agree. The
@@ -1200,6 +1497,11 @@ class AudioSetupCubit({
   }) {
     final engineStatus = looper.status;
     final lastConfig = _repository.lastEngineConfig;
+    // The repository knows no config before the first start that worked, so
+    // what was saved stands in for it: a start with the interface unplugged
+    // would otherwise leave the defaults here, and the next Apply would save
+    // them (SEG-315).
+    final saved = lastConfig == null ? _savedConfig : null;
 
     // The sample-rate / buffer selectors reflect the user's *requested* values,
     // not what the engine negotiated. On hydrate we resolve from the saved
@@ -1210,7 +1512,7 @@ class AudioSetupCubit({
     final resolvedSampleRate = hydrateConfig
         ? _resolvedOption(
             negotiated: engineStatus.sampleRate,
-            requested: lastConfig?.sampleRate,
+            requested: lastConfig?.sampleRate ?? saved?.sampleRate,
             fallback: current.sampleRate,
           )
         : current.sampleRate;
@@ -1223,21 +1525,29 @@ class AudioSetupCubit({
               negotiated: engineStatus.warmingUp
                   ? 0
                   : engineStatus.bufferFrames,
-              requested: lastConfig?.bufferFrames,
+              requested: lastConfig?.bufferFrames ?? saved?.bufferFrames,
               fallback: current.bufferFrames,
             )
           : current.bufferFrames,
       maxLoopMinutes: hydrateConfig
-          ? _maxLoopMinutes(lastConfig?.maxLoopFrames, resolvedSampleRate)
+          ? saved?.maxLoopMinutes ??
+                _maxLoopMinutes(lastConfig?.maxLoopFrames, resolvedSampleRate)
           : current.maxLoopMinutes,
       playbackDeviceId: hydrateConfig
-          ? lastConfig?.playbackDeviceId ?? current.playbackDeviceId
+          ? lastConfig?.playbackDeviceId ??
+                saved?.playbackDeviceId ??
+                current.playbackDeviceId
           : current.playbackDeviceId,
       captureDeviceId: hydrateConfig
-          ? lastConfig?.captureDeviceId ?? current.captureDeviceId
+          ? lastConfig?.captureDeviceId ??
+                saved?.captureDeviceId ??
+                current.captureDeviceId
           : current.captureDeviceId,
       hasContent: looper.hasContent,
       engineStatus: engineStatus,
+      // An open that failed is over once the interface runs, whoever opened
+      // it: the recovery does when it is plugged in.
+      clearError: engineStatus.isConnected && engineStatus.devicePresent,
       status: engineStatus.isConnected
           ? AudioSetupStatus.running
           : current.status == AudioSetupStatus.error

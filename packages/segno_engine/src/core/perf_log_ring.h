@@ -58,15 +58,24 @@ typedef enum le_perf_log_code {
                                * renderer can anchor the disarm image by take
                                * IDENTITY (#819) rather than the old "first END
                                * while content-free" ordinal proxy. `channel`
-                               * aliases the generic arm's arg_i. A take that
+                               * aliases the generic arm's arg_i. `lead`
+                               * and `start` (events.log version 29, SEG-276)
+                               * say where a take over a master began, which a
+                               * capture armed inside it has no 300 for; 0 for
+                               * a take that defined the loop. A take that
                                * captured nothing logs LE_PLOG_RECORD_ABORT
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
-                                     * — first record finalize, or a session
-                                     * commit/import. generic arm: arg_i =
-                                     * length in frames. */
+                                     * — first record finalize, a session
+                                     * commit/import or a new timing track —
+                                     * or the clock goes on from the top after
+                                     * a hold (316). lock_log arm: len =
+                                     * length in frames (aliases arg_i), and
+                                     * position, where the clock goes on from
+                                     * (events.log version 21, SEG-226; 0 in
+                                     * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
-                                     * channel, slot, generation (mirrors
+                                     * channel, slot, generation, frames (mirrors
                                      * LE_EVT_LAYER_RETIRED's payload verbatim). */
   LE_PLOG_UNDO = 304, /* an undo succeeded (the common in-track swap; the
                        * to-EMPTY edge case logs via LE_CMD_UNDO_TO_EMPTY
@@ -147,8 +156,10 @@ typedef enum le_perf_log_code {
   LE_PLOG_SOURCE_TRANSPORT = 323, /* restore_log: same image, new state/phase.
                                    * image_id 0 with state EMPTY = provenance
                                    * lost (a slot became live without a staged
-                                   * image, or is being written): the stem is
-                                   * not reconstructible. */
+                                   * image, a take is recorded over one, or
+                                   * the head jumps before an overdub pass
+                                   * retires): the stem is not
+                                   * reconstructible. */
   LE_PLOG_FADE = 321, /* fade_log: exact callback image, including arm/reset */
   LE_PLOG_PEEL = 325, /* peel_log: a Peel succeeded (#1164) — {channel, slot
                        * now live, previous slot filed as PEEL, dub_generation},
@@ -243,6 +254,38 @@ typedef enum le_perf_log_code {
                             * le_fx_tempo::chords. Logged at PERF_ARM and at
                             * every change; a render with none sings on
                             * A major (0), so an arm on that logs nothing. */
+  LE_PLOG_LANE_FX_ENTRY = 335, /* fx_entry_log: a lane recipe applied
+                                * (SEG-199, events.log version 22): what one
+                                * slot holds from this frame, its type, switch
+                                * and channel handling, and whether the entry
+                                * is new there. After the recipe's
+                                * LE_PLOG_SET_LANE_FX_CHAIN_ENABLED and
+                                * LE_CMD_SET_LANE_FX_COUNT, one per slot of the
+                                * chain, each followed by the settings that
+                                * moved (306), then one per slot that left it.
+                                * A new entry starts at its type's defaults. */
+  LE_PLOG_TRACK_GATE = 336, /* gate_log: how loud a track holding a take was at
+                             * PERF_ARM (SEG-70, events.log version 23): its
+                             * play gain, and, inside a Stop's fade, its
+                             * tail's (#1400), each with the index it read
+                             * last. The renderer's fades start from them; a
+                             * track with none is at its gate. */
+  LE_PLOG_LIVE_TRACK = 337, /* live_log: the track whose chain the player hears
+                             * inputs through from this frame, and those inputs
+                             * (SEG-125, events.log version 28); -1 and none
+                             * when every input is on its ordinary path. At
+                             * every change, and at PERF_ARM for a track heard
+                             * then. The two paths crossfade over 10 ms from
+                             * here; the renderer has no live input and skips
+                             * it. */
+  LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
+                             * Start, Stop or Continue applied (#1228 Part 4,
+                             * events.log version 25). After a Start or
+                             * Continue the shared clock goes on from
+                             * `position`. Each track that starts or stops
+                             * logs its own Play or Stop beside it; one that
+                             * already played and starts again logs
+                             * LE_PLOG_HEAD_SPAN. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -250,6 +293,18 @@ typedef enum le_perf_log_code {
                              * `turned` re-anchored `slip` song frames on
                              * under a `turn_frames` window (a window still
                              * mixing carried), as the callback does. */
+  LE_PLOG_CLOCK_LOST = 350, /* clock_lost_log: the external clock was lost
+                             * while Synced (#1228 Part 5, events.log version
+                             * 26), logged after what it did: the takes'
+                             * RECORD_END, and a Stop (3) for each track it
+                             * stopped. The shared clock goes on. */
+  LE_PLOG_TRACK_TAILS_CUT = 360, /* generic arm: arg_i = channel. Every effect
+                                  * tail of the track ended at this frame, its
+                                  * settings kept (SEG-64, events.log version
+                                  * 27): a Bounce rendered with Wrap tails
+                                  * cleared this source, and the result's first
+                                  * lap carries the tails instead. Logged just
+                                  * before the source's LE_CMD_CLEAR. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
@@ -261,6 +316,21 @@ enum {
   LE_PLOG_HEARD_CLEAN = 0,
   LE_PLOG_HEARD_IMAGE = 1,
   LE_PLOG_HEARD_UNAVAILABLE = 2,
+};
+
+/* LE_PLOG_LANE_FX_ENTRY's flags. Without RENEWED the slot's DSP state goes
+ * on; with it the state is reset, and the entry ramps in from bypass
+ * (FROM_BYPASS) or plays at full from its first frame, as the live slot's
+ * enable ramp stood when the recipe landed. CHAIN_ON is the chain's own
+ * switch. The recipe's switches stand over a 310 or 311 of the same frame that
+ * follows it in the file: that press came first (the control thread logs it,
+ * and none is taken between a recipe's admission and its landing), but its
+ * ring is written after the callback's. */
+enum {
+  LE_PLOG_FX_ENTRY_ENABLED = 1,
+  LE_PLOG_FX_ENTRY_RENEWED = 2,
+  LE_PLOG_FX_ENTRY_FROM_BYPASS = 4,
+  LE_PLOG_FX_ENTRY_CHAIN_ON = 8,
 };
 
 /* Pack/unpack helpers for LE_PLOG_SET_LANE_FX_PARAM / _MONITOR_FX_PARAM's
@@ -284,13 +354,14 @@ typedef struct le_log_command {
   int32_t code;
   union {
     struct { int32_t arg_i; float arg_f; };
+    struct { int32_t len, position; } lock_log; /* 302, SEG-226 */
     struct { int32_t channel; uint32_t mask; } trackmask;
     struct { int32_t channel, lane, index, type; } fx;
-    struct { int32_t channel, lane, count; } fxcount;
+    struct { int32_t channel, lane, count, pre_count; } fxcount;
     struct { int32_t channel, lane, value; } lanei;
     struct { int32_t channel, lane; float value; } lanef;
-    struct { int32_t channel, slot; uint32_t generation; } evt;
-    struct { int32_t channel, take_id; } take;
+    struct { int32_t channel, slot; uint32_t generation; int32_t frames; } evt;
+    struct { int32_t channel, take_id, lead, start; } take; /* 301, SEG-276 */
     struct { int32_t channel; float amount, target, seconds; } fade_log;
     struct { int32_t channel, reversed, read_index, turn_frames; } reverse_log;
     struct {
@@ -326,6 +397,39 @@ typedef struct le_log_command {
       int32_t position, length;
       uint32_t turned;
     } clock_slip_log;
+    struct { /* LE_PLOG_CLOCK_TRANSPORT: the MIDI byte (0xFA, 0xFB, 0xFC),
+              * the tracks it started, or for a Stop the ones a Continue
+              * plays, and the shared clock's position and length (0 with
+              * none). */
+      int32_t status;
+      uint32_t tracks;
+      int32_t position, length;
+    } clock_transport_log;
+    struct { /* LE_PLOG_CLOCK_LOST (#1228 Part 5): le_clock_loss_policy, the
+              * tracks whose take or overdub it ended, those it stopped (with
+              * Stop loops), and 0: no take is cut. */
+      int32_t policy;
+      uint32_t takes, stopped, cut_frames;
+    } clock_lost_log;
+    struct { /* LE_PLOG_LANE_FX_ENTRY: what one slot of a lane's chain holds
+              * from this frame. */
+      uint8_t channel, lane, index, flags; /* LE_PLOG_FX_ENTRY_* */
+      uint8_t in_mode, out_mode, type, rack; /* le_fx_type, LE_FX_RACK_* */
+      float placement, level;
+    } fx_entry_log;
+    struct { /* LE_PLOG_TRACK_GATE: a fading voice of a track at the arm: its
+              * play gain (tail 0) or its Stop's tail (tail 1), and the index
+              * it read last, in Q32.32. */
+      uint8_t channel, tail;
+      uint16_t pad;
+      float gain;
+      uint32_t index_lo, index_hi;
+    } gate_log;
+    struct { /* LE_PLOG_LIVE_TRACK: the track, -1 for none, and a bit for each
+              * input heard through it. */
+      int32_t track;
+      uint32_t pad, inputs_lo, inputs_hi;
+    } live_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
@@ -353,12 +457,15 @@ static inline int le_log_extract(const le_command* command, le_log_command* out)
       command->code == LE_CMD_SET_LENGTH ||
       command->code == LE_CMD_SET_FOLLOW_TEMPO ||
       command->code == LE_CMD_SET_PITCH_MODE ||
+      command->code == LE_CMD_SET_LOOP_QUANTIZE ||
+      command->code == LE_CMD_LOOP_QUANTIZE_BYPASS ||
       command->code == LE_CMD_SET_MIX ||
       command->code == LE_CMD_RECORD_IMAGE ||
       command->code == LE_CMD_SET_LENGTH_PRESETS ||
       command->code == LE_CMD_RENDER_FREEZE ||
       command->code == LE_CMD_BOUNCE ||
-      command->code == LE_CMD_BOUNCE_RECOVER) return 0;
+      command->code == LE_CMD_BOUNCE_RECOVER ||
+      command->code == LE_CMD_STOP_TRACK) return 0;
   out->code = command->code;
   memcpy(&out->arg_i, &command->arg_i, 16);
   return 1;

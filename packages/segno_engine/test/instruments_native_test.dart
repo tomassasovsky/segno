@@ -183,6 +183,80 @@ void main() {
     );
   });
 
+  test('a slot plays through its effects, and takes their defaults', () {
+    final engine = configured();
+    final effects = [
+      for (final effect in InstrumentEffect.values)
+        InstrumentEffectValues(effect, engine.instrumentEffectDefaults(effect)),
+    ];
+    expect(effects.every((e) => e.isComplete), isTrue);
+    // More than one slot takes: the later ones first, and then the others.
+    final split = effects.length - kInstrumentEffectsMax;
+    for (final some in [effects.sublist(split), effects.sublist(0, split)]) {
+      expect(
+        engine.setInstrumentEffects(slot: 0, effects: some),
+        EngineResult.ok,
+      );
+    }
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: effects[0]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 1, index: 0, values: effects[0]),
+      EngineResult.invalid,
+    );
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 0, values: short),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffectParams(
+        slot: 0,
+        index: 0,
+        values: InstrumentEffectValues(
+          InstrumentEffect.reverb,
+          engine.instrumentEffectDefaults(InstrumentEffect.reverb),
+        ),
+      ),
+      EngineResult.invalid,
+      reason: 'the slot holds another effect there',
+    );
+    // One of them takes a sound.
+    EngineResult playing(InstrumentEffect effect, {int channels = 2}) =>
+        engine.setInstrumentEffects(
+          slot: 0,
+          effects: [
+            effects[0],
+            InstrumentEffectValues(
+              effect,
+              engine.instrumentEffectDefaults(effect),
+              sound: InstrumentEffectSound(
+                samples: Float32List(24)..[0] = 1,
+                channels: channels,
+                sampleRate: 48000,
+              ),
+            ),
+          ],
+        );
+    expect(playing(InstrumentEffect.hybridReverb), EngineResult.ok);
+    expect(
+      playing(InstrumentEffect.hybridReverb, channels: 3),
+      EngineResult.invalid,
+    );
+    expect(playing(InstrumentEffect.reverb), EngineResult.invalid);
+    engine.pump(frames: 256);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const []),
+      EngineResult.ok,
+    );
+  });
+
   test('every device gives one default per parameter, and takes '
       'them back', () {
     final engine = configured();
@@ -190,7 +264,11 @@ void main() {
       final defaults = engine.instrumentDeviceDefaults(device);
       expect(defaults, hasLength(device.params), reason: device.name);
       expect(defaults.every((v) => v.isFinite), isTrue, reason: device.name);
-      expect(defaults.any((v) => v != 0), isTrue, reason: device.name);
+      expect(
+        defaults.any((v) => v != 0),
+        device.params > 0,
+        reason: device.name,
+      );
       // The engine takes its own defaults.
       expect(
         engine.setInstrumentDevice(slot: 0, device: device, values: defaults),
@@ -332,6 +410,88 @@ void main() {
     expect(engine.setImpulseSamples(slot: 0, samples: []), EngineResult.ok);
   });
 
+  test('a rack plays the pad a key asks for, through its return', () {
+    final engine = configured();
+    const frames = 24000;
+    final tone = Float32List.fromList([
+      for (var i = 0; i < frames; i++) 0.5 * math.sin(i / 20),
+    ]);
+    final pad = InstrumentRackChain(
+      device: InstrumentDevice.impulse,
+      values: engine.instrumentDeviceDefaults(InstrumentDevice.impulse),
+      samples: [
+        ImpulseSample(
+          pad: 0,
+          start: 0,
+          end: frames.toDouble(),
+          float32: tone,
+          channels: 1,
+          sampleRate: 48000,
+        ),
+      ],
+      pad: const InstrumentPad(note: 36, plays: 60, choke: 1),
+      out: 0,
+      sends: const [0.5],
+    );
+    final table = InstrumentRackChain(
+      device: InstrumentDevice.wavetable,
+      values: engine.instrumentDeviceDefaults(InstrumentDevice.wavetable),
+      wavetables: [Float32List(0), Float32List(kWavetableFrame)],
+      keys: const InstrumentRange(high: 40, fadeHigh: 20),
+      rack: 1,
+    );
+    final player = InstrumentRackChain(
+      device: InstrumentDevice.sampler,
+      values: engine.instrumentDeviceDefaults(InstrumentDevice.sampler),
+      zones: [
+        InstrumentSampleZone(
+          settings: sampleZoneSettings(frames),
+          float32: tone,
+          channels: 1,
+          sampleRate: 48000,
+        ),
+      ],
+    );
+    final back = InstrumentRackChain.returning(
+      effects: [
+        InstrumentEffectValues(
+          InstrumentEffect.mixer,
+          engine.instrumentEffectDefaults(InstrumentEffect.mixer),
+        ),
+      ],
+    );
+    const inner = InstrumentRackChain(
+      device: InstrumentDevice.rack,
+      pad: InstrumentPad(note: 38, plays: 48),
+    );
+    EngineResult hand(List<InstrumentRackChain> chains, {int slot = 0}) =>
+        engine.setInstrumentRack(slot: slot, chains: chains);
+    expect(hand([pad, inner, table, player, back]), EngineResult.ok);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.rack,
+        values: engine.instrumentDeviceDefaults(InstrumentDevice.rack),
+      ),
+      EngineResult.ok,
+    );
+    expect(
+      hand([const InstrumentRackChain(device: InstrumentDevice.drift)]),
+      EngineResult.invalid,
+    );
+    expect(hand([back], slot: -1), EngineResult.invalid);
+    expect(hand([pad, back]), EngineResult.ok);
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], 0);
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 2, note: 36, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], greaterThan(0));
+    expect(hand(const []), EngineResult.ok);
+  });
+
   test('sustain holds a released note on until the contributor lets go', () {
     final engine = configured();
     final pad = engine.synthCatalogue().byId('pad')!.index;
@@ -388,6 +548,13 @@ void main() {
     expect(engine.attachMidiInput(handle, port: 3), EngineResult.ok);
     engine.pump(frames: 0);
     expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    // A reconfigure keeps it: attaching it again would be a rebind, which
+    // ends the MIDI clock it carries.
+    final rebinds = engine.snapshot().midiInput.rebinds;
+    expect(engine.start(const EngineConfig()), EngineResult.ok);
+    engine.pump(frames: 0);
+    expect(engine.snapshot().midiInput.isAttached(3), isTrue);
+    expect(engine.snapshot().midiInput.rebinds, rebinds);
     expect(engine.attachMidiInput(handle, port: 8), EngineResult.invalid);
     expect(engine.detachMidiInput(3), EngineResult.ok);
     engine.pump(frames: 0);

@@ -20,11 +20,13 @@
 //
 // PD trigger: the STUSB4500 on the SparkFun board, over J23 (I2C0, GP0 SDA /
 // GP1 SCL, its own pull-ups). At boot the board makes the trigger's NVM hold
-// the console profile (pd_trigger.h) and from then on reports the contract in
+// the console profile (pd_trigger.h), renegotiates a contract that takes less
+// than the source offers (SEG-136), and from then on reports the contract in
 // a PD_STATUS after every HELLO (#1352).
 //
-// Light sensor: an optional TEPT5600 on J22 (GP28, ADC2), read through
-// ambient_light.h and reported in an AMBIENT after every HELLO (#1564). With
+// Light sensor: an optional VEML7700 on J22 (GP28 SDA, GP15 SCL), read over a
+// software I2C (veml7700.h), smoothed by ambient_light.h and reported in an
+// AMBIENT after every HELLO (#1564, SEG-134). With
 // nothing on J22 the board says so, and nothing else changes. The app answers
 // with LED_LEVEL, which scales the pills and the ring.
 //
@@ -48,6 +50,7 @@
 #include "console_presence.h"
 #include "pd_trigger.h"
 #include "ambient_light.h"
+#include "veml7700.h"
 #include <SegnoRing.h>
 
 // A colour before gamma; the .ino auto-prototypes need the type declared first.
@@ -65,9 +68,22 @@ struct Rgb { uint8_t r, g, b; };
 // (AMBIENT), and shows the pills and the ring at the app's LED_LEVEL (#1564;
 // still protocol 12). 2.8: the pills have no current limit, so a press no
 // longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
-// again, where the built v3 board wires SW_MODE.
+// again, where the built v3 board wires SW_MODE. 2.10: the light sensor is a
+// VEML7700, and AMBIENT carries lux (SEG-134; still protocol 12). 2.11: the
+// startup lights, from power-up or a STARTING until the app's first frame
+// (SEG-270; still protocol 12). 2.12: speaks to the ring only while the ring
+// is quiet (SEG-273; still protocol 12). 2.13: CTRL 1 and CTRL 2 trade pins,
+// as the console's jacks are wired (SEG-301; still protocol 12). 2.14: a
+// contract that takes less than the source offers is renegotiated by a PD soft
+// reset, so the console takes the charger's full current without a power cycle
+// (SEG-136; still protocol 12). 2.15: the pills' centre LEDs reach full
+// brightness, PILL_PEAK 255 on the same curve, and the fill keeps the curve's
+// total (SEG-115; still protocol 12). 2.16: a pill in a colour that draws
+// less than white lights its end LEDs brighter, up to all eight at full
+// (SEG-115; still protocol 12). 2.18: it does so only as the light at the
+// console rises (SEG-115; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 9;
+static const uint8_t FW_MINOR = 18;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -81,24 +97,26 @@ static const uint8_t FSW_PIN[PEDAL_BTN_COUNT] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 static const uint8_t PIN_RING_TX = 13, PIN_RING_RX = 14;
 static const uint8_t PIN_IND = 18;
 // The CTRL TRS jacks: tip on ADC0/ADC1 with a 10k pull-up, ring feeding 3V3
-// through 1k as the pot's top, sleeve to ground.
-static const uint8_t CTRL_PIN[PEDAL_CTRL_COUNT] = {26, 27};
+// through 1k as the pot's top, sleeve to ground. The console's rear jacks are
+// wired to the opposite headers: the jack labelled CTRL 1 goes to J21 and
+// CTRL 2 to J20, so CTRL 1 is the second pin of each pair (SEG-301).
+static const uint8_t CTRL_PIN[PEDAL_CTRL_COUNT] = {27, 26};
 // The rings, sensed. On a two-switch pedal on one TRS plug (a BOSS FS-6's A&B
 // jack) the second switch shorts the ring to sleeve, which the tip's ADC can
 // never see. Each jack's ring reaches these pins through R19/R20 (4.7k): it
 // sits at ~3V (an expression pedal's pot top, or an open jack) and drops to 0
 // when that switch closes.
-static const uint8_t CTRL_RING_PIN[PEDAL_CTRL_COUNT] = {20, 21};
+static const uint8_t CTRL_RING_PIN[PEDAL_CTRL_COUNT] = {21, 20};
 // Jack presence, from the Neutrik NJ6FD-V's ring-normal contact through
 // R21/R22 (4.7k): the contact ties this pin to the jack's biased ring while
 // the jack is EMPTY and opens the moment a plug goes in, so with the internal
 // pull-down the pin reads HIGH = empty, LOW = plugged. Read through
 // console_presence.h, which keeps the pad's input buffer off between samples
 // (RP2350-E9).
-static const uint8_t CTRL_PRESENT_PIN[PEDAL_CTRL_COUNT] = {19, 22};
+static const uint8_t CTRL_PRESENT_PIN[PEDAL_CTRL_COUNT] = {22, 19};
 static const uint8_t PIN_SMPS_PWM = 23;
-// J22 pin 5: the light sensor's emitter, with its load to ground (#1564).
-static const uint8_t PIN_AMBIENT = 28;
+// J22 pins 5 and 4: the light sensor's I2C lines (SEG-134).
+static const uint8_t PIN_ALS_SDA = 28, PIN_ALS_SCL = 15;
 
 // ---- LEDs --------------------------------------------------------------------
 // Ten eight-pixel pills on J24, in the owner-verified data-chain order.
@@ -108,13 +126,55 @@ static const uint8_t PILL_BUTTON[PEDAL_BTN_COUNT] = {
   PEDAL_BTN_MODE, PEDAL_BTN_UNDO, PEDAL_BTN_STOP, PEDAL_BTN_REC_PLAY,
   PEDAL_BTN_CLEAR, PEDAL_BTN_BANK
 };
-static const uint8_t PILL_PEAK = 191;
+// A white pill's diffused curve: the two centre LEDs at full brightness (the
+// owner's call, 2026-08-28), dimming toward the ends. Never drive a white pill
+// flat at 255: ten of them would draw about 4.8 A, more than the 20 AWG pill
+// feed and the 10 A BUCK_AUX budget allow; on this curve they draw about
+// 2.8 A (segno-hardware hardware/segno_wiring.md).
+static const uint8_t PILL_PEAK = 255;
 static const uint8_t PILL_WEIGHTS[PILL_PIXELS] = {38, 92, 201, 255, 255, 201, 92, 38};
-// A waiting Song or Band section (#1323) and a clear-track hold (#1534) fill
-// at one level, with no centre curve: the mean of the diffused levels
-// {28, 69, 151, 191, 191, 151, 69, 28} (878 / 8), so a fully filled pill has
-// the same total brightness as the diffused curve.
-static const uint8_t PILL_FILL_LEVEL = 110;
+static const uint16_t PILL_WEIGHT_SUM = 1172;
+// What a white pill draws, in channel units, is every lit pill's budget
+// (SEG-115). A clear hold may pass it by a few percent, on the one held pill.
+// A colour that uses fewer channels spends the rest on its end LEDs: red,
+// green or blue alone lights all eight LEDs fully. The budget is per pill, so
+// one pill's colour never changes another's brightness.
+static const uint32_t PILL_BUDGET = 3ul * 255 * PILL_WEIGHT_SUM;
+
+// How far a pill of this gamma-corrected colour goes from the curve (0, white)
+// to all LEDs at PILL_PEAK (255).
+static uint8_t pillEvenness(uint32_t corrected) {
+  const uint32_t channels = ((corrected >> 16) & 255) + ((corrected >> 8) & 255) + (corrected & 255);
+  if (channels == 0) return 255;
+  const uint32_t even =
+      (PILL_BUDGET / channels - PILL_WEIGHT_SUM) * 255 / (PILL_PIXELS * PILL_PEAK - PILL_WEIGHT_SUM);
+  return even < 255 ? even : 255;
+}
+// The light at the sensor, in AMBIENT levels, over which the pills go from the
+// soft curve to that evenness: 8 lux (112) to 32 lux (144). The owner found the
+// curve right at about 1 lux and too faint at 45 (SEG-115).
+static const uint8_t PILL_SOFT_BELOW = 112;
+static const uint8_t PILL_EVEN_FROM = 144;
+static uint8_t pillEvenShareAt(uint8_t ambient) {
+  if (ambient <= PILL_SOFT_BELOW) return 0;
+  if (ambient >= PILL_EVEN_FROM) return 255;
+  return (ambient - PILL_SOFT_BELOW) * 255 / (PILL_EVEN_FROM - PILL_SOFT_BELOW);
+}
+// The share of its evenness every pill shows now. It fades to the light's
+// share by LED_FADE_STEP every render.
+static uint8_t g_pillEvenShare = 255;
+
+static uint8_t pillLevel(uint8_t pixel, uint8_t evenness) {
+  return PILL_WEIGHTS[pixel] + (PILL_PEAK - PILL_WEIGHTS[pixel]) * evenness / 255;
+}
+// A waiting Song or Band section (#1323) fills at one level: the mean of its
+// colour's levels, so a fully filled pill has the same total brightness as the
+// lit one. 147 for white, 255 for red, green or blue alone.
+static uint8_t pillFillLevel(uint8_t evenness) {
+  uint16_t sum = 0;
+  for (uint8_t pixel = 0; pixel < PILL_PIXELS; ++pixel) sum += pillLevel(pixel, evenness);
+  return (sum + PILL_PIXELS / 2) / PILL_PIXELS;
+}
 // The colour a clear-track hold fills with, before gamma: the global red.
 static const Rgb PILL_CLEAR_RED = {255, 0, 0};
 // When a clear-track hold fires (a CLEAR_HOLD at 255), the board confirms it:
@@ -189,6 +249,37 @@ static void resetLedLevel() {
   g_ledLevel = PEDAL_LINK_LED_LEVEL_FULL;
 }
 
+// ---- startup lights (SEG-270) ----------------------------------------------
+// The board is up within milliseconds, the app seconds later. From power-up,
+// or from a STARTING the Pi sends as it restarts, a slow dim white wave
+// crosses the pedals until the app's first frame takes over. An app that never
+// comes leaves the panel dark after STARTING_MAX_MS. A goodbye and an app that
+// went quiet stay dark: the Pi says when it is starting again.
+static const unsigned long STARTING_MAX_MS = 120000;
+static bool g_starting = true;
+static unsigned long g_startingSinceMs = 0;  // the wave's own clock
+static unsigned long g_startingHeardMs = 0;  // power-up, or the last STARTING
+// The mix from the wave to what follows it.
+static bool g_startingFades = false;
+static unsigned long g_startingFadeMs = 0;
+static RgbColor g_startingLast[IND_N];
+
+static void beginStarting() {
+  const unsigned long now = millis();
+  if (!g_starting) g_startingSinceMs = now;
+  g_starting = true;
+  g_startingFades = false;
+  g_startingHeardMs = now;
+}
+
+static void endStarting() {
+  if (!g_starting) return;
+  g_starting = false;
+  g_startingFades = true;
+  g_startingFadeMs = millis();
+  for (uint8_t pixel = 0; pixel < IND_N; ++pixel) g_startingLast[pixel] = ind.GetPixelColor(pixel);
+}
+
 static void endClearFlashes() {
   for (bool &flashing : g_clearFlashing) flashing = false;
 }
@@ -201,7 +292,7 @@ static ring_link::InputTracker g_ringInput;
 static unsigned long g_lastRingStateMs = 0;
 static bool g_ringButtonPressed = false;
 
-static void sendRingState();
+static void requestRingState();
 static void startBridge();
 
 static void sendFrame(const uint8_t *buf, size_t len) {
@@ -240,6 +331,17 @@ static uint8_t g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
 static uint8_t g_pdQuietHellos = 0;
 static const uint8_t PD_RETRY_HELLOS = 10;
 
+// Makes the NVM hold the console profile and, when it just wrote it, takes
+// the rest of the source's offer now instead of at the next power-up. Only
+// after a write: the chip reloads its live PDOs from NVM at each power-up, so
+// a soft reset on every boot could restart the console in a loop behind a
+// source that answers it with a hard reset. A write takes about a second, a
+// renegotiation up to another.
+static void provisionPdTrigger() {
+  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  if (g_pdProfile == PEDAL_PD_PROFILE_WRITTEN) (void)pd_trigger_renegotiate(&PD_BUS);
+}
+
 // The contract is read live: a multi-port charger can renegotiate under us. A
 // trigger that is not answering is asked again only every tenth hello: with
 // J23 unplugged GP0/GP1 have no pull-ups and every read waits out Wire's
@@ -248,7 +350,7 @@ static void sendPdStatus() {
   pd_trigger_contract c = {};
   if (g_pdProfile == PEDAL_PD_PROFILE_NOT_READ && ++g_pdQuietHellos >= PD_RETRY_HELLOS) {
     g_pdQuietHellos = 0;
-    g_pdProfile = pd_trigger_provision(&PD_BUS);
+    provisionPdTrigger();
   }
   if (g_pdProfile != PEDAL_PD_PROFILE_NOT_READ && pd_trigger_read_contract(&PD_BUS, &c)) {
     g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
@@ -267,10 +369,11 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
           g_clearHold = {0, 0};
           endClearFlashes();
         }
+        endStarting();
         g_frame = decoded;
         g_haveFrame = true;
         g_lastFrameMs = millis();
-        sendRingState();  // the ring's gain arc and comet follow without delay
+        requestRingState();  // the ring's gain arc and comet follow within 20 ms
       }
       break;  // a malformed frame is dropped; the last good one is kept
     }
@@ -308,6 +411,16 @@ static void handleMessage(uint8_t type, const uint8_t *payload, uint8_t len) {
       }
       break;
     }
+    case PEDAL_LINK_TYPE_STARTING:
+      if (len == 2 && payload[0] == PEDAL_LINK_STARTING_MAGIC0 && payload[1] == PEDAL_LINK_STARTING_MAGIC1) {
+        g_haveFrame = false;
+        g_clearHold = {0, 0};
+        endClearFlashes();
+        resetLedLevel();
+        beginStarting();
+        requestRingState();
+      }
+      break;
     case PEDAL_LINK_TYPE_RING_BRIDGE:
       if (len == 2 && payload[0] == PEDAL_LINK_RING_BRIDGE_MAGIC0 && payload[1] == PEDAL_LINK_RING_BRIDGE_MAGIC1)
         startBridge();
@@ -363,6 +476,7 @@ static Rgb globalColor(uint8_t color);
 
 static ring_link::RingState ringStateFromFrame() {
   ring_link::RingState state;
+  if (g_starting) state.flags = ring_link::FLAG_STARTING;
   if (!g_haveFrame || g_frame.goodbye) return state;
   const Rgb activity = globalColor(g_frame.global_color);
   state.r = activity.r;
@@ -390,6 +504,26 @@ static void sendRingState() {
   g_lastRingStateMs = millis();
 }
 
+// The two data wires run side by side to the ring, and each disturbs the other
+// (SEG-273). The ring sends a snapshot every 20 ms and is quiet for 18 ms after
+// it, so a state waits for the end of the next one. Without a ring to listen
+// for it goes out after RING_WAIT_MS.
+static const unsigned long RING_WAIT_MS = 2 * ring_link::SNAPSHOT_MS;
+static bool g_ringStateDue = false;
+static unsigned long g_ringStateDueMs = 0;
+
+static void requestRingState() {
+  if (g_ringStateDue) return;
+  g_ringStateDue = true;
+  g_ringStateDueMs = millis();
+}
+
+static void flushRingState(bool ringQuiet) {
+  if (!g_ringStateDue || (!ringQuiet && millis() - g_ringStateDueMs < RING_WAIT_MS)) return;
+  g_ringStateDue = false;
+  sendRingState();
+}
+
 static void sendEncoderButton(bool pressed) {
   if (pressed == g_ringButtonPressed) return;
   g_ringButtonPressed = pressed;
@@ -400,12 +534,15 @@ static void sendEncoderButton(bool pressed) {
 // One ENCODER message per click and one ENCODER_BUTTON per edge, as the v2
 // board sent from its own pins. A reset (the XIAO rebooted, or went quiet for
 // 500 ms) replays nothing: it only brings the button to its current state.
-static void pollRing() {
+// Returns whether the last thing heard is the end of a snapshot.
+static bool pollRing() {
+  bool heard = false;
   while (ringLink.available() > 0) {
     uint8_t type;
     const uint8_t *payload;
-    if (!g_ringParser.push((uint8_t)ringLink.read(), type, payload) ||
-        type != ring_link::INPUT_STATE) continue;
+    heard = g_ringParser.push((uint8_t)ringLink.read(), type, payload) &&
+            type == ring_link::INPUT_STATE;
+    if (!heard) continue;
     const ring_link::InputDelta change = g_ringInput.accept(payload, millis());
     if (change.reset) {
       sendEncoderButton(change.pressed);
@@ -418,12 +555,14 @@ static void pollRing() {
     }
   }
   if (g_ringInput.expire(millis())) sendEncoderButton(false);
+  return heard;
 }
 
 // ---- ring-update bridge ---------------------------------------------------------
 // segno-ring-flash runs before the app. It sends RING_BRIDGE, then talks to the
 // XIAO through this board: every byte is copied between the Pi's UART and the
-// ring's, at the same 115200 baud, and nothing else runs. The Pi ends it with
+// ring's, at the same 115200 baud, and nothing else runs but the startup
+// lights. The Pi ends it with
 // a BRIDGE_END update frame, which this board spots in the Pi's stream (the
 // ring ignores it); if the Pi goes quiet instead, the bridge ends on its own.
 static const unsigned long BRIDGE_IDLE_MS = 5000;
@@ -435,6 +574,7 @@ static void startBridge() {
   g_bridging = true;
   g_bridgeLastMs = millis();
   ring_frame_parser_init(&g_bridgeParser, g_bridgeBody, sizeof(g_bridgeBody));
+  if (g_starting) return;  // the wave runs on through the bridge
   ind.ClearTo(RgbColor(0));
   ind.Show();
 }
@@ -445,7 +585,7 @@ static void endBridge() {
   g_ringParser = ring_link::Parser();
   g_haveFrame = false;
   resetLedLevel();
-  sendRingState();
+  requestRingState();
   sendHello();
   g_lastHelloMs = millis();
 }
@@ -560,7 +700,7 @@ static unsigned long g_ctrlLastSampleMs = 0;
 
 static uint16_t ctrlSample(uint8_t pin) {
   // The first conversion after another channel shares that channel's charge
-  // on the sample capacitor (the light sensor's GP28 is read between): drop it.
+  // on the sample capacitor: drop it.
   (void)analogRead(pin);
   uint32_t total = 0;
   for (uint8_t i = 0; i < 8; i++) total += analogRead(pin);
@@ -765,69 +905,43 @@ static void pollCtrl() {
 }
 
 // ---- light sensor (J22) ---------------------------------------------------------
-// A reading about every 10 ms, at random intervals so mains flicker is seen at
-// every phase (ambient_light.h), with the pad's pulls off; ambient_light.h
-// smooths them. Every AMBIENT_PROBE_MS the pad's pull-up, then its pull-down,
-// is switched on for one sample slot each, and the readings say whether
-// anything is on the pin (ambient_light_probe). Each step waits one slot,
-// 7 ms or more, for the node to settle: the load and its 100 nF settle in
-// about 1 ms with 2.2 k and 1.5 ms with 22 k. The probe's slots are not
-// samples, so the pulls never shift a reading.
+// A read every VEML7700_INTERVAL_MS, about 1 ms of it on the bus. The pads'
+// pull-ups hold the lines while J22 is empty, so nothing answers and the board
+// reports no sensor; the breakout's own are stronger.
 //
-// The LEDs stay lit while it reads. The sensor is flush in the plate, looking
-// straight up; every pill, the ring and both screens are flush with or below
-// the plate surface, 76 mm or more away, so they sit about 90 degrees off its
-// axis and the console's own light reaches it only by reflection off hands,
-// the player and the knob. The median, the slow average and the hysteresis
-// take that up, and the auto curve has a ceiling. If a bench shows the
-// console's light moving the reading past the hysteresis, blank the pills for
-// a sample slot here.
-enum { AMBIENT_SAMPLING = 0, AMBIENT_PROBE_UP, AMBIENT_PROBE_DOWN, AMBIENT_SETTLE };
-static ambient_light g_ambient;
-static uint8_t g_ambientPhase = AMBIENT_SAMPLING;
-static uint16_t g_ambientWithPullUp = 0;
-static unsigned long g_ambientLastMs = 0;
-static unsigned long g_ambientIntervalMs = 10;
-static uint32_t g_ambientSeed = 0x5E6A0C17u;
-static unsigned long g_ambientProbedMs = 0;
+// The LEDs stay lit while it reads. The sensor looks straight up through the
+// plate; every pill, the ring and both screens are flush with or below the
+// plate surface, 76 mm or more away, so the console's own light reaches it
+// only by reflection off hands, the player and the knob. The median, the slow
+// average and the hysteresis take that up, and the auto curve has a ceiling.
+static void alsScl(int released) { gpio_set_dir(PIN_ALS_SCL, released ? GPIO_IN : GPIO_OUT); }
+static void alsSda(int released) { gpio_set_dir(PIN_ALS_SDA, released ? GPIO_IN : GPIO_OUT); }
+static int alsReadScl() { return gpio_get(PIN_ALS_SCL); }
+static int alsReadSda() { return gpio_get(PIN_ALS_SDA); }
+static void alsWait() { delayMicroseconds(5); }  // 100 kHz at most
 
-static uint16_t ambientRead() {
-  // The first conversion after the CTRL jacks' shares its sample capacitor's
-  // charge with GP28: drop it.
-  (void)analogRead(PIN_AMBIENT);
-  uint32_t total = 0;
-  for (uint8_t i = 0; i < 8; i++) total += analogRead(PIN_AMBIENT);
-  return (uint16_t)(total / 8);
+static const veml7700_bus ALS_BUS = {alsScl, alsSda, alsReadScl, alsReadSda, alsWait};
+static ambient_light g_ambient;
+static unsigned long g_ambientLastMs = 0;
+
+static void initAmbient() {
+  ambient_light_init(&g_ambient);
+  const uint8_t pins[] = {PIN_ALS_SDA, PIN_ALS_SCL};
+  for (const uint8_t pin : pins) {
+    gpio_init(pin);  // an input whose output, once enabled, is low
+    gpio_pull_up(pin);
+  }
 }
 
 static void pollAmbient() {
   const unsigned long now = millis();
-  if (now - g_ambientLastMs < g_ambientIntervalMs) return;
+  if (now - g_ambientLastMs < VEML7700_INTERVAL_MS) return;
   g_ambientLastMs = now;
-  g_ambientIntervalMs = ambient_light_next_interval(&g_ambientSeed);
-  switch (g_ambientPhase) {
-    case AMBIENT_SAMPLING:
-      if (!g_ambient.probed || now - g_ambientProbedMs >= AMBIENT_PROBE_MS) {
-        gpio_pull_up(PIN_AMBIENT);
-        g_ambientPhase = AMBIENT_PROBE_UP;
-        return;
-      }
-      ambient_light_sample(&g_ambient, ambientRead());
-      return;
-    case AMBIENT_PROBE_UP:
-      g_ambientWithPullUp = ambientRead();
-      gpio_pull_down(PIN_AMBIENT);
-      g_ambientPhase = AMBIENT_PROBE_DOWN;
-      return;
-    case AMBIENT_PROBE_DOWN:
-      ambient_light_probe(&g_ambient, g_ambientWithPullUp, ambientRead());
-      gpio_disable_pulls(PIN_AMBIENT);
-      g_ambientProbedMs = now;
-      g_ambientPhase = AMBIENT_SETTLE;
-      return;
-    default:
-      g_ambientPhase = AMBIENT_SAMPLING;
-      return;
+  uint16_t counts;
+  if (veml7700_read(&ALS_BUS, &counts)) {
+    ambient_light_missed(&g_ambient);
+  } else {
+    ambient_light_reading(&g_ambient, counts * VEML7700_LUX_PER_COUNT);
   }
 }
 
@@ -836,6 +950,13 @@ static void sendAmbient() {
   uint8_t buf[PEDAL_LINK_MAX_FRAME];
   sendFrame(buf, pedal_link_encode_ambient(ambient_light_sensor(&g_ambient),
                                            ambient_light_level(&g_ambient), buf));
+}
+
+// Without a sensor the pills stay even: bright enough in any light.
+static uint8_t pillEvenShareTarget() {
+  return ambient_light_ready(&g_ambient) && ambient_light_sensor(&g_ambient) == PEDAL_AMBIENT_READING
+             ? pillEvenShareAt(ambient_light_level(&g_ambient))
+             : 255;
 }
 
 // ---- rendering -----------------------------------------------------------------------
@@ -866,6 +987,26 @@ static bool g_pillWasQueued[PEDAL_BTN_COUNT];
 static bool g_pillSettling[PEDAL_BTN_COUNT];
 static unsigned long g_pillSettleAt[PEDAL_BTN_COUNT];
 
+// The pedal column each pill sits over, by chain position: the front row runs
+// REC/PLAY, STOP, UNDO, MODE, TRACK1-4, and CLEAR and BANK stand behind UNDO
+// and MODE.
+static const uint8_t PILL_COLUMN[PEDAL_BTN_COUNT] = {7, 6, 5, 4, 3, 2, 1, 0, 2, 3};
+static const float STARTING_COLUMNS = 8.0f;
+static const float STARTING_REACH = 2.5f;  // columns the wave spreads to each side
+static const float STARTING_FLOOR = 0.3f;  // of the peak, before gamma: never quite dark
+
+static RgbColor startingColor(uint8_t group, uint8_t pixel, unsigned long now) {
+  const unsigned long age = now - g_startingSinceMs;
+  const float phase = (float)(age % ring_link::STARTING_PERIOD_MS) / ring_link::STARTING_PERIOD_MS;
+  const float head = phase * (STARTING_COLUMNS + 2 * STARTING_REACH) - STARTING_REACH;
+  const float away = fabsf(PILL_COLUMN[group] + (pixel + 0.5f) / PILL_PIXELS - head) / STARTING_REACH;
+  const float crest = away < 1.0f ? 0.5f + 0.5f * cosf(away * (float)M_PI) : 0.0f;
+  const float rise = age < ring_link::STARTING_RISE_MS ? (float)age / ring_link::STARTING_RISE_MS : 1.0f;
+  const uint8_t bright =
+      Adafruit_NeoPixel::gamma8((uint8_t)(255 * rise * (STARTING_FLOOR + (1 - STARTING_FLOOR) * crest) + 0.5f));
+  return RgbColor((uint8_t)((uint32_t)bright * PILL_WEIGHTS[pixel] * ring_link::STARTING_PEAK / (255 * 255)));
+}
+
 // The app owns both activation and hue for every physical button. The MCU
 // only maps that snapshot to the fitted harness and applies optical limits.
 static bool renderIndicators() {
@@ -878,14 +1019,12 @@ static bool renderIndicators() {
   }
   const bool clearHoldLive = g_clearHold.button != 0;
   const uint32_t clearRed = rgb(PILL_CLEAR_RED.r, PILL_CLEAR_RED.g, PILL_CLEAR_RED.b);
-  const uint8_t clearInk[3] = {
-      (uint8_t)((((clearRed >> 16) & 255) * PILL_FILL_LEVEL + 127) / 255),
-      (uint8_t)((((clearRed >> 8) & 255) * PILL_FILL_LEVEL + 127) / 255),
-      (uint8_t)(((clearRed & 255) * PILL_FILL_LEVEL + 127) / 255)};
-  const uint8_t clearPeakInk[3] = {
-      (uint8_t)((((clearRed >> 16) & 255) * PILL_PEAK + 127) / 255),
-      (uint8_t)((((clearRed >> 8) & 255) * PILL_PEAK + 127) / 255),
-      (uint8_t)(((clearRed & 255) * PILL_PEAK + 127) / 255)};
+  const uint8_t clearLevel = pillFillLevel(pillEvenness(clearRed) * g_pillEvenShare / 255);
+  const auto clearInkAt = [clearRed](uint8_t level) {
+    return RgbColor((uint8_t)((((clearRed >> 16) & 255) * level + 127) / 255),
+                    (uint8_t)((((clearRed >> 8) & 255) * level + 127) / 255),
+                    (uint8_t)(((clearRed & 255) * level + 127) / 255));
+  };
   for (uint8_t group = 0; group < PEDAL_BTN_COUNT; ++group) {
     const uint8_t button = PILL_BUTTON[group];
     Rgb color = {0, 0, 0};
@@ -907,7 +1046,7 @@ static bool renderIndicators() {
     // On for the even PILL_CLEAR_FLASH_MS slots of the flash, dark for the odd.
     const bool clearFlashOn = ((now - g_clearFlashAtMs[button]) / PILL_CLEAR_FLASH_MS) % 2 == 0;
     const bool underRed = clearing && pillReadsRed(color);
-    const uint8_t *ink = underRed ? clearPeakInk : clearInk;
+    const RgbColor ink = clearInkAt(underRed ? PILL_PEAK : clearLevel);
     // The app decides the queue. The board only records when a pill stops
     // being queued (the section started, the request was dropped, or the
     // pill now shows another track) and blends it from there.
@@ -921,11 +1060,12 @@ static bool renderIndicators() {
     }
     const unsigned long settled = now - g_pillSettleAt[group];
     if (!lit || settled >= PILL_SETTLE_MS) g_pillSettling[group] = false;
-    // Preserve calibrated color ratios and the tested spatial curve, with no
-    // extra gamma/dimmer.
+    // Preserve calibrated color ratios, with no extra gamma/dimmer.
     const uint32_t corrected = rgb(color.r, color.g, color.b);
+    const uint8_t evenness = pillEvenness(corrected) * g_pillEvenShare / 255;
+    const uint8_t fillLevel = pillFillLevel(evenness);
     for (uint8_t pixel = 0; pixel < PILL_PIXELS; ++pixel) {
-      uint8_t level = (uint8_t)(PILL_PEAK * PILL_WEIGHTS[pixel] / 255.0f + 0.5f);
+      uint8_t level = pillLevel(pixel, evenness);
       if (queued) {
         // A waiting section fills physical left to right by the app's
         // progress, every filled pixel at the same level; the leading pixel
@@ -934,7 +1074,7 @@ static bool renderIndicators() {
         // (a frame with no queue) lights the whole pill.
         const int16_t coverage = g_frame.queued_progress * PILL_PIXELS - pixel * 255;
         const uint16_t fill = coverage <= 0 ? 0 : coverage >= 255 ? 255 : coverage;
-        level = (uint8_t)((PILL_FILL_LEVEL * fill + 127) / 255);
+        level = (uint8_t)((fillLevel * fill + 127) / 255);
         g_pillQueuedLevel[group][pixel] = level;
       } else if (g_pillSettling[group]) {
         const int32_t from = g_pillQueuedLevel[group][pixel];
@@ -947,7 +1087,7 @@ static bool renderIndicators() {
           (uint8_t)(((corrected & 255) * level + 127) / 255));
       if (clearing) {
         // A clear-track hold: red grows from both ends toward the centre over
-        // whatever the pill shows, at the fill level (at full brightness over
+        // whatever the pill shows, at red's fill level (at full brightness over
         // a pill already red, dimmed to a third), the leading pixel on each
         // side blending in so the edges move smoothly. The clear itself is
         // the app's; it sends 255 when it fires, and the flash shows that.
@@ -962,21 +1102,29 @@ static bool renderIndicators() {
         const auto blend = [fill](uint8_t base, uint8_t over) {
           return (uint8_t)((base * (255u - fill) + over * fill + 127) / 255);
         };
-        value = RgbColor(blend(value.R, ink[0]), blend(value.G, ink[1]), blend(value.B, ink[2]));
+        value = RgbColor(blend(value.R, ink.R), blend(value.G, ink.G), blend(value.B, ink.B));
       }
       if (flashing) {
-        value = clearFlashOn ? RgbColor(clearInk[0], clearInk[1], clearInk[2]) : RgbColor(0);
+        value = clearFlashOn ? clearInkAt(clearLevel) : RgbColor(0);
       }
       desired[pillPixelIndex(group, pixel)] = value;
     }
   }
   const uint8_t output = ring_link::outputLevel(g_ledLevel, g_haveFrame && g_frame.dimmed);
+  const unsigned long fading = now - g_startingFadeMs;
+  if (fading >= ring_link::STARTING_FADE_MS) g_startingFades = false;
   bool changed = false;
   for (uint8_t pixel = 0; pixel < IND_N; ++pixel) {
     RgbColor value = desired[pixel];
     // The app's LED level (#1564), and then the idle dim with the screens
     // (#1349).
     ring_link::scalePixel(value.R, value.G, value.B, output);
+    if (g_startingFades) {
+      const RgbColor from = g_startingLast[pixel];
+      value = RgbColor(ring_link::startingMix(from.R, value.R, fading),
+                       ring_link::startingMix(from.G, value.G, fading),
+                       ring_link::startingMix(from.B, value.B, fading));
+    }
     if (ind.GetPixelColor(pixel) != value) {
       ind.SetPixelColor(pixel, value);
       changed = true;
@@ -991,6 +1139,18 @@ static const unsigned long RENDER_MS = 20;
 static const unsigned long REFRESH_MS = 250;
 static unsigned long g_lastRenderMs = 0;
 static unsigned long g_lastRefreshMs = 0;
+
+static void renderStarting() {
+  const unsigned long now = millis();
+  if (now - g_lastRenderMs < RENDER_MS) return;
+  g_lastRenderMs = now;
+  for (uint8_t group = 0; group < PEDAL_BTN_COUNT; ++group) {
+    for (uint8_t pixel = 0; pixel < PILL_PIXELS; ++pixel) {
+      ind.SetPixelColor(pillPixelIndex(group, pixel), startingColor(group, pixel, now));
+    }
+  }
+  ind.Show();
+}
 
 // ---- lifecycle ------------------------------------------------------------------------
 void setup() {
@@ -1026,19 +1186,16 @@ void setup() {
     }
   }
   analogReadResolution(12);
-  // The first read hands the pad to the ADC (input buffer off, pulls off);
-  // the probe's pulls go on after it.
-  ambient_light_init(&g_ambient);
-  g_ambientPhase = AMBIENT_SAMPLING;
-  (void)analogRead(PIN_AMBIENT);
+  initAmbient();
 
-  // Before the link: an NVM write takes about a second, once per trigger.
+  // Before the link: an NVM write takes about a second, once per trigger, and
+  // a renegotiation up to another.
   Wire.setSDA(PIN_PD_SDA);
   Wire.setSCL(PIN_PD_SCL);
   Wire.setClock(100000);
   Wire.setTimeout(25);
   Wire.begin();
-  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  provisionPdTrigger();
 
   LINK.setTX(PIN_LINK_TX);
   LINK.setRX(PIN_LINK_RX);
@@ -1050,7 +1207,9 @@ void setup() {
   ind.Begin();
   ind.ClearTo(RgbColor(0));
   ind.Show();
-  sendRingState();  // dark until segno's first frame
+  g_startingSinceMs = millis();
+  g_startingHeardMs = millis();
+  requestRingState();  // starting, until segno's first frame
 
   sendHello();
   g_lastHelloMs = millis();
@@ -1060,10 +1219,11 @@ void loop() {
   pollLink();
   if (g_bridging) {
     pumpBridge();
+    if (g_starting) renderStarting();
     return;
   }
   pollButtons();
-  pollRing();
+  const bool ringQuiet = pollRing();
   pollCtrl();
   pollAmbient();
 
@@ -1080,9 +1240,19 @@ void loop() {
     g_clearHold = {0, 0};
     endClearFlashes();
     resetLedLevel();
-    sendRingState();
+    requestRingState();
   }
-  if (now - g_lastRingStateMs >= ring_link::STATE_MS) sendRingState();
+  if (g_starting && now - g_startingHeardMs >= STARTING_MAX_MS) {
+    endStarting();
+    requestRingState();
+  }
+  if (now - g_lastRingStateMs >= ring_link::STATE_MS) requestRingState();
+  flushRingState(ringQuiet);
+  if (g_starting) {
+    g_pillEvenShare = pillEvenShareTarget();  // no fade as the pills appear
+    renderStarting();
+    return;
+  }
   if (now - g_lastRenderMs >= RENDER_MS) {
     g_lastRenderMs = now;
     if (g_ledLevel != g_ledTarget) {
@@ -1090,8 +1260,12 @@ void loop() {
       g_ledLevel = (uint8_t)(g_ledLevel + (step > LED_FADE_STEP    ? LED_FADE_STEP
                                            : step < -LED_FADE_STEP ? -LED_FADE_STEP
                                                                    : step));
-      sendRingState();  // the ring fades with the pills
+      requestRingState();  // the ring fades with the pills
     }
+    const int evenStep = (int)pillEvenShareTarget() - (int)g_pillEvenShare;
+    g_pillEvenShare = (uint8_t)(g_pillEvenShare + (evenStep > LED_FADE_STEP    ? LED_FADE_STEP
+                                                   : evenStep < -LED_FADE_STEP ? -LED_FADE_STEP
+                                                                               : evenStep));
     const bool refresh = now - g_lastRefreshMs >= REFRESH_MS;
     if (refresh) g_lastRefreshMs = now;
     if (renderIndicators() || refresh) {

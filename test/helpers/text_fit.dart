@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:segno/theme/theme.dart';
 
 /// The font families the app bundles, from the font manifest the test build
 /// writes from the pubspec, each with its asset paths.
@@ -34,6 +35,19 @@ Future<void> loadBundledFonts() async {
   }
 }
 
+/// [app] with Setup › Appearance › Text size › Large on, as the app's
+/// builder puts it: the [MediaQuery] a `MaterialApp` takes its text scaling
+/// from. With [large] false, [app] as it is.
+Widget textSized(Widget app, {required bool large}) => !large
+    ? app
+    : Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQueryData.fromView(View.of(context))
+              .copyWith(textScaler: const SmallTextScaler()),
+          child: app,
+        ),
+      );
+
 /// Every text under [within] that does not show in full, described as
 /// `"<text>": <why>`: an ellipsis or a cut line, a single line wider than its
 /// box, or a box reaching past a clip above it.
@@ -47,6 +61,29 @@ List<String> clippedTexts(WidgetTester tester, {Finder? within}) {
     if (why != null) found.add('"$text": $why');
   }
   return found;
+}
+
+/// The texts on screen that show in full neither with every scrollable at
+/// its start nor at its end: [clippedTexts] for a page that scrolls. The
+/// scrollables are left at their start.
+Future<List<String>> clippedTextsAtScrollEnds(WidgetTester tester) async {
+  Future<void> jump({required bool end}) async {
+    for (final scrollable in tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    )) {
+      final position = scrollable.position;
+      position.jumpTo(
+        end ? position.maxScrollExtent : position.minScrollExtent,
+      );
+    }
+    await tester.pump();
+  }
+
+  final atStart = clippedTexts(tester).toSet();
+  await jump(end: true);
+  final atEnd = clippedTexts(tester).toSet();
+  await jump(end: false);
+  return atStart.intersection(atEnd).toList();
 }
 
 /// Every text under [within] whose family the app does not bundle, as

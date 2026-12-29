@@ -19,6 +19,7 @@ class ReadoutScreenLink {
   var _rastered = false;
 
   final _visibility = StreamController<bool>.broadcast(sync: true);
+  final _highContrasts = StreamController<bool>.broadcast(sync: true);
   final _waveforms = StreamController<Map<Object?, Object?>>.broadcast(
     sync: true,
   );
@@ -30,9 +31,17 @@ class ReadoutScreenLink {
         ({({double x, double y}) target, String label})?
       >.broadcast(sync: true);
 
+  final _calibrationAreas =
+      StreamController<({int left, int top, int right, int bottom})>.broadcast(
+        sync: true,
+      );
+
   /// `true` each time the main screen wants the readout drawn, `false` each
   /// time it wants nothing drawn.
   Stream<bool> get visibility => _visibility.stream;
+
+  /// Whether the high-contrast colours are on, each time the main screen says.
+  Stream<bool> get highContrasts => _highContrasts.stream;
 
   /// Each waveform frame: `progress` and `selectedTrack`, and `samples` as a
   /// `Float32List` only when the peaks changed.
@@ -47,6 +56,11 @@ class ReadoutScreenLink {
   /// names the type.
   Stream<({({double x, double y}) target, String label})?> get calibrations =>
       _calibrations.stream;
+
+  /// Each visible area to show the step for, until [calibrations] says
+  /// otherwise.
+  Stream<({int left, int top, int right, int bottom})> get calibrationAreas =>
+      _calibrationAreas.stream;
 
   /// Publishes this end's inbox and announces it to the main screen, if the
   /// main screen is already up. If it is not, its greeting prompts the
@@ -79,15 +93,31 @@ class ReadoutScreenLink {
     });
   }
 
+  /// Tells the main screen a player moved a side of the visible area.
+  void sendCalibrationArea(({int left, int top, int right, int bottom}) area) {
+    _mainPort()?.send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [area.left, area.top, area.right, area.bottom],
+    });
+  }
+
+  /// Tells the main screen how the visible area's question was answered:
+  /// [next] goes on to the touch targets, otherwise calibration is cancelled.
+  void sendCalibrationAnswer({required bool next}) {
+    _mainPort()?.send({'op': ScreenLinkOp.calibrationAnswer, 'next': next});
+  }
+
   /// Closes the inbox and the streams. The readout screen keeps the link
   /// for its process's life; tests close it so its port does not keep the
   /// isolate alive.
   void dispose() {
     _inbox?.close();
     unawaited(_visibility.close());
+    unawaited(_highContrasts.close());
     unawaited(_waveforms.close());
     unawaited(_readouts.close());
     unawaited(_calibrations.close());
+    unawaited(_calibrationAreas.close());
   }
 
   SendPort? _mainPort() => _main ??= _directory.lookup(screenLinkMainPort);
@@ -108,6 +138,8 @@ class ReadoutScreenLink {
         _visibility.add(true);
       case ScreenLinkOp.hide:
         _visibility.add(false);
+      case ScreenLinkOp.highContrast:
+        _highContrasts.add(message['on'] == true);
       case ScreenLinkOp.waveform:
         final samples = unpackSamples(message['samples']);
         _waveforms.add({
@@ -122,6 +154,9 @@ class ReadoutScreenLink {
         _ack(message['seq']);
       case ScreenLinkOp.ping:
         if (_rastered) _ack(message['seq']);
+      case ScreenLinkOp.calibrationArea:
+        final area = unpackInsets(message['area']);
+        if (area != null) _calibrationAreas.add(area);
       case ScreenLinkOp.calibrate:
         final target = message['target'];
         final label = message['label'];

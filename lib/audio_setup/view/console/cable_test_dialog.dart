@@ -11,11 +11,21 @@ import 'package:segno/theme/theme.dart';
 /// leaving the page cancel a run in flight.
 Future<void> showCableTestDialog(BuildContext context) {
   final cubit = context.read<AudioSetupCubit>();
+  final l10n = context.l10n;
+  final state = cubit.state;
+  // Said once, as the sheet opens: the run it starts changes the state.
+  final reason = !state.hasLoopback
+      ? l10n.audioCableBodyNoLoopback
+      : state.loopbackMeasure == LoopbackMeasure.failed
+      ? l10n.audioCableBody
+      : l10n.audioCableBodyConverters;
   return showSystemSheet<void>(
     context,
     barrierDismissible: false,
-    builder: (_) =>
-        BlocProvider.value(value: cubit, child: const CableTestDialog()),
+    builder: (_) => BlocProvider.value(
+      value: cubit,
+      child: CableTestDialog(reason: reason),
+    ),
   );
 }
 
@@ -36,7 +46,10 @@ List<int> cableJackWindow(int jack, int count) {
 /// turns through the jacks, Cancel and Start test.
 class CableTestDialog extends StatelessWidget {
   /// Creates a [CableTestDialog].
-  const new({super.key});
+  const new({required this.reason, super.key});
+
+  /// Why a cable is needed, and what to connect.
+  final String reason;
 
   /// The jack after [jack], wrapping past [count] back to 1.
   static int next(int jack, int count) =>
@@ -126,8 +139,8 @@ class CableTestDialog extends StatelessWidget {
           spacing: 28,
           children: [
             AppText(
-              l10n.audioCableBody,
-              style: const TextStyle(color: StagePalette.muted, fontSize: 26),
+              reason,
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 26),
             ),
             Center(
               child: _CableDrawing(
@@ -177,8 +190,8 @@ class CableTestDialog extends StatelessWidget {
                 maxLines: 2,
                 style: TextStyle(
                   color: problem != null
-                      ? SystemPalette.amber
-                      : SystemPalette.faint,
+                      ? context.systemPalette.amber
+                      : context.systemPalette.faint,
                   fontSize: 22,
                   height: 1.25,
                 ),
@@ -220,8 +233,8 @@ class _JackGrid extends StatelessWidget {
                 padding: EdgeInsets.only(right: 28, top: index == 0 ? 0 : 16),
                 child: AppText(
                   row.label,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
                   ),
@@ -286,16 +299,18 @@ class _JackChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 24),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: chosen ? StagePalette.ink : null,
+          color: chosen ? context.stagePalette.ink : null,
           borderRadius: BorderRadius.circular(12),
           border: chosen
               ? null
-              : Border.all(color: SystemPalette.line, width: 2),
+              : Border.all(color: context.systemPalette.line, width: 2),
         ),
         child: AppText(
           label,
           style: TextStyle(
-            color: chosen ? SystemPalette.ground : SystemPalette.buttonInk,
+            color: chosen
+                ? context.systemPalette.ground
+                : context.systemPalette.buttonInk,
             fontSize: 24,
             fontWeight: FontWeight.w700,
           ),
@@ -321,10 +336,17 @@ class _CableDrawing extends StatelessWidget {
       height: 240,
       child: Stack(
         children: [
-          const Positioned.fill(child: CustomPaint(painter: _CablePainter())),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _CablePainter(
+                systemPalette: context.systemPalette,
+                stagePalette: context.stagePalette,
+              ),
+            ),
+          ),
           for (final (x, text, color) in [
-            (270.0, input, StagePalette.muted),
-            (490.0, output, StagePalette.ink),
+            (270.0, input, context.stagePalette.muted),
+            (490.0, output, context.stagePalette.ink),
           ])
             Positioned(
               left: _CablePainter.toX(x) - 100,
@@ -349,7 +371,11 @@ class _CableDrawing extends StatelessWidget {
 }
 
 class _CablePainter extends CustomPainter {
-  const new();
+  const new({required this.systemPalette, required this.stagePalette});
+
+  final SystemPalette systemPalette;
+
+  final StagePalette stagePalette;
 
   /// The board draws 480 by 150 units into 960 by 240: 1.6 a unit, the
   /// drawing centred across.
@@ -370,11 +396,11 @@ class _CablePainter extends CustomPainter {
       const Radius.circular(14),
     );
     canvas
-      ..drawRRect(panel, Paint()..color = SystemPalette.panel)
+      ..drawRRect(panel, Paint()..color = systemPalette.panel)
       ..drawRRect(
         panel,
         Paint()
-          ..color = SystemPalette.panelEdge
+          ..color = systemPalette.panelEdge
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       )
@@ -382,7 +408,7 @@ class _CablePainter extends CustomPainter {
         const Offset(270, 75),
         22,
         Paint()
-          ..color = StagePalette.muted
+          ..color = stagePalette.muted
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       )
@@ -390,7 +416,7 @@ class _CablePainter extends CustomPainter {
         const Offset(490, 75),
         22,
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       )
@@ -399,7 +425,7 @@ class _CablePainter extends CustomPainter {
           ..moveTo(490, 97)
           ..cubicTo(490, 150, 270, 150, 270, 97),
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 5
           ..strokeCap = StrokeCap.round,
@@ -407,5 +433,7 @@ class _CablePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CablePainter oldDelegate) => false;
+  bool shouldRepaint(_CablePainter oldDelegate) =>
+      oldDelegate.systemPalette != systemPalette ||
+      oldDelegate.stagePalette != stagePalette;
 }

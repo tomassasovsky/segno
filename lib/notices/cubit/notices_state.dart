@@ -18,17 +18,21 @@ class ShownNoticeOf<L> extends Equatable {
   /// reaches a time server.
   final Stopwatch age;
 
-  /// The share of its countdown still to go, from 1 to 0. A brief
-  /// confirmation stays at 1 until [NoticeOf.settle] has passed.
+  /// The share of its time line still to go, from 1 to 0: 1 until
+  /// [NoticeOf.lineHold] has passed.
   double get left {
-    final elapsed = age.elapsedMicroseconds - notice.settle.inMicroseconds;
+    final elapsed = age.elapsedMicroseconds - notice.lineHold.inMicroseconds;
     if (elapsed <= 0) return 1;
-    final total = notice.duration.inMicroseconds;
+    final total = notice.lineRun.inMicroseconds;
     return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
+  /// The same show saying [next]: its place and its time kept.
+  ShownNoticeOf<L> renewed(NoticeOf<L> next) =>
+      ShownNoticeOf<L>(notice: next, serial: serial, age: age);
+
   @override
-  List<Object?> get props => [serial];
+  List<Object?> get props => [serial, notice];
 }
 
 /// Everything the notice surfaces draw (#1562).
@@ -56,9 +60,18 @@ class NoticesStateOf<L> extends Equatable {
 
   /// The must-act message the top bar shows: critical before warning before
   /// the rest, then the newest. Null while [held].
-  ShownNoticeOf<L>? get banner {
-    if (held || banners.isEmpty) return null;
-    return banners.reduce((best, next) => _outranks(next, best) ? next : best);
+  ShownNoticeOf<L>? get banner => bannerExcept(const {});
+
+  /// [banner] with the messages [ids] left out, for a bar whose screen
+  /// already says them.
+  ShownNoticeOf<L>? bannerExcept(Set<String> ids) {
+    if (held) return null;
+    ShownNoticeOf<L>? best;
+    for (final next in banners) {
+      if (ids.contains(next.notice.id)) continue;
+      if (best == null || _outranks(next, best)) best = next;
+    }
+    return best;
   }
 
   /// [channel]'s passing message, null while [held].
@@ -72,19 +85,14 @@ class NoticesStateOf<L> extends Equatable {
   /// no track cards and the bar says every track's. Null while [held].
   ({int? channel, ShownNoticeOf<L> shown})? passing({
     bool Function(int channel)? onCard,
-    bool includeDetailCards = true,
   }) {
     if (held) return null;
     ({int? channel, ShownNoticeOf<L> shown})? newest = switch (message) {
-      final message?
-          when includeDetailCards || message.notice.detailRows == null =>
-        (channel: null, shown: message),
+      final message? => (channel: null, shown: message),
       null => null,
-      _ => null,
     };
     for (final MapEntry(key: channel, value: shown) in tracks.entries) {
       if (onCard?.call(channel) ?? false) continue;
-      if (!includeDetailCards && shown.notice.detailRows != null) continue;
       if (newest == null || shown.serial > newest.shown.serial) {
         newest = (channel: channel, shown: shown);
       }

@@ -76,40 +76,6 @@ void main() {
       );
     });
 
-    test('the settings frame keeps the pen in the default flavour and '
-        'strengthens it at high contrast', () {
-      const dark = SurfaceTheme.dark;
-      const hc = SurfaceTheme.highContrast;
-      // The pen's values, untouched.
-      expect(dark.frameBackground, const Color(0xFF111215));
-      expect(dark.frameRule, const Color(0xFF3D3D3D));
-      expect(dark.frameControlLine, const Color(0xFF515D6E));
-      // Back has no fill: at high contrast its line is its only edge, and
-      // a control's edge needs 3:1 (WCAG 1.4.11).
-      expect(
-        ratio(hc.frameControlLine, hc.frameBackground),
-        greaterThanOrEqualTo(3),
-      );
-      expect(
-        ratio(hc.frameControlLine, hc.frameControlFill),
-        greaterThanOrEqualTo(3),
-      );
-      // Every frame line and text is stronger than the default's.
-      for (final (name, d, h) in [
-        ('rule', dark.frameRule, hc.frameRule),
-        ('control line', dark.frameControlLine, hc.frameControlLine),
-        ('text', dark.frameText, hc.frameText),
-        ('crumb', dark.frameCrumb, hc.frameCrumb),
-        ('icon', dark.frameIcon, hc.frameIcon),
-      ]) {
-        expect(
-          ratio(h, hc.frameBackground),
-          greaterThan(ratio(d, dark.frameBackground)),
-          reason: name,
-        );
-      }
-    });
-
     // WCAG 1.4.3 / 1.4.11: the high-contrast palette must be strictly brighter
     // than the default so the OS "increase contrast" preference helps.
     test('high-contrast text/line tokens out-contrast the default theme', () {
@@ -278,18 +244,26 @@ void main() {
       }
     });
 
-    test('the stage meter tops follow the meter tables, playing aside', () {
-      // Playing takes the Looper X's green (SEG-114); every other state keeps
-      // the colour its meter and progress bar use.
+    test('the stage meter draws the TrackMeter board gradients', () {
+      // The redesign's TrackMeter board (SEG-229): each state's colour at the
+      // top of the fill, darker at its foot; stopped is solid.
       final looper = AppTheme.neon.extension<LooperTheme>()!;
-      for (final state in LooperMeterState.values) {
-        if (state == LooperMeterState.playing) continue;
-        expect(
-          looper.stageMeterGradient(state).top,
-          looper.meterColor(state, mode: InteractionMode.record),
-          reason: '$state',
-        );
-      }
+      expect(looper.stageMeterGradient(LooperMeterState.playing), (
+        top: const Color(0xFF5BE85A),
+        bottom: const Color(0xFF1F7A1E),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.recording), (
+        top: const Color(0xFFFF4D5E),
+        bottom: const Color(0xFF8A0E1D),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.overdubbing), (
+        top: const Color(0xFFFFC24D),
+        bottom: const Color(0xFF8A5A05),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.stopped), (
+        top: const Color(0xFFF3F4F7),
+        bottom: const Color(0xFFF3F4F7),
+      ));
     });
 
     test('the record and mute meter tables agree, so the stage meter needs '
@@ -537,7 +511,6 @@ List<Color> _colors(SurfaceTheme s) => [
   s.accent,
   s.onAccent,
   s.accentSurface,
-  s.accentAlt,
   s.fx,
   s.fxSurface,
   s.warning,
@@ -547,36 +520,15 @@ List<Color> _colors(SurfaceTheme s) => [
   s.recSurface,
   s.recTint,
   s.recLine,
-  s.recDeep,
   s.textPrimary,
   s.textSecondary,
   s.textTertiary,
   s.textMuted,
-  s.wetRoute,
-  s.dryRoute,
   ...s.lanePalette,
-  s.ledOff,
   s.ledGreen,
   s.ledRed,
   s.ledAmber,
-  s.ledBlue,
-  s.ringGlow,
-  s.chromeGradientTop,
-  s.chromeGradientBottom,
-  s.chromeBar,
   s.meterTrack,
-  s.pageGlow,
-  s.menuArtGround,
   s.menuArtLine,
-  s.menuPowerLine,
   s.encoderFocus,
-  s.frameBackground,
-  s.frameRule,
-  s.frameControlLine,
-  s.frameControlFill,
-  s.frameText,
-  s.frameCrumb,
-  s.frameIcon,
-  s.knobFaceTop,
-  s.knobFaceBottom,
 ];

@@ -18,12 +18,13 @@ EngineSnapshot _rig(
   bool pending = false,
   int outputBusCount = 0,
   int lanes = 1,
+  int inputChannels = 2,
 }) => EngineSnapshot(
   isRunning: true,
   devicePresent: true,
   sampleRate: 48000,
   bufferFrames: 128,
-  inputChannels: 2,
+  inputChannels: inputChannels,
   outputChannels: 2,
   outputBusCount: outputBusCount,
   framesProcessed: 0,
@@ -89,26 +90,85 @@ void main() {
       expect(repo.setOutputEffects(bus: 3, effects: [delay]), EngineResult.ok);
       expect(repo.setOutputEffects(bus: 0, effects: [delay]), EngineResult.ok);
       // Bus 0 exists; bus 3 does not, and its chain is kept, not dropped.
-      expect(repo.state.outputFxWaiting, [3]);
+      expect(repo.state.missingOutputs, [3]);
       expect(repo.outputEffects(3), [delay]);
-      repo.dismissOutputFxWaitingNotice();
-      expect(repo.state.outputFxWaiting, isEmpty);
+      repo.dismissMissingPortsNotice();
+      expect(repo.state.missingOutputs, isEmpty);
       expect(repo.outputEffects(3), [delay]);
       // The same device reopened (a buffer change): still dismissed.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 1);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
       // A device with four destinations: the chain applies, nothing waits.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 4);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
       // Another device that lacks it too: named again.
       repo.stopEngine();
       engine.nextSnapshot = _rig(2, outputBusCount: 2);
       repo.startEngine(const EngineConfig());
-      expect(repo.state.outputFxWaiting, [3]);
+      expect(repo.state.missingOutputs, [3]);
+    });
+  });
+
+  group('inputs and outputs the device lacks', () {
+    setUp(() => engine.nextSnapshot = _rig(2, outputBusCount: 1));
+
+    test('what uses one is kept, named until dismissed, and works again when '
+        'the device has it', () {
+      final repo = start()
+        ..setLaneInput(channel: 1, lane: 0, inputChannel: 4)
+        ..setLaneOutput(channel: 1, lane: 0, mask: 0xF);
+      expect(repo.state.missingInputs, [4]);
+      expect(repo.state.missingOutputs, [1]);
+      repo.dismissMissingPortsNotice();
+      expect(repo.state.missingInputs, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
+      // Another one is named on its own, and the route is untouched.
+      repo.setLaneInput(channel: 2, lane: 0, inputChannel: 6);
+      expect(repo.state.missingInputs, [6]);
+      expect(repo.state.laneInputs[(1, 0)], 4);
+      expect(repo.state.laneOutputs[(1, 0)], 0xF);
+      // The wider device: both routes go to the engine again.
+      repo.stopEngine();
+      engine.nextSnapshot = _rig(2, outputBusCount: 2, inputChannels: 8);
+      repo.startEngine(const EngineConfig());
+      expect(repo.state.missingInputs, isEmpty);
+      expect(repo.state.missingOutputs, isEmpty);
+      expect(repo.state.laneInputs[(1, 0)], 4);
+    });
+
+    test('a live input, its effects and the click count too', () async {
+      final repo = start()
+        ..setMonitorInputMode(input: 3, mode: MonitorMode.on)
+        ..setMonitorOutput(input: 3, mask: 0x30)
+        ..setMonitorEffects(
+          input: 5,
+          effects: [BuiltInEffect(type: TrackEffectType.delay, slotId: 'd')],
+        )
+        ..setClickOutput(0xC0);
+      expect(repo.state.missingInputs, [3, 5]);
+      // The click is off: only the live input plays through one.
+      expect(repo.state.missingOutputs, [2]);
+      repo.setClickMode(ClickMode.playRec);
+      await repo.settleClickMode();
+      expect(repo.state.missingOutputs, [2, 3]);
+    });
+
+    test('a device with no inputs names none', () {
+      engine.nextSnapshot = _rig(2, inputChannels: 0);
+      expect(start().state.missingInputs, isEmpty);
+    });
+
+    test('a session opened later names them again', () async {
+      final repo = start()
+        ..setLaneInput(channel: 1, lane: 0, inputChannel: 4)
+        ..dismissMissingPortsNotice();
+      expect(repo.state.missingInputs, isEmpty);
+      await repo.applySession(const SessionRig(laneInputs: {(1, 0): 4}));
+      expect(repo.state.missingInputs, [4]);
     });
   });
 
@@ -167,6 +227,36 @@ void main() {
   });
 
   group('confirmed mix transactions', () {
+    test('a track a restored pair left with one side takes other edits; an '
+        'edit may not split a pair itself', () async {
+      final repo = start();
+      final paired = repo.mixSettingsSnapshot.copyWith(
+        inputSetup: InputSetup(pairs: const {0: 0}),
+      );
+      expect(repo.applyMixSettings(paired, restoring: true), EngineResult.ok);
+      await repo.settleMixSettings();
+      final split = repo.mixSettingsSnapshot;
+      expect(split.loneSideOf(0, 0), 0);
+
+      final another = split.copyWith(
+        laneCounts: {...split.laneCounts, 0: 2},
+        laneInputs: {...split.laneInputs, (0, 1): 3},
+      );
+      expect(repo.validateMixSettings(another), EngineResult.ok);
+      // Only the other side is new.
+      final swapped = split.copyWith(
+        laneInputs: {...split.laneInputs, (0, 0): 1},
+      );
+      expect(repo.validateMixSettings(swapped), EngineResult.invalid);
+      final whole = split.copyWith(
+        laneCounts: {...split.laneCounts, 0: 2},
+        laneInputs: {...split.laneInputs, (0, 1): 1},
+      );
+      expect(repo.applyMixSettings(whole), EngineResult.ok);
+      await repo.settleMixSettings();
+      expect(repo.validateMixSettings(split), EngineResult.invalid);
+    });
+
     test(
       'second refusal does not poison accepted pair or its settlement',
       () async {
@@ -762,7 +852,13 @@ void main() {
             ),
           ],
         );
-        expect(() => MixSettingsSnapshot.fromRig(rig), throwsStateError);
+        expect(
+          () => MixSettingsSnapshot.fromRig(
+            rig,
+            consoleInputs: const InputSetup.empty(),
+          ),
+          throwsStateError,
+        );
         engine.calls.clear();
         await expectLater(repo.applySession(rig), throwsStateError);
         expect(engine.calls, isEmpty);
@@ -775,12 +871,15 @@ void main() {
         expect(
           MixSettingsSnapshot.fromRig(
             SessionRig(tracks: rig.tracks, laneCounts: const {0: 2}),
+            consoleInputs: const InputSetup.empty(),
           ).laneCounts[0],
           2,
         );
         expect(
-          MixSettingsSnapshot.fromRig(SessionRig(tracks: rig.tracks))
-              .laneCounts[0],
+          MixSettingsSnapshot.fromRig(
+            SessionRig(tracks: rig.tracks),
+            consoleInputs: const InputSetup.empty(),
+          ).laneCounts[0],
           2,
         );
       },
@@ -789,6 +888,7 @@ void main() {
     test('empty-track gain stays separate from future lane levels', () {
       final fromRig = MixSettingsSnapshot.fromRig(
         const SessionRig(trackLevels: {7: .65}),
+        consoleInputs: const InputSetup.empty(),
       );
       final withLane = fromRig.copyWith(laneLevels: const {(7, 0): .4});
       expect(fromRig.trackLevels, {7: .65});
@@ -799,11 +899,110 @@ void main() {
       expect(MixSettingsSnapshot(trackLevels: const {7: 2.1}).isValid, isFalse);
     });
 
+    test('a track with no lane left for the other side of a console pair '
+        'stops recording the one it has', () {
+      final mix = MixSettingsSnapshot.fromRig(
+        SessionRig(
+          laneInputs: {
+            for (var lane = 0; lane < 7; lane++) (0, lane): lane + 2,
+            (0, 7): 0,
+          },
+          laneCounts: const {0: 8},
+        ),
+        consoleInputs: InputSetup(pairs: const {0: 0}),
+      );
+      expect(mix.laneInputs[(0, 7)], -1);
+      expect(mix.laneInputs[(0, 0)], 2);
+      expect(mix.laneCounts[0], 8);
+      expect(mix.isValid, isTrue);
+      // The other tracks record input 1 by default, so they take input 2 too.
+      expect(mix.laneCounts[1], 2);
+      expect(mix.laneInputs[(1, 1)], 1);
+    });
+
+    test('the lane added for the other side of a pair plays to the same '
+        'outputs, and a track with a take gets none', () {
+      final mix = MixSettingsSnapshot.fromRig(
+        SessionRig(
+          tracks: [
+            SessionRigTrack(
+              channel: 1,
+              fadeAmount: 1,
+              reversed: false,
+              lanes: [
+                SessionRigLane(
+                  lane: 0,
+                  layers: [Float32List(4)],
+                  volume: 1,
+                  muted: false,
+                  outputMask: 12,
+                  inputChannel: 0,
+                ),
+              ],
+            ),
+          ],
+          laneOutputs: const {(0, 0): 12},
+        ),
+        consoleInputs: InputSetup(pairs: const {0: 0}),
+      );
+      expect(mix.laneCounts[0], 2);
+      expect(mix.laneOutputs[(0, 1)], 12);
+      expect(mix.laneCounts[1], 1);
+      expect(mix.loneSideOf(1, 0), 0);
+    });
+
+    test('the right input of a console pair is heard as the left one is, '
+        'with its own effects kept', () {
+      SessionRigMonitor monitor(
+        int input,
+        MonitorMode mode, {
+        int outputMask = 3,
+        double volume = 1,
+        bool muted = false,
+        List<TrackEffect> effects = const [],
+      }) => SessionRigMonitor(
+        input: input,
+        mode: mode,
+        outputMask: outputMask,
+        volume: volume,
+        muted: muted,
+        effects: effects,
+      );
+      final echo = BuiltInEffect(type: TrackEffectType.delay);
+      final rig = SessionRig(
+        monitors: [
+          monitor(0, MonitorMode.on, outputMask: 12, volume: .5, muted: true),
+          monitor(3, MonitorMode.on, effects: [echo]),
+        ],
+      );
+      final pairs = InputSetup(pairs: const {0: 0, 2: 0, 4: 0});
+      final heard = {for (final m in rig.monitorsFor(pairs)) m.input: m};
+      expect(heard.keys, unorderedEquals([0, 1, 3]));
+      expect(heard[1]!.mode, MonitorMode.on);
+      expect(heard[1]!.outputMask, 12);
+      expect(heard[1]!.volume, .5);
+      expect(heard[1]!.muted, isTrue);
+      // The left one is off, so the right one is.
+      expect(heard[3]!.mode, MonitorMode.off);
+      expect(heard[3]!.effects, [echo]);
+      expect(
+        MixSettingsSnapshot.fromRig(rig, consoleInputs: pairs).monitorLevels[1],
+        .5,
+      );
+      expect(rig.monitorsFor(const InputSetup.empty()), hasLength(2));
+    });
+
     test('restores track pans, lane images and the input setup', () async {
       final repo = start()
         ..setTrackPan(0.9, channel: 1)
         ..setTrackSolo(channel: 1, solo: true)
-        ..setInputPan(input: 1, pan: 0.2)
+        ..setInputSetup(
+          InputSetup(
+            trimDb: const {0: -3},
+            pan: const {2: 0.2},
+            pairs: const {0: 0.5},
+          ),
+        )
         ..setOutputMute(bus: 0, muted: true);
       await repo.applySession(
         SessionRig(
@@ -830,7 +1029,7 @@ void main() {
               ],
             ),
           ],
-          inputSetup: InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
+          inputPans: const {3: -0.5},
           outputSetup: const OutputSetup(buses: {1: OutputBus(level: 0.5)}),
         ),
         clearPollInterval: Duration.zero,
@@ -855,21 +1054,26 @@ void main() {
       expect(repo.trackPan(1), 0);
       expect(repo.trackSoloed(1), isFalse);
       expect(engine.trackSolo[1], isFalse);
-      // The input setup is the rig's: the trim to the engine, the pair onto
-      // the monitors, the old mono pan gone.
+      // The trims and pairs are the console's: the trim to the engine, the
+      // pair onto the monitors. The pans are the rig's, the old one gone.
       expect(
         repo.inputSetup,
-        InputSetup(trimDb: const {0: -3}, pairs: const {0: 0.5}),
+        InputSetup(
+          trimDb: const {0: -3},
+          pan: const {3: -0.5},
+          pairs: const {0: 0.5},
+        ),
       );
       expect(engine.inputTrim[0], closeTo(0.7079, 1e-3));
       expect(engine.inputTrim[1], 1); // full recall clears old trim intent
       expect(engine.monitorPan[0], -1.0);
       expect(engine.monitorPan[1], 1.0);
       expect(engine.monitorVolume[0], closeTo(0.70710678, 1e-6));
-      // Imported source facts need not match today's link settings. An
-      // unrelated fader edit preserves them; a new source edit must be valid.
+      // The rig recorded one side of what is a pair here. The take keeps it,
+      // and an unrelated edit goes on.
       expect(repo.setVolume(.7), EngineResult.ok);
       expect(repo.laneCount(0), 1);
+      expect(repo.laneCount(1), 2);
       expect(repo.inputSetup.isPairLeft(0), isTrue);
     });
 
@@ -1297,11 +1501,25 @@ void main() {
   });
 
   group('InputSetup', () {
+    test('a loaded session centres its instruments and keeps the inputs', () {
+      final setup = InputSetup(
+        trimDb: const {0: -3},
+        pan: const {0: -0.5, kInstrumentSourceBase: 0.8},
+        pairs: const {2: 0.5},
+      ).withInstrumentsCentred();
+      expect(setup.pan, {0: -0.5});
+      expect(setup.trimDb, {0: -3});
+      expect(setup.pairs, {2: 0.5});
+    });
+
     test('answers the image and the balance gain per input', () {
       final setup = InputSetup(pan: const {2: 0.4}, pairs: const {0: 1});
       expect(setup.pairOf(0), 0);
       expect(setup.pairOf(1), 0);
       expect(setup.pairOf(2), isNull);
+      expect(setup.membersOf(0), [0, 1]);
+      expect(setup.membersOf(1), [0, 1]);
+      expect(setup.membersOf(2), [2]);
       expect(setup.isPairLeft(0), isTrue);
       expect(setup.isPairRight(1), isTrue);
       expect(setup.effectivePanOf(0), -1);

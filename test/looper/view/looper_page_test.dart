@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -17,6 +16,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -24,11 +25,16 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -39,14 +45,21 @@ import '../../helpers/test_log.dart';
 
 class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
+class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockMonitorCubit extends MockCubit<MonitorState> implements MonitorCubit;
+
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
 
 void main() {
   group('LooperPage', () {
-    testWidgets('uses the shared track owner and renders the Tracks view', (
-      tester,
-    ) async {
+    /// Pumps the page over real owners, or over [session] and [monitor].
+    Future<void> pumpPage(
+      WidgetTester tester, {
+      SessionCubit? session,
+      MonitorCubit? monitor,
+    }) async {
       final repository = LooperRepository(
         engine: FakeAudioEngine(),
         ticker: const Stream<void>.empty(),
@@ -76,6 +89,8 @@ void main() {
       );
       await tempo.load();
       addTearDown(() => unawaited(tempo.close()));
+      final transport = TrackTransportSettings(settings: settings);
+      addTearDown(transport.close);
       final playback = PlaybackSettings(
         log: silentLog,
         repository: repository,
@@ -140,9 +155,6 @@ void main() {
             ),
 
             RepositoryProvider.value(value: repository),
-            RepositoryProvider<CpuLoadRepository>.value(
-              value: const CpuLoadRepository.unsupported(),
-            ),
             RepositoryProvider.value(value: timing),
             RepositoryProvider.value(value: recordOptions),
             RepositoryProvider.value(value: tempo),
@@ -159,6 +171,8 @@ void main() {
           ],
           child: MultiBlocProvider(
             providers: [
+              BlocProvider(create: (_) => StageEditCubit()),
+              BlocProvider(create: (_) => NoticesCubit()),
               BlocProvider<LooperBloc>(
                 create: (_) => LooperBloc(
                   repository: repository,
@@ -173,11 +187,17 @@ void main() {
               BlocProvider<PlaybackOptionsCubit>(
                 create: (_) => PlaybackOptionsCubit(settings: playback),
               ),
+              BlocProvider<TrackTransportCubit>(
+                create: (_) => TrackTransportCubit(settings: transport),
+              ),
               BlocProvider<RecordOptionsCubit>(
                 create: (_) => RecordOptionsCubit(settings: recordOptions),
               ),
               BlocProvider<RecordTimingCubit>(
                 create: (_) => RecordTimingCubit(settings: timing),
+              ),
+              BlocProvider<AppearanceCubit>(
+                create: (_) => AppearanceCubit(settings: settings),
               ),
               BlocProvider<TracksCubit>(
                 create: (_) => TracksCubit(settings: settings),
@@ -214,35 +234,37 @@ void main() {
                 },
               ),
               BlocProvider(
-                create: (context) => SessionCubit(
-                  log: silentLog,
-                  guards: GuardRegistry(),
-                  settings: context.read<SettingsRepository>(),
-                  repository: sessionRepository,
-                  looper: repository,
-                  performance: performanceRepository,
-                  mixSettings: mixSettings,
-                  fxPersistence: fxPersistence,
-                  mixPersistence: mixPersistence,
-                  captureSettings: SessionSettingsCoordinator(
-                    fade: fade,
-                    looper: repository,
-                    mix: mixSettings,
-                    fx: fxPersistence,
-                    owners: SettingsOwners([
-                      ...tempo.owners,
-                      ...playback.owners,
-                      ...recordOptions.owners,
-                      ...timing.owners,
-                      ...fade.owners,
-                    ]),
-                    tempo: tempo,
-                    playback: playback,
-                    record: recordOptions,
-                    timing: timing,
-                  ),
-                  controls: sessionControls,
-                ),
+                create: (context) =>
+                    session ??
+                    SessionCubit(
+                      log: silentLog,
+                      guards: GuardRegistry(),
+                      settings: context.read<SettingsRepository>(),
+                      repository: sessionRepository,
+                      looper: repository,
+                      performance: performanceRepository,
+                      mixSettings: mixSettings,
+                      fxPersistence: fxPersistence,
+                      mixPersistence: mixPersistence,
+                      captureSettings: SessionSettingsCoordinator(
+                        fade: fade,
+                        looper: repository,
+                        mix: mixSettings,
+                        fx: fxPersistence,
+                        owners: SettingsOwners([
+                          ...tempo.owners,
+                          ...playback.owners,
+                          ...recordOptions.owners,
+                          ...timing.owners,
+                          ...fade.owners,
+                        ]),
+                        tempo: tempo,
+                        playback: playback,
+                        record: recordOptions,
+                        timing: timing,
+                      ),
+                      controls: sessionControls,
+                    ),
               ),
               BlocProvider<PedalCubit>.value(value: pedal),
               // App-wide in the real shell, above this page. The tray now
@@ -254,12 +276,14 @@ void main() {
                     InputsCubit(settings: settings, repository: repository),
               ),
               BlocProvider<MonitorCubit>(
-                create: (_) => MonitorCubit(
-                  fxPersistence: fxPersistence,
-                  mixSettings: mixSettings,
-                  repository: repository,
-                  settings: settings,
-                ),
+                create: (_) =>
+                    monitor ??
+                    MonitorCubit(
+                      fxPersistence: fxPersistence,
+                      mixSettings: mixSettings,
+                      repository: repository,
+                      settings: settings,
+                    ),
               ),
               BlocProvider<PerformanceRecorderCubit>(
                 create: (_) => PerformanceRecorderCubit(
@@ -267,14 +291,69 @@ void main() {
                 ),
               ),
               BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+              BlocProvider<BackingCubit>.value(value: stageBacking()),
+              BlocProvider<BackingMixCubit>.value(value: stageBackingMix()),
             ],
-            child: const LooperPage(),
+            child: RepositoryProvider(
+              create: (_) => SavedNoticeHold(),
+              child: const LooperPage(),
+            ),
           ),
         ),
       );
       await tester.pump();
+    }
 
+    testWidgets('uses the shared track owner and renders the Tracks view', (
+      tester,
+    ) async {
+      await pumpPage(tester);
       expect(find.byType(TracksView), findsOneWidget);
+    });
+
+    testWidgets('projects the monitors each time a session is opened, and '
+        'not when Power options asks what is unsaved', (tester) async {
+      const opened = SessionState(
+        status: SessionStatus.success,
+        outcome: SessionOutcome.loaded,
+        currentSessionId: 'a',
+        currentSessionName: 'Set',
+      );
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      final session = _MockSessionCubit();
+      whenListen(
+        session,
+        states.stream,
+        initialState: const SessionState(status: SessionStatus.working),
+      );
+      when(session.close).thenAnswer((_) async {});
+      final monitor = _MockMonitorCubit();
+      whenListen(
+        monitor,
+        const Stream<MonitorState>.empty(),
+        initialState: const MonitorState(),
+      );
+      when(monitor.close).thenAnswer((_) async {});
+      await pumpPage(tester, session: session, monitor: monitor);
+      Future<void> become(SessionState state) async {
+        states.add(state);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await become(opened);
+      verify(monitor.projectFromRepository).called(1);
+
+      // As `checkUnsavedChanges` says it: the last result stays.
+      await become(
+        opened.copyWith(unsavedChanges: true, outcome: opened.outcome),
+      );
+      verifyNever(monitor.projectFromRepository);
+
+      await become(opened.copyWith(status: SessionStatus.working));
+      await become(opened);
+      verify(monitor.projectFromRepository).called(1);
     });
   });
 }

@@ -44,6 +44,10 @@ enum PerformanceTakeFailure {
   /// Internal, the next start tries to recover it).
   notSaved,
 
+  /// Its USB drive went away before it was finalized. It is finished when the
+  /// drive comes back.
+  driveLost,
+
   /// It was finalized, but delivering it (its render result, its DAW
   /// project) failed. Its files are kept.
   notFinished,
@@ -52,16 +56,16 @@ enum PerformanceTakeFailure {
 /// The outcome of a finished capture, carried by
 /// [PerformanceRecorderCompleted].
 sealed class PerformanceRecordResult extends Equatable {
-  const new();
+  const new(this.path);
+
+  /// The capture bundle's directory.
+  final String path;
 }
 
 /// The bundle finalized and every stem rendered successfully.
 class PerformanceRecordDone extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordDone] pointing at the finished bundle.
-  const new(this.path);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path);
 
   @override
   List<Object?> get props => [path];
@@ -72,10 +76,7 @@ class PerformanceRecordDone extends PerformanceRecordResult {
 /// (partial success, matching `PerformanceRepository.renderTrackStatuses`).
 class PerformanceRecordPartial extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordPartial] pointing at the still-usable bundle.
-  const new(this.path);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path);
 
   @override
   List<Object?> get props => [path];
@@ -87,10 +88,7 @@ class PerformanceRecordPartial extends PerformanceRecordResult {
 class PerformanceRecordStoppedEarly extends PerformanceRecordResult {
   /// Creates a [PerformanceRecordStoppedEarly] pointing at the delivered
   /// bundle, for [reason].
-  const new(this.path, this.reason);
-
-  /// The capture bundle's directory.
-  final String path;
+  const new(super.path, this.reason);
 
   /// Why the capture stopped.
   final PerformanceStopReason reason;
@@ -225,7 +223,12 @@ class PerformanceRecorderArmed extends PerformanceRecorderState {
 /// there is nothing for the UI to show progress for.
 class PerformanceRecorderFinalizing extends PerformanceRecorderState {
   /// Creates a [PerformanceRecorderFinalizing].
-  const new({this.refusal = 0, this.refusedWith});
+  const new({
+    this.refusal = 0,
+    this.refusedWith,
+    this.elapsed = Duration.zero,
+    this.endedBySessionChange = false,
+  });
 
   /// Arms refused so far (see [PerformanceRecorderIdle.refusal]): a Capture
   /// press while the take is saved bumps it, and the UI says why (#1633).
@@ -234,8 +237,21 @@ class PerformanceRecorderFinalizing extends PerformanceRecorderState {
   /// Why the last press in this state was refused, or null before any was.
   final PerformanceArmRefusal? refusedWith;
 
+  /// How long the take ran: the band's `SAVING` keeps showing it.
+  final Duration elapsed;
+
+  /// An Open or a New session ended the take: nothing about it is drawn
+  /// over the new session (see
+  /// [PerformanceRecorderRendering.endedBySessionChange]).
+  final bool endedBySessionChange;
+
   @override
-  List<Object?> get props => [refusal, refusedWith];
+  List<Object?> get props => [
+    refusal,
+    refusedWith,
+    elapsed,
+    endedBySessionChange,
+  ];
 }
 
 /// The bundle is finalized; the offline dry/wet/master render (parts 7-8)

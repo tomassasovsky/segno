@@ -1,11 +1,13 @@
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 
 /// What takes the 7" readout over, whichever view is on (SEG-237).
 enum ReadoutTakeover {
   /// Nothing: the view that is on shows.
   none,
 
-  /// A count-in runs, or a waiting Song section starts within the bar.
+  /// A count-in runs, or within the bar a waiting Song section starts, or the
+  /// selected track starts or stops.
   countdown,
 
   /// The foot mode is Tuner and the readout follows the foot mode: the
@@ -23,18 +25,14 @@ const Duration kReadoutFootModeTakeover = Duration(seconds: 2);
 /// What takes [readout] over: a countdown first, then the tuner while the
 /// readout follows the foot mode (`Readout views`: "Follow the foot mode"
 /// shows the tuner in Tuner mode), then a foot mode change while
-/// [footModeChanged]. A section change takes the readout
-/// for its last bar only, so the digit counts beats, not the whole section.
+/// [footModeChanged]. A section change, or the selected track's start or
+/// stop, takes the readout for its last bar only, so the digit counts beats,
+/// not the whole section.
 ReadoutTakeover readoutTakeoverOf(
   PerformanceReadout readout, {
   bool footModeChanged = false,
 }) {
-  final sectionDue =
-      readout.song &&
-      readout.songNext >= 0 &&
-      readout.songBeatsLeft > 0 &&
-      readout.songBeatsLeft <= readout.tsNum;
-  if (readout.countInBeatsLeft > 0 || sectionDue) {
+  if (readout.countInBeatsLeft > 0 || readout.sectionDue || readout.waitDue) {
     return ReadoutTakeover.countdown;
   }
   if (readout.mode == 'tuner' && readout.views.follow) {
@@ -46,20 +44,22 @@ ReadoutTakeover readoutTakeoverOf(
   return ReadoutTakeover.none;
 }
 
-/// Whether a foot mode change to [readout]'s mode shows its pedals: any mode
-/// but Tracks, which is where every pedal starts from, and Tuner, which the
-/// tuner takes over.
+/// Whether [readout] is in a foot mode whose pedals it can show: any but
+/// Tuner, which the tuner takes over. Record and Mute are the plate's own
+/// states, not foot modes.
+bool _inFootMode(PerformanceReadout readout) =>
+    readout.mode != InteractionMode.record.token &&
+    readout.mode != InteractionMode.mute.token &&
+    readout.mode != InteractionMode.tuner.token;
+
+/// Whether a change to [readout]'s mode shows its pedals.
 bool readoutShowsFootMode(PerformanceReadout readout) =>
-    readout.mode != 'record' &&
-    readout.mode != 'tuner' &&
+    _inFootMode(readout) &&
     (readout.pedals?.pedals.any((pedal) => pedal.differs) ?? false);
 
 /// Whether [readout] follows its foot mode onto the Pedals view now.
 bool _following(PerformanceReadout readout) =>
-    readout.views.follow &&
-    readout.mode != 'record' &&
-    readout.mode != 'tuner' &&
-    readout.pedals != null;
+    readout.views.follow && _inFootMode(readout) && readout.pedals != null;
 
 /// The views a swipe goes through on [readout]: the ones turned on, less
 /// Song outside Song mode, which has no sections to show.

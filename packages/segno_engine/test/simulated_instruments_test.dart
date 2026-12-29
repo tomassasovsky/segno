@@ -213,6 +213,51 @@ void main() {
     );
   });
 
+  test('takes effects as the engine does', () {
+    final mixer = InstrumentEffectValues(
+      InstrumentEffect.mixer,
+      engine.instrumentEffectDefaults(InstrumentEffect.mixer),
+    );
+    const quiet = InstrumentEffectValues(InstrumentEffect.mixer, [1, 0.5, 0]);
+    const short = InstrumentEffectValues(InstrumentEffect.mixer, [1]);
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: [mixer, mixer]),
+      EngineResult.ok,
+    );
+    expect(
+      engine.setInstrumentEffectParams(slot: 0, index: 1, values: quiet),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+    for (final (slot, index, values) in [
+      (0, 2, quiet),
+      (0, -1, quiet),
+      (0, 0, short),
+      (-1, 0, quiet),
+    ]) {
+      expect(
+        engine.setInstrumentEffectParams(
+          slot: slot,
+          index: index,
+          values: values,
+        ),
+        EngineResult.invalid,
+      );
+    }
+    expect(
+      engine.setInstrumentEffects(slot: 0, effects: const [short]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setInstrumentEffects(
+        slot: 0,
+        effects: List.filled(kInstrumentEffectsMax + 1, quiet),
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.simulatedEffects(0), [mixer, quiet]);
+  });
+
   test('a slot plays a device in place of a patch, and back', () {
     final drift = List<double>.filled(InstrumentDevice.drift.params, 0.5);
     expect(
@@ -393,6 +438,63 @@ void main() {
     expect(engine.setInstrumentSamples(slot: 0, zones: []), EngineResult.ok);
     expect(engine.simulatedSampleZones(0), isEmpty);
     expect(InstrumentDevice.sampler.params, 230);
+  });
+
+  test('a slot keeps the rack it was handed, and refuses a bad one', () {
+    final drift = InstrumentRackChain(
+      device: InstrumentDevice.drift,
+      values: List.filled(InstrumentDevice.drift.params, 0),
+    );
+    InstrumentRackChain rack({
+      List<double> values = const [],
+      InstrumentPad? pad,
+      InstrumentRange keys = const InstrumentRange(),
+      InstrumentRange velocities = const InstrumentRange(),
+      List<double> sends = const [],
+      List<Float32List> wavetables = const [],
+    }) => InstrumentRackChain(
+      device: InstrumentDevice.rack,
+      values: values,
+      pad: pad,
+      keys: keys,
+      velocities: velocities,
+      sends: sends,
+      wavetables: wavetables,
+    );
+    final chains = [
+      drift,
+      rack(
+        pad: const InstrumentPad(note: 36, plays: 60, choke: 1),
+        sends: const [0.5],
+        wavetables: [Float32List(0), Float32List(kWavetableFrame)],
+      ),
+      const InstrumentRackChain.returning(sends: [0, 1]),
+    ];
+    EngineResult hand(List<InstrumentRackChain> chains, {int slot = 1}) =>
+        engine.setInstrumentRack(slot: slot, chains: chains);
+    expect(hand(chains), EngineResult.ok);
+    expect(engine.instrumentCalls.last, 'setInstrumentRack');
+    expect(engine.simulatedRack(1), chains);
+    for (final bad in [
+      const InstrumentRackChain(device: InstrumentDevice.drift),
+      rack(values: const [1]),
+      rack(pad: const InstrumentPad(note: 128, plays: 60)),
+      rack(pad: const InstrumentPad(note: 36, plays: 60, choke: 17)),
+      rack(keys: const InstrumentRange(low: 5)),
+      rack(velocities: const InstrumentRange(high: 128)),
+      rack(sends: const [5]),
+      rack(sends: List.filled(kRackReturnsMax + 1, 0)),
+      rack(wavetables: [Float32List(3)]),
+    ]) {
+      expect(hand([bad]), EngineResult.invalid);
+    }
+    expect(hand(chains, slot: kMaxInstruments), EngineResult.invalid);
+    expect(hand(List.filled(kRackChainsMax + 1, drift)), EngineResult.invalid);
+    expect(engine.simulatedRack(1), chains);
+    expect(hand(const []), EngineResult.ok);
+    expect(engine.simulatedRack(1), isEmpty);
+    expect(InstrumentDevice.rack.params, 0);
+    engine.stop();
   });
 
   test('a slot keeps the pad samples it was handed, and refuses bad ones', () {

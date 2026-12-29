@@ -38,17 +38,22 @@ class SystemWifiClient implements WifiClient {
   /// wrapper around `startProcess`.
   final StartHelper start;
 
+  /// How long [status] waits for the helper before it is stopped. A read
+  /// takes well under a second; NetworkManager still starting can hold it.
+  static const statusTimeout = Duration(seconds: 10);
+
   @override
   bool get isSupported => File(helperPath).existsSync();
 
   @override
   Future<WifiStatus> status() async {
     if (!isSupported) return WifiStatus.unsupported;
-    final json = await _runJson(['status']);
-    if (json is Map<String, dynamic>) {
-      return WifiStatus.fromJson(json);
+    final stdout = await _run(const ['status'], timeout: statusTimeout);
+    final json = _object(stdout);
+    if (json == null) {
+      throw const WifiHelperException('segno-wifi-ctl: unreadable status');
     }
-    return WifiStatus.unsupported;
+    return WifiStatus.fromJson(json);
   }
 
   @override
@@ -135,8 +140,14 @@ class SystemWifiClient implements WifiClient {
       _run(['set-password', ssid], stdin: '$psk\n', secret: psk);
 
   @override
-  Future<bool> checkConnectivity() async {
-    final json = await _runJson(const ['connectivity']);
+  Future<bool> checkConnectivity() => _internet(const ['connectivity']);
+
+  @override
+  Future<bool> checkWiredConnectivity() =>
+      _internet(const ['connectivity', 'wired']);
+
+  Future<bool> _internet(List<String> args) async {
+    final json = await _runJson(args);
     return json is Map<String, dynamic> && json['internet'] == true;
   }
 
@@ -178,8 +189,9 @@ class SystemWifiClient implements WifiClient {
     List<String> args, {
     String? stdin,
     String secret = '',
+    Duration? timeout,
   }) async {
-    final result = await run(helperPath, args, stdin: stdin);
+    final result = await run(helperPath, args, stdin: stdin, timeout: timeout);
     final stdout = result.stdout as String;
     if (result.exitCode == 0) return stdout;
     var err = (result.stderr as String).trim();

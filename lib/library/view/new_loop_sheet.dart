@@ -4,15 +4,19 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/new_loop_cubit.dart';
 import 'package:segno/library/view/library_glyphs.dart';
+import 'package:segno/library/view/library_sheet_route.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
+import 'package:segno/looper/view/edit_panel/edit_choices.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -28,17 +32,20 @@ Future<void> startNewLoop(BuildContext context) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
   final trackNames = context.read<TracksCubit>().state.names;
+  final inputNames = context.read<InputsCubit>().state.names;
   final confirmed = await Navigator.of(context).push(
-    NewLoopRoute(
+    LibrarySheetRoute<NewLoopConfirmation>(
       barrierLabel: context.l10n.cancel,
       builder: (_) => BlocProvider(
         create: (_) => NewLoopCubit(
           catalogue: context.read<FxCatalogueRepository>(),
           looper: context.read<LooperRepository>(),
+          inputNames: inputNames,
         ),
         child: NewLoopSheet(
           currentName: session.state.currentSessionName,
           trackNames: trackNames,
+          inputNames: inputNames,
         ),
       ),
     ),
@@ -52,123 +59,10 @@ Future<void> startNewLoop(BuildContext context) async {
   );
 }
 
-/// The route the New session sheet opens in (LibNewSong): a scrim over the
-/// Library below its 112-high header, and the sheet rising into place. It
-/// opens in 160 ms and closes in 120 ms, ease-out; with reduced motion it
-/// only fades. A tap on the scrim cancels.
-class NewLoopRoute extends PopupRoute<NewLoopConfirmation> {
-  /// Creates the route around the sheet [builder] makes.
-  new({required this.builder, required this.barrierLabel});
-
-  /// Builds the sheet.
-  final WidgetBuilder builder;
-
-  @override
-  final String barrierLabel;
-
-  @override
-  Color? get barrierColor => null;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  Duration get transitionDuration => const Duration(milliseconds: 160);
-
-  @override
-  Duration get reverseTransitionDuration => const Duration(milliseconds: 120);
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => Builder(builder: builder);
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) => NewLoopTransition(animation: animation, child: child);
-}
-
-/// The sheet's frame on the 1920×1080 board, scaled as the Library is: the
-/// scrim from the header's rule down, and the sheet centred at 56% of the
-/// height. [animation] fades both and lifts the sheet 24 px while it grows
-/// from 96%; with reduced motion only the fade runs.
-class NewLoopTransition extends StatelessWidget {
-  /// Creates the frame for [child] driven by [animation].
-  const new({required this.animation, required this.child, super.key});
-
-  /// The route's animation.
-  final Animation<double> animation;
-
-  /// The sheet.
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final eased = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOut,
-      reverseCurve: Curves.easeOut.flipped,
-    );
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: SizedBox.fromSize(
-          size: kLoopPenSize,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                top: 112,
-                child: IgnorePointer(
-                  child: FadeTransition(
-                    opacity: eased,
-                    child: const ColoredBox(color: LibraryPalette.scrim),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                top: kLoopPenSize.height * 0.56,
-                child: FractionalTranslation(
-                  translation: const Offset(0, -0.5),
-                  child: Center(
-                    child: FadeTransition(
-                      opacity: eased,
-                      child: reduced
-                          ? child
-                          : AnimatedBuilder(
-                              animation: eased,
-                              builder: (context, sheet) => Transform.translate(
-                                offset: Offset(0, 24 * (1 - eased.value)),
-                                child: Transform.scale(
-                                  scale: 0.96 + 0.04 * eased.value,
-                                  child: sheet,
-                                ),
-                              ),
-                              child: child,
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The height the New session sheet keeps for its lines under the toggle:
-/// one line, then two lines and two lines more, 14 apart, in 22 at 1.35.
-const double kNewLoopLinesHeight = 30 + 14 + 60 + 14 + 60;
+/// The height the New session sheet keeps under the toggle: one line and two
+/// lines more, 14 apart, in 22 at 1.35, then the two rows of inputs 22 below.
+const double kNewLoopLinesHeight =
+    30 + 14 + 60 + 22 + 2 * EditChoiceGrid.cellHeight + EditChoiceGrid.gap;
 
 /// The New session sheet (LibNewSong): `Start with` Empty tracks or Ed's
 /// setup, whether the effects, tempo and pedal setup stay, and that the
@@ -176,8 +70,13 @@ const double kNewLoopLinesHeight = 30 + 14 + 60 + 14 + 60;
 /// `Start new session` and null on `Cancel`.
 class NewLoopSheet extends StatelessWidget {
   /// Creates the sheet for the current session [currentName], whose tracks
-  /// are named [trackNames].
-  const new({required this.currentName, required this.trackNames, super.key});
+  /// are named [trackNames], on an interface whose inputs are [inputNames].
+  const new({
+    required this.currentName,
+    required this.trackNames,
+    required this.inputNames,
+    super.key,
+  });
 
   /// The current session's name, or null while it has none yet.
   final String? currentName;
@@ -185,11 +84,14 @@ class NewLoopSheet extends StatelessWidget {
   /// The track names, by channel, which Ed's setup replaces on tracks 1 to 4.
   final List<String> trackNames;
 
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    const muted = TextStyle(
-      color: StagePalette.muted,
+    final muted = TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 22,
       height: 1.35,
     );
@@ -203,13 +105,13 @@ class NewLoopSheet extends StatelessWidget {
         width: 1100,
         padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
         decoration: BoxDecoration(
-          color: LibraryPalette.sheet,
+          color: context.libraryPalette.sheet,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: LibraryPalette.sheetEdge, width: 2),
-          boxShadow: const [
+          border: Border.all(color: context.libraryPalette.sheetEdge, width: 2),
+          boxShadow: [
             BoxShadow(
-              color: LibraryPalette.shadow,
-              offset: Offset(0, 30),
+              color: context.libraryPalette.shadow,
+              offset: const Offset(0, 30),
               blurRadius: 80,
             ),
           ],
@@ -220,8 +122,8 @@ class NewLoopSheet extends StatelessWidget {
           children: [
             AppText(
               l10n.libraryNewLoop,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: context.stagePalette.ink,
                 fontSize: 44,
                 fontWeight: FontWeight.w700,
                 height: 1.1,
@@ -230,8 +132,8 @@ class NewLoopSheet extends StatelessWidget {
             const SizedBox(height: 28),
             AppText(
               l10n.libraryNewLoopStartWith,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
               ),
@@ -243,8 +145,9 @@ class NewLoopSheet extends StatelessWidget {
             const SizedBox(height: 28),
             // The sheet keeps one size whichever start is chosen: the lines
             // under the toggle have room for their longest case (the kept
-            // line, a two-line Ed's setup status and two lines of names),
-            // and fill it from the top.
+            // line, two lines of names and the two rows of inputs). The lines
+            // fill it from the top, and the rows stay at the bottom. Why Ed's
+            // setup cannot start takes the rows' place.
             SizedBox(
               key: const Key('new_loop_lines'),
               height: kNewLoopLinesHeight,
@@ -252,13 +155,31 @@ class NewLoopSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   NewLoopKeptLine(name: currentName, style: muted),
-                  if (eds && edsStatus != EdsSetupStatus.ready) ...[
-                    const SizedBox(height: 14),
-                    NewLoopEdsLine(status: edsStatus, style: muted),
-                  ],
                   if (eds) ...[
                     const SizedBox(height: 14),
                     NewLoopNamesLine(trackNames: trackNames, style: muted),
+                    if (edsStatus != EdsSetupStatus.ready) ...[
+                      const SizedBox(height: 14),
+                      NewLoopEdsLine(status: edsStatus, style: muted),
+                    ] else if (state.inputs.length > 1) ...[
+                      const Spacer(),
+                      for (final part in EdsInput.values) ...[
+                        if (part != EdsInput.values.first)
+                          const SizedBox(height: EditChoiceGrid.gap),
+                        NewLoopInputRow(
+                          key: Key('new_loop_input_${part.name}'),
+                          part: part,
+                          inputNames: inputNames,
+                        ),
+                      ],
+                    ] else ...[
+                      const SizedBox(height: 14),
+                      NewLoopOneInputLine(
+                        input: state.inputs.firstOrNull,
+                        inputNames: inputNames,
+                        style: muted,
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -271,7 +192,7 @@ class NewLoopSheet extends StatelessWidget {
                   key: const Key('new_loop_cancel'),
                   label: l10n.cancel,
                   fontSize: 23,
-                  textColor: LibraryPalette.figure,
+                  textColor: context.libraryPalette.figure,
                   onTap: () => Navigator.of(context).pop(),
                 ),
                 const SizedBox(width: 14),
@@ -393,10 +314,12 @@ class NewLoopStartCard extends StatelessWidget {
               vertical: selected ? 21 : 22,
             ),
             decoration: BoxDecoration(
-              color: selected ? StagePalette.toast : Colors.transparent,
+              color: selected ? context.stagePalette.toast : Colors.transparent,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: selected ? StagePalette.ink : StagePalette.edge,
+                color: selected
+                    ? context.stagePalette.ink
+                    : context.stagePalette.edge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -410,8 +333,8 @@ class NewLoopStartCard extends StatelessWidget {
                     children: [
                       AppText(
                         title,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 28,
                           fontWeight: FontWeight.w700,
                           height: 1.2,
@@ -420,8 +343,8 @@ class NewLoopStartCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       AppText(
                         text,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontSize: 20,
                           height: 1.35,
                         ),
@@ -441,14 +364,14 @@ class NewLoopStartCard extends StatelessWidget {
                       key: selected ? const Key('new_loop_tick') : null,
                       width: 30,
                       height: 30,
-                      decoration: const BoxDecoration(
-                        color: StagePalette.ink,
+                      decoration: BoxDecoration(
+                        color: context.stagePalette.ink,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: const LibraryGlyphView(
+                      child: LibraryGlyphView(
                         glyph: LibraryGlyph.tick,
-                        color: StagePalette.band,
+                        color: context.stagePalette.band,
                         size: 20,
                         stroke: 3,
                       ),
@@ -494,9 +417,9 @@ class NewLoopKeepToggle extends StatelessWidget {
           onTap: flip,
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border.symmetric(
-                horizontal: BorderSide(color: LibraryPalette.sheetRule),
+                horizontal: BorderSide(color: context.libraryPalette.sheetRule),
               ),
             ),
             child: Row(
@@ -504,8 +427,8 @@ class NewLoopKeepToggle extends StatelessWidget {
                 Expanded(
                   child: AppText(
                     label,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
                       fontSize: 24,
                     ),
                   ),
@@ -517,7 +440,9 @@ class NewLoopKeepToggle extends StatelessWidget {
                   height: 52,
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: keep ? StagePalette.ink : StagePalette.edge,
+                    color: keep
+                        ? context.stagePalette.ink
+                        : context.stagePalette.edge,
                     borderRadius: BorderRadius.circular(26),
                   ),
                   child: AnimatedAlign(
@@ -531,7 +456,9 @@ class NewLoopKeepToggle extends StatelessWidget {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: keep ? StagePalette.band : LibraryPalette.label,
+                        color: keep
+                            ? context.stagePalette.band
+                            : context.libraryPalette.label,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -574,7 +501,9 @@ class NewLoopEdsLine extends StatelessWidget {
           EdsSetupStatus.overBudget => l10n.libraryNewLoopEdsOverBudget,
         },
         key: const Key('new_loop_summary'),
-        style: refused ? style.copyWith(color: LibraryPalette.failure) : style,
+        style: refused
+            ? style.copyWith(color: context.libraryPalette.failure)
+            : style,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -582,8 +511,163 @@ class NewLoopEdsLine extends StatelessWidget {
   }
 }
 
-/// Track names are global (#1513 Q3): says so, and names the custom names
-/// on tracks 1 to 4 that Ed's setup replaces.
+/// One input to pick for Ed's setup (SEG-280): what plugs in there and the
+/// tracks that record it, then a cell per input, the chosen one white.
+class NewLoopInputRow extends StatefulWidget {
+  /// Creates the row that picks the input of [part].
+  const new({required this.part, required this.inputNames, super.key});
+
+  /// What the row picks the input of.
+  final EdsInput part;
+
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
+
+  @override
+  State<NewLoopInputRow> createState() => _NewLoopInputRowState();
+}
+
+class _NewLoopInputRowState extends State<NewLoopInputRow> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // With more inputs than fit, the row opens with the chosen one second,
+    // clear of the soft edge.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final state = context.read<NewLoopCubit>().state;
+      final at = state.inputs.indexOf(_chosen(state.edsInputs!));
+      _scroll.jumpTo(
+        ((at - 1) * (EditChoiceGrid.leastWidth + EditChoiceGrid.gap)).clamp(
+          0,
+          _scroll.position.maxScrollExtent,
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  SoundSource _chosen(EdsInputs inputs) => switch (widget.part) {
+    EdsInput.guitar => inputs.guitar,
+    EdsInput.mic => inputs.mic,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<NewLoopCubit>();
+    final state = context.watch<NewLoopCubit>().state;
+    final label = switch (widget.part) {
+      EdsInput.guitar => l10n.libraryNewLoopEdsGuitar,
+      EdsInput.mic => l10n.libraryNewLoopEdsMic,
+    };
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: label,
+      child: Row(
+        children: [
+          SizedBox(
+            width: 180,
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppText(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  FitText(
+                    [
+                      for (final track in edsSetup)
+                        if (track.records.contains(widget.part)) track.name,
+                    ].join(', '),
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 18,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: EditChoiceGrid(
+              controller: _scroll,
+              columns: 2,
+              rows: 1,
+              choices: [
+                for (final source in state.inputs)
+                  EditChoice(
+                    id: source.input,
+                    label: l10n.inputName(widget.inputNames, source.input),
+                    on: source == _chosen(state.edsInputs!),
+                    onTap: () => cubit.chooseInput(widget.part, source),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What Ed's setup records when there is nothing to pick: the interface's one
+/// [input], or with none the inputs the tracks have.
+class NewLoopOneInputLine extends StatelessWidget {
+  /// Creates the line for [input] in [style].
+  const new({
+    required this.input,
+    required this.inputNames,
+    required this.style,
+    super.key,
+  });
+
+  /// The only input, or null with none to record.
+  final SoundSource? input;
+
+  /// What the player calls the inputs, by input.
+  final Map<int, String> inputNames;
+
+  /// The line's style.
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final input = this.input;
+    return AppText(
+      input == null
+          ? l10n.libraryNewLoopEdsNoInputs
+          : l10n.libraryNewLoopEdsOneInput(
+              l10n.inputName(inputNames, input.input),
+            ),
+      key: const Key('new_loop_one_input'),
+      style: style,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+/// The custom names on tracks 1 to 4 that Ed's setup replaces in the new
+/// session; nothing when it replaces none.
 class NewLoopNamesLine extends StatelessWidget {
   /// Creates the line for the current [trackNames] in [style].
   const new({required this.trackNames, required this.style, super.key});
@@ -606,14 +690,14 @@ class NewLoopNamesLine extends StatelessWidget {
           trackNames[track.channel],
     ];
     final line = switch (replaced) {
-      [] => l10n.libraryNewLoopNamesShared,
-      [final name] =>
-        '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNameReplaced(name)}',
-      [...final names, final last] =>
-        '${l10n.libraryNewLoopNamesShared} '
-            '${l10n.libraryNewLoopNamesReplaced(names.join(', '), last)}',
+      [] => null,
+      [final name] => l10n.libraryNewLoopNameReplaced(name),
+      [...final names, final last] => l10n.libraryNewLoopNamesReplaced(
+        names.join(', '),
+        last,
+      ),
     };
+    if (line == null) return const SizedBox.shrink();
     return AppText(
       line,
       key: const Key('new_loop_names'),

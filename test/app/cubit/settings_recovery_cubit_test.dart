@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart' show EngineResult;
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
@@ -150,6 +151,27 @@ void main() {
         'E Mix settings: storageFailed ',
         'E Mix settings: rejected ',
       ]),
+    );
+
+    blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(
+      'the mix: a refusal says when its effects did not fit (SEG-256)',
+      build: build,
+      act: (_) => mixFailures.add(
+        const MixSettingsOutcome(
+          MixSettingsStatus.rejected,
+          engineResult: EngineResult.capacity,
+        ),
+      ),
+      expect: () => const [
+        SettingsRecoveryState(
+          serial: 1,
+          notice: MixRefused(
+            notSaved: false,
+            recoveryRequired: false,
+            overBudget: true,
+          ),
+        ),
+      ],
     );
 
     blocTest<SettingsRecoveryCubit, SettingsRecoveryState>(

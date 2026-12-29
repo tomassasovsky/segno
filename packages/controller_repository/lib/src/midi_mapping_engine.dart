@@ -80,10 +80,13 @@ final class MidiProposal {
 /// row via [settle]. Call prepare/settle serially, including retirement.
 class MidiMappingEngine {
   /// Creates an engine with application-owned current-value and step reads.
-  new({required this._read, required this._step});
+  /// `asksOn` tells whether a toggle on the key asks for on whatever this
+  /// engine remembers, because its owner turned it off.
+  new({required this._read, required this._step, this._asksOn});
 
   final double? Function(String key) _read;
   final double Function(String key) _step;
+  final bool Function(String key)? _asksOn;
   MidiMappingSet _mappings = MidiMappingSet.empty;
   final Map<String, _MappingState> _active = {};
   final Map<int, _MappingState> _retired = {};
@@ -201,7 +204,11 @@ class MidiMappingEngine {
             }
           } else if (mapping.behavior == MidiBehavior.toggle &&
               edge == MidiEdge.press) {
-            final nextOn = !row.latched;
+            // Only the sole control of a mapping: one of several would fall
+            // out of step with the rest.
+            final asksOn =
+                mapping.controls.length == 1 && (_asksOn?.call(key) ?? false);
+            final nextOn = asksOn ? high >= low : !row.latched;
             operations.add(MidiParameterWrite(index, key, nextOn ? high : low));
             effects[index] = () {
               row

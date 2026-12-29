@@ -133,6 +133,13 @@ check "connected" yes \
     "$(grep -qF '"connected":true,"connecting":false,"ssid":"Studio"' "$work/stdout" && echo yes || echo no)"
 teardown
 
+echo "status never starts a scan"
+setup
+run_ctl status
+check "reads the signal with no rescan" yes \
+    "$(called_with 'IN-USE,SIGNAL device wifi list ifname wlan0 --rescan no')"
+teardown
+
 echo "status names the network an activation is joining"
 setup
 NM_STATE="50 (connecting (configuring))" run_ctl status

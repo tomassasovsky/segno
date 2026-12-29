@@ -6,6 +6,8 @@ import 'package:settings_repository/settings_repository.dart';
 
 /// Admits ordinary track/lane mute and saves actual accepted lane intent.
 ///
+/// [byStop] marks a whole track's mute as Record mode's Stop (SEG-125).
+///
 /// The result reports native admission only. Later storage failures are
 /// observed
 /// through [onError] and retained by [persistence] for flush/retry.
@@ -17,6 +19,7 @@ EngineResult applyTrackMute({
   required int channel,
   required bool muted,
   int? lane,
+  bool byStop = false,
 }) {
   if (channel < 0 ||
       channel >= 8 ||
@@ -26,7 +29,7 @@ EngineResult applyTrackMute({
     return EngineResult.invalid;
   }
   final result = lane == null
-      ? looper.setMute(channel: channel, muted: muted)
+      ? looper.setMute(channel: channel, muted: muted, byStop: byStop)
       : looper.setLaneMute(channel: channel, lane: lane, muted: muted);
   if (settings != null) {
     // Whole-track admission can be partial. Save each actual accepted value,

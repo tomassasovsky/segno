@@ -108,4 +108,48 @@ void main() {
       expect((await owner.oneShotOwner.flush()).isOk, isTrue);
     },
   );
+
+  test('Quantize saves a note and an amount per track, and a track goes back '
+      'to the default (SEG-306)', () async {
+    expect(cubit.state.loopQuantize, isNull);
+    await owner.load();
+    expect(cubit.state.loopQuantize!.defaultValue, LoopQuantize.off);
+    expect(store.values.keys, isNot(contains('looper.default_loop_quantize')));
+
+    const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 65);
+    await cubit.setLoopQuantize(value: eighths);
+    await cubit.setLoopQuantize(value: LoopQuantize.off, channel: 3);
+    expect(cubit.state.loopQuantize!.defaultValue, eighths);
+    expect(cubit.state.loopQuantize!.effective(3), LoopQuantize.off);
+    expect(repository.defaultLoopQuantize, eighths);
+    expect(store.values['looper.default_loop_quantize'], eighths.code);
+    expect(store.values['track_loop_quantize.3'], LoopQuantize.off.code);
+
+    await cubit.setLoopQuantize(value: null, channel: 3);
+    expect(cubit.state.loopQuantize!.trackOverrides, isEmpty);
+    expect(cubit.state.loopQuantize!.effective(3), eighths);
+    expect(store.values.keys, isNot(contains('track_loop_quantize.3')));
+
+    // An amount no setting has changes nothing.
+    await cubit.setLoopQuantize(
+      value: const LoopQuantize(LoopQuantizeNote.eighth, amount: 120),
+    );
+    expect(cubit.state.loopQuantize!.defaultValue, eighths);
+    expect(store.values['looper.default_loop_quantize'], eighths.code);
+  });
+
+  test('an unknown stored Quantize code waits for Retry, which clears it and '
+      'keeps the rest (SEG-306)', () async {
+    const eighths = LoopQuantize(LoopQuantizeNote.eighth);
+    store.values['looper.default_loop_quantize'] = eighths.code;
+    store.values['track_loop_quantize.5'] = 9100;
+    await owner.load();
+    expect(owner.loopQuantizeOwner.ready, isFalse);
+    expect(cubit.state.loopQuantize, isNull);
+
+    await owner.loopQuantizeOwner.recover();
+    expect(cubit.state.loopQuantize!.defaultValue, eighths);
+    expect(cubit.state.loopQuantize!.trackOverrides, isEmpty);
+    expect(store.values.keys, isNot(contains('track_loop_quantize.5')));
+  });
 }

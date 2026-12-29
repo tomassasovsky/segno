@@ -109,6 +109,11 @@ void le_platform_fx_wait(_Atomic uint32_t* word, uint32_t seen);
  * the only one on the audio path the workers add. */
 void le_platform_fx_wake(_Atomic uint32_t* word, int n);
 
+/* le_platform_fx_wait that also returns at `until_ns` of CLOCK_MONOTONIC
+ * (le_now_ns); UINT64_MAX waits without end. */
+void le_platform_wait_until(_Atomic uint32_t* word, uint32_t seen,
+                            uint64_t until_ns);
+
 /* Called from le_engine_stop and le_engine_destroy. Linux restores PipeWire's
  * dynamic quantum (force-quantum 0). No-op elsewhere. */
 void le_platform_on_engine_teardown(void);

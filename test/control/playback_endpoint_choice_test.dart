@@ -5,6 +5,8 @@ import 'package:segno/control/view/playback_endpoint_choice.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../helpers/standard_palettes.dart';
+
 void main() {
   testWidgets('Loop/Once choice restores its opening draft on Escape', (
     tester,
@@ -16,6 +18,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

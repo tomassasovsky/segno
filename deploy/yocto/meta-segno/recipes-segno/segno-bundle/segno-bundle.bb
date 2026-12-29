@@ -210,6 +210,7 @@ FILES:${PN} += "/opt/segno ${bindir}/segno-kiosk-launch ${bindir}/segno-rtirq \
                 ${sysconfdir}/tmpfiles.d/10-segno-coredump.conf \
                 ${sysconfdir}/tmpfiles.d/10-segno-pstore.conf \
                 ${sysconfdir}/systemd/system/serial-getty@ttyS0.service \
+                ${sysconfdir}/systemd/system/serial-getty@ttyAMA0.service \
                 ${sysconfdir}/tmpfiles.d/segno-runtime.conf"
 
 python do_fetch:prepend() {
@@ -388,6 +389,9 @@ do_install() {
     # systemd's 90s device timeout on every boot — 90 seconds of a dark screen
     # on an appliance, for a console nobody uses (#464).
     ln -sf /dev/null ${D}${sysconfdir}/systemd/system/serial-getty@ttyS0.service
+    # ttyAMA0 is the DIN MIDI port (#1228): a login prompt there would go out of
+    # MIDI OUT, and take what MIDI IN receives.
+    ln -sf /dev/null ${D}${sysconfdir}/systemd/system/serial-getty@ttyAMA0.service
 
     # meta-rauc's own rauc-mark-good.service is condition-gated on a rauc.slot
     # kernel argument the Pi tryboot backend never sets, so it is skipped every

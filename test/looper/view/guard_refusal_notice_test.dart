@@ -1,3 +1,4 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
@@ -24,11 +25,14 @@ void main() {
     await tester.pumpApp(
       notices: notices,
       Scaffold(
-        body: Builder(
-          builder: (context) {
-            captured = context;
-            return const SizedBox();
-          },
+        body: RepositoryProvider(
+          create: (_) => SavedNoticeHold(),
+          child: Builder(
+            builder: (context) {
+              captured = context;
+              return const SizedBox();
+            },
+          ),
         ),
       ),
     );
@@ -81,6 +85,7 @@ void main() {
         'The take could not be finished. Its files are kept. You can record '
             'again.',
       ),
+      (PerformanceTakeFailure.driveLost, l10n.perfStoppedVolumeLost),
     ]) {
       onPerformanceRecorderState(
         context,
@@ -89,7 +94,26 @@ void main() {
       expect(notices.state.message?.notice.title(l10n), words);
       expect(notices.state.message?.notice.tone, NoticeTone.warning);
     }
-    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('a take that could not be saved while the Power screen is up is '
+      'said after it (SEG-275)', (tester) async {
+    final context = await pumpHost(tester);
+    notices.setHeld(held: true);
+    onPerformanceRecorderState(
+      context,
+      const PerformanceRecorderIdle(
+        takeFailed: PerformanceTakeFailure.notSaved,
+      ),
+    );
+    expect(notices.state.message, isNull);
+    notices.setHeld(held: false);
+    expect(
+      notices.state.message?.notice.title(l10n),
+      startsWith('The take could not be saved.'),
+    );
+    await tester.pump(const Duration(seconds: 30));
   });
 
   testWidgets('a plain idle shows nothing', (tester) async {

@@ -22,9 +22,8 @@ extension _FootFadeControl on ControlCubit {
     // A pending track hold follows a bank change until it fires: the slot
     // resolves against the bank current at activation, never at contact.
     // _armGesture already retires the gesture on a Session change.
-    void dispatch(FootFadeAction action) {
-      if (_fadeEditable) _dispatchFadeAction(action, role.slot);
-    }
+    bool dispatch(FootFadeAction action) =>
+        _fadeEditable && _dispatchFadeAction(action, role.slot);
 
     _armGesture(
       _systemGesture(button) ??
@@ -38,7 +37,7 @@ extension _FootFadeControl on ControlCubit {
   bool _dispatchFadeAction(FootFadeAction action, int? slot) {
     switch (action) {
       case FootFadeAction.exit:
-        setMode(InteractionMode.record);
+        exitMode();
       case FootFadeAction.recordPlay:
         return _recAdvance(state.cursor);
       case FootFadeAction.stop:
@@ -53,6 +52,8 @@ extension _FootFadeControl on ControlCubit {
         unawaited(stepFootFadeTime(1));
       case FootFadeAction.resetTime:
         unawaited(resetFootFadeTime());
+      case FootFadeAction.switchUnit:
+        unawaited(switchFootFadeUnit());
       case FootFadeAction.nextBank:
         browseBank(1 - state.activeBank);
       case FootFadeAction.selectDefault:

@@ -5,12 +5,17 @@ import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:session_repository/session_repository.dart';
 
 void main() {
   group('powerRefusal', () {
     test('a take in flight refuses', () {
       expect(
         powerRefusal(const PowerSnapshot(takeInFlight: true)),
+        PowerRefusal.take,
+      );
+      expect(
+        powerRefusal(const PowerSnapshot(recordingEnding: true)),
         PowerRefusal.take,
       );
     });
@@ -104,7 +109,8 @@ void main() {
       );
     });
 
-    test('Armed / Finalizing / Rendering / recovering are in-flight', () {
+    test('recovering is in-flight; Finalizing / Rendering refuse as a take, '
+        'and a recording asks instead (SEG-275)', () {
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
@@ -114,25 +120,24 @@ void main() {
         ).takeInFlight,
         isTrue,
       );
-      expect(
-        powerSnapshotOf(
-          looper: const LooperState(),
-          recorder: const PerformanceRecorderArmed(
-            elapsed: Duration.zero,
-            overrun: false,
-          ),
-          session: const SessionState(),
-          backing: const BackingState(),
-        ).takeInFlight,
-        isTrue,
+      final recording = powerSnapshotOf(
+        looper: const LooperState(),
+        recorder: const PerformanceRecorderArmed(
+          elapsed: Duration.zero,
+          overrun: false,
+        ),
+        session: const SessionState(),
+        backing: const BackingState(),
       );
+      expect(recording.recording, isTrue);
+      expect(recording.takeInFlight, isFalse);
       expect(
         powerSnapshotOf(
           looper: const LooperState(),
           recorder: const PerformanceRecorderFinalizing(),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
       expect(
@@ -141,7 +146,7 @@ void main() {
           recorder: const PerformanceRecorderRendering(percent: 10),
           session: const SessionState(),
           backing: const BackingState(),
-        ).takeInFlight,
+        ).recordingEnding,
         isTrue,
       );
     });
@@ -209,6 +214,41 @@ void main() {
         isTrue,
       );
       expect(const PowerSnapshot().sessionHasContent, isTrue);
+    });
+
+    test('unsaved: an unnamed session with content, or a named one with '
+        'changes', () {
+      bool unsaved({
+        bool loops = false,
+        String? name,
+        bool changes = false,
+        bool saved = true,
+      }) => powerSnapshotOf(
+        looper: LooperState(
+          tracks: [
+            if (loops)
+              const Track(state: TrackState.playing, lengthFrames: 48000),
+          ],
+        ),
+        recorder: const PerformanceRecorderIdle(),
+        session: SessionState(
+          currentSessionId: name,
+          currentSessionName: name,
+          sessions: [
+            if (saved && name != null) SessionSummary(id: name, name: name),
+          ],
+          unsavedChanges: changes,
+        ),
+        backing: const BackingState(),
+      ).unsaved;
+      expect(unsaved(), isFalse);
+      expect(unsaved(loops: true), isTrue);
+      expect(unsaved(loops: true, name: 'set'), isFalse);
+      expect(unsaved(name: 'set', changes: true), isTrue);
+      // A New session whose first save failed.
+      expect(unsaved(loops: true, name: 'set', saved: false), isTrue);
+      expect(unsaved(name: 'set', saved: false), isTrue);
+      expect(const PowerSnapshot().unsaved, isFalse);
     });
 
     test('a cleared or zero-length track is not content', () {

@@ -113,6 +113,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     for (var k = 0; k < kMaxInstruments; k++) {
       _params[k] = const [];
       _deviceValues[k] = const [];
+      _effects[k] = const [];
       _sustain[k].clear();
     }
     _voices.clear();
@@ -253,6 +254,54 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  @override
+  List<double> instrumentEffectDefaults(InstrumentEffect effect) =>
+      List.filled(effect.params, 1);
+
+  /// The effects each slot was last given.
+  final List<List<InstrumentEffectValues>> _effects = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The effects [slot] was last given, as their parameters stand now.
+  List<InstrumentEffectValues> simulatedEffects(int slot) => _effects[slot];
+
+  @override
+  EngineResult setInstrumentEffects({
+    required int slot,
+    required List<InstrumentEffectValues> effects,
+  }) {
+    instrumentCalls.add('setInstrumentEffects');
+    if (!_validSlot(slot) ||
+        effects.length > kInstrumentEffectsMax ||
+        effects.any((e) => !e.isComplete)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _effects[slot] = List.unmodifiable(effects);
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setInstrumentEffectParams({
+    required int slot,
+    required int index,
+    required InstrumentEffectValues values,
+  }) {
+    instrumentCalls.add('setInstrumentEffectParams');
+    if (!_validSlot(slot) ||
+        index < 0 ||
+        index >= _effects[slot].length ||
+        _effects[slot][index].effect != values.effect ||
+        !values.isComplete) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _effects[slot] = List.unmodifiable([..._effects[slot]]..[index] = values);
+    return EngineResult.ok;
+  }
+
   /// The zones each slot's sample player was last handed.
   final List<List<InstrumentSampleZone>> _sampleZones = List.generate(
     kMaxInstruments,
@@ -300,6 +349,31 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       return EngineResult.invalid;
     }
     _impulseSamples[slot] = List.unmodifiable(samples);
+    return EngineResult.ok;
+  }
+
+  /// The chains each slot's rack was last handed.
+  final List<List<InstrumentRackChain>> _racks = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The chains [slot]'s rack was last handed.
+  List<InstrumentRackChain> simulatedRack(int slot) => _racks[slot];
+
+  @override
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
+  }) {
+    instrumentCalls.add('setInstrumentRack');
+    if (!_validSlot(slot) ||
+        chains.length > kRackChainsMax ||
+        chains.any((chain) => !chain.isValid)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _racks[slot] = List.unmodifiable(chains);
     return EngineResult.ok;
   }
 

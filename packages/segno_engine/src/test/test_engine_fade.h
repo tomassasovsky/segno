@@ -88,6 +88,51 @@ static void test_fade_retrigger_and_stopped(void) {
   le_engine_destroy(e);
 }
 
+/* A fade over loop passes (SEG-192): far shorter and far longer than the
+ * 0.5..30 seconds of the fixed times, at the exact slope asked for. */
+static void test_fade_any_length(void) {
+  printf("test_fade_any_length\n");
+  const float seconds[] = {0.01f, 480.0f, 4800.0f};
+  for (int i = 0; i < 3; ++i) {
+    le_engine* e = fade_fixture(48000);
+    uint64_t id;
+    CHECK(le_engine_toggle_fade(e, 0, seconds[i], &id) == LE_OK);
+    fade_process(e, 48000, 512, 1, -1.0 / (48000.0 * seconds[i]), 0.5f);
+    fade_result(e, id, LE_OK);
+    le_track_snapshot snap;
+    le_engine_get_track(e, 0, &snap);
+    CHECK(snap.fade.full_travel_seconds == seconds[i]);
+    CHECK(fabs(snap.fade.amount - fmax(0, 1 - 1.0 / seconds[i])) < 1e-6);
+    le_fade_image image = snap.fade;
+    CHECK(le_engine_install_fade(e, 0, &image, &id) == LE_OK);
+    drain(e);
+    fade_result(e, id, LE_OK);
+    le_engine_destroy(e);
+  }
+}
+
+/* A fade to a named end (SEG-155): repeated or late, it changes nothing. */
+static void test_fade_to(void) {
+  printf("test_fade_to\n");
+  le_engine* e = fade_fixture(48000);
+  uint64_t a, b;
+  CHECK(le_engine_fade_to(e, 0, 0, 0.5f, &a) == LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 0, 2, &b) == LE_OK); // keeps the first time
+  fade_process(e, 12000, 127, 1, -1.0 / 24000, 0.5f);
+  fade_result(e, a, LE_OK); fade_result(e, b, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 1, &a) == LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 0.5f, &b) == LE_OK);
+  fade_process(e, 24002, 512, 0.5, 1.0 / 48000, 0.5f);
+  fade_result(e, a, LE_OK); fade_result(e, b, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 1, 1, &a) == LE_OK); // already at full level
+  fade_process(e, 256, 127, 1, 0, 0.5f);
+  fade_result(e, a, LE_OK);
+  CHECK(le_engine_fade_to(e, 0, 0, 0.009f, &a) == LE_ERR_INVALID && a == 0);
+  CHECK(le_engine_fade_to(e, 1, 0, 1, &a) == LE_OK);
+  drain(e); fade_result(e, a, LE_ERR_INVALID); // an empty track
+  le_engine_destroy(e);
+}
+
 static void test_fade_images_and_receipts(void) {
   printf("test_fade_images_and_receipts\n");
   le_engine* e = fade_fixture(48000);
@@ -102,7 +147,7 @@ static void test_fade_images_and_receipts(void) {
   image.amount = NAN;
   CHECK(le_engine_install_fade(e, 0, &image, &a) == LE_ERR_INVALID && a == 0);
   CHECK(le_engine_toggle_fade(e, 0, INFINITY, &a) == LE_ERR_INVALID);
-  CHECK(le_engine_toggle_fade(e, 0, 0.49f, &a) == LE_ERR_INVALID);
+  CHECK(le_engine_toggle_fade(e, 0, 0.009f, &a) == LE_ERR_INVALID);
   fade_process(e, 1, 1, 0.25, 0, 0.5f);
   CHECK(le_engine_toggle_fade(e, 1, 1, &a) == LE_OK);
   drain(e); fade_result(e, a, LE_ERR_INVALID); // independent empty track refused
@@ -315,7 +360,8 @@ static void test_fade_coherent_publication(void) {
 
 /* Preserve the actual native sidecar, including staged restoration identities,
  * while supplying only the Dart-owned arm/disarm fields in this native fixture. */
-static void fade_finalize_manifest(const char* dir, const char* arm) {
+static void fade_finalize_manifest_both(const char* dir, const char* arm,
+                                        const char* disarm) {
   char path[700]; snprintf(path, sizeof(path), "%s/performance.json", dir);
   char* json = malloc(1024 * 1024);
   CHECK(json != NULL);
@@ -327,11 +373,15 @@ static void fade_finalize_manifest(const char* dir, const char* arm) {
     FILE* f = fopen(path, "wb"); CHECK(f != NULL);
     if (f) {
       fwrite(json, 1, (size_t)(end - json), f);
-      fprintf(f, ",\"armSnapshot\":%s,\"disarmSnapshot\":{\"tracks\":[]}}", arm);
+      fprintf(f, ",\"armSnapshot\":%s,\"disarmSnapshot\":%s}", arm, disarm);
       CHECK(fclose(f) == 0);
     }
   }
   free(json);
+}
+
+static void fade_finalize_manifest(const char* dir, const char* arm) {
+  fade_finalize_manifest_both(dir, arm, "{\"tracks\":[]}");
 }
 
 static void test_fade_actual_arm_render(void) {
@@ -925,7 +975,8 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
     atomic_store(&gate.release, 1);
     CHECK(fade_wait_staging_drained(e));
     if (manifest_full) {
-      // One restoration fills the final manifest entry; the next is dropped and
+      // What the refused Undo left playing fills the final manifest entry when
+      // the first Clear replaces it (SEG-50); both restorations are dropped and
       // counted. Capture continues; the render below fails that stem instead.
       for (int i = 0; i < 2; ++i) {
         CHECK(le_engine_clear_undoable(e, 0) == LE_OK); drain(e);
@@ -939,6 +990,7 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
       le_engine_process(e, &output, &input, 1);
       CHECK(output == .125f);
     }
+    export_settled_tracks_for_test(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     le_perf_drain_set_mid_cycle_hook_for_test(NULL, NULL);
     char path[700]; snprintf(path, sizeof(path), "%s/performance.json", dir);
@@ -946,11 +998,11 @@ static void test_fade_restore_staging_and_manifest_capacity(void) {
     if (json) {
       CHECK(read_file_for_test(path, json, 1024 * 1024) > 0);
       CHECK(strstr(json, "\"stopped_early\"") == NULL);
-      CHECK((strstr(json, "\"layers_dropped\": 1,") != NULL) == manifest_full);
+      CHECK((strstr(json, "\"layers_dropped\": 2,") != NULL) == manifest_full);
       if (manifest_full) {
         CHECK(count_layer_entries_for_test(json) == (int)LE_LAYER_STAGING_RING_CAPACITY);
-        CHECK(strstr(json, "restore-0-2.pcm") != NULL);
-        CHECK(strstr(json, "restore-0-3.pcm") == NULL);
+        CHECK(strstr(json, "\"played-0-") != NULL);
+        CHECK(strstr(json, "restore-0-") == NULL);
       } else {
         CHECK(count_layer_entries_for_test(json) == 1);
         CHECK(strstr(json, "restore-0-1.pcm") == NULL);
@@ -1028,11 +1080,18 @@ static void test_fade_restore_overdub_source_end(void) {
     }
     CHECK(le_engine_record(e, 0) == LE_OK);
     le_engine_process(e, output, input, 1);
-    CHECK(output[0] > 0); // no layer has retired to describe this new interval
+    CHECK(output[0] > 0);
+    const float heard = output[0];
     CHECK(le_engine_clear(e, 0) == LE_OK); drain(e);
     CHECK(le_perf_disarm(e) == LE_OK);
     fade_finalize_manifest(dir, "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}");
-    fade_render_status(e, dir, 0); // even when the first captured fact is invalidation
+    // The overdub was cleared before the loop came round to it: the stem plays
+    // the image it was written over (SEG-50).
+    fade_render_status(e, dir, 1);
+    float replay[8];
+    const int frames = before_first_sample ? 1 : 2;
+    CHECK(test_read_wet_stem(dir, 0, replay, 8) == frames);
+    CHECK(fabsf(replay[frames - 1] - heard) < 1e-6f);
     le_engine_destroy(e);
   }
 }

@@ -60,6 +60,9 @@ class FootReverseTrack extends Equatable {
   /// Callback-published direction.
   final bool reversed;
 
+  /// Whether the track can turn around now.
+  bool get usable => recorded && !busy;
+
   @override
   List<Object?> get props => [channel, recorded, busy, reversed];
 }

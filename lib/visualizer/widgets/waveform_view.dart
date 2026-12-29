@@ -5,7 +5,8 @@ import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 
 /// How a [WaveformView] draws its playhead and bar ruler. [stage] is the
-/// stage's; [readout] is the 7" readout's (SEG-237): a 4 px playhead in the
+/// stage's; [WaveformLook.readout] is the
+/// 7" readout's (SEG-237): a 4 px playhead in the
 /// readout's ink, 2 px bar lines and 26 px bar numbers over the wave.
 class WaveformLook {
   /// Creates a [WaveformLook].
@@ -23,22 +24,23 @@ class WaveformLook {
     this.color,
   });
 
+  /// The readout's look, as the Readout views board draws it.
+  new readout(BuildContext context)
+    : this(
+        playheadWidth: 4,
+        playheadColor: context.stagePalette.ink,
+        lineWidth: 2,
+        lineColor: context.readoutPalette.rule,
+        labelSize: 26,
+        labelColor: context.readoutPalette.faint,
+        labelFont: SurfaceTheme.displayFont,
+        labelInset: 10,
+        labelLift: 4,
+        rulerStrip: 0,
+      );
+
   /// The stage's look.
   static const stage = WaveformLook();
-
-  /// The readout's look, as the Readout views board draws it.
-  static const readout = WaveformLook(
-    playheadWidth: 4,
-    playheadColor: StagePalette.ink,
-    lineWidth: 2,
-    lineColor: ReadoutPalette.rule,
-    labelSize: 26,
-    labelColor: ReadoutPalette.faint,
-    labelFont: SurfaceTheme.displayFont,
-    labelInset: 10,
-    labelLift: 4,
-    rulerStrip: 0,
-  );
 
   /// The playhead's width.
   final double playheadWidth;

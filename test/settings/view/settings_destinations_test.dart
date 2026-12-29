@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
@@ -26,8 +25,8 @@ void main() {
     AudioSetupState audioState = const AudioSetupState(),
   }) => harness.pump(tester, home: home, audioState: audioState);
 
-  AppLocalizations l10n(WidgetTester tester) =>
-      AppLocalizations.of(tester.element(find.byType(Scaffold).first));
+  /// The page's way back: a Setup page's back arrow.
+  Finder back() => find.byKey(const Key('setup_leading'));
 
   final opens = <String, (Future<void> Function(), Type)>{
     'Device': (openDeviceSettings, DevicePage),
@@ -49,17 +48,7 @@ void main() {
         unawaited(open());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsOneWidget);
-        // About, Device, Network, Displays and Updates have their accepted
-        // pages; the others still host a tray body on the interim panel.
-        if (page != AboutSettingsPage &&
-            page != DevicePage &&
-            page != NetworkSettingsPage &&
-            page != DisplaysSettingsPage &&
-            page != UpdatesSettingsPage) {
-          expect(find.byKey(const Key('settings_destination_panel')), findsOne);
-        }
-
-        await tester.tap(find.byKey(const Key('loop_settings_back')));
+        await tester.tap(back());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsNothing);
 
@@ -68,47 +57,30 @@ void main() {
         expect(find.byType(page), findsOneWidget);
       });
     }
-
-    testWidgets('Stage leaves every page above the stage at once', (
-      tester,
-    ) async {
-      await pump(tester);
-      unawaited(openUpdateSettings());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_about_row')));
-      await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
-      await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsNothing);
-      expect(find.byType(UpdatesSettingsPage), findsNothing);
-    });
-
-    testWidgets('the crumb names the page under SETTINGS', (tester) async {
-      await pump(tester);
-      unawaited(openDisplaySettings());
-      await tester.pumpAndSettle();
-      final strings = l10n(tester);
-      expect(
-        find.text(strings.settingsCrumb(strings.settingsDisplaysTitle)),
-        findsOneWidget,
-      );
-      expect(find.text(strings.settingsDisplaysTitle), findsOneWidget);
-    });
   });
 
   group('Device', () {
-    testWidgets('is one page: the interface rows and the loop cap, no tabs; '
-        'what a record press does and how long later tracks record live in '
-        'Loop settings', (tester) async {
+    testWidgets('is the SetupIO board: the interface, its rate and buffer, '
+        'the delay, the click, the longest loop and the Signal rows; what a '
+        'record press does and how long later tracks record live in Loop '
+        'settings', (tester) async {
       await pump(tester);
       unawaited(openDeviceSettings());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('device_page')), findsOneWidget);
-      expect(find.byKey(const Key('audio_routing_card')), findsOneWidget);
-      expect(find.byKey(const Key('audio_max_loop_row')), findsOneWidget);
-      expect(find.byKey(const Key('device_settings_tabs')), findsNothing);
+      for (final key in [
+        'device_change_interface',
+        'device_rate_48000',
+        'device_buffer_128',
+        'audio_measure',
+        'audio_click_volume',
+        'audio_max_loop_1',
+        'io_input_setup',
+        'audio_routing_row',
+        'io_output_setup',
+      ]) {
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
       expect(find.byKey(const Key('audio_default_length_row')), findsNothing);
       expect(find.byKey(const Key('audio_quantize_row')), findsNothing);
       expect(find.byKey(const Key('audio_rec_dub_row')), findsNothing);
@@ -131,18 +103,20 @@ void main() {
         tester.element(find.byKey(const Key('network_connection_card'))),
       );
 
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(back());
       await tester.pumpAndSettle();
       expect(cubit.isClosed, isTrue);
     });
   });
 
   group('Storage and Updates', () {
-    testWidgets('Storage hosts the storage face', (tester) async {
+    testWidgets('Storage is the SetupStorage page', (tester) async {
       await pump(tester);
       unawaited(openStorageSettings());
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('system_storage_tab')), findsOneWidget);
+      expect(find.byKey(const Key('storage_internal')), findsOneWidget);
+      expect(find.byKey(const Key('storage_usb')), findsOneWidget);
+      expect(find.byKey(const Key('storage_free_up')), findsOneWidget);
     });
 
     testWidgets('Updates is the accepted page and leads to About', (
@@ -159,9 +133,11 @@ void main() {
       expect(find.byType(AboutSettingsPage), findsOneWidget);
       expect(find.byKey(const Key('about_this_console')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // About is a Setup page: back returns to Updates.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
       await tester.pumpAndSettle();
-      expect(isSegnoUpdatesSettingsOpen, isFalse);
+      expect(find.byType(AboutSettingsPage), findsNothing);
+      expect(isSegnoUpdatesSettingsOpen, isTrue);
     });
   });
 }

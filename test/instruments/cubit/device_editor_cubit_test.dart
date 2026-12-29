@@ -36,7 +36,7 @@ void main() {
     expect(cubit.state.values, glassSub.values);
     expect(cubit.state.parameter('Filter_Frequency'), isNotNull);
     expect(cubit.state.parameter('Nope'), isNull);
-    expect(cubit.state.keyboard, isFalse);
+    expect(cubit.state.edited, isFalse);
     await cubit.close();
   });
 
@@ -160,15 +160,20 @@ void main() {
     expect(rig.stored.byId(id)!.sound, glassSub);
   });
 
-  test('the keyboard is remembered while the console is on', () async {
-    final first = build()..toggleKeyboard();
-    expect(first.state.keyboard, isTrue);
-    await first.close();
-    final second = build();
-    expect(second.state.keyboard, isTrue);
-    second.toggleKeyboard();
-    expect(rig.settings.editorKeyboard, isFalse);
-    await second.close();
+  test('Revert puts back every value the editor opened with', () async {
+    final cubit = build();
+    final resonance = glassSub.values['Filter_Resonance']!;
+    await cubit.commit('Filter_Resonance', resonance == 0.7 ? 0.2 : 0.7);
+    await settle();
+    expect(cubit.state.edited, isTrue);
+    await cubit.revert();
+    await settle();
+    expect(cubit.state.edited, isFalse);
+    expect(
+      (rig.stored.byId(id)!.sound as AbletonSound).values['Filter_Resonance'],
+      resonance,
+    );
+    await cubit.close();
   });
 
   test('an instrument given a device with no editor leaves nothing to '

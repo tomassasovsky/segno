@@ -6,6 +6,8 @@ import 'package:segno/control/view/named_value_endpoint_choice.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../helpers/standard_palettes.dart';
+
 void main() {
   testWidgets('choice edit and Escape preserve the exact opening endpoint', (
     tester,
@@ -22,6 +24,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,
@@ -72,6 +75,7 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           extensions: [
+            ...standardPalettes,
             SurfaceTheme.dark,
             routingGraphThemeFromSurface(SurfaceTheme.dark),
             SpacingTheme.standard,

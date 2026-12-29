@@ -22,6 +22,7 @@ extension EngineLocalizations on AppLocalizations {
     'Dub reverb' => fxModuleDubReverb,
     'Four-band EQ' => fxModuleFourBandEq,
     'Harmonizer' => fxModuleHarmonizer,
+    'Volume' => fxModuleVolume,
     'High-pass gate' => fxModuleHighPassGate,
     'Low-pass filter' => fxModuleLowPassFilter,
     'Modulation' => fxModuleModulation,
@@ -196,6 +197,15 @@ extension EngineLocalizations on AppLocalizations {
     channel,
   );
 
+  /// Track [channel]'s name with its number before it (`2 BOOM`); a default
+  /// name already carries it (`TRACK 7`).
+  String numberedTrackName(List<String> names, int channel) {
+    final name = trackName(names, channel);
+    return name == defaultTrackName(channel + 1)
+        ? name
+        : '${channel + 1} $name';
+  }
+
   /// What to CALL hardware input [input], given the rig's [names] — the
   /// input-side twin of [trackName], and for the same reason: two surfaces
   /// disagreeing about what an input is called is exactly the bug track names
@@ -259,17 +269,4 @@ extension EngineLocalizations on AppLocalizations {
         : khz.toStringAsFixed(1);
     return sampleRateKhz(text);
   }
-
-  String sampleRateNote(int rate) => switch (rate) {
-    44100 => sampleRateNoteCd,
-    48000 => sampleRateNoteStudio,
-    96000 => sampleRateNoteHiRes,
-    _ => '',
-  };
-
-  String setupBlurb(int step) => switch (step) {
-    0 => setupBlurbEngine,
-    1 => setupBlurbInput,
-    _ => setupBlurbReady,
-  };
 }

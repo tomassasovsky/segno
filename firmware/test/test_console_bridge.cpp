@@ -1,7 +1,7 @@
 // The console sketch's ring-update bridge (#1342): RING_BRIDGE from the Pi
 // turns the board into a byte pipe between the Pi's UART and the ring's, with
-// the panel dark and nothing of its own on the wire, until BRIDGE_END or 5 s
-// of silence from the Pi.
+// nothing of its own on the wire, until BRIDGE_END or 5 s of silence from the
+// Pi. The startup lights run on through it (SEG-270); any other panel is dark.
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -61,7 +61,6 @@ int main() {
   // The bytes after RING_BRIDGE, in the same read, already belong to the ring.
   const std::vector<uint8_t> query = updateFrame(RING_UPDATE_QUERY);
   enter(now += 10, query);
-  for (const uint32_t pixel : ind.shown) assert(pixel == 0);
   at(now += 1);
   assert(flatten(ringLink.sent) == query);
 
@@ -92,6 +91,27 @@ int main() {
   assert(g_bridging);
   at(now += 2);
   assert(!g_bridging && hellos(flatten(fake_arduino::sent)) == 1);
+
+  // The startup lights moved all along. With the app's frames on show the
+  // panel goes dark instead.
+  const auto wave = ind.shown;
+  enter(now += 10);
+  at(now += 200);
+  assert(ind.shown != wave);
+  at(now += BRIDGE_IDLE_MS);
+  assert(!g_bridging && g_starting);
+  pedal_state state = {};
+  state.active_button_mask = 1;
+  state.pedal_colors[0] = {255, 255, 255};
+  uint8_t bytes[PEDAL_LINK_MAX_FRAME];
+  fromPi(bytes, pedal_link_encode_state(&state, bytes));
+  at(now += 10);
+  assert(!g_starting);
+  enter(now += 500);
+  for (const uint32_t pixel : ind.shown) assert(pixel == 0);
+  at(now += BRIDGE_IDLE_MS + 1);
+  assert(!g_bridging);
+  fake_arduino::sent.clear();
 
   // The magic guards the bridge against a checksum-valid accident.
   const uint8_t wrong[2] = {'R', 'X'};

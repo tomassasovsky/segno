@@ -229,7 +229,17 @@ class Vst3FaceArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pedal = fxStompFace(context.l10n, fxEntryArt(effect, live: true)!)!;
+    final drawn = fxStompFace(context.l10n, fxEntryArt(effect, live: true)!)!;
+    // The plugin prints a dial's value itself, in its chip.
+    final pedal = FxStompFace(
+      spec: drawn.spec,
+      name: drawn.name,
+      led: drawn.led,
+      knobs: [
+        for (final knob in drawn.knobs)
+          FxStompKnob(label: knob.label, setting: knob.setting),
+      ],
+    );
     return Align(
       alignment: Alignment.topLeft,
       child: RepaintBoundary(
@@ -237,7 +247,7 @@ class Vst3FaceArt extends StatelessWidget {
         // The page's Material, which sets the controls' text as the console
         // does.
         child: Material(
-          color: context.surface.frameBackground,
+          color: const Color(0xFF111215),
           child: SizedBox(
             width: size?.width,
             height: size?.height,
@@ -748,7 +758,7 @@ Map<String, Object> vst3Theme() {
     'size': (_kReadoutSize * kVst3Scale * 100).round() / 100,
     // A chip's on a face.
     'faceSize': (_kChipSize * kVst3Scale * 100).round() / 100,
-    'background': hex(surface.frameBackground),
+    'background': hex(const Color(0xFF111215)),
     'readout': hex(surface.textSecondary),
     'chip': hex(surface.card),
     'chipBorder': hex(surface.borderSubtle),

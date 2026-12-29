@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -30,11 +31,11 @@ class ReadoutViewsPage extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          backgroundColor: StagePalette.band,
+          backgroundColor: context.stagePalette.band,
           body: DefaultTextStyle.merge(
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: SurfaceTheme.displayFont,
-              color: StagePalette.ink,
+              color: context.stagePalette.ink,
               height: 1.2,
             ),
             child: Column(
@@ -80,9 +81,9 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 112,
     padding: const EdgeInsets.symmetric(horizontal: 24),
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       border: Border(
-        bottom: BorderSide(color: ReadoutPalette.blockEdge, width: 2),
+        bottom: BorderSide(color: context.readoutPalette.blockEdge, width: 2),
       ),
     ),
     child: Row(
@@ -97,12 +98,12 @@ class _Header extends StatelessWidget {
               key: const Key('readout_views_back'),
               radius: 32,
               onTap: onBack,
-              child: const SizedBox.square(
+              child: SizedBox.square(
                 dimension: 64,
                 child: Center(
                   child: CustomPaint(
-                    size: Size.square(32),
-                    painter: _GlyphPainter.back(),
+                    size: const Size.square(32),
+                    painter: _GlyphPainter.back(context.stagePalette.ink),
                   ),
                 ),
               ),
@@ -115,11 +116,11 @@ class _Header extends StatelessWidget {
             header: true,
             child: AppText(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: SurfaceTheme.displayFont,
                 fontSize: 36,
                 fontWeight: FontWeight.w800,
-                color: StagePalette.ink,
+                color: context.stagePalette.ink,
                 height: 1.2,
               ),
             ),
@@ -150,9 +151,9 @@ class _Block extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: ReadoutPalette.block,
+        color: context.readoutPalette.block,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: ReadoutPalette.blockEdge, width: 2),
+        border: Border.all(color: context.readoutPalette.blockEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -165,12 +166,17 @@ class _Block extends StatelessWidget {
             children: [
               Semantics(
                 header: true,
-                child: AppText(title, style: _text(26, bold: true)),
+                child: AppText(title, style: _text(context, 26, bold: true)),
               ),
               if (help != null)
                 AppText(
                   help,
-                  style: _text(19, color: StagePalette.muted, height: 1.3),
+                  style: _text(
+                    context,
+                    19,
+                    color: context.stagePalette.muted,
+                    height: 1.3,
+                  ),
                 ),
             ],
           ),
@@ -182,20 +188,22 @@ class _Block extends StatelessWidget {
 }
 
 TextStyle _text(
+  BuildContext context,
   double size, {
   bool bold = false,
-  Color color = StagePalette.ink,
+  Color? color,
   double height = 1.2,
 }) => TextStyle(
   fontFamily: SurfaceTheme.displayFont,
   fontSize: size,
   fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-  color: color,
+  color: color ?? context.stagePalette.ink,
   height: height,
 );
 
-/// The name and what it shows of each view.
-({String name, String sub}) _wordsOf(
+/// The name and what it shows of each view, also the Displays page's
+/// Readout views line.
+({String name, String sub}) readoutViewWords(
   AppLocalizations l10n,
   ReadoutViewChoice view,
 ) => switch (view) {
@@ -244,7 +252,7 @@ class _ViewsBlock extends StatelessWidget {
         buildDefaultDragHandles: false,
         onReorderItem: (from, to) => unawaited(cubit.move(from, to)),
         proxyDecorator: (child, _, _) =>
-            ColoredBox(color: ReadoutPalette.block, child: child),
+            ColoredBox(color: context.readoutPalette.block, child: child),
         children: [
           for (final (i, view) in setup.order.indexed)
             _ViewRow(
@@ -280,7 +288,7 @@ class _ViewRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final words = _wordsOf(l10n, view);
+    final words = readoutViewWords(l10n, view);
     final fixed = view == ReadoutViewChoice.selectedTrack;
     return Container(
       // The board's rows are 84 high over their 2-pixel rule.
@@ -288,39 +296,34 @@ class _ViewRow extends StatelessWidget {
       decoration: BoxDecoration(
         border: last
             ? null
-            : const Border(
-                bottom: BorderSide(color: ReadoutPalette.blockEdge, width: 2),
+            : Border(
+                bottom: BorderSide(
+                  color: context.readoutPalette.blockEdge,
+                  width: 2,
+                ),
               ),
       ),
       child: Row(
         spacing: 18,
         children: [
-          ReorderableDragStartListener(
-            index: index,
-            child: const SizedBox(
-              width: 40,
-              height: 64,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                spacing: 5,
-                children: [_GripLine(), _GripLine(), _GripLine()],
-              ),
-            ),
-          ),
+          ReorderGrip(index: index, color: context.readoutPalette.faint),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 2,
               children: [
-                AppText(words.name, style: _text(25, bold: true)),
-                AppText(words.sub, style: _text(19, color: StagePalette.muted)),
+                AppText(words.name, style: _text(context, 25, bold: true)),
+                AppText(
+                  words.sub,
+                  style: _text(context, 19, color: context.stagePalette.muted),
+                ),
               ],
             ),
           ),
           if (fixed)
             AppText(
               l10n.readoutViewsAlwaysOn,
-              style: _text(20, color: ReadoutPalette.faint),
+              style: _text(context, 20, color: context.readoutPalette.faint),
             )
           else
             _Switch(
@@ -333,20 +336,6 @@ class _ViewRow extends StatelessWidget {
       ),
     );
   }
-}
-
-class _GripLine extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 24,
-    height: 3,
-    decoration: BoxDecoration(
-      color: ReadoutPalette.faint,
-      borderRadius: BorderRadius.circular(2),
-    ),
-  );
 }
 
 /// The board's switch, 96 x 52: ink with a dark knob at the right when on,
@@ -382,7 +371,9 @@ class _Switch extends StatelessWidget {
           height: 52,
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: on ? StagePalette.ink : ReadoutPalette.switchOff,
+            color: on
+                ? context.stagePalette.ink
+                : context.readoutPalette.switchOff,
             borderRadius: BorderRadius.circular(26),
           ),
           child: AnimatedAlign(
@@ -395,7 +386,9 @@ class _Switch extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: on ? StagePalette.band : ReadoutPalette.faint,
+                color: on
+                    ? context.stagePalette.band
+                    : context.readoutPalette.faint,
                 shape: BoxShape.circle,
               ),
             ),
@@ -427,7 +420,10 @@ class _FootModesBlock extends StatelessWidget {
             spacing: 20,
             children: [
               Expanded(
-                child: AppText(l10n.readoutViewsFollow, style: _text(24)),
+                child: AppText(
+                  l10n.readoutViewsFollow,
+                  style: _text(context, 24),
+                ),
               ),
               _Switch(
                 key: const Key('readout_views_follow'),
@@ -440,7 +436,12 @@ class _FootModesBlock extends StatelessWidget {
           ),
           AppText(
             l10n.readoutViewsFollowHelp,
-            style: _text(20, color: StagePalette.muted, height: 1.3),
+            style: _text(
+              context,
+              20,
+              color: context.stagePalette.muted,
+              height: 1.3,
+            ),
           ),
         ],
       ),
@@ -478,9 +479,9 @@ class _StartsOnBlock extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: i == shown.length - 1
                         ? null
-                        : const Border(
+                        : Border(
                             bottom: BorderSide(
-                              color: ReadoutPalette.blockEdge,
+                              color: context.readoutPalette.blockEdge,
                               width: 2,
                             ),
                           ),
@@ -489,17 +490,19 @@ class _StartsOnBlock extends StatelessWidget {
                     children: [
                       Expanded(
                         child: AppText(
-                          _wordsOf(l10n, view).name,
-                          style: _text(24),
+                          readoutViewWords(l10n, view).name,
+                          style: _text(context, 24),
                         ),
                       ),
                       AnimatedOpacity(
                         duration: duration,
                         curve: Curves.easeOut,
                         opacity: view == setup.startsOn ? 1 : 0,
-                        child: const CustomPaint(
-                          size: Size.square(20),
-                          painter: _GlyphPainter.tick(),
+                        child: CustomPaint(
+                          size: const Size.square(20),
+                          painter: _GlyphPainter.tick(
+                            context.readoutPalette.sky,
+                          ),
                         ),
                       ),
                     ],
@@ -517,15 +520,13 @@ class _StartsOnBlock extends StatelessWidget {
 /// the back chevron `M15 5l-7 7 7 7` (stroke 2.6, ink) and the tick
 /// `M5 12l5 5 9-10` (stroke 3, sky).
 class _GlyphPainter extends CustomPainter {
-  const new back()
+  const new back(this._color)
     : _points = const [Offset(15, 5), Offset(8, 12), Offset(15, 19)],
-      _stroke = 2.6,
-      _color = StagePalette.ink;
+      _stroke = 2.6;
 
-  const new tick()
+  const new tick(this._color)
     : _points = const [Offset(5, 12), Offset(10, 17), Offset(19, 7)],
-      _stroke = 3,
-      _color = ReadoutPalette.sky;
+      _stroke = 3;
 
   final List<Offset> _points;
   final double _stroke;
@@ -550,7 +551,7 @@ class _GlyphPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlyphPainter oldDelegate) => false;
+  bool shouldRepaint(_GlyphPainter oldDelegate) => oldDelegate._color != _color;
 }
 
 /// A tap target with iOS-like feedback (SEG-227): no ripple; a highlight
@@ -601,7 +602,7 @@ class _PressableState extends State<_Pressable> {
               curve: Curves.easeOut,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: ReadoutPalette.pressed,
+                  color: context.readoutPalette.pressed,
                   borderRadius: BorderRadius.circular(widget.radius),
                 ),
               ),

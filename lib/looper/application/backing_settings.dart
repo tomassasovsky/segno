@@ -61,8 +61,28 @@ class BackingSettings {
       _edit(BackingMixField.output, (mix) => mix.copyWith(outputMask: mask));
 
   /// Sets what happens at the loaded file's end.
-  Future<SettingOutcome> setEnd(BackingEnd end) =>
-      _edit(BackingMixField.end, (mix) => mix.copyWith(end: end));
+  Future<SettingOutcome> setEnd(BackingEnd end) async {
+    final ask = ++_endAsks;
+    _endAsked = end;
+    try {
+      return await _edit(BackingMixField.end, (mix) => mix.copyWith(end: end));
+    } finally {
+      if (ask == _endAsks) _endAsked = null;
+    }
+  }
+
+  /// Turns End to the next choice: Stop, Repeat, Next. It counts from an End
+  /// still being stored, so quick presses each take a step.
+  Future<SettingOutcome> cycleEnd() =>
+      setEnd(switch (_endAsked ?? mixOwner.live.end) {
+        BackingEnd.stop => BackingEnd.repeat,
+        BackingEnd.repeat => BackingEnd.next,
+        BackingEnd.next => BackingEnd.stop,
+      });
+
+  /// The End a write under way will leave, and how many were asked for.
+  BackingEnd? _endAsked;
+  int _endAsks = 0;
 
   /// Sets the click pan, `-1..1`.
   Future<SettingOutcome> setClickPan(double pan) {

@@ -14,6 +14,9 @@ enum ArmTrigger {
   /// A signal at the recording input (Sound start).
   sound,
 
+  /// The MIDI clock another device is to send.
+  clock,
+
   /// A Song or Band Record waiting for the sounding section's end (#1323).
   handoff;
 
@@ -21,6 +24,7 @@ enum ArmTrigger {
   static ArmTrigger? fromCode(int code) => switch (code) {
     0 => ArmTrigger.grid,
     1 => ArmTrigger.sound,
+    2 => ArmTrigger.clock,
     3 => ArmTrigger.handoff,
     _ => null,
   };
@@ -42,8 +46,11 @@ class Track extends Equatable {
     this.fade = const FadeImage(),
     this.reversed = false,
     this.transpose = (stored: 0, effective: 0),
+    this.transposeRefused = false,
     this.followTempoOverride,
     this.pitchModeOverride,
+    this.loopQuantizeOverride,
+    this.loopQuantizeState = LoopQuantizeState.asPlayed,
     this.pitchEffectiveCents = 0,
     this.muted = false,
     this.pan = 0,
@@ -53,6 +60,7 @@ class Track extends Equatable {
     this.clearRestore = false,
     this.redoDepth = 0,
     this.peelDepth = 0,
+    this.historySeq = 0,
     this.multiple = 1,
     this.syncDivisor = 0,
     this.inputMask = 0x1,
@@ -61,6 +69,8 @@ class Track extends Equatable {
     this.pending = false,
     this.pendingLaunch,
     this.pendingTrigger,
+    this.wait,
+    this.waitProgress = 0,
     this.lengthPresetBars = 0,
     this.lengthPresetOverride,
     this.recordTimingOverride,
@@ -70,6 +80,8 @@ class Track extends Equatable {
     this.lanes = const [],
     this.effects = const [],
     this.chainEnabled = true,
+    this.monitorThrough = MonitorThrough.off,
+    this.monitorThroughHeld = false,
   });
 
   /// Track channel index (always 0 in the single-track phase).
@@ -100,6 +112,11 @@ class Track extends Equatable {
   /// Transpose is bypassed, its render pending or not.
   final TransposePitch transpose;
 
+  /// Whether the engine gave up on the [transpose] render (it does not fit
+  /// the render memory, or kept failing), so the recorded pitch stays;
+  /// false while the render is still on its way.
+  final bool transposeRefused;
+
   /// This track's Follow tempo override (#1179); null inherits
   /// `LooperState.defaultFollowTempo`. The repository's accepted setting.
   final bool? followTempoOverride;
@@ -107,6 +124,14 @@ class Track extends Equatable {
   /// This track's Pitch override (#1179); null inherits
   /// `LooperState.defaultPitchMode`.
   final PitchMode? pitchModeOverride;
+
+  /// This track's Quantize setting (SEG-306); null inherits
+  /// `LooperState.defaultLoopQuantize`.
+  final LoopQuantize? loopQuantizeOverride;
+
+  /// What the track sounds with its Quantize setting: the take as recorded, a
+  /// corrected copy, or whatever it sounded before while that is prepared.
+  final LoopQuantizeState loopQuantizeState;
 
   /// The pitch a tempo retime puts on what the track sounds now, in cents
   /// (#1179): 0 at its own tempo, while the pitch bridge keeps the pitch
@@ -147,6 +172,10 @@ class Track extends Equatable {
   /// cleared track. The original take is never counted: Peel stops at it.
   final int peelDepth;
 
+  /// The number of the edit the next [undoDepth] step takes back, 0 with none.
+  /// The engine numbers every edit on every track in one order.
+  final int historySeq;
+
   /// Whether an overdub undo layer is still being captured or drained (the
   /// punch-tail window). Session capture waits this out before exporting.
   final bool layerInFlight;
@@ -159,6 +188,13 @@ class Track extends Equatable {
 
   /// What that arm waits for, or `null` while nothing is pending.
   final ArmTrigger? pendingTrigger;
+
+  /// The start or the stop waiting on this track, or `null`. A track that
+  /// waits to start is still stopped, and one that waits to stop still plays.
+  final TrackWait? wait;
+
+  /// How much of [wait] has gone, from 0 to below 1.
+  final double waitProgress;
 
   /// Track length in whole base loops (`>= 1`); `> 1` for a loop multiple.
   final int multiple;
@@ -232,6 +268,13 @@ class Track extends Equatable {
   /// that).
   final bool chainEnabled;
 
+  /// When the track's effects are heard on the inputs it records (SEG-125).
+  final MonitorThrough monitorThrough;
+
+  /// Whether [monitorThrough] is ignored for now, because the effects budget
+  /// has no room for it. It applies again when there is room.
+  final bool monitorThroughHeld;
+
   /// Whether this track spans more than one base loop.
   bool get isMultiple => multiple > 1;
 
@@ -247,10 +290,25 @@ class Track extends Equatable {
   bool get isRunning =>
       state == TrackState.playing || state == TrackState.overdubbing;
 
-  /// Whether undo would do anything on this track's own history: peel an
-  /// overdub layer, or put back a take the user cleared. A surface that shows
+  /// Whether the track is stopped and starts on the loop's next top
+  /// (SEG-201).
+  bool get waitsToStart => wait == TrackWait.start;
+
+  /// Whether the track is in play, muted or not: it runs, records or waits to
+  /// start. One that waits to stop still runs. What a Stop of everything
+  /// stops.
+  bool get isActive =>
+      isRunning || state == TrackState.recording || waitsToStart;
+
+  /// Whether the track is in the mix: active and not muted.
+  bool get isHeard => isActive && !muted;
+
+  /// Whether undo would do anything on this track: cancel the take being
+  /// recorded, peel an overdub layer, empty a track that holds only its first
+  /// take, or put back a take the user cleared. A surface that shows
   /// Undo reads `LooperState.canUndo`, which adds a pending Clear all.
-  bool get canUndo => undoDepth > 0 || clearRestore;
+  bool get canUndo =>
+      hasContent || isCapturing || undoDepth > 0 || clearRestore;
 
   /// Whether an undone overdub layer can be redone.
   bool get canRedo => redoDepth > 0;
@@ -315,8 +373,11 @@ class Track extends Equatable {
     fade,
     reversed,
     transpose,
+    transposeRefused,
     followTempoOverride,
     pitchModeOverride,
+    loopQuantizeOverride,
+    loopQuantizeState,
     pitchEffectiveCents,
     muted,
     pan,
@@ -326,6 +387,7 @@ class Track extends Equatable {
     clearRestore,
     redoDepth,
     peelDepth,
+    historySeq,
     multiple,
     syncDivisor,
     inputMask,
@@ -334,6 +396,8 @@ class Track extends Equatable {
     pending,
     pendingLaunch,
     pendingTrigger,
+    wait,
+    waitProgress,
     lengthPresetBars,
     lengthPresetOverride,
     recordTimingOverride,
@@ -343,5 +407,7 @@ class Track extends Equatable {
     lanes,
     effects,
     chainEnabled,
+    monitorThrough,
+    monitorThroughHeld,
   ];
 }

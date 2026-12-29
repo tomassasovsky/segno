@@ -13,7 +13,9 @@ import 'package:segno/control/binding/pedal_binding.dart';
 ///
 /// ## Invariants the constructor enforces
 ///
-/// Bindings on MODE or Bank are DROPPED, not rejected loudly (B12). A
+/// Bindings on MODE or Bank (B12), and on Rec/Play, Stop and Undo, which
+/// keep their jobs in FX mode ([PedalBindingKey.keepsItsJob]), are DROPPED,
+/// not rejected loudly. Loading a set made before that rule clears them. A
 /// hand-edited settings string or a session bundle from a future build could
 /// carry one, and refusing the whole set over it would cost the user every
 /// other binding they made; dropping the one that cannot be honored keeps the
@@ -27,7 +29,11 @@ class PedalBindingSet extends Equatable {
   factory(Iterable<PedalBinding> bindings) {
     final byKey = <PedalBindingKey, PedalBinding>{};
     for (final binding in bindings) {
-      if (PedalBindingKey.unbindable.contains(binding.key.button)) continue;
+      final button = binding.key.button;
+      if (PedalBindingKey.unbindable.contains(button) ||
+          PedalBindingKey.keepsItsJob.contains(button)) {
+        continue;
+      }
       byKey[binding.key] = binding;
     }
     return PedalBindingSet._(Map.unmodifiable(byKey));

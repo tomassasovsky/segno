@@ -1,6 +1,4 @@
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
 
@@ -42,14 +40,6 @@ String parameterValue(SoundParameter parameter, double setting) =>
       SoundUnit.seconds => '${parameter.valueAt(setting).toStringAsFixed(2)} s',
       SoundUnit.hertz => '${parameter.valueAt(setting).round()} Hz',
     };
-
-/// The glyph the strip shows for [family]: a keyboard, a waveform for the
-/// synths and basses, or a pad grid for the kits.
-IconData familyIcon(SoundFamily? family) => switch (family) {
-  SoundFamily.synths || SoundFamily.bass => LucideIcons.audioWaveform,
-  SoundFamily.drums => LucideIcons.layoutGrid,
-  _ => LucideIcons.keyboardMusic,
-};
 
 /// The words for [reason]; [device] names a disconnected MIDI device.
 String silentReasonText(

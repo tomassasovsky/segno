@@ -125,6 +125,28 @@ void main() {
       expect(rig.stored.byId(keys)!.midi.deviceId, 'pads');
     });
 
+    test('Remove takes the edited remap out, saved on Done', () async {
+      await rig.settings.setMidiInput(
+        keys,
+        const MidiNoteInput(
+          deviceId: 'pads',
+          remaps: [
+            NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [60]),
+            NoteRemap(trigger: RemapTrigger.note, number: 38, notes: [62]),
+          ],
+        ),
+      );
+      final cubit = editor(ControllerKind.midi)
+        ..openRemaps()
+        ..editMapping(0)
+        ..removeMapping();
+      expect(cubit.state.page, ControllerPage.remaps);
+      expect(rig.stored.byId(keys)!.midi.remaps, hasLength(2));
+      cubit.keepRemaps();
+      await cubit.done();
+      expect(rig.stored.byId(keys)!.midi.remaps.single.number, 38);
+    });
+
     test('a device Learn chose is undone by each Cancel', () async {
       final cubit = editor(ControllerKind.midi)
         ..openRemaps()
@@ -314,7 +336,9 @@ void main() {
 
   group('a change made elsewhere closes the sheet unsaved', () {
     test('a session load replacing the instrument', () async {
-      final cubit = editor(ControllerKind.keys)..removeMapping(0);
+      final cubit = editor(ControllerKind.keys)
+        ..editMapping(0)
+        ..removeMapping();
       await rig.settings.setComputerKeys(
         keys,
         const ComputerKeys(
@@ -445,14 +469,15 @@ void main() {
         ..toggleNote(64)
         ..toggleNote(67)
         ..keepMapping()
-        ..removeMapping(1)
+        ..editMapping(1)
+        ..removeMapping();
+      expect(cubit.state.page, ControllerPage.main);
+      cubit
         ..addMapping()
         ..learnSource()
         ..learnKey('l')
-        ..setEntry(300)
-        ..addEntry();
-      expect(cubit.state.editor!.entry, 127);
-      cubit.keepMapping();
+        ..toggleNote(127)
+        ..keepMapping();
       expect(cubit.state.keys.first.notes, [60, 64, 67]);
       expect(cubit.state.keys.last, const KeyMapping(key: 'L', notes: [127]));
       expect(cubit.state.keys, hasLength(13));
@@ -466,6 +491,7 @@ void main() {
         cubit.toggleNote(n);
       }
       expect(cubit.state.editor!.notes, hasLength(maxMappingNotes));
+      expect(cubit.state.notesFull, isTrue);
     });
 
     test('the keyboard view pages by octaves within MIDI', () {

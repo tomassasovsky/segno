@@ -23,6 +23,7 @@ export 'src/models/ableton_library.dart';
 export 'src/models/ableton_parameter.dart';
 export 'src/models/instrument.dart';
 export 'src/models/instruments_state.dart';
+export 'src/models/saved_sound.dart';
 export 'src/models/sound.dart';
 export 'src/models/sound_library.dart';
 export 'src/models/working_copy.dart';

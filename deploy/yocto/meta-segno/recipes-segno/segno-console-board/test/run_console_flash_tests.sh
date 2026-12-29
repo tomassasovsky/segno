@@ -60,6 +60,7 @@ run() {
     CALLS="$work/calls" \
     SEGNO_LINK_DEV="${1:-$work/link}" \
     SEGNO_CONSOLE_FW_DIR="$work/fw" \
+    SEGNO_LINK_STARTING="$here/../files/segno-link-starting" \
     SEGNO_OPENOCD="$work/bin/openocd" \
     SEGNO_PINCTRL="$work/bin/pinctrl" \
     SEGNO_CONSOLE_LISTEN_SECONDS=1 \
@@ -141,6 +142,29 @@ rm "$work/fw/console_board.elf"
 run >/dev/null; status=$?
 check "missing firmware exits 0" '[ "$status" = 0 ]'
 check "missing firmware flashes nothing" '[ ! -s "$work/calls" ]'
+teardown
+
+# A board that stayed powered through a restart is told that the Pi is
+# starting (SEG-270), whether or not it is then flashed, and before anything
+# that may end the script early.
+setup
+say_hello 3 1 0
+run >/dev/null
+check "a matching board is told the Pi is starting" \
+    '[ "$(od -An -tx1 -v "$work/link" | tr -d " \n" | tail -c 12)" = a51502535410 ]'
+teardown
+
+setup
+: > "$work/link"
+rm "$work/fw/version"
+run >/dev/null
+check "a build with no firmware still says it is starting" \
+    '[ "$(od -An -tx1 -v "$work/link" | tr -d " \n")" = a51502535410 ]'
+teardown
+
+setup
+run "$work/absent" >/dev/null
+check "no link device is not created" '[ ! -e "$work/absent" ]'
 teardown
 
 echo "console-flash: $pass passed, $fail failed"

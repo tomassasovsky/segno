@@ -9,18 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// decision, not a way to silence the test — each one needs a reason that
 /// survives being read out loud in review.
 const _allowed = <String, String>{
-  // Accepted Layout A reproduces the Fusion pedal's metal body, rubber pad
-  // and nameplate. These are artwork materials; surrounding controls, text,
-  // LEDs and encoder focus continue to use the app's theme tokens.
-  'lib/control/view/pedal_setup/pedal_hardware_face.dart':
-      'Fusion pedal artwork — hardware replica',
-
   'lib/app/view/offscreen_pass_warmup.dart':
       'an invisible warm-up pass at startup: its colour is never seen (#1914)',
-
-  'lib/instruments/view/instrument_keyboard.dart':
-      'touch keyboard artwork — the ivory and ebony key gradients of the pen, '
-      'white and black in every palette (SEG-57)',
 
   'lib/looper/view/fx/stomp/fx_stomp_pedal.dart':
       'stomp pedal artwork — the approved pedal design, drawn in code (#1501)',

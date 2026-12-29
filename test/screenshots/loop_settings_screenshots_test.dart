@@ -9,21 +9,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
+import 'package:segno/notices/notices.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/mock_decay_playback_settings.dart';
+import '../helpers/standard_palettes.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -59,8 +68,10 @@ const _rig = LooperState(
 
 void main() {
   late TempoSettings tempoOwner;
+  late NoticesCubit notices;
 
   setUpAll(() async {
+    registerFallbackValue(<int>{});
     registerFallbackValue(const LooperRecordPressed(0));
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
@@ -87,6 +98,8 @@ void main() {
   late bool recordStartRecoveryRequired;
 
   setUp(() {
+    notices = NoticesCubit();
+    addTearDown(notices.close);
     bloc = _MockLooperBloc();
     repository = _MockLooperRepository();
     when(() => repository.lengthSettingsFailures)
@@ -103,6 +116,8 @@ void main() {
     recordStartCaptureLocked = false;
     recordStartRecoveryRequired = false;
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+        .thenReturn(LooperModeGate.open);
     when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.laneCount(any())).thenAnswer((call) {
       final channel = call.positionalArguments.first as int;
@@ -253,6 +268,9 @@ void main() {
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
       () =>
+          when(() => repository.setRhythmTracks(any()))
+              .thenReturn(EngineResult.ok),
+      () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {
                 confirmedLength = call.positionalArguments.single as int;
@@ -284,7 +302,10 @@ void main() {
     Future<void> Function(TempoSettings tempo, RecordSettings options)? prepare,
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
+    InheritSnapshot<LoopQuantize>? loopQuantize,
     Locale? locale,
+    bool sheet = false,
+    bool largeText = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -328,8 +349,16 @@ void main() {
             defaultValue: PitchMode.unchanged,
             trackOverrides: const {},
           ),
+      loopQuantize:
+          loopQuantize ??
+          InheritSnapshot(
+            defaultValue: LoopQuantize.off,
+            trackOverrides: const {},
+          ),
     );
     addTearDown(playback.close);
+    final transport = TrackTransportSettings(settings: settings);
+    addTearDown(() => unawaited(transport.close()));
     final timingOwner = RecordTimingSettings(
       log: silentLog,
       repository: repository,
@@ -352,38 +381,50 @@ void main() {
     expect(options.state.recordLengthReady, isTrue);
     expect(timing.state.recordTimingReady, isTrue);
     await prepare?.call(tempoOwner, options);
+    // The cubits sit over the app, as the console's do, so the page's
+    // sheets (routes of their own) read them too.
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        locale: locale,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          fontFamily: SurfaceTheme.displayFont,
-          extensions: [
-            SurfaceTheme.dark,
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-            // The tempo keypad's Cancel is a console tap target.
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
+      RepositoryProvider<LooperRepository>.value(
+        value: repository,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider<LooperBloc>.value(value: bloc),
+            BlocProvider.value(value: tempo),
+            BlocProvider(create: (_) => RecordOptionsCubit(settings: options)),
+            BlocProvider<PlaybackOptionsCubit>(
+              create: (_) => PlaybackOptionsCubit(settings: playback),
+            ),
+            BlocProvider(
+              create: (_) => TrackTransportCubit(settings: transport),
+            ),
+            BlocProvider.value(value: timing),
+            BlocProvider.value(value: tracks),
           ],
-        ),
-        home: RepositoryProvider<LooperRepository>.value(
-          value: repository,
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider.value(value: tempo),
-              BlocProvider(
-                create: (_) => RecordOptionsCubit(settings: options),
+          child: textSized(
+            large: largeText,
+            MaterialApp(
+              debugShowCheckedModeBanner: false,
+              locale: locale,
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) => BlocProvider.value(
+                value: notices,
+                child: sheet ? SetupSheetPage(child: child!) : child,
               ),
-              BlocProvider<PlaybackOptionsCubit>(
-                create: (_) => PlaybackOptionsCubit(settings: playback),
+              theme: ThemeData(
+                fontFamily: SurfaceTheme.displayFont,
+                splashFactory: NoSplash.splashFactory,
+                extensions: [
+                  ...standardPalettes,
+                  SurfaceTheme.dark,
+                  SpacingTheme.standard,
+                  NoticeTheme.standard,
+                  // The tempo keypad's Cancel is a console tap target.
+                  routingGraphThemeFromSurface(SurfaceTheme.dark),
+                ],
               ),
-              BlocProvider.value(value: timing),
-              BlocProvider.value(value: tracks),
-            ],
-            child: LoopSettingsPage(initial: page),
+              home: LoopSettingsPage(initial: page),
+            ),
           ),
         ),
       ),
@@ -391,8 +432,188 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // Loop mode (SEG-195, SEG-158): a refused card drawn as refused, the panel
-  // under the cards for each cause, and the line after a switch.
+  /// The whole screen: the page and any sheet over it.
+  final screen = find.byType(Navigator);
+
+  // The ? after a setting's title, and its bubble (SEG-290).
+  for (final (suffix, locale, large) in const [
+    ('', Locale('en'), false),
+    ('_es', Locale('es'), false),
+    ('_es_large', Locale('es'), true),
+    ('_large', Locale('en'), true),
+  ]) {
+    testWidgets('explained$suffix', (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        largeText: large,
+        prepare: (_, options) => options.setDefaultLengthBars(4),
+      );
+      final l10n = lookupAppLocalizations(locale);
+      for (final (name, title) in [
+        ('layers', l10n.setupLoopLayersTitle),
+        ('click', l10n.setupLoopClickTitle),
+        ('second', l10n.setupLoopSecondTitle),
+        ('length', l10n.setupLoopLengthTitle),
+        ('bars', l10n.setupLoopTempoToolsTitle),
+        ('track_start', l10n.setupTrackStartTitle),
+        ('track_stop', l10n.setupTrackStopTitle),
+        ('stop_in_tracks', l10n.setupStopInTracksTitle),
+        ('quantize', l10n.loopQuantizeTitle),
+      ]) {
+        final mark = find.byKey(Key('explain_$title'));
+        await tester.ensureVisible(mark);
+        await tester.pumpAndSettle();
+        await tester.tap(mark);
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_explain_$name$suffix.png'),
+        );
+        await tester.tapAt(const Offset(960, 20));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('explain_bubble')), findsNothing);
+      }
+    }, skip: !rendersScreenshots);
+  }
+
+  // Rhythm tracks (SEG-203), over the Timing source, in Band.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    final suffix = locale.languageCode == 'en' ? '' : '_es';
+    testWidgets('rhythm tracks $locale', (tester) async {
+      when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+          .thenReturn(LooperModeGate.playing);
+      await pump(
+        tester,
+        page: LoopSettingsTab.mode,
+        locale: locale,
+        state: LooperState(
+          tracks: [
+            const Track(lengthFrames: 384000, state: TrackState.playing),
+            const Track(
+              channel: 1,
+              lengthFrames: 768000,
+              state: TrackState.playing,
+            ),
+            const Track(
+              channel: 2,
+              lengthFrames: 384000,
+              state: TrackState.playing,
+            ),
+            for (var i = 3; i < 8; i++) Track(channel: i),
+          ],
+          transport: const TransportState(
+            deviceRunning: true,
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: 384000,
+            loopBars: 4,
+            loopBeats: 16,
+            looperMode: LooperMode.band,
+            primaryTrack: 2,
+            primaryDesignation: 2,
+            rhythmTracks: {0, 1},
+          ),
+          status: const EngineStatus(sampleRate: 48000),
+        ),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byType(LoopRhythmTracksBlock)),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_rhythm_tracks$suffix.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // Timing source (SEG-94): the list, what a take in progress does to it, and
+  // the question while loops play.
+  group('Timing source', () {
+    LooperState rig({TrackState last = TrackState.playing}) => LooperState(
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 384000),
+        const Track(
+          channel: 1,
+          state: TrackState.playing,
+          lengthFrames: 192000,
+        ),
+        const Track(
+          channel: 2,
+          state: TrackState.playing,
+          lengthFrames: 768000,
+        ),
+        Track(channel: 3, state: last, lengthFrames: 384000),
+        for (var i = 4; i < 8; i++) Track(channel: i),
+      ],
+      transport: const TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        masterLengthFrames: 384000,
+        loopBars: 4,
+        loopBeats: 16,
+        looperMode: LooperMode.sync,
+        primaryTrack: 0,
+        primaryDesignation: 0,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
+    );
+
+    void gates(LooperModeGate gate, {LooperModeGate? second}) {
+      when(() => repository.timingTrackGate(channel: any(named: 'channel')))
+          .thenReturn(gate);
+      when(() => repository.timingTrackGate(channel: 1))
+          .thenReturn(second ?? gate);
+    }
+
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      final suffix = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('the list and the question $locale', (tester) async {
+        gates(LooperModeGate.playing, second: LooperModeGate.spans);
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          state: rig(),
+          locale: locale,
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('loop_timing_track_2')),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_timing_source$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_timing_track_2')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_timing_switch$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    testWidgets('a take in progress', (tester) async {
+      gates(LooperModeGate.capturing);
+      await pump(
+        tester,
+        page: LoopSettingsTab.mode,
+        state: rig(last: TrackState.overdubbing),
+      );
+      await tester.ensureVisible(find.byKey(const Key('loop_timing_track_2')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_timing_take.png'),
+      );
+    }, skip: !rendersScreenshots);
+  });
+
+  // Loop mode (SEG-195, SEG-158): a refused card drawn as refused, the sheet
+  // that asks for each cause, and the line after a switch.
   group('Loop mode', () {
     // Tracks 1 and 2 hold four bars and track 3 three, at 120 BPM.
     LooperState takes({
@@ -454,13 +675,13 @@ void main() {
           locale: locale,
         );
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode$suffix.png'),
         );
         await tester.tap(find.byKey(const Key('loop_mode_multi')));
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode_lengths$suffix.png'),
         );
         await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
@@ -470,7 +691,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode_switched$suffix.png'),
         );
       }, skip: !rendersScreenshots);
@@ -491,13 +712,13 @@ void main() {
         await tester.tap(find.byKey(const Key('loop_mode_band')));
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode_take$suffix.png'),
         );
         await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile(
             'goldens/loop_settings_mode_take_finishing$suffix.png',
           ),
@@ -523,20 +744,54 @@ void main() {
         await tester.tap(find.byKey(const Key('loop_mode_free')));
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode_queued$suffix.png'),
         );
       }, skip: !rendersScreenshots);
 
-      testWidgets('playing loops ask in the panel $locale', (tester) async {
+      testWidgets('playing loops ask in the sheet $locale', (tester) async {
         when(() => repository.looperModeBlock(any()))
             .thenReturn(const LooperModeBlock(LooperModeGate.playing));
         await pump(tester, page: LoopSettingsTab.mode, locale: locale);
         await tester.tap(find.byKey(const Key('loop_mode_free')));
         await tester.pumpAndSettle();
         await expectLater(
-          find.byType(LoopSettingsPage),
+          screen,
           matchesGoldenFile('goldens/loop_settings_mode_stop$suffix.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    // Appearance › Setup opens as › Sheet: the page at full size in the
+    // sheet, its body scrolling.
+    testWidgets('in the Setup sheet', (tester) async {
+      await pump(tester, page: LoopSettingsTab.mode, sheet: true);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_loop.png'),
+      );
+    }, skip: !rendersScreenshots);
+
+    // A track's page has one screen of blocks, in the sheet too.
+    for (final (suffix, locale, large) in const [
+      ('', Locale('en'), false),
+      ('_es_large', Locale('es'), true),
+    ]) {
+      testWidgets("a track's page in the Setup sheet$suffix", (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.mode,
+          sheet: true,
+          locale: locale,
+          largeText: large,
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_sheet_loop_track$suffix.png'),
         );
       }, skip: !rendersScreenshots);
     }
@@ -569,17 +824,19 @@ void main() {
       await tester.tap(find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
       await expectLater(
-        find.byType(LoopSettingsPage),
+        screen,
         matchesGoldenFile('goldens/loop_settings_mode_lengths_eight.png'),
       );
     }, skip: !rendersScreenshots);
   });
 
-  // The merged Recording tab (#1659), in English and Spanish: Defaults with a
-  // fixed length, then locked while a take records.
+  // The SetupLoop board in English and Spanish: a set 4-bar first loop and
+  // new takes on the next bar, as the board draws it; then the blocks the
+  // board does not draw, a scroll down; then locked while a take records.
   for (final locale in const [Locale('en'), Locale('es')]) {
     final suffix = locale.languageCode == 'en' ? '' : '_es';
-    testWidgets('Recording defaults $locale', (tester) async {
+    testWidgets('the board $locale', (tester) async {
+      confirmedTiming = RecordTiming.bar;
       await pump(
         tester,
         page: LoopSettingsTab.recording,
@@ -587,12 +844,78 @@ void main() {
         prepare: (_, options) => options.setDefaultLengthBars(4),
       );
       await expectLater(
-        find.byType(LoopSettingsPage),
-        matchesGoldenFile('goldens/loop_settings_recording$suffix.png'),
+        screen,
+        matchesGoldenFile('goldens/loop_settings$suffix.png'),
+      );
+      await tester.drag(
+        find.byKey(const Key('loop_length_auto')),
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_more$suffix.png'),
       );
     }, skip: !rendersScreenshots);
 
-    testWidgets('Recording locked $locale', (tester) async {
+    for (final (size, large) in const [('', false), ('_large', true)]) {
+      testWidgets('an exact tempo $locale$size (SEG-146)', (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.tempo,
+          locale: locale,
+          largeText: large,
+          state: const LooperState(
+            tracks: [Track(state: TrackState.playing, lengthFrames: 96000)],
+            tempoFollow: TempoFollowState.retimes,
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 128.47,
+              tempoSource: TempoSource.manual,
+            ),
+          ),
+        );
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_exact$suffix$size.png'),
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_tempo_clear')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_exact_more$suffix$size.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+
+    testWidgets("another device's tempo $locale", (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.tempo,
+        locale: locale,
+        state: const LooperState(
+          tracks: [Track(state: TrackState.playing, lengthFrames: 96000)],
+          transport: TransportState(
+            deviceRunning: true,
+            tempoBpm: 124,
+            tempoSource: TempoSource.external,
+            clock: ClockStatus(state: ClockState.synced, bpm: 124),
+          ),
+        ),
+      );
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_clock$suffix.png'),
+      );
+      await tester.ensureVisible(find.byKey(const Key('loop_tempo_clear')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_clock_more$suffix.png'),
+      );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('locked while a take records $locale', (tester) async {
       await pump(
         tester,
         page: LoopSettingsTab.recording,
@@ -603,25 +926,49 @@ void main() {
         ),
       );
       await expectLater(
-        find.byType(LoopSettingsPage),
-        matchesGoldenFile('goldens/loop_settings_recording_locked$suffix.png'),
+        screen,
+        matchesGoldenFile('goldens/loop_settings_locked$suffix.png'),
+      );
+    }, skip: !rendersScreenshots);
+
+    // Track 2 keeps its own length, timing, decay, playback and pitch.
+    testWidgets('a track of its own $locale', (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.playback,
+        locale: locale,
+        pitchMode: InheritSnapshot(
+          defaultValue: PitchMode.unchanged,
+          trackOverrides: const {1: PitchMode.followsSpeed},
+        ),
+      );
+      await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_track$suffix.png'),
       );
     }, skip: !rendersScreenshots);
   }
 
-  testWidgets('Recording, a custom track, kept on Playback', (tester) async {
-    await pump(tester, page: LoopSettingsTab.recording);
+  testWidgets('a track that keeps its recorded speed', (tester) async {
+    await pump(
+      tester,
+      page: LoopSettingsTab.playback,
+      followTempo: InheritSnapshot(
+        defaultValue: true,
+        trackOverrides: const {1: false},
+      ),
+    );
+    await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('loop_scope_track_1')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
-      matchesGoldenFile('goldens/loop_settings_recording_custom.png'),
-    );
-    await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(LoopSettingsPage),
-      matchesGoldenFile('goldens/loop_settings_playback_custom.png'),
+      screen,
+      matchesGoldenFile('goldens/loop_settings_track_recorded_speed.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -639,7 +986,7 @@ void main() {
       },
     );
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/recording_pedal_off.png'),
     );
     expect(
@@ -648,7 +995,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/recording_sound_on.png'),
     );
     recordStartRecoveryRequired = true;
@@ -658,34 +1005,182 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/recording_sound_recovery.png'),
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('Tempo & click, and the time signature grid', (tester) async {
+  // Quantize (SEG-306): for every track and for one, with a beat to snap to,
+  // while a loop is prepared, and dimmed with its reason.
+  for (final (suffix, locale, large) in const [
+    ('', Locale('en'), false),
+    ('_es', Locale('es'), false),
+    ('_large', Locale('en'), true),
+    ('_es_large', Locale('es'), true),
+  ]) {
+    for (final (name, mode, syncTempo, note, state) in const [
+      (
+        'on',
+        LooperMode.multi,
+        true,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.corrected,
+      ),
+      (
+        'preparing',
+        LooperMode.multi,
+        true,
+        LoopQuantizeNote.sixteenthTriplet,
+        LoopQuantizeState.preparing,
+      ),
+      (
+        'free',
+        LooperMode.free,
+        true,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.asPlayed,
+      ),
+      (
+        'no_sync',
+        LooperMode.multi,
+        false,
+        LoopQuantizeNote.eighth,
+        LoopQuantizeState.asPlayed,
+      ),
+    ]) {
+      testWidgets('Quantize $name$suffix', (tester) async {
+        final own = LoopQuantize(note, amount: 70);
+        await pump(
+          tester,
+          page: LoopSettingsTab.playback,
+          locale: locale,
+          largeText: large,
+          loopQuantize: InheritSnapshot(
+            defaultValue: LoopQuantize(note),
+            trackOverrides: {1: own},
+          ),
+          state: LooperState(
+            tracks: [
+              for (var i = 0; i < 4; i++)
+                Track(
+                  channel: i,
+                  state: TrackState.playing,
+                  lengthFrames: 384000,
+                  loopQuantizeOverride: i == 1 ? own : null,
+                  loopQuantizeState: state,
+                ),
+            ],
+            transport: TransportState(
+              deviceRunning: true,
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+              masterLengthFrames: 384000,
+              looperMode: mode,
+              syncTempo: syncTempo,
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_quantize_$name$suffix.png'),
+        );
+        await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile(
+            'goldens/loop_settings_quantize_${name}_track$suffix.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  // SEG-293: a tempo the loops cannot follow, said by the Tempo block.
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    final suffix = locale.languageCode == 'en' ? '' : '_es';
+    testWidgets('a tempo too slow for the loops $locale', (tester) async {
+      await pump(
+        tester,
+        page: LoopSettingsTab.tempo,
+        locale: locale,
+        state: LooperState(
+          tracks: _rig.tracks,
+          transport: _rig.transport,
+          tempoFollow: TempoFollowState.retimes,
+        ),
+      );
+      notices.show(
+        Notice(
+          id: AppNoticeId.tempoRefused,
+          tone: NoticeTone.warning,
+          title: tempoRefusalReason(EngineResult.capacity),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.textContaining(lookupAppLocalizations(locale).loopTempoTooSlow),
+        findsNWidgets(2),
+      );
+      await expectLater(
+        screen,
+        matchesGoldenFile('goldens/loop_settings_tempo_too_slow$suffix.png'),
+      );
+      notices.clear(AppNoticeId.tempoRefused);
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-144: the Tempo block and the slider while the tempo is locked, and
+  // while a new tempo retimes the loops.
+  for (final (name, follow) in const [
+    ('locked', TempoFollowState.noGrid),
+    ('retimes', TempoFollowState.retimes),
+    // Loops from before any tempo was set (SEG-278).
+    ('first', TempoFollowState.free),
+  ]) {
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      final suffix = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('the tempo lock, $name $locale', (tester) async {
+        await pump(
+          tester,
+          page: LoopSettingsTab.tempo,
+          locale: locale,
+          state: LooperState(
+            tracks: _rig.tracks,
+            transport: _rig.transport,
+            tempoFollow: follow,
+          ),
+        );
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_tempo_$name$suffix.png'),
+        );
+        await tester.drag(
+          find.byKey(const Key('loop_length_auto')),
+          const Offset(0, -700),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile(
+            'goldens/loop_settings_tempo_${name}_slider$suffix.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  testWidgets('the time signature sheet', (tester) async {
     await pump(tester, page: LoopSettingsTab.tempo);
-    expect(find.byKey(const Key('loop_click_recFirst')), findsOneWidget);
     expect(confirmedClickMode, ClickMode.recFirst);
-    await expectLater(
-      find.byType(LoopSettingsPage),
-      matchesGoldenFile('goldens/loop_settings_tempo.png'),
-    );
     await tester.tap(find.byKey(const Key('loop_tempo_signature')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/loop_settings_signature.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  // In Spanish: the signature heading over its button, both ending at the
-  // content edge (#1672).
-  testWidgets('Tempo & click in Spanish', (tester) async {
-    await pump(tester, page: LoopSettingsTab.tempo, locale: const Locale('es'));
-    await expectLater(
-      find.byType(LoopSettingsPage),
-      matchesGoldenFile('goldens/loop_settings_tempo_es.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -705,13 +1200,13 @@ void main() {
 
     await type('128.5');
     await expectLater(
-      find.byType(Navigator),
+      screen,
       matchesGoldenFile('goldens/loop_settings_tempo_keypad.png'),
     );
     await tester.tap(
       find.descendant(
         of: sheet,
-        matching: find.byIcon(Icons.backspace_outlined),
+        matching: find.byKey(const Key('keyboard_backspace')),
       ),
     );
     await tester.pump();
@@ -725,7 +1220,7 @@ void main() {
     await tester.tap(find.descendant(of: sheet, matching: find.text('Set')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(Navigator),
+      screen,
       matchesGoldenFile('goldens/loop_settings_tempo_keypad_range.png'),
     );
   }, skip: !rendersScreenshots);
@@ -738,7 +1233,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/tempo_count_in_off.png'),
     );
     expect(
@@ -747,7 +1242,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/tempo_count_in_2.png'),
     );
     expect(
@@ -756,63 +1251,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(LoopSettingsPage),
+      screen,
       matchesGoldenFile('goldens/tempo_count_in_sound.png'),
     );
   }, skip: !rendersScreenshots);
-
-  // The merged Playback tab (#1659) with the pen's 07/04 to 07/06 Follow
-  // tempo and Pitch states, in English and Spanish.
-  for (final locale in const [Locale('en'), Locale('es')]) {
-    final suffix = locale.languageCode == 'en' ? '' : '_es';
-    testWidgets('Playback defaults (07/04) $locale', (tester) async {
-      await pump(tester, page: LoopSettingsTab.playback, locale: locale);
-      await expectLater(
-        find.byType(LoopSettingsPage),
-        matchesGoldenFile('goldens/loop_settings_playback$suffix.png'),
-      );
-    }, skip: !rendersScreenshots);
-
-    testWidgets('Playback, a track whose pitch follows speed (07/05) '
-        '$locale', (tester) async {
-      await pump(
-        tester,
-        page: LoopSettingsTab.playback,
-        locale: locale,
-        pitchMode: InheritSnapshot(
-          defaultValue: PitchMode.unchanged,
-          trackOverrides: const {1: PitchMode.followsSpeed},
-        ),
-      );
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(LoopSettingsPage),
-        matchesGoldenFile(
-          'goldens/loop_settings_playback_pitch_follows$suffix.png',
-        ),
-      );
-    }, skip: !rendersScreenshots);
-
-    testWidgets('Playback, a track that keeps its recorded speed (07/06) '
-        '$locale', (tester) async {
-      await pump(
-        tester,
-        page: LoopSettingsTab.playback,
-        locale: locale,
-        followTempo: InheritSnapshot(
-          defaultValue: true,
-          trackOverrides: const {1: false},
-        ),
-      );
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(LoopSettingsPage),
-        matchesGoldenFile(
-          'goldens/loop_settings_playback_recorded_speed$suffix.png',
-        ),
-      );
-    }, skip: !rendersScreenshots);
-  }
 }

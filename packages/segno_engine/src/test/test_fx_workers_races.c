@@ -8,7 +8,10 @@
  * thread meanwhile posts what a player does to those chains, OPS of them
  * each period: parameter edits, stomps, retypes, a chain switched off and
  * on, a monitor muted and unmuted, Cut all sound; and it polls the snapshot
- * and the workers' telemetry the way the UI and a bench do.
+ * and the workers' telemetry the way the UI and a bench do. Two tracks hear
+ * the inputs live through chains of their own (SEG-125), so a track's job
+ * waits for its inputs' jobs on another thread, and the control thread moves
+ * the armed selection, the switch and an input's While recording.
  *
  * What it proves, under ThreadSanitizer (the native-tests-tsan job runs it
  * through NATIVE_TESTS_ONLY=races): no data race between a worker running a
@@ -52,6 +55,7 @@
 #define PERIOD 64
 #define PERIODS 10000
 #define INPUTS 4
+#define TRACKS 2
 /* The control thread's ops a period, and how many periods the callback may
  * run ahead of its batches. */
 #define OPS 8
@@ -132,6 +136,24 @@ static void run_at(int sr) {
     CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_MONITOR, c, 0, ++rev,
                                   &r[c]) == LE_OK);
   }
+  le_fx_recipe tr[TRACKS];
+  for (int t = 0; t < TRACKS; ++t) {
+    base_recipe(&tr[t], t); /* the delay and the octaver chains */
+    for (int s = 0; s < 4; ++s) tr[t].instance[s] += 500;
+    tr[t].pre_count = 2 * t;
+    CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_TRACK, t, 0, ++rev, &tr[t]) ==
+          LE_OK);
+    float z = 0.0f;
+    le_engine_process(e, &z, &z, 0); /* the lanes need the last edit settled */
+    CHECK(le_engine_set_lane_count(e, t, 2) == LE_OK);
+    for (int l = 0; l < 2; ++l) {
+      CHECK(le_engine_set_lane_input(e, t, l, 2 * t + l) == LE_OK);
+      CHECK(le_engine_set_lane_output(e, t, l, 0x3u) == LE_OK);
+    }
+    CHECK(le_engine_set_track_monitor_through(
+              e, t, LE_MONITOR_THROUGH_ARMED) == LE_OK);
+  }
+  CHECK(le_engine_set_armed_track(e, 0) == LE_OK);
   pthread_t audio;
   CHECK(pthread_create(&audio, NULL, audio_thread, e) == 0);
 
@@ -145,7 +167,7 @@ static void run_at(int sr) {
       LE_FX_VOCAL_PITCH,
       LE_FX_HARMONIZER};
   const int retype_count = (int)(sizeof(retypes) / sizeof(retypes[0]));
-  int posted = 0, in_flight = 0, polls = 0, mutes = 0, cuts = 0;
+  int posted = 0, in_flight = 0, polls = 0, mutes = 0, cuts = 0, moves = 0;
   int refused_mutes = 0, refused_cuts = 0;
   long last_cut = -50;
   uint64_t next_instance = 1000;
@@ -159,7 +181,7 @@ static void run_at(int sr) {
     for (int op = 0; op < OPS; ++op) {
       const int c = (int)(next_rand() % INPUTS);
       const int s = (int)(next_rand() % 4);
-      switch (next_rand() % 7) {
+      switch (next_rand() % 8) {
         case 0: /* a parameter edit */
           r[c].params[s][0] = (float)(next_rand() % 1000) / 1000.0f;
           break;
@@ -195,6 +217,37 @@ static void run_at(int sr) {
             ++refused_cuts;
           }
           break;
+        case 6: { /* the live input moves between the tracks */
+          const uint32_t v = next_rand();
+          const int t = (int)(v % TRACKS);
+          int32_t ok = LE_OK;
+          switch ((v >> 4) % 4) {
+            case 0: /* one time in four, a switch or an input's gate */
+              ok = (v >> 8) & 1u
+                       ? le_engine_set_monitor_while_recording(
+                             e, c, (v >> 9) % 4 == 0)
+                       : le_engine_set_track_monitor_through(
+                             e, t, (v >> 9) % 4 == 0
+                                       ? LE_MONITOR_THROUGH_OFF
+                                       : LE_MONITOR_THROUGH_ARMED);
+              break;
+            case 1: /* an edit of the live track's own chain */
+              tr[t].params[s][0] = (float)((v >> 8) % 1000) / 1000.0f;
+              if (le_engine_set_fx_recipe(e, LE_FX_OWNER_TRACK, t, 0, ++rev,
+                                          &tr[t]) == LE_OK) {
+                ++posted;
+              } else {
+                ++in_flight;
+              }
+              break;
+            default:
+              ok = le_engine_set_armed_track(e, (int32_t)((v >> 8) % (TRACKS + 1)) - 1);
+              break;
+          }
+          CHECK(ok == LE_OK);
+          ++moves;
+          continue;
+        }
         default: /* the UI's poll and a bench's read */
           le_engine_get_snapshot(e, &snap);
           le_engine_get_fx_workers_telemetry(e, &tm);
@@ -215,9 +268,10 @@ static void run_at(int sr) {
   CHECK(pthread_join(audio, NULL) == 0);
   le_engine_get_fx_workers_telemetry(e, &tm);
   printf("  %ld periods, %d edits posted, %d in flight, %d mutes, %d cuts, "
+         "%d moves of the live input, "
          "%d mutes and %d cuts refused, %d polls, %llu rounds, "
          "%llu jobs on the callback, %llu and %llu on the workers\n",
-         (long)atomic_load(&g_blocks), posted, in_flight, mutes, cuts,
+         (long)atomic_load(&g_blocks), posted, in_flight, mutes, cuts, moves,
          refused_mutes, refused_cuts, polls,
          (unsigned long long)tm.rounds, (unsigned long long)tm.callback_jobs,
          (unsigned long long)tm.worker[0].jobs,
@@ -230,6 +284,7 @@ static void run_at(int sr) {
   /* The seed fixes these two; the floors guard a change to the op mix. */
   CHECK(mutes >= 10);
   CHECK(cuts >= 10);
+  CHECK(moves >= 10);
   /* The interleaving is the scheduler's; these only prove the race was
    * exercised, with margins no machine should miss. */
   CHECK(posted >= 100);

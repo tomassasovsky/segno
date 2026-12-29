@@ -5,7 +5,9 @@ import 'package:looper_repository/src/models/looper_values.dart';
 
 /// The per-input capture setup the accepted Audio routing pages edit
 /// (Mono input · Pan & trim, Stereo pair · Balance & trim): appliance-wide
-/// like the input names, saved with a session and carried into New session.
+/// like the input names. A session carries only the pans: trims and pairs
+/// describe what is plugged in and stay as they are when one is opened
+/// (SEG-204).
 ///
 /// Inputs are sources, `0`-based. Trim and stereo pairs are physical: they
 /// key hardware channels below [kMaxChannels]. Pan keys any source below
@@ -77,6 +79,13 @@ class InputSetup extends Equatable {
     return pairs.containsKey(lower) ? lower : null;
   }
 
+  /// [input], or both inputs of the pair it is in, the lower first: a pair is
+  /// one input to the player, and its lower one's settings are on show.
+  List<int> membersOf(int input) {
+    final lower = pairOf(input);
+    return lower == null ? [input] : [lower, lower + 1];
+  }
+
   /// Whether [input] is the Left (lower) member of a pair.
   bool isPairLeft(int input) => input.isEven && pairs.containsKey(input);
 
@@ -137,6 +146,26 @@ class InputSetup extends Equatable {
     }
     return copyWith(pan: pans);
   }
+
+  /// A copy with every instrument source centred: what a session loads.
+  /// Nothing on the console sets an instrument's pan by hand, so one a
+  /// session saved would play off-centre with no way back.
+  InputSetup withInstrumentsCentred() => copyWith(
+    pan: {
+      for (final MapEntry(:key, :value) in pan.entries)
+        if (key < kInstrumentSourceBase) key: value,
+    },
+  );
+
+  /// A copy whose instruments sit where [live] has them. An instrument
+  /// belongs to the console, not to the audio interface this is saved for.
+  InputSetup withInstrumentPansOf(InputSetup live) => copyWith(
+    pan: {
+      ...withInstrumentsCentred().pan,
+      for (final MapEntry(:key, :value) in live.pan.entries)
+        if (key >= kInstrumentSourceBase) key: value,
+    },
+  );
 
   /// A copy with the pair whose lower member is [input] linked (at an even
   /// balance, or the balance it had) or unlinked.

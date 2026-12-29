@@ -5,7 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-class _InMemoryStore implements KeyValueStore {
+/// Keeps each write made with one [setAll].
+class _WholeStore extends _InMemoryStore {
+  final List<Map<String, Object?>> writes = [];
+
+  @override
+  Future<void> setAll(Map<String, Object?> values) async => writes.add(values);
+}
+
+class _InMemoryStore extends KeyValueStore {
   final Map<String, Object> values = {};
   String? failNextKey;
   String? failNextReadKey;
@@ -134,7 +142,11 @@ void main() {
         final read = repository.readFadeDurationsCheckpoint();
         store.boolWrite!.complete();
         await Future.wait([mute, fade]);
-        expect(await read, '{"defaultMs":4000,"overrides":{"0":4000}}');
+        expect(
+          await read,
+          '{"unit":"loops","defaultMs":4000,"overrides":{"0":4000},'
+          '"defaultPasses":1.0,"passOverrides":{}}',
+        );
         const original = '{ "overrides": {}, "defaultMs":500 }';
         await repository.restoreFadeDurationsCheckpoint(original);
         expect(await repository.readFadeDurationsCheckpoint(), original);
@@ -152,7 +164,8 @@ void main() {
       await repository.saveFadeDurations(FadeDurations(defaultMs: 30000));
       expect(
         await repository.readFadeDurationsCheckpoint(),
-        '{"defaultMs":30000,"overrides":{}}',
+        '{"unit":"loops","defaultMs":30000,"overrides":{},'
+        '"defaultPasses":1.0,"passOverrides":{}}',
       );
     });
   });
@@ -610,10 +623,30 @@ void main() {
   });
 
   group('track names', () {
-    test('round-trips a saved name', () async {
-      await repository.saveTrackName(2, 'VOX');
-      expect(await repository.loadTrackName(2), 'VOX');
-      expect(await repository.loadTrackName(0), isNull);
+    test('are null until written, then come back whole', () async {
+      expect(await repository.loadTrackNames(), isNull);
+      await repository.saveTrackNames({2: 'VOX', 0: 'Bass'});
+      expect(await repository.loadTrackNames(), {2: 'VOX', 0: 'Bass'});
+      await repository.saveTrackNames(const {});
+      expect(await repository.loadTrackNames(), isEmpty);
+    });
+
+    test('from a rename are stored as the others are', () async {
+      await repository.saveTrackRename({2: 'VOX'});
+      expect(await repository.loadTrackNames(), {2: 'VOX'});
+    });
+
+    test('that cannot be read as names are as good as none', () async {
+      await store.setString('track_names', '[1]');
+      expect(await repository.loadTrackNames(), isNull);
+    });
+
+    test("the console's names from before sessions carried them are read and "
+        'never written (SEG-252)', () async {
+      await store.setString('track_name.1', 'GUITAR');
+      await store.setString('track_name.3', '');
+      await repository.saveTrackNames({1: 'VOX'});
+      expect(await repository.loadConsoleTrackNames(8), {1: 'GUITAR'});
     });
   });
 
@@ -675,12 +708,12 @@ void main() {
 
     test('a name is kept per SOCKET, independent of the track keys', () async {
       await repository.saveInputName(device: 'Scarlett', input: 0, name: 'mic');
-      await repository.saveTrackName(0, 'DRUMS');
+      await repository.saveTrackNames({0: 'DRUMS'});
       expect(
         await repository.loadInputName(device: 'Scarlett', input: 0),
         'mic',
       );
-      expect(await repository.loadTrackName(0), 'DRUMS');
+      expect(await repository.loadTrackNames(), {0: 'DRUMS'});
     });
   });
 
@@ -831,6 +864,19 @@ void main() {
       await repository.clearTrackFxChain(2);
       expect(await repository.loadTrackFxChain(2), isNull);
     });
+  });
+
+  test("when a track's effects are heard on its inputs is unset at first, "
+      'round-trips per track and clears with null (SEG-125)', () async {
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    await repository.saveTrackMonitorThrough(1, 'armed');
+    await repository.saveTrackMonitorThrough(2, 'recording');
+    expect(await repository.loadTrackMonitorThrough(1), 'armed');
+
+    await repository.saveTrackMonitorThrough(1, null);
+
+    expect(await repository.loadTrackMonitorThrough(1), isNull);
+    expect(await repository.loadTrackMonitorThrough(2), 'recording');
   });
 
   group('monitor (single chain)', () {
@@ -1078,6 +1124,82 @@ void main() {
       expect(loaded?.captureDeviceId, 'in-device-2');
     });
 
+    test('keeps the interface name, under a key of its own', () async {
+      const config = StoredAudioConfig(
+        sampleRate: 48000,
+        bufferFrames: 128,
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,1',
+        deviceName: 'Scarlett 4i4 USB',
+      );
+      await repository.saveAudioConfig(config);
+      expect(await repository.loadAudioConfig(), config);
+      expect(store.values['audio.device_name'], 'Scarlett 4i4 USB');
+      expect(store.values['audio.playback_device_id'], ':2,0');
+      expect(store.values['audio.capture_device_id'], ':2,1');
+    });
+
+    test('writes the interface and its name at once', () async {
+      final store = _WholeStore();
+      await SettingsRepository(store: store).saveAudioConfig(
+        const StoredAudioConfig(
+          sampleRate: 48000,
+          bufferFrames: 128,
+          playbackDeviceId: ':2,0',
+          captureDeviceId: ':2,1',
+          deviceName: 'Scarlett 4i4 USB',
+        ),
+      );
+      final write = store.writes.single;
+      expect(write['audio.playback_device_id'], ':2,0');
+      expect(write['audio.capture_device_id'], ':2,1');
+      expect(write['audio.device_name'], 'Scarlett 4i4 USB');
+    });
+
+    test(
+      'a name saved just before another interface is not left on it',
+      () async {
+        final name = repository.saveAudioDeviceName('Scarlett 4i4 USB');
+        final config = repository.saveAudioConfig(
+          const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':3,0',
+            deviceName: 'Babyface Pro',
+          ),
+        );
+        await Future.wait([name, config]);
+        expect(
+          (await repository.loadAudioConfig())?.deviceName,
+          'Babyface Pro',
+        );
+      },
+    );
+
+    test('saveAudioDeviceName changes the name and nothing else', () async {
+      const config = StoredAudioConfig(
+        sampleRate: 44100,
+        bufferFrames: 256,
+        maxLoopMinutes: 5,
+        playbackDeviceId: ':2,0',
+        captureDeviceId: ':2,1',
+      );
+      await repository.saveAudioConfig(config);
+      final before = {...store.values}..remove('audio.device_name');
+      await repository.saveAudioDeviceName('Scarlett 4i4 USB');
+      expect(
+        (await repository.loadAudioConfig())?.deviceName,
+        'Scarlett 4i4 USB',
+      );
+      expect({...store.values}..remove('audio.device_name'), before);
+    });
+
+    test('a config saved without a name loads with none', () async {
+      await store.setInt('audio.sample_rate', 44100);
+      await store.setInt('audio.buffer_frames', 64);
+      expect((await repository.loadAudioConfig())?.deviceName, '');
+    });
+
     test('defaults device ids to empty (system default) when unset', () async {
       await store.setInt('audio.sample_rate', 44100);
       await store.setInt('audio.buffer_frames', 64);
@@ -1224,6 +1346,68 @@ void main() {
         throwsStateError,
       );
       expect(await repository.loadMidiDevice(), (id: 'port-1', name: 'Pedal'));
+    });
+  });
+
+  group('MIDI clock settings', () {
+    const settings = MidiSyncSettings(
+      source: (id: 'a', name: 'Drum machine'),
+      followTransport: true,
+      stopLoopsOnLoss: true,
+      outputs: {
+        'b': MidiSyncOutput(
+          name: 'Synth',
+          clock: true,
+          playStop: true,
+          offsetMs: -7,
+        ),
+      },
+      thru: true,
+    );
+
+    test('default to the internal clock, sent nowhere', () async {
+      final loaded = await repository.loadMidiSync();
+      expect(loaded, const MidiSyncSettings());
+      expect(loaded.source, isNull);
+      expect(loaded.outputs, isEmpty);
+      expect(loaded.thru, isFalse);
+    });
+
+    test('come back as they were saved', () async {
+      await repository.saveMidiSync(settings);
+      expect(await repository.loadMidiSync(), settings);
+      await repository.saveMidiSync(settings.withSource(null));
+      expect(await repository.loadMidiSync(), settings.withSource(null));
+    });
+
+    test('are refused when they cannot be read', () async {
+      final saved = settings.encode();
+      for (final raw in [
+        'x',
+        '{}',
+        saved.replaceFirst('"a"', '""'),
+        saved.replaceFirst('-7', '-11'),
+        saved.replaceFirst('"clock":true', '"clock":1'),
+      ]) {
+        store.values['midi.sync'] = raw;
+        await expectLater(repository.loadMidiSync(), throwsFormatException);
+      }
+    });
+
+    test('a refused write keeps the ones before it', () async {
+      await repository.saveMidiSync(settings);
+      store.failAfterWriteKey = 'midi.sync';
+      await expectLater(
+        repository.saveMidiSync(const MidiSyncSettings()),
+        throwsA(
+          isA<MidiSettingsSaveException>().having(
+            (error) => error.checkpointRestored,
+            'restored',
+            isTrue,
+          ),
+        ),
+      );
+      expect(await repository.loadMidiSync(), settings);
     });
   });
 
@@ -1487,11 +1671,45 @@ void main() {
     );
   });
 
+  test('how tracks start and stop is unset at first and round-trips '
+      '(SEG-201)', () async {
+    expect(await repository.loadTrackStart(), isNull);
+    expect(await repository.loadTrackStop(), isNull);
+    expect(await repository.loadStopInTracks(), isNull);
+    await repository.saveTrackStart('aligned');
+    await repository.saveTrackStop('end');
+    await repository.saveStopInTracks('stop');
+    expect(await repository.loadTrackStart(), 'aligned');
+    expect(await repository.loadTrackStop(), 'end');
+    expect(await repository.loadStopInTracks(), 'stop');
+  });
+
   group('pedal timing', () {
-    test('long-press defaults to 800 ms and round-trips', () async {
-      expect(await repository.loadPedalLongPressMs(), 800);
-      await repository.savePedalLongPressMs(750);
-      expect(await repository.loadPedalLongPressMs(), 750);
+    test('a Hold takes 0.8 s by default, and a chosen time is kept', () async {
+      expect(await repository.loadPedalHoldTime(), PedalHoldTime.medium);
+      for (final time in PedalHoldTime.values) {
+        await repository.savePedalHoldTime(time);
+        expect(await repository.loadPedalHoldTime(), time);
+      }
+    });
+
+    test('a stored time that is not offered loads as the nearest', () async {
+      for (final (stored, time) in [
+        (0, PedalHoldTime.short),
+        (600, PedalHoldTime.short),
+        (650, PedalHoldTime.medium),
+        (750, PedalHoldTime.medium),
+        (1000, PedalHoldTime.medium),
+        (1001, PedalHoldTime.long),
+        (1500, PedalHoldTime.long),
+      ]) {
+        await store.setInt('pedal.long_press_ms', stored);
+        expect(
+          await repository.loadPedalHoldTime(),
+          time,
+          reason: '$stored ms',
+        );
+      }
     });
 
     test(
@@ -1526,6 +1744,59 @@ void main() {
     });
   });
 
+  group('appearance (SEG-229)', () {
+    test('reads the board defaults when nothing was saved', () async {
+      expect(await repository.loadAppearance(), const AppearanceSettings());
+    });
+
+    test('round-trips every choice', () async {
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      await repository.saveAppearance(chosen);
+      expect(await repository.loadAppearance(), chosen);
+    });
+
+    test('copyWith changes only the choices it names', () {
+      const defaults = AppearanceSettings();
+      expect(defaults.copyWith(), defaults);
+      expect(defaults.copyWith().hashCode, defaults.hashCode);
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      expect(
+        defaults.copyWith(
+          trackView: TrackView.rings,
+          overdubColour: OverdubColour.red,
+          textSize: StageTextSize.large,
+          mixerMode: MixerModeShows.level,
+          motion: StageMotion.reduced,
+          setupOpensAs: SetupOpensAs.sheet,
+          footModeColours: FootModeColours.loopColours,
+        ),
+        chosen,
+      );
+      expect(defaults.copyWith(motion: StageMotion.reduced), isNot(defaults));
+    });
+
+    test('an unknown stored name reads as the default', () async {
+      await store.setString('ui.appearance.trackView', 'mixer');
+      expect((await repository.loadAppearance()).trackView, TrackView.meters);
+    });
+  });
+
   group('high contrast', () {
     test('defaults to off when unset', () async {
       expect(await repository.loadHighContrast(), isFalse);
@@ -1535,6 +1806,41 @@ void main() {
       await repository.saveHighContrast(value: true);
       expect(await repository.loadHighContrast(), isTrue);
     });
+  });
+
+  group('visible area', () {
+    const area = (left: 14, top: 10, right: 18, bottom: 12);
+
+    test('is the whole panel until one is saved, each panel its own', () async {
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      await repository.saveVisibleArea(DisplayRole.main, area);
+      expect(await repository.loadVisibleArea(DisplayRole.main), area);
+      expect(await repository.loadVisibleArea(DisplayRole.track), kWholePanel);
+      await repository.restoreVisibleArea(DisplayRole.main, kWholePanel);
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+    });
+
+    test('is saved in range', () async {
+      await repository.saveVisibleArea(DisplayRole.main, (
+        left: -5,
+        top: 5000,
+        right: 0,
+        bottom: 1,
+      ));
+      expect(await repository.loadVisibleArea(DisplayRole.main), (
+        left: 0,
+        top: kMaxVisibleAreaInset,
+        right: 0,
+        bottom: 1,
+      ));
+    });
+
+    for (final stored in ['', '1,2,3', '1,2,3,x', '-1,0,0,0', '0,900,0,0']) {
+      test('"$stored" reads as the whole panel', () async {
+        await store.setString('ui.visible_area.main', stored);
+        expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      });
+    }
   });
 
   group('display brightness', () {
@@ -1596,7 +1902,7 @@ void main() {
   });
 
   group('console LEDs', () {
-    test('default to full brightness, manual, uncalibrated', () async {
+    test('default to full brightness, manual', () async {
       expect(await repository.loadConsoleLeds(), const ConsoleLedSettings());
       expect(const ConsoleLedSettings().brightness, 1);
       expect(const ConsoleLedSettings().automatic, isFalse);
@@ -1607,8 +1913,6 @@ void main() {
         brightness: 0.6,
         automatic: true,
         offset: -0.25,
-        darkReading: 30,
-        brightReading: 120,
       );
       await repository.saveConsoleLeds(settings);
       expect(await repository.loadConsoleLeds(), settings);
@@ -1629,17 +1933,6 @@ void main() {
       await store.setInt('console_leds.last_reading', 999);
       expect(await repository.loadConsoleLedReading(), isNull);
     });
-
-    test(
-      'a calibration with its points too close reads as the default',
-      () async {
-        await store.setInt('console_leds.dark_reading', 100);
-        await store.setInt('console_leds.bright_reading', 110);
-        final settings = await repository.loadConsoleLeds();
-        expect(settings.darkReading, ConsoleLedSettings.defaultDarkReading);
-        expect(settings.brightReading, ConsoleLedSettings.defaultBrightReading);
-      },
-    );
   });
 
   group('saved FX presets', () {
@@ -1689,6 +1982,12 @@ void main() {
   });
 
   group('record options', () {
+    test("Band's rhythm tracks default to track 1 and round-trip", () async {
+      expect(await repository.loadRhythmTracks(), 1);
+      await repository.saveRhythmTracks(0x5);
+      expect(await repository.loadRhythmTracks(), 0x5);
+    });
+
     test('rec/dub default and exact Sound membership round-trip', () async {
       expect(await repository.loadRecDub(), isFalse);
       expect((await repository.readRecordStartCheckpoint()).soundStart, isNull);
@@ -2233,6 +2532,249 @@ void main() {
       expect(await repository.loadDismissedUpdateVersions(), {
         Version.parse('0.1.0'),
         Version.parse('0.4.0'),
+      });
+    });
+  });
+
+  group('the setup saved while every interface had one name (SEG-316)', () {
+    const shared = 'Playback Device';
+
+    setUp(() async {
+      final before = SettingsRepository(store: store);
+      await before.replaceMixSettings(
+        device: shared,
+        mix: (
+          trackLevels: {0: 0.5},
+          trackPans: {},
+          laneLevels: {},
+          monitorLevels: {},
+          laneInputs: {},
+          laneOutputs: {},
+          laneCounts: {},
+          inputSetup: (trimDb: {0: 6.0}, pan: {}, pairs: {2: 0.0}),
+          outputSetup: (
+            level: {0: 0.25},
+            muted: {1: true},
+            mono: {},
+            balance: {},
+          ),
+        ),
+      );
+      await before.saveOutputEnabled(device: shared, output: 3, enabled: false);
+      await before.saveInputName(device: shared, input: 0, name: 'Guitar');
+      await before.saveOutputName(device: shared, bus: 1, name: 'Phones');
+      await before.saveLatencyOffsetFrames(
+        device: shared,
+        sampleRate: 48000,
+        bufferFrames: 64,
+        frames: 480,
+      );
+    });
+
+    test('goes to the first interface to open, and to no other', () async {
+      // Nothing is open yet, and an engine that still has no name for it.
+      await repository.loadMixSettings('');
+      await repository.loadMixSettings('Default Playback Device');
+
+      final mix = await repository.loadMixSettings('Scarlett');
+      expect(mix.inputSetup.trimDb, {0: 6.0});
+      expect(mix.inputSetup.pairs, {2: 0.0});
+      expect(mix.outputSetup.level, {0: 0.25});
+      expect(mix.outputSetup.muted, {1: true});
+      expect(mix.trackLevels, {0: 0.5});
+      expect(
+        await repository.loadOutputEnabled(device: 'Scarlett', output: 3),
+        isFalse,
+      );
+      expect(
+        await repository.loadInputName(device: 'Scarlett', input: 0),
+        'Guitar',
+      );
+      expect(
+        await repository.loadOutputName(device: 'Scarlett', bus: 1),
+        'Phones',
+      );
+
+      // Another interface, also after a restart, starts with its own.
+      for (final settings in [repository, SettingsRepository(store: store)]) {
+        final other = await settings.loadMixSettings('UMC1820');
+        expect(other.inputSetup.trimDb, isEmpty);
+        expect(other.outputSetup.level, isEmpty);
+        expect(
+          await settings.loadOutputEnabled(device: 'UMC1820', output: 3),
+          isNull,
+        );
+        expect(
+          await settings.loadInputName(device: 'UMC1820', input: 0),
+          isNull,
+        );
+      }
+    });
+
+    test('lends its record offset until an interface has its own', () async {
+      Future<int?> offset() => repository.loadSharedLatencyOffsetFrames(
+        device: 'UMC1820',
+        sampleRate: 48000,
+        bufferFrames: 64,
+      );
+      expect(await offset(), 480);
+      await repository.saveLatencyOffsetFrames(
+        device: 'UMC1820',
+        sampleRate: 48000,
+        bufferFrames: 64,
+        frames: 0,
+      );
+      expect(await offset(), isNull);
+    });
+
+    test('whichever value is read first', () async {
+      expect(
+        await repository.loadOutputName(device: 'Scarlett', bus: 1),
+        'Phones',
+      );
+      expect(
+        (await repository.loadInputSetup(
+          device: 'Scarlett',
+          inputCount: 4,
+        )).trimDb,
+        {0: 6.0},
+      );
+    });
+
+    test('leaves the record offset to be measured again', () async {
+      await repository.loadMixSettings('Scarlett');
+      expect(
+        await repository.loadLatencyOffsetFrames(
+          device: 'Scarlett',
+          sampleRate: 48000,
+          bufferFrames: 64,
+        ),
+        isNull,
+      );
+    });
+
+    test('is taken once: later edits hold over a restart', () async {
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.clearInputName(device: 'Scarlett', input: 0);
+      await repository.saveOutputEnabled(
+        device: 'Scarlett',
+        output: 3,
+        enabled: true,
+      );
+
+      final restarted = SettingsRepository(store: store);
+      expect(
+        await restarted.loadInputName(device: 'Scarlett', input: 0),
+        isNull,
+      );
+      expect(
+        await restarted.loadOutputEnabled(device: 'Scarlett', output: 3),
+        isNull,
+      );
+    });
+
+    test('stays readable to the version an update rolls back to', () async {
+      final before = {...store.values};
+      await repository.loadMixSettings('Scarlett');
+      for (final key in before.keys.where((key) => key != 'mix_settings')) {
+        expect(store.values[key], before[key], reason: key);
+      }
+      final old = await repository.loadMixSettings(shared);
+      expect(old.outputSetup.level, {0: 0.25});
+    });
+
+    test('is taken again when a rolled back version changed it', () async {
+      await repository.loadMixSettings('Scarlett');
+      // The older version writes the mix without the mark it does not know.
+      final mix = jsonDecode(store.values['mix_settings']! as String) as Map
+        ..remove('sharedSetupTaken');
+      ((mix['outputSetups'] as Map)[shared] as Map)['level'] = {'0': 0.1};
+      store.values['mix_settings'] = jsonEncode(mix);
+
+      final updated = SettingsRepository(store: store);
+      final taken = await updated.loadMixSettings('Scarlett');
+      expect(taken.outputSetup.level, {0: 0.1});
+    });
+
+    test('is taken again when an earlier mix is put back', () async {
+      final before = await repository.readMixSettingsCheckpoint();
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.restoreMixSettingsCheckpoint(before);
+      expect((await repository.loadMixSettings('Scarlett')).outputSetup.level, {
+        0: 0.25,
+      });
+    });
+
+    test('stays taken through mix edits, also an empty one', () async {
+      await repository.loadMixSettings('Scarlett');
+      await repository.replaceMixSettings(
+        device: 'Scarlett',
+        mix: (
+          trackLevels: {},
+          trackPans: {},
+          laneLevels: {},
+          monitorLevels: {},
+          laneInputs: {},
+          laneOutputs: {},
+          laneCounts: {},
+          inputSetup: (trimDb: {}, pan: {}, pairs: {}),
+          outputSetup: (level: {}, muted: {}, mono: {}, balance: {}),
+        ),
+      );
+      await repository.clearInputName(device: 'Scarlett', input: 0);
+
+      final restarted = SettingsRepository(store: store);
+      final mix = await restarted.loadMixSettings('Scarlett');
+      expect(mix.inputSetup.trimDb, isEmpty);
+      expect(mix.outputSetup.level, isEmpty);
+      expect(
+        await restarted.loadInputName(device: 'Scarlett', input: 0),
+        isNull,
+      );
+    });
+
+    test('names alone are taken once too', () async {
+      store.values.remove('mix_settings');
+      await repository.loadInputName(device: 'Scarlett', input: 0);
+      await repository.saveInputName(
+        device: 'Scarlett',
+        input: 0,
+        name: 'Bass',
+      );
+      expect(
+        await SettingsRepository(store: store)
+            .loadInputName(device: 'Scarlett', input: 0),
+        'Bass',
+      );
+    });
+
+    for (final damaged in ['{', '[]', '{"inputSetups": 3}']) {
+      test('own names load beside a damaged mix: $damaged', () async {
+        store.values['mix_settings'] = damaged;
+        await repository.saveInputName(
+          device: 'Scarlett',
+          input: 1,
+          name: 'Vocal',
+        );
+        expect(
+          await repository.loadInputName(device: 'Scarlett', input: 1),
+          'Vocal',
+        );
+        await expectLater(
+          repository.loadMixSettings('Scarlett'),
+          throwsA(anything),
+        );
+      });
+    }
+
+    test('a load that could not take it over fails and tries again', () async {
+      store.failNextReadKey = 'mix_settings';
+      await expectLater(
+        repository.loadMixSettings('Scarlett'),
+        throwsStateError,
+      );
+      expect((await repository.loadMixSettings('Scarlett')).outputSetup.level, {
+        0: 0.25,
       });
     });
   });

@@ -6,6 +6,8 @@ import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _state(List<Track> overrides) => LooperState(
   transport: const TransportState(
     deviceRunning: true,
@@ -43,52 +45,6 @@ void main() {
       expect(roles[PedalButton.bank]!.press, FootLengthAction.nextBank);
       expect(roles[PedalButton.track3]!.slot, 2);
     }
-  });
-
-  test('an outcome binds once both length and undo depth moved, and '
-      'describes only that exact state', () {
-    FootLengthTrack track(int frames, int depth) => FootLengthTrack(
-      channel: 0,
-      hasContent: true,
-      busy: false,
-      lengthFrames: frames,
-      multiple: 1,
-      syncDivisor: 0,
-      undoDepth: depth,
-    );
-    const pending = FootLengthOutcome(
-      channel: 0,
-      edit: LengthEdit.doubled,
-      fromFrames: 96000,
-      fromUndoDepth: 1,
-    );
-    // Either half published alone does not bind it.
-    expect(pending.bindTo(track(192000, 1)).bound, isFalse);
-    expect(pending.bindTo(track(96000, 2)).bound, isFalse);
-    expect(pending.describes(track(192000, 2)), isFalse);
-    final bound = pending.bindTo(track(192000, 2));
-    expect(bound.bound, isTrue);
-    expect(bound.describes(track(192000, 2)), isTrue);
-    // Undone once, then again past its start: never "Repeated to 1 bar".
-    expect(bound.describes(track(96000, 1)), isFalse);
-    expect(bound.describes(track(48000, 0)), isFalse);
-    // An overdub on top keeps the length but not the depth.
-    expect(bound.describes(track(192000, 3)), isFalse);
-    // Another track never.
-    expect(
-      bound.describes(
-        const FootLengthTrack(
-          channel: 1,
-          hasContent: true,
-          busy: false,
-          lengthFrames: 192000,
-          multiple: 1,
-          syncDivisor: 0,
-          undoDepth: 2,
-        ),
-      ),
-      isFalse,
-    );
   });
 
   test('Divide halves count bars when each half is whole bars, else beats', () {
@@ -134,8 +90,8 @@ void main() {
     );
   });
 
-  test('the wire frame carries the custom mode; the edit pedals light only '
-      'for an accepted contact', () {
+  test('the wire frame carries the custom mode; the pedals that edit the '
+      'selected track light', () {
     final looper = _state(const [
       Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
     ]);
@@ -145,24 +101,23 @@ void main() {
     );
     final frame = projectFrame(looper, overlay);
     expect(frame.mode, PedalMode.custom);
-    final mask = frame.activeButtonMask;
+    final mask = frame.onMask;
     expect(mask & (1 << PedalButton.track2.index), isNonZero);
     expect(mask & (1 << PedalButton.track1.index), 0);
-    // Rec/Play does not report the transport here, nor Clear a clear fade.
-    for (final button in [
-      PedalButton.recPlay,
-      PedalButton.undo,
-      PedalButton.clear,
-    ]) {
+    expect(mask & (1 << PedalButton.clear.index), isNonZero);
+    // Rec/Play does not report the transport here, and Undo does what it does
+    // in Tracks.
+    for (final button in [PedalButton.recPlay, PedalButton.undo]) {
       expect(mask & (1 << button.index), 0, reason: button.name);
     }
-    expect(
-      projectFrame(looper, overlay, clearFadeActive: true).activeButtonMask &
-          (1 << PedalButton.clear.index),
-      0,
-    );
+    final divide = projectFrame(
+      looper,
+      overlay.copyWith(mode: InteractionMode.divide),
+    ).onMask;
+    expect(divide & (1 << PedalButton.undo.index), isNonZero);
+    expect(divide & (1 << PedalButton.clear.index), isNonZero);
     final pressed = projectFrame(looper, overlay, pressed: {PedalButton.undo});
-    expect(pressed.activeButtonMask & (1 << PedalButton.undo.index), isNonZero);
+    expect(pressed.onMask & (1 << PedalButton.undo.index), isNonZero);
   });
 
   test('the projection reads content, busy, length and bars per track', () {

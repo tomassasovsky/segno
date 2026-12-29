@@ -37,9 +37,14 @@ add_library(segno_engine SHARED
   core/engine_cache.c        # Loop-stage wet cache (scheduler + render worker)
   core/engine_heard.c        # the heard image: what a take was heard as (#1713)
   core/engine_heard_tail.c   # the heard image's rendered tails (#1713)
+  core/engine_live.c         # the live input through a track's chain (SEG-125)
+  core/engine_own_rate.c     # images kept at the rate they were recorded at (SEG-288)
   core/engine_mix_heard.c    # the mixer with the heard image compiled in (#1713)
   core/engine_mix_jobs.c     # the mixer whose track chains run as jobs (#1729)
+  core/engine_mix_own.c      # the heard one, reading images at a rate of their own (SEG-288)
+  core/engine_mix_own_jobs.c # the jobs one, reading them too (SEG-288)
   core/engine_render.c       # shared render recipe: Bounce + Save selected audio
+  core/engine_quantize.c     # Quantize: hits, moves and their render (SEG-306)
   core/engine_wav.c          # the one native streaming float WAV writer
   core/engine_backing.c      # backing player buffers + control API (#1200)
   core/engine_workers.c      # effects on more than one core (#1515)
@@ -48,6 +53,7 @@ add_library(segno_engine SHARED
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
+  core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
   # The vendored aubio subset (third_party/aubio, GPL-3.0-or-later) as one
   # TU behind le_aubio.h (#1936). Listed explicitly in ENGINE_SRC
@@ -76,6 +82,36 @@ add_library(segno_engine SHARED
   core/wavetable_voice.c     # the Wavetable device (wavetable_voice.h, SEG-109)
   core/sampler_voice.c       # the sample player (sampler_voice.h, SEG-109)
   core/impulse_voice.c       # the drum sampler (impulse_voice.h, SEG-109)
+  core/instrument_fx.c       # the effects after an instrument (SEG-109)
+  core/instrument_rack.c     # several instruments side by side (SEG-109)
+  core/instrument_fx_auto_filter.c
+  core/instrument_fx_auto_pan.c
+  core/instrument_fx_channel_eq.c
+  core/instrument_fx_chorus.c
+  core/instrument_fx_circuits.c
+  core/instrument_fx_compressor.c
+  core/instrument_fx_convolver.c
+  core/instrument_fx_delay.c
+  core/instrument_fx_drum_buss.c
+  core/instrument_fx_echo.c
+  core/instrument_fx_eq_eight.c
+  core/instrument_fx_eq_three.c
+  core/instrument_fx_glue.c
+  core/instrument_fx_grain_delay.c
+  core/instrument_fx_hybrid.c
+  core/instrument_fx_hybrid_reverbs.c
+  core/instrument_fx_limiter.c
+  core/instrument_fx_multiband.c
+  core/instrument_fx_old_auto_filter.c
+  core/instrument_fx_old_chorus.c
+  core/instrument_fx_overdrive.c
+  core/instrument_fx_pedal.c
+  core/instrument_fx_phaser.c
+  core/instrument_fx_redux.c
+  core/instrument_fx_reverb.c
+  core/instrument_fx_saturator.c
+  core/instrument_fx_shifter.c
+  core/instrument_fx_utility.c
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -114,14 +150,15 @@ add_library(segno_engine SHARED
   midi/midi.c
   midi/midi_backend_linux.c
   midi/midi_backend_apple.c
-  # le_midi_clock.c (C1, D15) is pure-value tempo/PPQN math, like
-  # core/tempo_grid.c above — it lives in midi/ (per the plan's file
-  # placement) but is a portable ENGINE dependency (engine_process.c calls
-  # le_midi_clock_advance every block), not an OS MIDI backend.
-  midi/le_midi_clock.c
+  # The console's DIN sockets, a serial port (#1228 Part 7).
+  midi/midi_backend_serial.c
+  # le_clock_send.c (#1228) says when each MIDI output is due its clock: pure
+  # values, and an engine dependency (core/engine_clock_send.c), not an OS
+  # MIDI backend.
+  midi/le_clock_send.c
   # le_clock_follow.c (#1228) is the pure-value MIDI clock follower the
   # audio thread drives from the source port's pulses; an engine dependency
-  # like le_midi_clock.c, not an OS MIDI backend.
+  # like le_clock_send.c.
   midi/le_clock_follow.c
   # ---- miniaudio/: the vendored backend ----
   miniaudio/miniaudio_impl.c
@@ -214,6 +251,17 @@ if(NOT MSVC)
   set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/sampler_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/impulse_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/instrument_fx.c core/instrument_fx_auto_filter.c
+    core/instrument_fx_auto_pan.c core/instrument_fx_channel_eq.c core/instrument_fx_chorus.c
+    core/instrument_fx_circuits.c core/instrument_fx_compressor.c
+    core/instrument_fx_delay.c core/instrument_fx_drum_buss.c
+    core/instrument_fx_echo.c core/instrument_fx_eq_eight.c core/instrument_fx_eq_three.c
+    core/instrument_fx_glue.c core/instrument_fx_grain_delay.c core/instrument_fx_hybrid.c
+    core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c
+    core/instrument_fx_multiband.c core/instrument_fx_old_auto_filter.c
+    core/instrument_fx_old_chorus.c core/instrument_fx_overdrive.c core/instrument_fx_pedal.c
+    core/instrument_fx_phaser.c core/instrument_fx_redux.c core/instrument_fx_reverb.c
+    core/instrument_fx_saturator.c core/instrument_fx_shifter.c core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

@@ -25,7 +25,6 @@ void main() {
           protocol: 8,
         ),
       );
-      expect(facts.updateSupported, isFalse);
     });
 
     test('an incompatible board still reports what it runs', () {
@@ -68,7 +67,6 @@ void main() {
       );
       expect(facts.firmware, isNull);
       expect(facts.protocol, isNull);
-      expect(facts.updateSupported, isFalse);
     });
   });
 }

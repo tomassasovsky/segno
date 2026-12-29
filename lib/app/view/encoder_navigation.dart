@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
@@ -11,16 +12,17 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 /// Routes the console encoder: the one owner of what a turn or a press means.
 ///
 /// On the stage (no page or dialog above it) a turn is the performance
-/// control it always was, master volume or the foot Mixer level, and a press
-/// opens Settings, so every page is reachable with the knob alone. A layer
-/// over the stage that holds focus takes them first: the stage menu moves
-/// focus on a turn and closes on a press, and the locked stage shows how
-/// to unlock on a press (`StageEncoderTurnIntent`,
-/// `StageEncoderPressIntent`).
+/// control: master volume, or the value being set in foot Mixer, Fade and the
+/// Tuner (`ControlCubit.encoderTurned`). A press opens Settings, so every page
+/// is reachable with the knob alone. A layer over the stage that holds focus
+/// takes them first: the stage menu moves focus on a turn and closes on a
+/// press, and the locked stage shows how to unlock on a press
+/// (`StageEncoderTurnIntent`, `StageEncoderPressIntent`). The edit panel takes
+/// them too, over the stage and in Sound.
 ///
-/// With a page, sheet or dialog open the encoder drives focus, the accepted
-/// rule: a turn adjusts the focused control's open draft, or else moves
-/// focus to the next or previous control; a press activates the focused
+/// With any other page, sheet or dialog open the encoder drives focus, the
+/// accepted rule: a turn adjusts the focused control's open draft, or else
+/// moves focus to the next or previous control; a press activates the focused
 /// control, which is how a slider or stepper enters and commits its draft.
 class EncoderNavigation extends StatefulWidget {
   /// Creates an [EncoderNavigation] around [child].
@@ -45,6 +47,13 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     // The startup screen hides the stage: a turn or a press there would
     // change what the player cannot see.
     if (!mounted || StartupCover.covers(context)) return;
+    // So do the Saving and goodbye faces, and the session is written already:
+    // a change now would be lost.
+    switch (context.read<PowerCubit>().state.phase) {
+      case PowerPhase.saving || PowerPhase.goodbye:
+        return;
+      case _:
+    }
     switch (gesture.delta) {
       case final delta?:
         _turn(delta);
@@ -58,8 +67,8 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
 
   void _turn(int delta) {
     if (delta == 0) return;
+    if (_layerTakes(StageEncoderTurnIntent(delta))) return;
     if (!_overStage) {
-      if (_stageLayerTakes(StageEncoderTurnIntent(delta))) return;
       context.read<ControlCubit>().encoderTurned(delta);
       return;
     }
@@ -94,9 +103,9 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     }
   }
 
-  /// Offers [intent] to a layer over the stage that holds focus (the stage
-  /// menu, the locked stage); true when one took it.
-  bool _stageLayerTakes<T extends Intent>(T intent) {
+  /// Offers [intent] to a layer that holds focus (the stage menu, the locked
+  /// stage, the edit panel); true when one took it.
+  bool _layerTakes<T extends Intent>(T intent) {
     final target = FocusManager.instance.primaryFocus?.context;
     if (target == null) return false;
     final action = Actions.maybeFind<T>(target, intent: intent);
@@ -106,8 +115,8 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
   }
 
   void _press() {
+    if (_layerTakes(const StageEncoderPressIntent())) return;
     if (!_overStage) {
-      if (_stageLayerTakes(const StageEncoderPressIntent())) return;
       unawaited(widget.onStagePress());
       return;
     }

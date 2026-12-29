@@ -48,7 +48,8 @@ typedef enum le_result {
   LE_ERR_CAPACITY = -6,      /* a requested allocation would exceed engine
                               * capacity (A6, D17): N bars of the current
                               * signature at the slowest possible tempo (30
-                              * BPM) would not fit in max_loop_frames */
+                              * BPM) would not fit in max_loop_frames; or a
+                              * tempo at which the loops would not */
   LE_ERR_MODE_MISMATCH = -7, /* history would not fit the current mode/clock */
   LE_ERR_NOT_READY = -8,     /* a pending command/report prevents a safe decision */
   LE_ERR_REVERSED = -9,      /* a punch-in on a reversed track (#1162): overdub
@@ -176,11 +177,11 @@ typedef enum le_looper_mode {
    * also cover SONG (see free_clock's doc, engine_private.h) rather than
    * inventing a parallel mechanism. */
   LE_LOOPER_MODE_SONG = 2,
-  /* Band (B3): the primary plus one section at a time (#1323). A section is
-   * a non-primary track; a Play or a Record on one while another section
-   * sounds waits for that section's lap end and lands on the primary's next
-   * loop top, in phase with the primary. A start from a stopped rig resumes
-   * the primary, not the other sections. */
+  /* Band (B3): the rhythm tracks (le_engine_set_rhythm_tracks) plus one
+   * section at a time (#1323). A section is any other track; a Play or a
+   * Record on one while another section sounds waits for that section's lap
+   * end and lands on the shared loop's next top, in phase with it. A start
+   * from a stopped rig resumes the rhythm tracks, not the other sections. */
   LE_LOOPER_MODE_BAND = 3,
   LE_LOOPER_MODE_FREE = 4,  /* independent per-track clocks (B2b) */
 } le_looper_mode;
@@ -213,8 +214,11 @@ typedef enum le_clock_state {
   LE_CLOCK_STATE_LOST = 3,
 } le_clock_state;
 
-/* What happens to the loops when an external clock is lost (#1228 D5). The
- * setting is stored now; the engine acts on it from #1228 Part 5. */
+/* What happens to the loops when an external clock is lost (#1228 D5): they
+ * play on at its last tempo, or stop. Either way takes and overdubs end,
+ * stopped, with everything recorded (playing on, one a press had ended already
+ * plays), what was armed or counting in is cancelled, and a clock that comes
+ * back starts nothing. */
 typedef enum le_clock_loss_policy {
   LE_CLOCK_LOSS_KEEP_PLAYING = 0,
   LE_CLOCK_LOSS_STOP_LOOPS = 1,
@@ -265,9 +269,8 @@ typedef enum le_command_code {
   LE_CMD_SET_VOLUME = 7,/* arg_f = 0..LE_MAX_GAIN */
   LE_CMD_SET_MUTE = 8,  /* arg_f = 0 (unmute) or 1 (mute) */
   /* ---- tempo grid (D6/D7). SET_TEMPO / SET_TIME_SIGNATURE / TAP_TEMPO are
-   * REJECTED (no-op) while the tempo is locked: any track has content AND a
-   * grid exists (loop_bars > 0 or tempo_source != none). Only clearing every
-   * track releases the lock. */
+   * REJECTED (no-op) while the tempo is locked: any track has content AND
+   * there is a beat grid or a tempo the content used. */
   LE_CMD_SET_TEMPO = 9,  /* arg_f = bpm, clamped to 30..300; sets
                           * tempo_source = manual (last writer wins) */
   LE_CMD_SET_TIME_SIGNATURE = 10, /* arg_i = numerator, arg_f = denominator
@@ -287,7 +290,8 @@ typedef enum le_command_code {
                                   * (arg_f = track, arg_i = output bitmask) */
   LE_CMD_ARM = 16,    /* arg_i = track: arm a quantized record (fire at loop
                        * top). arg_f selects the trigger: 0 = grid/loop-top
-                       * (quantize), 1 = input level (auto-record), 3 = a
+                       * (quantize), 1 = input level (auto-record), 2 =
+                       * the external clock (LE_ARM_CLOCK), 3 = a
                        * Song or Band Record waiting for the sounding
                        * section's end (#1323; le_engine_record). */
   LE_CMD_DISARM = 17, /* arg_i = track: cancel a pending quantized record
@@ -419,8 +423,10 @@ typedef enum le_command_code {
    * Designates track [arg_i] the "crowned" primary track for Sync/Band's
    * multiple-or-division sync (a_primary_track) — the explicit TIMING
    * HANDOFF. Accepted in ANY mode (the crown is a persistent per-session
-   * designation per D18 — it simply has no effect outside Sync/Band);
-   * rejected only for an out-of-range channel. There is no "un-crown"
+   * designation per D18 — it simply has no effect outside Sync/Band). In
+   * Sync/Band a track with a take becomes the shared loop, the playing tracks
+   * stopped first (le_engine_crown_primary); ignored for an out-of-range
+   * channel and while le_engine_timing_track_gate refuses it. There is no "un-crown"
    * command: the engine itself clears the designation when every track is
    * empty, and crowns the first completed take while nothing is crowned
    * (le_primary_reconcile, engine_process.c — the accepted-design rule
@@ -437,10 +443,9 @@ typedef enum le_command_code {
   /* ---- MIDI clock (Phase C, D15; #1228) ----
    * Not perf-logged, for the same reason as LE_CMD_SET_LOOPER_MODE above
    * (clock output is a routing/sync concern, not a captured audible source).
-   * Code 48 was the tri-state clock mode; receive moved to
-   * LE_CMD_SET_CLOCK_SYNC (124), and the send switch keeps 48 until the
-   * per-output send table (#1228 Part 6) replaces it. */
-  LE_CMD_SET_CLOCK_SEND = 48, /* arg_i = 0/1 */
+   * Code 48 is retired and not used again: receive is LE_CMD_SET_CLOCK_SYNC
+   * (124), and sending is set per output without a command
+   * (le_engine_set_clock_output). */
 
   /* ---- Track-stage chains (FX v3 part 1b) ----
    * The bus twins of the lane / monitor FX commands: type/count ride the ring
@@ -605,6 +610,9 @@ typedef enum le_command_code {
   /* Read the master loop as twice (arg_i > 0) or half (arg_i < 0) its bars,
    * keeping the audio (#1936, le_engine_scale_loop_bars). Never logged. */
   LE_CMD_SCALE_LOOP_BARS = 146,
+  /* Stop one track now, at the end of its pass, or faded out (SEG-201,
+   * le_engine_stop_track_when). The LE_CMD_STOP it ends in is logged. */
+  LE_CMD_STOP_TRACK = 147,
   LE_CMD_RENDER_FREEZE = 112, /* render recipe (#1202): the callback records
                                * every source's read law; never raw-posted */
   LE_CMD_BOUNCE = 113,         /* Bounce (#1202): installs a rendered result on
@@ -618,6 +626,8 @@ typedef enum le_command_code {
   LE_CMD_SET_CLOCK_SYNC = 124,
   LE_CMD_SET_FOLLOW_TEMPO = 120, /* checked internal Follow tempo setting
                                   * (#1179 Part 4a) */
+  LE_CMD_SET_LOOP_QUANTIZE = 148, /* checked internal Quantize setting, and */
+  LE_CMD_LOOP_QUANTIZE_BYPASS = 149, /* its "as played" switch (SEG-306) */
   LE_CMD_SET_PITCH_MODE = 121, /* checked internal Pitch setting (#1179 Part
                                 * 4a-ii); 122-123 are held for #1179 */
 
@@ -892,6 +902,9 @@ typedef enum le_fx_type {
    * it sample for sample. Auto starts on A major and keeps the last chord
    * through silence and once the notes are let go. */
   LE_FX_HARMONIZER = 35,
+  /* VOLUME: p0 level (-12 to 12 dB). A plain gain, the same on both sides:
+   * a preset's own volume, as a pedal (SEG-285). */
+  LE_FX_VOLUME = 36,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -1289,6 +1302,31 @@ typedef struct le_fade_image {
   uint64_t lifetime, generation;
 } le_fade_image;
 
+/* What le_track_snapshot.transport_wait says (SEG-201). */
+typedef enum le_track_transport_wait {
+  LE_TRACK_WAIT_NONE = 0,
+  LE_TRACK_WAIT_START = 1, /* a Play waits for the loop's next top */
+  LE_TRACK_WAIT_END = 2,   /* a stop waits for the end of the pass */
+  LE_TRACK_WAIT_FADE = 3,  /* a stop fades the track out */
+} le_track_transport_wait;
+
+/* The note values Quantize moves notes to, coarse to fine (SEG-306). */
+typedef enum le_quantize_note {
+  LE_QUANTIZE_OFF = 0,
+  LE_QUANTIZE_QUARTER = 1,
+  LE_QUANTIZE_EIGHTH = 2,
+  LE_QUANTIZE_EIGHTH_TRIPLET = 3,
+  LE_QUANTIZE_SIXTEENTH = 4,
+  LE_QUANTIZE_SIXTEENTH_TRIPLET = 5,
+} le_quantize_note;
+
+/* What a track with Quantize sounds. */
+typedef enum le_loop_quantize_state {
+  LE_LOOP_QUANTIZE_AS_PLAYED = 0, /* off, bypassed, or no beat to move to */
+  LE_LOOP_QUANTIZE_PREPARING = 1, /* its corrected copy is still to come */
+  LE_LOOP_QUANTIZE_CORRECTED = 2,
+} le_loop_quantize_state;
+
 typedef struct le_track_snapshot {
   le_fade_image fade;
   uint64_t fade_revision;
@@ -1354,7 +1392,10 @@ typedef struct le_track_snapshot {
   int32_t position_frames;
   /* Trailing (accepted design, slice 1): what the arm reported by `pending`
    * waits for — 0 = the quantize grid (next loop top / subdivision), 1 = a
-   * signal at the recording input (Sound start), 3 = a Song or Band Record
+   * signal at the recording input (Sound start), 2 = the external clock
+   * (Record pressed on an empty track while it is not Synced, #1228 Part 5:
+   * the take begins on the downbeat of its next Start or Continue, or with
+   * Follow Play/Stop off as soon as it is Synced), 3 = a Song or Band Record
    * waiting for the sounding section's end (#1323); -1 while nothing is
    * pending. The stage names
    * the boundary from this rather than guessing from the settings. */
@@ -1413,6 +1454,10 @@ typedef struct le_track_snapshot {
    * reports that result, so one tap raises one notice. The host reports each
    * increase, so a tap that did nothing is never silent. */
   uint32_t length_history_refusals;
+  /* Free first takes on this track whose close snapped to the take's own
+   * beat (SEG-226), counted since the engine was configured and never reset:
+   * the host says each increase once. */
+  uint32_t take_snaps;
   /* Trailing (#1179 Part 4a): this track's Follow tempo override (-1
    * inherits le_snapshot.follow_tempo, 0 keeps its recorded speed, 1 follows
    * the song tempo). */
@@ -1447,7 +1492,8 @@ typedef struct le_track_snapshot {
    * capture_frames counts the frames captured since the press (a take over a
    * master counts from its own start, not from the master's phase).
    * capture_target_frames is where the take ends by itself: a length preset
-   * armed on a defining take, or a fixed multiple of the master loop; 0 when
+   * armed on a defining take, a fixed multiple of the master loop, or one loop
+   * for a Sync or Band primary recorded again; 0 when
    * nothing ends it but a press (Auto, Sync, a free take). Published once per
    * block beside position_frames. */
   int32_t capture_frames;
@@ -1461,6 +1507,23 @@ typedef struct le_track_snapshot {
    * from the loop top, as many as the take has reached. When the take closes,
    * its shape is mapped onto the finished loop. */
   int32_t capture_viz_points;
+  /* Trailing (SEG-201): the start or the stop that waits on this track (a
+   * le_track_transport_wait), and how much of the wait has gone, 0..1. The
+   * progress stays below 1: the wait ends by landing. A Song or Band section
+   * waiting for another one is le_snapshot's song_queued_track, and a stop
+   * waiting for its capture's end reads as that armed end (`pending`). */
+  int32_t transport_wait;
+  float transport_wait_progress;
+  /* Trailing (SEG-306): this track's Quantize note value (-1 inherits
+   * le_snapshot.loop_quantize and its amount, else a le_quantize_note), its
+   * amount in percent, and whether what sounds is corrected (a
+   * le_loop_quantize_state). */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_state;
+  /* The frames until it lands, 0 with none: for a stop of the whole rig, to
+   * the end of the pass that stop plays out, on whichever track that is. */
+  int32_t transport_wait_frames;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -1865,10 +1928,10 @@ typedef struct le_snapshot {
    * Sync/Band (see le_sync_quantize_active). */
   int32_t primary_track;
 
-  /* ---- MIDI clock send (Phase C, D15; trailing for the same
-   * offset-stability reason as the blocks above). 0/1; default 0, so an
-   * untouched engine emits no clock bytes. See le_engine_set_clock_send. */
-  int32_t clock_send;
+  /* ---- MIDI clock send (#1228 Part 6). Clock messages that went to an
+   * output over 1 ms after their time, or were lost on the way to it, since
+   * the engine was created. See le_engine_set_clock_output. */
+  uint32_t clock_send_late_ticks;
 
   /* ---- input clip detector (input clip, S2; trailing for the same
    * offset-stability reason as the blocks above). Defaults to 0 — an
@@ -2064,14 +2127,14 @@ typedef struct le_snapshot {
    * its first take; it stays below 1 until the handoff clears it). */
   int32_t song_queued_track;
   float song_queue_progress;
-  /* Trailing (#1077): the Song or Band section (#1323; never Band's primary)
+  /* Trailing (#1077): the Song or Band section (#1323; never a rhythm track)
    * that sounded most recently, -1 for none. It survives a Stop; it is
    * forgotten when that track empties, on a mode switch and on configure,
    * and is never saved with a session. */
   int32_t song_last_section;
   /* Trailing (#1323): 1 when the waiting request is a Record (a new take,
    * or an overdub: from the section's top in Song, in phase with the
-   * primary in Band), 0 for a Play or with none. It,
+   * shared loop in Band), 0 for a Play or with none. It,
    * the track and the progress are decoded from ONE atomic word, so they
    * always describe the same request. */
   int32_t song_queue_record;
@@ -2102,17 +2165,55 @@ typedef struct le_snapshot {
    * holds instrument slot k (a CC64 from its MIDI device, a pedal or
    * control), as the callback last applied it. A kit takes none. */
   uint32_t instrument_sustain_mask;
+  /* Trailing (SEG-73): how many times each output has met a NaN or an
+   * infinity since the engine was created. The bad samples play as silence
+   * and never reach the output's effects; an effect that made one itself
+   * starts again from silence at the end of the block. A fault of either kind
+   * that goes on counts at most ten times a second. */
+  uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
+  /* Trailing (#1228 Part 3b): 1 while the loops do not run at the external
+   * clock's tempo: the change waits for a take, an overdub, an arm or a
+   * count-in to end, or this loop cannot be retimed (no beat grid, or no room
+   * for the new length). */
+  int32_t clock_tempo_held;
+  /* Trailing (#1228 Part 3b): how many times a tempo change on the external
+   * clock left a track with Follow tempo Off at its recorded speed, off the
+   * song's tempo, since the source was selected. */
+  uint32_t clock_detaches;
+  /* Trailing (#1228 Part 4): the tracks the external clock's Stop stopped,
+   * which its Continue plays from where they stopped (bit t: track t). 0 with
+   * none; a local Play or Record forgets them. */
+  uint32_t clock_resume_mask;
+  /* Trailing (#1228 Part 4): how many Song Positions were ignored because
+   * the rig was playing, recording, armed, counting in or about to start,
+   * since the source was selected. */
+  uint32_t clock_spp_refused;
+  /* Trailing (SEG-203): Band's rhythm tracks, bit c for track c
+   * (le_engine_set_rhythm_tracks). Default 1: track 1. */
+  uint32_t rhythm_mask;
+  /* Trailing (SEG-293): how many tapped tempos were refused because the loops
+   * that follow them would pass max_loop_frames, counted since the engine was
+   * created and never reset. The interval is known only to the callback, so
+   * le_engine_tap_tempo answered LE_OK; the host reports each increase. */
+  uint32_t tap_tempo_refusals;
+  /* Trailing (SEG-306): the Quantize note value every track inherits (a
+   * le_quantize_note), its amount in percent, and 1 while every track plays
+   * as played. */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_bypass;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
- * 4a). With no content the tempo is free. With content it retimes the shared
- * clock only on a bar grid (Multi, Sync or Band with a tempo) with at least
- * one track following, and never while a track records, overdubs, is armed
- * or launching, or a count-in runs. */
+ * 4a). With no content, or only loops recorded before any tempo was set
+ * (SEG-278), the tempo is free. With content that used the tempo it retimes
+ * the shared clock only on a beat grid (Multi, Sync or Band with a tempo)
+ * with at least one track following, and never while a track records,
+ * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
-  LE_TEMPO_FOLLOW_FREE = 0,        /* no content: the tempo changes freely */
+  LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
-  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
+  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no beat grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
   LE_TEMPO_FOLLOW_BUSY = 4,        /* locked while capture, arm or count-in */
 } le_tempo_follow_state;
@@ -2636,6 +2737,17 @@ LE_EXPORT int32_t le_engine_read_track_visual(le_engine* engine,
                                               int32_t channel, float* out,
                                               int32_t max_points);
 
+/* Reads where the notes of track [channel]'s loop are, for the marks of the
+ * Quantize foot mode (SEG-306): up to `max_notes` pairs in `out`, each the
+ * place a note was played and the place it is heard now, both 0..1 of the
+ * loop, in the order played. A note is heard where it was played unless the
+ * copy that sounds has its notes moved. Returns how many notes the loop has,
+ * which may be more than `max_notes`, LE_ERR_NOT_READY while they are being
+ * looked for (ask again) or with no loop to look in, or LE_ERR_INVALID.
+ * Looking runs in the background, and only for a track that is asked about. */
+LE_EXPORT int32_t le_engine_read_loop_notes(le_engine* engine, int32_t channel,
+                                            float* out, int32_t max_notes);
+
 /* Name of the active duplex/playback device, or "" if not running. The returned
  * pointer is owned by the engine and valid until the next start/stop. */
 LE_EXPORT const char* le_engine_device_name(le_engine* engine);
@@ -2687,6 +2799,38 @@ LE_EXPORT int32_t le_engine_cancel_latency(le_engine* engine, uint32_t request);
  * undo — never a copy. */
 LE_EXPORT int32_t le_engine_record(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_stop_track(le_engine* engine, int32_t channel);
+
+/* How le_engine_stop_track_when stops a track (SEG-201). */
+typedef enum le_stop_when {
+  LE_STOP_NOW = 0,
+  LE_STOP_END = 1,  /* at the end of the pass it plays */
+  LE_STOP_FADE = 2, /* after fading out */
+} le_stop_when;
+
+/* Stops track `channel` alone (SEG-201). `when` is a le_stop_when; `seconds`
+ * is the fade-out's time from full level and is read with LE_STOP_FADE only.
+ * The track's own Fade is untouched: it comes back once the track is silent.
+ * A second call while the stop waits stops the track now, and
+ * le_engine_play calls it off. A track whose Play waits stays stopped.
+ *
+ * A first take or an overdub ends first, on its record-timing grid when it
+ * has one; an overdub stopped with LE_STOP_END records to the end of its
+ * pass. A take stops there whatever `when` says. A running count-in is
+ * cancelled instead.
+ *
+ * `last` says that no other track is heard. A stop that then lands at once
+ * stops the whole rig: every track that runs, and what was about to start. One
+ * that waits stops `channel` alone, and a stop on a track that does not run
+ * stops nothing else.
+ *
+ * In Sync a stop of the running primary track is always one of the whole rig,
+ * on one frame: every track that runs when it lands, one started since the
+ * call included, but for those a le_engine_play or le_engine_record called off
+ * meanwhile. A call on the primary calls all of it off. A track
+ * stopped alone stays stopped when a later start brings a stopped rig back. */
+LE_EXPORT int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
+                                            int32_t when, float seconds,
+                                            int32_t last);
 /* The Rec-mode Stop's mute (#1773): the next mute of each of track
  * `channel`'s lanes, if it lands while the track is stopped and the lane was
  * unmuted, leaves the lane's tail ringing: the gate stays open, so the Post
@@ -2710,8 +2854,8 @@ LE_EXPORT int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
  * section sounds (plays, overdubs or records) it waits for that section's
  * next lap edge (le_snapshot.song_queued_track), then stops the sounding
  * section and starts the target from its beginning on the next sample.
- * Band does the same for a section (a non-primary track) while another
- * section sounds, landing on the primary's next loop top in phase with it.
+ * Band does the same for a section (a track not marked rhythm) while another
+ * section sounds, landing on the shared loop's next top in phase with it.
  * Requesting the waiting target again, or a playing section, cancels the
  * request, whatever its kind; another request replaces it. A capture on any
  * other section refuses it. Count-in launches keep their own rules. Other
@@ -2725,6 +2869,15 @@ LE_EXPORT int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
  * a Record on a section waiting to play turns that request into a Record.
  * Overdub and finish on the sounding section stay immediate. */
 LE_EXPORT int32_t le_engine_play(le_engine* engine, int32_t channel);
+/* Track start: Aligned (SEG-201). As le_engine_play, but the stopped track
+ * plays from its own beginning, and on a running shared loop it waits for
+ * that loop's next top (le_track_snapshot.transport_wait). It starts at once
+ * where there is no top to wait for: on a held rig, whose other tracks start
+ * with it, also from their beginnings, and in Free. Song's sections start
+ * from the top as it is. A Band section waits for a sounding one as in
+ * le_engine_play, and lands from its beginning. A second Play calls the wait
+ * off, as do a Record, a Stop and le_engine_cancel_arm. */
+LE_EXPORT int32_t le_engine_play_aligned(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_clear(le_engine* engine, int32_t channel);
 /* Clear that leaves a restore point: identical to le_engine_clear, except the
  * track's history survives with a LE_HIST_CLEAR entry pushed on top, so the next
@@ -2873,9 +3026,59 @@ LE_EXPORT int32_t le_engine_set_lane_output(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_lane_volume(le_engine* engine, int32_t channel,
                                             int32_t lane, float volume);
 
-/* Mutes or unmutes lane [lane] of track [channel]. */
+/* A mute sent by Stop in Record mode (le_engine_set_lane_mute). */
+#define LE_LANE_MUTE_STOP 2
+
+/* Mutes or unmutes lane [lane] of track [channel]. [muted] is 0, 1, or
+ * LE_LANE_MUTE_STOP: the same mute, marked as the one Stop in Record mode
+ * sends. It silences the loop, and an input heard through the track's effects
+ * (le_engine_set_track_monitor_through) goes on being heard. The mark ends
+ * with the mute, or when the lane is muted again with 1; a lane that is muted
+ * already does not take it. */
 LE_EXPORT int32_t le_engine_set_lane_mute(le_engine* engine, int32_t channel,
                                           int32_t lane, int32_t muted);
+
+/* When a track's own effects are heard on the inputs it records
+ * (le_engine_set_track_monitor_through). */
+#define LE_MONITOR_THROUGH_OFF 0       /* never: the default */
+#define LE_MONITOR_THROUGH_ARMED 1     /* while it is armed, waits or records */
+#define LE_MONITOR_THROUGH_RECORDING 2 /* while it records or overdubs */
+
+/* Sets when the inputs track [channel] records are heard through its own
+ * effect chain (SEG-125): [mode] is one of LE_MONITOR_THROUGH_*. While they
+ * are, an input's signal runs through the input's effects as always, then
+ * joins the track's loop ahead of the track's effects, at the levels the take
+ * plays back at, and leaves its ordinary path. Recordings do not change.
+ *
+ * One track at a time: a recording track, by its own setting (Off means
+ * none); otherwise the armed track (le_engine_set_armed_track) on ARMED;
+ * otherwise the lowest track waiting to record on ARMED. A track without a
+ * running effect, or one that cannot be heard (muted other than by
+ * LE_LANE_MUTE_STOP, soloed away, faded out, or routed to no enabled output),
+ * leaves the inputs on their ordinary path, and a monitor that is off or muted
+ * stays silent. Every change fades over ~10 ms.
+ *
+ * Takes effect on the next block (a direct store, so it works while stopped);
+ * reset to OFF by (re)configure. */
+LE_EXPORT int32_t le_engine_set_track_monitor_through(le_engine* engine,
+                                                      int32_t channel,
+                                                      int32_t mode);
+
+/* The armed track: the one selected in Record mode, which the caller knows and
+ * the engine does not. -1 for none, the default and what (re)configure resets
+ * it to. A direct store. */
+LE_EXPORT int32_t le_engine_set_armed_track(le_engine* engine, int32_t channel);
+
+/* Tells the engine that monitor input [input] is heard only While recording.
+ * It matters only for an input that a track with
+ * le_engine_set_track_monitor_through on records: the engine then opens and
+ * closes the input itself, over ~10 ms, instead of following
+ * le_engine_set_monitor_input. It is open while a track that records it waits
+ * for its first frame (not during a count-in) or records. A direct store;
+ * reset to 0 by (re)configure. */
+LE_EXPORT int32_t le_engine_set_monitor_while_recording(le_engine* engine,
+                                                        int32_t input,
+                                                        int32_t on);
 
 /* Sets lane [lane] of track [channel]'s pan, -1 (left) .. 1 (right), 0 centre
  * (accepted design, slice 3). A lane's output is a stereo pair (mono content
@@ -3011,17 +3214,26 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * default in place (no tempo ever set, quantize_div off, click mode off,
  * count-in 0) the engine behaves exactly like the tempo-free build.
  *
- * Tempo LOCK (D6): while any track has content AND a grid exists
- * (loop_bars > 0 or tempo_source != none), set_tempo / set_time_signature /
- * tap_tempo are accepted but IGNORED by the audio thread (the published state
- * is unchanged). Clearing every track releases the lock; the tempo VALUE and
- * its source survive the clear (a derived tempo outlives its source loop).
+ * Tempo LOCK (D6): while any track has content AND there is a beat grid
+ * (loop_beats > 0) or a tempo that content used, set_tempo /
+ * set_time_signature / tap_tempo are accepted but IGNORED by the audio thread
+ * (the published state is unchanged). A take or an overdub made while a tempo
+ * is set uses it, and so does an armed Record, except one that waits for the
+ * external clock. Loops recorded before any tempo was set use none (SEG-278):
+ * over them the tempo and the signature change, tap and clear freely, and
+ * their audio, length and position stay. A loaded session does not say which
+ * takes used its tempo, so all of them did. Undoing or clearing what used the
+ * tempo releases the lock, and bringing it
+ * back takes it again; the tempo VALUE and its source survive the clear (a
+ * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
- * set_tempo and tap_tempo when a following track plays on a bar grid: the
+ * set_tempo and tap_tempo when a following track plays on a beat grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
 
 /* Sets the tempo in denominator-note beats per minute, clamped to 30..300.
- * Sets tempo_source = manual; ignored while the tempo is locked. */
+ * Sets tempo_source = manual; ignored while the tempo is locked. While it
+ * would retime the recorded tracks, a tempo so slow that their loop would
+ * pass max_loop_frames is refused with LE_ERR_CAPACITY, nothing posted. */
 LE_EXPORT int32_t le_engine_set_tempo(le_engine* engine, float bpm);
 /* Restores a session's exact musical tempo and its source while stopped.
  * NONE requires BPM 0; MANUAL/TAPPED/DERIVED require finite BPM in 30..300.
@@ -3066,12 +3278,14 @@ LE_EXPORT int32_t le_engine_set_time_signature(le_engine* engine, int32_t num,
 /* Registers a tap; two taps set the tempo from their interval (intervals
  * outside the 30..300 BPM window are ignored, so a stale first tap never
  * yields an absurd tempo). Sets tempo_source = tapped on success; taps are
- * ignored entirely while the tempo is locked. */
+ * ignored entirely while the tempo is locked. A tempo so slow that the loops
+ * following it would pass max_loop_frames changes nothing and counts in
+ * le_snapshot.tap_tempo_refusals. */
 LE_EXPORT int32_t le_engine_tap_tempo(le_engine* engine);
 
 /* Enables/disables loop<->grid sync (default ON). When on, finalizing the
  * DEFINING loop establishes the grid relationship: with a tempo already set
- * (manual/tapped/derived) the loop's whole-bar count is rounded to the
+ * (manual/tapped/derived) the loop is rounded to whole beats of the
  * existing grid and the tempo is untouched; with no tempo set (source none)
  * a tempo is derived from the loop per D7 (whole bars in the current
  * signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -3155,20 +3369,45 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
  * (SEG-200) — a multiple (1/2/4) plays like a fixed-multiple track; the
  * half division plays a repeating slice of
  * ITS OWN (shorter) buffer, phase-locked to the primary's loop top. Band
- * layers the SAME primary/multiple-division machinery, plus non-primary
- * "section" tracks, one sounding at a time, that switch through ordinary
- * Play and Record (#1323). Both are inert until a primary is crowned AND
+ * layers the SAME primary/multiple-division machinery, plus "section" tracks
+ * (every track not marked rhythm, le_engine_set_rhythm_tracks), one sounding
+ * at a time, that switch through ordinary Play and Record (#1323). The
+ * multiples and divisions are inert until a primary is crowned AND
  * that primary already has an established (single-base-loop) length; until
  * then Sync/Band's non-primary tracks start at the press and round up to 1,
  * 2 or 4 base loops (D16 fallback, SEG-200). */
 
+/* What le_engine_crown_primary would do with [channel] right now: one of
+ * le_mode_gate (>= 0), or LE_ERR_INVALID for a bad handle/channel and
+ * LE_ERR_NOT_RUNNING for an unconfigured engine. SPANS: another take is not
+ * 1/2, 1, 2 or 4 times this one, or starts part-way through it, or this
+ * one holds a fraction of a bar.
+ * PLAYING is what a "stop and switch" confirmation stands for. OPEN for
+ * today's timing track, for a track with no take, and outside Sync/Band. */
+LE_EXPORT int32_t le_engine_timing_track_gate(le_engine* engine,
+                                              int32_t channel);
+
 /* Crowns [channel] the primary track — the explicit timing handoff (D18).
- * Rejects only an out-of-range channel; accepted in every looper mode (the
- * crown persists regardless of mode) though it only gates timing in
- * Sync/Band. There is no "un-crown" call: the engine crowns the first
+ * Accepted in every looper mode (the crown persists regardless of mode)
+ * though it only gates timing in Sync/Band. There, a track with a take
+ * becomes the shared loop: every playing track is stopped and stays stopped,
+ * the other takes keep their audio and length and are counted as 1/2, 1, 2 or
+ * 4 of it, and the tempo stays. LE_ERR_INVALID, changing nothing, for an
+ * out-of-range channel and while the gate above reads CAPTURING, QUEUED or
+ * SPANS. There is no "un-crown" call: the engine crowns the first
  * completed take on its own and clears the crown when the session empties
  * (LE_CMD_CROWN_PRIMARY's doc). */
 LE_EXPORT int32_t le_engine_crown_primary(le_engine* engine, int32_t channel);
+
+/* Sets Band's rhythm tracks (SEG-203): bit c of [mask] marks track c. They
+ * play together under every section; each track left out is a section, one at
+ * a time. A setting in every mode, read only in Band, 1 (track 1) by default
+ * and kept across configure. It takes effect at the next block, changes no
+ * take and starts or stops nothing: a playing track that becomes a section
+ * beside another one stops at the next section change. The first completed
+ * take times the rig whether it is a section or not. 0 is allowed. */
+LE_EXPORT int32_t le_engine_set_rhythm_tracks(le_engine* engine,
+                                              uint32_t mask);
 
 /* ---- One Shot (B4, Sheeran manual §5.9.4; every mode since slice 2b) ----
  * "A track plays just once and then stops" — the manual's tool for a
@@ -3219,12 +3458,18 @@ LE_EXPORT int32_t le_engine_set_one_shot_mask(le_engine* engine,
                                               int32_t enabled);
 
 /* ---- MIDI clock (Phase C, decision D15; #1228) ----
- * Send: a native 24-PPQN emitter (src/midi/le_midi_clock.h) drives 0xF8 clock
- * ticks plus Start/Stop, gated on the transport actually running
- * (recording/overdubbing/playing — manual-verified, not free-running while
- * idle), the looper mode being Multi/Sync/Band (Song/Free stay silent), and
- * the Internal clock source (an external source is relayed, never
- * regenerated).
+ * Send (#1228 Part 6): each attached output (le_engine_attach_midi_out) gets
+ * the clock it is set to (le_engine_set_clock_output), written by one native
+ * thread. With the Internal source that is Segno's own clock, 24 Timing
+ * Clocks to the quarter note on the loop's beats, while a track records,
+ * overdubs or plays in Multi, Sync or Band; Song and Free send nothing. The
+ * first Timing Clock after Start is the downbeat, and Start goes 1 ms before
+ * it. An output that joins while the music runs gets its Start at the next
+ * bar line. Times are measured from the sound at the audio output, as far as
+ * the audio driver reports it. With an external source the messages that
+ * source sends (Timing Clock, Start, Continue, Stop, Song Position) are passed
+ * on as they come, in every looper mode, but never to the device they come
+ * from.
  *
  * Receive (#1228 Part 2): an external source port (le_engine_attach_midi_input)
  * owns the tempo. The follower runs on the audio thread from the port's
@@ -3236,9 +3481,36 @@ LE_EXPORT int32_t le_engine_set_one_shot_mask(le_engine* engine,
  * ignores any that were already queued). Selecting Internal again keeps the
  * last tempo as MANUAL. */
 
-/* Turns clock send on (1) or off (0). Returns LE_ERR_INVALID for any other
- * value or a null engine. The setting persists across configure. */
-LE_EXPORT int32_t le_engine_set_clock_send(le_engine* engine, int32_t enabled);
+/* The MIDI outputs one engine can send clock to, and the furthest an offset
+ * goes either way. */
+#define LE_MAX_MIDI_OUTS 8
+#define LE_CLOCK_OFFSET_MAX_MS 10
+
+/* What output `slot` (0..LE_MAX_MIDI_OUTS-1) is sent: `clock` (0/1) for the
+ * Timing Clock; `play_stop` (0/1) for Start and Stop as well, which has no
+ * effect without `clock`; `offset_ms`, -10 (earlier) to +10 (later), for
+ * Segno's own clock (a relayed one goes on at once). An offset changed while
+ * the clock runs is reached at 1 ms a beat. Everything is off at first. The
+ * setting belongs to the slot: it can be made before an output is attached,
+ * and outlives the output and a reconfigure. Turning `clock` off sends the
+ * Stop an output is owed. Control thread. Returns LE_OK or
+ * LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_set_clock_output(le_engine* engine, int32_t slot,
+                                             int32_t clock, int32_t play_stop,
+                                             int32_t offset_ms);
+
+/* Thru: with `enabled` 1, output `slot` repeats every byte that arrives at the
+ * input of the same serial port (le_midi_set_serial_port), as it came, while
+ * that input is attached (le_engine_attach_midi_input). It gets no clock,
+ * Segno's own or a passed-on one, also while the input is not attached: it is
+ * sent the Stop it is owed first. For any
+ * other output it changes nothing. When Thru ends, by this call or because its
+ * input or output is closed or detached, the output is sent pedal up and All
+ * Notes Off on the channels it repeated notes or controls of. Belongs to the slot, as
+ * le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
+ * or LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_set_midi_thru(le_engine* engine, int32_t slot,
+                                          int32_t enabled);
 
 /* Selects the tempo source: `source_port` -1 for Internal, or an input port
  * 0..LE_MAX_MIDI_PORTS-1 whose capture is (or will be) attached.
@@ -3644,12 +3916,27 @@ LE_EXPORT int32_t le_engine_set_track_length_presets(
     le_engine* engine, const int32_t* bars, int32_t count);
 
 /* Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
- * with a record press continues into overdub instead of playback. A stop press
+ * with a record press continues into overdub instead of playback, except on a
+ * take whose length is already set (a later take in Multi, a primary recorded
+ * again beside another loop): that one plays. A stop press
  * always ends in playback/stopped. Independent of this setting, a track recorded
  * over an existing master that auto-finishes (reaches its loop length with no
  * press) always continues into overdub, so layering stays live rather than
  * auto-stopping to playback the moment the loop completes. */
 LE_EXPORT int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled);
+
+/* Whether a free first take's close snaps to the take's own beat (SEG-226,
+ * off by default). The takes are the ones the beat analysis hears: the
+ * defining take in Multi, Sync or Band with no tempo, tempo sync on, no
+ * length preset and no external clock. When the worker has a clear grid and
+ * the press lands within a third of a beat (and 300 ms) of a whole beat
+ * count of at least two, a late press closes the loop on that beat line and
+ * plays on from the frames it passed it by; an early press keeps recording
+ * up to the line and closes there. Any other press closes where it landed.
+ * A track's snapshot counts each snapped close (take_snaps). With a tempo set
+ * this has no say: a take that sets a loop's length then always closes on the
+ * nearest beat of that tempo, uncounted, in every looper mode (SEG-321). */
+LE_EXPORT int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled);
 
 /* Sets the global master output gain (clamped to 0..1), applied post-mix to the
  * final output after all tracks/lanes/monitors have summed in. Unity (1.0) by
@@ -4495,6 +4782,20 @@ LE_EXPORT int32_t le_fs_sync_volume_errno(const char* path,
  * with *out_errno set to the OS error otherwise, EEXIST when `to` is taken. */
 LE_EXPORT int32_t le_fs_rename_noreplace(const char* from, const char* to,
                                          int32_t* out_errno);
+
+/* Gives the file at `from` the second name `to` (a hard link, both UTF-8): one
+ * file under two names, which stays while either is left. A session save
+ * takes over the unchanged recordings of the save before it this way, without
+ * writing them again (SEG-58). `to` must be free and on the same volume; make
+ * it durable with le_fs_sync_dir on its directory.
+ *
+ * Returns LE_OK with *out_errno = 0; LE_ERR_INVALID for a NULL or empty path
+ * or a NULL `out_errno`; LE_ERR_DEVICE with *out_errno set to the OS error
+ * otherwise: EEXIST when `to` is taken, EPERM or ENOTSUP when the filesystem
+ * has no hard links. */
+LE_EXPORT int32_t le_fs_link(const char* from, const char* to,
+                             int32_t* out_errno);
+
 /* Repairs a float WAV part the engine's writer opened but never sealed (a
  * power cut or a crash), or cuts one back to a trusted length, for the
  * recording recovery (#1198) and anything else that salvages a part: keeps
@@ -4646,6 +4947,18 @@ LE_EXPORT int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel
  * rebuild them with their kinds. The stacks are track-owned and shared across
  * lanes in lockstep, so every lane carries the same image count at the same
  * ordinals. */
+
+/* Writes the content key of each of track `channel`'s images into `keys`, in
+ * ordinal order (le_engine_export_layer), up to `max` of them, and returns how
+ * many there are. A key names one content of the track for the engine's
+ * lifetime: an image keeps it wherever Undo, Redo, Peel, a length edit or a
+ * Clear puts it, and audio written later never has a key seen before. So a
+ * key that is no longer listed names audio the track no longer holds
+ * (SEG-138). Meaningful for a settled track only: a take being recorded has
+ * no key of its own until it closes. Copies no audio. Control thread. */
+LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
+                                              int32_t channel, uint32_t* keys,
+                                              int32_t max);
 
 /* Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
  * `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
@@ -4800,11 +5113,19 @@ LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
                                            int32_t loop_beats);
 
 /* Fade admission returns a nonzero request id only on LE_OK. Toggle resolves
- * the opposite target on the callback, with a 0.5..30 second full traversal.
+ * the opposite target on the callback, with a full traversal of [seconds]:
+ * finite, at least 0.01 and as long as asked, so a fade over several passes
+ * of a long loop is never cut short.
+ * Fade to moves the track to full level ([in] nonzero) or to silence. A track
+ * already there or on its way is left as it is, its time included, and the
+ * request succeeds, so a late or repeated one does no harm.
  * Install accepts amount/target 0..1; zero seconds requires amount == target.
- * Both use bounded receipt storage and leave the image unchanged on refusal. */
+ * All use bounded receipt storage and leave the image unchanged on refusal. */
 LE_EXPORT int32_t le_engine_toggle_fade(le_engine* engine, int32_t channel,
                                        float seconds, uint64_t* request);
+LE_EXPORT int32_t le_engine_fade_to(le_engine* engine, int32_t channel,
+                                   int32_t in, float seconds,
+                                   uint64_t* request);
 LE_EXPORT int32_t le_engine_install_fade(le_engine* engine, int32_t channel,
                                         const le_fade_image* image,
                                         uint64_t* request);
@@ -4911,7 +5232,7 @@ typedef enum le_length_edit {
 LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
                                         int32_t edit, uint64_t* request);
 
-/* Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/* Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
  * change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
  * master length becomes the recorded length scaled by recorded / new tempo
  * (rounded up to a whole number of the largest active Sync division), the
@@ -4927,6 +5248,26 @@ LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
                                             int32_t channel, int32_t value,
                                             uint64_t* request);
+/* Quantize (SEG-306): moves the notes of a recorded loop onto the beat, by
+ * [amount] percent of the way to the nearest line of [note] (a
+ * le_quantize_note). The take is kept. The cache worker renders a corrected
+ * copy, which the track crossfades to at the same position; until it lands the
+ * take plays as recorded, or the copy of the setting before. The lines divide
+ * the loop itself, so it needs a loop with a beat grid: in Free and Song, and
+ * with no grid, a track plays as recorded. [channel] -1 sets the default
+ * (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
+ * default and its amount). An overdub is heard as played until the loop it
+ * leaves is corrected again. LE_ERR_INVALID for a bad channel, note or
+ * amount. */
+LE_EXPORT int32_t le_engine_set_loop_quantize(le_engine* engine,
+                                              int32_t channel, int32_t note,
+                                              int32_t amount,
+                                              uint64_t* request);
+/* Plays every track as recorded ([on] 1), its Quantize setting kept, or
+ * corrected again (0). */
+LE_EXPORT int32_t le_engine_set_loop_quantize_bypass(le_engine* engine,
+                                                     int32_t on,
+                                                     uint64_t* request);
 /* Pitch across a retime (#1179 Part 4a-ii). A following track that plays
  * over another span than its take's either keeps its pitch (0 Unchanged,
  * the default): the cache worker renders the take time-stretched to the
@@ -4944,9 +5285,10 @@ LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_pitch_mode(le_engine* engine, int32_t channel,
                                           int32_t value, uint64_t* request);
 /* Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
- * tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
- * (a Bounce over a sounding effect tail lands only when the tail has ended),
- * INVALID for an absent/consumed/retired id; otherwise OK and fills result. */
+ * tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
+ * publication (a Bounce over a sounding effect tail lands only when the tail
+ * has ended), INVALID for an absent/consumed/retired id; otherwise OK and
+ * fills result. */
 LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
                                                uint64_t request,
                                                int32_t* result);
@@ -4978,7 +5320,8 @@ LE_EXPORT int32_t le_engine_commands_settled(le_engine* engine);
 /* A MIDI input port discovered by le_midi_enumerate.
  *
  * `id` is a per-OS stable token for re-selecting the same device across replug:
- * the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM).
+ * the CoreMIDI kMIDIPropertyUniqueID (macOS), or the port name (ALSA, WinMM),
+ * or "din:<path>" for the serial port (le_midi_set_serial_port).
  * `name` is the human-readable label. `is_default` marks a system-preferred
  * input where the OS exposes one (always 0 on ALSA/WinMM, which have none). */
 typedef struct le_midi_info {
@@ -5018,6 +5361,15 @@ LE_EXPORT void le_midi_destroy(le_midi* m);
 LE_EXPORT int32_t le_midi_enumerate(le_midi_info* out, int32_t max,
                                     int32_t* count);
 
+/* Names the serial port behind the DIN sockets, e.g. "/dev/ttyAMA0"; "" or
+ * NULL for none, as at first. Once named, and while it exists, both
+ * enumerations list it first, as the input "MIDI In" and the output
+ * "MIDI Out", both with the id "din:<path>". It runs at 31250 baud, and only
+ * one input handle at a time can have it open. A port that is open stays open.
+ * Call it on the thread that opens MIDI ports. Returns LE_OK, or
+ * LE_ERR_INVALID for a path that is too long. */
+LE_EXPORT int32_t le_midi_set_serial_port(const char* path);
+
 /* Opens the input port whose `id` matches an `id` from le_midi_enumerate and
  * begins capture, delivering messages to `cb`. Re-opening switches the device
  * (the previous port is closed first), so this is idempotent for re-selection.
@@ -5034,6 +5386,11 @@ LE_EXPORT int32_t le_midi_open(le_midi* m, const char* id,
  * le_midi_open closes the current port before opening another, re-opening also
  * detaches; attach again after opening. */
 LE_EXPORT int32_t le_midi_close(le_midi* m);
+
+/* 1 while the open port still receives from its device, else 0. A device
+ * unplugged and plugged back in is a new one: enumerate lists its id again,
+ * and a capture opened before must be opened again. */
+LE_EXPORT int32_t le_midi_connected(le_midi* m);
 
 /* Whether the capture's backend thread runs at real-time priority (#1228):
  * 1 granted, -1 refused by the OS (no RTPRIO), 0 not applicable (no port
@@ -5123,6 +5480,12 @@ LE_EXPORT int32_t le_midi_out_open(le_midi_out* m, const char* id);
  * Returns LE_OK or LE_ERR_INVALID (null handle). */
 LE_EXPORT int32_t le_midi_out_close(le_midi_out* m);
 
+/* 1 while the open port still reaches its device, else 0. A device unplugged
+ * and plugged back in is a new one: enumerate lists its id again, and an
+ * output opened before must be opened again. Safe while the engine sends on
+ * the output. */
+LE_EXPORT int32_t le_midi_out_connected(le_midi_out* m);
+
 /* Sends `len` raw MIDI bytes to the open port. `data` may be a short
  * channel-voice or System real-time message (1-3 bytes) or a complete System
  * Exclusive message (`0xF0` … `0xF7`); the backend routes long vs short
@@ -5131,6 +5494,23 @@ LE_EXPORT int32_t le_midi_out_close(le_midi_out* m);
  * len), or LE_ERR_DEVICE (no port open or the OS rejected the send). */
 LE_EXPORT int32_t le_midi_out_send(le_midi_out* m, const uint8_t* data,
                                    int32_t len);
+
+/* Gives open output `out` to the engine, as output `slot`
+ * (0..LE_MAX_MIDI_OUTS-1), to send clock to (le_engine_set_clock_output).
+ * Until it is detached the engine's own thread is its only writer: do not
+ * call le_midi_out_send on it. An output attached elsewhere moves, and one
+ * already on `slot` is detached. Returns LE_OK, LE_ERR_INVALID for a null
+ * argument or a slot out of range, or LE_ERR_DEVICE when `out` is not open or
+ * the thread could not start. Attach and detach, le_midi_out_open/close/
+ * destroy and le_engine_destroy run on one control thread. */
+LE_EXPORT int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
+                                            le_midi_out* out);
+
+/* Takes the output off `slot`, sending it the Stop it is owed. When this
+ * returns the engine no longer uses it. le_midi_out_close, _destroy and
+ * _open on an open handle, and le_engine_destroy, do this first. Returns
+ * LE_OK (also when nothing was attached) or LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_detach_midi_out(le_engine* engine, int32_t slot);
 
 /* ---- Shared render recipe (#1202): Bounce and Save selected audio ----
  *
@@ -5233,7 +5613,7 @@ LE_EXPORT int32_t le_engine_render_copy(le_engine* engine, uint32_t job,
  * partial file. Returns LE_OK or LE_ERR_INVALID for an unknown job. */
 LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
 
-/* ---- Bounce (#1202, Part 4a: Keep sources) ----
+/* ---- Bounce (#1202) ----
  *
  * Installs a finished memory render (le_engine_render_begin with
  * LE_RENDER_TARGET_MEMORY) on one destination track in ONE callback drain:
@@ -5244,11 +5624,19 @@ LE_EXPORT int32_t le_engine_render_cancel(le_engine* engine, uint32_t job);
  * `topology` (optional) is the destination's lane count, routing and mix,
  * applied first through the ordinary mix path; the reset values then win.
  * The destination's previous state becomes one LE_HIST_BOUNCE history entry;
- * le_engine_bounce_recover undoes or redoes it whole. */
+ * le_engine_bounce_recover undoes or redoes it whole.
+ *
+ * Clear sources (keep_sources 0) clears every source other than the
+ * destination in the same drain, so the result takes over from them on one
+ * frame. It starts PLAYING when a source was playing and not muted, else it
+ * waits STOPPED. The sources and the destination move as one group from then
+ * on: le_engine_bounce_recover brings them all back, or takes them all away
+ * again, in one drain. Nothing is erased: every cleared source keeps its take
+ * and its layers behind a Clear restore point. */
 typedef struct le_bounce_request {
   uint32_t job;          /* a DONE memory render */
   int32_t destination;   /* the track that receives the result */
-  int32_t keep_sources;  /* must be 1 until Clear sources lands (Part 4b) */
+  int32_t keep_sources;  /* 0: clear the sources, the destination aside */
   const le_mix_settings* topology; /* NULL: keep lane count and routing */
   const le_fx_recipe* lane_fx; /* lane_fx_count recipes; NULL: empty chains */
   int32_t lane_fx_count;
@@ -5257,13 +5645,15 @@ typedef struct le_bounce_request {
 
 /* Admits a bounce. Returns LE_OK with *request (read the callback outcome
  * with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
- * finished memory job, or the destination is busy: capturing, armed, a
- * pending command, a layer in flight, a previous bounce not yet filed, or
- * a full undo stack), LE_ERR_TRACKS_CHANGED (a source changed after the
- * render froze it), LE_ERR_MODE_MISMATCH (the length does not fit the loop
- * mode), LE_ERR_CAPACITY (no slot or buffer), LE_ERR_UNSUPPORTED (Clear
- * sources) or LE_ERR_INVALID. The history entry is filed when the outcome is
- * collected (the next le_engine_drain_events after the callback applied). */
+ * finished memory job, or the destination or a source to clear is busy:
+ * capturing, armed, a pending command, a layer in flight, a previous bounce
+ * not yet filed, or a full undo stack), LE_ERR_TRACKS_CHANGED (a source
+ * changed after the render froze it), LE_ERR_MODE_MISMATCH (the length does
+ * not fit the loop mode), LE_ERR_CAPACITY (no slot or buffer) or
+ * LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
+ * so does a device lost before the callback applied it. The history entries
+ * are filed when the outcome is collected (the next le_engine_drain_events
+ * after the callback applied). */
 LE_EXPORT int32_t le_engine_bounce(le_engine* engine,
                                    const le_bounce_request* request,
                                    uint64_t* receipt);
@@ -5279,13 +5669,39 @@ typedef struct le_bounce_recover_request {
 } le_bounce_recover_request;
 
 /* Undoes or redoes a whole bounce in one callback drain. Plain le_engine_undo
- * and le_engine_redo refuse a BOUNCE entry on top (LE_ERR_INVALID), so no path
- * restores part of one. Returns LE_OK with *receipt, LE_ERR_INVALID (no
- * bounce on top), LE_ERR_NOT_READY (busy, as le_engine_bounce),
+ * and le_engine_redo refuse a BOUNCE entry on top, and a source's Clear that
+ * belongs to one (LE_ERR_INVALID), so no path restores part of one. Returns
+ * LE_OK with *receipt, LE_ERR_INVALID (no bounce on top),
+ * LE_ERR_TRACKS_CHANGED (a newer edit on the destination or on a cleared
+ * source comes first), LE_ERR_NOT_READY (busy, as le_engine_bounce),
  * LE_ERR_MODE_MISMATCH or a ring refusal. */
 LE_EXPORT int32_t le_engine_bounce_recover(
     le_engine* engine, const le_bounce_recover_request* request,
     uint64_t* receipt);
+
+/* Asks the bounce, or the undo or redo of one, still on its way to `channel`
+ * (its destination or a source) to end without changing any track: one that
+ * waits for the destination's effect tails can take seconds. Its receipt then
+ * reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+ * it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way. */
+LE_EXPORT int32_t le_engine_bounce_withdraw(le_engine* engine,
+                                            int32_t channel);
+
+/* The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
+ * or redo stack (1), whichever of its tracks that is. */
+typedef struct le_bounce_group {
+  int32_t destination; /* what le_engine_bounce_recover takes */
+  int32_t source_mask; /* the sources it cleared; 0 when it kept them */
+  int32_t whole; /* 1: it is the newest step on every one of its tracks; 0: a
+                  * newer edit on one of them comes first */
+} le_bounce_group;
+
+/* LE_OK with *out, or LE_ERR_INVALID when no Bounce owns that entry. A group
+ * that can no longer move whole ends by itself: a new take over a cleared
+ * source, or a destination whose history was dropped, leaves every other
+ * cleared source with an ordinary Clear that le_engine_undo restores. */
+LE_EXPORT int32_t le_engine_bounce_group(le_engine* engine, int32_t channel,
+                                         int32_t redo, le_bounce_group* out);
 /* ---- Instrument slots and notes (#1197) ----------------------------------- *
  *
  * Up to LE_MAX_INSTRUMENTS instruments, each playing one of the
@@ -5394,6 +5810,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_WAVETABLE 8
 #define LE_INST_DEVICE_SAMPLER 9
 #define LE_INST_DEVICE_IMPULSE 10
+#define LE_INST_DEVICE_RACK 11
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6565,12 +6982,12 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER or _IMPULSE) with
- * `values`
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER, _IMPULSE or
+ * _RACK) with `values`
  * (the device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
  * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
- * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS; NULL: the
+ * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS, none for a rack; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6598,7 +7015,9 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
                                                          int32_t slot,
                                                          const float* values);
 
-/* Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable:
+/* Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable (with
+ * `chain` 0 or more: of that chain of the rack the slot was begun last,
+ * le_engine_begin_instrument_rack; -1: of the slot itself):
  * `frames` frames of 1024 samples, frame after frame (at most 256; 0 frames
  * goes back to the built-in table: a sine, a triangle, a saw and a square).
  * Built into spectra on the calling thread, off the audio thread, and taken
@@ -6606,10 +7025,12 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
  * over, whatever device it plays meanwhile. Returns LE_OK or LE_ERR_INVALID
  * (a bad slot, oscillator or frame count, or NULL samples for frames). */
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
-                                                     int32_t osc, const float* samples,
+                                                     int32_t chain, int32_t osc, const float* samples,
                                                      int32_t frames);
 
-/* The sample player's samples for slot `slot`, handed over in three calls,
+/* The sample player's samples for slot `slot`, handed over in three calls
+ * (with `chain` 0 or more, for that chain of the rack begun last on the slot,
+ * le_engine_begin_instrument_rack; -1: for the slot itself),
  * all off the audio thread and from one thread at a time:
  * le_engine_begin_instrument_samples starts a new set (dropping a set begun
  * and not committed), le_engine_add_instrument_sample copies one zone into
@@ -6631,17 +7052,17 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
  * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
-LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
-                                                  const float* zone, const int16_t* int16,
+                                                  int32_t chain, const float* zone, const int16_t* int16,
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
                                                   int32_t marker_count);
-LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
-/* The drum sampler's samples for slot `slot`, handed over as the sample
- * player's are (le_engine_begin_instrument_samples): begin, one add for
+/* The drum sampler's samples for slot `slot` or a chain of its rack, handed
+ * over as the sample player's are (le_engine_begin_instrument_samples): begin, one add for
  * each pad that has a sample, commit. A pad given no sample is silent.
  * `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
  * le_impulse_zone_setting order; a pad given two samples plays the last.
@@ -6651,14 +7072,888 @@ LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t
  * Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
  * not added). */
-LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
 LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
-                                               const double* zone, const int16_t* int16,
+                                               int32_t chain, const double* zone, const int16_t* int16,
                                                const float* float32, int32_t frames,
                                                int32_t channels, int32_t sample_rate,
                                                const int32_t* markers,
                                                int32_t marker_count);
-LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot, int32_t chain);
+
+/* ---- The effects after an instrument (SEG-109) ----------------------------
+ * A slot plays its instrument through a strip of effects in series, as a
+ * rack's chain does: whatever the slot plays (a patch, a kit or a device)
+ * goes through them, on the slot's stereo bus. The strip is apart from the
+ * instrument: changing one keeps the other. Values are in the units the
+ * presets store. Parameter 0 of every effect is On; an effect that is off
+ * passes its input through, and switching it fades over 5 ms. */
+
+#define LE_INST_FX_MIXER 1     /* a chain's volume and pan */
+#define LE_INST_FX_SATURATOR 2 /* le_ifx_saturator_param */
+#define LE_INST_FX_DELAY 3     /* le_ifx_delay_param */
+#define LE_INST_FX_REVERB 4    /* le_ifx_reverb_param */
+#define LE_INST_FX_CHANNEL_EQ 5 /* le_ifx_channel_eq_param */
+#define LE_INST_FX_CHORUS 6    /* le_ifx_chorus_param */
+#define LE_INST_FX_PHASER 7    /* le_ifx_phaser_param */
+#define LE_INST_FX_LIMITER 8   /* le_ifx_limiter_param */
+#define LE_INST_FX_EQ_EIGHT 9  /* le_ifx_eq_eight_param */
+#define LE_INST_FX_UTILITY 10  /* le_ifx_utility_param */
+#define LE_INST_FX_COMPRESSOR 11 /* le_ifx_compressor_param */
+#define LE_INST_FX_DRUM_BUSS 12 /* le_ifx_drum_buss_param */
+#define LE_INST_FX_ECHO 13 /* le_ifx_echo_param */
+#define LE_INST_FX_REDUX 14 /* le_ifx_redux_param */
+#define LE_INST_FX_GLUE 15 /* le_ifx_glue_param */
+#define LE_INST_FX_EQ_THREE 16 /* le_ifx_eq_three_param */
+#define LE_INST_FX_HYBRID 17 /* le_ifx_hybrid_param */
+#define LE_INST_FX_OVERDRIVE 18 /* le_ifx_overdrive_param */
+#define LE_INST_FX_PEDAL 19 /* le_ifx_pedal_param */
+#define LE_INST_FX_OLD_CHORUS 20 /* le_ifx_old_chorus_param */
+#define LE_INST_FX_AUTO_PAN 21 /* le_ifx_auto_pan_param */
+#define LE_INST_FX_SHIFTER 22 /* le_ifx_shifter_param */
+#define LE_INST_FX_AUTO_FILTER 23 /* le_ifx_auto_filter_param */
+#define LE_INST_FX_OLD_AUTO_FILTER 24 /* le_ifx_old_auto_filter_param */
+#define LE_INST_FX_MULTIBAND 25 /* le_ifx_multiband_param */
+#define LE_INST_FX_GRAIN_DELAY 26 /* le_ifx_grain_delay_param */
+
+/* The most effects one slot takes. */
+#define LE_INST_FX_MAX 24
+
+/* LE_INST_FX_MIXER's parameters. */
+typedef enum le_ifx_mixer_param {
+  LE_IFX_MIXER_ON = 0,
+  LE_IFX_MIXER_VOLUME, /* a gain, 0..2, 1 */
+  LE_IFX_MIXER_PAN,    /* -1..1, 0; constant power, the centre at the volume */
+  LE_IFX_MIXER_PARAMS
+} le_ifx_mixer_param;
+
+/* LE_INST_FX_SATURATOR's parameters: each one's range, then its default. */
+typedef enum le_ifx_saturator_param {
+  LE_IFX_SAT_ON = 0,
+  LE_IFX_SAT_PRE_DRIVE,   /* dB before the curve, -36..36, 0 */
+  LE_IFX_SAT_PRE_DC,      /* a DC filter before it, 0 */
+  LE_IFX_SAT_TYPE,        /* the curve, 0: 0 Analog Clip, 1 Soft Sine, 2 Bass Shaper,
+                          * 3 Medium Curve, 4 Hard Curve, 5 Sinoid Fold, 6 Digital Clip,
+                          * 7 Waveshaper */
+  LE_IFX_SAT_COLOR_ON,    /* the two bells around it, 0 */
+  LE_IFX_SAT_BASE_DRIVE,  /* the low bell, dB, -36..36, 0 */
+  LE_IFX_SAT_COLOR_FREQ,  /* the high bell's centre, 30..18500 Hz, 1000 */
+  LE_IFX_SAT_COLOR_WIDTH, /* 0..1, 0.3 */
+  LE_IFX_SAT_COLOR_DEPTH, /* its gain, dB, -24..24, 0 */
+  LE_IFX_SAT_POST_CLIP,   /* 0 none, 1 soft, 2 hard; 0 */
+  LE_IFX_SAT_POST_DRIVE,  /* dB at the end, -36..0, 0 */
+  LE_IFX_SAT_DRY_WET,     /* 0..1, 1 */
+  LE_IFX_SAT_THRESHOLD,   /* where Bass Shaper starts, dB, -50..0, -50 */
+  LE_IFX_SAT_WS_DRIVE,    /* the Waveshaper's own from here, all 0..1; 1 */
+  LE_IFX_SAT_WS_LIN,      /* 0.5 */
+  LE_IFX_SAT_WS_CURVE,    /* 0 */
+  LE_IFX_SAT_WS_DAMP,     /* 0 */
+  LE_IFX_SAT_WS_PERIOD,   /* 0 */
+  LE_IFX_SAT_WS_DEPTH,    /* 0 */
+  LE_IFX_SAT_OVERSAMPLING, /* the curve at four times the rate, 1 */
+  LE_IFX_SAT_PARAMS
+} le_ifx_saturator_param;
+
+/* LE_INST_FX_DELAY's parameters: each one's range, then its default. */
+typedef enum le_ifx_delay_param {
+  LE_IFX_DELAY_ON = 0,
+  LE_IFX_DELAY_MODE,      /* how a new time is reached: 0 Repitch, 1 Fade, 2 Jump; 0 */
+  LE_IFX_DELAY_LINK,      /* the right line takes the left one's time, 1 */
+  LE_IFX_DELAY_PING_PONG, /* 0 */
+  LE_IFX_DELAY_SYNC_L,    /* the time in sixteenths of the tempo, 1 */
+  LE_IFX_DELAY_SYNC_R,
+  LE_IFX_DELAY_TIME_L, /* the free time, 0.001..5 s, 0.375 */
+  LE_IFX_DELAY_TIME_R,
+  LE_IFX_DELAY_SIMPLE_TIME_L, /* with COMPATIBILITY 1, 1..300 ms, 100 */
+  LE_IFX_DELAY_SIMPLE_TIME_R,
+  LE_IFX_DELAY_PING_PONG_TIME_L, /* with COMPATIBILITY 2, 1..999 ms, 1 */
+  LE_IFX_DELAY_PING_PONG_TIME_R,
+  LE_IFX_DELAY_SIXTEENTH_L, /* 0..7 for 1, 2, 3, 4, 5, 6, 8 and 16 of them, 2 */
+  LE_IFX_DELAY_SIXTEENTH_R, /* 3 */
+  LE_IFX_DELAY_OFFSET_L,    /* a synced time's stretch, -0.333..0.333, 0 */
+  LE_IFX_DELAY_OFFSET_R,
+  LE_IFX_DELAY_COMPATIBILITY, /* 0 Delay, 1 Simple Delay, 2 Ping Pong Delay; 0 */
+  LE_IFX_DELAY_FEEDBACK,      /* 0..0.95, 0.5 */
+  LE_IFX_DELAY_FREEZE,        /* 0 */
+  LE_IFX_DELAY_FILTER_ON,     /* the band the feedback passes, 1 */
+  LE_IFX_DELAY_FILTER_FREQ,   /* its centre, 50..18000 Hz, 1000 */
+  LE_IFX_DELAY_FILTER_WIDTH,  /* 0.5..9 octaves, 8 */
+  LE_IFX_DELAY_MOD_FREQ,      /* 0.01..40 Hz, 0.5 */
+  LE_IFX_DELAY_MOD_TIME,      /* 0..1, 0 */
+  LE_IFX_DELAY_MOD_FILTER,    /* 0..1, 0 */
+  LE_IFX_DELAY_DRY_WET,       /* 0..1, 0.5 */
+  LE_IFX_DELAY_DRY_WET_MODE,  /* 0 the gains sum to 1, 1 their powers do; 0 */
+  LE_IFX_DELAY_ECO,           /* 0 */
+  LE_IFX_DELAY_PARAMS
+} le_ifx_delay_param;
+
+/* LE_INST_FX_REVERB's parameters: each one's range, then its default. */
+typedef enum le_ifx_reverb_param {
+  LE_IFX_REVERB_ON = 0,
+  LE_IFX_REVERB_PREDELAY,      /* 0.5..250 ms, 2.5 */
+  LE_IFX_REVERB_LOW_CUT_ON,    /* the input's band, its low edge, 0 */
+  LE_IFX_REVERB_HIGH_CUT_ON,   /* and its high edge, 1 */
+  LE_IFX_REVERB_BAND_FREQ,     /* its centre, 50..18000 Hz, 830 */
+  LE_IFX_REVERB_BAND_WIDTH,    /* 0.5..9 octaves, 5.85 */
+  LE_IFX_REVERB_SPIN_ON,       /* the early reflections move, 1 */
+  LE_IFX_REVERB_SPIN_RATE,     /* 0.074..1.3 Hz, 0.2977 */
+  LE_IFX_REVERB_SPIN_AMOUNT,   /* 2..55, 17.5 */
+  LE_IFX_REVERB_SHAPE,         /* how soon the early sound gives way, 0..1, 0.5 */
+  LE_IFX_REVERB_HIGH_ON,       /* the tail's high filter, 1 */
+  LE_IFX_REVERB_HIGH_TYPE,     /* 0 a shelf, 1 a low-pass; 0 */
+  LE_IFX_REVERB_HIGH_FREQ,     /* 20..16000 Hz, 4500 */
+  LE_IFX_REVERB_HIGH_GAIN,     /* 0.2..1, 0.7 */
+  LE_IFX_REVERB_LOW_ON,        /* the tail's low shelf, 0 */
+  LE_IFX_REVERB_LOW_FREQ,      /* 20..15000 Hz, 90 */
+  LE_IFX_REVERB_LOW_GAIN,      /* 0.2..1, 0.75 */
+  LE_IFX_REVERB_CHORUS_ON,     /* the tail moves, 1 */
+  LE_IFX_REVERB_CHORUS_RATE,   /* 0.01..8 Hz, 0.02 */
+  LE_IFX_REVERB_CHORUS_AMOUNT, /* 0.01..4, 0.02 */
+  LE_IFX_REVERB_DECAY,         /* 200..60000 ms, 1200 */
+  LE_IFX_REVERB_DIFFUSION,     /* 0.001..0.96, 0.6 */
+  LE_IFX_REVERB_SCALE,         /* the diffusion's, 0.05..1, 0.4 */
+  LE_IFX_REVERB_FREEZE,        /* 0 */
+  LE_IFX_REVERB_FLAT,          /* a frozen tail skips its filters, 1 */
+  LE_IFX_REVERB_CUT,           /* a frozen tail takes nothing in, 1 */
+  LE_IFX_REVERB_SIZE,          /* 0.222..500, 100 */
+  LE_IFX_REVERB_SMOOTHING,     /* a new size: 0 at once, 1 slow, 2 fast; 2 */
+  LE_IFX_REVERB_STEREO,        /* 0..120, 100 */
+  LE_IFX_REVERB_DENSITY,       /* 0..3 for 4, 6, 8 and 10 lines, 1 */
+  LE_IFX_REVERB_REFLECT,       /* the early sound's level, 0.03..1.9953, 1 */
+  LE_IFX_REVERB_DIFFUSE,       /* the tail's, 0.03..1.9953, 1 */
+  LE_IFX_REVERB_DRY_WET,       /* 0..1, 0.55 */
+  LE_IFX_REVERB_PARAMS
+} le_ifx_reverb_param;
+
+/* LE_INST_FX_CHANNEL_EQ's parameters: each one's range, then its default.
+ * The gains are linear. */
+typedef enum le_ifx_channel_eq_param {
+  LE_IFX_CEQ_ON = 0,
+  LE_IFX_CEQ_LOW_CUT,  /* below 80 Hz, 0 */
+  LE_IFX_CEQ_LOW,      /* the low shelf's gain, 0.18..5.6, 1 */
+  LE_IFX_CEQ_MID,      /* the bell's, 0.25..4, 1 */
+  LE_IFX_CEQ_MID_FREQ, /* 120..7500 Hz, 1500 */
+  LE_IFX_CEQ_HIGH,     /* the high shelf's, 0.18..5.6, 1 */
+  LE_IFX_CEQ_GAIN,     /* 0.25..4, 1 */
+  LE_IFX_CEQ_PARAMS
+} le_ifx_channel_eq_param;
+
+/* LE_INST_FX_CHORUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_chorus_param {
+  LE_IFX_CHO_ON = 0,
+  LE_IFX_CHO_MODE,         /* 0 Chorus, 1 Ensemble, 2 Vibrato; 0 */
+  LE_IFX_CHO_SHAPE,        /* Vibrato's, a sine to a triangle, 0..1, 0 */
+  LE_IFX_CHO_RATE,         /* 0.1..15 Hz, 0.9 */
+  LE_IFX_CHO_AMOUNT,       /* 0..1, 0.5 */
+  LE_IFX_CHO_FEEDBACK,     /* not in Vibrato, 0..0.99, 0 */
+  LE_IFX_CHO_INVERT,       /* the feedback's sign, 0 */
+  LE_IFX_CHO_OFFSET,       /* Vibrato's right side, 0..180 degrees, 0 */
+  LE_IFX_CHO_LOW_CUT,      /* 0 */
+  LE_IFX_CHO_LOW_CUT_FREQ, /* 20..2000 Hz, 50 */
+  LE_IFX_CHO_WIDTH,        /* not in Vibrato, 0..2, 1 */
+  LE_IFX_CHO_WARMTH,       /* 0..1, 0 */
+  LE_IFX_CHO_OUTPUT,       /* the wet sound's gain, 0..2, 1 */
+  LE_IFX_CHO_DRY_WET,      /* not in Vibrato, 0..1, 0.5 */
+  LE_IFX_CHO_PARAMS
+} le_ifx_chorus_param;
+
+/* LE_INST_FX_PHASER's parameters: each one's range, then its default. */
+typedef enum le_ifx_phaser_param {
+  LE_IFX_PHA_ON = 0,
+  LE_IFX_PHA_AMOUNT,       /* of the oscillators, 0..1, 1 */
+  LE_IFX_PHA_WAVE,         /* the first one's: 0 Sine, 1 Triangle, 2 Triangle
+                              Analog, 3 Triangle 8, 4 Triangle 16, 5 Saw Up,
+                              6 Saw Down, 7 Rectangle, 8 Random, 9 Random S&H;
+                              1 */
+  LE_IFX_PHA_RATE,         /* 0.01..40 Hz, 0.2 */
+  LE_IFX_PHA_RATE_2,       /* the second one's, a triangle */
+  LE_IFX_PHA_SYNC,         /* to the tempo, 1 */
+  LE_IFX_PHA_SYNC_2,       /* 1 */
+  LE_IFX_PHA_SYNCED,       /* 0..21 for 8, 6, 4, 3, 2, 3/2, 1, 3/4, 1/2, 3/8,
+                              1/3, 5/16, 1/4, 3/16, 1/6, 1/8, 1/12, 1/16,
+                              1/24, 1/32, 1/48 and 1/64 of a bar, 4 */
+  LE_IFX_PHA_SYNCED_2,     /* 4 */
+  LE_IFX_PHA_PHASE,        /* the right side's, 0..360 degrees, 180 */
+  LE_IFX_PHA_SPIN_ON,      /* the right side runs faster instead, 0 */
+  LE_IFX_PHA_SPIN,         /* by this much, 0..0.5, 0 */
+  LE_IFX_PHA_DUTY,         /* bends the first oscillator, -1..1, 0 */
+  LE_IFX_PHA_LFO_BLEND,    /* the first to the second, 0..1, 0 */
+  LE_IFX_PHA_ENV_ON,       /* the follower, 1 */
+  LE_IFX_PHA_ENV_AMOUNT,   /* -1..1, 0 */
+  LE_IFX_PHA_ENV_ATTACK,   /* 0.0001..0.03 s, 0.006 */
+  LE_IFX_PHA_ENV_RELEASE,  /* 0.0001..0.4 s, 0.2 */
+  LE_IFX_PHA_MODE,         /* 0 Phaser, 1 Flanger, 2 Doubler; 0 */
+  LE_IFX_PHA_STAGES,       /* Phaser's notches, 1..42, 4 */
+  LE_IFX_PHA_FLANGER_TIME, /* 0.0001..0.02 s, 0.0025 */
+  LE_IFX_PHA_DOUBLER_TIME, /* 0.02..0.15 s, 0.08 */
+  LE_IFX_PHA_MOD_BLEND,    /* Phaser's frequency to its spread, 0..1, 0 */
+  LE_IFX_PHA_FREQ,         /* Phaser's, 70..18500 Hz, 1000 */
+  LE_IFX_PHA_SPREAD,       /* Phaser's, 0..1, 0.5 */
+  LE_IFX_PHA_FEEDBACK,     /* 0..0.99, 0 */
+  LE_IFX_PHA_WARMTH,       /* 0..1, 0 */
+  LE_IFX_PHA_SAFE_BASS,    /* 5..3000 Hz, 100 */
+  LE_IFX_PHA_INVERT,       /* the effect's sign, 0 */
+  LE_IFX_PHA_OUTPUT,       /* the wet sound's gain, 0..2, 1 */
+  LE_IFX_PHA_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_PHA_PARAMS
+} le_ifx_phaser_param;
+
+/* LE_INST_FX_LIMITER's parameters: each one's range, then its default. It
+ * plays 64 to 262 frames late up to 80 kHz, with its look-ahead. */
+typedef enum le_ifx_limiter_param {
+  LE_IFX_LIM_ON = 0,
+  LE_IFX_LIM_GAIN,          /* the input's, -24..24 dB, 0 */
+  LE_IFX_LIM_CEILING,       /* without Maximize, -24..0 dB, -0.3 */
+  LE_IFX_LIM_RELEASE,       /* 0.01..3000 ms, 100 */
+  LE_IFX_LIM_AUTO_RELEASE,  /* 0 */
+  LE_IFX_LIM_LINK,          /* of left and right, 0..1, 1 */
+  LE_IFX_LIM_LINK_MID_SIDE, /* of middle and sides, 0..1, 0 */
+  LE_IFX_LIM_LOOKAHEAD,     /* 0..2 for 64, 128 and 256 frames, 0 */
+  LE_IFX_LIM_ROUTING,       /* 0 left and right, 1 middle and sides; 0 */
+  LE_IFX_LIM_MODE,          /* 0 Standard, 1 Soft Clip, 2 True Peak; 0 */
+  LE_IFX_LIM_MAXIMIZE,      /* 0 */
+  LE_IFX_LIM_THRESHOLD,     /* Maximize's, -24..0 dB, -0.3 */
+  LE_IFX_LIM_OUTPUT,        /* Maximize's, -24..0 dB, 0 */
+  LE_IFX_LIM_LEGACY,        /* the release of older versions, 0 */
+  LE_IFX_LIM_PARAMS
+} le_ifx_limiter_param;
+
+/* One band's settings in LE_INST_FX_EQ_EIGHT. */
+typedef enum le_ifx_eq_eight_band_param {
+  LE_IFX_EQ8_BAND_ON = 0,
+  LE_IFX_EQ8_BAND_TYPE, /* 0 low cut 48 dB, 1 low cut 12 dB, 2 low shelf, 3 bell,
+                           4 notch, 5 high shelf, 6 high cut 12 dB, 7 high cut
+                           48 dB */
+  LE_IFX_EQ8_BAND_FREQ, /* 10..22000 Hz */
+  LE_IFX_EQ8_BAND_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_EQ8_BAND_Q,    /* 0.1..18, 0.7071 */
+  LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_band_param;
+
+/* LE_INST_FX_EQ_EIGHT's parameters: each one's range, then its default. Each
+ * of the eight bands has two settings, one after the other: the first for
+ * left and right, for left or for the middle, the second for right or for
+ * the sides. With OVERSAMPLE it plays 16 frames late below 88.2 kHz. */
+typedef enum le_ifx_eq_eight_param {
+  LE_IFX_EQ8_ON = 0,
+  LE_IFX_EQ8_OVERSAMPLE,       /* 0; nothing from 88.2 kHz up */
+  LE_IFX_EQ8_CHANNELS,         /* 0 left and right, 1 each of them, 2 middle
+                                  and sides; 0 */
+  LE_IFX_EQ8_GAIN,             /* -12..12 dB, 0 */
+  LE_IFX_EQ8_SCALE,            /* of the bands' gains, -2..2, 1 */
+  LE_IFX_EQ8_ADAPTIVE,         /* a bell narrows as its gain grows, 1 */
+  LE_IFX_EQ8_ADAPTIVE_FACTOR,  /* how much a dB, 0.5..2, 1.12 */
+  LE_IFX_EQ8_ADAPTIVE_SHELVES, /* so do the shelves, 0 */
+  LE_IFX_EQ8_OLD_SHELVES,      /* the shelves of older versions, 0 */
+  LE_IFX_EQ8_BANDS,            /* band 1's first setting, and on from it */
+  LE_IFX_EQ8_PARAMS = LE_IFX_EQ8_BANDS + 8 * 2 * LE_IFX_EQ8_BAND_PARAMS
+} le_ifx_eq_eight_param;
+
+/* LE_INST_FX_UTILITY's parameters: each one's range, then its default. */
+typedef enum le_ifx_utility_param {
+  LE_IFX_UTL_ON = 0,
+  LE_IFX_UTL_INVERT_LEFT,  /* 0 */
+  LE_IFX_UTL_INVERT_RIGHT, /* 0 */
+  LE_IFX_UTL_CHANNELS,     /* 0 left, 1 both, 2 right, 3 swapped; 1 */
+  LE_IFX_UTL_WIDTH,        /* 0..4, 1 */
+  LE_IFX_UTL_MID_SIDE,     /* 0 middle, 1 both, 2 sides; 1 */
+  LE_IFX_UTL_MID_SIDE_ON,  /* MID_SIDE plays instead of WIDTH, 0 */
+  LE_IFX_UTL_MONO,         /* 0 */
+  LE_IFX_UTL_BASS_MONO,    /* 0 */
+  LE_IFX_UTL_BASS_FREQ,    /* 50..500 Hz, 120 */
+  LE_IFX_UTL_BASS_HEAR,    /* only what is below it plays, 0 */
+  LE_IFX_UTL_BALANCE,      /* -1..1, 0 */
+  LE_IFX_UTL_GAIN,         /* 0..56.23, 1 */
+  LE_IFX_UTL_OLD_GAIN,     /* with OLD, -35..35 dB, 0 */
+  LE_IFX_UTL_MUTE,         /* 0 */
+  LE_IFX_UTL_DC,           /* takes out what does not move, 0 */
+  LE_IFX_UTL_OLD,          /* the laws of older versions, 0 */
+  LE_IFX_UTL_PARAMS
+} le_ifx_utility_param;
+
+/* LE_INST_FX_COMPRESSOR's parameters: each one's range, then its default. It
+ * plays as late as it looks ahead. */
+typedef enum le_ifx_compressor_param {
+  LE_IFX_CMP_ON = 0,
+  LE_IFX_CMP_THRESHOLD,   /* a gain, 0.000316..1.995, 1 */
+  LE_IFX_CMP_RATIO,       /* from 1, over 100 a limiter, 4 */
+  LE_IFX_CMP_EXPANSION,   /* Expand's ratio, 1..2, 1.15 */
+  LE_IFX_CMP_ATTACK,      /* 0.01..1000 ms, 1 */
+  LE_IFX_CMP_RELEASE,     /* 1..3000 ms, 30 */
+  LE_IFX_CMP_AUTO,        /* the release by the sound, 0 */
+  LE_IFX_CMP_GAIN,        /* -36..36 dB, 0 */
+  LE_IFX_CMP_MAKEUP,      /* 0 */
+  LE_IFX_CMP_DRY_WET,     /* 0..1, 1 */
+  LE_IFX_CMP_MODEL,       /* 0 Peak, 1 RMS, 2 Expand; 0 */
+  LE_IFX_CMP_FEEDBACK,    /* 2: no look-ahead; 0 */
+  LE_IFX_CMP_LOG,         /* the envelope is of the gain in dB, 1; 0: of the level */
+  LE_IFX_CMP_KNEE,        /* half its width, 0..18 dB, 6 */
+  LE_IFX_CMP_LOOKAHEAD,   /* 0..2 for 0, 1 and 10 ms, 0 */
+  LE_IFX_CMP_LISTEN,      /* what the detector hears plays, 0 */
+  LE_IFX_CMP_EQ_ON,       /* the detector's filter, 0 */
+  LE_IFX_CMP_EQ_MODE,     /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                             4 band-pass, 5 high-pass; 5 */
+  LE_IFX_CMP_EQ_FREQ,     /* 30..15000 Hz, 80 */
+  LE_IFX_CMP_EQ_Q,        /* 0.1..12, 0.7071 */
+  LE_IFX_CMP_EQ_GAIN,     /* -15..15 dB, 0 */
+  LE_IFX_CMP_AUTO_FAST,   /* AUTO's times, 0.01..3000 ms: 8 */
+  LE_IFX_CMP_AUTO_SLOW,   /* 250 */
+  LE_IFX_CMP_AUTO_SHORT,  /* 15 */
+  LE_IFX_CMP_AUTO_LONG,   /* 1500 */
+  LE_IFX_CMP_AUTO_SMOOTH, /* 10 */
+  LE_IFX_CMP_PARAMS
+} le_ifx_compressor_param;
+
+/* LE_INST_FX_DRUM_BUSS's parameters: each one's range, then its default. */
+typedef enum le_ifx_drum_buss_param {
+  LE_IFX_DB_ON = 0,
+  LE_IFX_DB_COMPRESS,   /* 0 */
+  LE_IFX_DB_DRIVE,      /* 0..1, 0.2 */
+  LE_IFX_DB_TYPE,       /* 0 Soft, 1 Medium, 2 Hard; 0 */
+  LE_IFX_DB_CRUNCH,     /* 0..1, 0 */
+  LE_IFX_DB_DAMP,       /* 500..20000 Hz, 9200 */
+  LE_IFX_DB_TRANSIENTS, /* -1..1, 0 */
+  LE_IFX_DB_BOOM_FREQ,  /* 30..90 Hz, 50 */
+  LE_IFX_DB_BOOM,       /* 0..1, 0 */
+  LE_IFX_DB_BOOM_DECAY, /* 0..1, 1 */
+  LE_IFX_DB_BOOM_HEAR,  /* only the low end plays, 0 */
+  LE_IFX_DB_TRIM,       /* the input's gain, 0.000316..1, 1 */
+  LE_IFX_DB_OUTPUT,     /* the output's gain, 0.01..1.41, 1 */
+  LE_IFX_DB_DRY_WET,    /* 0..1, 1 */
+  LE_IFX_DB_PARAMS
+} le_ifx_drum_buss_param;
+
+/* LE_INST_FX_ECHO's parameters: each one's range, then its default. */
+typedef enum le_ifx_echo_param {
+  LE_IFX_ECHO_ON = 0,
+  LE_IFX_ECHO_SYNC_L, /* the left follows the tempo, 1 */
+  LE_IFX_ECHO_SYNC_R, /* 1 */
+  LE_IFX_ECHO_TIME_L, /* 0.001..2.5 s, 0.375 */
+  LE_IFX_ECHO_TIME_R, /* 0.375 */
+  LE_IFX_ECHO_DIVISION_L, /* -6..0 for 1/64..1 bar, -3 */
+  LE_IFX_ECHO_DIVISION_R, /* -3 */
+  LE_IFX_ECHO_SIXTEENTHS_L, /* 1..16, 3 */
+  LE_IFX_ECHO_SIXTEENTHS_R, /* 3 */
+  LE_IFX_ECHO_NOTE_L, /* 0 straight, 1 triplet, 2 dotted, 3 sixteenths; 0 */
+  LE_IFX_ECHO_NOTE_R, /* 0 */
+  LE_IFX_ECHO_OFFSET_L, /* -0.33..0.33 of the time, 0 */
+  LE_IFX_ECHO_OFFSET_R, /* 0 */
+  LE_IFX_ECHO_LINK, /* the right takes the left's time, 1 */
+  LE_IFX_ECHO_REPITCH, /* a new time glides, 1; 0: fades in */
+  LE_IFX_ECHO_GLIDE, /* 0.01..1 s, 0.4 */
+  LE_IFX_ECHO_FEEDBACK, /* 0..1.5, 0.5 */
+  LE_IFX_ECHO_INVERT, /* 0 */
+  LE_IFX_ECHO_CHANNELS, /* 0 stereo, 1 ping pong, 2 mid/side; 0 */
+  LE_IFX_ECHO_INPUT, /* -40..40 dB, 0 */
+  LE_IFX_ECHO_OUTPUT, /* a gain, 0..4, 1 */
+  LE_IFX_ECHO_CLIP_DRY, /* the gains and the saturator reach the dry sound, 0 */
+  LE_IFX_ECHO_GATE_ON, /* 0 */
+  LE_IFX_ECHO_GATE_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_GATE_RELEASE, /* 0.0001..3 s, 0.05 */
+  LE_IFX_ECHO_DUCK_ON, /* 0 */
+  LE_IFX_ECHO_DUCK_THRESHOLD, /* -60..0 dB, 0 */
+  LE_IFX_ECHO_DUCK_RELEASE, /* 0.02..1.5 s, 0.1 */
+  LE_IFX_ECHO_FILTER_ON, /* 1 */
+  LE_IFX_ECHO_HIGH_PASS, /* 20..20000 Hz, 50 */
+  LE_IFX_ECHO_HIGH_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_LOW_PASS, /* 20..20000 Hz, 5000 */
+  LE_IFX_ECHO_LOW_PASS_RES, /* 0..0.3, 0 */
+  LE_IFX_ECHO_MOD_WAVE, /* 0 sine, 1 triangle, 2 up, 3 down, 4 square, 5 random; 0 */
+  LE_IFX_ECHO_MOD_FREQ, /* 0.01..40 Hz, 2 */
+  LE_IFX_ECHO_MOD_SYNC, /* 1 */
+  LE_IFX_ECHO_MOD_RATE, /* 0..21 for 8 bars..1/64, 12 */
+  LE_IFX_ECHO_MOD_PHASE, /* the right's, 0..180 degrees, 90 */
+  LE_IFX_ECHO_MOD_ENVELOPE, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIME, /* 0..1, 0 */
+  LE_IFX_ECHO_MOD_TIMES_FOUR, /* 0 */
+  LE_IFX_ECHO_MOD_FILTER, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB, /* 0..1, 0 */
+  LE_IFX_ECHO_REVERB_DECAY, /* 0..1, 0.5 */
+  LE_IFX_ECHO_REVERB_PLACE, /* 0 before the delay, 1 after it, 2 in its loop; 0 */
+  LE_IFX_ECHO_NOISE_ON, /* 0 */
+  LE_IFX_ECHO_NOISE, /* 0..1, 0 */
+  LE_IFX_ECHO_NOISE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_ON, /* 0 */
+  LE_IFX_ECHO_WOBBLE, /* 0..1, 0 */
+  LE_IFX_ECHO_WOBBLE_TYPE, /* 0..1, 0 */
+  LE_IFX_ECHO_WIDTH, /* 0..2, 1 */
+  LE_IFX_ECHO_DRY_WET, /* 0..1, 0.7 */
+  LE_IFX_ECHO_DRY_WET_MODE, /* 0 a straight fade, 1 as loud all the way; 0 */
+  LE_IFX_ECHO_PARAMS
+} le_ifx_echo_param;
+
+/* LE_INST_FX_REDUX's parameters: each one's range, then its default. */
+typedef enum le_ifx_redux_param {
+  LE_IFX_RDX_ON = 0,
+  LE_IFX_RDX_RATE, /* 20..40000 Hz, 40000 */
+  LE_IFX_RDX_JITTER, /* 0..1 of the clock's cycle, 0 */
+  LE_IFX_RDX_BITS, /* 1..16, 16 */
+  LE_IFX_RDX_SHAPE, /* 0..1, even levels to crowded round silence; 0 */
+  LE_IFX_RDX_DC_SHIFT, /* no level at silence, 0 */
+  LE_IFX_RDX_PRE, /* 0 */
+  LE_IFX_RDX_POST, /* 0 */
+  LE_IFX_RDX_POST_OCTAVES, /* -4..4 from half the clock's rate, 0 */
+  LE_IFX_RDX_ECO, /* bare steps, 0 */
+  LE_IFX_RDX_DRY_WET, /* 0..1, 1 */
+  LE_IFX_RDX_PARAMS
+} le_ifx_redux_param;
+
+/* LE_INST_FX_GLUE's parameters: each one's range, then its default. */
+typedef enum le_ifx_glue_param {
+  LE_IFX_GLU_ON = 0,
+  LE_IFX_GLU_THRESHOLD, /* -40..0 dB, 0 */
+  LE_IFX_GLU_RANGE, /* 0..70 dB, the most it turns down; 70 */
+  LE_IFX_GLU_MAKEUP, /* 0..20 dB, 0 */
+  LE_IFX_GLU_ATTACK, /* 0..6 for 0.01, 0.1, 0.3, 1, 3, 10, 30 ms; 3 */
+  LE_IFX_GLU_RATIO, /* 0..2 for 2:1, 4:1, 10:1; 1 */
+  LE_IFX_GLU_RELEASE, /* 0..6 for 0.1, 0.2, 0.4, 0.6, 0.8, 1.2 s, auto; 3 */
+  LE_IFX_GLU_DRY_WET, /* 0..1, 1 */
+  LE_IFX_GLU_CLIP, /* a soft clip after it, 0 */
+  LE_IFX_GLU_OVERSAMPLE, /* 0 */
+  LE_IFX_GLU_LISTEN, /* what the detector hears, 0 */
+  LE_IFX_GLU_EQ_ON, /* 0 */
+  LE_IFX_GLU_EQ_MODE, /* 0 low shelf, 1 bell, 2 high shelf, 3 low, 4 band, 5 high pass; 5 */
+  LE_IFX_GLU_EQ_FREQ, /* 30..15000 Hz, 200 */
+  LE_IFX_GLU_EQ_Q, /* 0.1..12, 0.71 */
+  LE_IFX_GLU_EQ_GAIN, /* -15..15 dB, 0 */
+  LE_IFX_GLU_PARAMS
+} le_ifx_glue_param;
+
+/* LE_INST_FX_EQ_THREE's parameters: each one's range, then its default. */
+typedef enum le_ifx_eq_three_param {
+  LE_IFX_EQ3_ON = 0,
+  LE_IFX_EQ3_LOW, /* a gain, 0..2, 1 */
+  LE_IFX_EQ3_MID, /* 1 */
+  LE_IFX_EQ3_HIGH, /* 1 */
+  LE_IFX_EQ3_FREQ_LOW, /* 50..5000 Hz, 250 */
+  LE_IFX_EQ3_FREQ_HIGH, /* 200..18000 Hz, 2500 */
+  LE_IFX_EQ3_LOW_ON, /* 1 */
+  LE_IFX_EQ3_MID_ON, /* 1 */
+  LE_IFX_EQ3_HIGH_ON, /* 1 */
+  LE_IFX_EQ3_SLOPE, /* 0 for 24 dB an octave, 1 for 48; 1 */
+  LE_IFX_EQ3_PARAMS
+} le_ifx_eq_three_param;
+
+/* LE_INST_FX_HYBRID's parameters. It plays an impulse response, handed over
+ * with the strip (le_inst_fx_sound); without one that half is silent. The
+ * response takes LE_IFX_HYBRID_IR_* as they are then, and keeps its shape
+ * until the next strip. */
+typedef enum le_ifx_hybrid_param {
+  LE_IFX_HYBRID_ON, /* 0/1; 1 */
+  LE_IFX_HYBRID_PRE_DELAY_SYNC, /* 0/1: the pre-delay in sixteenths; 0 */
+  LE_IFX_HYBRID_PRE_DELAY, /* seconds, 0..4; 0.01 */
+  LE_IFX_HYBRID_PRE_DELAY_SIXTEENTHS, /* 0..16; 2 */
+  LE_IFX_HYBRID_FEEDBACK, /* 0..0.95; 0 */
+  LE_IFX_HYBRID_FEEDBACK_SYNCED, /* the same while synced; 0 */
+  LE_IFX_HYBRID_IR_SHAPED, /* 0/1: the next three shape the response; 1 */
+  LE_IFX_HYBRID_IR_ATTACK, /* seconds, 0..3; 0 */
+  LE_IFX_HYBRID_IR_DECAY, /* seconds, 0.02..20; 20 */
+  LE_IFX_HYBRID_IR_SIZE, /* 0.2..5 times as long; 1 */
+  LE_IFX_HYBRID_TYPE, /* the reverb: 0 Dark Hall, 1 Quartz, 2 Shimmer, 3 Tides, 4 Prism; 0 */
+  LE_IFX_HYBRID_DELAY, /* the reverb's own delay, seconds, 0..1; 0 */
+  LE_IFX_HYBRID_FREEZE, /* 0/1; 0 */
+  LE_IFX_HYBRID_FREEZE_IN, /* 0/1: a frozen reverb takes input; 0 */
+  LE_IFX_HYBRID_DECAY, /* seconds, 0.1..60; 3.5 */
+  LE_IFX_HYBRID_SIZE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DAMPING, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DIFFUSION, /* 0..1; 1 */
+  LE_IFX_HYBRID_MODULATION, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_SHAPE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_BASS_MULTIPLIER, /* the bass's decay, 0.25..4 times; 1 */
+  LE_IFX_HYBRID_BASS_CROSSOVER, /* Hz, 80..1000; 440 */
+  LE_IFX_HYBRID_SHIMMER, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_PITCH_SHIFT, /* semitones, -12..12; 12 */
+  LE_IFX_HYBRID_TIDES_AMOUNT, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_TIDES_RATE, /* 0..29, slow to fast; 22 */
+  LE_IFX_HYBRID_TIDES_WAVEFORM, /* noise at 0, a sine at 0.5, a square at 1; 0.5 */
+  LE_IFX_HYBRID_TIDES_PHASE_OFFSET, /* degrees, 0..180; 90 */
+  LE_IFX_HYBRID_LOW_DAMPING, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_DISTANCE, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_HIGH_MULTIPLIER, /* Prism's highs' decay, 0.1..5 times; 1 */
+  LE_IFX_HYBRID_LOW_MULTIPLIER, /* and its lows'; 1 */
+  LE_IFX_HYBRID_CROSSOVER, /* between them, Hz, 400..5500; 800 */
+  LE_IFX_HYBRID_EQ_ON, /* 0/1; 1 */
+  LE_IFX_HYBRID_EQ_PRE, /* 0/1: the EQ before the reverb; 0 */
+  LE_IFX_HYBRID_LOW_TYPE, /* 0 a cut, 1 a shelf; 0 */
+  LE_IFX_HYBRID_LOW_FREQUENCY, /* Hz, 20..20000; 80 */
+  LE_IFX_HYBRID_LOW_GAIN, /* a gain, 0.25..4; 1 */
+  LE_IFX_HYBRID_LOW_SLOPE, /* 0..9, a cut of 1 to 16 poles; 1 */
+  LE_IFX_HYBRID_PEAK1_FREQUENCY, /* Hz; 700 */
+  LE_IFX_HYBRID_PEAK1_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_PEAK1_Q, /* 0.1..4; 0.707 */
+  LE_IFX_HYBRID_PEAK2_FREQUENCY, /* Hz; 1500 */
+  LE_IFX_HYBRID_PEAK2_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_PEAK2_Q, /* 0.1..4; 0.707 */
+  LE_IFX_HYBRID_HIGH_TYPE, /* 0 a cut, 1 a shelf; 1 */
+  LE_IFX_HYBRID_HIGH_FREQUENCY, /* Hz; 5000 */
+  LE_IFX_HYBRID_HIGH_GAIN, /* 0.25..4; 1 */
+  LE_IFX_HYBRID_HIGH_SLOPE, /* 0..9; 4 */
+  LE_IFX_HYBRID_SEND, /* 0..1; 1 */
+  LE_IFX_HYBRID_ROUTING, /* 0 the response into the reverb, 1 side by side, 2 the reverb alone, 3 the response alone; 1 */
+  LE_IFX_HYBRID_BLEND, /* the response at 0, the reverb at 1; 0.5 */
+  LE_IFX_HYBRID_VINTAGE, /* 0 off, 1..4 older and older converters; 0 */
+  LE_IFX_HYBRID_STEREO_WIDTH, /* 0..2; 1 */
+  LE_IFX_HYBRID_BASS_MONO, /* 0/1: below 180 Hz; 0 */
+  LE_IFX_HYBRID_DRY_WET, /* 0..1; 0.5 */
+  LE_IFX_HYBRID_PARAMS
+} le_ifx_hybrid_param;
+
+/* LE_INST_FX_OVERDRIVE's parameters: each one's range, then its default. */
+typedef enum le_ifx_overdrive_param {
+  LE_IFX_OVD_ON = 0,
+  LE_IFX_OVD_FREQUENCY, /* 50..20000 Hz, 1250 */
+  LE_IFX_OVD_WIDTH,     /* 0.5..9 octaves, 6.5 */
+  LE_IFX_OVD_DRIVE,     /* 0..100, up to 36 dB; 50 */
+  LE_IFX_OVD_DRY_WET,   /* 0..100, 50 */
+  LE_IFX_OVD_TONE,      /* 0..100, 50 */
+  LE_IFX_OVD_DYNAMICS,  /* 0..1, 0.5 */
+  LE_IFX_OVD_PARAMS
+} le_ifx_overdrive_param;
+
+/* LE_INST_FX_PEDAL's parameters: each one's range, then its default. */
+typedef enum le_ifx_pedal_param {
+  LE_IFX_PED_ON = 0,
+  LE_IFX_PED_TYPE,          /* 0 overdrive, 1 distortion, 2 fuzz; 0 */
+  LE_IFX_PED_GAIN,          /* 0..1, 0 */
+  LE_IFX_PED_OUTPUT,        /* -20..20 dB, 0 */
+  LE_IFX_PED_BASS,          /* -1..1, 0 */
+  LE_IFX_PED_MID,           /* -1..1, 0 */
+  LE_IFX_PED_TREBLE,        /* -1..1, 0 */
+  LE_IFX_PED_MID_FREQUENCY, /* 0 low, 1 middle, 2 high; 1 */
+  LE_IFX_PED_SUB,           /* 0 */
+  LE_IFX_PED_DRY_WET,       /* 0..1, 1 */
+  LE_IFX_PED_OVERSAMPLE,    /* 0 */
+  LE_IFX_PED_PARAMS
+} le_ifx_pedal_param;
+
+/* LE_INST_FX_OLD_CHORUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_chorus_param {
+  LE_IFX_OCH_ON = 0,
+  LE_IFX_OCH_DELAY_1,      /* 0.01..20 ms, 3 */
+  LE_IFX_OCH_HIGH_PASS,    /* before delay 1, 20..15000 Hz, 1000 */
+  LE_IFX_OCH_DELAY_2,      /* 0.01..20 ms, 7 */
+  LE_IFX_OCH_MODE_2,       /* 0 off, 1 still, 2 moving; 2 */
+  LE_IFX_OCH_LINK,         /* delay 2 as long as delay 1, 0 */
+  LE_IFX_OCH_AMOUNT,       /* 0..6.5 ms, 1.9 */
+  LE_IFX_OCH_RATE,         /* 0.03..10 Hz, 1.01 */
+  LE_IFX_OCH_TIMES_20,     /* 0 */
+  LE_IFX_OCH_FEEDBACK,     /* 0..0.95, 0 */
+  LE_IFX_OCH_POSITIVE,     /* 1 */
+  LE_IFX_OCH_DRY_WET,      /* 0..1, 0.5 */
+  LE_IFX_OCH_HIGH_QUALITY, /* 1 */
+  LE_IFX_OCH_PARAMS
+} le_ifx_old_chorus_param;
+
+/* LE_INST_FX_AUTO_PAN's parameters: each one's range, then its default. */
+typedef enum le_ifx_auto_pan_param {
+  LE_IFX_APN_ON = 0,
+  LE_IFX_APN_WAVE,    /* 0 sine, 1 triangle, 2 saw down, 3 random; 0 */
+  LE_IFX_APN_RATE,    /* 0.05..90 Hz, 1 */
+  LE_IFX_APN_SYNC,    /* 0 */
+  LE_IFX_APN_BEATS,   /* 0..21, from 1/64 to 8 bars; 4 */
+  LE_IFX_APN_SPIN_ON, /* 0 */
+  LE_IFX_APN_SPIN,    /* 0..0.5, 0 */
+  LE_IFX_APN_PHASE,   /* the right ahead, 0..360 degrees, 180 */
+  LE_IFX_APN_OFFSET,  /* while synced, 0..360 degrees, 0 */
+  LE_IFX_APN_LFO_ON,  /* 1 */
+  LE_IFX_APN_WIDTH,   /* the random wave's, 0..1, 0.5 */
+  LE_IFX_APN_AMOUNT,  /* 0..1, 0 */
+  LE_IFX_APN_INVERT,  /* 0 */
+  LE_IFX_APN_SHAPE,   /* 0..1, to a square; 0 */
+  LE_IFX_APN_PARAMS
+} le_ifx_auto_pan_param;
+
+/* LE_INST_FX_SHIFTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_shifter_param {
+  LE_IFX_SHF_ON = 0,
+  LE_IFX_SHF_MODE,         /* 0 pitch, 1 frequency, 2 ring; 0 */
+  LE_IFX_SHF_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_SHF_TONE,         /* 300..22000 Hz, at the top off; 22000 */
+  LE_IFX_SHF_WIDE,         /* the right's fine turned over, 0 */
+  LE_IFX_SHF_PITCH_COARSE, /* -24..24 semitones, 0 */
+  LE_IFX_SHF_PITCH_FINE,   /* -1..1 semitones, 0 */
+  LE_IFX_SHF_WINDOW,       /* 0.01..0.35 s, 0.08 */
+  LE_IFX_SHF_SHIFT_COARSE, /* -10000..10000 Hz, 0 */
+  LE_IFX_SHF_RING_COARSE,  /* 1..10000 Hz, 1000 */
+  LE_IFX_SHF_SHIFT_FINE,   /* -500..500 Hz, 0 */
+  LE_IFX_SHF_DRIVE_ON,     /* 0 */
+  LE_IFX_SHF_DRIVE,        /* 0..24 dB, 0 */
+  LE_IFX_SHF_LFO_HZ,       /* 0..5000 Hz, 0 */
+  LE_IFX_SHF_LFO_PITCH,    /* 0..24 semitones, 0 */
+  LE_IFX_SHF_LFO_WAVE,     /* 0..9: sine, triangle, rounder, in 8 and 16 steps,
+                              saw up, saw down, square, random, held random;
+                              0 */
+  LE_IFX_SHF_LFO_SYNC,     /* 0 */
+  LE_IFX_SHF_LFO_RATE,     /* 0.01..50 Hz, 0.5 */
+  LE_IFX_SHF_LFO_BEATS,    /* 0..21, from 8 bars to 1/64; 12 */
+  LE_IFX_SHF_SPIN_ON,      /* 0 */
+  LE_IFX_SHF_PHASE,        /* 0..360 degrees, 180 */
+  LE_IFX_SHF_SPIN,         /* 0..0.5, 0 */
+  LE_IFX_SHF_LFO_OFFSET,   /* while synced, 0..360 degrees, 0 */
+  LE_IFX_SHF_RANDOM_WIDTH, /* 0..1, 0 */
+  LE_IFX_SHF_DUTY,         /* -1..1, 0 */
+  LE_IFX_SHF_FOLLOW_ON,    /* 0 */
+  LE_IFX_SHF_ATTACK,       /* 0.0001..0.03 s, 0.006 */
+  LE_IFX_SHF_RELEASE,      /* 0.0001..0.4 s, 0.2 */
+  LE_IFX_SHF_FOLLOW_HZ,    /* -5000..5000 Hz, 0 */
+  LE_IFX_SHF_FOLLOW_PITCH, /* -24..24 semitones, 0 */
+  LE_IFX_SHF_DELAY_ON,     /* 0 */
+  LE_IFX_SHF_DELAY_SYNC,   /* 1 */
+  LE_IFX_SHF_DELAY_TIME,   /* 0.01..8 s, 0.25 */
+  LE_IFX_SHF_DELAY_BEATS,  /* 0..21, from 1/64 to 8 bars; 9 */
+  LE_IFX_SHF_FEEDBACK,     /* 0..1.5, 0 */
+  LE_IFX_SHF_PARAMS
+} le_ifx_shifter_param;
+
+/* LE_INST_FX_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_auto_filter_param {
+  LE_IFX_AFL_ON = 0,
+  LE_IFX_AFL_TYPE,           /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch,
+                                4 morph, 5 DJ, 6 comb, 7 resampling, 8 notch
+                                and low-pass, 9 vowel; 0 */
+  LE_IFX_AFL_STEEP,          /* 24 dB an octave, not 12; 1 */
+  LE_IFX_AFL_MORPH_SLOPE,    /* the plain morph's: 6, 12, 24 or 48 dB, 0..3; 2 */
+  LE_IFX_AFL_CIRCUIT,        /* of types 0..4: 0 SVF, 1 DFM, 2 MS2, 3 PRD, 4 as
+                                0; 0 */
+  LE_IFX_AFL_FREQUENCY,      /* 20..20000 Hz, 10000 */
+  LE_IFX_AFL_RESONANCE,      /* 0..1, 0 */
+  LE_IFX_AFL_MORPH,          /* 0..1, 0 */
+  LE_IFX_AFL_DRIVE,          /* 0..1, up to 36 dB; 0 */
+  LE_IFX_AFL_DJ_CONTROL,     /* -1..1, 0 */
+  LE_IFX_AFL_PITCH,          /* the vowel's, -36..36 semitones, 0 */
+  LE_IFX_AFL_FORMANT,        /* from a to u, 0..1, 0 */
+  LE_IFX_AFL_LFO_AMOUNT,     /* 0..1, eight octaves; 0 */
+  LE_IFX_AFL_LFO_WAVE,       /* 0..7: sine, triangle, saw, square, ramp up,
+                                ramp down, wander, random; 0 */
+  LE_IFX_AFL_LFO_TIME,       /* 0 Hz, 1 seconds, 2 synced, 3 triplet, 4 dotted,
+                                5 sixteenths; 0 */
+  LE_IFX_AFL_LFO_HZ,         /* 0.1..60, 1 */
+  LE_IFX_AFL_LFO_SECONDS,    /* 0.1..200, 1 */
+  LE_IFX_AFL_LFO_BEATS,      /* 0..21, from 8 bars to 1/64; 4 */
+  LE_IFX_AFL_LFO_SIXTEENTHS, /* 1..64, 16 */
+  LE_IFX_AFL_LFO_PHASE,      /* the right ahead, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_OFFSET,     /* while synced, 0..360 degrees, 0 */
+  LE_IFX_AFL_LFO_SPIN_ON,    /* 0 */
+  LE_IFX_AFL_LFO_SPIN,       /* 0..0.5, 0 */
+  LE_IFX_AFL_LFO_BEND,       /* -1..1, 0 */
+  LE_IFX_AFL_LFO_SMOOTH,     /* the random wave's, 0..1, 0 */
+  LE_IFX_AFL_LFO_QUANTIZE,   /* 0 off, 1 steps a cycle, 2 a grid; 0 */
+  LE_IFX_AFL_LFO_STEPS,      /* 2..64, 8 */
+  LE_IFX_AFL_LFO_GRID,       /* -6..0, powers of 2 of a whole note; -4 */
+  LE_IFX_AFL_ENV_AMOUNT,     /* -1..1, eight octaves; 0 */
+  LE_IFX_AFL_ATTACK,         /* 0..0.1 s, 0.001 */
+  LE_IFX_AFL_HOLD,           /* 1 */
+  LE_IFX_AFL_RELEASE,        /* 0..3 s, 0.25 */
+  LE_IFX_AFL_ENV_HELD,       /* in steps, 0 */
+  LE_IFX_AFL_ENV_GRID,       /* -6..0, as LFO_GRID; -4 */
+  LE_IFX_AFL_KEY_EQ,         /* before the envelope, 0 */
+  LE_IFX_AFL_KEY_MODE,       /* 0 low shelf, 1 bell, 2 high shelf, 3 low-pass,
+                                4 band-pass, 5 high-pass; 5 */
+  LE_IFX_AFL_KEY_FREQUENCY,  /* 30..15000 Hz, 200 */
+  LE_IFX_AFL_KEY_Q,          /* 0.1..12, 0.707 */
+  LE_IFX_AFL_KEY_GAIN,       /* -15..15 dB, 0 */
+  LE_IFX_AFL_KEY_MONO,       /* 1 */
+  LE_IFX_AFL_KEY_LISTEN,     /* 0 */
+  LE_IFX_AFL_OUTPUT,         /* 0..1, 1 */
+  LE_IFX_AFL_SOFT_CLIP,      /* 0 */
+  LE_IFX_AFL_DRY_WET,        /* 0..1, 1 */
+  LE_IFX_AFL_PARAMS
+} le_ifx_auto_filter_param;
+
+/* LE_INST_FX_OLD_AUTO_FILTER's parameters: each one's range, then its default. */
+typedef enum le_ifx_old_auto_filter_param {
+  LE_IFX_OAF_ON = 0,
+  LE_IFX_OAF_TYPE,         /* 0 low-pass, 1 high-pass, 2 band-pass, 3 notch, 4
+                              morph; 0 */
+  LE_IFX_OAF_CIRCUIT,      /* of types 0 and 1: 0 clean, 1 OSR, 2 MS2, 3 SMP, 4
+                              PRD; 0 */
+  LE_IFX_OAF_OSR_CIRCUIT,  /* of the others, 0 */
+  LE_IFX_OAF_STEEP,        /* 24 dB an octave, not 12; 1 */
+  LE_IFX_OAF_CUTOFF,       /* a note, 20..135, 127 */
+  LE_IFX_OAF_LIMIT,        /* the highest note it moves to, 127..135, 135 */
+  LE_IFX_OAF_RESONANCE,    /* 0..1.25, 0 */
+  LE_IFX_OAF_MORPH,        /* 0..1, 0 */
+  LE_IFX_OAF_DRIVE,        /* 0..24 dB, 0 */
+  LE_IFX_OAF_ENV_AMOUNT,   /* -127..127 semitones, 0 */
+  LE_IFX_OAF_ATTACK,       /* 0.1..30 ms, 6 */
+  LE_IFX_OAF_RELEASE,      /* 0.1..400 ms, 200 */
+  LE_IFX_OAF_LFO_AMOUNT,   /* 0..30 semitones, 0 */
+  LE_IFX_OAF_LFO_WAVE,     /* 0..6: sine, square, triangle, saw up, saw down,
+                              random, random together; 0 */
+  LE_IFX_OAF_LFO_RATE,     /* 0.01..10 Hz, 0.11 */
+  LE_IFX_OAF_LFO_SYNC,     /* 0 */
+  LE_IFX_OAF_LFO_BEATS,    /* 0..21, from 1/64 to 8 bars; 4 */
+  LE_IFX_OAF_LFO_SPIN_ON,  /* 0 */
+  LE_IFX_OAF_LFO_SPIN,     /* 0..0.5, 0 */
+  LE_IFX_OAF_LFO_PHASE,    /* the right ahead, 0..360 degrees, 180 */
+  LE_IFX_OAF_LFO_OFFSET,   /* while synced, 0..360 degrees, 0 */
+  LE_IFX_OAF_LFO_ON,       /* 1 */
+  LE_IFX_OAF_LFO_QUANTIZE, /* moves in steps, 0 */
+  LE_IFX_OAF_LFO_GRID,     /* 0..9, from 1/32 to a bar; 2 */
+  LE_IFX_OAF_PARAMS
+} le_ifx_old_auto_filter_param;
+
+/* One band of LE_INST_FX_MULTIBAND: each one's range, then its default. */
+typedef enum le_ifx_multiband_band_param {
+  LE_IFX_MBD_BAND_GAIN = 0,    /* -24..24 dB after the dynamics, 0 */
+  LE_IFX_MBD_BAND_INPUT,       /* -24..24 dB before them, 0 */
+  LE_IFX_MBD_BAND_SOLO,        /* the bands without it are silent, 0 */
+  LE_IFX_MBD_BAND_ACTIVE,      /* its gains and dynamics, 1 */
+  LE_IFX_MBD_BAND_ABOVE,       /* -80..0 dB, -20 */
+  LE_IFX_MBD_BAND_BELOW,       /* -80..0 dB, -60 */
+  LE_IFX_MBD_BAND_ABOVE_RATIO, /* what the gain does as the level passes it: -1
+                                  holds the level there; -1..1, 0 */
+  LE_IFX_MBD_BAND_BELOW_RATIO, /* and as it falls below: 1 lifts the level to
+                                  it; -3..1, 0 */
+  LE_IFX_MBD_BAND_ATTACK,      /* 0.1..5000 ms; 50, 10 and 5 */
+  LE_IFX_MBD_BAND_RELEASE,     /* 0.1..5000 ms; 300, 200 and 100 */
+  LE_IFX_MBD_BAND_PARAMS
+} le_ifx_multiband_band_param;
+
+/* LE_INST_FX_MULTIBAND's parameters: each one's range, then its default. With
+ * one band, or two, the middle band is what is left. */
+typedef enum le_ifx_multiband_param {
+  LE_IFX_MBD_ON = 0,
+  LE_IFX_MBD_LOW_MID,   /* 30..3000 Hz, 120 */
+  LE_IFX_MBD_MID_HIGH,  /* 300..15000 Hz, 2500 */
+  LE_IFX_MBD_LOW_ON,    /* there is a low band, 1 */
+  LE_IFX_MBD_HIGH_ON,   /* a high one, 1 */
+  LE_IFX_MBD_SOFT_KNEE, /* 1 */
+  LE_IFX_MBD_PEAK,      /* follows peaks, not the power; 0 */
+  LE_IFX_MBD_OUTPUT,    /* -24..24 dB, 0 */
+  LE_IFX_MBD_AMOUNT,    /* of every gain and ratio, 0..1, 1 */
+  LE_IFX_MBD_TIME,      /* a factor on every time, 0.1..10, 1 */
+  LE_IFX_MBD_BANDS,     /* the low band's first setting, and on from it */
+  LE_IFX_MBD_PARAMS = LE_IFX_MBD_BANDS + 3 * LE_IFX_MBD_BAND_PARAMS
+} le_ifx_multiband_param;
+
+/* LE_INST_FX_GRAIN_DELAY's parameters: each one's range, then its default. */
+typedef enum le_ifx_grain_delay_param {
+  LE_IFX_GDL_ON = 0,
+  LE_IFX_GDL_FREQUENCY,    /* grains a second on each half, 1..150, 60 */
+  LE_IFX_GDL_SPRAY,        /* a random time more, up to 500 ms, 0 */
+  LE_IFX_GDL_PITCH,        /* -36..12 semitones, 0 */
+  LE_IFX_GDL_RANDOM_PITCH, /* 0..161.2 thousandths of the speed, 0 */
+  LE_IFX_GDL_FEEDBACK,     /* 0..0.95, 0 */
+  LE_IFX_GDL_DRY_WET,      /* 0..1, 1 */
+  LE_IFX_GDL_SYNC,         /* 1 */
+  LE_IFX_GDL_TIME,         /* while not synced, 1..128 ms, 40 */
+  LE_IFX_GDL_BEATS,        /* 1, 2, 3, 4, 5, 6, 8 or 16 sixteenths, 0..7; 1 */
+  LE_IFX_GDL_SWING,        /* of the synced time, -0.333..0.333, 0 */
+  LE_IFX_GDL_PARAMS
+} le_ifx_grain_delay_param;
+
+/* The most parameters any effect takes. */
+#define LE_INST_FX_MAX_PARAMS 96
+
+/* Reads the value each parameter of effect `effect` (LE_INST_FX_*) starts at
+ * into `out`: `count` floats, exactly the effect's parameter count. A pure
+ * read, from any thread. Returns LE_OK or LE_ERR_INVALID. */
+LE_EXPORT int32_t le_inst_fx_defaults(int32_t effect, float* out, int32_t count);
+
+/* A sound an effect plays, an impulse response: `frames` frames of each of
+ * `channels` (1, 2, or 4: what the left gives the left and the right, then
+ * what the right gives them), one channel after another. 0 frames: none. */
+typedef struct le_inst_fx_sound {
+  const float* samples;
+  int32_t frames;
+  int32_t channels;
+  int32_t sample_rate;
+} le_inst_fx_sound;
+
+/* Gives `slot` the `count` effects of `effects` (LE_INST_FX_*, in the order
+ * the sound passes them; 0: none), from the next block. `values` holds every
+ * effect's parameters one after another, each clamped to its range (NULL:
+ * the defaults). `sounds` holds one for each effect, copied, or is NULL when
+ * none has one; only LE_INST_FX_HYBRID takes one. They fade in over 5 ms from
+ * the effects before. Reset by configure, as the slot's instrument is.
+ * Allocates, so never from the audio thread; from one thread at a time.
+ * Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
+ * value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
+ * or LE_ERR_NOT_RUNNING before configure. */
+LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
+                                                   const int32_t* effects, int32_t count,
+                                                   const float* values,
+                                                   const le_inst_fx_sound* sounds);
+
+/* Sets every parameter of effect `index` of the slot's strip, which is an
+ * `effect` (its parameter count of them), from the next block. Returns LE_OK,
+ * LE_ERR_INVALID (a bad slot, another effect or none at `index`, NULL or a NaN
+ * value) or
+ * LE_ERR_NOT_RUNNING. */
+LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,
+                                                         int32_t index, int32_t effect,
+                                                         const float* values);
+
+/* ---- Racks (SEG-109) -------------------------------------------------------
+ * LE_INST_DEVICE_RACK plays several instruments side by side: chains, each an
+ * instrument with its own effects, that play the notes in their ranges; pads,
+ * chains that answer one key; and returns, chains that play what the others
+ * send them. A chain may hold a rack in place of an instrument.
+ *
+ * A rack is handed over whole, off the audio thread and from one thread at a
+ * time: le_engine_begin_instrument_rack, then for each chain
+ * le_engine_add_rack_chain and what it plays (its effects, its samples or
+ * wavetables with the chain's number), then
+ * le_engine_commit_instrument_rack. le_engine_set_instrument_device with
+ * LE_INST_DEVICE_RACK (which takes no values) then has the slot play it. */
+
+/* The most chains one rack holds, returns and nested chains included. */
+#define LE_INST_CHAINS_MAX 128
+/* The most returns one rack has. */
+#define LE_INST_SENDS_MAX 6
+#define LE_INST_CHOKE_GROUPS 16
+
+/* The keys or velocities `lo`..`hi` (0..127) a chain plays: at their own
+ * velocity from `fade_lo` to `fade_hi`, and softer towards the ends. */
+typedef struct le_inst_range {
+  int32_t lo, hi;
+  int32_t fade_lo, fade_hi;
+} le_inst_range;
+
+typedef struct le_inst_chain {
+  int32_t rack;      /* the chain that is the rack this is in, added before it,
+                      * or -1 for the slot's own */
+  int32_t device;    /* LE_INST_DEVICE_*, LE_INST_DEVICE_RACK for a rack of the
+                      * chains that name it, LE_INST_DEVICE_NONE for a return */
+  int32_t is_return; /* 0/1; a return is given no notes, only its rack, where
+                      * it plays and what it sends */
+  int32_t pad_note;  /* the only key a pad answers, 0..127; -1: no pad */
+  int32_t play_note; /* the note a pad plays its instrument at */
+  int32_t choke;     /* a pad silences the others of its group: 1..16, 0 none */
+  int32_t out;       /* the return it plays into, 0 the first added; -1: the
+                      * rack's sound */
+  le_inst_range key; /* of a chain that is no pad, as `velocity` */
+  le_inst_range velocity;
+  float send[LE_INST_SENDS_MAX]; /* gains to its rack's returns, in the order
+                                  * they are added: 0..4 */
+} le_inst_chain;
+
+/* Starts a rack for `slot`, dropping one begun and not committed. */
+LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot);
+
+/* Adds `chain` with its instrument's `values` (as
+ * le_engine_set_instrument_device takes them; NULL: the defaults). Returns
+ * its number, 0 or more, or an error (below). */
+LE_EXPORT int32_t le_engine_add_rack_chain(le_engine* engine, int32_t slot,
+                                           const le_inst_chain* chain, const float* values);
+
+/* The effects chain `chain` plays through, its volume and pan last, as
+ * le_engine_set_instrument_effects takes them. What it sends its returns is
+ * what comes out of them. */
+LE_EXPORT int32_t le_engine_set_rack_chain_effects(le_engine* engine, int32_t slot,
+                                                   int32_t chain, const int32_t* effects,
+                                                   int32_t count, const float* values,
+                                                   const le_inst_fx_sound* sounds);
+
+/* Hands the rack over: the audio thread takes it at the slot's next block, in
+ * place of the one before, which fades out. A rack without chains plays
+ * nothing, and lets the one before go.
+ *
+ * Each returns LE_OK, LE_ERR_INVALID (a bad slot, chain or value, no rack
+ * begun: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
+ * or LE_ERR_NOT_RUNNING before configure. */
+LE_EXPORT int32_t le_engine_commit_instrument_rack(le_engine* engine, int32_t slot);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

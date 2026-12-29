@@ -71,6 +71,15 @@ class PedalBindingKey extends Equatable {
     PedalButton.bank,
   };
 
+  /// The rear switches that keep their own job in FX mode (`FxPedals`):
+  /// Rec/Play, Stop and Undo never turn an effect on or off, so a binding on
+  /// one is refused like a binding on MODE or Bank.
+  static const Set<PedalButton> keepsItsJob = {
+    PedalButton.recPlay,
+    PedalButton.stop,
+    PedalButton.undo,
+  };
+
   /// The controls that can carry a HOLD assignment beside their press
   /// (accepted design, controls 1 and 3).
   ///
@@ -82,7 +91,7 @@ class PedalBindingKey extends Equatable {
   ///   Delaying a rhythm-sensitive command to accommodate a hold is
   ///   explicitly not approved.
   /// - Undo, Stop, MODE and Bank already carry a long-press SYSTEM gesture
-  ///   (redo, restore-all chains, the FX door, performance recording). A
+  ///   (redo, restore-all chains, the FX door, Tracks or Inputs). A
   ///   remap overrides a button's contextual default, never the system
   ///   gesture layered above it, so a second hold has nowhere to go.
   /// - Clear is the one irreversible stomp on the plate and is inert in the

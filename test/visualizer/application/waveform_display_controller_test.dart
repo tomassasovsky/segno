@@ -27,9 +27,16 @@ class _Window with LinkStreams implements MainScreenLink {
   final readouts = <PerformanceReadout>[];
 
   bool isOpen = false;
+  final highContrasts = <bool>[];
+
+  @override
+  void setHighContrast({required bool on}) => highContrasts.add(on);
 
   @override
   Future<bool> ping() async => false;
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
 
   @override
   Future<bool> showCalibrationTarget(
@@ -69,14 +76,16 @@ class _Window with LinkStreams implements MainScreenLink {
   }
 }
 
-WaveformDisplayContext _context(int cursor) => WaveformDisplayContext(
-  cursor: cursor,
-  name: 'Track ${cursor + 1}',
-  defaultName: true,
-  mode: 'record',
-  bank: 0,
-  goodbye: ReadoutGoodbye.none,
-);
+WaveformDisplayContext _context(int cursor, {bool highContrast = false}) =>
+    WaveformDisplayContext(
+      highContrast: highContrast,
+      cursor: cursor,
+      name: 'Track ${cursor + 1}',
+      defaultName: true,
+      mode: 'record',
+      bank: 0,
+      goodbye: ReadoutGoodbye.none,
+    );
 
 void main() {
   late _Looper repository;
@@ -106,6 +115,22 @@ void main() {
         window: ReadoutRepository(link: window),
         context: context ?? _context(0),
       );
+
+  test('High contrast is sent at the start and as it changes, with the '
+      'readout off', () {
+    fakeAsync((clock) {
+      final display = build(context: _context(0, highContrast: true))
+        ..start(enabled: false);
+      clock.flushMicrotasks();
+      display
+        ..updateContext(_context(1, highContrast: true))
+        ..updateContext(_context(1));
+      expect(window.highContrasts, [true, false]);
+      expect(window.readouts, isEmpty);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
 
   for (final dispose in [false, true]) {
     test('${dispose ? 'close' : 'disable'} during opening sends no frames', () {
@@ -486,11 +511,16 @@ void main() {
           Track(state: TrackState.playing),
           Track(channel: 1, muted: true),
         ],
-        transport: TransportState(currentBeat: 3, loopBars: 4, primaryTrack: 0),
+        transport: TransportState(
+          currentBeat: 3,
+          loopBars: 4,
+          loopBeats: 16,
+          primaryTrack: 0,
+        ),
       ),
     );
     when(() => repository.playhead)
-        .thenReturn(const Playhead(tracks: [0.6012, 0]));
+        .thenReturn(const Playhead(loop: 0.6012, tracks: [0.6012, 0]));
     fakeAsync((clock) {
       final display = build(
         context: const WaveformDisplayContext(
@@ -522,6 +552,7 @@ void main() {
       expect(readout.beat, 3);
       expect(readout.loopBar, 3);
       expect(readout.loopBars, 4);
+      expect(readout.loopBeats, 16);
       expect(readout.song, isFalse);
       expect(readout.songNow, -1);
       expect(readout.songNext, -1);
@@ -529,7 +560,7 @@ void main() {
       // A place that moves less than a hundredth sends nothing new.
       final pushes = window.readouts.length;
       when(() => repository.playhead)
-          .thenReturn(const Playhead(tracks: [0.6031, 0]));
+          .thenReturn(const Playhead(loop: 0.6031, tracks: [0.6031, 0]));
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes));
       unawaited(display.close());
@@ -616,6 +647,83 @@ void main() {
       );
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts.last.countInBeatsLeft, 2);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test("sends the selected track's wait and the beats it has left "
+      '(SEG-201)', () {
+    when(() => repository.playhead).thenReturn(const Playhead(loop: 0.75));
+    when(() => repository.beatsToPassEnd(0)).thenReturn(5);
+    for (final (state, wait, beats) in const [
+      (TrackState.stopped, TrackWait.start, 2),
+      (TrackState.playing, TrackWait.end, 5),
+      (TrackState.playing, TrackWait.fade, 0),
+    ]) {
+      when(() => repository.lastState).thenReturn(
+        LooperState(
+          status: const EngineStatus(sampleRate: 1000),
+          tracks: [Track(state: state, lengthFrames: 8000, wait: wait)],
+          transport: const TransportState(
+            tempoBpm: 120,
+            masterLengthFrames: 8000,
+            loopBeats: 8,
+          ),
+        ),
+      );
+      fakeAsync((clock) {
+        final display = build()..start(enabled: true);
+        clock
+          ..flushMicrotasks()
+          ..elapse(const Duration(milliseconds: 40));
+        final readout = window.readouts.last;
+        expect(readout.selected?.wait, wait.name);
+        expect(readout.waitBeatsLeft, beats, reason: wait.name);
+        unawaited(display.close());
+        clock.flushMicrotasks();
+      });
+    }
+  });
+
+  test('a 7-beat loop sends its beats and the bar that plays', () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        status: EngineStatus(sampleRate: 1000),
+        tracks: [Track(state: TrackState.playing, lengthFrames: 7000)],
+        transport: TransportState(
+          masterLengthFrames: 7000,
+          loopBeats: 7,
+          currentBeat: 2,
+          looperMode: LooperMode.song,
+        ),
+      ),
+    );
+    fakeAsync((clock) {
+      final display = build()
+        ..start(enabled: true)
+        ..updateContext(
+          const WaveformDisplayContext(
+            cursor: 0,
+            name: 'Track 1',
+            defaultName: true,
+            mode: 'record',
+            bank: 0,
+            goodbye: ReadoutGoodbye.none,
+            views: ReadoutViews(shown: [ReadoutView.time]),
+          ),
+        );
+      // Beat 3 of the first bar, then of the short last one.
+      for (final (beat, bar, left) in [(2.5, 1, 2), (6.5, 2, 1)]) {
+        when(() => repository.playhead)
+            .thenReturn(Playhead(loop: beat / 7, tracks: [beat / 7]));
+        clock.elapse(const Duration(milliseconds: 40));
+        final readout = window.readouts.last;
+        expect((readout.loopBar, readout.beat), (bar, 2));
+        expect((readout.loopBars, readout.loopBeats), (0, 7));
+        expect((readout.tracks.single.bars, readout.selected!.beats), (0, 7));
+        expect(readout.songBarsLeft, left);
+      }
       unawaited(display.close());
       clock.flushMicrotasks();
     });

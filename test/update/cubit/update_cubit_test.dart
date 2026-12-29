@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -695,6 +696,27 @@ void main() {
         verifyNever(() => settings.saveUpdateChannel(any()));
       },
     );
+
+    blocTest<UpdateCubit, UpdateState>(
+      'changes nothing when the drive does not take it',
+      seed: () => UpdateState(
+        supported: true,
+        channel: 'production',
+        phase: UpdatePhase.interrupted,
+        interrupted: _v2.version,
+      ),
+      setUp: () => when(
+        () => updates.setChannel(any()),
+      ).thenAnswer((_) async => throw const FileSystemException('drive full')),
+      build: build,
+      act: (cubit) => cubit.setExperimentalChannel(value: true),
+      expect: () => const <UpdateState>[],
+      errors: () => [isA<FileSystemException>()],
+      verify: (_) {
+        verifyNever(() => settings.saveUpdateChannel(any()));
+        verifyNever(() => updates.clearInterrupted());
+      },
+    );
   });
 
   group('load applies a saved channel', () {
@@ -703,13 +725,27 @@ void main() {
       setUp: () {
         when(() => settings.loadUpdateChannel())
             .thenAnswer((_) async => 'experimental');
-        when(() => updates.channel).thenReturn('experimental');
+        when(() => updates.channel).thenReturn('production');
         when(() => settings.loadUpdateAutoCheck())
             .thenAnswer((_) async => false);
       },
       build: build,
       act: (cubit) => cubit.load(),
       verify: (_) => verify(() => updates.setChannel('experimental')).called(1),
+    );
+
+    // Writing it again would fail on a full drive, and the page with it.
+    blocTest<UpdateCubit, UpdateState>(
+      'and leaves the one the console is on already',
+      setUp: () {
+        when(() => settings.loadUpdateChannel())
+            .thenAnswer((_) async => 'experimental');
+        when(() => settings.loadUpdateAutoCheck())
+            .thenAnswer((_) async => false);
+      },
+      build: build,
+      act: (cubit) => cubit.load(),
+      verify: (_) => verifyNever(() => updates.setChannel(any())),
     );
   });
 
@@ -758,6 +794,33 @@ void main() {
         isA<UpdateState>().having((s) => s.installInFlight, 'in flight', true),
         isA<UpdateState>().having((s) => s.installInFlight, 'in flight', false),
       ],
+    );
+  });
+
+  group('a package staged from a USB drive (SEG-187)', () {
+    blocTest<UpdateCubit, UpdateState>(
+      'names its drive, until a download replaces it',
+      setUp: () {
+        when(() => updates.stagedDrive).thenReturn(3);
+        when(() => updates.stagedVersion()).thenAnswer((_) async => _v2Number);
+        when(() => updates.downloadAndStage(_v2))
+            .thenAnswer((_) => const Stream.empty());
+      },
+      build: build,
+      act: (cubit) async {
+        usbReports.add(UsbInstallReport.staged);
+        await pumpEventQueue();
+        expect(cubit.state.phase, UpdatePhase.staged);
+        expect(cubit.state.stagedDrive, 3);
+        cubit.emit(
+          cubit.state.copyWith(phase: UpdatePhase.available, available: _v2),
+        );
+        await cubit.startDownload();
+      },
+      verify: (cubit) {
+        expect(cubit.state.phase, UpdatePhase.staged);
+        expect(cubit.state.stagedDrive, isNull);
+      },
     );
   });
 

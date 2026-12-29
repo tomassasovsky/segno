@@ -23,6 +23,7 @@ abstract final class EventLogReader {
   static const int _codeSetTrackSolo = 63;
   static const int _codePerfArmed = 315;
   static const int _codeFxTempo = 332;
+  static const int _codeLiveTrack = 337;
 
   /// Reads `<captureDir>/events.log` and returns every entry in file order
   /// (already frame-monotonic *within* each of the two producer streams,
@@ -87,6 +88,38 @@ abstract final class EventLogReader {
       }
     }
     return (clock: clock ?? 0, beat: beat ?? 0);
+  }
+
+  /// When the player heard [input] through a looper track's effects
+  /// (`LE_PLOG_LIVE_TRACK`, SEG-125): the track's channel and the frames, in
+  /// order, the last one ending with the capture at [captureFrames]. Empty
+  /// for a log from before version 28, which had no such sound.
+  static List<({int channel, int from, int to})> readHeardThrough(
+    List<RawLogEntry> entries,
+    int input,
+    int captureFrames,
+  ) {
+    final spans = <({int channel, int from, int to})>[];
+    int? channel;
+    var from = 0;
+    void change(int? to, int frame) {
+      if (to == channel) return;
+      final was = channel;
+      if (was != null && frame > from) {
+        spans.add((channel: was, from: from, to: frame));
+      }
+      channel = to;
+      from = frame;
+    }
+
+    for (final e in sortedByFrame(entries)) {
+      if (e.code != _codeLiveTrack || e.frame >= captureFrames) continue;
+      final word = e.payload.getUint32(input < 32 ? 8 : 12, Endian.little);
+      final through = word & (1 << (input % 32)) != 0;
+      change(through ? e.payload.getInt32(0, Endian.little) : null, e.frame);
+    }
+    change(null, captureFrames);
+    return spans;
   }
 
   /// Extracts lane [lane] of channel [channel]'s volume and audibility from

@@ -34,9 +34,13 @@ class ReadoutSelectedTrackView extends StatelessWidget {
         bars: selected?.captureCount?.ofBars ?? selected?.bars ?? 0,
         state: readoutMeterStateOf(selected),
         look: selected == null
-            ? WaveformLook.readout
-            : WaveformLook.readout.withColor(
-                readoutStateLookOf(l10n, selected).color,
+            ? WaveformLook.readout(context)
+            : WaveformLook.readout(context).withColor(
+                readoutStateLookOf(
+                  context.readoutPalette,
+                  l10n,
+                  selected,
+                ).color,
               ),
         semanticLabel: selected == null
             ? l10n.a11yReadoutNoTrack
@@ -76,11 +80,11 @@ class _Header extends StatelessWidget {
         child: AppText(
           l10n.a11yReadoutNoTrack,
           key: const Key('console_readout_noTrack'),
-          style: readoutText(50, color: ReadoutPalette.faint),
+          style: readoutText(context, 50, color: context.readoutPalette.faint),
         ),
       );
     }
-    final look = readoutStateLookOf(l10n, track);
+    final look = readoutStateLookOf(context.readoutPalette, l10n, track);
     final length = readoutTrackLength(l10n, track);
     return Row(
       spacing: 18,
@@ -89,8 +93,9 @@ class _Header extends StatelessWidget {
           '${track.channel + 1}',
           key: const Key('console_readout_number'),
           style: readoutText(
+            context,
             50,
-            color: ReadoutPalette.faint,
+            color: context.readoutPalette.faint,
             weight: FontWeight.w700,
           ),
         ),
@@ -103,6 +108,7 @@ class _Header extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: readoutText(
+              context,
               50,
               weight: FontWeight.w700,
               letterSpacing: -0.5,
@@ -112,13 +118,18 @@ class _Header extends StatelessWidget {
         AppText(
           look.word,
           key: const Key('console_readout_state'),
-          style: readoutText(34, color: look.color, weight: FontWeight.w700),
+          style: readoutText(
+            context,
+            34,
+            color: look.color,
+            weight: FontWeight.w700,
+          ),
         ),
         if (length != null)
           AppText(
             length,
             key: const Key('console_readout_bars'),
-            style: readoutText(34, color: StagePalette.muted),
+            style: readoutText(context, 34, color: context.stagePalette.muted),
           ),
       ],
     );

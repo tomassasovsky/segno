@@ -44,6 +44,7 @@ import 'package:segno_engine/segno_engine.dart'
         RecordStartEditKind,
         RecordTiming,
         ReopenOutcome,
+        SpeedFactor,
         TempoSource,
         TrackEffect,
         TrackEffectType,
@@ -264,9 +265,15 @@ class _RefusingLaneMuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => refuseMute && muted
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _RefusingMonitorMuteEngine extends FakeAudioEngine {
@@ -687,6 +694,45 @@ void main() {
 
       engine.nextSnapshot = _pendingSnapshot(pending: false, trigger: -1);
       expect(buildRepo().state.track.pendingTrigger, isNull);
+    });
+
+    group('readLoopNotes', () {
+      TrackSnapshot track(le.TrackState state, {int length = 96000}) =>
+          TrackSnapshot(
+            state: state,
+            volume: 0.8,
+            muted: false,
+            lengthFrames: length,
+            undoDepth: 0,
+            rms: 0,
+            peak: 0,
+          );
+
+      test('pairs where each note was played with where it is heard, and says '
+          'when they are not known yet (SEG-306)', () {
+        engine.nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [track(le.TrackState.playing)],
+        );
+        final repo = buildRepo();
+        engine.loopNotes = Float32List.fromList([0.25, 0.5, 0.75, 0.625]);
+        expect(repo.readLoopNotes(0), const [
+          LoopNote(played: 0.25, heard: 0.5),
+          LoopNote(played: 0.75, heard: 0.625),
+        ]);
+        engine.loopNotes = null;
+        expect(repo.readLoopNotes(0), isNull);
+      });
+
+      test('asks the engine nothing for a track with no finished loop', () {
+        engine.nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [track(le.TrackState.recording), const TrackSnapshot.empty()],
+        );
+        final repo = buildRepo();
+        for (final channel in [0, 1, 9]) {
+          expect(repo.readLoopNotes(channel), isEmpty);
+        }
+        expect(engine.calls, isNot(contains('readLoopNotes')));
+      });
     });
 
     group('readTrackWaveform', () {
@@ -1433,6 +1479,14 @@ void main() {
           expect(engine.lastChannel, 2);
         });
 
+        test("an Undo of the track's own history leaves the clear", () {
+          final repo = clearedTrackTwo();
+          expect(repo.undo(channel: 2, restoresClear: false), EngineResult.ok);
+          expect(calls('undo'), 1);
+          expect(engine.lastChannel, 2);
+          expect(repo.state.undoableClear, UndoableClear.track);
+        });
+
         test('the state says so, for every surface that shows Undo', () {
           final repo = clearedTrackTwo();
           expect(repo.state.undoableClear, UndoableClear.track);
@@ -1508,6 +1562,32 @@ void main() {
           // The rig comes back from a cleared track.
           repo.undo(channel: 1);
           expect(engine.undoChannels, [2, 0, 1]);
+        });
+
+        test('the state says which Undo and Redo change more than their own '
+            'track (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()..clearAll([0, 1]);
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.redoableClearAll, isEmpty);
+          repo.undo(channel: 1);
+          engine.redoReclearsChannels = {0, 1};
+          expect(repo.state.undoIsTrackOnly(0), isTrue);
+          expect(repo.state.redoableClearAll, {0, 1});
+          repo.redo(channel: 1);
+          expect(repo.state.redoableClearAll, isEmpty);
+        });
+
+        test("an older restore point of a track's own does not make the last "
+            'clear its own (SEG-167)', () {
+          engine.undoRestoresClearChannels = {0, 1};
+          final repo = rigOfThree()
+            ..clear()
+            ..clear(channel: 1);
+          engine.nextSnapshot = rig([cleared, cleared, take()]);
+          expect(repo.state.undoableClearTracks, {1});
+          expect(repo.state.undoIsTrackOnly(0), isFalse);
+          expect(repo.state.undoIsTrackOnly(1), isTrue);
         });
 
         test('a track clear leaves an undone Clear all its grouped Redo', () {
@@ -2462,6 +2542,32 @@ void main() {
   });
 
   group('looperState stream', () {
+    test('a state published as a listener subscribes reaches it', () async {
+      // The listener kept the state it was handed until the next change, so
+      // the pedals saw an empty rig and Clear all refused (SEG-294).
+      engine.nextSnapshot = _playingTracksSnapshot(0);
+      final repo = buildRepo();
+      addTearDown(repo.dispose);
+      final first = repo.looperState.listen((_) {});
+      addTearDown(first.cancel);
+      await Future<void>.delayed(Duration.zero);
+
+      final states = <LooperState>[];
+      final late = repo.looperState.listen(states.add);
+      addTearDown(late.cancel);
+      engine.nextSnapshot = _playingTracksSnapshot(3);
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        [
+          for (final state in states)
+            state.tracks.where((track) => track.hasContent).length,
+        ],
+        [0, 3],
+      );
+    });
+
     test(
       'a level-only poll moves the meters and leaves the state alone',
       () async {
@@ -2472,8 +2578,9 @@ void main() {
         addTearDown(repo.dispose);
         final states = <LooperState>[];
         final levels = <MeterLevels>[];
-        final stateSub = repo.looperState.listen(states.add);
+        // The levels first: the state's first listener starts the poll.
         final levelSub = repo.meterLevels.listen(levels.add);
+        final stateSub = repo.looperState.listen(states.add);
         addTearDown(stateSub.cancel);
         addTearDown(levelSub.cancel);
         await Future<void>.delayed(Duration.zero);
@@ -2501,8 +2608,9 @@ void main() {
       addTearDown(repo.dispose);
       final states = <LooperState>[];
       final playheads = <Playhead>[];
-      final stateSub = repo.looperState.listen(states.add);
+      // The playheads first: the state's first listener starts the poll.
       final playheadSub = repo.playheads.listen(playheads.add);
+      final stateSub = repo.looperState.listen(states.add);
       addTearDown(stateSub.cancel);
       addTearDown(playheadSub.cancel);
       await Future<void>.delayed(Duration.zero);
@@ -2517,6 +2625,7 @@ void main() {
 
       expect(states, hasLength(1));
       expect(playheads.map((p) => p.track(0)), [0.25, 0.5]);
+      expect(playheads.map((p) => p.loop), [0.25, 0.5]);
       expect(repo.playhead.track(0), 0.5);
       expect(repo.playhead.track(99), 0, reason: 'no such track');
     });
@@ -2545,6 +2654,35 @@ void main() {
 
       expect(order, ['state', 'playhead']);
     });
+
+    test(
+      'a state published between polls brings its playhead with it',
+      () async {
+        engine.nextSnapshot = _playingAt(24000);
+        final repo = buildRepo();
+        addTearDown(repo.dispose);
+        final sub = repo.looperState.listen((_) {});
+        addTearDown(sub.cancel);
+        await Future<void>.delayed(Duration.zero);
+
+        // A take toward a target has begun when an edit republishes the state.
+        engine.nextSnapshot = _playingAt(
+          2000,
+          state: le.TrackState.recording,
+          lengthFrames: 2000,
+          captureFrames: 2000,
+          captureTargetFrames: 8000,
+          masterLengthFrames: 0,
+        );
+        repo.setTimeSignature(3, 4);
+
+        expect(repo.lastState.tracks.first.state, TrackState.recording);
+        expect(
+          repo.playhead.capture(0),
+          const TakeCapture(frames: 2000, targetFrames: 8000),
+        );
+      },
+    );
 
     test('the playhead reads 0 for a first take with no target and an '
         'empty track', () async {
@@ -2618,6 +2756,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(repo.playhead.track(0), 0.75);
+      expect(
+        repo.playhead.capture(0),
+        const TakeCapture(
+          frames: 24000,
+          targetFrames: 96000,
+          loopFrames: 96000,
+          placeFrames: 72000,
+        ),
+      );
 
       // Toward a target the take wraps at it.
       engine.nextSnapshot = _playingAt(
@@ -3291,6 +3438,17 @@ void main() {
       repo.startEngine(const EngineConfig());
       expect(engine.lastRecDub, isTrue);
       expect(engine.lastAutoRecord, isTrue);
+    });
+
+    test('the take snap is remembered and re-applied on start', () {
+      final repo = buildRepo();
+      expect(repo.setTakeSnap(enabled: true), EngineResult.ok);
+      expect(engine.lastTakeSnap, isNull); // not running yet
+
+      repo.startEngine(const EngineConfig());
+      expect(engine.lastTakeSnap, isTrue);
+      expect(repo.setTakeSnap(enabled: false), EngineResult.ok);
+      expect(engine.lastTakeSnap, isFalse);
     });
 
     test('setMasterGain is deferred until running, then re-applied', () {
@@ -6846,6 +7004,15 @@ void main() {
       expect(engine.lastCrownedChannel, 2);
     });
 
+    test('timingTrackGate is the engine answer, and open while stopped', () {
+      final repo = buildRepo();
+      engine.timingTrackGates[1] = le.LooperModeGate.spans;
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.open);
+      repo.startEngine(const EngineConfig());
+      expect(repo.timingTrackGate(channel: 0), LooperModeGate.open);
+      expect(repo.timingTrackGate(channel: 1), LooperModeGate.spans);
+    });
+
     test('crownPrimary applies immediately while running', () {
       buildRepo()
         ..startEngine(const EngineConfig())
@@ -6883,6 +7050,24 @@ void main() {
     test('a never-crowned track does not push crownPrimary on start', () {
       buildRepo().startEngine(const EngineConfig());
       expect(engine.lastCrownedChannel, isNull);
+    });
+
+    test('setRhythmTracks reaches the engine, the state and every later start '
+        '(SEG-203)', () {
+      final repo = buildRepo();
+      expect(repo.state.transport.rhythmTracks, {0});
+      expect(repo.setRhythmTracks({0, 2}), EngineResult.ok);
+      expect(engine.lastRhythmMask, 0x5);
+
+      engine.lastRhythmMask = null;
+      repo.startEngine(const EngineConfig());
+      expect(engine.lastRhythmMask, 0x5);
+      expect(repo.state.transport.rhythmTracks, {0, 2});
+
+      expect(repo.setRhythmTracks({8}), EngineResult.invalid);
+      expect(engine.lastRhythmMask, 0x5);
+      expect(repo.setRhythmTracks({}), EngineResult.ok);
+      expect(engine.lastRhythmMask, 0);
     });
 
     test('setOneShot is deferred until running, then re-applied', () {
@@ -7125,11 +7310,13 @@ void main() {
       int inputChannel = 0,
       bool reversed = false,
       int anchorLap = 0,
+      int transposeSemitones = 0,
     }) => SessionRigTrack(
       fadeAmount: 1,
       reversed: reversed,
       channel: channel,
       anchorLap: anchorLap,
+      transposeSemitones: transposeSemitones,
       lanes: [
         SessionRigLane(
           lane: 0,
@@ -7225,6 +7412,103 @@ void main() {
       );
       expect(repo.state.tracks[0].state, TrackState.empty);
       expect(repo.state.tracks[0].reversed, isFalse);
+    });
+
+    test('the pitches are installed before the commit and the speed after '
+        'it; a refused pitch fails the load before it commits', () async {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      final pcm = Float32List.fromList([1, 1, 1, 1]);
+      SessionRig rig(SpeedFactor speed) => SessionRig(
+        baseLengthFrames: 4,
+        speed: speed,
+        transposeBypass: true,
+        tracks: [rigTrack(0, pcm), rigTrack(1, pcm, transposeSemitones: -7)],
+      );
+      await repo.applySession(
+        rig(SpeedFactor.half),
+        clearPollInterval: Duration.zero,
+      );
+      expect(engine.lastTransposeBypass, isTrue);
+      expect(engine.installedTransposes, {1: -7});
+      expect(repo.state.tracks[1].transpose.stored, -7);
+      expect(engine.lastSpeed, le.SpeedFactor.half);
+
+      engine
+        ..lastSpeed = null
+        ..lastTransposeBypass = null
+        ..transposeResult = le.EngineResult.notReady;
+      await expectLater(
+        repo.applySession(
+          rig(SpeedFactor.twice),
+          clearPollInterval: Duration.zero,
+        ),
+        throwsStateError,
+      );
+      expect(
+        engine.calls.where((call) => call == 'commitSession'),
+        hasLength(1),
+      );
+      expect(engine.lastSpeed, isNull);
+      // The bypass comes last, so the failed load asked for none.
+      expect(engine.lastTransposeBypass, isNull);
+    });
+
+    test('an empty rig starts without the bypass a reopen kept', () {
+      engine.nextSnapshot = clearedSnapshot().copyWith(transposeBypass: true);
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      expect(engine.lastTransposeBypass, isFalse);
+    });
+
+    test('a rig with a take keeps the bypass a reopen kept', () {
+      engine.nextSnapshot = _playingSnapshot.copyWith(transposeBypass: true);
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      expect(engine.lastTransposeBypass, isNull);
+    });
+
+    test('the Quantize bypass a reopen kept goes with the last take and '
+        'stays with one (SEG-306)', () {
+      engine.nextSnapshot = clearedSnapshot().copyWith(
+        loopQuantizeBypass: true,
+      );
+      final empty = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(empty.dispose);
+      expect(engine.settingCalls, [
+        (kind: 'quantizeBypass', channel: null, value: false),
+      ]);
+      expect(engine.lastTransposeBypass, isNull);
+
+      engine.settingCalls.clear();
+      engine.nextSnapshot = _playingSnapshot.copyWith(loopQuantizeBypass: true);
+      final playing = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(playing.dispose);
+      expect(engine.settingCalls, isEmpty);
+    });
+
+    test('a pitch past an octave is refused before the rig is cleared', () {
+      engine.nextSnapshot = clearedSnapshot();
+      final repo = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(repo.dispose);
+      expect(
+        repo.applySession(
+          SessionRig(
+            baseLengthFrames: 4,
+            tracks: [
+              rigTrack(
+                0,
+                Float32List.fromList([1, 1, 1, 1]),
+                transposeSemitones: 13,
+              ),
+            ],
+          ),
+          clearPollInterval: Duration.zero,
+        ),
+        throwsStateError,
+      );
+      expect(engine.calls, isNot(contains('clear')));
     });
 
     test(
@@ -7605,12 +7889,14 @@ void main() {
           ],
           looperMode: LooperMode.band,
           primaryTrack: 1,
+          rhythmTracks: const {1, 2, 8},
         ),
         clearPollInterval: Duration.zero,
       );
 
       expect(engine.lastLooperMode, le.LooperMode.band);
       expect(engine.lastCrownedChannel, 1);
+      expect(engine.lastRhythmMask, 0x6);
     });
 
     test('pushes the looper mode BEFORE any content is imported, so a '
@@ -9448,7 +9734,8 @@ void main() {
       );
     });
 
-    test('survives persist and restore through the envelope', () {
+    test('survives persist and restore through the envelope, without the '
+        'level', () {
       final restored = decodeFxChain(
         encodeFxChain(
           FxChainEnvelope(
@@ -9458,7 +9745,7 @@ void main() {
           ),
         ),
       );
-      expect(restored.entries.single.channels, channels);
+      expect(restored.entries.single.channels, channels.copyWith(level: 1));
     });
   });
 

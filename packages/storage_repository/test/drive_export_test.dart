@@ -585,10 +585,11 @@ void main() {
     }
 
     test('a cancel after the last file still leaves nothing', () async {
+      // Asked before each of the three files and before its write.
       var asked = 0;
 
       await expectLater(
-        run(package(), cancelled: () => ++asked > 3),
+        run(package(), cancelled: () => ++asked > 6),
         throwsA(isA<DriveExportCancelled>()),
       );
 

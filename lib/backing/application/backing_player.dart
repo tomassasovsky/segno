@@ -11,10 +11,12 @@ enum UseAsBackingOutcome {
   /// The file is prepared, selected and loaded, stopped.
   loaded,
 
-  /// Another file is playing: nothing changed until the performer confirms.
+  /// A file is playing: nothing is loaded until the performer confirms.
   needsConfirm,
 
-  /// The load was refused; the reason is in [BackingState.failure].
+  /// The file is prepared and selected, not loaded: the load was refused,
+  /// with the reason in [BackingState.failure], or something played, stopped
+  /// or loaded meanwhile.
   refused,
 }
 
@@ -65,14 +67,24 @@ class BackingPlayer {
 
   // ---- the prepared list ----
 
+  /// Copies the file at [path] into the backing player's store as [name].
+  /// Throws a [BackingFailure].
+  Future<BackingAsset> importFile(String path, {required String name}) =>
+      _repository.store.import(path, name: name);
+
   /// Adds [asset] to the end of the prepared list; already prepared, it
-  /// stays where it is. Selects it.
-  Future<void> addToPrepared(BackingAsset asset) async {
+  /// stays where it is. Selects it, unless [select] is false.
+  Future<void> addToPrepared(BackingAsset asset, {bool select = true}) async {
     final item = BackingItem(digest: asset.digest, name: asset.name);
     final prepared = _state.prepared.any((i) => i.digest == asset.digest)
         ? _state.prepared
         : [..._state.prepared, item];
-    _emit(_state.copyWith(prepared: prepared, selected: asset.digest));
+    _emit(
+      _state.copyWith(
+        prepared: prepared,
+        selected: select ? asset.digest : null,
+      ),
+    );
     await _refreshMissing();
     await _restage();
   }
@@ -100,15 +112,10 @@ class BackingPlayer {
     await _restage();
   }
 
-  /// Moves [digest] one place up; the selection stays on the same file.
-  Future<void> moveUp(String digest) => _move(digest, -1);
-
-  /// Moves [digest] one place down; the selection stays on the same file.
-  Future<void> moveDown(String digest) => _move(digest, 1);
-
-  Future<void> _move(String digest, int by) async {
+  /// Moves [digest] to place [to] of the list; the selection stays on the
+  /// same file.
+  Future<void> move(String digest, int to) async {
     final from = _indexOf(digest);
-    final to = from + by;
     if (from < 0 || to < 0 || to >= _state.prepared.length) return;
     final prepared = [..._state.prepared];
     final item = prepared.removeAt(from);
@@ -136,7 +143,7 @@ class BackingPlayer {
       if (_repository.state.playing) {
         _repository.pause();
       } else {
-        _repository.play();
+        await _repository.play();
       }
       return;
     }
@@ -149,8 +156,25 @@ class BackingPlayer {
   /// Stops and rewinds; a `Play selected` decode in progress is dropped.
   void stop() => _repository.stop();
 
+  /// Plays the loaded file from its start, also once it is off the prepared
+  /// list, and selects it when it is on it.
+  Future<void> restart() async {
+    final loaded = _state.loaded;
+    if (loaded == null) return;
+    select(loaded.digest);
+    if (_repository.state.loaded == null) {
+      await _load(loaded, play: true);
+      return;
+    }
+    _repository.seek(Duration.zero);
+    if (!_repository.state.playing) await _repository.play();
+  }
+
   /// Seeks the loaded file, playing or paused as it was.
   void seek(Duration position) => _repository.seek(position);
+
+  /// Moves the loaded file by [offset], playing or paused as it was.
+  void seekBy(Duration offset) => _repository.seekBy(offset);
 
   /// Clear backing: unloads; the prepared list stays. The confirmation is
   /// the surface's.
@@ -159,31 +183,49 @@ class BackingPlayer {
     _emit(_state.copyWith(clearLoaded: true));
   }
 
-  /// Use as backing: prepares [asset] and loads it, stopped. While another
-  /// file plays it does nothing until called again with [confirmed].
+  /// Use as backing: prepares [asset] and loads it, stopped. While a file
+  /// plays it does nothing, unless that file is [replacing], the one the
+  /// performer agreed to stop. A file that begins to play before the load is
+  /// done goes on, still selected.
   Future<UseAsBackingOutcome> useAsBacking(
     BackingAsset asset, {
-    bool confirmed = false,
+    String? replacing,
   }) async {
-    final other =
-        _repository.state.playing && _state.loaded?.digest != asset.digest;
-    if (other && !confirmed) return UseAsBackingOutcome.needsConfirm;
-    await addToPrepared(asset);
+    bool free() {
+      final player = _repository.state;
+      return !player.playing ||
+          (replacing != null && player.loaded == replacing);
+    }
+
+    if (!free()) return UseAsBackingOutcome.needsConfirm;
+    await addToPrepared(asset, select: false);
+    if (!free()) return UseAsBackingOutcome.needsConfirm;
+    select(asset.digest);
     final ok = await _load(
       BackingItem(digest: asset.digest, name: asset.name),
       play: false,
+      stillWanted: free,
     );
     return ok ? UseAsBackingOutcome.loaded : UseAsBackingOutcome.refused;
   }
 
-  Future<bool> _load(BackingItem item, {required bool play}) async {
+  Future<bool> _load(
+    BackingItem item, {
+    required bool play,
+    bool Function()? stillWanted,
+  }) async {
     // The staged Next belongs to the outgoing file: release it before the
     // decode, so at most the loaded file and the new one are resident.
     if (_repository.state.staged != null || _staging != null) {
       _staging = null;
       await _repository.stageNext(null);
     }
-    final ok = await _repository.load(item.digest, play: play, name: item.name);
+    final ok = await _repository.load(
+      item.digest,
+      play: play,
+      name: item.name,
+      stillWanted: stillWanted,
+    );
     if (ok) _emit(_state.copyWith(loaded: item));
     await _restage();
     return ok;
@@ -344,12 +386,16 @@ class BackingPlayer {
       ),
     );
     await _refreshMissing(also: loaded);
+    final refusals = _state.failureCount;
     if (loaded == null) {
       clear();
     } else if (_repository.state.loaded == loaded.digest) {
       _emit(_state.copyWith(loaded: loaded));
       await _restage();
-    } else if (!await _load(loaded, play: false)) {
+    } else if (!await _load(loaded, play: false) &&
+        // Every refusal is counted. With none, a later command took the
+        // load's place, and what it did stands.
+        _state.failureCount != refusals) {
       // Keep the session's reference to it, as a Missing one, so the next
       // Save still names it (D9: never dropped silently; review of P5, L1).
       _repository.clear();
@@ -395,7 +441,7 @@ class BackingPlayer {
   }
 
   /// Marks every prepared item (and [also]) whose asset is absent or
-  /// unusable as Missing.
+  /// unusable as Missing, and notes each usable file's length.
   Future<void> _refreshMissing({BackingItem? also}) async {
     List<BackingAsset> assets;
     try {
@@ -412,6 +458,14 @@ class BackingPlayer {
         missing: {
           for (final item in [?also, ..._state.prepared])
             if (!usable.contains(item.digest)) item.digest,
+        },
+        lengths: {
+          for (final asset in assets)
+            if (asset.available)
+              asset.digest: Duration(
+                microseconds: (asset.seconds * Duration.microsecondsPerSecond)
+                    .round(),
+              ),
         },
       ),
     );

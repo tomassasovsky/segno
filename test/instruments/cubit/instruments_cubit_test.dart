@@ -78,13 +78,15 @@ void main() {
   int sounding() =>
       rig.engine.snapshot().instruments.voices.reduce((a, b) => a + b);
 
-  group('Listen while adding saves nothing', () {
-    test('it plays the pick as a new instrument; Cancel discards it', () async {
-      cubit
-        ..openAdd()
-        ..toggleListen();
+  group('Listening while adding saves nothing', () {
+    test('the keys play the pick as a new instrument; Cancel discards '
+        'it', () async {
+      cubit.openAdd();
       expect(cubit.state.dialog!.listening, isTrue);
       expect(rig.instruments.newAuditionSlot, 0);
+      expect(sounding(), 0);
+      cubit.press(1, 60);
+      expect(cubit.state.held, {1: 60});
       expect(sounding(), 1);
       // Heard live in the engine alone: the looper holds no monitor.
       expect(
@@ -96,13 +98,13 @@ void main() {
       expect(cubit.state.instruments, isEmpty);
       expect(rig.stored.instruments, isEmpty);
       expect(rig.store.values.containsKey('instruments.working_copy'), isFalse);
-      // Picking another sound stops the audition.
+      // Picking another sound stops the notes and listens to that one.
       cubit.pickSound('piano');
-      expect(cubit.state.dialog!.listening, isFalse);
-      expect(rig.instruments.newAuditionSlot, isNull);
-      cubit
-        ..toggleListen()
-        ..cancelDialog();
+      expect(cubit.state.held, isEmpty);
+      expect(sounding(), 0);
+      expect(cubit.state.dialog!.listening, isTrue);
+      expect(rig.instruments.newAuditionSlot, 0);
+      cubit.cancelDialog();
       expect(cubit.state.dialog, isNull);
       expect(rig.instruments.newAuditionSlot, isNull);
       expect(sounding(), 0);
@@ -111,31 +113,15 @@ void main() {
       expect(rig.stored.instruments, isEmpty);
     });
 
-    test('two quick taps start and stop it', () async {
+    test('Add after listening adds the pick once, through the normal '
+        'add', () async {
       cubit
         ..openAdd()
-        ..toggleListen()
-        ..toggleListen();
-      expect(cubit.state.dialog!.listening, isFalse);
-      expect(rig.instruments.newAuditionSlot, isNull);
-      expect(sounding(), 0);
-      await settle();
-      expect(rig.stored.instruments, isEmpty);
-    });
-
-    test('Add instrument after Listen adds the pick once, through the '
-        'normal add', () async {
-      cubit
-        ..openAdd()
-        ..toggleListen()
-        ..pickSound('piano')
-        ..toggleListen();
+        ..pickSound('piano');
       final adding = cubit.confirmDialog(name: 'Grand piano');
       expect(rig.instruments.newAuditionSlot, isNull);
-      // Add instrument again, and Listen, while the add runs: ignored.
-      cubit
-        ..openAdd()
-        ..toggleListen();
+      // Add instrument again while the add runs: ignored.
+      cubit.openAdd();
       expect(cubit.state.dialog, isNull);
       expect(cubit.state.saving, isTrue);
       await adding;
@@ -151,9 +137,7 @@ void main() {
 
     test('closing the page ends it, and an add already started is the only '
         'instrument', () async {
-      cubit
-        ..openAdd()
-        ..toggleListen();
+      cubit.openAdd();
       final adding = cubit.confirmDialog(name: 'Electric keys');
       await cubit.close();
       await adding;
@@ -161,8 +145,7 @@ void main() {
       expect(rig.stored.instruments, hasLength(1));
       expect(rig.instruments.newAuditionSlot, isNull);
       cubit = InstrumentsCubit(settings: rig.settings, midi: rig.midi)
-        ..openAdd()
-        ..toggleListen();
+        ..openAdd();
       expect(rig.instruments.newAuditionSlot, 1);
       await cubit.close();
       expect(rig.instruments.newAuditionSlot, isNull);
@@ -182,24 +165,27 @@ void main() {
     expect(sounding(), 0);
     cubit
       ..openAdd()
-      ..toggleListen();
+      ..press(2, 60);
     expect(sounding(), 1);
     cubit.pause();
     expect(cubit.state.dialog!.listening, isFalse);
     expect(rig.instruments.newAuditionSlot, isNull);
     expect(sounding(), 0);
+    // Picking the same sound again listens again.
+    cubit.pickSound(cubit.state.dialog!.choice!);
+    expect(cubit.state.dialog!.listening, isTrue);
+    cubit.press(2, 60);
+    expect(sounding(), 1);
     cubit.cancelDialog();
   });
 
-  test('Listen on an instrument is not saved; Cancel restores, Use sound '
+  test('Listening on an instrument is not saved; Cancel restores, Use sound '
       'commits', () async {
     final id = await addKeys();
     cubit.openChooseSound();
     expect(cubit.state.dialog!.targetId, id);
     expect(cubit.state.dialog!.choice, 'keys');
-    cubit
-      ..pickSound('clav')
-      ..toggleListen();
+    cubit.pickSound('clav');
     expect(
       rig.instruments.state.auditions[id],
       PatchSound(id: 'clav', params: rig.instruments.soundDefaults('clav')!),
@@ -414,8 +400,8 @@ void main() {
       ..openChooseSound();
     expect(cubit.state.dialog!.choice, isNull);
     expect(cubit.state.dialog!.family, SoundFamily.keys);
-    // Nothing to audition or use until a pick.
-    cubit.toggleListen();
+    // Nothing to listen to or use until a pick.
+    expect(cubit.state.dialog!.listening, isFalse);
     await cubit.confirmDialog(name: 'x');
     expect(cubit.state.dialog, isNotNull);
   });
@@ -436,7 +422,7 @@ void main() {
   });
 
   test(
-    'Listen says the free slots hold recorded material, as Add does',
+    'listening says the free slots hold recorded material, as Add does',
     () async {
       await addKeys();
       await rig.routeFirstLane(0, 32);
@@ -448,9 +434,7 @@ void main() {
         await addKeys();
       }
       expect(rig.stored.tombstones, hasLength(1));
-      cubit
-        ..openAdd()
-        ..toggleListen();
+      cubit.openAdd();
       expect(cubit.state.notice, InstrumentsNotice.tombstoned);
       expect(cubit.state.dialog!.listening, isFalse);
       await cubit.confirmDialog(name: 'Electric keys');
@@ -459,11 +443,9 @@ void main() {
     },
   );
 
-  test('Listen says so when the sound cannot be played', () async {
+  test('listening says so when the sound cannot be played', () async {
     rig.looperEngine.monitorMuteResult = le.EngineResult.invalid;
-    cubit
-      ..openAdd()
-      ..toggleListen();
+    cubit.openAdd();
     expect(cubit.state.notice, InstrumentsNotice.auditionFailed);
     expect(cubit.state.dialog!.listening, isFalse);
     expect(sounding(), 0);
@@ -474,7 +456,7 @@ void main() {
   test('a session recall under the dialog ends the audition', () async {
     cubit
       ..openAdd()
-      ..toggleListen();
+      ..press(1, 60);
     expect(sounding(), 1);
     await rig.settings.owner.runExclusive(
       () => rig.settings.installSession(
@@ -505,10 +487,9 @@ void main() {
     await cubit.confirmDialog(name: 'Electric keys');
     await settle();
     expect(cubit.state.notice, InstrumentsNotice.full);
-    cubit
-      ..openAdd()
-      ..toggleListen();
-    expect(cubit.state.noticeSerial, 2);
+    cubit.openAdd();
+    // Opening Add tells it once, and confirming again.
+    expect(cubit.state.noticeSerial, 3);
     expect(cubit.state.notice, InstrumentsNotice.full);
     cubit.cancelDialog();
   });
@@ -537,7 +518,11 @@ void main() {
     setUp(() async {
       drift = rig.instruments.parametersOfDevice('Drift');
       drives = StreamController<List<DrivePresets>>();
-      library = fixtureLibrary(drift, penLibrary(), drives: drives.stream);
+      library = fixtureLibrary(drift, [
+        ...penLibrary(),
+        ...rackPresets,
+        const FixturePreset('Amber Pad', shift: 0.4),
+      ], drives: drives.stream);
       drives.add([stageKit]);
       while (library.library.scanning || library.library.devices.isEmpty) {
         await settle();
@@ -569,6 +554,31 @@ void main() {
         ..cancelDialog();
     });
 
+    test('a saved sound joins its device in a Saved folder, and is picked '
+        'and heard like a preset', () async {
+      const sound = AbletonSound(
+        device: 'Drift',
+        presetName: 'My pad',
+        values: {},
+      );
+      expect(
+        await rig.settings.saveSound(name: 'My pad', sound: sound),
+        isTrue,
+      );
+      await settle();
+      final saved = ableton.state.ableton!.byDevice('Drift')!.folders.first;
+      expect(saved.saved, isTrue);
+      final entry = saved.presets.single;
+      expect(entry.name, 'My pad');
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: saved.name)
+        ..pickPreset(entry.path);
+      expect(ableton.state.dialogSound, entry.sound);
+      ableton.cancelDialog();
+    });
+
     test('device, folder, preset; Listen and Add play the preset', () async {
       expect(ableton.state.ableton!.devices.first.device, 'UltraAnalog');
       ableton
@@ -590,7 +600,6 @@ void main() {
       final glassSub = driftSoundOf(drift, bassPresets[2]);
       expect(ableton.state.pickedPreset!.name, 'Glass Sub');
       expect(ableton.state.dialogSound, glassSub);
-      ableton.toggleListen();
       expect(ableton.state.dialog!.listening, isTrue);
       expect(rig.instruments.newAuditionSlot, isNotNull);
       // Moving away stops the audition.
@@ -606,6 +615,30 @@ void main() {
       expect(added.name, 'Glass Sub');
     });
 
+    test('a refused Listen on an instrument goes back to the sound it '
+        'plays', () async {
+      final id = await addKeys();
+      ableton
+        ..select(id)
+        ..openChooseSound()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass');
+      rig.instruments.refuseListen = true;
+      ableton.pickPreset(path('Glass Sub'));
+      expect(ableton.state.notice, InstrumentsNotice.auditionFailed);
+      expect(rig.instruments.state.auditions, isEmpty);
+      // The page shows the instrument's own sound picked again, so the
+      // keys it draws suit what still plays.
+      expect(ableton.state.dialog!.ableton, isNull);
+      expect(ableton.state.dialog!.choice, 'keys');
+      expect(
+        ableton.state.dialogSound,
+        PatchSound(id: 'keys', params: rig.instruments.soundDefaults('keys')!),
+      );
+      rig.instruments.refuseListen = false;
+      ableton.cancelDialog();
+    });
+
     test('an unplayable preset can be picked, but not heard or added', () {
       ableton
         ..openAdd()
@@ -617,7 +650,6 @@ void main() {
         PresetUnplayable.valuesUnreadable,
       );
       expect(ableton.state.dialogSound, isNull);
-      ableton.toggleListen();
       expect(ableton.state.dialog!.listening, isFalse);
       unawaited(ableton.confirmDialog(name: 'Rubber Low'));
       expect(ableton.state.dialog, isNotNull);
@@ -637,8 +669,7 @@ void main() {
       ableton
         ..openAbleton()
         ..browseAbleton(device: 'Drift', folder: 'Bass')
-        ..pickPreset(path('Wide Mono', root: stageKit.path))
-        ..toggleListen();
+        ..pickPreset(path('Wide Mono', root: stageKit.path));
       expect(
         rig.instruments.state.auditions[id],
         driftSoundOf(drift, bassPresets[5]),
@@ -677,6 +708,33 @@ void main() {
       await settle();
       return id;
     }
+
+    test("a rack's sound opens on the rack, edited or not, though its "
+        'device has a preset of that name', () async {
+      final id = await addKeys();
+      ableton.select(id);
+      final rack = ableton.state.ableton!
+          .byDevice('InstrumentGroupDevice')!
+          .folders
+          .expand((folder) => folder.presets)
+          .firstWhere((entry) => entry.name == 'Amber Pad');
+      final at = AbletonBrowse(
+        device: 'InstrumentGroupDevice',
+        folder: 'Pads',
+        pick: rack.path,
+      );
+      await rig.settings.chooseAbletonPreset(id, rack.sound!);
+      await settle();
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.ableton, at);
+      ableton.cancelDialog();
+      rig.settings.setDeviceParam(id, 'Filter_Resonance', 0.9);
+      await rig.settings.commitParams(id);
+      await settle();
+      ableton.openChooseSound();
+      expect(ableton.state.dialog!.ableton, at);
+      ableton.cancelDialog();
+    });
 
     test('an edited preset with a name of its own opens on that entry, '
         'which changes nothing; another entry loads in full', () async {
@@ -757,8 +815,7 @@ void main() {
         ..openAdd()
         ..openAbleton()
         ..browseAbleton(device: 'Drift', folder: 'Bass')
-        ..pickPreset(path('Wide Mono', root: stageKit.path))
-        ..toggleListen();
+        ..pickPreset(path('Wide Mono', root: stageKit.path));
       expect(ableton.state.dialog!.listening, isTrue);
       drives.add([]);
       while (ableton.state.pickedPreset != null ||

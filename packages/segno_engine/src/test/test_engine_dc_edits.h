@@ -793,6 +793,72 @@ static double dce_input_run(int mode, float drive, int again, int phase) {
               dce_band_peak(y[1], DCE_PRE + DCE_POST, DCE_PRE));
 }
 
+/* ---- a take whose lane gains or loses its Post entries (SEG-198) ---- */
+
+static float dce_take_tone(int f) {
+  return (float)(0.25 * sin(2.0 * M_PI * 1000.0 * f / 48000.0));
+}
+
+/* Records the tone through input 0's chain, one [type] at Post, with [jobs]
+ * effects workers and the track chains as jobs when it is over 0. The lane
+ * holds the same chain, so the take records what comes ahead of the entry
+ * (#1741), or nothing, so it records the chain's output. DCE_PRE frames in,
+ * the lane loses the chain, or gains it with [gain]. dce_y takes the image's
+ * left side, and its 20-150 Hz peak from the switch on is returned. */
+static double dce_take_run(int32_t type, int gain, int jobs, int phase) {
+  le_test_trk_jobs_force = jobs > 0;
+  le_engine* e = heard_engine(48000);
+  CHECK(le_engine_set_fx_workers(e, jobs, NULL) == LE_OK);
+  le_fx_recipe post, none;
+  dce_recipe(&post, LE_FX_OWNER_MONITOR, 1, &type, 1);
+  dce_recipe(&none, LE_FX_OWNER_LANE, 0, NULL, 1);
+  dce_put(e, LE_FX_OWNER_MONITOR, 0, 1, &post);
+  dce_put(e, LE_FX_OWNER_LANE, 0, 1, gain ? &none : &post);
+  enum { WARM = 24000, N = DCE_PRE + DCE_POST };
+  const int from = WARM + phase;
+  le_record_image image = heard_image(3, 1);
+  float in[64];
+  float out[2 * 64];
+  for (int f = 0; f < from + N + 960;) {
+    if (f == from) {
+      CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+    }
+    if (f == from + DCE_PRE) {
+      /* A take starts on its own source, with nothing to fade from: here
+       * the input ahead of the entry, bit for bit. */
+      const float* take =
+          le_heard_plane(&e->heard[0][0], 0,
+                         load_i32(&e->tracks[0].lanes[0].a_live));
+      CHECK(take != NULL);
+      int same = take != NULL;
+      for (int i = 0; i < DCE_PRE && same && !gain; ++i) {
+        same = take[i] == dce_take_tone(from + i);
+      }
+      CHECK(same);
+      dce_put(e, LE_FX_OWNER_LANE, 0, 2, gain ? &post : &none);
+    }
+    if (f == from + N) CHECK(le_engine_record(e, 0) == LE_OK);
+    const int to = f < from ? from : f < from + DCE_PRE ? from + DCE_PRE
+                   : f < from + N ? from + N : from + N + 960;
+    const int k = to - f < 64 ? to - f : 64;
+    for (int i = 0; i < k; ++i) {
+      in[i] = dce_take_tone(f + i);
+    }
+    le_engine_process(e, out, in, (uint32_t)k);
+    f += k;
+  }
+  float* pl = NULL;
+  float* pr = NULL;
+  CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live), &pl,
+                        &pr));
+  CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == N);
+  memset(dce_y, 0, sizeof(dce_y));
+  if (pl != NULL) memcpy(dce_y, pl, sizeof(dce_y));
+  le_engine_destroy(e);
+  le_test_trk_jobs_force = 0;
+  return dce_band_peak(dce_y, N - 960, DCE_PRE);
+}
+
 /* ---- the tests ---- */
 
 /* When in the tone an edit lands, in frames: the readings move with it. Of
@@ -1084,6 +1150,52 @@ static void test_dc_edits_heard_source(void) {
     for (int k = 0; k < DCE_HEARD_EDITS; ++k) {
       DCE_WORST(got, dce_heard_run(c, k, phase));
       dce_check(c->name, dce_heard_names[k], got, DCE_SWITCH);
+    }
+  }
+}
+
+/* A take whose lane loses its last Post entry, or gains its first, fades from
+ * the one source to the other (SEG-198). At these timings, the worst of the
+ * tone's 48 for each kind in turn, a step reads 2.7e-2 with a Drive, 9.9e-3
+ * with a Vinyl and 1.4e-2 with a Wah. */
+static void test_dc_edits_take_source(void) {
+  printf("test_dc_edits_take_source\n");
+  static const char* const names[] = {"loses its Post entry",
+                                      "gains a Post entry"};
+  static const int32_t kinds[] = {LE_FX_DRIVE, LE_FX_VINYL, LE_FX_WAH};
+  static const int timings[] = {1752, 1755, 1768};
+  for (int gain = 0; gain < 2; ++gain) {
+    for (int k = 0; k < 3; ++k) {
+      const double got = dce_take_run(kinds[k], gain, 0, timings[k]);
+      dce_check("a take", names[gain], got, DCE_SWITCH);
+    }
+  }
+}
+
+/* The same over every built-in kind, at one timing. */
+static void test_dc_edits_take_source_kinds(void) {
+  printf("test_dc_edits_take_source_kinds\n");
+  for (int32_t type = LE_FX_NONE + 1; type < LE_FX_WIDTHS; ++type) {
+    if (type == LE_FX_PLUGIN) continue;
+    for (int gain = 0; gain < 2; ++gain) {
+      const double got = dce_take_run(type, gain, 0, dce_timings[0]);
+      if (got > DCE_SWITCH) printf("  kind %d, gain %d: %.2e\n", type, gain, got);
+      CHECK(got <= DCE_SWITCH);
+    }
+  }
+}
+
+/* The chains run as jobs on workers, or all on the callback: one take. */
+static void test_dc_edits_take_source_jobs(void) {
+  printf("test_dc_edits_take_source_jobs\n");
+  static float y[DCE_PRE + DCE_POST];
+  static const int32_t kinds[] = {LE_FX_DRIVE, LE_FX_VINYL};
+  for (int k = 0; k < 2; ++k) {
+    for (int gain = 0; gain < 2; ++gain) {
+      dce_take_run(kinds[k], gain, 0, dce_timings[0]);
+      memcpy(y, dce_y, sizeof(y));
+      dce_take_run(kinds[k], gain, 2, dce_timings[0]);
+      CHECK(memcmp(y, dce_y, sizeof(y)) == 0);
     }
   }
 }

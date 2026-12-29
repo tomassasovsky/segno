@@ -1,6 +1,7 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:readout_repository/src/models/readout_views.dart';
+import 'package:readout_repository/src/models/waveform_frame.dart';
 
 /// What a recording take's count shows (#1936), as the readout draws it: the
 /// bar being recorded and the bars the take will have, or the whole seconds
@@ -16,6 +17,9 @@ typedef ReadoutCaptureCount = ({
 /// The step of the save before a restart or shutdown that the readout's
 /// Saving face shows, in the order the save runs them.
 enum ReadoutSavingStep {
+  /// The performance being recorded stops and is saved.
+  finishRecording,
+
   /// The transport stops.
   stopPlayback,
 
@@ -24,6 +28,9 @@ enum ReadoutSavingStep {
 
   /// The session file is written.
   writeSession,
+
+  /// The recording's stems are written.
+  renderStems,
 
   /// Storage writes and ejects settle, and the installer is asked once more.
   finishOnDisk,
@@ -41,11 +48,13 @@ class ReadoutTrack extends Equatable {
     this.primary = false,
     this.defaultName = false,
     this.bars = 0,
+    this.beats = 0,
     this.captureBar = 0,
     this.captureOfBars = 0,
     this.captureSeconds = 0,
     this.captureApproxBars = 0,
     this.progress = 0,
+    this.wait = '',
   });
 
   /// Rebuilds a track from [map] as pushed across the window channel.
@@ -57,11 +66,13 @@ class ReadoutTrack extends Equatable {
     primary: map['primary'] as bool? ?? false,
     defaultName: map['defaultName'] as bool? ?? false,
     bars: map['bars'] as int? ?? 0,
+    beats: map['beats'] as int? ?? 0,
     captureBar: map['captureBar'] as int? ?? 0,
     captureOfBars: map['captureOfBars'] as int? ?? 0,
     captureSeconds: map['captureSeconds'] as int? ?? 0,
     captureApproxBars: map['captureApproxBars'] as int? ?? 0,
     progress: (map['progress'] as num? ?? 0).toDouble(),
+    wait: map['wait'] as String? ?? '',
   );
 
   /// The track's channel, `0`-based; the display shows `channel + 1`.
@@ -84,8 +95,12 @@ class ReadoutTrack extends Equatable {
   /// [name] is the track's default identity, nobody having renamed it.
   final bool defaultName;
 
-  /// Whole bars across the track, `0` when nothing counts them.
+  /// Whole bars across the track, `0` when nothing counts them or its beats
+  /// do not make whole bars ([beats]).
   final int bars;
+
+  /// Whole beats across the track, `0` when nothing counts them.
+  final int beats;
 
   /// While the track records, its take's count (#1936; see
   /// [ReadoutCaptureCount]):
@@ -106,6 +121,10 @@ class ReadoutTrack extends Equatable {
   /// bar under each track (SEG-237).
   final double progress;
 
+  /// `TrackWait.name` while the track waits to start or stop (SEG-201), else
+  /// empty.
+  final String wait;
+
   /// The take's count while the track records (#1936), else null.
   ReadoutCaptureCount? get captureCount => state == TrackState.recording.name
       ? (
@@ -125,11 +144,13 @@ class ReadoutTrack extends Equatable {
     'primary': primary,
     'defaultName': defaultName,
     'bars': bars,
+    'beats': beats,
     'captureBar': captureBar,
     'captureOfBars': captureOfBars,
     'captureSeconds': captureSeconds,
     'captureApproxBars': captureApproxBars,
     'progress': progress,
+    'wait': wait,
   };
 
   @override
@@ -141,11 +162,13 @@ class ReadoutTrack extends Equatable {
     primary,
     defaultName,
     bars,
+    beats,
     captureBar,
     captureOfBars,
     captureSeconds,
     captureApproxBars,
     progress,
+    wait,
   ];
 }
 
@@ -190,16 +213,19 @@ class PerformanceReadout extends Equatable {
     this.savingProgress = 0,
     this.brightness = 1,
     this.dimmed = false,
+    this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
     this.tracks = const [],
     this.beat = 0,
     this.loopBar = 0,
     this.loopBars = 0,
+    this.loopBeats = 0,
     this.countInBeatsLeft = 0,
     this.song = false,
     this.songNow = -1,
     this.songNext = -1,
     this.songBarsLeft = 0,
     this.songBeatsLeft = 0,
+    this.waitBeatsLeft = 0,
     this.views = const ReadoutViews(),
     this.tuner,
     this.pedals,
@@ -221,6 +247,7 @@ class PerformanceReadout extends Equatable {
       savingProgress: (map['savingProgress'] as num? ?? 0).toDouble(),
       brightness: (map['brightness'] as num? ?? 1).toDouble(),
       dimmed: map['dimmed'] == true,
+      visibleArea: _areaOf(map['visibleArea']),
       tracks: switch (map['tracks']) {
         final List<Object?> tracks => [
           for (final track in tracks)
@@ -231,12 +258,14 @@ class PerformanceReadout extends Equatable {
       beat: map['beat'] as int? ?? 0,
       loopBar: map['loopBar'] as int? ?? 0,
       loopBars: map['loopBars'] as int? ?? 0,
+      loopBeats: map['loopBeats'] as int? ?? 0,
       countInBeatsLeft: map['countInBeatsLeft'] as int? ?? 0,
       song: map['song'] == true,
       songNow: map['songNow'] as int? ?? -1,
       songNext: map['songNext'] as int? ?? -1,
       songBarsLeft: map['songBarsLeft'] as int? ?? 0,
       songBeatsLeft: map['songBeatsLeft'] as int? ?? 0,
+      waitBeatsLeft: map['waitBeatsLeft'] as int? ?? 0,
       views: ReadoutViews.fromMap(map['views']),
       tuner: ReadoutTuner.fromMap(map['tuner']),
       pedals: ReadoutPedals.fromMap(map['pedals']),
@@ -278,6 +307,10 @@ class PerformanceReadout extends Equatable {
   /// nothing on the readout.
   final bool dimmed;
 
+  /// What the console's metal covers of the readout's panel: the readout
+  /// draws inside the rest.
+  final ReadoutVisibleArea visibleArea;
+
   /// Every track, in channel order (SEG-237): the Tracks and Song views.
   final List<ReadoutTrack> tracks;
 
@@ -287,8 +320,13 @@ class PerformanceReadout extends Equatable {
   /// The bar of the loop that plays, `1`-based, or `0` with no bar grid.
   final int loopBar;
 
-  /// Whole bars in the loop, or `0` with no bar grid.
+  /// Whole bars in the loop, or `0` with no bar grid or with beats that do
+  /// not make whole bars ([loopBeats]).
   final int loopBars;
+
+  /// Beats in the loop, or `0` with no bar grid. Its last bar is short when
+  /// they do not make whole bars.
+  final int loopBeats;
 
   /// The beats a running count-in has left, `0` with none.
   final int countInBeatsLeft;
@@ -302,11 +340,23 @@ class PerformanceReadout extends Equatable {
   /// The Song section waiting for the sounding one's end, or `-1`.
   final int songNext;
 
-  /// Whole bars the sounding section has left, counting the one that plays.
+  /// Bars the sounding section has left, counting the one that plays and a
+  /// short last one.
   final int songBarsLeft;
 
   /// Beats until the waiting section starts, `0` with none waiting.
   final int songBeatsLeft;
+
+  /// Beats until the selected track starts on the loop's top or stops at its
+  /// own end (SEG-201), `0` while it waits for neither.
+  final int waitBeatsLeft;
+
+  /// Whether the waiting Song section starts within the bar.
+  bool get sectionDue =>
+      song && songNext >= 0 && songBeatsLeft > 0 && songBeatsLeft <= tsNum;
+
+  /// Whether the selected track starts or stops within the bar.
+  bool get waitDue => waitBeatsLeft > 0 && waitBeatsLeft <= tsNum;
 
   /// The views the readout swipes through, and the one it starts on.
   final ReadoutViews views;
@@ -332,16 +382,24 @@ class PerformanceReadout extends Equatable {
     'savingProgress': savingProgress,
     'brightness': brightness,
     'dimmed': dimmed,
+    'visibleArea': [
+      visibleArea.left,
+      visibleArea.top,
+      visibleArea.right,
+      visibleArea.bottom,
+    ],
     'tracks': [for (final track in tracks) track.toMap()],
     'beat': beat,
     'loopBar': loopBar,
     'loopBars': loopBars,
+    'loopBeats': loopBeats,
     'countInBeatsLeft': countInBeatsLeft,
     'song': song,
     'songNow': songNow,
     'songNext': songNext,
     'songBarsLeft': songBarsLeft,
     'songBeatsLeft': songBeatsLeft,
+    'waitBeatsLeft': waitBeatsLeft,
     'views': views.toMap(),
     'tuner': tuner?.toMap(),
     'pedals': pedals?.toMap(),
@@ -359,22 +417,35 @@ class PerformanceReadout extends Equatable {
     savingProgress,
     brightness,
     dimmed,
+    visibleArea,
     tracks,
     beat,
     loopBar,
     loopBars,
+    loopBeats,
     countInBeatsLeft,
     song,
     songNow,
     songNext,
     songBarsLeft,
     songBeatsLeft,
+    waitBeatsLeft,
     views,
     tuner,
     pedals,
     levels,
   ];
 }
+
+ReadoutVisibleArea _areaOf(Object? raw) => switch (raw) {
+  [final int left, final int top, final int right, final int bottom] => (
+    left: left,
+    top: top,
+    right: right,
+    bottom: bottom,
+  ),
+  _ => (left: 0, top: 0, right: 0, bottom: 0),
+};
 
 ReadoutGoodbye _goodbyeOf(Object? raw) =>
     ReadoutGoodbye.values.asNameMap()[raw] ?? ReadoutGoodbye.none;

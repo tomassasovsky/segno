@@ -56,6 +56,31 @@ void main() {
     });
   });
 
+  group(unpackInsets, () {
+    test('reads left, top, right, bottom', () {
+      expect(unpackInsets([1, 2, 3, 4]), (
+        left: 1,
+        top: 2,
+        right: 3,
+        bottom: 4,
+      ));
+    });
+
+    for (final garbled in <Object?>[
+      null,
+      'wide',
+      <Object?>[],
+      [1, 2, 3],
+      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4.5],
+      [1, 2, 3, null],
+    ]) {
+      test('$garbled carries none', () {
+        expect(unpackInsets(garbled), isNull);
+      });
+    }
+  });
+
   test('samples survive packing', () {
     final samples = Float32List.fromList([0, 0.25, -1, 1]);
     expect(unpackSamples(packSamples(samples)), samples);

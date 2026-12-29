@@ -14,26 +14,35 @@ class _MockRepository extends Mock implements ReadoutScreenRepository;
 void main() {
   late _MockRepository repository;
   late StreamController<bool> visibility;
+  late StreamController<bool> highContrasts;
   late StreamController<WaveformFrame> frames;
   late StreamController<PerformanceReadout> readouts;
   late StreamController<ReadoutCalibration?> calibrations;
+  late StreamController<ReadoutVisibleArea?> areas;
   final blank = ReadoutScreenState(frame: emptyWaveformFrame);
 
   setUpAll(() {
     registerFallbackValue((x: 0.0, y: 0.0));
+    registerFallbackValue((left: 0, top: 0, right: 0, bottom: 0));
   });
 
   setUp(() {
     repository = _MockRepository();
     visibility = StreamController.broadcast(sync: true);
+    highContrasts = StreamController.broadcast(sync: true);
     frames = StreamController.broadcast(sync: true);
     readouts = StreamController.broadcast(sync: true);
     calibrations = StreamController.broadcast(sync: true);
+    areas = StreamController.broadcast(sync: true);
+    when(() => repository.calibrationAreas).thenAnswer((_) => areas.stream);
     when(() => repository.visibility).thenAnswer((_) => visibility.stream);
     when(() => repository.frames).thenAnswer((_) => frames.stream);
     when(() => repository.readouts).thenAnswer((_) => readouts.stream);
     when(() => repository.calibrations).thenAnswer((_) => calibrations.stream);
+    when(() => repository.highContrasts)
+        .thenAnswer((_) => highContrasts.stream);
     when(() => repository.visible).thenReturn(false);
+    when(() => repository.highContrast).thenReturn(false);
     when(() => repository.frame).thenReturn(emptyWaveformFrame);
     when(() => repository.readout).thenReturn(const PerformanceReadout());
     when(() => repository.calibration).thenReturn(null);
@@ -108,6 +117,35 @@ void main() {
         ];
       },
     );
+
+    test('starts in the high-contrast colours, and follows them, while '
+        'nothing is drawn', () async {
+      when(() => repository.highContrast).thenReturn(true);
+      final cubit = build();
+      expect(cubit.state, blank.copyWith(highContrast: true));
+      highContrasts.add(false);
+      expect(cubit.state, blank);
+      await cubit.close();
+    });
+
+    test('follows the visible area and sends its changes and answers '
+        'back', () async {
+      when(() => repository.sendCalibrationArea(any())).thenReturn(null);
+      when(() => repository.sendCalibrationAnswer(next: any(named: 'next')))
+          .thenReturn(null);
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      final cubit = build();
+      areas.add(area);
+      expect(cubit.state.calibrationArea, area);
+      cubit
+        ..moveCalibrationArea(area)
+        ..answerCalibrationArea(next: true);
+      verify(() => repository.sendCalibrationArea(area)).called(1);
+      verify(() => repository.sendCalibrationAnswer(next: true)).called(1);
+      areas.add(null);
+      expect(cubit.state.calibrationArea, isNull);
+      await cubit.close();
+    });
 
     test('sends touches and calibration taps back', () async {
       when(() => repository.sendActivity()).thenReturn(null);

@@ -3,14 +3,16 @@ import 'package:instrument_repository/instrument_repository.dart';
 
 /// Which of an instrument's `Played by` editors a sheet holds.
 enum ControllerKind {
-  /// The MIDI input sheet (pen `kole9`), with its note and pad remaps.
+  /// The MIDI input sheet (board `InstrMidiInput`), with its note and pad
+  /// remaps.
   midi,
 
-  /// The computer key mappings (pen `Uv25f`), on desktop builds only (D9).
+  /// The computer key mappings (board `InstrKeys`), on desktop builds only
+  /// (D9).
   keys,
 
-  /// The notes pedals and MIDI buttons play (pen `J2uTq`): the mapping
-  /// editor alone, with no control to learn.
+  /// The notes pedals and MIDI buttons play (board `InstrPedalNotes`): the
+  /// mapping editor alone, with no control to learn.
   buttons,
 }
 
@@ -65,8 +67,8 @@ MidiSource sourceOfRemap(NoteRemap remap) => MidiSource(
   channel: remap.channel,
 );
 
-/// One mapping being added or edited (pen `t00H3H`): its source, the notes
-/// it plays, the touch keyboard's view and the number being entered.
+/// One mapping being added or edited (board `InstrKeyEdit`): its source, the
+/// notes it plays and the touch keyboard's view.
 class MappingDraft extends Equatable {
   /// Creates a [MappingDraft].
   const new({
@@ -74,7 +76,6 @@ class MappingDraft extends Equatable {
     this.source,
     this.notes = const [],
     this.viewBase = 60,
-    this.entry = 60,
     this.learning,
     this.keyRefused = false,
     this.device,
@@ -92,9 +93,6 @@ class MappingDraft extends Equatable {
   /// The touch keyboard's lowest note: a C, C3 (60) at first (D11).
   final int viewBase;
 
-  /// The note number entry's value.
-  final int entry;
-
   /// What Learn waits for, or null.
   final MappingLearn? learning;
 
@@ -102,7 +100,7 @@ class MappingDraft extends Equatable {
   final bool keyRefused;
 
   /// The device Learn heard the source from, when the MIDI input had none:
-  /// Use mapping makes it the input's device, Cancel forgets it.
+  /// Use these notes makes it the input's device, Cancel forgets it.
   final String? device;
 
   /// A copy with the given fields replaced.
@@ -110,7 +108,6 @@ class MappingDraft extends Equatable {
     MappingSource? source,
     List<int>? notes,
     int? viewBase,
-    int? entry,
     MappingLearn? Function()? learning,
     bool? keyRefused,
     String? device,
@@ -119,7 +116,6 @@ class MappingDraft extends Equatable {
     source: source ?? this.source,
     notes: notes ?? this.notes,
     viewBase: viewBase ?? this.viewBase,
-    entry: entry ?? this.entry,
     learning: learning != null ? learning() : this.learning,
     keyRefused: keyRefused ?? this.keyRefused,
     device: device ?? this.device,
@@ -131,7 +127,6 @@ class MappingDraft extends Equatable {
     source,
     notes,
     viewBase,
-    entry,
     learning,
     keyRefused,
     device,
@@ -180,6 +175,9 @@ class ControllerEditorState extends Equatable {
     this.remapsOpen = false,
     this.midiBefore = const MidiNoteInput(),
     this.editor,
+    this.editorBefore,
+    this.midiOpened = const MidiNoteInput(),
+    this.keysOpened = const [],
     this.ports = const [],
     this.layered = const [],
     this.saving = false,
@@ -209,6 +207,15 @@ class ControllerEditorState extends Equatable {
 
   /// The mapping being edited, or null.
   final MappingDraft? editor;
+
+  /// The mapping as its editor opened it, or null without one.
+  final MappingDraft? editorBefore;
+
+  /// The MIDI input as the sheet opened it.
+  final MidiNoteInput midiOpened;
+
+  /// The computer key rows as the sheet opened them.
+  final List<KeyMapping> keysOpened;
 
   /// The devices to choose from.
   final List<MidiPort> ports;
@@ -243,6 +250,21 @@ class ControllerEditorState extends Equatable {
       ? ControllerPage.mapping
       : ControllerPage.main;
 
+  /// Whether the page in view has edits that leaving it would drop.
+  bool get changed => switch (page) {
+    ControllerPage.mapping =>
+      editor!.source != editorBefore?.source ||
+          MappingDraft(notes: editor!.notes) !=
+              MappingDraft(notes: editorBefore?.notes ?? const []),
+    ControllerPage.remaps => midi != midiBefore,
+    ControllerPage.main =>
+      midi != midiOpened ||
+          ComputerKeys(mappings: keys) != ComputerKeys(mappings: keysOpened),
+  };
+
+  /// Whether the page in view can keep its edits as they are.
+  bool get canKeepPage => page != ControllerPage.mapping || canKeep;
+
   /// The sources of the rows the mapping editor adds to, in order.
   List<MappingSource> get sources => kind == ControllerKind.keys
       ? [for (final k in keys) KeySource(k.key.toUpperCase())]
@@ -265,7 +287,7 @@ class ControllerEditorState extends Equatable {
     return false;
   }
 
-  /// Whether Use mapping can keep the editor's mapping.
+  /// Whether Use these notes can keep the editor's mapping.
   bool get canKeep {
     final draft = editor;
     return draft != null &&
@@ -273,6 +295,9 @@ class ControllerEditorState extends Equatable {
         draft.notes.isNotEmpty &&
         !conflict;
   }
+
+  /// Whether the editor's mapping holds as many notes as one may.
+  bool get notesFull => (editor?.notes.length ?? 0) >= maxMappingNotes;
 
   /// Whether another row can be added.
   bool get canAdd =>
@@ -285,6 +310,7 @@ class ControllerEditorState extends Equatable {
     bool? remapsOpen,
     MidiNoteInput? midiBefore,
     MappingDraft? Function()? editor,
+    MappingDraft? editorBefore,
     List<MidiPort>? ports,
     List<String>? layered,
     bool? saving,
@@ -299,6 +325,9 @@ class ControllerEditorState extends Equatable {
     remapsOpen: remapsOpen ?? this.remapsOpen,
     midiBefore: midiBefore ?? this.midiBefore,
     editor: editor != null ? editor() : this.editor,
+    editorBefore: editorBefore ?? this.editorBefore,
+    midiOpened: midiOpened,
+    keysOpened: keysOpened,
     ports: ports ?? this.ports,
     layered: layered ?? this.layered,
     saving: saving ?? this.saving,
@@ -316,6 +345,9 @@ class ControllerEditorState extends Equatable {
     remapsOpen,
     midiBefore,
     editor,
+    editorBefore,
+    midiOpened,
+    keysOpened,
     ports,
     layered,
     saving,

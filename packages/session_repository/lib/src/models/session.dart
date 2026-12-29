@@ -7,6 +7,87 @@ import 'package:session_repository/src/engine_contract.dart';
 import 'package:session_repository/src/models/session_instruments.dart';
 import 'package:session_repository/src/session_exception.dart';
 
+/// What one recorded image is: the digest of its samples and the format they
+/// are stored in (SEG-58). A file holds the image only when all of it
+/// matches; its name says nothing.
+@immutable
+class SessionAudioIdentity {
+  /// Creates a [SessionAudioIdentity].
+  const new({
+    required this.audioId,
+    required this.frames,
+    required this.sampleRate,
+    required this.channels,
+    this.encoding = float32,
+  });
+
+  /// The identity in [json], or `null` when it holds none that is whole. A
+  /// malformed one never stops a session from opening: its image is then
+  /// unverified, as one saved before identities is.
+  static SessionAudioIdentity? tryParse(Object? json) => switch (json) {
+    {
+      'audioId': final String audioId,
+      'frames': final int frames,
+      'sampleRate': final int sampleRate,
+      'channels': final int channels,
+      'encoding': final String encoding,
+    }
+        when _audioIdPattern.hasMatch(audioId) && frames > 0 && channels > 0 =>
+      SessionAudioIdentity(
+        audioId: audioId,
+        frames: frames,
+        sampleRate: sampleRate,
+        channels: channels,
+        encoding: encoding,
+      ),
+    _ => null,
+  };
+
+  static final RegExp _audioIdPattern = RegExp(r'^sha256:[0-9a-f]{64}$');
+
+  /// The one [encoding] a save writes: little-endian IEEE float32.
+  static const String float32 = 'f32';
+
+  /// `sha256:` and the SHA-256 of the WAV's `data` bytes, in lower-case hex.
+  final String audioId;
+
+  /// Frames in the image.
+  final int frames;
+
+  /// The rate the image was recorded at, in Hz.
+  final int sampleRate;
+
+  /// Interleaved channels: 1 for a take, 2 for its heard image.
+  final int channels;
+
+  /// How a sample is stored.
+  final String encoding;
+
+  /// Serializes this identity to a JSON map.
+  Map<String, dynamic> toJson() => {
+    'audioId': audioId,
+    'frames': frames,
+    'sampleRate': sampleRate,
+    'channels': channels,
+    'encoding': encoding,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SessionAudioIdentity &&
+          runtimeType == other.runtimeType &&
+          audioId == other.audioId &&
+          frames == other.frames &&
+          sampleRate == other.sampleRate &&
+          channels == other.channels &&
+          encoding == other.encoding;
+
+  @override
+  int get hashCode =>
+      Object.hash(audioId, frames, sampleRate, channels, encoding);
+}
+
 /// One captured audio buffer within a [SessionLane]: a single overdub layer,
 /// stored as the WAV [file] in the session bundle. The audio itself lives in
 /// the referenced file, not in this manifest.
@@ -17,16 +98,27 @@ import 'package:session_repository/src/session_exception.dart';
 @immutable
 class SessionLayer {
   /// Creates a [SessionLayer].
-  const new({required this.file, this.heard});
+  const new({
+    required this.file,
+    this.identity,
+    this.heard,
+    this.heardIdentity,
+  });
 
   /// Projects a [SessionLayer] from a decoded JSON map.
   factory fromJson(Map<String, dynamic> json) => SessionLayer(
     file: json['file'] as String,
+    identity: SessionAudioIdentity.tryParse(json),
     heard: json['heard'] as String?,
+    heardIdentity: SessionAudioIdentity.tryParse(json['heardAudio']),
   );
 
   /// Filename of this layer's WAV within the session bundle.
   final String file;
+
+  /// What [file] must hold, or `null` when the layer is unverified: saved
+  /// before identities were (SEG-58), so no copy of it can be checked.
+  final SessionAudioIdentity? identity;
 
   /// Filename of this layer's heard image (schema v19, #1713): the input
   /// chain's output recorded with the take, a stereo 32-bit float WAV frame
@@ -35,8 +127,16 @@ class SessionLayer {
   /// its lane's chain.
   final String? heard;
 
+  /// What [heard] must hold; `null` without one, or when it is unverified.
+  final SessionAudioIdentity? heardIdentity;
+
   /// Serializes this layer to a JSON map.
-  Map<String, dynamic> toJson() => {'file': file, 'heard': ?heard};
+  Map<String, dynamic> toJson() => {
+    'file': file,
+    ...?identity?.toJson(),
+    'heard': ?heard,
+    'heardAudio': ?heardIdentity?.toJson(),
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -44,10 +144,12 @@ class SessionLayer {
       other is SessionLayer &&
           runtimeType == other.runtimeType &&
           file == other.file &&
-          heard == other.heard;
+          identity == other.identity &&
+          heard == other.heard &&
+          heardIdentity == other.heardIdentity;
 
   @override
-  int get hashCode => Object.hash(file, heard);
+  int get hashCode => Object.hash(file, identity, heard, heardIdentity);
 }
 
 /// One lane of a [SessionTrack] (schema v3): its mix/routing plus the ordered
@@ -165,6 +267,21 @@ class SessionLane {
   /// Index into [layers] of the live (currently playing) buffer.
   int get liveIndex => undoCount;
 
+  /// This lane with [layers] in place of its own, and [history] when given.
+  SessionLane withLayers(List<SessionLayer> layers, {TrackHistory? history}) =>
+      SessionLane(
+        lane: lane,
+        volume: volume,
+        muted: muted,
+        outputMask: outputMask,
+        inputChannel: inputChannel,
+        layers: layers,
+        history: history ?? this.history,
+        pan: pan,
+        balance: balance,
+        recordedInput: recordedInput,
+      );
+
   /// Serializes this lane to a JSON map.
   Map<String, dynamic> toJson() => {
     'lane': lane,
@@ -234,6 +351,7 @@ class SessionTrack {
     required this.lanes,
     this.spanFrames = 0,
     this.anchorLap = 0,
+    this.transposeSemitones = 0,
   });
 
   /// Projects a [SessionTrack] from a current-schema JSON map.
@@ -276,6 +394,10 @@ class SessionTrack {
     if (anchor is! int || anchor < 0 || anchor >= math.max(multiple, 1)) {
       throw const FormatException('invalid track anchor lap');
     }
+    final transpose = json['transposeSemitones'];
+    if (transpose is! int || transpose < -12 || transpose > 12) {
+      throw const FormatException('invalid track Transpose');
+    }
     return SessionTrack(
       channel: channel,
       multiple: multiple,
@@ -285,6 +407,7 @@ class SessionTrack {
       lanes: lanes,
       spanFrames: span,
       anchorLap: anchor,
+      transposeSemitones: transpose,
     );
   }
 
@@ -322,6 +445,24 @@ class SessionTrack {
   /// others rather than from lap 0.
   final int anchorLap;
 
+  /// The pitch the player set, -12 to 12 semitones (Transpose, #1179, schema
+  /// 26), kept while [Session.transposeBypass] is on. Recalled before the
+  /// stopped commit, like [reversed].
+  final int transposeSemitones;
+
+  /// This track with [lanes] in place of its own.
+  SessionTrack withLanes(List<SessionLane> lanes) => SessionTrack(
+    channel: channel,
+    multiple: multiple,
+    lengthFrames: lengthFrames,
+    fadeAmount: fadeAmount,
+    reversed: reversed,
+    transposeSemitones: transposeSemitones,
+    lanes: lanes,
+    spanFrames: spanFrames,
+    anchorLap: anchorLap,
+  );
+
   /// Serializes this track to a JSON map.
   Map<String, dynamic> toJson() => {
     'channel': channel,
@@ -332,6 +473,7 @@ class SessionTrack {
     'spanFrames': spanFrames,
     'anchorLap': anchorLap,
     'lanes': [for (final l in lanes) l.toJson()],
+    'transposeSemitones': transposeSemitones,
   };
 
   @override
@@ -346,6 +488,7 @@ class SessionTrack {
           reversed == other.reversed &&
           spanFrames == other.spanFrames &&
           anchorLap == other.anchorLap &&
+          transposeSemitones == other.transposeSemitones &&
           _listEquals(lanes, other.lanes);
 
   @override
@@ -357,6 +500,7 @@ class SessionTrack {
     reversed,
     spanFrames,
     anchorLap,
+    transposeSemitones,
     Object.hashAll(lanes),
   );
 }
@@ -547,7 +691,7 @@ class SessionMonitor {
 
   /// Serializes this monitor to a JSON map.
   ///
-  /// No pan: a monitor's pan is derived from [Session.inputSetup] on load
+  /// No pan: a monitor's pan is derived from [Session.inputPans] on load
   /// (a pair member sits hard on its side, a mono input follows its pan),
   /// so a written copy would never be read back.
   Map<String, dynamic> toJson() => {
@@ -576,82 +720,15 @@ class SessionMonitor {
       Object.hash(input, outputMask, volume, muted, encoded, mode);
 }
 
-/// The per-input capture setup a session was saved with (slice 3): capture
-/// trim per input in dB, pan per mono input, and the balance of every stereo
-/// pair keyed by the pair's lower (even) member. Every map is keyed by the
-/// hardware input and holds only the inputs that are off their default
-/// (unity, centre, unpaired), so an untouched rig serializes to nothing.
-///
-/// Plain maps rather than the looper domain's `InputSetup`: this package does
-/// not know that domain (the same rule the chain strings follow). The app
-/// maps between the two. Serialized as `{"trimDb": {"0": -6}, "pan":
-/// {"2": -0.5}, "pairs": {"0": 0.2}}` with each empty map left out and the
-/// whole object omitted from the manifest when all three are empty; absent
-/// at the current-schema default reads as an empty setup.
-@immutable
-class SessionInputSetup {
-  /// Creates a [SessionInputSetup].
-  const new({
-    this.trimDb = const {},
-    this.pan = const {},
-    this.pairs = const {},
-  });
-
-  /// Projects a [SessionInputSetup] from a decoded JSON map; `null` is the
-  /// current schema's omitted empty setup.
-  factory fromJson(Map<String, dynamic>? json) {
-    if (json == null) return const SessionInputSetup();
-    double value(Object? raw) => (raw! as num).toDouble();
-    return SessionInputSetup(
-      trimDb: _channelMapFromJson(json['trimDb'], value),
-      pan: _channelMapFromJson(json['pan'], value),
-      pairs: _channelMapFromJson(json['pairs'], value),
-    );
-  }
-
-  /// Capture trim per input, in dB.
-  final Map<int, double> trimDb;
-
-  /// Pan per mono input, `-1` (left) .. `1` (right).
-  final Map<int, double> pan;
-
-  /// The balance of every stereo pair, keyed by its lower member: `-1`
-  /// favours Left, `1` favours Right.
-  final Map<int, double> pairs;
-
-  /// Whether every map is empty (the whole object is then left out of the
-  /// manifest).
-  bool get isEmpty => trimDb.isEmpty && pan.isEmpty && pairs.isEmpty;
-
-  /// Serializes this setup to a JSON map, each empty map left out.
-  Map<String, dynamic> toJson() => {
-    if (trimDb.isNotEmpty) 'trimDb': _channelMapToJson(trimDb),
-    if (pan.isNotEmpty) 'pan': _channelMapToJson(pan),
-    if (pairs.isNotEmpty) 'pairs': _channelMapToJson(pairs),
-  };
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SessionInputSetup &&
-          runtimeType == other.runtimeType &&
-          _mapEquals(trimDb, other.trimDb) &&
-          _mapEquals(pan, other.pan) &&
-          _mapEquals(pairs, other.pairs);
-
-  @override
-  int get hashCode =>
-      Object.hash(_mapHash(trimDb), _mapHash(pan), _mapHash(pairs));
-}
-
 /// The output setup a session persists (slice 3b): every output
 /// destination's level, mute, Stereo/Mono and balance, each map keyed by
 /// the destination (bus, one per stereo pair of outputs) and holding only
 /// the destinations off that fact's default (unity, unmuted, Stereo,
 /// centre), so an untouched rig serializes to nothing.
 ///
-/// Plain maps rather than the looper domain's `OutputSetup`, like
-/// [SessionInputSetup]. Serialized as `{"level": {"1": 0.5}, "muted":
+/// Plain maps rather than the looper domain's `OutputSetup`: this package
+/// does not know that domain (the same rule the chain strings follow). The
+/// app maps between the two. Serialized as `{"level": {"1": 0.5}, "muted":
 /// {"0": true}, "mono": {"1": true}, "balance": {"0": -0.2}}` with each
 /// empty map left out and the whole object omitted from the manifest when
 /// all four are empty; absence in the current schema reads as the default.
@@ -936,7 +1013,8 @@ class SessionBacking {
 /// Missing entries inherit the session default; explicit values, including
 /// Loop (`false`) and values equal to the default, remain explicit.
 /// Mixer gain and pan live in [trackLevels] and [trackPans], so an empty track
-/// keeps both choices. [inputSetup] owns recording trim, mono pan and pairs.
+/// keeps both choices. Input pans live in [inputPans]; recording trims and
+/// stereo pairs are the console's and are not here.
 /// [trackChains] and [outputChains] are the bus stages; [monitors] and
 /// [laneChains] are the input and loop stages. Their chain strings use the
 /// current chain envelope.
@@ -969,10 +1047,13 @@ class Session {
     this.countInBars = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
     this.defaultFadeDurationMs = 4000,
     this.trackFadeDurationOverrides = const {},
+    this.defaultFadePasses = 1,
+    this.trackFadePassOverrides = const {},
     this.trackRecordTimingOverrides = const {},
     this.trackOverdubDecayOverrides = const {},
     this.trackOneShotOverrides = const {},
@@ -985,7 +1066,7 @@ class Session {
     this.syncTempo = true,
     this.recDub = false,
     this.autoRecord = false,
-    this.inputSetup = const SessionInputSetup(),
+    this.inputPans = const {},
     this.outputSetup = const SessionOutputSetup(),
     this.backing = const SessionBacking(),
     this.clickPan = 0,
@@ -995,7 +1076,14 @@ class Session {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.trackLoopQuantizeOverrides = const {},
+    this.trackMonitorThrough = const {},
+    this.speed = SpeedFactor.normal,
+    this.transposeBypass = false,
+    this.loopQuantizeBypass = false,
     this.instruments = const SessionInstruments(),
+    this.trackNames = const {},
   }) : loopBeats = loopBeats ?? loopBars * tsNum;
 
   /// Projects a [Session] from a decoded JSON map.
@@ -1055,9 +1143,19 @@ class Session {
       countInBars: _readCountIn(json['countInBars']),
       looperMode: _readEnum(json['looperMode'], LooperMode.values),
       primaryTrack: (json['primaryTrack'] as num).toInt(),
+      rhythmTracks: {
+        for (final channel in json['rhythmTracks'] as List<dynamic>)
+          (channel as num).toInt(),
+      },
       defaultFadeDurationMs: _fadeDuration(json['defaultFadeDurationMs']),
       trackFadeDurationOverrides: _fadeOverrides(
         json['trackFadeDurationOverrides'],
+        _fadeDuration,
+      ),
+      defaultFadePasses: _fadePasses(json['defaultFadePasses']),
+      trackFadePassOverrides: _fadeOverrides(
+        json['trackFadePassOverrides'],
+        _fadePasses,
       ),
       defaultOneShot: json['defaultOneShot'] as bool,
       defaultLengthPresetBars: (json['defaultLengthPresetBars'] as num).toInt(),
@@ -1097,8 +1195,9 @@ class Session {
       syncTempo: json['syncTempo'] as bool,
       recDub: json['recDub'] as bool,
       autoRecord: json['autoRecord'] as bool,
-      inputSetup: SessionInputSetup.fromJson(
-        json['inputSetup'] as Map<String, dynamic>?,
+      inputPans: _channelMapFromJson(
+        (json['inputSetup'] as Map<String, dynamic>?)?['pan'],
+        (raw) => (raw! as num).toDouble(),
       ),
       outputSetup: SessionOutputSetup.fromJson(
         json['outputSetup'] as Map<String, dynamic>?,
@@ -1117,7 +1216,23 @@ class Session {
         json['trackPitchModeOverrides'] as Map<String, dynamic>,
         (value) => _readEnum(value, PitchMode.values),
       ),
+      defaultLoopQuantize: _readLoopQuantize(json['defaultLoopQuantize']),
+      trackLoopQuantizeOverrides: _readTrackOverrides(
+        json['trackLoopQuantizeOverrides'] as Map<String, dynamic>,
+        _readLoopQuantize,
+      ),
+      trackMonitorThrough: _readTrackOverrides(
+        json['trackMonitorThrough'] as Map<String, dynamic>,
+        (value) => _readEnum(value, MonitorThrough.values),
+      ),
+      speed: _readEnum(json['speed'], SpeedFactor.values),
+      transposeBypass: json['transposeBypass'] as bool,
+      loopQuantizeBypass: json['loopQuantizeBypass'] as bool,
       instruments: SessionInstruments.fromJson(json['instruments']),
+      trackNames: _readTrackOverrides(
+        json['trackNames'] as Map<String, dynamic>,
+        (value) => value! as String,
+      ),
     );
   }
 
@@ -1133,8 +1248,18 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one.
-  static const int formatVersion = 23;
+  /// carries no pedal map: the console's map is the only one. Since 24
+  /// (SEG-252) a session carries the names of its tracks. Since 25 (SEG-125)
+  /// it carries when each track's effects are heard on the inputs it records.
+  /// Since 26 (#1179) it carries its Speed, each track's Transpose and the
+  /// Transpose bypass. Since 27 (SEG-203) it names Band's rhythm tracks.
+  /// Since 28 (SEG-192) it carries the Fade times in loop passes beside those
+  /// in seconds; which of the two is in use is the console's. Since 29
+  /// (SEG-109) a Live device's sound keeps its wavetables, samples and
+  /// effects. Since 30 (SEG-109) it keeps the chains and returns of a rack
+  /// that plays several side by side, and its effects' samples. Since 31
+  /// (SEG-306) it carries the Quantize settings and their bypass.
+  static const int formatVersion = 31;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1244,6 +1369,10 @@ class Session {
   /// was ever crowned (default).
   final int primaryTrack;
 
+  /// Band's rhythm tracks (SEG-203): they play together, and every other
+  /// track is a section, one at a time.
+  final Set<int> rhythmTracks;
+
   /// The default playback choice: Loop (`false`) or Once (`true`).
   final bool defaultOneShot;
 
@@ -1255,6 +1384,12 @@ class Session {
 
   /// Explicit Custom durations in milliseconds, including equality to Default.
   final Map<int, int> trackFadeDurationOverrides;
+
+  /// The Fade time in loop passes for tracks inheriting Default (SEG-192).
+  final double defaultFadePasses;
+
+  /// Explicit Custom Fade times in loop passes.
+  final Map<int, double> trackFadePassOverrides;
 
   /// Explicit record timing choices, including choices equal to the default.
   final Map<int, RecordTiming> trackRecordTimingOverrides;
@@ -1283,15 +1418,15 @@ class Session {
   /// Whether sound starts the recording.
   final bool autoRecord;
 
-  /// The per-input capture setup the session was saved with (slice 3):
-  /// trims, pans and pairs. Session-level like the override maps, because an
-  /// input's setup exists whether or not anything was recorded from it.
-  /// Omitted from the manifest when it is the default setup.
-  final SessionInputSetup inputSetup;
+  /// The pan of each mono input, `-1` (left) .. `1` (right): where its live
+  /// monitor sits. Written as `inputSetup.pan`, and omitted when every input
+  /// is centred. The recording trims and stereo pairs that sessions saved
+  /// beside it until SEG-204 are ignored: they are the console's settings.
+  final Map<int, double> inputPans;
 
   /// The output setup the session was saved with (slice 3b): every
   /// destination's level, mute, Stereo/Mono and balance. Session-level like
-  /// [inputSetup]: a destination's setup exists whether or not anything was
+  /// [inputPans]: a destination's setup exists whether or not anything was
   /// recorded. Omitted from the manifest when it is the default setup.
   final SessionOutputSetup outputSetup;
 
@@ -1300,6 +1435,10 @@ class Session {
 
   /// The click's balance, `-1..1` (schema 15, #1200 D6); 0 is centre.
   final double clickPan;
+
+  /// The names the player gave the tracks, by channel (schema 24, SEG-252). A
+  /// track that is not here has its default name.
+  final Map<int, String> trackNames;
 
   /// The tempo the takes were laid down at and the master length it measured
   /// (#1179, schema 16); both 0 when the takes are at [tempoBpm] on
@@ -1324,6 +1463,28 @@ class Session {
   /// Explicit Pitch choices; missing tracks follow [defaultPitchMode].
   final Map<int, PitchMode> trackPitchModeOverrides;
 
+  /// The Quantize setting every track inherits (SEG-306, schema 31).
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Explicit Quantize settings; missing tracks follow [defaultLoopQuantize].
+  final Map<int, LoopQuantize> trackLoopQuantizeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (schema 25,
+  /// SEG-125). A track that is not here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
+
+  /// The speed every recorded track plays at (#1179, schema 26). Recalled
+  /// once the takes are in; [SpeedFactor.normal] in a session without any.
+  final SpeedFactor speed;
+
+  /// Whether every track plays at its recorded pitch, each
+  /// [SessionTrack.transposeSemitones] kept (#1179, schema 26).
+  final bool transposeBypass;
+
+  /// Whether every track plays as recorded, its Quantize setting kept
+  /// (SEG-306, schema 31).
+  final bool loopQuantizeBypass;
+
   /// The instruments' definitions and removed-instrument labels (schema 20,
   /// #1197 D7). Lane routes and monitors name their sources like any input's.
   final SessionInstruments instruments;
@@ -1347,7 +1508,7 @@ class Session {
   /// field is copied as it is (the recorded tempo and length go with the
   /// takes): tempo, signature, mode, defaults and their
   /// per-track overrides, click, count-in, Fade durations, levels, pans,
-  /// lane routing, input and output setup, all four chain stages, the
+  /// lane routing, input pans, output setup, all four chain stages, the
   /// backing setup and click pan (#1200; New session only
   /// stops the backing, plan D9), and the instruments (#1197 D7).
   ///
@@ -1356,7 +1517,8 @@ class Session {
   /// into this constructor call, and the field-table test fails until it is.
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
-  /// in place of this session's.
+  /// in place of this session's, and its own [laneInputs], [laneOutputs] and
+  /// [laneCounts] when it sets what its tracks record (SEG-280).
   ///
   /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
   /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
@@ -1367,6 +1529,9 @@ class Session {
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    Map<(int, int), int>? laneInputs,
+    Map<(int, int), int>? laneOutputs,
+    Map<int, int>? laneCounts,
     bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
@@ -1402,35 +1567,80 @@ class Session {
     clickVolume: clickVolume,
     countInBars: countInBars,
     looperMode: looperMode,
+    rhythmTracks: rhythmTracks,
     defaultOneShot: defaultOneShot,
     defaultLengthPresetBars: defaultLengthPresetBars,
     defaultFadeDurationMs: defaultFadeDurationMs,
     trackFadeDurationOverrides: trackFadeDurationOverrides,
+    defaultFadePasses: defaultFadePasses,
+    trackFadePassOverrides: trackFadePassOverrides,
     trackRecordTimingOverrides: trackRecordTimingOverrides,
     trackOverdubDecayOverrides: trackOverdubDecayOverrides,
     trackOneShotOverrides: trackOneShotOverrides,
     trackLengthPresetOverrides: trackLengthPresetOverrides,
     trackLevels: trackLevels,
     trackPans: trackPans,
-    laneInputs: laneInputs,
-    laneOutputs: laneOutputs,
-    laneCounts: laneCounts,
+    laneInputs: laneInputs ?? this.laneInputs,
+    laneOutputs: laneOutputs ?? this.laneOutputs,
+    laneCounts: laneCounts ?? this.laneCounts,
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
-    inputSetup: inputSetup,
+    inputPans: inputPans,
     outputSetup: outputSetup,
     backing: backing,
     clickPan: clickPan,
-    // The recorded pair describes the takes, which New session drops; Follow
-    // tempo and Pitch are settings and stay.
+    // The recorded pair describes the takes, which New session drops, and
+    // Speed and the Transpose and Quantize bypasses play them, so they go too;
+    // Follow tempo, Pitch and Quantize are settings and stay.
     defaultFollowTempo: defaultFollowTempo,
     trackFollowTempoOverrides: trackFollowTempoOverrides,
     defaultPitchMode: defaultPitchMode,
     trackPitchModeOverrides: trackPitchModeOverrides,
+    defaultLoopQuantize: defaultLoopQuantize,
+    trackLoopQuantizeOverrides: trackLoopQuantizeOverrides,
+    // It belongs to the effects, and goes with them.
+    trackMonitorThrough: keepSetup ? trackMonitorThrough : const {},
     // The instruments are settings and stay (#1197 D7).
     instruments: instruments,
+    trackNames: trackNames,
   );
+
+  /// This session named [name] with [tracks], some of its own less what is
+  /// lost (SEG-58). A track that is not among them is empty, and keeps every
+  /// setting a session holds for an empty one: its level, pan, effects, and
+  /// the source, output and count of its lanes. The crown goes with its take.
+  Session withTracks(List<SessionTrack> tracks, {required String name}) {
+    final kept = {for (final track in tracks) track.channel};
+    final emptied = [
+      for (final track in this.tracks)
+        if (!kept.contains(track.channel)) track,
+    ];
+    return Session.fromJson({
+      ...toJson(),
+      'name': name,
+      'tracks': [for (final track in tracks) track.toJson()],
+      if (emptied.any((track) => track.channel == primaryTrack))
+        'primaryTrack': -1,
+      'laneInputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.inputChannel,
+        ...laneInputs,
+      }),
+      'laneOutputs': _laneMapToJson({
+        for (final track in emptied)
+          for (final lane in track.lanes)
+            (track.channel, lane.lane): lane.outputMask,
+        ...laneOutputs,
+      }),
+      'laneCounts': _channelMapToJson({
+        for (final track in emptied)
+          track.channel: track.lanes.map((l) => l.lane).reduce(math.max) + 1,
+        ...laneCounts,
+      }),
+    });
+  }
 
   /// Serializes this session manifest to a JSON map. Always writes the
   /// current [formatVersion].
@@ -1461,11 +1671,16 @@ class Session {
     'countInBars': countInBars,
     'looperMode': looperMode.name,
     'primaryTrack': primaryTrack,
+    'rhythmTracks': rhythmTracks.toList()..sort(),
     'defaultOneShot': defaultOneShot,
     'defaultLengthPresetBars': defaultLengthPresetBars,
     'defaultFadeDurationMs': defaultFadeDurationMs,
     'trackFadeDurationOverrides': {
       for (final e in trackFadeDurationOverrides.entries) '${e.key}': e.value,
+    },
+    'defaultFadePasses': defaultFadePasses,
+    'trackFadePassOverrides': {
+      for (final e in trackFadePassOverrides.entries) '${e.key}': e.value,
     },
     'trackRecordTimingOverrides': {
       for (final entry in trackRecordTimingOverrides.entries)
@@ -1497,10 +1712,12 @@ class Session {
     'syncTempo': syncTempo,
     'recDub': recDub,
     'autoRecord': autoRecord,
-    if (!inputSetup.isEmpty) 'inputSetup': inputSetup.toJson(),
+    if (inputPans.isNotEmpty)
+      'inputSetup': {'pan': _channelMapToJson(inputPans)},
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
     'clickPan': clickPan,
+    'trackNames': _channelMapToJson(trackNames),
     'recordedTempoBpm': recordedTempoBpm,
     'recordedLengthFrames': recordedLengthFrames,
     'defaultFollowTempo': defaultFollowTempo,
@@ -1513,7 +1730,19 @@ class Session {
       for (final entry in trackPitchModeOverrides.entries)
         '${entry.key}': entry.value.name,
     },
+    'defaultLoopQuantize': _loopQuantizeToJson(defaultLoopQuantize),
+    'trackLoopQuantizeOverrides': {
+      for (final entry in trackLoopQuantizeOverrides.entries)
+        '${entry.key}': _loopQuantizeToJson(entry.value),
+    },
+    'trackMonitorThrough': {
+      for (final entry in trackMonitorThrough.entries)
+        '${entry.key}': entry.value.name,
+    },
     'instruments': instruments.toJson(),
+    'speed': speed.name,
+    'transposeBypass': transposeBypass,
+    'loopQuantizeBypass': loopQuantizeBypass,
   };
 
   @override
@@ -1540,6 +1769,8 @@ class Session {
           countInBars == other.countInBars &&
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
+          rhythmTracks.length == other.rhythmTracks.length &&
+          rhythmTracks.containsAll(other.rhythmTracks) &&
           _listEquals(outputChains, other.outputChains) &&
           allTracksChain == other.allTracksChain &&
           _listEquals(tracks, other.tracks) &&
@@ -1553,6 +1784,8 @@ class Session {
             trackFadeDurationOverrides,
             other.trackFadeDurationOverrides,
           ) &&
+          defaultFadePasses == other.defaultFadePasses &&
+          _mapEquals(trackFadePassOverrides, other.trackFadePassOverrides) &&
           syncTempo == other.syncTempo &&
           recDub == other.recDub &&
           autoRecord == other.autoRecord &&
@@ -1574,7 +1807,7 @@ class Session {
           _laneMapEquals(laneInputs, other.laneInputs) &&
           _laneMapEquals(laneOutputs, other.laneOutputs) &&
           _mapEquals(laneCounts, other.laneCounts) &&
-          inputSetup == other.inputSetup &&
+          _mapEquals(inputPans, other.inputPans) &&
           outputSetup == other.outputSetup &&
           backing == other.backing &&
           clickPan == other.clickPan &&
@@ -1587,7 +1820,17 @@ class Session {
           ) &&
           defaultPitchMode == other.defaultPitchMode &&
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
-          instruments == other.instruments;
+          defaultLoopQuantize == other.defaultLoopQuantize &&
+          _mapEquals(
+            trackLoopQuantizeOverrides,
+            other.trackLoopQuantizeOverrides,
+          ) &&
+          speed == other.speed &&
+          transposeBypass == other.transposeBypass &&
+          loopQuantizeBypass == other.loopQuantizeBypass &&
+          _mapEquals(trackMonitorThrough, other.trackMonitorThrough) &&
+          instruments == other.instruments &&
+          _mapEquals(trackNames, other.trackNames);
 
   // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
@@ -1611,6 +1854,7 @@ class Session {
     countInBars,
     looperMode,
     primaryTrack,
+    Object.hashAllUnordered(rhythmTracks),
     Object.hashAll(outputChains),
     allTracksChain,
     Object.hashAll(tracks),
@@ -1628,12 +1872,14 @@ class Session {
     _mapHash(trackLengthPresetOverrides),
     defaultFadeDurationMs,
     _mapHash(trackFadeDurationOverrides),
+    defaultFadePasses,
+    _mapHash(trackFadePassOverrides),
     _mapHash(trackPans),
     _mapHash(trackLevels),
     _laneMapHash(laneInputs),
     _laneMapHash(laneOutputs),
     _mapHash(laneCounts),
-    inputSetup,
+    _mapHash(inputPans),
     outputSetup,
     backing,
     clickPan,
@@ -1643,6 +1889,13 @@ class Session {
     _mapHash(trackFollowTempoOverrides),
     defaultPitchMode,
     _mapHash(trackPitchModeOverrides),
+    defaultLoopQuantize,
+    _mapHash(trackLoopQuantizeOverrides),
+    _mapHash(trackMonitorThrough),
+    _mapHash(trackNames),
+    speed,
+    transposeBypass,
+    loopQuantizeBypass,
     instruments,
   ]);
 }
@@ -1675,6 +1928,27 @@ T _readEnum<T extends Enum>(Object? raw, List<T> values) {
   }
   throw FormatException('unknown enum value: $raw');
 }
+
+/// Decodes a Quantize setting: its note value's name and its amount in
+/// percent.
+LoopQuantize _readLoopQuantize(Object? raw) {
+  if (raw is! Map<String, dynamic>) {
+    throw const FormatException('missing Quantize setting');
+  }
+  final setting = LoopQuantize(
+    _readEnum(raw['note'], LoopQuantizeNote.values),
+    amount: raw['amount'] as int,
+  );
+  if (!setting.isValid) {
+    throw const FormatException('invalid Quantize amount');
+  }
+  return setting;
+}
+
+Map<String, dynamic> _loopQuantizeToJson(LoopQuantize setting) => {
+  'note': setting.note.name,
+  'amount': setting.amount,
+};
 
 /// Decodes a lane's history entries: each exactly `{kind, skipped}` with a
 /// known kind name and an integer count, plus an integer `start` (the
@@ -1885,13 +2159,20 @@ int _fadeDuration(Object? value) {
   return value;
 }
 
-Map<int, int> _fadeOverrides(Object? value) {
+double _fadePasses(Object? value) {
+  if (value is! num || !const [0.25, 0.5, 1, 2, 4, 8].contains(value)) {
+    throw const FormatException('Invalid Fade time in loop passes');
+  }
+  return value.toDouble();
+}
+
+Map<int, T> _fadeOverrides<T>(Object? value, T Function(Object?) read) {
   if (value is! Map<String, dynamic>) {
     throw const FormatException('Missing or invalid Fade overrides');
   }
   return Map.unmodifiable({
     for (final entry in value.entries)
-      _fadeChannel(entry.key): _fadeDuration(entry.value),
+      _fadeChannel(entry.key): read(entry.value),
   });
 }
 

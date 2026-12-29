@@ -11,6 +11,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/notice_log.dart';
 
@@ -38,6 +39,7 @@ void main() {
         notices: notices,
         trackNames: () => const ['Drums'],
         rig: () => const ControlRig(),
+        fadeUnit: () => FadeUnit.loops,
       );
       body(clock, feedback, notices, log);
       unawaited(presenter.close());
@@ -72,34 +74,32 @@ void main() {
       });
     });
 
-    test(
-      'a multi-target press is a card with an action summary and all rows',
-      () {
-        run((clock, feedback, notices, _) {
-          feedback.add(
-            ExternalFeedback(
-              actions: const [
-                ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
-              ],
-              powers: {
-                const FxChainTarget(FxAddress(stage: FxStage.track)): true,
-              },
-              values: {
-                const TrackVolumeTarget(0): 0.5,
-                const TrackPanTarget(0): 0.25,
-                const TrackPanTarget(1): 0.75,
-              },
-            ),
-          );
-          clock.flushMicrotasks();
-          final notice = notices.state.message!.notice;
-          expect(notice.title(l10n), 'New session · 4 targets changed');
-          expect(notice.body, isNull);
-          expect(notice.detailRows, hasLength(4));
-          expect(notice.icon, isNotNull);
-        });
-      },
-    );
+    test('a multi-target press says the action and a row per target, each '
+        'with its track', () {
+      run((clock, feedback, notices, _) {
+        feedback.add(
+          ExternalFeedback(
+            actions: const [
+              ExternalActionResult(CommandAction(ControlCommand.newLoop), []),
+            ],
+            powers: {
+              const FxChainTarget(FxAddress(stage: FxStage.track)): true,
+            },
+            values: {
+              const TrackVolumeTarget(0): 0.5,
+              const TrackPanTarget(0): 0.25,
+              const TrackPanTarget(1): 0.75,
+            },
+          ),
+        );
+        clock.flushMicrotasks();
+        final notice = notices.state.message!.notice;
+        expect(notice.title(l10n), 'New session · 4 targets changed');
+        expect(notice.body, isNull);
+        expect(notice.detailRows, hasLength(4));
+        expect(notice.detailRows!.map((row) => row.channel), [0, 0, 0, 1]);
+      });
+    });
 
     test('a moving pedal changes the message at most once an interval and '
         'ends on the newest value', () {

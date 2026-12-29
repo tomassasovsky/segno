@@ -55,6 +55,25 @@ enum InteractionMode {
   /// Exit.
   speed,
 
+  /// Foot-controlled Transpose (#1179, Penpot page 11): the track pedals
+  /// select tracks across both banks, Undo and Clear move the selection a
+  /// semitone down and up (Hold resets it), and a held Rec/Play bypasses
+  /// every track's Transpose, its pitch kept. Everything stays on Exit.
+  transpose,
+
+  /// Foot-controlled Quantize (SEG-306): the track pedals select tracks
+  /// across both banks and pick the one Rec/Play works on, Undo and Clear
+  /// move the selection to a coarser and a finer note value (Hold turns it
+  /// off), and a held Rec/Play plays every track as played. The settings stay
+  /// on Exit.
+  quantize,
+
+  /// Foot-controlled Tempo (SEG-293): Undo and Clear move the tempo 1 BPM
+  /// down and up (Clear's Hold clears it), and the track pedals tap it, step
+  /// through Hear click and Count-in, and halve it (Hold doubles it).
+  /// Everything stays on Exit.
+  tempo,
+
   /// Foot-controlled Peel: each track pedal removes its track's newest
   /// overdub layer, recoverable through Undo.
   peel,
@@ -73,6 +92,19 @@ enum InteractionMode {
   /// Clear its last half; Rec/Play keeps recording.
   divide,
 
+  /// Foot-controlled Bounce (#1202): the track pedals pick the sources and
+  /// then the destination, Rec/Play goes on and starts it, Stop goes back,
+  /// Clear sets the tails and whether the sources stay, and Undo takes a
+  /// whole Bounce back (hold for Redo). Never a boot mode.
+  bounce,
+
+  /// Foot-controlled Backing (SEG-60): the track pedals pick a backing file,
+  /// four to a page, without interrupting the one playing; Rec/Play plays and
+  /// pauses, Stop rewinds, Undo and Clear pick the file before and after
+  /// (hold to jump 10 s), and Bank turns the page (hold for what happens at
+  /// the end). Exit leaves the backing playing. Never a boot mode.
+  backing,
+
   /// The Sessions face (#1910): it lists the saved sessions four to a
   /// page. A press on a track switch shows its session and a Hold opens it,
   /// Clear and Bank turn the page, Undo saves and a held Undo starts a new
@@ -87,7 +119,8 @@ enum InteractionMode {
   /// Whether this is one of the two length surfaces, Multiply or Divide.
   bool get isLength => this == multiply || this == divide;
 
-  /// Whether this mode replaces the stage, band and all, with its own foot
-  /// view; Record and Mute play on the stage itself.
-  bool get hasFootView => this != record && this != mute;
+  /// Whether this is one of the plate's two basic states, Record or Mute.
+  /// Both play on the stage's track columns and share one bank; every other
+  /// value is a foot mode with a view of its own.
+  bool get isPlateState => this == record || this == mute;
 }

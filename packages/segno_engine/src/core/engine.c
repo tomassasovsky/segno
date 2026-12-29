@@ -41,6 +41,8 @@
 #include "../host/plugin_slot.h" /* le_plugin_slot_destroy (teardown of slots) */
 #include "engine_fx.h" /* effects DSP island: chain runner, reset/free, latency */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
+#include "engine_live.h"  /* le_live_reset (SEG-125) */
 #include "engine_instruments.h" /* instrument synth lifecycle (#1197) */
 #include "engine_internal.h"
 #include "engine_miniaudio.h"
@@ -48,7 +50,7 @@
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
-#include "le_midi_clock.h" /* le_midi_clock_reset (C1 clock-send generator) */
+#include "engine_clock_send.h" /* le_clock_send_create/_reset/_destroy */
 #include "lockfree_ring.h"
 #include "loop_clock.h"
 #include "segno_engine_api.h"
@@ -159,6 +161,7 @@ void le_collect_retired(le_engine* e, int all) {
     }
   }
   e->retired_count = kept;
+  le_own_collect(e, all);
 }
 
 void le_retire_buffer(le_engine* e, float* buf) {
@@ -425,6 +428,9 @@ static void le_output_bus_reset(le_output_bus* o) {
   store_f32(&o->a_bal_gl_bits, 1.0f);
   store_f32(&o->a_bal_gr_bits, 1.0f);
   le_fx_bus_reset(&o->fx);
+  o->fault_wait = 0;
+  o->reset_wait = 0;
+  o->fx.fx.broken = 0;
 }
 
 /* Clamps a requested device shape to the engine's working ranges: the one
@@ -451,6 +457,9 @@ static void le_clamp_shape(int32_t* sample_rate, int32_t* input_channels,
  * other engine field moves — the first step of both le_engine_configure and
  * a retained reopen. */
 static void le_engine_quiesce_workers(le_engine* engine) {
+  /* A capture this reconfigure ends keeps the images it played (SEG-50):
+   * staged while the slots still hold them. */
+  le_perf_stage_ending(engine);
   /* Loop-stage wet cache (part 2, [R2](d)): join the render worker and free
    * every cache allocation BEFORE any pool buffer is freed or re-pointed —
    * the worker's enqueue copies read pool memory, and the entries' wet buffers
@@ -517,9 +526,16 @@ static void le_engine_quiesce_workers(le_engine* engine) {
  * retained reopen (#1140) keeps is exactly what this function touches —
  * le_engine_reset_runtime below never writes any of it, so the two together
  * are le_engine_configure and le_engine_reset_runtime alone is the retained
- * reopen. Returns 0 when lane 0's live buffer could not be allocated. */
+ * reopen. Returns 0 when a buffer could not be allocated. */
 static int le_engine_reset_material(le_engine* engine,
                                     int32_t max_loop_frames) {
+  /* The chunk maps, for the longest loop this session can hold. */
+  const size_t map_words = le_dub_map_words(max_loop_frames);
+  uint32_t* const chunk_maps = (uint32_t*)le_rt_alloc_prefaulted(
+      LE_MAX_TRACKS * 4u * map_words * sizeof(uint32_t));
+  if (chunk_maps == NULL) return 0;
+  le_rt_free(engine->chunk_maps);
+  engine->chunk_maps = chunk_maps;
   /* Speed resets with the material (#1179, plan decision 9). */
   engine->speed_numer = 1;
   engine->speed_denom = 1;
@@ -530,9 +546,12 @@ static int le_engine_reset_material(le_engine* engine,
   le_backing_release(engine, 0);
   /* So was a preview (#1178). */
   le_audition_release(engine);
+  le_own_free_all(engine); /* images at a rate of their own (SEG-288) */
   /* Follow tempo and the recorded tempo are material (#1179 Part 4a). */
   engine->follow_tempo = 0;
   store_i32(&engine->a_follow_tempo, 0);
+  store_i32(&engine->a_loop_quantize, 0); /* SEG-306 */
+  store_i32(&engine->a_loop_quantize_bypass, 0);
   engine->pitch_follows = 0; /* Unchanged (#1179 Part 4a-ii) */
   store_i32(&engine->a_pitch_follows, 0);
   store_f32(&engine->a_recorded_tempo_bits, 0.0f);
@@ -544,6 +563,11 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_dormant_len, 0);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
+    uint32_t* const maps = chunk_maps + (size_t)t * 4u * map_words;
+    tr->dub_map = maps;
+    tr->dub_retire_map = maps + map_words;
+    engine->fold_map[t] = maps + 2u * map_words;
+    engine->held_fold_map[t] = maps + 3u * map_words;
     /* Track transport: one lane active by default, empty, one base loop. */
     atomic_store_explicit(&tr->lane_count, 1, memory_order_release);
     tr->undo_count = 0;
@@ -571,6 +595,8 @@ static int le_engine_reset_material(le_engine* engine,
     tr->pass_key = 0;
     tr->follow_override = -1;
     store_i32(&tr->a_follow_override, -1);
+    store_i32(&tr->a_loop_quantize, -1);
+    tr->quant_on = 0;
     tr->pitch_override = -1;
     store_i32(&tr->a_pitch_override, -1);
     store_i32(&tr->a_src_out, 0);
@@ -628,6 +654,7 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_primary_track, -1);
   le_loop_clock_reset(&engine->clock);
   le_song_cancel(engine);
+  le_waits_reset(engine);
   le_song_forget(engine);
   store_i32(&engine->a_master_len, 0);
   /* The loop-derived half of the tempo grid dies with the loop; the SETTINGS
@@ -730,7 +757,9 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->tail_spare_next = 0; /* #1773: a reopen spares no tail */
     tr->park = 0; /* #1782 */
     tr->gate_spared = 0;
+    tr->stop_muted = 0; /* SEG-125 */
     tr->once_current_pass = 0;
+    tr->once_lag = 0.0;
     tr->length_preset_target_frames = 0;
     tr->pending_record = 0;
     tr->pending_trigger = 0;
@@ -771,11 +800,13 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->pending_capture_shadow = 0;
     tr->dub_spare = -1;
     tr->dub_retire_slot = -1;
-    tr->dub_count = -1;
+    tr->dub_retire_at = 0;
+    tr->dub_held = 0;
+    tr->dub_ended = 0;
+    tr->dub_fold = 0;
     tr->dub_phase = 0;
     tr->dub_len = 0;
     tr->dub_offset = 0;
-    tr->dub_draining = 0;
     tr->dub_gen_audio = 0;
     atomic_store_explicit(&tr->a_layer_in_flight, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_cache_source_readable, 0, memory_order_relaxed);
@@ -888,6 +919,16 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
       (size_t)engine->lat_buf_cap * sizeof(float));
   engine->lat_buf_pos = 0;
   if (engine->lat_buf == NULL) engine->lat_buf_cap = 0;
+  /* A snapped close's saved heads (SEG-226): every lane's clean and heard
+   * planes, one seam each. Prefaulted: the callback writes them. */
+  le_rt_free(engine->snap_head);
+  engine->snap_head_cap = sample_rate / 100;
+  engine->snap_head = (float*)le_rt_alloc_prefaulted(
+      (size_t)LE_MAX_LANES * 3u * (size_t)engine->snap_head_cap *
+      sizeof(float));
+  if (engine->snap_head == NULL) engine->snap_head_cap = 0;
+  engine->snap_save_ch = -1;
+  engine->snap_rec_ready = 0;
   /* Transport POSITION only: the loop clock's length is material
    * (le_engine_reset_material). A new session always starts at the loop
    * head, which is also where a retained reopen parks its stopped loops. */
@@ -938,6 +979,8 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->click_free_frame = 0;
   engine->click_free_fpb = 0;
   engine->click_free_beat = 0;
+  engine->click_free_lead = 0;
+  engine->click_loop = -1;
   engine->count_in_total = 0;
   engine->count_in_elapsed = 0;
   engine->count_in_beats = 0;
@@ -951,12 +994,9 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->launch_stopped_mask = 0;
   store_i32(&engine->a_counting_in, 0);
   store_i32(&engine->a_count_in_beats_left, 0);
-  /* MIDI clock send (C1): the RUNNING generator state resets per session,
-   * exactly like the click/count-in state above — a fresh configure must
-   * never carry a stale active-run frame count (or an unpaired Stop owed)
-   * into the next session. The SETTING (a_clock_send) persists, seeded once
-   * in le_engine_create like a_looper_mode/a_primary_track. */
-  le_midi_clock_reset(&engine->midi_clock);
+  /* Clock send (#1228 Part 6): the running clock ends here, so the outputs
+   * get their Stop; which outputs send, and how, persists. */
+  le_clock_send_reset(engine);
   /* MIDI clock sync (#1228): the source persists; its follower starts over
    * (a new sample rate or session re-acquires rather than trusting a stale
    * phase). */
@@ -965,6 +1005,15 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     store_i32(&engine->a_clock_state, LE_CLOCK_STATE_WAITING);
   }
   le_clock_lock_reset(engine);
+  engine->clock_action = 0;
+  engine->clock_launch = 0;
+  engine->clock_wait = 0;
+  engine->clock_resume = 0u;
+  engine->take_whole = 0;
+  engine->clock_hold_lead = 0.0;
+  engine->clock_hold_k = -1;
+  engine->clock_takes = 0u;
+  atomic_store_explicit(&engine->a_clock_resume_mask, 0u, memory_order_relaxed);
   /* Callback telemetry + the flat dropout tally (#722), cleared together and
    * per session. Rate 0 = INERT on purpose: the device is not open yet at
    * configure time (le_engine_start calls le_engine_configure_callback_budget
@@ -1019,6 +1068,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     store_f32(&engine->a_in_peak_ch_bits[c], 0.0f);
     store_f32(&engine->a_out_peak_ch_bits[c], 0.0f);
   }
+  le_live_reset(engine);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     store_i32(&engine->tracks[t].a_solo, 0);
     memset(&engine->tracks[t].pending_image, 0, sizeof(le_record_image));
@@ -1167,6 +1217,9 @@ int32_t le_engine_reopen_configured(le_engine* engine, int32_t sample_rate,
   if (engine->fade_lifetime == UINT64_MAX) return LE_ERR_INVALID;
   le_clamp_shape(&sample_rate, &input_channels, &output_channels,
                  &max_loop_frames);
+  /* A Bounce the callback never applied is taken back whole (#1202), so its
+   * tracks are not half-applied and keep their takes. */
+  le_bounce_abandon_all(engine);
   uint32_t drop_mask = 0u;
   const int32_t decision = le_engine_reopen_outcome(engine, sample_rate,
                                                     max_loop_frames, &drop_mask);
@@ -1242,11 +1295,12 @@ int32_t le_engine_read_lane_live_for_test(le_engine* engine, int32_t channel,
   if (channel < 0 || channel >= engine->track_count) return 0;
   if (lane < 0 || lane >= LE_MAX_LANES) return 0;
   le_lane* ln = &engine->tracks[channel].lanes[lane];
-  const float* src = ln->pool[load_i32(&ln->a_live)];
   int32_t len = load_i32(&ln->a_len);
-  if (src == NULL || len <= 0) return 0;
   if (len > max_frames) len = max_frames;
-  memcpy(out, src, (size_t)len * sizeof(float));
+  if (len <= 0 || !le_slot_read(engine, channel, lane, load_i32(&ln->a_live),
+                                LE_SLOT_CLEAN, 0, len, out, 1)) {
+    return 0;
+  }
   return len;
 }
 
@@ -1406,8 +1460,7 @@ le_engine* le_engine_create(void) {
   }
   le_ring_init(&engine->ring, engine->ring_storage, LE_RING_CAPACITY);
   le_ring_init(&engine->evt_ring, engine->evt_storage, LE_RING_CAPACITY);
-  le_ring_init(&engine->midi_clock_ring, engine->midi_clock_ring_storage,
-              LE_MIDI_CLOCK_RING_CAPACITY);
+  le_clock_send_create(engine);
   le_perf_log_ring_init(&engine->perf.log_ring, engine->perf.log_storage,
                         LE_PERF_LOG_RING_CAPACITY);
   le_perf_log_ring_init(&engine->perf.log_ctrl_ring,
@@ -1474,6 +1527,7 @@ le_engine* le_engine_create(void) {
    * default is legible at the seed site rather than implied by the zeroing. */
   store_i32(&engine->a_looper_mode, LE_LOOPER_MODE_MULTI);
   le_song_cancel(engine);
+  le_waits_reset(engine);
   le_song_forget(engine);
   /* Primary track (B3, D18 as revised): -1 (none) until the first completed
    * take or an explicit crown. Unlike a_looper_mode it does NOT survive
@@ -1482,10 +1536,7 @@ le_engine* le_engine_create(void) {
    * thread's le_primary_reconcile keeps that invariant afterwards). -1 is
    * NOT the allocation's zero-fill, so this store is load-bearing. */
   store_i32(&engine->a_primary_track, -1);
-  /* MIDI clock send SETTING (Phase C, D15): same seeded-once persistence as
-   * the looper mode / primary track above. Off (0), kept explicit for the
-   * same legibility reason as a_looper_mode's redundant store. */
-  store_i32(&engine->a_clock_send, 0);
+  atomic_store_explicit(&engine->a_rhythm_mask, 1u, memory_order_relaxed);
   /* MIDI clock sync (#1228): Internal, the follower idle. */
   engine->clock_source = -1;
   store_i32(&engine->a_clock_source, -1);
@@ -1554,6 +1605,8 @@ void le_engine_destroy(le_engine* engine) {
   for (int p = 0; p < LE_MAX_MIDI_PORTS; ++p) {
     le_midi_port_unbind(&engine->midi_ports[p]);
   }
+  /* Nor may the scheduler write an output after this (#1228 Part 6). */
+  le_clock_send_destroy(engine);
   /* Release the device + context through the backend that opened it. NULL until
    * the first successful start; close() is idempotent, so a create→destroy with
    * no start (and a stop→destroy) are both safe. */
@@ -1575,6 +1628,7 @@ void le_engine_destroy(le_engine* engine) {
   engine->analysis = NULL;
   le_chords_destroy(engine->chords); /* SEG-85: likewise */
   engine->chords = NULL;
+  le_own_free_all(engine); /* SEG-288; a staged layer keeps its image */
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
   le_audition_release(engine);   /* #1178: likewise */
@@ -1638,6 +1692,8 @@ void le_engine_destroy(le_engine* engine) {
   }
   le_fx_free_kind_table(&engine->all_tracks.fx);
   le_rt_free(engine->lat_buf);
+  le_rt_free(engine->snap_head);
+  le_rt_free(engine->chunk_maps);
   le_instruments_destroy(engine); /* the synth and its buses (#1197) */
   /* The device is already closed (no audio thread), so the performance-capture
    * rings — including any left retracted-but-allocated by a disarm that could
@@ -1652,6 +1708,7 @@ void le_engine_destroy(le_engine* engine) {
   /* Layers staged after the drain thread died (self-stop on write failure)
    * have no consumer left — free them now that the thread is joined. */
   le_layer_staging_ring_drain_free(&engine->perf.layer_staging_ring);
+  le_own_shutdown(engine); /* the staged layers read its tables until here */
   /* Cancel+join any active render before this engine (and its perf_render
    * handle) is freed: its worker must not outlive the handle. */
   le_perf_render_cancel(engine);
@@ -1763,6 +1820,7 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
                                            const le_device_open_result* info_p) {
   const le_device_open_result info = *info_p;
   store_i32(&engine->a_buffer_frames, info.buffer_frames);
+  engine->output_latency_frames = info.output_latency_frames;
   /* Callback telemetry (#722): arm the instrument at the negotiated rate.
    * le_engine_configure above deliberately left it inert, so this is the single
    * point where a device session's measurement begins; it clears both windows
@@ -1773,6 +1831,7 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
                                       info.buffer_frames);
   le_latency_publish(engine, LE_LATENCY_IDLE);
   engine->lat_active = 0;
+  engine->lat_settle_remaining = 0;
   engine->lat_emit_remaining = 0;
   engine->lat_buf_pos = 0;
 
@@ -1838,6 +1897,7 @@ int32_t le_engine_stop(le_engine* engine) {
   le_fx_pool_stop(engine); /* joined once no callback can release a round */
   engine->device_name[0] = '\0';
   le_song_cancel(engine);
+  le_waits_reset(engine);
   /* A measurement the stop cut short ends CANCELLED: a device that left stops
    * its callback, so the frame-side loss check never runs. The callback is
    * gone, so the control thread owns the latency fields here. */
@@ -1925,9 +1985,11 @@ int32_t le_engine_post_command(le_engine* engine, int32_t code, int32_t arg_i,
    * bypass that reservation or publish revisionless competing settings. */
   if (code == LE_CMD_RESET_TRANSFORMS) return LE_ERR_INVALID;
   if (code == LE_CMD_FADE) return LE_ERR_INVALID;
+  if (code == LE_CMD_STOP_TRACK) return LE_ERR_INVALID;
   if (code == LE_CMD_REVERSE) return LE_ERR_INVALID;
   if (code == LE_CMD_SET_SPEED) return LE_ERR_INVALID;
-  if (code == LE_CMD_SET_FOLLOW_TEMPO || code == LE_CMD_SET_PITCH_MODE) {
+  if (code == LE_CMD_SET_FOLLOW_TEMPO || code == LE_CMD_SET_PITCH_MODE ||
+      code == LE_CMD_SET_LOOP_QUANTIZE || code == LE_CMD_LOOP_QUANTIZE_BYPASS) {
     return LE_ERR_INVALID;
   }
   if (code == LE_CMD_TRANSPOSE || code == LE_CMD_TRANSPOSE_BYPASS) {

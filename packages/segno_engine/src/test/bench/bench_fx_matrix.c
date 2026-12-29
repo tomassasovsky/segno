@@ -199,7 +199,7 @@ static const mx_kind k_kinds[] = {
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
     {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
     {LE_FX_VOCAL_PITCH, "vocalpitch", 0},
-    {LE_FX_HARMONIZER, "harmonizer", 0},
+    {LE_FX_HARMONIZER, "harmonizer", 0}, {LE_FX_VOLUME, "volume", 1},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 

@@ -456,6 +456,41 @@ class DeviceEditorLayout {
     },
   };
 
+  /// What moves each control in the device's modulation matrix, by the
+  /// parameter it moves: each source with its amount, in the matrix's
+  /// order. Wavetable's and Meld's amounts name what they move
+  /// (`ModulationConnections/<target>/ModulationAmounts.<n>`); a matrix
+  /// whose targets are picked (Simpler's) names none.
+  late final Map<String, List<EditorModulation>> modulation = () {
+    final byTarget = <String, List<EditorModulation>>{};
+    for (final tab in tabs) {
+      final matrix = tab.matrix;
+      if (matrix == null) continue;
+      for (final page in matrix.pages) {
+        for (final source in matrix.sources) {
+          for (final row in matrix.rowsOf(page, source)) {
+            for (final control in row.controls) {
+              final target = _modulationTarget
+                  .firstMatch(control.parameter)
+                  ?.group(1);
+              if (target == null) continue;
+              (byTarget[target] ??= []).add((
+                source: source,
+                amount: control,
+                offered: !matrix.unoffered.contains(source),
+              ));
+            }
+          }
+        }
+      }
+    }
+    return byTarget;
+  }();
+
+  static final _modulationTarget = RegExp(
+    r'^ModulationConnections/(.+)/ModulationAmounts\.\d+$',
+  );
+
   /// Whether setting [mode] (a mode) to [value] hides the control of
   /// [parameter].
   bool hides(EditorControl mode, int value, String parameter) {
@@ -465,6 +500,15 @@ class DeviceEditorLayout {
         !shown.values.contains(value);
   }
 }
+
+/// A source's amount on one control (InstrModulate): the source's
+/// [EditorRow.label], its amount's control, and whether Segno reads the
+/// source (an unoffered one keeps a preset's amount but is not offered).
+typedef EditorModulation = ({
+  String source,
+  EditorControl amount,
+  bool offered,
+});
 
 /// Whether [control] shows while the sound holds [values]: a mode's control
 /// only in that mode.

@@ -51,6 +51,18 @@ void main() {
       );
     });
 
+    test("the selected track's start or stop takes it over for its last bar "
+        'only (SEG-201)', () {
+      expect(
+        readoutTakeoverOf(const PerformanceReadout(waitBeatsLeft: 4)),
+        ReadoutTakeover.countdown,
+      );
+      expect(
+        readoutTakeoverOf(const PerformanceReadout(waitBeatsLeft: 5)),
+        ReadoutTakeover.none,
+      );
+    });
+
     test('Tuner mode shows the tuner while the readout follows the foot '
         'mode', () {
       expect(
@@ -137,9 +149,16 @@ void main() {
       );
       expect(
         readoutShowsFootMode(
-          const PerformanceReadout(mode: 'mute', pedals: same),
+          const PerformanceReadout(mode: 'peel', pedals: same),
         ),
         isFalse,
+      );
+      // Mute is a plate state, not a foot mode, though its pedals differ.
+      const mute = PerformanceReadout(mode: 'mute', pedals: fade);
+      expect(readoutShowsFootMode(mute), isFalse);
+      expect(
+        readoutTakeoverOf(mute, footModeChanged: true),
+        ReadoutTakeover.none,
       );
       expect(
         readoutTakeoverOf(

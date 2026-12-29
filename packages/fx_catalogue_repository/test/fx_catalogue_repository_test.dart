@@ -42,7 +42,7 @@ class _Texts implements FxCatalogueSource {
   new(this.texts, {this.failReads = false});
 
   final Map<String, String> texts;
-  final bool failReads;
+  bool failReads;
   int reads = 0;
 
   @override
@@ -103,7 +103,7 @@ void main() {
       expect(presets, isNull);
     });
 
-    test('a catalogue read that fails is kept, and answers the same error '
+    test('a catalogue read that fails is dropped, and the next call reads '
         'again', () async {
       final source = _Texts({
         FxCatalogueLoader.assetKey('assets/manifest.json'): '[]',
@@ -111,7 +111,12 @@ void main() {
       final repository = FxCatalogueRepository(source: source);
       await expectLater(repository.catalogue(), throwsStateError);
       await expectLater(repository.catalogue(), throwsStateError);
-      expect(source.reads, 1);
+      expect(source.reads, 2);
+
+      source.failReads = false;
+      final read = await repository.catalogue();
+      expect(await repository.catalogue(), same(read));
+      expect(source.reads, 3);
     });
 
     test('a source it cannot list holds none', () async {

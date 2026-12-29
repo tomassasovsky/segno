@@ -174,6 +174,9 @@ class FakeStorageIo with engine.DartIoEntries implements engine.StorageIo {
   @override
   engine.FileDigest digestFile(String path, {int offset = 0, int? length}) =>
       throw UnimplementedError();
+
+  @override
+  bool linkFile(String from, String to) => throw UnimplementedError();
 }
 
 /// The exception a write meets for OS error [code].

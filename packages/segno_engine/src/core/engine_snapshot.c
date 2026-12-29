@@ -17,8 +17,10 @@
 #include "engine_core.h"    /* le_lanes_active */
 #include "engine_fx.h"      /* le_octaver_latency */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
+#include "engine_instruments.h"
 #include "segno_engine_api.h"
 
 /* SC sequence + SC tuple fields give one bounded, race-free copy. A full
@@ -134,6 +136,22 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_st = load_i32(&tr->a_transpose_st);
   out->follow_override = load_i32(&tr->a_follow_override);
   out->pitch_override = load_i32(&tr->a_pitch_override);
+  {
+    /* Quantize (SEG-306): the setting, and what sounds. Only control frees a
+     * pinned render. */
+    const int32_t own = load_i32(&tr->a_loop_quantize);
+    const int32_t set = own >= 0 ? own : load_i32(&engine->a_loop_quantize);
+    const le_loop_quant want = le_track_want_quant(engine, tr);
+    const le_wet_entry* src =
+        atomic_load_explicit(&tr->a_src_pin[0], memory_order_acquire);
+    out->loop_quantize = own >= 0 ? le_loop_quant_note(own) : -1;
+    out->loop_quantize_amount = le_loop_quant_percent(set);
+    out->loop_quantize_state =
+        want.set == 0 ? LE_LOOP_QUANTIZE_AS_PLAYED
+        : src != NULL && le_loop_quant_same(&src->quant, &want)
+            ? LE_LOOP_QUANTIZE_CORRECTED
+            : LE_LOOP_QUANTIZE_PREPARING;
+  }
   out->span_frames = load_i32(&tr->a_span_clock); /* #1179 Part 4b */
   out->anchor_lap = active ? load_i32(&tr->a_anchor) : 0; /* #854 */
   {
@@ -151,6 +169,8 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_effective_st = load_i32(&tr->a_transpose_eff);
   out->length_history_refusals = atomic_load_explicit(
       &tr->a_length_history_refusals, memory_order_relaxed); /* #1168 */
+  out->take_snaps = atomic_load_explicit(&tr->a_take_snaps,
+                                         memory_order_relaxed); /* SEG-226 */
   /* Timing fields are filled below from one coherent callback tuple. */
   /* The caller fills timing from one coherent family tuple. */
   out->overdub_feedback_override = load_f32(&tr->a_overdub_fb_bits);
@@ -167,6 +187,11 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->capture_target_frames = active ? load_i32(&tr->a_capture_target) : 0;
   out->capture_viz_points =
       active ? load_i32(&engine->a_cap_viz_filled[tr - engine->tracks]) : 0;
+  const uint64_t wait = atomic_load_explicit(
+      &engine->wait[tr - engine->tracks].a_wait, memory_order_relaxed);
+  out->transport_wait = (int32_t)(wait & 0xFFu);
+  out->transport_wait_progress = (float)((uint32_t)wait >> 8) / 16777216.0f;
+  out->transport_wait_frames = (int32_t)(wait >> 32);
   out->pending_trigger =
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
@@ -180,7 +205,8 @@ static int32_t slot_latency(const le_fx_state* fx, int32_t s, int32_t type,
 }
 
 /* The largest added latency (frames) of any record-route or monitor lane
- * chain: the sum of its enabled slots' (the octaver's, an oversampling
+ * chain, and of any input's chain followed by the chain of a track it is
+ * heard through (SEG-125): the sum of its enabled slots' (the octaver's, an oversampling
  * waveshaper's), since a chain's slots run in series. The value the snapshot
  * surfaces so the UI can warn about monitoring lag (part 5). Scanned here on
  * the control thread (a render-rate poll) rather than cached on an fx-change
@@ -188,6 +214,24 @@ static int32_t slot_latency(const le_fx_state* fx, int32_t s, int32_t type,
  * handler, so a control-thread setter can't see the post-commit chain — a
  * pull-time scan of the published a_fx_type / a_fx_count atomics is the
  * only race-free seam. The audio thread never reads this. */
+static int32_t le_chain_latency(const le_fx_state* fx, int32_t n,
+                                int32_t chain_on, _Atomic int32_t* types,
+                                _Atomic int32_t* enabled,
+                                _Atomic uint32_t params[][LE_FX_PARAMS],
+                                int sr) {
+  if (n > LE_FX_MAX) n = LE_FX_MAX;
+  int32_t lat = 0;
+  /* A bypassed slot settles into a full skip (fx_apply_chain) and adds
+   * no real delay, so disabled slots must not keep the monitoring-lag
+   * warning alive. Granularity: the ~5 ms ramp is far below this
+   * render-rate poll's resolution. */
+  for (int32_t s = 0; chain_on && s < n; ++s) {
+    if (!load_i32(&enabled[s])) continue;
+    lat += slot_latency(fx, s, load_i32(&types[s]), params[s], sr);
+  }
+  return lat;
+}
+
 static int32_t le_max_fx_latency(le_engine* engine) {
   const int sr = load_i32(&engine->a_sample_rate);
   int32_t max_lat = 0;
@@ -195,34 +239,33 @@ static int32_t le_max_fx_latency(le_engine* engine) {
     le_track* tr = &engine->tracks[t];
     for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
       le_lane* ln = &tr->lanes[l];
-      int32_t n = load_i32(&ln->a_fx_count);
-      if (n > LE_FX_MAX) n = LE_FX_MAX;
-      /* A bypassed slot settles into a full skip (fx_apply_chain) and adds
-       * no real delay, so disabled slots must not keep the monitoring-lag
-       * warning alive. Granularity: the ~5 ms ramp is far below this
-       * render-rate poll's resolution. */
-      const int32_t chain_on = load_i32(&ln->a_fx_chain_enabled);
-      int32_t lat = 0;
-      for (int32_t s = 0; s < n; ++s) {
-        if (!(chain_on && load_i32(&ln->a_fx_enabled[s]))) continue;
-        lat += slot_latency(&ln->fx, s, load_i32(&ln->a_fx_type[s]),
-                            ln->a_fx_param[s], sr);
-      }
+      const int32_t lat = le_chain_latency(
+          &ln->fx, load_i32(&ln->a_fx_count), load_i32(&ln->a_fx_chain_enabled),
+          ln->a_fx_type, ln->a_fx_enabled, ln->a_fx_param, sr);
       if (lat > max_lat) max_lat = lat;
     }
   }
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_monitor_input* m = &engine->monitors[c];
-    int32_t n = load_i32(&m->a_fx_count);
-    if (n > LE_FX_MAX) n = LE_FX_MAX;
-    const int32_t chain_on = load_i32(&m->a_fx_chain_enabled);
-    int32_t lat = 0;
-    for (int32_t s = 0; s < n; ++s) {
-      if (!(chain_on && load_i32(&m->a_fx_enabled[s]))) continue;
-      lat += slot_latency(&m->fx, s, load_i32(&m->a_fx_type[s]),
-                          m->a_fx_param[s], sr);
-    }
+    const int32_t lat = le_chain_latency(
+        &m->fx, load_i32(&m->a_fx_count), load_i32(&m->a_fx_chain_enabled),
+        m->a_fx_type, m->a_fx_enabled, m->a_fx_param, sr);
     if (lat > max_lat) max_lat = lat;
+    for (int32_t t = 0; t < engine->track_count; ++t) {
+      if (load_i32(&engine->live.a_mode[t]) == LE_MONITOR_THROUGH_OFF) continue;
+      le_track* tr = &engine->tracks[t];
+      int records = 0;
+      for (int32_t l = 0; l < le_lanes_active(tr); ++l) {
+        records |= load_i32(&tr->lanes[l].a_input_channel) == c;
+      }
+      if (!records) continue;
+      const int32_t through =
+          lat + le_chain_latency(&tr->bus.fx, load_i32(&tr->bus.a_fx_count),
+                                 load_i32(&tr->bus.a_fx_chain_enabled),
+                                 tr->bus.a_fx_type, tr->bus.a_fx_enabled,
+                                 tr->bus.a_fx_param, sr);
+      if (through > max_lat) max_lat = through;
+    }
   }
   return max_lat;
 }
@@ -434,26 +477,28 @@ uint64_t le_engine_monitor_fx_fingerprint(le_engine* engine, int32_t input) {
                                  &m->a_fx_chain_enabled);
 }
 
-/* What a song-tempo change does now (#1179 Part 4a), from the published
- * state: the callback's le_tempo_follow_open, which also waits out a punch
- * tail or a seam deferral this view cannot see. */
-static int32_t le_tempo_follow_now(le_engine* e) {
+int32_t le_tempo_follow_now(le_engine* e) {
   const int counting_in = load_i32(&e->a_counting_in) != 0;
-  int content = 0, follower = 0, busy = counting_in;
+  int capturing = 0, follower = 0, busy = counting_in;
   const int32_t fallback = load_i32(&e->a_follow_tempo);
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
     const int32_t st = load_i32(&t->a_state);
     if (load_i32(&t->a_pending) || load_i32(&t->a_pending_launch)) busy = 1;
     if (st == LE_TRACK_EMPTY) continue;
-    content = 1;
-    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) busy = 1;
+    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) {
+      capturing = 1;
+      busy = 1;
+    }
     const int32_t override = load_i32(&t->a_follow_override);
     if (override >= 0 ? override : fallback) follower = 1;
   }
-  if (!content) return counting_in ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_FREE;
-  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_bars) <= 0) {
-    return LE_TEMPO_FOLLOW_NO_GRID;
+  if (!le_tempo_held(e)) {
+    return counting_in || capturing ? LE_TEMPO_FOLLOW_BUSY
+                                    : LE_TEMPO_FOLLOW_FREE;
+  }
+  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_beats) <= 0) {
+    return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_NO_GRID;
   }
   if (!follower) return LE_TEMPO_FOLLOW_NO_FOLLOWER;
   return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_RETIMES;
@@ -481,6 +526,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   /* Collect retired per-pass undo layers (and replenish shadow spares) on the
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
+  le_arms_collect(engine);
+  le_instruments_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;
@@ -641,8 +688,11 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->looper_mode = load_i32(&engine->a_looper_mode);
   /* Primary track (B3, D18; trailing block; default reads -1 = none). */
   out->primary_track = load_i32(&engine->a_primary_track);
+  out->rhythm_mask =
+      atomic_load_explicit(&engine->a_rhythm_mask, memory_order_relaxed);
   /* MIDI clock send (Phase C, D15; trailing block; default reads 0). */
-  out->clock_send = load_i32(&engine->a_clock_send);
+  out->clock_send_late_ticks = atomic_load_explicit(
+      &engine->clock_send.a_late_ticks, memory_order_relaxed);
   /* Native MIDI input sink totals (#1228 Part 1; trailing block). */
   out->midi_in_events =
       atomic_load_explicit(&engine->a_midi_in_events, memory_order_relaxed);
@@ -676,6 +726,15 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->clock_result = load_i32(&engine->a_clock_result);
   out->clock_losses =
       atomic_load_explicit(&engine->a_clock_losses, memory_order_relaxed);
+  out->clock_tempo_held = load_i32(&engine->a_clock_tempo_held);
+  out->clock_detaches =
+      atomic_load_explicit(&engine->a_clock_detaches, memory_order_relaxed);
+  out->clock_resume_mask =
+      atomic_load_explicit(&engine->a_clock_resume_mask, memory_order_relaxed);
+  out->clock_spp_refused =
+      atomic_load_explicit(&engine->a_clock_spp_refused, memory_order_relaxed);
+  out->tap_tempo_refusals =
+      atomic_load_explicit(&engine->a_tap_tempo_refusals, memory_order_relaxed);
   /* Input clip (input clip, S2; trailing block): the audio thread's
    * published verdict. */
   out->input_clip_mask =
@@ -702,6 +761,10 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->follow_tempo = load_i32(&engine->a_follow_tempo);
   out->tempo_follow = le_tempo_follow_now(engine);
   out->pitch_follows_speed = load_i32(&engine->a_pitch_follows);
+  const int32_t quantize = load_i32(&engine->a_loop_quantize);
+  out->loop_quantize = le_loop_quant_note(quantize);
+  out->loop_quantize_amount = le_loop_quant_percent(quantize);
+  out->loop_quantize_bypass = load_i32(&engine->a_loop_quantize_bypass);
   out->recorded_length_frames = load_i32(&engine->a_rec_master_len);
   const uint32_t song = atomic_load_explicit(&engine->a_song_queue,
                                             memory_order_relaxed);
@@ -733,6 +796,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
     le_fx_bus* bus = &engine->outputs[b].fx;
     out->fx_draining_output[b] =
         le_fx_draining_of(&bus->fx, load_i32(&bus->a_fx_count));
+    out->output_fault_count[b] = atomic_load_explicit(
+        &engine->outputs[b].a_fault_count, memory_order_relaxed);
   }
   out->tail_reset_rev =
       atomic_load_explicit(&engine->a_tail_reset_rev, memory_order_relaxed);
@@ -806,6 +871,7 @@ void le_engine_get_track(le_engine* engine, int32_t channel,
     out->peel_depth = 0;
     out->history_seq = 0;
     out->length_history_refusals = 0;
+    out->take_snaps = 0;
     out->rms = 0.0f;
     out->peak = 0.0f;
     out->input_mask = 0x1u;
@@ -868,10 +934,10 @@ void le_engine_get_lane(le_engine* engine, int32_t channel, int32_t lane,
     const le_heard* h = &engine->heard[channel][lane];
     const int32_t live = load_i32(&ln->a_live);
     const int attaching =
-        h->attach[0] != NULL && h->attach_slot == live &&
+        h->attach_slot == live &&
         h->attach_posted !=
             atomic_load_explicit(&h->a_attach_done, memory_order_acquire);
-    out->heard = attaching || le_heard_has(engine, channel, lane, live);
+    out->heard = attaching || le_slot_heard(engine, channel, lane, live);
     out->source = atomic_load_explicit(&h->a_source, memory_order_relaxed) ==
                           LE_HEARD_SOURCE_CLEAN
                       ? LE_LANE_SOURCE_CLEAN

@@ -20,16 +20,6 @@ extension _FootSessionsControl on ControlCubit {
     return _sessionsProjected = projectFootSessions(from.$1, from.$2);
   }
 
-  /// The mode the face goes back to. Only the modes whose entry does
-  /// nothing to the rig: coming back must not cancel an arm or end a take,
-  /// as entering FX does.
-  InteractionMode _sessionsReturnFor(InteractionMode from) => switch (from) {
-    InteractionMode.record ||
-    InteractionMode.mute ||
-    InteractionMode.custom => from,
-    _ => InteractionMode.record,
-  };
-
   /// Entering the mode: on the page that holds the open session, with the
   /// catalogue asked for again, since the copy here is only as new as the
   /// last session action.
@@ -48,12 +38,10 @@ extension _FootSessionsControl on ControlCubit {
     _sessions.command(const RefreshSessionsCommand());
   }
 
-  void _leaveSessions() => setMode(_sessionsReturn);
-
   void _onSessionsPress(PedalButton button) {
     final pedal = _sessionsProjection()[button];
     if (pedal.role == FootSessionsRole.exit) {
-      _leaveSessions();
+      exitMode();
       return;
     }
     if (!_sessionsEditable || !pedal.available) return;
@@ -76,7 +64,9 @@ extension _FootSessionsControl on ControlCubit {
         // No confirming flash: the session layer has not accepted the New
         // session yet, and says so itself if it refuses.
         onHold: () {
-          if (stillAnswers()) _newLoopFromFace();
+          if (!stillAnswers()) return false;
+          _newLoopFromFace();
+          return true;
         },
       );
       return;
@@ -117,7 +107,9 @@ extension _FootSessionsControl on ControlCubit {
         cue: button,
         onSettled: () => _endOpenFill(button),
         onHold: () {
-          if (stillThere()?.opens ?? false) _openSessionFromFace(session.id);
+          if (!(stillThere()?.opens ?? false)) return false;
+          _openSessionFromFace(session.id);
+          return true;
         },
       );
       if (gesture._active) {
@@ -134,7 +126,7 @@ extension _FootSessionsControl on ControlCubit {
     if (state.mode != InteractionMode.sessions || isClosed) return;
     final pedal = _sessionsProjection()[button];
     if (pedal.role == FootSessionsRole.exit) {
-      _leaveSessions();
+      exitMode();
       return;
     }
     if (!_sessionsEditable || !pedal.available) return;
@@ -152,7 +144,7 @@ extension _FootSessionsControl on ControlCubit {
   /// Starts a new session and closes the face.
   void _newLoopFromFace() {
     _sessions.command(const NewSessionCommand());
-    _leaveSessions();
+    exitMode();
   }
 
   /// Shows [id]'s preview. Opens nothing.
@@ -243,7 +235,7 @@ extension _FootSessionsControl on ControlCubit {
         if (session != null) _previewSession(session.id);
       case FootSessionsRole.save:
         _sessions.command(const SaveSessionCommand());
-        _leaveSessions();
+        exitMode();
       case FootSessionsRole.previousPage:
         _turnSessionsPage(-1);
       case FootSessionsRole.nextPage:
@@ -253,7 +245,7 @@ extension _FootSessionsControl on ControlCubit {
       case FootSessionsRole.stop:
         _parkAllAccepted();
       case FootSessionsRole.exit:
-        _leaveSessions();
+        exitMode();
     }
   }
 
@@ -288,7 +280,7 @@ extension _FootSessionsControl on ControlCubit {
     emit(state.copyWith(sessionCatalogue: catalogue, footSessions: selection));
     if (state.mode != InteractionMode.sessions) return;
     if (opened) {
-      _leaveSessions();
+      exitMode();
     } else {
       _pushProjected();
     }

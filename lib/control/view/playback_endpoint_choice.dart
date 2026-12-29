@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/theme/theme.dart';
 
 /// A mapping endpoint's Loop/Once value, separate from its source behavior.
 ///
@@ -16,7 +15,6 @@ class PlaybackEndpointChoice extends StatefulWidget {
     required this.enabled,
     required this.keyPrefix,
     required this.onChanged,
-    this.caption,
     super.key,
   });
 
@@ -34,9 +32,6 @@ class PlaybackEndpointChoice extends StatefulWidget {
 
   /// Writes a normalized Loop (0) or Once (1) draft endpoint.
   final ValueChanged<double> onChanged;
-
-  /// Optional MIDI range caption; other editors already draw a caption.
-  final String? caption;
 
   @override
   State<PlaybackEndpointChoice> createState() => _PlaybackEndpointChoiceState();
@@ -86,16 +81,6 @@ class _PlaybackEndpointChoiceState extends State<PlaybackEndpointChoice> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.caption case final caption?) ...[
-            AppText(
-              caption,
-              style: TextStyle(
-                color: context.surface.textSecondary,
-                fontSize: 21,
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
           Row(
             children: [
               LoopChoiceButton(

@@ -6,7 +6,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
-import 'package:segno/theme/theme.dart';
 
 /// A mapping endpoint's named Hear click or Count-in value.
 ///
@@ -21,7 +20,6 @@ class NamedValueEndpointChoice extends StatefulWidget {
     required this.enabled,
     required this.keyPrefix,
     required this.onChanged,
-    this.caption,
     super.key,
   });
 
@@ -42,9 +40,6 @@ class NamedValueEndpointChoice extends StatefulWidget {
 
   /// Writes an endpoint choice to the draft only.
   final ValueChanged<double> onChanged;
-
-  /// Optional MIDI caption; other editors draw one outside this widget.
-  final String? caption;
 
   @override
   State<NamedValueEndpointChoice> createState() =>
@@ -122,16 +117,6 @@ class _NamedValueEndpointChoiceState extends State<NamedValueEndpointChoice> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.caption case final caption?) ...[
-              AppText(
-                caption,
-                style: TextStyle(
-                  color: context.surface.textSecondary,
-                  fontSize: 21,
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
             for (var row = 0; row < 2; row++) ...[
               if (row != 0) const SizedBox(height: 6),
               Row(

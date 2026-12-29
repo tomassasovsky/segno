@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
+import 'package:instrument_repository/src/ableton_effects.dart';
+import 'package:instrument_repository/src/ableton_racks.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
 import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/instruments_state.dart';
@@ -139,8 +142,12 @@ class InstrumentRepository {
   /// The engine input port each device holds (device id to port).
   final _ports = <String, int>{};
 
-  /// The capture generation each port was last attached with; emptied by a
-  /// new synth epoch so every port is attached again.
+  /// The devices [keepMidiInputs] keeps on a port.
+  Set<String> _kept = const {};
+
+  /// The capture generation each port was last attached with. The engine keeps
+  /// its captures through a reconfigure, so a new synth epoch attaches nothing
+  /// again: that would end the MIDI clock one of them carries.
   final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
 
@@ -149,6 +156,19 @@ class InstrumentRepository {
   final _tablesSent = List<List<String>>.generate(
     kMaxInstruments,
     (_) => ['', ''],
+  );
+
+  /// The responses each slot's effects were handed without.
+  final List<Set<String>> _effectsMissing = List.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+
+  /// The effects each slot was last given, null when they are to be sent
+  /// again.
+  final _effectsSent = List<List<AbletonEffect>?>.filled(
+    kMaxInstruments,
+    const [],
   );
 
   /// The zones each slot's sample player was handed, or asked for and still
@@ -168,6 +188,16 @@ class InstrumentRepository {
     (_) => <String>{},
   );
   final _padsMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+
+  /// The rack each slot was handed, or asked for and still being read; empty
+  /// when it was handed none, and null when it is to be sent again.
+  final _racksSent = List<List<RackPart>?>.filled(kMaxInstruments, const []);
+
+  /// The samples and responses each slot's rack was handed without.
+  final _racksMissing = List<Set<String>>.generate(
     kMaxInstruments,
     (_) => <String>{},
   );
@@ -231,8 +261,11 @@ class InstrumentRepository {
   /// has whose values are exactly that device's parameters.
   bool plays(Sound sound) => switch (sound) {
     PatchSound(:final id) => _sounds.byId(id) != null,
+    AbletonSound(:final device) && final sound when isPlayableRack(device) =>
+      _partsOf(sound) != null,
     final AbletonSound sound =>
-      abletonDevices[sound.device]?.engineValues(sound) != null,
+      abletonDevices[sound.device]?.engineValues(sound) != null &&
+          engineEffects(sound.effects) != null,
   };
 
   /// The parameters of Live device [device] (its element name, `Drift`) in
@@ -566,10 +599,23 @@ class InstrumentRepository {
           saved: null,
           values: patchDraft ?? params,
         );
+      case AbletonSound(:final device) && final rack
+          when isPlayableRack(device):
+        if (_partsOf(rack) == null) return _silent;
+        return (
+          patch: null,
+          device: InstrumentDevice.rack,
+          saved: rack,
+          values: const [],
+        );
       case final AbletonSound saved:
         final table = abletonDevices[saved.device];
         final values = table?.engineValues(deviceDraft ?? saved);
-        if (table == null || values == null) return _silent;
+        if (table == null ||
+            values == null ||
+            engineEffects(saved.effects) == null) {
+          return _silent;
+        }
         return (
           patch: null,
           device: table.engine,
@@ -578,6 +624,13 @@ class InstrumentRepository {
         );
     }
   }
+
+  /// The parts each rack's sound was found to have, kept while the sound is:
+  /// they are asked for on every snapshot.
+  final _parts = Expando<({List<RackPart>? parts})>();
+
+  List<RackPart>? _partsOf(AbletonSound rack) =>
+      (_parts[rack] ??= (parts: rackPartsOf(rack))).parts;
 
   void _onSnapshot(EngineSnapshot snapshot) {
     final instruments = snapshot.instruments;
@@ -589,13 +642,19 @@ class InstrumentRepository {
       for (final tables in _tablesSent) {
         tables.fillRange(0, tables.length, '');
       }
+      _effectsSent.fillRange(0, kMaxInstruments, const []);
       _zonesSent.fillRange(0, kMaxInstruments, null);
       _padsSent.fillRange(0, kMaxInstruments, null);
-      for (final places in [..._zonesMissing, ..._padsMissing]) {
+      _racksSent.fillRange(0, kMaxInstruments, const []);
+      for (final places in [
+        ..._zonesMissing,
+        ..._padsMissing,
+        ..._effectsMissing,
+        ..._racksMissing,
+      ]) {
         places.clear();
       }
       _publishedRoutes = null;
-      _attached.clear();
       _limitSent = false;
       _lastLate = null;
       notes.reset();
@@ -718,11 +777,23 @@ class InstrumentRepository {
 
   InstrumentsState? _lastEmitted;
 
-  /// Gives each open device an instrument plays from an engine port and
-  /// attaches its capture there; detaches the ports of devices that closed
-  /// or that no instrument plays from any more. Returns the ports attached
-  /// now (device id to port). Attaching waits for the first epoch, as every
-  /// other send does.
+  /// Keeps an engine input port for each of [devices], whether or not an
+  /// instrument plays from it, and also while it is away: the MIDI clock's
+  /// source and the input MIDI Thru repeats. They share the ports with the
+  /// instruments, as a capture can be on one port only.
+  void keepMidiInputs(Set<String> devices) {
+    _kept = {...devices};
+    _reconcile();
+  }
+
+  /// The engine port [device] holds; null when it has none.
+  int? midiPortOf(String device) => _ports[device];
+
+  /// Gives each device of [_kept] and each open one an instrument plays from
+  /// an engine port, and attaches its capture there; detaches the captures of
+  /// devices that closed, and frees the ports nothing needs any more. Returns
+  /// the ports attached now (device id to port). Attaching waits for the first
+  /// epoch, as every other send does.
   ///
   /// A port the engine's current table still routes is not given to another
   /// device: until a table without it is taken, the new device's notes
@@ -731,15 +802,19 @@ class InstrumentRepository {
   Map<String, int> _attachPorts() {
     final open = _captures.byDevice;
     final wanted = <String>{
+      ..._kept,
       for (final i in workingCopy.instruments)
         if (i.midi.enabled && open.containsKey(i.midi.deviceId))
           i.midi.deviceId!,
     };
     for (final id in [..._ports.keys]) {
-      if (wanted.contains(id)) continue;
       // A closing capture is told here before its client closes it.
-      _engine.detachMidiInput(_ports.remove(id)!);
-      _attached.remove(id);
+      if (_attached.containsKey(id) &&
+          !(wanted.contains(id) && open.containsKey(id))) {
+        _engine.detachMidiInput(_ports[id]!);
+        _attached.remove(id);
+      }
+      if (!wanted.contains(id)) _ports.remove(id);
     }
     final busy = {
       ..._ports.values,
@@ -761,15 +836,17 @@ class InstrumentRepository {
     }
     if (_epoch == 0) return const {};
     for (final MapEntry(key: id, value: port) in _ports.entries) {
-      final capture = open[id]!;
-      if (_attached[id] == capture.generation) continue;
+      final capture = open[id];
+      if (capture == null || _attached[id] == capture.generation) continue;
       if (_engine.attachMidiInput(capture.handle, port: port).isOk) {
         _attached[id] = capture.generation;
       }
     }
     return {
       for (final MapEntry(key: id, value: port) in _ports.entries)
-        if (_attached[id] == open[id]!.generation) id: port,
+        if (open[id] case final capture?
+            when _attached[id] == capture.generation)
+          id: port,
     };
   }
 
@@ -793,6 +870,13 @@ class InstrumentRepository {
       want.device == InstrumentDevice.impulse ? want.saved : null,
       _padsSent,
     );
+    _sendRack(
+      slot,
+      want.device == InstrumentDevice.rack
+          ? _partsOf(want.saved!)!
+          : const <RackPart>[],
+    );
+    _sendEffects(slot, want.saved?.effects ?? const []);
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -846,6 +930,103 @@ class InstrumentRepository {
           .isOk;
     }
     if (all) _sent[slot] = want;
+  }
+
+  /// Gives [slot] the effects its rack plays, once: whatever the slot plays
+  /// passes them, so one that plays no rack has none.
+  void _sendEffects(int slot, List<AbletonEffect> effects) {
+    if (_listEquals(effects, _effectsSent[slot])) return;
+    final values = engineEffects(effects);
+    if (values == null) return;
+    _effectsSent[slot] = effects;
+    if (effects.every((effect) => effect.samples.isEmpty)) {
+      _handEffects(slot, effects, values, const {});
+      return;
+    }
+    // Reading a file takes a while. What the slot plays now does not wait
+    // for it in the effects of the sound before.
+    if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
+      _handEffects(slot, effects, values, const {});
+    }
+    unawaited(_sendEffectsPlaying(slot, effects, values));
+  }
+
+  /// Hands [slot] its [effects] with the responses they play, once read. One
+  /// this console does not hold is silent until it does
+  /// ([retryMissingSamples]).
+  Future<void> _sendEffectsPlaying(
+    int slot,
+    List<AbletonEffect> effects,
+    List<InstrumentEffectValues> values,
+  ) async {
+    final missing = <String>{};
+    final out = <InstrumentEffectValues>[];
+    for (final (i, effect) in effects.indexed) {
+      out.add(
+        InstrumentEffectValues(
+          values[i].effect,
+          values[i].values,
+          sound: await _readResponse(effect, missing),
+        ),
+      );
+    }
+    // Other effects were asked for meanwhile, or the engine started over.
+    if (_disposed || !identical(_effectsSent[slot], effects)) return;
+    _handEffects(slot, effects, out, missing);
+  }
+
+  /// The response [effect] plays, or null when it plays none or this console
+  /// does not hold it, which [missing] is then told.
+  Future<InstrumentEffectSound?> _readResponse(
+    AbletonEffect effect,
+    Set<String> missing,
+  ) async {
+    final files = <LiveSample>[];
+    for (final place in effect.samples) {
+      final file = await _sample(place);
+      file == null ? missing.add(place) : files.add(file);
+    }
+    return files.length < effect.samples.length ? null : _responseOf(files);
+  }
+
+  void _handEffects(
+    int slot,
+    List<AbletonEffect> effects,
+    List<InstrumentEffectValues> values,
+    Set<String> missing,
+  ) {
+    final result = _engine.setInstrumentEffects(slot: slot, effects: values);
+    if (!result.isOk) _effectsSent[slot] = null;
+    _effectsMissing[slot]
+      ..clear()
+      ..addAll(missing);
+  }
+
+  /// The impulse response [files] hold: the channels of each in turn, as long
+  /// as the longest. Two files are the left input's and the right's, each in
+  /// stereo. Null, which is silent, for none and for a number of channels
+  /// that is no response.
+  static InstrumentEffectSound? _responseOf(List<LiveSample> files) {
+    if (files.isEmpty) return null;
+    final frames = files.map((file) => file.frames).reduce(math.max);
+    final channels = files.fold(0, (sum, file) => sum + file.channels);
+    if (channels != 1 && channels != 2 && channels != 4) return null;
+    final out = Float32List(frames * channels);
+    var channel = 0;
+    for (final file in files) {
+      for (var c = 0; c < file.channels; c++, channel++) {
+        final at = channel * frames;
+        for (var i = 0; i < file.frames; i++) {
+          final from = i * file.channels + c;
+          out[at + i] = file.float32?[from] ?? file.int16![from] / 32768;
+        }
+      }
+    }
+    return InstrumentEffectSound(
+      samples: out,
+      channels: channels,
+      sampleRate: files.first.sampleRate.round(),
+    );
   }
 
   /// Hands [slot]'s two oscillators the wavetables [names] give, each once
@@ -920,65 +1101,149 @@ class InstrumentRepository {
     List<SampleZone> zones,
     List<List<SampleZone>?> sentTo,
   ) async {
-    final table = abletonDevices[sound?.device];
-    final read = <(List<double>, LiveSample)>[];
     final missing = <String>{};
-    for (final zone in zones) {
-      final settings = table?.zoneValues(zone);
-      final sample = settings == null ? null : await _sample(zone.place);
-      if (settings != null && sample == null) missing.add(zone.place);
-      if (settings == null || sample == null) continue;
-      read.add((settings, sample));
-    }
+    final read = sound == null
+        ? const <(List<double>, LiveSample)>[]
+        : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
     final result = identical(sentTo, _padsSent)
-        ? _engine.setImpulseSamples(
-            slot: slot,
-            samples: [
-              for (final (settings, sample) in read)
-                ImpulseSample(
-                  pad: settings[0].toInt(),
-                  start: settings[1],
-                  end: settings[2],
-                  int16: sample.int16,
-                  float32: sample.float32,
-                  channels: sample.channels,
-                  sampleRate: sample.sampleRate.round(),
-                  markers: sample.markers,
-                ),
-            ],
-          )
-        : _engine.setInstrumentSamples(
-            slot: slot,
-            zones: [
-              for (final (settings, sample) in read)
-                InstrumentSampleZone(
-                  settings: settings,
-                  int16: sample.int16,
-                  float32: sample.float32,
-                  channels: sample.channels,
-                  sampleRate: sample.sampleRate,
-                  markers: sample.markers,
-                ),
-            ],
-          );
+        ? _engine.setImpulseSamples(slot: slot, samples: _padSamplesOf(read))
+        : _engine.setInstrumentSamples(slot: slot, zones: _zoneSamplesOf(read));
     if (!result.isOk) sentTo[slot] = null;
     (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
       ..clear()
       ..addAll(missing);
   }
 
-  /// Sends again the zones or pads of each slot that was handed them
-  /// without a sample ([_zonesMissing], [_padsMissing]) that can now be
-  /// read: after a drive's samples are copied in, say. A slot is sent
-  /// nothing while its samples are still missing, since a new set fades the
-  /// notes it is playing.
+  /// The settings and sample of each zone [sound] plays, but for those this
+  /// console does not hold, which [missing] is told.
+  Future<List<(List<double>, LiveSample)>> _readZones(
+    AbletonSound sound,
+    Set<String> missing,
+  ) async {
+    final table = abletonDevices[sound.device];
+    final read = <(List<double>, LiveSample)>[];
+    for (final zone in sound.zones) {
+      final settings = table?.zoneValues(zone);
+      if (settings == null) continue;
+      final sample = await _sample(zone.place);
+      sample == null ? missing.add(zone.place) : read.add((settings, sample));
+    }
+    return read;
+  }
+
+  /// The pads [read] plays, without a sample the engine does not take: it
+  /// refuses all of them for one.
+  static List<ImpulseSample> _padSamplesOf(
+    List<(List<double>, LiveSample)> read,
+  ) => [
+    for (final (settings, sample) in read)
+      if (ImpulseSample(
+            pad: settings[0].toInt(),
+            start: settings[1],
+            end: settings[2],
+            int16: sample.int16,
+            float32: sample.float32,
+            channels: sample.channels,
+            sampleRate: sample.sampleRate.round(),
+            markers: sample.markers,
+          )
+          case final pad when pad.isValid)
+        pad,
+  ];
+
+  /// The zones [read] plays, as [_padSamplesOf].
+  static List<InstrumentSampleZone> _zoneSamplesOf(
+    List<(List<double>, LiveSample)> read,
+  ) => [
+    for (final (settings, sample) in read)
+      if (InstrumentSampleZone(
+            settings: settings,
+            int16: sample.int16,
+            float32: sample.float32,
+            channels: sample.channels,
+            sampleRate: sample.sampleRate,
+            markers: sample.markers,
+          )
+          case final zone when zone.isValid)
+        zone,
+  ];
+
+  /// Hands [slot] the rack of [parts] once what they play is read; what this
+  /// console does not hold is silent until it does ([retryMissingSamples]).
+  /// A slot that plays another device lets its rack go.
+  void _sendRack(int slot, List<RackPart> parts) {
+    final sent = _racksSent[slot];
+    if (sent != null &&
+        (identical(sent, parts) || (sent.isEmpty && parts.isEmpty))) {
+      return;
+    }
+    _racksSent[slot] = parts;
+    unawaited(_sendRackPlaying(slot, parts));
+  }
+
+  Future<void> _sendRackPlaying(int slot, List<RackPart> parts) async {
+    final missing = <String>{};
+    final chains = <InstrumentRackChain>[];
+    for (final part in parts) {
+      final chain = part.loaded(await _readPart(part, missing));
+      // Another rack was asked for meanwhile, or the engine started over.
+      if (_disposed || !identical(_racksSent[slot], parts)) return;
+      chains.add(chain!);
+    }
+    final result = _engine.setInstrumentRack(slot: slot, chains: chains);
+    if (result == le.EngineResult.notRunning) {
+      _racksSent[slot] = null;
+    } else if (!result.isOk) {
+      // One the engine has no memory for is not copied over again and again.
+      // An empty rack frees what was copied, and the rack before stops.
+      _engine.setInstrumentRack(slot: slot, chains: const []);
+    }
+    _racksMissing[slot]
+      ..clear()
+      ..addAll(missing);
+  }
+
+  /// Reads what [part] plays; [missing] is told what this console does not
+  /// hold.
+  Future<RackLoad> _readPart(RackPart part, Set<String> missing) async {
+    final sound = part.chain?.sound;
+    final read = sound == null
+        ? const <(List<double>, LiveSample)>[]
+        : await _readZones(sound, missing);
+    final pads =
+        abletonDevices[sound?.device]?.engine == InstrumentDevice.impulse;
+    final tables = <Float32List>[];
+    for (final name in sound?.wavetables ?? const <String>[]) {
+      final frames = name.isEmpty ? null : await _readTable(name);
+      tables.add(frames ?? Float32List(0));
+    }
+    final responses = <int, InstrumentEffectSound>{};
+    for (final (i, effect) in part.effects.indexed) {
+      final response = await _readResponse(effect, missing);
+      if (response != null) responses[i] = response;
+    }
+    return RackLoad(
+      zones: pads ? const [] : _zoneSamplesOf(read),
+      pads: pads ? _padSamplesOf(read) : const [],
+      wavetables: tables,
+      responses: responses,
+    );
+  }
+
+  /// Sends again the zones, pads, rack or effects of each slot that was handed
+  /// them without a sample ([_zonesMissing], [_padsMissing],
+  /// [_effectsMissing], [_racksMissing]) that can now be read: after a
+  /// drive's samples are copied in, say. A slot is sent nothing while its
+  /// samples are still missing, since a new set fades the notes it is playing.
   Future<void> retryMissingSamples() async {
     var any = false;
-    for (final (sentTo, missing) in [
+    for (final (List<List<Object>?> sentTo, missing) in [
       (_zonesSent, _zonesMissing),
       (_padsSent, _padsMissing),
+      (_effectsSent, _effectsMissing),
+      (_racksSent, _racksMissing),
     ]) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {
         final places = missing[slot];

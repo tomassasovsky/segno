@@ -48,6 +48,7 @@ void main() {
     masterChain = [_fx('mx-1')];
     chainEnabled = {'input:2': true, 'loop:1:0': true, 'track:5': true};
 
+    when(() => looper.inputChainRests(any())).thenReturn(false);
     when(() => looper.allMonitors()).thenAnswer(
       (_) => {
         for (final input in monitorChains.keys)
@@ -213,6 +214,27 @@ void main() {
         );
       });
 
+      test('a chain at rest under a linked pair is not offered and lights '
+          'nothing (SEG-256)', () {
+        when(() => looper.fxChainHeld(any())).thenReturn(false);
+        when(() => looper.inputChainRests(2)).thenReturn(true);
+        const chain = FxChainTarget(FxAddress(stage: FxStage.input, index: 2));
+        const slot = FxSlotTarget(
+          address: FxAddress(stage: FxStage.input, index: 2),
+          slotId: 'm-1',
+        );
+        expect(
+          looper.availableBindingTargets().where(
+            (target) => target.address.stage == FxStage.input,
+          ),
+          isEmpty,
+        );
+        for (final target in [chain, slot]) {
+          expect(looper.bindingLit(target), isFalse);
+          expect(looper.bindingEnabled(target), isTrue);
+        }
+      });
+
       test("an effect's LED lights only while it sounds; pressing reads its "
           'own switch', () {
         when(() => looper.fxChainHeld(any())).thenReturn(false);
@@ -234,9 +256,15 @@ void main() {
         when(() => looper.fxChainHeld(_track5)).thenReturn(true);
         expect(looper.bindingLit(delay), isFalse);
 
-        // A rack and a chain light with their own switches.
+        // The held chain reads off too, though its own switch is on. A rack
+        // lights with its own switch.
+        const chain = FxChainTarget(_track5);
+        expect(looper.bindingLit(chain), isFalse);
+        expect(looper.bindingOn(chain), isFalse);
+        expect(looper.bindingEnabled(chain), isTrue);
         expect(looper.bindingLit(firstRack), isTrue);
-        expect(looper.bindingLit(const FxChainTarget(_track5)), isTrue);
+        when(() => looper.fxChainHeld(_track5)).thenReturn(false);
+        expect(looper.bindingLit(chain), isTrue);
         expect(
           looper.bindingLit(
             const FxSlotTarget(address: _track5, slotId: 'gone'),

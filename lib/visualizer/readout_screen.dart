@@ -3,7 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/screen_capture.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
+import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/readout_screen_cubit.dart';
 import 'package:segno/visualizer/segno_screen.dart';
@@ -92,14 +94,28 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
       child: BlocBuilder<ReadoutScreenCubit, ReadoutScreenState>(
         buildWhen: (previous, current) =>
             previous.calibration != current.calibration ||
+            previous.calibrationArea != current.calibrationArea ||
             previous.visible != current.visible ||
             previous.view != current.view ||
-            previous.footModeChanged != current.footModeChanged,
+            previous.footModeChanged != current.footModeChanged ||
+            previous.highContrast != current.highContrast,
         builder: (context, state) {
+          final area = state.calibrationArea;
+          final highContrast = state.highContrast;
+          if (area != null) {
+            return ReadoutVisibleAreaFace(
+              area: area,
+              highContrast: highContrast,
+              onActivity: cubit.activity,
+              onChanged: cubit.moveCalibrationArea,
+              onAnswer: cubit.answerCalibrationArea,
+            );
+          }
           final calibration = state.calibration;
           if (calibration != null) {
             return ReadoutCalibrationFace(
               calibration: calibration,
+              highContrast: highContrast,
               onTap: cubit.calibrationTap,
             );
           }
@@ -111,12 +127,74 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
                   onActivity: cubit.activity,
                   onView: cubit.showView,
                   footModeChanged: state.footModeChanged,
+                  highContrast: highContrast,
                 )
-              : ColoredBox(color: AppTheme.readout.scaffoldBackgroundColor);
+              : ColoredBox(
+                  color: AppTheme.readoutFor(highContrast: highContrast)
+                      .scaffoldBackgroundColor,
+                );
         },
       ),
     );
   }
+}
+
+/// The 7" while the part of it the metal leaves visible is found
+/// ([VisibleAreaStep]). What a player does goes back to the main screen,
+/// which moves the line and leads on.
+class ReadoutVisibleAreaFace extends StatelessWidget {
+  /// Creates a [ReadoutVisibleAreaFace].
+  const new({
+    required this.area,
+    required this.onActivity,
+    required this.onChanged,
+    required this.onAnswer,
+    this.highContrast = false,
+    super.key,
+  });
+
+  /// Where the line is.
+  final ReadoutVisibleArea area;
+
+  /// Called with each touch, so a long hold keeps the console awake.
+  final VoidCallback onActivity;
+
+  /// Called with the area a moved side makes.
+  final ValueChanged<ReadoutVisibleArea> onChanged;
+
+  /// Called with the answer to the question.
+  final void Function({required bool next}) onAnswer;
+
+  /// Whether the high-contrast colours are on.
+  final bool highContrast;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) => onActivity(),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.readoutFor(highContrast: highContrast),
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) =>
+          AppTextDefaults(child: child ?? const SizedBox.shrink()),
+      home: Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: context.systemPalette.ground,
+          body: SizedBox.expand(
+            child: VisibleAreaStep(
+              area: area,
+              metrics: VisibleAreaMetrics.readout,
+              onChanged: onChanged,
+              onCancel: () => onAnswer(next: false),
+              onNext: () => onAnswer(next: true),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The 7" while its touch is calibrated: the calibration area's ground, the
@@ -125,7 +203,12 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
 /// that is the space the touch calibration matrix maps onto.
 class ReadoutCalibrationFace extends StatelessWidget {
   /// Creates a [ReadoutCalibrationFace].
-  const new({required this.calibration, required this.onTap, super.key});
+  const new({
+    required this.calibration,
+    required this.onTap,
+    this.highContrast = false,
+    super.key,
+  });
 
   /// The step on screen.
   final ReadoutCalibration calibration;
@@ -133,10 +216,13 @@ class ReadoutCalibrationFace extends StatelessWidget {
   /// Called with each tap, normalized to the panel.
   final void Function(({double x, double y}) tap) onTap;
 
+  /// Whether the high-contrast colours are on.
+  final bool highContrast;
+
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: AppTheme.readout,
+      data: AppTheme.readoutFor(highContrast: highContrast),
       child: Directionality(
         textDirection: TextDirection.ltr,
         child: Builder(

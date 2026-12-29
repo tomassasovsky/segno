@@ -128,6 +128,18 @@ class CaptureSummary {
   /// Every audio part in order: the main output's first, then each input's.
   final List<CapturePart> parts;
 
+  /// This take, renamed to [name] at [path].
+  CaptureSummary movedTo(String path, {required String name}) => CaptureSummary(
+    path: path,
+    name: name,
+    startedAt: startedAt,
+    durationFrames: durationFrames,
+    sampleRate: sampleRate,
+    recovered: recovered,
+    hasDawProject: hasDawProject,
+    parts: parts,
+  );
+
   /// The main output's parts, in order.
   List<CapturePart> get masterParts => [
     for (final part in parts)

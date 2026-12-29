@@ -6,6 +6,7 @@ import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face.dart';
 import 'package:segno/visualizer/readout_face/readout_pedals_view.dart';
+import 'package:segno/visualizer/readout_face/readout_time_view.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -60,6 +61,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The Time view's drawn beat boxes.
+  int boxes(WidgetTester tester) => tester
+      .widgetList<Container>(
+        find.descendant(
+          of: find.byType(ReadoutTimeView),
+          matching: find.byType(Container),
+        ),
+      )
+      .where((box) => (box.decoration! as BoxDecoration).color != null)
+      .length;
+
   group(ReadoutFace, () {
     testWidgets('the selected track shows its name, state and bars', (
       tester,
@@ -100,11 +112,18 @@ void main() {
     ) async {
       await pump(
         tester,
-        const PerformanceReadout(beat: 2, loopBar: 3, loopBars: 4, views: _all),
+        const PerformanceReadout(
+          beat: 2,
+          loopBar: 3,
+          loopBars: 4,
+          loopBeats: 16,
+          views: _all,
+        ),
         view: ReadoutView.time,
       );
       // The beat crosses 0-based; the figure counts from 1.
       expect(find.text('3.3'), findsOneWidget);
+      expect(boxes(tester), 4);
 
       await pump(
         tester,
@@ -112,6 +131,53 @@ void main() {
         view: ReadoutView.time,
       );
       expect(find.text('—'), findsOneWidget);
+    });
+
+    testWidgets('Time gives the short last bar of a 7-beat loop its beats', (
+      tester,
+    ) async {
+      for (final (bar, count) in [(1, 4), (2, 3)]) {
+        await pump(
+          tester,
+          PerformanceReadout(beat: 2, loopBar: bar, loopBeats: 7, views: _all),
+          view: ReadoutView.time,
+        );
+        expect(find.text('$bar.3'), findsOneWidget);
+        expect(find.textContaining('7 beats'), findsOneWidget);
+        expect(boxes(tester), count);
+      }
+    });
+
+    testWidgets('every view gives a 7-beat track its beats', (tester) async {
+      const track = ReadoutTrack(
+        channel: 0,
+        name: 'Intro',
+        state: 'playing',
+        beats: 7,
+      );
+      for (final view in [
+        ReadoutView.selectedTrack,
+        ReadoutView.tracks,
+        ReadoutView.song,
+      ]) {
+        await pump(
+          tester,
+          const PerformanceReadout(
+            selected: track,
+            tracks: [track],
+            song: true,
+            views: ReadoutViews(
+              shown: [
+                ReadoutView.selectedTrack,
+                ReadoutView.tracks,
+                ReadoutView.song,
+              ],
+            ),
+          ),
+          view: view,
+        );
+        expect(find.text('7 beats'), findsOneWidget, reason: view.name);
+      }
     });
 
     testWidgets('Song marks the section that sounds and the one queued', (
@@ -159,6 +225,56 @@ void main() {
       );
       expect(find.byKey(const Key('readout_countdown')), findsOneWidget);
       expect(find.textContaining('press Track 5 again'), findsOneWidget);
+    });
+
+    for (final (wait, words) in const [
+      ('start', 'Verse in'),
+      ('end', 'Verse stops in'),
+    ]) {
+      testWidgets('the selected track counts to its $wait (SEG-201)', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          PerformanceReadout(
+            views: _all,
+            selected: ReadoutTrack(
+              channel: 1,
+              name: 'Verse',
+              state: 'stopped',
+              wait: wait,
+            ),
+            waitBeatsLeft: 3,
+          ),
+          view: ReadoutView.time,
+        );
+        expect(find.text(words, findRichText: true), findsOneWidget);
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('beats'), findsOneWidget);
+      });
+    }
+
+    testWidgets('the selected track that is due counts, not a section that '
+        'waits many beats away (SEG-201)', (tester) async {
+      await pump(
+        tester,
+        const PerformanceReadout(
+          views: _all,
+          song: true,
+          songNext: 2,
+          songBeatsLeft: 40,
+          selected: ReadoutTrack(
+            channel: 1,
+            name: 'Verse',
+            state: 'playing',
+            wait: 'end',
+          ),
+          waitBeatsLeft: 3,
+        ),
+        view: ReadoutView.time,
+      );
+      expect(find.text('Verse stops in', findRichText: true), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
     });
 
     testWidgets('Tuner mode shows the note it hears', (tester) async {
@@ -255,6 +371,57 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(settled, [ReadoutView.tracks, ReadoutView.time]);
+      });
+
+      testWidgets('readouts that arrive during a drag do not turn the views '
+          'back', (tester) async {
+        final arriving = ValueNotifier(0.1);
+        addTearDown(arriving.dispose);
+        view = ValueNotifier(ReadoutView.selectedTrack);
+        addTearDown(view.dispose);
+        settled = [];
+        tester.view
+          ..physicalSize = const Size(1024, 600)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          ListenableBuilder(
+            listenable: Listenable.merge([view, arriving]),
+            builder: (context, _) => ReadoutFace(
+              readout: PerformanceReadout(
+                selected: ReadoutTrack(
+                  channel: 0,
+                  name: 'Intro',
+                  state: 'playing',
+                  progress: arriving.value,
+                ),
+                tracks: _tracks,
+                views: _all,
+              ),
+              frame: frame,
+              view: view.value,
+              onView: (next) {
+                settled.add(next);
+                view.value = next;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final gesture = await tester.startGesture(const Offset(900, 300));
+        for (var i = 0; i < 7; i++) {
+          await gesture.moveBy(const Offset(-100, 0));
+          arriving.value += 0.01;
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await gesture.up();
+        arriving.value += 0.01;
+        await tester.pump(const Duration(milliseconds: 33));
+        arriving.value += 0.01;
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.tracks]);
+        expect(showing('Intro'), isTrue);
+        expect(find.byKey(const Key('readout_track_tile_0')), findsOneWidget);
       });
 
       testWidgets('the views wrap round the ends, and Song is skipped '
@@ -388,32 +555,54 @@ void main() {
               )
               .style
               ?.color,
-          ReadoutPalette.modeTool,
+          ReadoutPalette.standard.modeTool,
         );
         expect(
           tester.widget<Text>(find.text('FADE MODE')).style?.color,
-          ReadoutPalette.modeTool,
+          ReadoutPalette.standard.modeTool,
         );
       });
 
       test('each mode tone has its chip colour, Tracks ink', () {
-        expect(readoutModeColour(ReadoutModeTone.tracks), StagePalette.ink);
         expect(
-          readoutModeColour(ReadoutModeTone.mute),
-          ReadoutPalette.modeMute,
-        );
-        expect(readoutModeColour(ReadoutModeTone.fx), ReadoutPalette.modeFx);
-        expect(
-          readoutModeColour(ReadoutModeTone.custom),
-          ReadoutPalette.modeCustom,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.tracks,
+          ),
+          StagePalette.standard.ink,
         );
         expect(
-          readoutModeColour(ReadoutModeTone.mixer),
-          ReadoutPalette.modeMixer,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.fx,
+          ),
+          ReadoutPalette.standard.modeFx,
         );
         expect(
-          readoutModeColour(ReadoutModeTone.tool),
-          ReadoutPalette.modeTool,
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.custom,
+          ),
+          ReadoutPalette.standard.modeCustom,
+        );
+        expect(
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.mixer,
+          ),
+          ReadoutPalette.standard.modeMixer,
+        );
+        expect(
+          readoutModeColour(
+            StagePalette.standard,
+            ReadoutPalette.standard,
+            ReadoutModeTone.tool,
+          ),
+          ReadoutPalette.standard.modeTool,
         );
       });
 
@@ -503,7 +692,7 @@ void main() {
         tester
             .widgetList<ColoredBox>(find.byType(ColoredBox))
             .map((box) => box.color),
-        contains(ReadoutPalette.ground),
+        contains(ReadoutPalette.standard.ground),
       );
     });
   });

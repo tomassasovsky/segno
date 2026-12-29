@@ -48,6 +48,23 @@ void main() {
       expect(tester.getSize(find.byType(ReadoutFace)), panel);
     });
 
+    testWidgets('draws inside the visible area the readout carries', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1024, 600)
+        ..devicePixelRatio = 1.6;
+      addTearDown(tester.view.reset);
+      const covered = PerformanceReadout(
+        visibleArea: (left: 0, top: 30, right: 0, bottom: 30),
+      );
+      await pump(tester, initial: PerformanceReadout.fromMap(covered.toMap()));
+      final face = tester.getRect(find.byType(ReadoutFace));
+      expect(face.top * 1.6, closeTo(30, 1e-6));
+      expect(face.bottom * 1.6, closeTo(570, 1e-6));
+      expect(face.center.dx * 1.6, closeTo(512, 1e-6));
+    });
+
     testWidgets('PerformanceReadout.goodbye covers the panel with its face', (
       tester,
     ) async {

@@ -44,4 +44,25 @@ void main() {
     expect(await store.getInt('offset'), isNull);
     expect(await store.getString('device'), isNull);
   });
+
+  test('save and setAll set each type, and remove on null', () async {
+    final store = SharedPreferencesKeyValueStore();
+    await store.setInt('old', 1);
+
+    await store.save({
+      'offset': 480,
+      'master_db': -6.5,
+      'metronome_on': true,
+      'device': 'Scarlett 2i2',
+      'old': null,
+    });
+    await store.flush();
+
+    expect(await store.getInt('offset'), 480);
+    expect(await store.getDouble('master_db'), -6.5);
+    expect(await store.getBool('metronome_on'), isTrue);
+    expect(await store.getString('device'), 'Scarlett 2i2');
+    expect(await store.getInt('old'), isNull);
+    await expectLater(store.setAll({'list': <int>[]}), throwsArgumentError);
+  });
 }

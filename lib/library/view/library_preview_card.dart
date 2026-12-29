@@ -3,20 +3,20 @@ import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_eject.dart';
 import 'package:segno/library/view/library_manage.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -122,8 +122,8 @@ class LibraryPreviewHeading extends StatelessWidget {
       key: const Key('library_preview_name'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: StagePalette.ink,
+      style: TextStyle(
+        color: context.stagePalette.ink,
         fontSize: 56,
         fontWeight: FontWeight.w800,
         height: 1.05,
@@ -149,8 +149,8 @@ class LibraryPreviewNotice extends StatelessWidget {
     child: AppText(
       text,
       key: textKey,
-      style: const TextStyle(
-        color: StagePalette.muted,
+      style: TextStyle(
+        color: context.stagePalette.muted,
         fontSize: 22,
         height: 1.4,
       ),
@@ -183,7 +183,8 @@ class LibraryPreviewBody extends StatelessWidget {
 }
 
 /// `Backed up to USB.` under the saved line once a backup of session [id]
-/// finished, 22 in the muted colour; nothing otherwise.
+/// finished, 22 in the muted colour, with Eject beside it; nothing
+/// otherwise.
 class LibraryBackedUpLine extends StatelessWidget {
   /// Creates the line for session [id].
   const new({required this.id, super.key});
@@ -193,23 +194,36 @@ class LibraryBackedUpLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final done = context.select<LibraryCubit, bool>(
+    final drive = context.select<LibraryCubit, int?>(
       (c) => switch (c.state.backup) {
-        LibraryBackupDone(id: final backedUp) => backedUp == id,
-        _ => false,
+        LibraryBackupDone(id: final backedUp, :final generation)
+            when backedUp == id =>
+          generation,
+        _ => null,
       },
     );
-    if (!done) return const SizedBox.shrink();
-    return Semantics(
-      liveRegion: true,
-      child: AppText(
-        context.l10n.libraryBackedUp,
-        key: const Key('library_backed_up'),
-        style: const TextStyle(
-          color: StagePalette.muted,
-          fontSize: 22,
-          height: 1.4,
-        ),
+    if (drive == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('library_backed_up'),
+      padding: const EdgeInsets.only(top: 12),
+      // The button's height: the line stays put when Eject goes.
+      constraints: const BoxConstraints(minHeight: 12 + 64),
+      child: Row(
+        children: [
+          Flexible(
+            child: LibraryEjectLine(
+              generation: drive,
+              done: context.l10n.libraryBackedUp,
+              style: TextStyle(
+                color: context.stagePalette.muted,
+                fontSize: 22,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(width: 20),
+          LibraryEjectButton(generation: drive),
+        ],
       ),
     );
   }
@@ -229,7 +243,7 @@ class LibraryPreviewFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final summary = preview.summary;
-    final bpm = libraryBpm(summary.tempoBpm);
+    final bpm = tempoFigure(summary.tempoBpm);
     final mode = looperModeLabels(l10n)[preview.looperMode]!.label;
     final count = preview.tracks.length;
     final facts = <(String, String)>[
@@ -241,11 +255,11 @@ class LibraryPreviewFacts extends StatelessWidget {
       (l10n.libraryModeFact(mode), mode),
       (l10n.libraryTrackCount(count), count > 0 ? '$count' : ''),
     ];
-    const style = TextStyle(
-      color: StagePalette.muted,
+    final style = TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 24,
       height: 1.2,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
     return Row(
       children: [
@@ -297,6 +311,10 @@ class LibraryPreviewRefusals extends StatelessWidget {
               l10n.sessionErrorUnsupportedVersion,
             SessionError.unconvertible => l10n.sessionErrorUnconvertible,
             SessionError.modeMismatch => l10n.sessionErrorModeMismatch,
+            SessionError.audioDamaged => l10n.sessionErrorAudioDamaged,
+            SessionError.corruptLayers => l10n.sessionLayersUnreadable(
+              session.sessions.where((s) => s.id == id).firstOrNull?.name ?? '',
+            ),
             // Saving the outgoing rig failed: the page's line says so.
             SessionError.bootPersistence ||
             SessionError.saveFailed ||
@@ -319,39 +337,38 @@ class LibraryPreviewRefusals extends StatelessWidget {
     };
     // Nothing to play it with, or nothing to play, is red; a press that
     // waits on something else is a warning (#1562).
-    final listenRefusalTone = switch (listenRefusalKind) {
-      LibraryListenRefusal.unplayable ||
-      LibraryListenRefusal.noDevice => ConsoleBannerTone.failure,
+    final listenFailed = switch (listenRefusalKind) {
+      LibraryListenRefusal.unplayable || LibraryListenRefusal.noDevice => true,
       LibraryListenRefusal.performanceArmed ||
       LibraryListenRefusal.busy ||
-      null => ConsoleBannerTone.warning,
+      null => false,
     };
     // A session this rig cannot take as it is (another rate, a newer
     // Segno) or not yet (something else in flight) is a warning; one that
     // did not load is red (#1562).
-    final refusalTone = switch (session.error) {
+    final openFailed = switch (session.error) {
       SessionError.sampleRateMismatch ||
       SessionError.unsupportedVersion ||
-      SessionError.busy => ConsoleBannerTone.warning,
-      _ => ConsoleBannerTone.failure,
+      SessionError.busy => false,
+      _ => true,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (refusal != null) ...[
           const SizedBox(height: 12),
-          ConsoleBanner(
+          LibraryRefusalLine(
             key: const Key('library_open_refused'),
             message: refusal,
-            tone: refusalTone,
+            failed: openFailed,
           ),
         ],
         if (listenRefusal != null) ...[
           const SizedBox(height: 12),
-          ConsoleBanner(
+          LibraryRefusalLine(
             key: const Key('library_listen_refused'),
             message: listenRefusal,
-            tone: listenRefusalTone,
+            failed: listenFailed,
           ),
         ],
         if (truncated) ...[
@@ -359,8 +376,8 @@ class LibraryPreviewRefusals extends StatelessWidget {
           AppText(
             l10n.libraryListenTruncated,
             key: const Key('library_listen_truncated'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 20,
               height: 1.2,
             ),
@@ -369,6 +386,34 @@ class LibraryPreviewRefusals extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Why the last press did nothing, in the Library's 22 px line: red when it
+/// [failed], amber when it waits on something else or does not fit the rig.
+class LibraryRefusalLine extends StatelessWidget {
+  /// Creates the line.
+  const new({required this.message, required this.failed, super.key});
+
+  /// The reason.
+  final String message;
+
+  /// Whether something went wrong, rather than being refused for now.
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: AppText(
+      message,
+      style: TextStyle(
+        color: failed
+            ? context.libraryPalette.failure
+            : context.stagePalette.amber,
+        fontSize: 22,
+        height: 1.4,
+      ),
+    ),
+  );
 }
 
 /// The session's tracks as 220-high cards, four to a row, 12 apart: the
@@ -386,7 +431,7 @@ class LibraryTrackCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final names = context.select<TracksCubit, List<String>>(
-      (c) => c.state.names,
+      (c) => c.state.namesIn(preview.trackNames),
     );
     final peaks = context.select<LibraryCubit, Map<int, List<double>>>(
       (c) => c.state.peaks,
@@ -474,9 +519,9 @@ class LibraryTrackCard extends StatelessWidget {
       height: 220,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: StagePalette.sheet,
+        color: context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LibraryPalette.cardEdge, width: 2),
+        border: Border.all(color: context.libraryPalette.cardEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -486,8 +531,8 @@ class LibraryTrackCard extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 22,
               fontWeight: FontWeight.w700,
               height: 1.2,
@@ -496,8 +541,8 @@ class LibraryTrackCard extends StatelessWidget {
           AppText(
             length,
             maxLines: 1,
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 18,
               height: 1.2,
             ),
@@ -505,7 +550,7 @@ class LibraryTrackCard extends StatelessWidget {
           Expanded(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: LibraryPalette.well,
+                color: context.libraryPalette.well,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ClipRRect(
@@ -516,7 +561,7 @@ class LibraryTrackCard extends StatelessWidget {
                     key: const Key('library_track_level'),
                     widthFactor: 1,
                     heightFactor: level,
-                    child: const ColoredBox(color: LibraryPalette.level),
+                    child: ColoredBox(color: context.libraryPalette.level),
                   ),
                 ),
               ),
@@ -543,8 +588,8 @@ class LibrarySavedLine extends StatelessWidget {
     return AppText(
       librarySavedLine(context, at),
       key: const Key('library_preview_saved'),
-      style: const TextStyle(
-        color: StagePalette.muted,
+      style: TextStyle(
+        color: context.stagePalette.muted,
         fontSize: 22,
         height: 1.4,
       ),
@@ -680,33 +725,34 @@ class LibraryPreviewActions extends StatelessWidget {
 /// Opens [summary] through [SessionCubit.open], asking first while any track
 /// plays or captures (plan D8): `Stop playback and open <name>?` with
 /// `Cancel` / `Open`. A running device with every track stopped or empty
-/// is not asked; Cancel changes nothing.
+/// is not asked; Cancel changes nothing. A [copy] was made for this Open
+/// ([SessionCubit.openCopy]), and goes when it is not opened.
 Future<void> openWithConfirm(
   BuildContext context,
-  SessionSummary summary,
-) async {
+  SessionSummary summary, {
+  SessionCopy? copy,
+}) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
   final l10n = context.l10n;
   final interrupts = context.read<LooperBloc>().state.tracks.any(
-    (t) =>
-        t.state == TrackState.playing ||
-        t.isCapturing ||
-        t.pending ||
-        t.pendingLaunch != null,
+    (t) => t.isActive || t.pending || t.pendingLaunch != null,
   );
   if (interrupts) {
-    final confirmed = await showConsoleConfirmDialog(
+    final confirmed = await showConfirmSheet(
       context,
       title: l10n.libraryOpenInterruptTitle(summary.name),
       body: l10n.libraryOpenInterruptBody,
       confirmLabel: l10n.libraryOpenConfirm,
     );
-    if (!confirmed) return;
+    if (!confirmed) {
+      if (copy != null) await session.discardCopy(copy.id);
+      return;
+    }
   }
   // An Open ends Listen (plan D10).
   library.stopListening();
-  await session.open(summary.id);
+  await (copy == null ? session.open(summary.id) : session.openCopy(copy));
 }
 
 /// `Listen` (160 x 64) for the selected session, `Stop` while its preview
@@ -735,19 +781,21 @@ class LibraryListenControl extends StatelessWidget {
               _clock(listen.frames, listen.sampleRate),
             ),
             key: const Key('library_listen_progress'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 22,
               height: 1,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(width: 20),
         ],
-        LoopOutlinedButton(
+        LibraryButton(
           key: const Key('library_listen'),
-          width: 160,
-          leadingIcon: playing ? LucideIcons.square : LucideIcons.play,
+          fontSize: 23,
+          padding: 24,
+          textColor: context.libraryPalette.figure,
+          icon: playing ? LucideIcons.square : LucideIcons.play,
           label: playing ? l10n.libraryListenStop : l10n.libraryListen,
           onTap: () => unawaited(context.read<LibraryCubit>().listen()),
         ),

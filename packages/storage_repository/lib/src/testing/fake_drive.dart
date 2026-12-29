@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -31,6 +32,7 @@ class FakeDrive implements StorageRepository {
     this.mount, {
     required this._storageIo,
     this.generation = 3,
+    this.label = 'USB',
     this.status = RemovableVolumeStatus.mounted,
     this.fsType = 'exfat',
   });
@@ -42,6 +44,9 @@ class FakeDrive implements StorageRepository {
 
   /// The attach counter it was given.
   final int generation;
+
+  /// The drive's name.
+  final String label;
 
   /// Its state.
   RemovableVolumeStatus status;
@@ -71,6 +76,9 @@ class FakeDrive implements StorageRepository {
   /// When set, every copy waits for it first: an export held mid-way.
   Completer<void>? hold;
 
+  /// The bytes a held copy reports written before it waits.
+  int? heldAt;
+
   /// Every copy asked for, in order.
   final List<DriveCopy> copies = [];
 
@@ -84,7 +92,7 @@ class FakeDrive implements StorageRepository {
   RemovableVolume get volume => RemovableVolume(
     generation: generation,
     fingerprint: 'fake-$generation',
-    label: 'USB',
+    label: label,
     fsType: fsType,
     sizeBytes: 1 << 30,
     status: status,
@@ -117,6 +125,24 @@ class FakeDrive implements StorageRepository {
     }
   }
 
+  /// The leases [acquire] gave that are still held.
+  final List<WritePurpose> held = [];
+
+  @override
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) {
+    leasePurposes.add(purpose);
+    if (leaseRefusal case final refusal?) throw refusal;
+    held.add(purpose);
+    return HeldLease(
+      WriteLease(target: destination, purpose: purpose),
+      onRelease: (_) => held.remove(purpose),
+    );
+  }
+
   @override
   Future<T> withWriteLease<T>(
     StorageDestination target,
@@ -137,6 +163,8 @@ class FakeDrive implements StorageRepository {
     StorageDestination destination,
     String relativePath, {
     required ConflictPolicy onConflict,
+    void Function(int bytes)? onWritten,
+    bool Function()? cancelled,
   }) async {
     copies.add((
       source: sourcePath,
@@ -144,7 +172,11 @@ class FakeDrive implements StorageRepository {
       policy: onConflict,
     ));
     beforeCopy?.call(copies.length);
-    if (hold case final hold?) await hold.future;
+    if (hold case final hold?) {
+      if (heldAt case final bytes?) onWritten?.call(bytes);
+      await hold.future;
+    }
+    if (cancelled?.call() ?? false) throw const DriveExportCancelled();
     if (failOnCopy == copies.length) throw failure;
     segmentsInsideRoot(relativePath);
     var target = '$mount/$relativePath';
@@ -197,6 +229,20 @@ class FakeDrive implements StorageRepository {
     ]..sort();
   }
 
+  /// The reads held on the drive, in order.
+  final List<YieldingRead> reads = [];
+
+  @override
+  YieldingRead? beginYieldingRead(int generation, ReadPurpose purpose) {
+    final read = YieldingRead(
+      generation: generation,
+      purpose: purpose,
+      onRelease: reads.remove,
+    );
+    reads.add(read);
+    return read;
+  }
+
   /// Reports a change to listeners.
   void announce() => _changes.add(current);
 
@@ -221,6 +267,27 @@ class FakeDrive implements StorageRepository {
     onSwapStep: onSwapStep,
   );
 
+  /// No titled export is reported.
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
+  /// The repository's own reading of the drive's text files.
+  @override
+  Future<Map<String, String>> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// The repository's own writing of text files, through [exportToDrive].
+  @override
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
+
   /// Closes the change stream.
   Future<void> close() => _changes.close();
 
@@ -230,8 +297,101 @@ class FakeDrive implements StorageRepository {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// A console with several drives plugged in: each call goes to the drive it
+/// names.
+class FakeDrives implements StorageRepository {
+  /// Creates the storage holding [drives].
+  new(this.drives);
+
+  /// The drives, in the order they were plugged in.
+  final List<FakeDrive> drives;
+
+  final StreamController<List<RemovableVolume>> _changes =
+      StreamController<List<RemovableVolume>>.broadcast();
+
+  @override
+  Stream<List<RemovableVolume>> get volumes => _changes.stream;
+
+  @override
+  List<RemovableVolume> get current => [
+    for (final drive in drives) ...drive.current,
+  ];
+
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
+  /// Reports a change to listeners.
+  void announce() => _changes.add(current);
+
+  /// Closes every change stream.
+  Future<void> close() async {
+    await _changes.close();
+    for (final drive in drives) {
+      await drive.close();
+    }
+  }
+
+  @override
+  Future<StorageVolume?> space(StorageDestination destination) async =>
+      switch (destination) {
+        RemovableDestination(:final generation) =>
+          await drives
+              .firstWhere((d) => d.generation == generation)
+              .space(destination),
+        InternalDestination() => null,
+      };
+
+  @override
+  HeldLease acquire(
+    StorageDestination destination,
+    WritePurpose purpose, {
+    String? item,
+  }) => drives
+      .firstWhere(
+        (d) => destination == StorageDestination.removable(d.generation),
+      )
+      .acquire(destination, purpose, item: item);
+
+  @override
+  Future<String> exportToDrive(
+    DriveExportPlan plan, {
+    required int generation,
+    required ConflictPolicy policy,
+    required WritePurpose purpose,
+    void Function(double fraction)? onProgress,
+    bool Function()? cancelled,
+    void Function(String step)? onSwapStep,
+  }) => drives
+      .firstWhere((d) => d.generation == generation)
+      .exportToDrive(
+        plan,
+        generation: generation,
+        policy: policy,
+        purpose: purpose,
+        onProgress: onProgress,
+        cancelled: cancelled,
+        onSwapStep: onSwapStep,
+      );
+
+  /// The repository's own reading of a drive's text files.
+  @override
+  Future<Map<String, String>> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// Anything a test does not drive is not part of this fake.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 /// The storage of a console with no drive plugged in.
 class NoDrive implements StorageRepository {
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
   @override
   List<RemovableVolume> get current => const [];
 

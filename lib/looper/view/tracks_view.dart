@@ -4,51 +4,61 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
+import 'package:segno/looper/view/foot_backing_view.dart';
+import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
-import 'package:segno/looper/view/foot_fade_view.dart';
-import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
-import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
-import 'package:segno/looper/view/foot_reverse_view.dart';
-import 'package:segno/looper/view/foot_sessions_view.dart';
-import 'package:segno/looper/view/foot_speed_view.dart';
-import 'package:segno/looper/view/mixer_column.dart';
-import 'package:segno/looper/view/stage_db_scale.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart'
+    show footQuantizeRefusalText;
+import 'package:segno/looper/view/foot_tempo_view.dart'
+    show footTempoRefusalText;
+import 'package:segno/looper/view/foot_transpose_view.dart'
+    show footTransposeRefusalText;
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
-import 'package:segno/looper/view/wave_track_row.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno/theme/theme.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
+import 'package:settings_repository/settings_repository.dart' show TrackView;
 
-/// The main display's Tracks view (the accepted stage): the top bar, then
-/// the active bank's four tracks — tall level columns between the shared dBFS
-/// scales, or one waveform row each in the Wave view. The smaller display
-/// follows the selected track on its own.
+/// The main display's stage (SEG-227): the band, then the active bank's four
+/// track columns, drawn as Setup › Appearance's track view says (Meters,
+/// Rings or Waves). The smaller display follows the selected track on its
+/// own.
 ///
 /// The chrome ([StageTopBar], [StageMenuLayer], [StageLockLayer]) and each
-/// [TrackColumn] / [WaveTrackRow] are their own widgets; the tracks keyboard
+/// [TrackColumn] are their own widgets; the tracks keyboard
 /// map and the shared dispatch/announce helpers live in [TracksCommands]. This
 /// view is just the layout that wires them together.
 class TracksView extends StatefulWidget {
   /// Creates a [TracksView].
   const new({super.key});
+
+  /// The stage's margin at each side (`LOOK AND FEEL / Tokens`).
+  static const double margin = 24;
+
+  /// The gap between columns, and above and below them.
+  static const double gap = 16;
 
   @override
   State<TracksView> createState() => _TracksViewState();
@@ -90,9 +100,9 @@ class _TracksViewState extends State<TracksView> {
 
   /// A press in a performance view that changed nothing: a warning that
   /// says why and goes by itself.
-  void _refused(String id, NoticeText title) => context
+  void _refused(String id, NoticeText title, {NoticeText? body}) => context
       .read<NoticesCubit>()
-      .show(Notice(id: id, tone: NoticeTone.warning, title: title));
+      .show(Notice(id: id, tone: NoticeTone.warning, title: title, body: body));
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +119,8 @@ class _TracksViewState extends State<TracksView> {
 class _TracksBody extends StatelessWidget {
   const new({required this.onRefused, required this.onUndoClearAll});
 
-  final void Function(String id, NoticeText title) onRefused;
+  final void Function(String id, NoticeText title, {NoticeText? body})
+  onRefused;
   final void Function() onUndoClearAll;
 
   @override
@@ -131,6 +142,10 @@ class _TracksBody extends StatelessWidget {
     final chrome = context.select<LooperBloc, _ChromeState>(
       (bloc) => _ChromeState.of(bloc.state),
     );
+    // How the columns draw their loops: Setup › Appearance › Track view.
+    final view = context.select<AppearanceCubit, TrackView>(
+      (cubit) => cubit.state.trackView,
+    );
 
     final bankTracks = [
       for (final channel in chrome.channels)
@@ -141,446 +156,375 @@ class _TracksBody extends StatelessWidget {
 
     // Settings are reachable from the top bar's gear, and on the desktop by
     // right-clicking anywhere or pressing `S` (and from the macOS menu bar).
-    return LooperScreenTheme(
-      child: MultiBlocListener(
-        listeners: [
-          BlocListener<ControlCubit, ControlState>(
-            listenWhen: (before, after) =>
-                before.footMixerFailure != after.footMixerFailure &&
-                after.mode == InteractionMode.mixer,
-            listener: (_, _) => onRefused(
-              AppNoticeId.footMixerFailure,
-              (l10n) => l10n.footMixerFailure,
-            ),
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.footMixerFailure != after.footMixerFailure &&
+              after.mode == InteractionMode.mixer,
+          listener: (_, _) => onRefused(
+            AppNoticeId.footMixerFailure,
+            (l10n) => l10n.footMixerFailure,
           ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Fade surface and an assigned Fade in any mode.
-            listenWhen: (before, after) =>
-                before.footFadeFailure != after.footFadeFailure,
-            listener: (_, state) {
-              final empty = state.footFadeRefusedEmpty;
-              onRefused(
-                AppNoticeId.footFadeFailure,
-                (l10n) => empty > 0
-                    ? l10n.footFadeRefusedEmpty(empty)
-                    : l10n.footFadeFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // A refused FX-mode stomp says why: the bound effect is gone, or
-            // the rig refused the write (#1229).
-            listenWhen: (before, after) =>
-                before.footFxFailure != after.footFxFailure &&
-                after.mode == InteractionMode.fx,
-            listener: (_, state) {
-              final refusal = state.footFxRefusal;
-              onRefused(
-                AppNoticeId.footFxFailure,
-                (l10n) => switch (refusal) {
-                  FootFxRefusal.unavailable => l10n.footFxUnavailable,
-                  FootFxRefusal.failed => l10n.footFxFailure,
-                },
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Reverse surface and an assigned Reverse in any mode.
-            listenWhen: (before, after) =>
-                before.footReverseFailure != after.footReverseFailure,
-            listener: (_, state) {
-              final empty = state.footReverseRefusedEmpty;
-              onRefused(
-                AppNoticeId.footReverseFailure,
-                (l10n) => empty > 0
-                    ? l10n.footReverseRefusedEmpty(empty)
-                    : l10n.footReverseFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Speed surface and an assigned Speed in any mode.
-            listenWhen: (before, after) =>
-                before.footSpeedFailure != after.footSpeedFailure,
-            listener: (_, state) {
-              final empty = state.footSpeedRefusedEmpty;
-              onRefused(
-                AppNoticeId.footSpeedFailure,
-                (l10n) =>
-                    empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every refused Peel says why, whether the press came from the
-            // Peel surface or from an assigned Peel in another mode.
-            listenWhen: (before, after) =>
-                before.footPeelFailure != after.footPeelFailure,
-            listener: (_, state) {
-              final refusal = state.footPeelRefusal;
-              onRefused(
-                AppNoticeId.footPeelRefused,
-                (l10n) => footPeelRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every other refused assignment (a Custom switch, a CTRL switch
-            // or a MIDI control), from any mode: one cause, one notice.
-            listenWhen: (before, after) =>
-                before.assignedActionFailure != after.assignedActionFailure &&
-                after.assignedActionRefusal != null,
-            listener: (context, state) {
-              final names = context.read<TracksCubit>().state.names;
-              final action = state.assignedActionRefusal!;
-              final lowDisk = state.assignedActionLowDisk;
-              final instruments = state.rig.instrumentNames;
-              onRefused(
-                AppNoticeId.assignedActionRefused,
-                (l10n) => assignedActionRefusedText(
-                  l10n,
-                  names,
-                  action,
-                  instruments: instruments,
-                  lowDisk: lowDisk,
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Fade surface and an assigned Fade in any mode.
+          listenWhen: (before, after) =>
+              before.footFadeFailure != after.footFadeFailure,
+          listener: (_, state) {
+            final empty = state.footFadeRefusedEmpty;
+            onRefused(
+              AppNoticeId.footFadeFailure,
+              (l10n) => empty > 0
+                  ? l10n.footFadeRefusedEmpty(empty)
+                  : l10n.footFadeFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A refused FX-mode stomp says why: the bound effect is gone, or
+          // the rig refused the write (#1229). So does a MIDI or external
+          // toggle, in any mode.
+          listenWhen: (before, after) =>
+              before.footFxFailure != after.footFxFailure,
+          listener: (_, state) {
+            final refusal = state.footFxRefusal;
+            onRefused(
+              AppNoticeId.footFxFailure,
+              (l10n) => switch (refusal) {
+                FootFxRefusal.unavailable => l10n.footFxUnavailable,
+                FootFxRefusal.noRoom => l10n.fxNoRoomToTurnOn,
+                FootFxRefusal.failed => l10n.footFxFailure,
+              },
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Reverse surface and an assigned Reverse in any mode.
+          listenWhen: (before, after) =>
+              before.footReverseFailure != after.footReverseFailure,
+          listener: (_, state) {
+            final empty = state.footReverseRefusedEmpty;
+            onRefused(
+              AppNoticeId.footReverseFailure,
+              (l10n) => empty > 0
+                  ? l10n.footReverseRefusedEmpty(empty)
+                  : l10n.footReverseFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Speed surface and an assigned Speed in any mode.
+          listenWhen: (before, after) =>
+              before.footSpeedFailure != after.footSpeedFailure,
+          listener: (_, state) {
+            final empty = state.footSpeedRefusedEmpty;
+            onRefused(
+              AppNoticeId.footSpeedFailure,
+              (l10n) =>
+                  empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Transpose surface and an assigned Transpose in any mode.
+          listenWhen: (before, after) =>
+              before.footTransposeFailure != after.footTransposeFailure,
+          listener: (_, state) {
+            final refusal = state.footTransposeRefusal;
+            onRefused(
+              AppNoticeId.footTransposeRefused,
+              (l10n) => footTransposeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A Quantize press that changed nothing says why.
+          listenWhen: (before, after) =>
+              before.footQuantizeFailure != after.footQuantizeFailure,
+          listener: (_, state) {
+            final refusal = state.footQuantizeRefusal;
+            onRefused(
+              AppNoticeId.footQuantizeRefused,
+              (l10n) => footQuantizeRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused pedal of the Tempo surface says why.
+          listenWhen: (before, after) =>
+              before.footTempoFailure != after.footTempoFailure,
+          listener: (_, state) {
+            final text = footTempoRefusalText(
+              state.footTempoRefusal,
+              clearing: state.footTempoRefusedClear,
+            );
+            onRefused(
+              state.footTempoRefusedClear
+                  ? AppNoticeId.tempoClearRefused
+                  : AppNoticeId.tempoRefused,
+              text.title,
+              body: text.body,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.footBounceNotices != after.footBounceNotices,
+          listener: (context, state) {
+            final notice = state.footBounceNotice;
+            final track = state.footBounceNoticeTrack;
+            final names = context.read<TracksCubit>().state.names;
+            if (notice == FootBounceNotice.landed) {
+              context.read<NoticesCubit>().show(
+                Notice(
+                  id: AppNoticeId.footBounce,
+                  tone: NoticeTone.success,
+                  title: (l10n) =>
+                      l10n.footBounceDone(l10n.trackName(names, track)),
                 ),
               );
-            },
+              return;
+            }
+            onRefused(
+              AppNoticeId.footBounce,
+              (l10n) => footBounceNoticeText(l10n, notice),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A backing file that did not play, from the Backing face or an
+          // assigned control.
+          listenWhen: (before, after) =>
+              before.footBackingFailures != after.footBackingFailures,
+          listener: (_, state) {
+            final failure = state.footBackingFailure!;
+            onRefused(
+              AppNoticeId.footBackingFailed,
+              (l10n) => footBackingFailureText(l10n, failure),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused Peel says why, whether the press came from the
+          // Peel surface or from an assigned Peel in another mode.
+          listenWhen: (before, after) =>
+              before.footPeelFailure != after.footPeelFailure,
+          listener: (_, state) {
+            final refusal = state.footPeelRefusal;
+            onRefused(
+              AppNoticeId.footPeelRefused,
+              (l10n) => footPeelRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.clearAllSessionRefusals != after.clearAllSessionRefusals,
+          listener: (_, _) => onRefused(
+            AppNoticeId.assignedActionRefused,
+            (l10n) => l10n.operationBusy(GuardKind.sessionApply.name),
           ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every refused foot Tuner press says why (#1229).
-            listenWhen: (before, after) =>
-                before.footTunerFailure != after.footTunerFailure,
-            listener: (_, state) {
-              final refusal = state.footTunerRefusal;
-              onRefused(
-                AppNoticeId.footTunerRefused,
-                (l10n) => footTunerRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every Multiply / Divide that changed nothing says why, from the
-            // surface or from an assigned action in any mode (#1168).
-            listenWhen: (before, after) =>
-                before.footLengthFailure != after.footLengthFailure,
-            listener: (_, state) {
-              final refusal = state.footLengthRefusal;
-              onRefused(
-                AppNoticeId.footLengthRefused,
-                (l10n) => footLengthRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<SessionCubit, SessionState>(
-            // React to a settled action — a save or load that finished or
-            // failed — never the transient `working` tick.
-            listenWhen: (previous, current) =>
-                current.status != previous.status &&
-                (current.status == SessionStatus.success ||
-                    current.status == SessionStatus.failure),
-            listener: showSessionOutcome,
-          ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // Fire once on entering `Rendering` (the capture dialog opens on
-            // its rendering face and morphs in place), and once on entering
-            // `Completed` (a rename afterwards re-emits `Completed` with a
-            // different result, which must not reopen the dialog — and the
-            // show function refuses to double-open while it is already up).
-            // Percent ticks are Rendering-to-Rendering and do not re-fire.
-            // Every refused arm fires too: each one is a new idle state
-            // (PerformanceRecorderIdle.refusal), so each press gets a toast.
-            listenWhen: (previous, current) =>
-                (current is PerformanceRecorderRendering &&
-                    previous is! PerformanceRecorderRendering) ||
-                (current is PerformanceRecorderCompleted &&
-                    previous is! PerformanceRecorderCompleted) ||
-                (current is PerformanceRecorderIdle &&
-                    (current.lowDiskBlocked ||
-                        current.driveUnavailable ||
-                        current.refusedBy != null ||
-                        current.busyWith != null ||
-                        current.takeFailed != null ||
-                        current.notRecovered > 0)),
-            listener: onPerformanceRecorderState,
-          ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // Finalizing back to Armed is a stop that failed before the
-            // engine stopped: the take goes on, and the player is told
-            // (#1639).
-            listenWhen: (previous, current) =>
-                previous is PerformanceRecorderFinalizing &&
-                current is PerformanceRecorderArmed,
-            listener: (context, _) => context.read<NoticesCubit>().show(
-              Notice(
-                id: AppNoticeId.performance,
-                tone: NoticeTone.warning,
-                title: (l10n) => l10n.perfStopFailed,
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every other refused assignment (a Custom switch, a CTRL switch
+          // or a MIDI control), from any mode: one cause, one notice.
+          listenWhen: (before, after) =>
+              before.assignedActionFailure != after.assignedActionFailure &&
+              after.assignedActionRefusal != null,
+          listener: (context, state) {
+            final names = context.read<TracksCubit>().state.names;
+            final action = state.assignedActionRefusal!;
+            final instruments = state.rig.instrumentNames;
+            onRefused(
+              AppNoticeId.assignedActionRefused,
+              (l10n) => assignedActionRefusedText(
+                l10n,
+                names,
+                action,
+                instruments: instruments,
               ),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused foot Tuner press says why (#1229).
+          listenWhen: (before, after) =>
+              before.footTunerFailure != after.footTunerFailure,
+          listener: (_, state) {
+            final refusal = state.footTunerRefusal;
+            onRefused(
+              AppNoticeId.footTunerRefused,
+              (l10n) => footTunerRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every Multiply / Divide that changed nothing says why, from the
+          // surface or from an assigned action in any mode (#1168).
+          listenWhen: (before, after) =>
+              before.footLengthFailure != after.footLengthFailure,
+          listener: (_, state) {
+            final refusal = state.footLengthRefusal;
+            onRefused(
+              AppNoticeId.footLengthRefused,
+              (l10n) => footLengthRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<SessionCubit, SessionState>(
+          // React to a settled action — a save or load that finished or
+          // failed — never the transient `working` tick.
+          listenWhen: (previous, current) =>
+              current.status != previous.status &&
+              (current.status == SessionStatus.success ||
+                  current.status == SessionStatus.failure),
+          listener: showSessionOutcome,
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // Fire once on entering `Completed`, where the band says the
+          // take was saved (a rename afterwards re-emits `Completed` with a
+          // different result, which says nothing new). Every refused arm
+          // fires too: each one is a new idle state
+          // (PerformanceRecorderIdle.refusal), so each press gets a toast.
+          listenWhen: (previous, current) =>
+              (current is PerformanceRecorderCompleted &&
+                  previous is! PerformanceRecorderCompleted) ||
+              (current is PerformanceRecorderIdle &&
+                  (current.lowDiskBlocked ||
+                      current.driveUnavailable ||
+                      current.refusedBy != null ||
+                      current.busyWith != null ||
+                      current.takeFailed != null ||
+                      current.notRecovered > 0)),
+          listener: onPerformanceRecorderState,
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // A take that could not be saved is being saved again: what was
+          // said of it may no longer be true. A failure says it again.
+          listenWhen: (previous, current) =>
+              previous is PerformanceRecorderIdle &&
+              previous.takeFailed != null &&
+              current is PerformanceRecorderFinalizing,
+          listener: (context, _) =>
+              context.read<NoticesCubit>().clear(AppNoticeId.performance),
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // Finalizing back to Armed is a stop that failed before the
+          // engine stopped: the take goes on, and the player is told
+          // (#1639).
+          listenWhen: (previous, current) =>
+              previous is PerformanceRecorderFinalizing &&
+              current is PerformanceRecorderArmed,
+          listener: (context, _) => context.read<NoticesCubit>().show(
+            Notice(
+              id: AppNoticeId.performance,
+              tone: NoticeTone.warning,
+              title: (l10n) => l10n.perfStopFailed,
             ),
           ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // A Capture press while the last take is still being saved or
-            // rendered keeps that state's face and counts the press; each
-            // one says why (#1633).
-            listenWhen: (previous, current) => switch ((previous, current)) {
-              (
-                PerformanceRecorderFinalizing(refusal: final before),
-                PerformanceRecorderFinalizing(refusal: final after),
-              ) ||
-              (
-                PerformanceRecorderRendering(refusal: final before),
-                PerformanceRecorderRendering(refusal: final after),
-              ) => before != after,
-              _ => false,
-            },
-            listener: onPerformanceArmRefusedWhileFinishing,
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Any surface that clears the rig — the pedal's CLEAR, the `C`
-            // key, the chrome button — lands in `ControlCubit.clearAll`, which
-            // bumps `clearAllPulse` when a cleared take can come back. Fire the
-            // undo toast on that pulse; a clear with nothing to restore never
-            // bumps it, so the toast stays silent for an empty-rig CLEAR.
-            listenWhen: (previous, current) =>
-                current.clearAllPulse != previous.clearAllPulse,
-            listener: (_, _) => onUndoClearAll(),
-          ),
-        ],
-        child: Builder(
-          builder: (context) => Focus(
-            autofocus: true,
-            onKeyEvent: TracksCommands(context).handleKey,
-            child: GestureDetector(
-              key: const Key('tracks_settings_secondaryTap'),
-              behavior: HitTestBehavior.translucent,
-              onSecondaryTapUp: (_) => unawaited(openSegnoSettings()),
-              child: Scaffold(
-                body: SafeArea(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned.fill(
-                        child: mode == InteractionMode.mixer
-                            ? const FootMixerView()
-                            : mode == InteractionMode.fade
-                            ? const FootFadeView()
-                            : mode == InteractionMode.reverse
-                            ? const FootReverseView()
-                            : mode == InteractionMode.speed
-                            ? const FootSpeedView()
-                            : mode == InteractionMode.peel
-                            ? const FootPeelView()
-                            : mode == InteractionMode.tuner
-                            ? const FootTunerView()
-                            : mode == InteractionMode.sessions
-                            ? const FootSessionsView()
-                            : mode == InteractionMode.fx
-                            ? const FootFxView()
-                            : mode == InteractionMode.custom
-                            ? const FootCustomView()
-                            : mode.isLength
-                            ? const FootLengthView()
-                            : Column(
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // A Capture press while the last take is still being saved or
+          // rendered keeps that state's face and counts the press; each
+          // one says why (#1633).
+          listenWhen: (previous, current) => switch ((previous, current)) {
+            (
+              PerformanceRecorderFinalizing(refusal: final before),
+              PerformanceRecorderFinalizing(refusal: final after),
+            ) ||
+            (
+              PerformanceRecorderRendering(refusal: final before),
+              PerformanceRecorderRendering(refusal: final after),
+            ) => before != after,
+            _ => false,
+          },
+          listener: onPerformanceArmRefusedWhileFinishing,
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Any surface that clears the rig — the pedal's CLEAR, the `C`
+          // key, the chrome button — lands in `ControlCubit.clearAll`, which
+          // bumps `clearAllPulse` when a cleared take can come back. Fire the
+          // undo toast on that pulse; a clear with nothing to restore never
+          // bumps it, so the toast stays silent for an empty-rig CLEAR.
+          listenWhen: (previous, current) =>
+              current.clearAllPulse != previous.clearAllPulse,
+          listener: (_, _) => onUndoClearAll(),
+        ),
+      ],
+      child: Builder(
+        builder: (context) => Focus(
+          autofocus: true,
+          onKeyEvent: TracksCommands(context).handleKey,
+          child: GestureDetector(
+            key: const Key('tracks_settings_secondaryTap'),
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapUp: (_) => unawaited(openSegnoSettings()),
+            child: Scaffold(
+              body: SafeArea(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The band holds the stage's messages and
+                          // must-act conditions (#1562), so the run
+                          // below never moves for them.
+                          const StageTopBar(),
+                          FootModeSwitch(
+                            Padding(
+                              // The boards' grid (`STAGE / Multi`):
+                              // 24 off each edge, 16 above and below,
+                              // four 456 px columns 16 apart on the
+                              // 1920 px stage.
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TracksView.margin,
+                                vertical: TracksView.gap,
+                              ),
+                              child: Row(
+                                key: const Key('stage_track_run'),
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: TracksView.gap,
                                 children: [
-                                  // The top bar holds the stage's messages and
-                                  // must-act conditions (#1562), so the run
-                                  // below never moves for them.
-                                  const StageTopBar(),
-                                  Expanded(
-                                    child: Padding(
-                                      // 34 under the bar and 60 off each edge,
-                                      // where the console has always drawn the
-                                      // run: the pen's 24 plus the 10 the stage
-                                      // banners' slot held above it before the
-                                      // top bar took them over (#1562), so the
-                                      // run does not move.
-                                      padding: const EdgeInsets.fromLTRB(
-                                        StageTopBar.sideInset,
-                                        34,
-                                        StageTopBar.sideInset,
-                                        0,
+                                  // _TrackSlot supplies its own
+                                  // Expanded, so a slot with no track
+                                  // takes no flex and its siblings
+                                  // widen.
+                                  for (final channel in bankTracks)
+                                    _TrackSlot(
+                                      channel: channel,
+                                      name: l10n.displayTrackName(
+                                        tracksState.nameOf(channel),
+                                        channel,
                                       ),
-                                      child: switch (tracksState.stageView) {
-                                        StageView.track => Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            const StageDbScale(trailing: false),
-                                            const SizedBox(width: 16),
-                                            Expanded(
-                                              child: Row(
-                                                key: const Key(
-                                                  'stage_track_run',
-                                                ),
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.stretch,
-                                                // The pen's four columns sit 22
-                                                // apart.
-                                                spacing: 22,
-                                                children: [
-                                                  // _TrackSlot supplies its own
-                                                  // Expanded, so a slot with no
-                                                  // track takes no flex and its
-                                                  // siblings widen.
-                                                  for (final channel
-                                                      in bankTracks)
-                                                    _TrackSlot(
-                                                      channel: channel,
-                                                      name: l10n
-                                                          .displayTrackName(
-                                                            tracksState.nameOf(
-                                                              channel,
-                                                            ),
-                                                            channel,
-                                                          ),
-                                                      selected:
-                                                          channel ==
-                                                          overlay.cursor,
-                                                      mode: mode,
-                                                      isPrimary:
-                                                          channel ==
-                                                          chrome.primaryTrack,
-                                                      bars: barsOf(channel),
-                                                      quantizeDiv:
-                                                          chrome.quantizeDiv,
-                                                      recDub: chrome.recDub,
-                                                      beats: beatsOf(channel),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(width: 16),
-                                            const StageDbScale(trailing: true),
-                                          ],
-                                        ),
-                                        StageView.wave => Column(
-                                          key: const Key('stage_wave_run'),
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          spacing: 22,
-                                          children: [
-                                            for (final channel in bankTracks)
-                                              _WaveSlot(
-                                                channel: channel,
-                                                name: l10n.displayTrackName(
-                                                  tracksState.nameOf(channel),
-                                                  channel,
-                                                ),
-                                                selected:
-                                                    channel == overlay.cursor,
-                                                mode: mode,
-                                                isPrimary:
-                                                    channel ==
-                                                    chrome.primaryTrack,
-                                                bars: barsOf(channel),
-                                                beats: beatsOf(channel),
-                                              ),
-                                          ],
-                                        ),
-                                        StageView.mixer => LayoutBuilder(
-                                          builder: (context, constraints) {
-                                            final run = Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.stretch,
-                                              children: [
-                                                const StageDbScale(
-                                                  trailing: false,
-                                                  topInset:
-                                                      MixerColumn.meterTopInset,
-                                                  bottomInset: MixerColumn
-                                                      .meterBottomInset,
-                                                ),
-                                                const SizedBox(width: 16),
-                                                Expanded(
-                                                  child: Row(
-                                                    key: const Key(
-                                                      'stage_mixer_run',
-                                                    ),
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    spacing: 22,
-                                                    children: [
-                                                      for (final channel
-                                                          in bankTracks)
-                                                        _MixerSlot(
-                                                          channel: channel,
-                                                          name: l10n
-                                                              .displayTrackName(
-                                                                tracksState
-                                                                    .nameOf(
-                                                                      channel,
-                                                                    ),
-                                                                channel,
-                                                              ),
-                                                          selected:
-                                                              channel ==
-                                                              overlay.cursor,
-                                                          mode: mode,
-                                                          isPrimary:
-                                                              channel ==
-                                                              chrome
-                                                                  .primaryTrack,
-                                                          bars: barsOf(channel),
-                                                          beats: beatsOf(
-                                                            channel,
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 16),
-                                                const StageDbScale(
-                                                  trailing: true,
-                                                  topInset:
-                                                      MixerColumn.meterTopInset,
-                                                  bottomInset: MixerColumn
-                                                      .meterBottomInset,
-                                                ),
-                                              ],
-                                            );
-                                            if (constraints.maxHeight >=
-                                                MixerColumn.minimumHeight) {
-                                              return run;
-                                            }
-                                            if (constraints.maxHeight <= 0) {
-                                              return const SizedBox.shrink();
-                                            }
-                                            // Scale the row height, giving
-                                            // it the inverse logical width. The
-                                            // resulting strips still fill the
-                                            // available compact display width.
-                                            final scale =
-                                                constraints.maxHeight /
-                                                MixerColumn.minimumHeight;
-                                            return FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: SizedBox(
-                                                width:
-                                                    constraints.maxWidth /
-                                                    scale,
-                                                height:
-                                                    MixerColumn.minimumHeight,
-                                                child: run,
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      },
+                                      selected: channel == overlay.cursor,
+                                      mode: mode,
+                                      view: view,
+                                      bars: barsOf(channel),
+                                      quantizeDiv: chrome.quantizeDiv,
+                                      beats: beatsOf(channel),
+                                      looperMode: chrome.looperMode,
+                                      clearFill:
+                                          overlay.trackClearHold.channel ==
+                                              channel
+                                          ? overlay.trackClearHold
+                                          : null,
                                     ),
-                                  ),
-                                  const SizedBox(height: 24),
                                 ],
                               ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const NoticeDetailCard(),
-                      // Over everything, so a locked stage takes no touch in
-                      // any foot mode either (SEG-228).
-                      const StageLockLayer(),
-                    ],
-                  ),
+                    ),
+                    // The edit panel over the stage (SEG-233).
+                    const StageEditLayer(),
+                    // Over everything, so a locked stage takes no touch in
+                    // any foot mode either (SEG-228).
+                    const StageLockLayer(),
+                  ],
                 ),
               ),
             ),
@@ -607,9 +551,8 @@ class _ChromeState extends Equatable {
     required this.channels,
     required this.bars,
     required this.beats,
-    required this.primaryTrack,
     required this.quantizeDiv,
-    required this.recDub,
+    required this.looperMode,
   });
 
   factory of(LooperState state) {
@@ -626,9 +569,8 @@ class _ChromeState extends Equatable {
       beats: [
         for (final track in state.tracks) _beatsWithoutBars(track, state),
       ],
-      primaryTrack: state.transport.primaryTrack,
       quantizeDiv: state.transport.quantizeDiv,
-      recDub: state.transport.recDub,
+      looperMode: state.transport.looperMode,
     );
   }
 
@@ -645,19 +587,11 @@ class _ChromeState extends Equatable {
   final List<int> channels;
   final List<int?> bars;
   final List<int?> beats;
-  final int primaryTrack;
   final GridDivision quantizeDiv;
-  final bool recDub;
+  final LooperMode looperMode;
 
   @override
-  List<Object?> get props => [
-    channels,
-    bars,
-    beats,
-    primaryTrack,
-    quantizeDiv,
-    recDub,
-  ];
+  List<Object?> get props => [channels, bars, beats, quantizeDiv, looperMode];
 }
 
 /// One [TrackColumn], subscribed to nothing but its own [channel]'s [Track].
@@ -666,34 +600,35 @@ class _ChromeState extends Equatable {
 /// watching [LooperBloc] in [TracksView] rebuilt all eight columns plus the
 /// entire console around them on every tick (#646). The level and the
 /// playhead are followed one level further down, in the [TrackPeakMeter] and
-/// [TrackProgressBar] leaves, so their ticks redraw a bar instead of ~250
-/// lines of tile with its l10n lookups, theme-extension reads and FX stage
-/// label.
+/// the playhead leaves, so their ticks redraw a bar instead of the column.
 class _TrackSlot extends StatelessWidget {
   const new({
     required this.channel,
     required this.name,
     required this.selected,
     required this.mode,
-    required this.isPrimary,
+    required this.view,
     required this.bars,
     required this.beats,
     required this.quantizeDiv,
-    required this.recDub,
+    required this.looperMode,
+    required this.clearFill,
   });
 
   final int channel;
   final String name;
   final bool selected;
   final InteractionMode mode;
-  final bool isPrimary;
+  final TrackView view;
   final int? bars;
 
   /// The track's length in whole beats when its bars are not whole (a Divide
   /// of a sole loop, #1168), else null.
   final int? beats;
   final GridDivision quantizeDiv;
-  final bool recDub;
+  final LooperMode looperMode;
+
+  final TrackClearHold? clearFill;
 
   @override
   Widget build(BuildContext context) {
@@ -705,122 +640,88 @@ class _TrackSlot extends StatelessWidget {
     final waiting = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.songWaitingSection == channel,
     );
+    final parked = context.select<LooperBloc, bool>(
+      (bloc) => isParked(bloc.state),
+    );
+    final section = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.isSection(channel),
+    );
+    final startsAtLoopTop = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.takeStartsAtLoopTop(channel),
+    );
+    final recDub = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.pressEndsInOverdub(channel),
+    );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
-    // frame and this should be unreachable. Returning a bare SizedBox rather
-    // than an Expanded matters if it ever is reached -- an empty Expanded would
-    // hold its flex share and leave a gap instead of letting the surviving
-    // columns widen.
+    // frame and this should be unreachable. A bare SizedBox rather than an
+    // Expanded, so the surviving columns widen.
     if (track == null) return const SizedBox.shrink();
-    // The Expanded lives here, not at the call site, so the null case above can
-    // opt out of the row's flex entirely.
     return Expanded(
       child: TrackColumn(
         track: track,
         name: name,
         selected: selected,
         mode: mode,
-        isPrimary: isPrimary,
+        view: view,
         bars: bars,
         beats: beats,
         quantizeDiv: quantizeDiv,
         recDub: recDub,
         songQueued: waiting,
+        startsAtLoopTop: startsAtLoopTop,
+        pedalVerb: trackPedalVerb(
+          context.l10n,
+          track,
+          mode: mode,
+          looperMode: looperMode,
+          section: section,
+          queued: track.pending || waiting || track.waitsToStart,
+          parked: parked,
+        ),
+        clearFill: clearFill,
       ),
     );
   }
 }
 
-/// [_TrackSlot]'s twin for the Mixer view: one [MixerColumn] per channel, on
-/// the same per-channel subscription. The strip's meter and playhead
-/// follow their own live values one level down.
-class _MixerSlot extends StatelessWidget {
-  const new({
-    required this.channel,
-    required this.name,
-    required this.selected,
-    required this.mode,
-    required this.isPrimary,
-    required this.bars,
-    required this.beats,
-  });
-
-  final int channel;
-  final String name;
-  final bool selected;
-  final InteractionMode mode;
-  final bool isPrimary;
-  final int? bars;
-
-  /// The track's length in whole beats when its bars are not whole (a Divide
-  /// of a sole loop, #1168), else null.
-  final int? beats;
-
-  @override
-  Widget build(BuildContext context) {
-    final values = context.select<LooperBloc, ({Track? track, int generation})>(
-      (bloc) => (
-        track: trackOf(bloc.state, channel),
-        generation: bloc.state.mixGeneration,
-      ),
-    );
-    final track = values.track;
-    if (track == null) return const SizedBox.shrink();
-    return Expanded(
-      child: MixerColumn(
-        key: ValueKey(('mixer', channel, values.generation)),
-        track: track,
-        name: name,
-        selected: selected,
-        mode: mode,
-        isPrimary: isPrimary,
-        bars: bars,
-        beats: beats,
-      ),
-    );
+/// What [track]'s pedal does next, in words (`Main`: a track pedal shows its
+/// action on the column only when it is not select).
+///
+/// In Mute it is Mute or Unmute, the same words whether the loop plays or is
+/// all stopped ([parked]), and Play on a loop that is stopped while others
+/// run.
+///
+/// In Record, only a [section] of Song or Band has one: Record on an empty
+/// section and Play next on a recorded one that waits its turn. Null
+/// otherwise, a Band rhythm track included: its press selects it.
+String? trackPedalVerb(
+  AppLocalizations l10n,
+  Track track, {
+  required InteractionMode mode,
+  required LooperMode looperMode,
+  required bool section,
+  required bool queued,
+  bool parked = false,
+}) {
+  if (!mode.isPlateState || queued) return null;
+  if (mode == InteractionMode.mute) {
+    if (!track.hasContent || track.isCapturing) return null;
+    // Song's Mute only mutes (#1323).
+    if (looperMode != LooperMode.song &&
+        !parked &&
+        !track.muted &&
+        !track.isRunning) {
+      return section ? l10n.stagePedalPlayNext : l10n.stageQueuePlay;
+    }
+    return track.muted ? l10n.stagePedalUnmute : l10n.stagePedalMute;
   }
-}
-
-/// [_TrackSlot]'s twin for the Wave view: one [WaveTrackRow] per channel, on
-/// the same per-channel subscription.
-class _WaveSlot extends StatelessWidget {
-  const new({
-    required this.channel,
-    required this.name,
-    required this.selected,
-    required this.mode,
-    required this.isPrimary,
-    required this.bars,
-    required this.beats,
-  });
-
-  final int channel;
-  final String name;
-  final bool selected;
-  final InteractionMode mode;
-  final bool isPrimary;
-  final int? bars;
-
-  /// The track's length in whole beats when its bars are not whole (a Divide
-  /// of a sole loop, #1168), else null.
-  final int? beats;
-
-  @override
-  Widget build(BuildContext context) {
-    final track = context.select<LooperBloc, Track?>(
-      (bloc) => trackOf(bloc.state, channel),
-    );
-    if (track == null) return const SizedBox.shrink();
-    return Expanded(
-      child: WaveTrackRow(
-        track: track,
-        name: name,
-        selected: selected,
-        mode: mode,
-        isPrimary: isPrimary,
-        bars: bars,
-        beats: beats,
-      ),
-    );
-  }
+  if (!section) return null;
+  return switch (track.state) {
+    TrackState.empty => l10n.stagePedalRecord,
+    TrackState.stopped => l10n.stagePedalPlayNext,
+    TrackState.playing ||
+    TrackState.recording ||
+    TrackState.overdubbing => null,
+  };
 }

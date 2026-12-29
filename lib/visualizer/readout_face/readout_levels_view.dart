@@ -42,9 +42,10 @@ class ReadoutLevelsView extends StatelessWidget {
       _ => null,
     };
     final heading = readoutText(
+      context,
       22,
       weight: FontWeight.w800,
-      color: ReadoutPalette.faint,
+      color: context.readoutPalette.faint,
       letterSpacing: 1.6,
       height: 1.2,
     );
@@ -68,7 +69,12 @@ class ReadoutLevelsView extends StatelessWidget {
             AppText(
               clipped,
               key: const Key('readout_levels_clipped'),
-              style: readoutText(24, color: StagePalette.muted, height: 1.2),
+              style: readoutText(
+                context,
+                24,
+                color: context.stagePalette.muted,
+                height: 1.2,
+              ),
             ),
         ],
       ),
@@ -87,10 +93,10 @@ class _MeterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colour = meter.clip
-        ? ReadoutPalette.recording
+        ? context.readoutPalette.recording
         : meter.fill > kReadoutHotLevel
-        ? ReadoutPalette.overdub
-        : ReadoutPalette.playing;
+        ? context.readoutPalette.overdub
+        : context.readoutPalette.playing;
     return Row(
       spacing: 18,
       children: [
@@ -100,7 +106,12 @@ class _MeterRow extends StatelessWidget {
             name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: readoutText(30, weight: FontWeight.w700, height: 1.2),
+            style: readoutText(
+              context,
+              30,
+              weight: FontWeight.w700,
+              height: 1.2,
+            ),
           ),
         ),
         Expanded(
@@ -113,8 +124,10 @@ class _MeterRow extends StatelessWidget {
                   final width = constraints.maxWidth;
                   return Stack(
                     children: [
-                      const Positioned.fill(
-                        child: ColoredBox(color: ReadoutPalette.meterWell),
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: context.readoutPalette.meterWell,
+                        ),
                       ),
                       Positioned(
                         left: 0,
@@ -129,7 +142,7 @@ class _MeterRow extends StatelessWidget {
                           top: 0,
                           bottom: 0,
                           width: 4,
-                          child: const ColoredBox(color: StagePalette.ink),
+                          child: ColoredBox(color: context.stagePalette.ink),
                         ),
                     ],
                   );
@@ -143,9 +156,10 @@ class _MeterRow extends StatelessWidget {
           child: AppText(
             meter.clip ? context.l10n.readoutLevelsClip : '',
             style: readoutText(
+              context,
               24,
               weight: FontWeight.w700,
-              color: ReadoutPalette.recording,
+              color: context.readoutPalette.recording,
               height: 1.2,
             ),
           ),

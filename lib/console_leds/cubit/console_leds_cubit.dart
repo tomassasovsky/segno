@@ -9,8 +9,8 @@ import 'package:settings_repository/settings_repository.dart';
 part 'console_leds_state.dart';
 
 /// How bright the console's pills and ring are (#1564): a manual brightness,
-/// or Automatic, which follows the light sensor on J22 through the owner's
-/// calibration, shifted by the player's offset.
+/// or Automatic, which follows the light sensor on J22, shifted by the
+/// player's offset.
 ///
 /// Every state carries its LED level to the board through the
 /// [PedalRepository]. With the defaults (manual, full) that is the level the
@@ -92,23 +92,11 @@ class ConsoleLedsCubit({
     double offset,
   ) => settings.copyWith(offset: offset.clamp(-1.0, 1.0));
 
-  /// Drops a slider draft: the LEDs go back to the saved settings.
-  void cancelDraft() => _show(state.drafting(null));
-
-  /// Takes the current reading as the dark calibration point, when
-  /// [ConsoleLedsState.canSetDark].
-  Future<void> setDarkReading() async {
-    final light = state.light;
-    if (!state.canSetDark || light == null) return;
-    await _save(state.settings.copyWith(darkReading: light.level));
-  }
-
-  /// Takes the current reading as the bright calibration point, when
-  /// [ConsoleLedsState.canSetBright].
-  Future<void> setBrightReading() async {
-    final light = state.light;
-    if (!state.canSetBright || light == null) return;
-    await _save(state.settings.copyWith(brightReading: light.level));
+  /// Drops a slider draft: the LEDs go back to the saved settings. A slider
+  /// may report a cut-short drag after the cubit closed, which is ignored.
+  void cancelDraft() {
+    if (isClosed) return;
+    _show(state.drafting(null));
   }
 
   /// Saves [settings], built on the saved settings (never on a draft), and

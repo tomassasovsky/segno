@@ -14,6 +14,7 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -25,6 +26,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/pedal_lights.dart';
 import '../helpers/test_log.dart';
 
 /// Doubles and halves tracks and publishes the length like the callback.
@@ -355,47 +357,6 @@ void main() {
     }
   });
 
-  /// Whether the outcome still describes [channel] as the panel reads it.
-  bool describes(_Rig rig, int channel) => rig.control.state.footLengthOutcome
-      .describes(readFootLengthTrack(rig.looper.state, channel));
-
-  test('the outcome ends when the edit is undone, even past its starting '
-      'length (Double twice, Undo twice)', () async {
-    final rig = await enter();
-    try {
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      expect(rig.looper.state.tracks[0].lengthFrames, 192000);
-      expect(describes(rig, 0), isTrue);
-      expect(rig.control.state.footLengthOutcome.toUndoDepth, 2);
-      rig.engine.rewind(0, frames: 96000, depth: 1);
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-      // Back below the second Double's starting length: still not it.
-      rig.engine.rewind(0, frames: 48000, depth: 0);
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-    } finally {
-      await rig.close();
-    }
-  });
-
-  test('an overdub on top of the edit ends the outcome', () async {
-    final rig = await enter();
-    try {
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      expect(describes(rig, 0), isTrue);
-      rig.engine.rewind(0, frames: 96000, depth: 2); // the overdub's layer
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-    } finally {
-      await rig.close();
-    }
-  });
-
   test('Divide: a gesture that outlives its surface or its editable state '
       'does nothing (MODE exit, a Session load)', () async {
     final rig = await enter(mode: InteractionMode.divide);
@@ -473,24 +434,24 @@ void main() {
   );
 
   test('the Divide hold follows the configured long-press time', () async {
-    final rig = await enter(mode: InteractionMode.divide, longPressMs: 300);
+    final rig = await enter(mode: InteractionMode.divide, longPressMs: 500);
     try {
       rig.press(PedalButton.undo);
-      await _pump(const Duration(milliseconds: 400));
+      await _pump(const Duration(milliseconds: 600));
       rig.release(PedalButton.undo);
       await _pump();
-      expect(rig.engine.undoCalls, 1, reason: '400 ms is a hold at 300');
+      expect(rig.engine.undoCalls, 1, reason: '600 ms is a hold at 500');
       expect(rig.engine.edits, isEmpty);
     } finally {
       await rig.close();
     }
-    final slow = await enter(mode: InteractionMode.divide, longPressMs: 1500);
+    final slow = await enter(mode: InteractionMode.divide, longPressMs: 1200);
     try {
       slow.press(PedalButton.undo);
       await _pump(const Duration(milliseconds: 900));
       slow.release(PedalButton.undo);
       await _pump(const Duration(milliseconds: 30));
-      expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1500');
+      expect(slow.engine.undoCalls, 0, reason: '900 ms is a tap at 1200');
       expect(slow.engine.edits, [(0, le.LengthEdit.firstHalf)]);
     } finally {
       await slow.close();
@@ -511,35 +472,6 @@ void main() {
       } finally {
         await rig.close();
       }
-    }
-  });
-
-  test('an accepted edit becomes the outcome; entering a surface starts '
-      'with none', () async {
-    final rig = await enter();
-    try {
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
-      await tap(rig, PedalButton.clear);
-      await _pump();
-      expect(
-        rig.control.state.footLengthOutcome,
-        const FootLengthOutcome(
-          channel: 0,
-          edit: LengthEdit.doubled,
-          fromFrames: 48000,
-          toFrames: 96000,
-          toUndoDepth: 1,
-        ),
-      );
-      // A refused edit leaves it.
-      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
-      await tap(rig, PedalButton.clear);
-      await _pump();
-      expect(rig.control.state.footLengthOutcome.edit, LengthEdit.doubled);
-      rig.control.setMode(InteractionMode.divide);
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
-    } finally {
-      await rig.close();
     }
   });
 
@@ -569,15 +501,12 @@ void main() {
       await _pump();
       await rig.poll();
       expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
+        rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index),
         isNonZero,
       );
       rig.release(PedalButton.clear);
       await _pump();
-      expect(
-        rig.link.lastFrame!.activeButtonMask & (1 << PedalButton.clear.index),
-        0,
-      );
+      expect(rig.link.lastFrame!.onMask & (1 << PedalButton.clear.index), 0);
       await tap(rig, PedalButton.clear);
       rig.control.activateFootLengthPedal(PedalButton.clear);
       rig.control.setMode(InteractionMode.divide);
@@ -617,6 +546,32 @@ void main() {
     }
   });
 
+  test('Divide: a hold on Undo reads as fired only when the engine took it '
+      '(SEG-160)', () async {
+    final rig = await enter(mode: InteractionMode.divide);
+    Future<void> hold() async {
+      rig.press(PedalButton.undo);
+      await _pump(const Duration(milliseconds: 900));
+      rig.release(PedalButton.undo);
+      await _pump();
+    }
+
+    try {
+      rig.engine.nextUndoResult = le.EngineResult.invalid;
+      await hold();
+      expect(rig.engine.undoCalls, 1);
+      expect(rig.control.state.holdFirings, 0);
+      rig.engine.nextUndoResult = le.EngineResult.ok;
+      await hold();
+      expect(rig.engine.undoCalls, 2);
+      expect(rig.control.state.firedHold, PedalButton.undo);
+      expect(rig.control.state.holdFirings, 1);
+      expect(rig.engine.edits, isEmpty);
+    } finally {
+      await rig.close();
+    }
+  });
+
   test('every engine refusal shows its own notice, once', () async {
     final rig = await enter();
     try {
@@ -635,9 +590,62 @@ void main() {
         expect(rig.control.state.footLengthRefusal, refusal);
       }
       expect(rig.looper.state.tracks[0].lengthFrames, 48000);
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
     } finally {
       await rig.close();
+    }
+  });
+
+  test('halving the only loop at an odd number of beats says so', () async {
+    final rig = await enter(recorded: {0});
+    try {
+      rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+        masterLengthFrames: 48000,
+        loopBars: 0,
+        loopBeats: 7,
+      );
+      await _pump();
+      for (final (edit, refusal) in [
+        (LengthEdit.firstHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.lastHalf, FootLengthRefusal.oddBeats),
+        (LengthEdit.doubled, FootLengthRefusal.incompatible),
+      ]) {
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper).edit(0, edit),
+          refusal,
+        );
+      }
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('an odd number of beats is not blamed where it can be halved', () async {
+    for (final (recorded, mode) in [
+      ({0, 1}, le.LooperMode.sync),
+      ({0}, le.LooperMode.free),
+      ({0}, le.LooperMode.song),
+    ]) {
+      final rig = await enter(recorded: recorded);
+      try {
+        rig.engine.nextSnapshot = rig.engine.nextSnapshot.copyWith(
+          masterLengthFrames: 48000,
+          loopBars: 0,
+          loopBeats: 7,
+          looperMode: mode,
+        );
+        await _pump();
+        expect(readFootLengthTrack(rig.looper.state, 0).totalBeats, 7);
+        rig.engine.verdicts.add(le.EngineResult.modeMismatch);
+        expect(
+          await FootLengthActions(repository: rig.looper)
+              .edit(0, LengthEdit.firstHalf),
+          FootLengthRefusal.incompatible,
+          reason: mode.name,
+        );
+      } finally {
+        await rig.close();
+      }
     }
   });
 
@@ -733,24 +741,17 @@ void main() {
     }
   });
 
-  test('the selected recorded track lights; an accepted edit lights its '
-      'pedal', () async {
+  test('the selected recorded track lights, and Clear while it can double '
+      'it', () async {
     final rig = await enter();
     try {
       await tap(rig, PedalButton.track2);
       await rig.poll();
       bool lit(PedalButton button) =>
-          rig.link.lastFrame!.activeButtonMask & (1 << button.index) != 0;
+          rig.link.lastFrame!.onMask & (1 << button.index) != 0;
       expect(lit(PedalButton.track2), isTrue);
       expect(lit(PedalButton.track1), isFalse);
-      expect(lit(PedalButton.clear), isFalse);
-      rig.press(PedalButton.clear);
-      await _pump();
-      await rig.poll();
-      expect(lit(PedalButton.clear), isTrue, reason: 'held, accepted');
-      rig.release(PedalButton.clear);
-      await rig.poll();
-      expect(lit(PedalButton.clear), isFalse);
+      expect(lit(PedalButton.clear), isTrue);
     } finally {
       await rig.close();
     }

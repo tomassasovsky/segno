@@ -74,6 +74,11 @@ void le_render_on_cache_shutdown(le_engine* engine);
 int32_t le_render_take(le_engine* engine, uint32_t job, const float** stereo,
                        int32_t* frames, uint64_t* i_ref, le_render_ref* ref);
 
+/* What `job`, which le_render_take has just accepted, was asked to render:
+ * its sources and its tails. */
+void le_render_asked(const le_engine* engine, uint32_t* source_mask,
+                     int32_t* tails);
+
 /* Control thread, le_engine_destroy: frees every job. */
 void le_render_destroy(le_engine* engine);
 
