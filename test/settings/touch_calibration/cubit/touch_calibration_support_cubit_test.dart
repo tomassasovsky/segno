@@ -23,28 +23,28 @@ void main() {
       TouchCalibrationSupportCubit(log: log.sink, calibration: calibration);
 
   group('TouchCalibrationSupportCubit', () {
-    test('is not calibratable before it asks', () {
-      expect(build().state, isFalse);
+    test('is checking before it asks', () {
+      expect(build().state, TouchCalibrationSupport.checking);
     });
 
-    blocTest<TouchCalibrationSupportCubit, bool>(
+    blocTest<TouchCalibrationSupportCubit, TouchCalibrationSupport>(
       'load reports a console that can calibrate',
       setUp: () => when(calibration.isSupported).thenAnswer((_) async => true),
       build: build,
       act: (cubit) => cubit.load(),
-      expect: () => [true],
+      expect: () => [TouchCalibrationSupport.supported],
     );
 
-    blocTest<TouchCalibrationSupportCubit, bool>(
+    blocTest<TouchCalibrationSupportCubit, TouchCalibrationSupport>(
       'load reports a console that cannot calibrate',
       setUp: () => when(calibration.isSupported).thenAnswer((_) async => false),
       build: build,
       act: (cubit) => cubit.load(),
-      expect: () => [false],
+      expect: () => [TouchCalibrationSupport.unsupported],
     );
 
-    blocTest<TouchCalibrationSupportCubit, bool>(
-      'a question that fails reads as not calibratable, and nothing escapes',
+    blocTest<TouchCalibrationSupportCubit, TouchCalibrationSupport>(
+      'a question that fails says so, and nothing escapes',
       setUp: () =>
           when(calibration.isSupported)
               .thenAnswer((_) async => throw StateError('no helper')),
@@ -53,9 +53,8 @@ void main() {
         cubit.load();
         await pumpEventQueue();
       },
-      expect: () => <bool>[],
-      verify: (cubit) {
-        expect(cubit.state, isFalse);
+      expect: () => [TouchCalibrationSupport.failed],
+      verify: (_) {
         expect(log.lines, ['E touch calibration support check failed']);
         expect(log.errors.single, isA<StateError>());
       },
@@ -68,7 +67,7 @@ void main() {
       await cubit.close();
       answer.complete(true);
       await pumpEventQueue();
-      expect(cubit.state, isFalse);
+      expect(cubit.state, TouchCalibrationSupport.checking);
     });
   });
 }

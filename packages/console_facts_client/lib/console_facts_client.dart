@@ -24,6 +24,8 @@ export 'src/local_console_facts_client.dart'
         kConsoleBoardRecordPath,
         kDrmPath,
         kRetiredBluetoothState,
-        kSerialNumberPath;
+        kSerialNumberPath,
+        kSysClassPath;
+export 'src/undervoltage_alarm.dart' show UndervoltageAlarm;
 export 'src/unsupported_console_facts_client.dart'
     show UnsupportedConsoleFactsClient;

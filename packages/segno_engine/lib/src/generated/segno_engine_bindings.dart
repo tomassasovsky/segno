@@ -1011,6 +1011,23 @@ external int le_engine_export_track_lane_heard(
   int max_frames,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_engine_fade_to(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int in$,
+  double seconds,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
 /// Publishes a track reconstructed by le_engine_import_layer with its history
 /// (#1164, #1168): `count` entries in le_engine_export_history order
 /// (`kinds[i]`, `skipped[i]`, `starts[i]`), the first `undo_count` of them on
@@ -1694,6 +1711,17 @@ external int le_engine_peel(ffi.Pointer<le_engine> engine, int channel);
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_play(ffi.Pointer<le_engine> engine, int channel);
 
+/// Track start: Aligned (SEG-201). As le_engine_play, but the stopped track
+/// plays from its own beginning, and on a running shared loop it waits for
+/// that loop's next top (le_track_snapshot.transport_wait). It starts at once
+/// where there is no top to wait for: on a held rig, whose other tracks start
+/// with it, also from their beginnings, and in Free. Song's sections start
+/// from the top as it is. A Band section waits for a sounding one as in
+/// le_engine_play, and lands from its beginning. A second Play calls the wait
+/// off, as do a Record, a Stop and le_engine_cancel_arm.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_play_aligned(ffi.Pointer<le_engine> engine, int channel);
+
 /// Posts a command into the engine's SPSC ring (drained by the audio thread).
 /// Returns LE_OK, LE_ERR_NOT_RUNNING, or LE_ERR_INVALID (ring full / bad args).
 @ffi.Native<
@@ -1754,10 +1782,34 @@ external void le_engine_process(
   int frames,
 );
 
+/// Reads where the notes of track [channel]'s loop are, for the marks of the
+/// Quantize foot mode (SEG-306): up to `max_notes` pairs in `out`, each the
+/// place a note was played and the place it is heard now, both 0..1 of the
+/// loop, in the order played. A note is heard where it was played unless the
+/// copy that sounds has its notes moved. Returns how many notes the loop has,
+/// which may be more than `max_notes`, LE_ERR_NOT_READY while they are being
+/// looked for (ask again) or with no loop to look in, or LE_ERR_INVALID.
+/// Looking runs in the background, and only for a track that is asked about.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_read_loop_notes(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  ffi.Pointer<ffi.Float> out,
+  int max_notes,
+);
+
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
-/// (a Bounce over a sounding effect tail lands only when the tail has ended),
-/// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
+/// tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
+/// publication (a Bounce over a sounding effect tail lands only when the tail
+/// has ended), INVALID for an absent/consumed/retired id; otherwise OK and
+/// fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
 >()
@@ -2215,7 +2267,7 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/// Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
 /// (rounded up to a whole number of the largest active Sync division), the
@@ -2818,6 +2870,45 @@ external int le_engine_set_limiter(
   double ceiling,
 );
 
+/// Quantize (SEG-306): moves the notes of a recorded loop onto the beat, by
+/// [amount] percent of the way to the nearest line of [note] (a
+/// le_quantize_note). The take is kept. The cache worker renders a corrected
+/// copy, which the track crossfades to at the same position; until it lands the
+/// take plays as recorded, or the copy of the setting before. The lines divide
+/// the loop itself, so it needs a loop with a beat grid: in Free and Song, and
+/// with no grid, a track plays as recorded. [channel] -1 sets the default
+/// (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
+/// default and its amount). An overdub is heard as played until the loop it
+/// leaves is corrected again. LE_ERR_INVALID for a bad channel, note or
+/// amount.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>()
+external int le_engine_set_loop_quantize(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int note,
+  int amount,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
+/// Plays every track as recorded ([on] 1), its Quantize setting kept, or
+/// corrected again (0).
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Pointer<ffi.Uint64>)
+>()
+external int le_engine_set_loop_quantize_bypass(
+  ffi.Pointer<le_engine> engine,
+  int on,
+  ffi.Pointer<ffi.Uint64> request,
+);
+
 /// Sets the looper mode (le_looper_mode, 0..4). Values outside the enum
 /// return LE_ERR_INVALID without posting. Refused with LE_ERR_INVALID while
 /// the gate above reads CAPTURING, QUEUED or SPANS; with PLAYING every
@@ -3309,7 +3400,9 @@ external int le_engine_set_rack_chain_note_effects(
 );
 
 /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-/// with a record press continues into overdub instead of playback. A stop press
+/// with a record press continues into overdub instead of playback, except on a
+/// take whose length is already set (a later take in Multi, a primary recorded
+/// again beside another loop): that one plays. A stop press
 /// always ends in playback/stopped. Independent of this setting, a track recorded
 /// over an existing master that auto-finishes (reaches its loop length with no
 /// press) always continues into overdub, so layering stays live rather than
@@ -3403,7 +3496,7 @@ external int le_engine_set_speed(
 
 /// Enables/disables loop<->grid sync (default ON). When on, finalizing the
 /// DEFINING loop establishes the grid relationship: with a tempo already set
-/// (manual/tapped/derived) the loop's whole-bar count is rounded to the
+/// (manual/tapped/derived) the loop is rounded to whole beats of the
 /// existing grid and the tempo is untouched; with no tempo set (source none)
 /// a tempo is derived from the loop per D7 (whole bars in the current
 /// signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -3420,7 +3513,9 @@ external int le_engine_set_sync_tempo(ffi.Pointer<le_engine> engine, int on);
 /// count of at least two, a late press closes the loop on that beat line and
 /// plays on from the frames it passed it by; an early press keeps recording
 /// up to the line and closes there. Any other press closes where it landed.
-/// A track's snapshot counts each snapped close (take_snaps).
+/// A track's snapshot counts each snapped close (take_snaps). With a tempo set
+/// this has no say: a take that sets a loop's length then always closes on the
+/// nearest beat of that tempo, uncounted, in every looper mode (SEG-321).
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_set_take_snap(
   ffi.Pointer<le_engine> engine,
@@ -3813,6 +3908,44 @@ external int le_engine_stop_record_park(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_stop_track(ffi.Pointer<le_engine> engine, int channel);
 
+/// Stops track `channel` alone (SEG-201). `when` is a le_stop_when; `seconds`
+/// is the fade-out's time from full level and is read with LE_STOP_FADE only.
+/// The track's own Fade is untouched: it comes back once the track is silent.
+/// A second call while the stop waits stops the track now, and
+/// le_engine_play calls it off. A track whose Play waits stays stopped.
+///
+/// A first take or an overdub ends first, on its record-timing grid when it
+/// has one; an overdub stopped with LE_STOP_END records to the end of its
+/// pass. A take stops there whatever `when` says. A running count-in is
+/// cancelled instead.
+///
+/// `last` says that no other track is heard. A stop that then lands at once
+/// stops the whole rig: every track that runs, and what was about to start. One
+/// that waits stops `channel` alone, and a stop on a track that does not run
+/// stops nothing else.
+///
+/// In Sync a stop of the running primary track is always one of the whole rig,
+/// on one frame: every track that runs when it lands, one started since the
+/// call included, but for those a le_engine_play or le_engine_record called off
+/// meanwhile. A call on the primary calls all of it off. A track
+/// stopped alone stays stopped when a later start brings a stopped rig back.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Int32,
+  )
+>()
+external int le_engine_stop_track_when(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int when,
+  double seconds,
+  int last,
+);
+
 /// Registers a tap; two taps set the tempo from their interval (intervals
 /// outside the 30..300 BPM window are ignored, so a stale first tap never
 /// yields an absurd tempo). Sets tempo_source = tapped on success; taps are
@@ -3839,8 +3972,11 @@ external int le_engine_timing_track_gate(
 /// the opposite target on the callback, with a full traversal of [seconds]:
 /// finite, at least 0.01 and as long as asked, so a fade over several passes
 /// of a long loop is never cut short.
+/// Fade to moves the track to full level ([in] nonzero) or to silence. A track
+/// already there or on its way is left as it is, its time included, and the
+/// request succeeds, so a late or repeated one does no harm.
 /// Install accepts amount/target 0..1; zero seconds requires amount == target.
-/// Both use bounded receipt storage and leave the image unchanged on refusal.
+/// All use bounded receipt storage and leave the image unchanged on refusal.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -6844,6 +6980,10 @@ enum le_command_code {
   /// keeping the audio (#1936, le_engine_scale_loop_bars). Never logged.
   LE_CMD_SCALE_LOOP_BARS(146),
 
+  /// Stop one track now, at the end of its pass, or faded out (SEG-201,
+  /// le_engine_stop_track_when). The LE_CMD_STOP it ends in is logged.
+  LE_CMD_STOP_TRACK(147),
+
   /// render recipe (#1202): the callback records
   /// every source's read law; never raw-posted
   LE_CMD_RENDER_FREEZE(112),
@@ -6865,6 +7005,12 @@ enum le_command_code {
   /// checked internal Follow tempo setting
   /// (#1179 Part 4a)
   LE_CMD_SET_FOLLOW_TEMPO(120),
+
+  /// checked internal Quantize setting, and
+  LE_CMD_SET_LOOP_QUANTIZE(148),
+
+  /// its "as played" switch (SEG-306)
+  LE_CMD_LOOP_QUANTIZE_BYPASS(149),
 
   /// checked internal Pitch setting (#1179 Part
   /// 4a-ii); 122-123 are held for #1179
@@ -6977,11 +7123,14 @@ enum le_command_code {
     144 => LE_CMD_HEARD_ATTACH,
     145 => LE_CMD_SPARE_TAIL,
     146 => LE_CMD_SCALE_LOOP_BARS,
+    147 => LE_CMD_STOP_TRACK,
     112 => LE_CMD_RENDER_FREEZE,
     113 => LE_CMD_BOUNCE,
     114 => LE_CMD_BOUNCE_RECOVER,
     124 => LE_CMD_SET_CLOCK_SYNC,
     120 => LE_CMD_SET_FOLLOW_TEMPO,
+    148 => LE_CMD_SET_LOOP_QUANTIZE,
+    149 => LE_CMD_LOOP_QUANTIZE_BYPASS,
     121 => LE_CMD_SET_PITCH_MODE,
     96 => LE_CMD_SET_VOICE_LIMIT,
     97 => LE_CMD_INSTRUMENT_RESET,
@@ -14553,7 +14702,7 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (#1228 Part 3b): 1 while the loops do not run at the external
   /// clock's tempo: the change waits for a take, an overdub, an arm or a
-  /// count-in to end, or this loop cannot be retimed (no bar grid, or no room
+  /// count-in to end, or this loop cannot be retimed (no beat grid, or no room
   /// for the new length).
   @ffi.Int32()
   external int clock_tempo_held;
@@ -14587,6 +14736,39 @@ final class le_snapshot extends ffi.Struct {
   /// le_engine_tap_tempo answered LE_OK; the host reports each increase.
   @ffi.Uint32()
   external int tap_tempo_refusals;
+
+  /// Trailing (SEG-306): the Quantize note value every track inherits (a
+  /// le_quantize_note), its amount in percent, and 1 while every track plays
+  /// as played.
+  @ffi.Int32()
+  external int loop_quantize;
+
+  @ffi.Int32()
+  external int loop_quantize_amount;
+
+  @ffi.Int32()
+  external int loop_quantize_bypass;
+}
+
+/// How le_engine_stop_track_when stops a track (SEG-201).
+enum le_stop_when {
+  LE_STOP_NOW(0),
+
+  /// at the end of the pass it plays
+  LE_STOP_END(1),
+
+  /// after fading out
+  LE_STOP_FADE(2);
+
+  final int value;
+  const le_stop_when(this.value);
+
+  static le_stop_when fromValue(int value) => switch (value) {
+    0 => LE_STOP_NOW,
+    1 => LE_STOP_END,
+    2 => LE_STOP_FADE,
+    _ => throw ArgumentError('Unknown value for le_stop_when: $value'),
+  };
 }
 
 /// Instrument families, in catalogue order.
@@ -15355,6 +15537,35 @@ final class le_track_snapshot extends ffi.Struct {
   /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
+
+  /// Trailing (SEG-201): the start or the stop that waits on this track (a
+  /// le_track_transport_wait), and how much of the wait has gone, 0..1. The
+  /// progress stays below 1: the wait ends by landing. A Song or Band section
+  /// waiting for another one is le_snapshot's song_queued_track, and a stop
+  /// waiting for its capture's end reads as that armed end (`pending`).
+  @ffi.Int32()
+  external int transport_wait;
+
+  @ffi.Float()
+  external double transport_wait_progress;
+
+  /// Trailing (SEG-306): this track's Quantize note value (-1 inherits
+  /// le_snapshot.loop_quantize and its amount, else a le_quantize_note), its
+  /// amount in percent, and whether what sounds is corrected (a
+  /// le_loop_quantize_state).
+  @ffi.Int32()
+  external int loop_quantize;
+
+  @ffi.Int32()
+  external int loop_quantize_amount;
+
+  @ffi.Int32()
+  external int loop_quantize_state;
+
+  /// The frames until it lands, 0 with none: for a stop of the whole rig, to
+  /// the end of the pass that stop plays out, on whichever track that is.
+  @ffi.Int32()
+  external int transport_wait_frames;
 }
 
 /// Per-track state machine, mirrored in le_snapshot.track_state.
@@ -15381,6 +15592,33 @@ enum le_track_state {
     3 => LE_TRACK_PLAYING,
     4 => LE_TRACK_STOPPED,
     _ => throw ArgumentError('Unknown value for le_track_state: $value'),
+  };
+}
+
+/// What le_track_snapshot.transport_wait says (SEG-201).
+enum le_track_transport_wait {
+  LE_TRACK_WAIT_NONE(0),
+
+  /// a Play waits for the loop's next top
+  LE_TRACK_WAIT_START(1),
+
+  /// a stop waits for the end of the pass
+  LE_TRACK_WAIT_END(2),
+
+  /// a stop fades the track out
+  LE_TRACK_WAIT_FADE(3);
+
+  final int value;
+  const le_track_transport_wait(this.value);
+
+  static le_track_transport_wait fromValue(int value) => switch (value) {
+    0 => LE_TRACK_WAIT_NONE,
+    1 => LE_TRACK_WAIT_START,
+    2 => LE_TRACK_WAIT_END,
+    3 => LE_TRACK_WAIT_FADE,
+    _ => throw ArgumentError(
+      'Unknown value for le_track_transport_wait: $value',
+    ),
   };
 }
 

@@ -61,6 +61,13 @@ enum InteractionMode {
   /// every track's Transpose, its pitch kept. Everything stays on Exit.
   transpose,
 
+  /// Foot-controlled Quantize (SEG-306): the track pedals select tracks
+  /// across both banks and pick the one Rec/Play works on, Undo and Clear
+  /// move the selection to a coarser and a finer note value (Hold turns it
+  /// off), and a held Rec/Play plays every track as played. The settings stay
+  /// on Exit.
+  quantize,
+
   /// Foot-controlled Tempo (SEG-293): Undo and Clear move the tempo 1 BPM
   /// down and up (Clear's Hold clears it), and the track pedals tap it, step
   /// through Hear click and Count-in, and halve it (Hold doubles it).

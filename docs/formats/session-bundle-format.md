@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v31** schema. Decode accepts the current schema only (see
+current **v32** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -272,7 +272,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v31)
+## Manifest schema (v32)
 
 ```jsonc
 {
@@ -363,6 +363,7 @@ string per chain.
   "trackLengthPresetOverrides": {},
   // "trackPans", "trackLevels", "laneInputs", "laneOutputs", "laneCounts",
   // "inputSetup" and "outputSetup" are written only when non-empty.
+  // "inputSetup" holds only "pan" (see "Input trims and pairs").
   "syncTempo": false,
   "recDub": false,
   "autoRecord": false,
@@ -393,7 +394,12 @@ string per chain.
 
   // --- v26: how the takes play (#1179) ---
   "speed": "normal",                // or "half", "twice", "fourfold", "eightfold"
-  "transposeBypass": false
+  "transposeBypass": false,
+
+  // --- v31: Quantize (SEG-306) ---
+  "defaultLoopQuantize": { "note": "off", "amount": 100 },
+  "trackLoopQuantizeOverrides": {}, // channel -> the same pair
+  "loopQuantizeBypass": false
 }
 ```
 
@@ -459,6 +465,17 @@ same holds in reverse for state that has no audio to hang on —
 `oneShotChannels` is session-level precisely so a flag armed on an empty
 channel survives a save.
 
+### Quantize (v31)
+
+Quantize moves a recorded loop's notes onto the beat. A setting is a `note`
+(`off`, `quarter`, `eighth`, `eighthTriplet`, `sixteenth` or
+`sixteenthTriplet`) and an `amount` in percent, 0 to 100. A track without an
+entry in `trackLoopQuantizeOverrides` follows `defaultLoopQuantize`, and
+`loopQuantizeBypass` plays every track as recorded with the settings kept. The
+layer WAVs are always the takes as recorded; the engine makes the corrected
+copies again after a recall. Recall turns the bypass on last, and a session
+without takes saves it off.
+
 ### Speed and Transpose (v26)
 
 `speed` plays every take at one factor. `transposeSemitones` is the pitch the
@@ -471,9 +488,20 @@ recorded pitch until its render is ready. New session drops all three
 with the takes. The mixdown is the takes as recorded: it leaves Speed and
 Transpose out, as it does Reverse.
 
+### Input trims and pairs
+
+`inputSetup.pan` is the pan of each mono input's live monitor. Until SEG-204 the
+object also held `trimDb` and `pairs`. Those describe what is plugged into the
+console, so the console keeps them, per interface, and a session does not. They
+are no longer written, and an open ignores them. Each lane's own `pan` and
+`balance` say how its take was recorded, so a take from a pair plays the same
+without it. The schema version did not change: every key of `inputSetup` was
+already optional. An older build reads a newer bundle as one saved with no trims
+and no pairs, and applies that.
+
 ## Versioning
 
-Writing is always the current version (v31). `Session.fromJson` accepts the
+Writing is always the current version (v32). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -639,7 +667,11 @@ envelope):
   `returns`, and the samples of an effect's impulse response (`samples`,
   SEG-109). Each is left out when there is none. An older bundle never held
   them.
-- **v31** — A chain of that sound keeps what its notes pass before its
+- **v31** — Quantize (SEG-306): `defaultLoopQuantize`,
+  `trackLoopQuantizeOverrides` and `loopQuantizeBypass`. An older bundle was
+  heard as it was recorded, so it opens with Quantize off on every track,
+  whatever the console's setting is.
+- **v32** — A chain of that sound keeps what its notes pass before its
   instrument (`noteEffects`, as `effects`), and where the expression of that
   instrument rests (`rests`: `modulation`, `pressure` and `slide`, 0 to 1,
   SEG-109). Each is left out when there is none. An older bundle never held

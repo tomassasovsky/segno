@@ -1,3 +1,4 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/model/foot_fx.dart';
@@ -8,7 +9,7 @@ import 'package:segno/looper/model/fx_names.dart';
 /// same words from here.
 class FootFxWords {
   /// Creates a [FootFxWords].
-  const new(this.l10n, this.trackNames);
+  const new(this.l10n, this.trackNames, {required this.inputName});
 
   /// The app's texts.
   final AppLocalizations l10n;
@@ -16,12 +17,21 @@ class FootFxWords {
   /// Every track's stored name.
   final List<String> trackNames;
 
+  /// What a live input or an instrument is called.
+  final String Function(int input) inputName;
+
   /// What a press of [pedal] does next, or null when it does nothing in FX
-  /// mode or keeps its looper job.
-  String? press(FootFxPedal pedal) {
+  /// mode or keeps its looper job. With [named], an input's own chain is
+  /// called by the input's name, for a place that shows no column over it.
+  String? press(FootFxPedal pedal, {bool named = false}) {
     final press = pedal.press;
     if (press == null || pedal.emptyChain) return null;
-    return _action(pedal, press, momentary: press.momentary);
+    return _action(
+      pedal,
+      press,
+      momentary: press.momentary,
+      named: named && pedal.input != null,
+    );
   }
 
   /// What a hold of [pedal] does next, or null when it has none. The hold's
@@ -35,11 +45,12 @@ class FootFxWords {
     FootFxPedal pedal,
     FootFxTarget drives, {
     required bool momentary,
+    bool named = false,
   }) {
     final reading = drives.reading;
     final name = _name(drives);
     if (reading == null || name == null) return l10n.footFxTargetMissing;
-    final own = pedal.isOwnChain(drives);
+    final own = pedal.isOwnChain(drives) && !named;
     if (momentary) {
       return own ? l10n.footFxHoldChainOn : l10n.footFxHoldOn(name);
     }
@@ -50,9 +61,9 @@ class FootFxWords {
   }
 
   /// What a press of [pedal] turns on and off, for its card: its name (`Chain`
-  /// on the pedal's own track, `Input 2 chain`, a rack or an effect), and On
-  /// while it is heard, else Off, or what silences it when its own switch is
-  /// on. `Target missing` alone when it is gone.
+  /// for its column's own track or input, `Input 2 chain`, a rack or an
+  /// effect), and On while it is heard, else Off, or what silences it when its
+  /// own switch is on. `Target missing` alone when it is gone.
   ({String name, String state, bool on, bool held}) switched(
     FootFxPedal pedal,
   ) {
@@ -88,13 +99,17 @@ class FootFxWords {
 
   /// The chain [pedal]'s press reaches, over its effects.
   String chainName(FootFxPedal pedal, FootFxTarget drives) =>
-      pedal.isOnOwnTrack(drives)
-      ? l10n.footFxThisTracksChain
+      pedal.isInOwnChain(drives)
+      ? (pedal.input == null
+            ? l10n.footFxThisTracksChain
+            : l10n.footFxThisInputsChain)
       : l10n.footFxPlaceChainTitle(_place(drives));
 
-  /// Where [drives] is: `Input 2`, or the track's name.
-  String _place(FootFxTarget drives) =>
-      fxStageLabel(l10n, trackNames, drives.target!.address);
+  /// Where [drives] is: the input's name or the track's.
+  String _place(FootFxTarget drives) => switch (drives.target!.address) {
+    FxAddress(stage: FxStage.input, :final index) => inputName(index),
+    final address => fxStageLabel(l10n, trackNames, address),
+  };
 
   /// The effect's or rack's name, or the chain's place: `Input 2 chain`.
   /// Null when the effect or rack is gone.

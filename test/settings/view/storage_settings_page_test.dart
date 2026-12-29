@@ -57,6 +57,9 @@ class _SlowFactsClient implements ConsoleFactsClient {
   Future<int> retiredBluetoothPairings() async => 0;
 
   @override
+  Stream<bool> undervoltage() => const Stream.empty();
+
+  @override
   bool get isSupported => true;
 
   @override
@@ -76,6 +79,9 @@ class _SlowFactsClient implements ConsoleFactsClient {
 class _FailingFactsClient implements ConsoleFactsClient {
   @override
   Future<int> retiredBluetoothPairings() async => 0;
+
+  @override
+  Stream<bool> undervoltage() => const Stream.empty();
 
   @override
   bool get isSupported => true;

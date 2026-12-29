@@ -20,9 +20,12 @@
  * tolerance of the varispeed index, so the bridge never drifts from the
  * clock.
  *
- * One pure header for the audio callback (mix_tracks_frame) and the offline
+ * One header for the audio callback (mix_tracks_frame) and the offline
  * renderer (perf_render.c), which run the same arithmetic on the same frames,
  * so a stem reproduces what the performer heard. No allocation and no libm.
+ * A take kept at a rate of its own (le_bridge_src, SEG-288) is the exception:
+ * the renderer has it converted, and compares other samples in the search, so
+ * its grains may join at another lag for the seconds the bridge plays.
  * The state per lane is the two grains' start indices, the rate and
  * direction each reads at, and the engine frame of the last frame stepped:
  * a step that does not follow the last one (the first frame of a bridge, a
@@ -63,6 +66,53 @@ typedef struct le_bridge {
 
 #define LE_BRIDGE_LIVE 1
 #define LE_BRIDGE_TONAL 2
+
+struct le_own_image;
+struct le_own_row;
+
+/* What the grains read, `len` frames at the take's own timing: [buf], or with
+ * [own] a lane or plane of an image kept at a rate of its own (SEG-288). [buf]
+ * is then its recorded frames, which stand for those, and [rows] the track's
+ * coefficients. engine_own_rate.h has the two reads. */
+typedef struct le_bridge_src {
+  const float* buf;
+  const struct le_own_image* own;
+  struct le_own_row* rows;
+} le_bridge_src;
+
+static inline le_bridge_src le_bridge_buffer(const float* buf) {
+  const le_bridge_src s = {buf, NULL, NULL};
+  return s;
+}
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+float le_own_head_read(struct le_own_row* rows, const struct le_own_image* img,
+                       const float* pcm, int32_t len, const le_read_head* h,
+                       double index);
+void le_own_gather(const struct le_own_image* img, const float* pcm,
+                   int32_t len, int64_t i, int64_t by, int32_t n, float* out);
+#ifdef __cplusplus
+}
+#endif
+
+/* [n] frames of [src] from [i] on, [by] apart, wrapped on [len]: what the
+ * search compares. */
+static inline void le_bridge_gather(const le_bridge_src* src, int32_t len,
+                                    int64_t i, int64_t by, int32_t n,
+                                    float* out) {
+  if (src->own != NULL) {
+    le_own_gather(src->own, src->buf, len, i, by, n, out);
+    return;
+  }
+  for (int32_t j = 0; j < n; ++j) {
+    out[j] = src->buf[i];
+    i += by;
+    if (i >= len) i -= len;
+    if (i < 0) i += len;
+  }
+}
 
 /* The grain hop: the power of two nearest 40 ms (4096 frames at 96 kHz, 2048
  * at 44.1 and 48 kHz), so a grain edge is a mask of the engine clock and
@@ -181,7 +231,7 @@ static inline int64_t le_bridge_near(int64_t d, int32_t len) {
  * frames at the grain rate) and the candidate region are gathered once into
  * flat arrays at their common spacing, so each lag is a strided dot product.
  * The lags run on the tap spacing, then every lag around the best one. */
-static inline double le_bridge_align(const float* buf, int32_t len,
+static inline double le_bridge_align(const le_bridge_src* src, int32_t len,
                                      double ideal, double cont, double g,
                                      int32_t reversed, int32_t turned,
                                      int32_t sample_rate, int32_t* tonal) {
@@ -216,27 +266,16 @@ static inline double le_bridge_align(const float* buf, int32_t len,
   if (span > LE_BRIDGE_MAX_SUB) return (double)base;
   float target[LE_BRIDGE_MAX_TAPS];
   float sub[LE_BRIDGE_MAX_SUB];
-  const int64_t sgn = reversed ? -1 : 1;
-  int64_t i = from;
+  le_bridge_gather(src, len, from, reversed ? -(int64_t)stride : stride, n,
+                   target);
   float et = 0.0f;
-  for (int32_t j = 0; j < n; ++j) {
-    target[j] = buf[i];
-    et += target[j] * target[j];
-    i += sgn * stride;
-    if (i >= len) i -= len;
-    if (i < 0) i += len;
-  }
-  /* sub[k] = buf[origin + u * k]: forward taps walk up from base - reach,
+  for (int32_t j = 0; j < n; ++j) et += target[j] * target[j];
+  /* sub[k] = take[origin + u * k]: forward taps walk up from base - reach,
    * reversed ones down from base + reach, so the region starts below both. */
   const int64_t tail = reversed ? (int64_t)n * stride : 0;
-  i = base - reach - tail;
+  int64_t i = base - reach - tail;
   while (i < 0) i += len;
-  i %= len;
-  for (int32_t k = 0; k < span; ++k) {
-    sub[k] = buf[i];
-    i += u;
-    if (i >= len) i -= len;
-  }
+  le_bridge_gather(src, len, i % len, u, span, sub);
   /* lag L = -reach + li * step reads its first tap at k0 = (tail + li * step)
    * / u and steps sgn * b. A score leans by up to 15 % toward the side away
    * from the drift (`away` * L > 0); `best` is over every lag, `near` over
@@ -290,11 +329,7 @@ static inline double le_bridge_align(const float* buf, int32_t len,
     const int32_t ftail = reversed ? n * stride : 0;
     i = base + coarse - (step - 1) - ftail;
     while (i < 0) i += len;
-    i %= len;
-    for (int32_t k = 0; k < fine_span; ++k) {
-      sub[k] = buf[i];
-      if (++i >= len) i = 0;
-    }
+    le_bridge_gather(src, len, i % len, 1, fine_span, sub);
     const int32_t fkb = reversed ? -stride : stride;
     for (int32_t d = -step + 1; d < step; ++d) {
       const int32_t l = coarse + d;
@@ -319,12 +354,12 @@ static inline int le_bridge_continues(const le_bridge* b, uint32_t clock) {
 
 /* Advances a lane's grains to song position `pos`, whose head index is
  * `index` (le_head_index(h, pos, len)), at engine frame `clock`, and returns
- * the frame's phase in the hop. `buf` holds `len` frames at the take's own
+ * the frame's phase in the hop. `src` holds `len` frames at the take's own
  * timing (the dry take or a plain Transpose render) and is what a new grain
  * is aligned on; `g` is the grain rate a new grain reads at, source frames
  * per song frame (the Speed), in the head's direction. Call once per frame
  * the lane sounds through the bridge, then read with le_bridge_read. */
-static inline int32_t le_bridge_step(le_bridge* b, const float* buf,
+static inline int32_t le_bridge_step(le_bridge* b, const le_bridge_src* src,
                                      int32_t len, const le_read_head* h,
                                      double g, double index, int64_t pos,
                                      uint32_t clock, uint32_t offset,
@@ -348,7 +383,7 @@ static inline int32_t le_bridge_step(le_bridge* b, const float* buf,
     b->prev_g = b->cur_g;
     b->prev_rev = b->cur_rev;
     int32_t tonal = (b->live & LE_BRIDGE_TONAL) != 0;
-    b->cur = le_bridge_align(buf, len, index, cont, g, h->reversed,
+    b->cur = le_bridge_align(src, len, index, cont, g, h->reversed,
                              b->cur_rev != h->reversed || b->cur_g != g,
                              sample_rate, &tonal);
     b->live = LE_BRIDGE_LIVE | (tonal ? LE_BRIDGE_TONAL : 0);
@@ -369,26 +404,30 @@ static inline double le_bridge_wrap_near(double x, int32_t len) {
   return x;
 }
 
-/* The sample one grain reads from `buf` `into` frames after it started. */
-static inline float le_bridge_grain(const float* buf, int32_t len,
+/* The sample one grain reads from `src` `into` frames after it started. */
+static inline float le_bridge_grain(const le_bridge_src* src, int32_t len,
                                     double start, double g, int32_t reversed,
                                     int32_t into) {
   const le_read_head gh = {reversed, 0.0, g};
   const double x = le_bridge_wrap_near(
       start + (reversed ? -g : g) * (double)into, len);
-  return le_head_read(buf, len, &gh, x);
+  if (src->own != NULL) {
+    return le_own_head_read(src->rows, src->own, src->buf, len, &gh, x);
+  }
+  return le_head_read(src->buf, len, &gh, x);
 }
 
-/* The sample the lane's two grains read from `buf` (`len` frames, the take's
+/* The sample the lane's two grains read from `src` (`len` frames, the take's
  * timing) at `phase`: the current grain fading in over the hop as the one
  * before it fades out, sin^2 and its complement. */
-static inline float le_bridge_read(const le_bridge* b, const float* buf,
+static inline float le_bridge_read(const le_bridge* b,
+                                   const le_bridge_src* src,
                                    int32_t len, int32_t phase, int32_t hop) {
   if (len <= 0 || hop <= 0) return 0.0f;
   const float m = le_head_turn_mix(phase, hop, 1);
   const float w = m * m;
-  return w * le_bridge_grain(buf, len, b->cur, b->cur_g, b->cur_rev, phase) +
-         (1.0f - w) * le_bridge_grain(buf, len, b->prev, b->prev_g,
+  return w * le_bridge_grain(src, len, b->cur, b->cur_g, b->cur_rev, phase) +
+         (1.0f - w) * le_bridge_grain(src, len, b->prev, b->prev_g,
                                       b->prev_rev, phase + hop);
 }
 
@@ -398,7 +437,8 @@ static inline float le_bridge_read(const le_bridge* b, const float* buf,
  * then each bridged side reads them, *x from `fresh` when `on`, *y from
  * `old` when `old_on`. Sides that are not bridged are left alone. */
 static inline void le_bridge_frame(le_bridge* b, int on, int old_on,
-                                   const float* fresh, const float* old,
+                                   const le_bridge_src* fresh,
+                                   const le_bridge_src* old,
                                    int32_t len, const le_read_head* h,
                                    double g, double index, int64_t pos,
                                    uint32_t clock, uint32_t offset,

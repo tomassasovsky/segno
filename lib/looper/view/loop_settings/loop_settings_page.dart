@@ -20,6 +20,7 @@ import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
+import 'package:segno/looper/view/loop_settings/loop_transport_blocks.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -45,8 +46,8 @@ enum LoopSettingsTab {
 /// the top and three rows of three under it. The settings the board does not
 /// draw follow it in the same blocks, a scroll down: the tempo slider, ÷2,
 /// ×2 and Clear tempo, the record timings shorter than a bar, Follow tempo
-/// and Pitch, and Each track, which opens one track's own settings on this
-/// route.
+/// and Pitch, Quantize, and Each track, which opens one track's own settings
+/// on this route.
 ///
 /// Every choice applies as it is made; nothing waits for a Save. A mode
 /// that cannot switch at once asks in the Loop mode sheet.
@@ -341,6 +342,17 @@ class _LoopBoard extends StatelessWidget {
               ),
             ),
             // What the board does not draw, in the same blocks.
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(child: LoopTrackStartBlock()),
+                  LoopBlockSpan(child: LoopTrackStopBlock()),
+                  LoopBlockSpan(child: LoopStopInTracksBlock()),
+                ],
+              ),
+            ),
             if (band) ...[
               const SizedBox(height: kLoopBlockGap),
               const SizedBox(
@@ -385,6 +397,13 @@ class _LoopBoard extends StatelessWidget {
                   LoopBlockSpan(child: LoopFollowBlock()),
                   LoopBlockSpan(child: LoopPitchBlock()),
                 ],
+              ),
+            ),
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [LoopBlockSpan(span: 3, child: LoopQuantizeBlock())],
               ),
             ),
             const SizedBox(height: kLoopBlockGap),
@@ -451,8 +470,17 @@ class _TrackBoard extends StatelessWidget {
         child: LoopBlockRow(
           children: [
             LoopBlockSpan(child: LoopPitchBlock(track: track)),
+            LoopBlockSpan(span: 2, child: LoopQuantizeBlock(track: track)),
+          ],
+        ),
+      ),
+      const SizedBox(height: kLoopBlockGap),
+      SizedBox(
+        height: 160,
+        child: LoopBlockRow(
+          children: [
             LoopBlockSpan(
-              span: 2,
+              span: 3,
               child: LoopTrackPickBlock(track: track, onTrack: onTrack),
             ),
           ],
