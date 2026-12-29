@@ -6,21 +6,16 @@
  * notes stay quiet. 5 frames late, the dry sound with it.
  */
 #include "instrument_fx_dsp.h"
+#include "instrument_fx_over4.h"
 
 #define OVD_PI 3.14159265358979323846
 
 enum { OVD_LATE = 5 };
 
-/* Two all-pass sections in series. */
-typedef struct ovd_branch {
-  float in[2], out[2];
-} ovd_branch;
-
 typedef struct ovd_channel {
   float low[4], high[4]; /* the band's two filters: in, in, out, out */
   float low_out;         /* the low-pass's, a frame ago */
-  ovd_branch up[2], up4[2], down4[2], down[2];
-  float late4, late2; /* odd samples waiting for the next pair */
+  fx_over4 over;
   float dc_in[2], dc_out[2];
   float tone_in, tone_out;
   float dry[OVD_LATE];
@@ -105,14 +100,8 @@ static int ovd_reset(void* p) {
   for (int k = 0; k < 2; ++k) {
     ovd_channel* c = &d->ch[k];
     memset(c, 0, sizeof(*c));
-    for (int b = 0; b < 2; ++b) {
-      for (int s = 0; s < 2; ++s) {
-        c->up[b].in[s] = c->up[b].out[s] = c->up4[b].in[s] = c->up4[b].out[s] = offset;
-        c->down4[b].in[s] = c->down4[b].out[s] = shaped;
-        c->down[b].in[s] = c->down[b].out[s] = shaped;
-      }
-    }
-    c->late4 = c->late2 = c->dc_in[0] = shaped;
+    fx_over4_rest(&c->over, offset, shaped);
+    c->dc_in[0] = shaped;
   }
   return 1;
 }
@@ -139,18 +128,8 @@ static void ovd_set_values(void* p, const float* v) {
 
 /* ---- the shaper, at four times the rate ---- */
 
-static const float kOvdA[2] = {0.07986642f, 0.54535365f};
-static const float kOvdB[2] = {0.28382933f, 0.8344119f};
-
-static inline float ovd_pass(ovd_branch* s, const float* c, float x) {
-  for (int k = 0; k < 2; ++k) {
-    const float y = s->in[k] + (x - s->out[k]) * c[k];
-    s->in[k] = x;
-    s->out[k] = y;
-    x = y;
-  }
-  return x;
-}
+static const fx_over4_design kOvdOver = {.even = {0.07986642f, 0.54535365f},
+                                         .odd = {0.28382933f, 0.8344119f}};
 
 static inline float ovd_shape(float v) {
   v = fx_clamp(v, -1.5f, 1.5f);
@@ -158,17 +137,10 @@ static inline float ovd_shape(float v) {
 }
 
 static float ovd_shaped(ovd_channel* c, float x) {
-  const float half[2] = {ovd_pass(&c->up[0], kOvdA, x), ovd_pass(&c->up[1], kOvdB, x)};
-  float down[2];
-  for (int k = 0; k < 2; ++k) {
-    const float even = ovd_shape(ovd_pass(&c->up4[0], kOvdA, half[k]));
-    const float odd = ovd_shape(ovd_pass(&c->up4[1], kOvdB, half[k]));
-    down[k] = 0.5f * (ovd_pass(&c->down4[0], kOvdA, even) + ovd_pass(&c->down4[1], kOvdB, c->late4));
-    c->late4 = odd;
-  }
-  const float y = 0.5f * (ovd_pass(&c->down[0], kOvdA, down[0]) + ovd_pass(&c->down[1], kOvdB, c->late2));
-  c->late2 = down[1];
-  return y;
+  float four[4];
+  fx_over4_up(&c->over, &kOvdOver, x, four);
+  for (int k = 0; k < 4; ++k) four[k] = ovd_shape(four[k]);
+  return fx_over4_down(&c->over, &kOvdOver, four);
 }
 
 /* ---- the effect ---- */

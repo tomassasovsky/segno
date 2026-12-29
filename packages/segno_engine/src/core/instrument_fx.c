@@ -111,6 +111,14 @@ static const le_inst_fx* const kEffects[] = {
     &le_ifx_old_auto_filter,
     &le_ifx_multiband,
     &le_ifx_grain_delay,
+    &le_ifx_erosion,
+    &le_ifx_tube,
+    &le_ifx_vinyl,
+    &le_ifx_gate,
+    &le_ifx_old_flanger,
+    &le_ifx_old_phaser,
+    &le_ifx_old_redux,
+    &le_ifx_filter_delay,
 };
 
 const le_inst_fx* le_inst_fx_find(int32_t id) {

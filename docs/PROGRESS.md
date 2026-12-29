@@ -69,7 +69,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-319 | A faceplate with both screens and the LED ring screwed to it, so the screen towers leave the base (segno-hardware, stacked on its PR 30). Designed and checked in CAD; waits for the owner's approval, then a countersink test on an offcut and a test print of the ring parts | plan | needs-plan-approval | `feat/faceplate-screw-mounts` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler`, stacked on that | build | needs-merge | `feat/ableton-drum-sampler` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), and the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser`, stacked in that order | build | needs-merge | `feat/ableton-older-flanger-phaser` |
 
 ---
 
@@ -722,29 +722,44 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
-## December 2026 setlists (SEG-309)
+## December 2026 The older Flanger, Phaser and Redux, and Filter Delay after an instrument (SEG-109)
 
-- The Library has a Setlists section: sessions in the order they are played,
-  each started with empty tracks or with its saved loops. The setlists are in
-  `setlists.json` beside the sessions (`docs/formats/session-bundle-format.md`).
-- During a set, Next song and Previous song can be put on any pedal or
-  control. While loops play the song waits for them to stop, and the same
-  press again takes it back. The stage names the song's place and the next
-  one, and the pedals' Sessions list shows the set's songs in order.
-- What is looped over a song is saved apart, as `<Song> <day>` in a folder
-  named after the setlist, and the song changes only by a Save. Settings
-  changed during a song with nothing looped are not kept unless saved.
-- The set stays on after a restart, with no session open until a song is.
+- Racks play Live's older Flanger, Phaser and Redux, and Filter Delay. Of the
+  810 instrument racks Live 12 Suite installs, 578 play, up from 572. Drum
+  racks stay at 50 of 90.
+- Checked against Live's renders at 48 kHz. The older Redux is the same to the
+  bit up to Live's first pause and Filter Delay is -86 dB or better. With the
+  wave off, the older Flanger is -98 dB or better, and the older Phaser is
+  -106 dB or better while the level does not move it.
+- A free-running wave starts wherever Live's happened to be. Started at the
+  same place, test sounds at 1.3 Hz are -71 dB or better in the older Flanger
+  (sine, square, triangle and saws) and -62 dB or better in the older Phaser
+  (sine). The random wave and a right side at another rate were compared with
+  reference values only.
+- Live starts a wave at the tempo over with the song, which an effect here does
+  not know, so with one both are only -30 dB or better.
+- Live stops an effect while its input is silent. Here it goes on, so after a
+  pause the older Redux holds other frames, and a level that moves the older
+  Phaser is at another place.
+- Auto Pan, the older Auto Filter and Erosion share code with them and play the
+  same to the bit as before.
+- They have not been timed on the pedal.
 
-## December 2026 one keyboard, one instrument at a time (SEG-308)
+## December 2026 Erosion, Dynamic Tube, Vinyl Distortion and Gate after an instrument (SEG-109)
 
-- With several instruments on MIDI, the keyboard plays the chosen one. The
-  stage's band names it and the next, and opens a panel to change it; Next
-  instrument and Previous instrument can be put on any pedal or control. Held
-  notes finish on the instrument they started on (`InstrumentRoute.resting`).
-- An instrument set as a Layer, in Played by, sounds together with the chosen
-  one. Session schema 32 saves it; older sessions open with none.
-- The choice is not saved: a session opens on its first instrument.
+- Racks play Live's Erosion, Dynamic Tube, Vinyl Distortion and Gate. Of the
+  810 instrument racks Live 12 Suite installs, 572 play, up from 563, and 50
+  of its 90 drum racks, up from 48.
+- Checked against Live's renders at 48 kHz: Dynamic Tube is -78 dB or better,
+  Vinyl Distortion -108 dB, Gate -141 dB, and Erosion's sine -129 dB up to
+  Live's first pause.
+- Erosion's noise and Vinyl Distortion's crackle are random. Against Live only
+  their level was compared, and Erosion's noise against reference values with
+  the same random numbers.
+- Live stops an effect while its input is silent. Here Erosion's sine goes on,
+  so after a pause it is at another place in its turn.
+- A rack whose Gate listens to another track does not play.
+- They have not been timed on the pedal.
 
 ## December 2026 Live's Drum Sampler plays, with an editor (SEG-109)
 
@@ -783,6 +798,30 @@ rules follow the Looper X.
 - Sessions keep a rack's chains and returns, and the samples of an effect's
   impulse response (schema 30).
 - A rack's sound has no editor. Large racks have not been timed on the pedal.
+
+## December 2026 setlists (SEG-309)
+
+- The Library has a Setlists section: sessions in the order they are played,
+  each started with empty tracks or with its saved loops. The setlists are in
+  `setlists.json` beside the sessions (`docs/formats/session-bundle-format.md`).
+- During a set, Next song and Previous song can be put on any pedal or
+  control. While loops play the song waits for them to stop, and the same
+  press again takes it back. The stage names the song's place and the next
+  one, and the pedals' Sessions list shows the set's songs in order.
+- What is looped over a song is saved apart, as `<Song> <day>` in a folder
+  named after the setlist, and the song changes only by a Save. Settings
+  changed during a song with nothing looped are not kept unless saved.
+- The set stays on after a restart, with no session open until a song is.
+
+## December 2026 one keyboard, one instrument at a time (SEG-308)
+
+- With several instruments on MIDI, the keyboard plays the chosen one. The
+  stage's band names it and the next, and opens a panel to change it; Next
+  instrument and Previous instrument can be put on any pedal or control. Held
+  notes finish on the instrument they started on (`InstrumentRoute.resting`).
+- An instrument set as a Layer, in Played by, sounds together with the chosen
+  one. Session schema 32 saves it; older sessions open with none.
+- The choice is not saved: a session opens on its first instrument.
 
 ## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
 
