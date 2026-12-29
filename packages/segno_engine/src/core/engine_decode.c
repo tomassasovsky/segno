@@ -1,8 +1,8 @@
 /*
  * engine_decode.c — the app's one audio-file decoder (#1200 Part 2, plan
  * review M2/M3): WAV and MP3 through miniaudio's built-in decoders, band-
- * limited rate conversion, a streaming probe, and the memory guard that
- * keeps a decode from pushing the appliance into the OOM killer.
+ * limited rate conversion and a streaming probe. A decode that would not leave
+ * LE_MEM_RESERVE_BYTES free is refused (engine_memory.h).
  *
  * Every function here runs on a control or worker thread (in practice a
  * Dart background isolate), never on the audio thread, and touches no
@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "engine_core.h"
+#include "engine_memory.h"
 #include "engine_private.h"
 #include "miniaudio.h"
 #include "halfband.h"
@@ -68,44 +69,8 @@ static int64_t le_file_bytes(const char* path) {
 }
 
 #ifdef LE_NATIVE_TESTS
-int64_t (*le_test_mem_available_hook)(void) = NULL;
 int64_t le_test_decode_budget = 0;
 #endif
-
-/* ---- the memory guard ---- */
-
-/* Bytes the kernel says can be allocated without swapping, or -1 when
- * unknown (not Linux, or /proc unreadable): unknown is not refused, as on a
- * desktop development build. */
-static int64_t le_mem_available(void) {
-#ifdef LE_NATIVE_TESTS
-  if (le_test_mem_available_hook != NULL) return le_test_mem_available_hook();
-#endif
-#if defined(__linux__)
-  FILE* f = fopen("/proc/meminfo", "r");
-  if (f == NULL) return -1;
-  char line[128];
-  int64_t kb = -1;
-  while (fgets(line, sizeof(line), f) != NULL) {
-    long long v = 0;
-    if (sscanf(line, "MemAvailable: %lld kB", &v) == 1) {
-      kb = (int64_t)v;
-      break;
-    }
-  }
-  fclose(f);
-  return kb < 0 ? -1 : kb * 1024;
-#else
-  return -1;
-#endif
-}
-
-/* Whether [bytes] more can be allocated and still leave LE_MEM_RESERVE_BYTES
- * for loops, capture and the system. */
-static int le_mem_allows(int64_t bytes) {
-  const int64_t avail = le_mem_available();
-  return avail < 0 || avail - bytes >= LE_MEM_RESERVE_BYTES;
-}
 
 /* ---- offline sample-rate conversion ----
  *

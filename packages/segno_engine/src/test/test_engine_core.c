@@ -144,6 +144,12 @@ static int timing_track_gate(le_engine* e, int channel, int gate) {
 
 static int g_failures = 0;
 
+/* What the suite is told about the machine's free memory: that it is not known.
+ * So how much a machine has never decides whether a step is given up
+ * (engine_memory.h). A test of that sets le_test_mem_available_hook, and sets
+ * it back to this. */
+static int64_t test_mem_unknown(void) { return -1; }
+
 #ifdef LE_NATIVE_TESTS
 static int g_process_after_clear_posted;
 static int g_process_record_image_staged;
@@ -21832,6 +21838,50 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+static void test_record_with_other_effects_waits_for_publication(void) {
+  printf("test_record_with_other_effects_waits_for_publication\n");
+  /* A take keeps its sound with effects in two planes, left and right (#1713).
+   * A press with another effects setting adds the two to the live slot, or
+   * drops them, one after the other, and a block that is running could find one
+   * and not the other. So the press waits for the block that empties the track,
+   * or that starts a take on it, as one that replaces them does. */
+  if (le_test_heard_force) return; /* no press changes them then */
+  for (int had = 0; had <= 1; ++had) {
+    for (int via = 0; via <= 2; ++via) { /* a Clear, an Undo, a first Record */
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, 4800) == LE_OK);
+      const le_record_image was = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f}, .heard_mask = (uint32_t)had};
+      const le_record_image other = {.revision = 2, .lane_mask = 1,
+                                     .gain = {1.0f}, .heard_mask = !had};
+      float out[2 * LOOP_N];
+      CHECK(le_engine_record_with_image(e, 0, &was) == LE_OK);
+      if (via < 2) {
+        process_const(e, .5f, LOOP_N, out);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        drain(e);
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+        CHECK((via == 0 ? le_engine_clear(e, 0) : le_engine_undo(e, 0)) == LE_OK);
+      }
+      const int32_t live = load_i32(&e->tracks[0].lanes[0].a_live);
+      float *l = NULL, *r = NULL, *l2 = NULL, *r2 = NULL;
+      CHECK(le_heard_planes(e, 0, 0, live, &l, &r) == had);
+      const uint64_t posted = e->commands_posted;
+      CHECK(le_engine_record_with_image(e, 0, &other) == LE_ERR_NOT_READY);
+      CHECK(e->commands_posted == posted);
+      CHECK(le_heard_planes(e, 0, 0, live, &l2, &r2) == had);
+      CHECK(l2 == l && r2 == r);
+      drain(e); /* that block is over */
+      if (via < 2) CHECK(le_engine_record_with_image(e, 0, &other) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+      CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
+                            &l, &r) == (via < 2 ? !had : had));
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* SEG-52: two empty tracks waiting on one count-in. The commit starts the
  * first, then the second start empties it again (close_active_capture) on the
  * same frame, with no command on that track to ticket. Record on it inside
@@ -39628,6 +39678,61 @@ static void test_whole_track_print_stays_live_on_a_short_loop(void) {
   le_engine_destroy(b);
 }
 
+/* Taking a part's last effect off withdraws the part's print (SEG-310). The
+ * track's print takes an empty part from its recording, but only while no
+ * print is published for it: with the old one still published, every tick
+ * refused it and the track's chain kept running live. Putting the effect back
+ * uses the print the part kept.
+ *
+ * Every drive is at unity (tanhf), and the parts play at different levels, so
+ * each mix has a value of its own. */
+static void test_whole_track_prints_after_a_part_loses_its_effect(void) {
+  printf("test_whole_track_prints_after_a_part_loses_its_effect\n");
+  static float out[2 * 64];
+  const float both = tanhf(tanhf(0.4f) + tanhf(0.8f));
+  const float one = tanhf(tanhf(0.4f) + 0.8f);
+  le_engine* e = wt_engine_two_parts(0.8f, LE_CACHE_DEFAULT_CAP_BYTES);
+  CHECK(le_engine_set_lane_volume(e, 0, 0, 0.5f) == LE_OK);
+  for (int l = 0; l < 2; ++l) {
+    CHECK(le_engine_set_lane_fx(e, 0, l, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, l, 1, 1) == LE_OK); /* Pre */
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 0, 0.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 1, 1.0f) == LE_OK);
+  }
+  CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK); /* Pre */
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.0f) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 1, 1.0f) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - both) < 1e-3f);
+  le_track* tr = &e->tracks[0];
+  le_wet_entry* const kept =
+      atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire);
+  CHECK(kept != NULL);
+  const int32_t renders = cache_renders(e, 0, 1);
+
+  /* The effect comes off part 1. */
+  CHECK(le_engine_set_lane_fx_count(e, 0, 1, 0, 0) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - one) < 1e-3f);
+  CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
+        NULL);
+  CHECK(atomic_load_explicit(&tr->lanes[0].a_wet, memory_order_acquire) !=
+        NULL);
+
+  /* And goes back on. */
+  CHECK(le_engine_set_lane_fx_count(e, 0, 1, 1, 1) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - both) < 1e-3f);
+  CHECK(atomic_load_explicit(&tr->lanes[1].a_wet, memory_order_acquire) ==
+        kept);
+  CHECK(cache_renders(e, 0, 1) == renders);
+  le_engine_destroy(e);
+}
+
 /* The loop-top step a print makes when its chain went in part way through
  * a lap (#1620). Twins as in the parity sweep, but the loop is a 220 Hz sine
  * (a constant hides a modulated read), the chain (one slot of [type], at
@@ -42272,12 +42377,14 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_memory.h"
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
 #include "test_engine_take_extra.h"
 #include "test_engine_punch_out.h"
 #include "test_engine_repunch.h"
+#include "test_engine_clear_undo.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
 #include "test_engine_anchor.h"
@@ -42386,6 +42493,7 @@ static int shard_init(void) {
 
 int main(void) {
   if (shard_init() != 0) return 2;
+  le_test_mem_available_hook = test_mem_unknown;
   /* #1729: the whole suite with every track chain run as a job (a local
    * tool: run with SEGNO_TRK_JOBS_FORCE=1). */
   if (getenv("SEGNO_TRK_JOBS_FORCE")) {
@@ -42455,6 +42563,7 @@ int main(void) {
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
+  SHARD(test_own_rate_pitch_step_during_a_print);
   SHARD(test_own_rate_tempo);
   SHARD(test_own_rate_render_and_bounce);
   SHARD(test_own_rate_performance_capture);
@@ -42597,6 +42706,7 @@ int main(void) {
   SHARD(test_reopen_ends_performance_capture);
   SHARD(test_session_commit_stays_stopped_until_play);
   SHARD(test_fade_clear_boundary);
+  SHARD(test_fade_undo_held_behind_clear);
   SHARD(test_fade_clear_pressure_and_frozen);
   SHARD(test_fade_clear_coherent_read);
   SHARD(test_fade_clear_history);
@@ -42658,6 +42768,8 @@ int main(void) {
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
+  SHARD(run_memory_tests);
+  SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42717,6 +42829,7 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_with_other_effects_waits_for_publication);
   SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
   SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
   SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
@@ -42975,6 +43088,7 @@ int main(void) {
   SHARD(test_clear_undoable_restores_master_grid);
   SHARD(test_clear_undoable_restores_state_and_mutes);
   SHARD(test_record_after_undoable_clear_drops_restore_point);
+  SHARD(run_clear_undo_tests);
   SHARD(test_plain_clear_leaves_no_restore_point);
   SHARD(test_undoable_clear_of_empty_track_is_plain);
   SHARD(test_cleared_sibling_does_not_hold_grid);
@@ -43612,6 +43726,7 @@ int main(void) {
   SHARD(test_a_pre_channel_edit_drops_the_print);
   SHARD(test_cache_cached_matches_live_every_builtin);
   SHARD(test_whole_track_print_stays_live_on_a_short_loop);
+  SHARD(test_whole_track_prints_after_a_part_loses_its_effect);
   SHARD(test_cache_midlap_edit_steps);
   SHARD(test_cache_clock_lfo_prints_only_lap_locked);
   SHARD(test_cache_pitch_kinds_play_live);
