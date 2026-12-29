@@ -97,7 +97,8 @@ typedef struct le_smp_oneshot {
 /* A note waiting for a voice: it starts once a stolen voice has faded. */
 typedef struct le_smp_queued {
   uint32_t origin;
-  int32_t note, velocity;
+  int32_t note;
+  float velocity;
   int32_t glide;    /* glides from `from` */
   float from;
   int32_t released; /* let go while it waited */
@@ -205,7 +206,7 @@ typedef struct le_sampler {
   int32_t sample_rate;
   float bpm;
   float values[LE_SAMPLER_PARAMS];
-  float bend, mod_wheel, pressure;
+  float bend, mod_wheel, pressure, slide;
   uint32_t sustain[LE_SMP_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;
@@ -251,7 +252,7 @@ int32_t le_sampler_commit_samples(le_sampler* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_sampler_free_samples(le_sampler* d);
 
-int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float velocity,
                            int chord);
 void le_sampler_note_off(le_sampler* d, uint32_t origin);
 int32_t le_sampler_sustain(le_sampler* d, uint32_t origin, int on);

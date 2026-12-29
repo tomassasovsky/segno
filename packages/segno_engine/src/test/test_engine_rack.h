@@ -2,6 +2,7 @@
  * driven directly, then a slot of the engine playing one. Included from
  * test_engine_core.c after test_engine_instrument_fx.h. */
 
+#include "instrument_note_fx.h"
 #include "instrument_rack.h"
 
 enum { RCK_SR = 48000, RCK_N = 4800 };
@@ -98,6 +99,18 @@ static void test_rack_chains_play_their_zones(void) {
   CHECK(le_rack_note_on(&g_rck, 3, 50, 63, 0) == 0);
   le_rack_render(&g_rck, g_rck_l, g_rck_r, 64);
   CHECK(le_rack_active(&g_rck) == 1);
+  rck_end();
+  /* a velocity between two ranges is in the lower one */
+  rck_begin();
+  low = high = rck_chain(-1);
+  low.velocity = (le_inst_range){0, 63, 0, 63};
+  high.velocity = (le_inst_range){64, 127, 64, 127};
+  rck_mixer(rck_add(&low), 1.0f, -1.0f);
+  rck_mixer(rck_add(&high), 1.0f, 1.0f);
+  rck_play();
+  le_rack_note_on(&g_rck, 1, 60, 63.75f, 0);
+  rck_peaks(&l, &r);
+  CHECK(l > 1e-3f && r < 1e-6f);
   rck_end();
 }
 
@@ -386,6 +399,303 @@ static void test_rack_shares_and_changes(void) {
   rck_end();
 }
 
+/* What comes out of note effects: each key and its velocity, 0 let go. */
+static struct {
+  int32_t n, key[32];
+  float velocity[32];
+} g_nfx;
+
+static void nfx_play(void* to, int32_t key, float velocity) {
+  CHECK(to == &g_nfx && g_nfx.n < 32);
+  g_nfx.key[g_nfx.n] = key;
+  g_nfx.velocity[g_nfx.n++] = velocity;
+}
+
+static void nfx_note(le_note_fx* fx, uint32_t origin, int32_t note, float velocity) {
+  g_nfx.n = 0;
+  le_note_fx_note(fx, origin, note, velocity, 0, nfx_play, &g_nfx);
+}
+
+static le_note_fx* nfx_one(int32_t effect, const float* v) {
+  le_note_fx* fx = NULL;
+  CHECK(le_note_fx_new(&effect, 1, v, &fx) == LE_OK && fx != NULL);
+  return fx;
+}
+
+/* The one note that comes out for `note`, or -1 for none. */
+static int32_t nfx_key(le_note_fx* fx, int32_t note) {
+  nfx_note(fx, (uint32_t)note, note, 100.0f);
+  const int32_t key = g_nfx.n > 0 && g_nfx.velocity[g_nfx.n - 1] > 0.0f ? g_nfx.key[g_nfx.n - 1] : -1;
+  le_note_fx_off(fx, (uint32_t)note, nfx_play, &g_nfx);
+  CHECK(!le_note_fx_held(fx, (uint32_t)note));
+  return key;
+}
+
+static float nfx_velocity(const float* v, float velocity) {
+  le_note_fx* fx = nfx_one(LE_NOTE_FX_VELOCITY, v);
+  nfx_note(fx, 1, 60, velocity);
+  const float out = g_nfx.n == 1 ? g_nfx.velocity[0] : 0.0f;
+  le_note_fx_free(fx);
+  return out;
+}
+
+static void test_note_fx_velocity(void) {
+  printf("test_note_fx_velocity\n");
+  /* drive, compand, random, mode, most, least, range, lowest */
+  const float plain[] = {0, 0, 0, 0, 127, 0, 127, 0};
+  CHECK(fabsf(nfx_velocity(plain, 64.0f) - 64.0f) < 1e-3f);
+  CHECK(fabsf(nfx_velocity(plain, 127.0f) - 127.0f) < 1e-3f);
+  const float driven[] = {1, 0, 0, 0, 127, 0, 127, 0};
+  CHECK(fabsf(nfx_velocity(driven, 8.0f) - 64.0f) < 1e-3f); /* 128 (8 / 128)^(1 / 4) */
+  const float inverted[] = {0, 0, 0, 0, 20, 110, 127, 0};
+  CHECK(nfx_velocity(inverted, 10.0f) > 100.0f && nfx_velocity(inverted, 120.0f) < 30.0f);
+  const float gated[] = {0, 0, 0, 1, 127, 0, 60, 30};
+  CHECK(nfx_velocity(gated, 20.0f) == 0.0f && nfx_velocity(gated, 100.0f) == 0.0f);
+  CHECK(nfx_velocity(gated, 60.0f) > 1.0f);
+  const float fixed[] = {0, 0, 0, 2, 88, 0, 127, 0};
+  CHECK(nfx_velocity(fixed, 3.0f) == 88.0f && nfx_velocity(fixed, 127.0f) == 88.0f);
+  /* a range of nothing splits at its one velocity */
+  const float narrow[] = {0, 0, 0, 0, 127, 0, 0, 64};
+  CHECK(nfx_velocity(narrow, 63.0f) == 1.0f && nfx_velocity(narrow, 65.0f) == 127.0f);
+  const float random[] = {0, 0, 40, 0, 127, 0, 127, 0};
+  le_note_fx* fx = nfx_one(LE_NOTE_FX_VELOCITY, random);
+  float lo = 127.0f, hi = 0.0f;
+  for (int32_t i = 0; i < 200; ++i) {
+    nfx_note(fx, 1, 60, 64.0f);
+    lo = fminf(lo, g_nfx.velocity[g_nfx.n - 1]);
+    hi = fmaxf(hi, g_nfx.velocity[g_nfx.n - 1]);
+  }
+  CHECK(lo >= 24.0f && lo < 34.0f && hi <= 104.0f && hi > 94.0f);
+  le_note_fx_free(fx);
+}
+
+static void test_note_fx_keys(void) {
+  printf("test_note_fx_keys\n");
+  le_note_fx* fx = nfx_one(LE_NOTE_FX_PITCH, (const float[]){5, 48, 24, 0});
+  CHECK(nfx_key(fx, 47) == -1 && nfx_key(fx, 48) == 53 && nfx_key(fx, 72) == 77);
+  CHECK(nfx_key(fx, 73) == -1);
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_PITCH, (const float[]){5, 48, 24, 1});
+  CHECK(nfx_key(fx, 60) == 65 && nfx_key(fx, 70) == 50 && nfx_key(fx, 40) == 70);
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_PITCH, (const float[]){5, 48, 24, 2});
+  CHECK(nfx_key(fx, 60) == 65 && nfx_key(fx, 70) == 72 && nfx_key(fx, 20) == 48);
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_PITCH, (const float[]){60, 0, 127, 0});
+  CHECK(nfx_key(fx, 100) == 127); /* past the last key: the last */
+  le_note_fx_free(fx);
+  /* base, transpose, fold, lowest, range, then what each key of the octave
+   * turns into, -1 for none */
+  fx = nfx_one(LE_NOTE_FX_SCALE,
+               (const float[]){0, 0, 0, 0, 60, 0, -1, 2, 2, 4, 5, 5, 7, 7, 9, 9, 11});
+  CHECK(nfx_key(fx, 48) == 48 && nfx_key(fx, 49) == -1 && nfx_key(fx, 51) == 50);
+  CHECK(nfx_key(fx, 61) == 61); /* above the range: as it was */
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_SCALE,
+               (const float[]){7, 0, 1, 0, 127, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9});
+  CHECK(nfx_key(fx, 55) == 52 && nfx_key(fx, 66) == 64);
+  le_note_fx_free(fx);
+  /* chance, choices, scale, sign, alternate */
+  fx = nfx_one(LE_NOTE_FX_RANDOM, (const float[]){1, 3, 2, 2, 1});
+  const int32_t turns[] = {60, 62, 64, 60, 58, 56, 60};
+  for (int32_t i = 0; i < 7; ++i) CHECK(nfx_key(fx, 60) == turns[i]);
+  CHECK(nfx_key(fx, 72) == 72); /* another key starts over */
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_RANDOM, (const float[]){1, 3, 2, 0, 0});
+  int32_t seen[7] = {0};
+  for (int32_t i = 0; i < 100; ++i) {
+    const int32_t by = nfx_key(fx, 60) - 60;
+    CHECK(by == 2 || by == 4 || by == 6);
+    if (by >= 0 && by < 7) seen[by]++;
+  }
+  CHECK(seen[2] > 0 && seen[4] > 0 && seen[6] > 0);
+  le_note_fx_free(fx);
+  fx = nfx_one(LE_NOTE_FX_RANDOM, (const float[]){0, 3, 2, 0, 0});
+  CHECK(nfx_key(fx, 60) == 60);
+  le_note_fx_free(fx);
+}
+
+/* Which keys are held, by whom, and what several effects make of a note. */
+static void test_note_fx_hold(void) {
+  printf("test_note_fx_hold\n");
+  const int32_t two[] = {LE_NOTE_FX_CHORD, LE_NOTE_FX_PITCH};
+  const float v[] = {4, 7, 7, 0, 0, 0, 0.5f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 12, 0, 127, 0};
+  le_note_fx* fx = NULL;
+  CHECK(le_note_fx_new(two, 2, v, &fx) == LE_OK);
+  nfx_note(fx, 1, 60, 100.0f);
+  CHECK(g_nfx.n == 3 && g_nfx.key[0] == 72 && g_nfx.key[1] == 76 && g_nfx.key[2] == 79);
+  CHECK(g_nfx.velocity[0] == 100.0f && g_nfx.velocity[1] == 50.0f);
+  /* another chord with a key of the first: both hold it, and the first to let
+   * go ends it */
+  nfx_note(fx, 2, 67, 80.0f);
+  CHECK(g_nfx.n == 3 && g_nfx.key[0] == 79 && g_nfx.velocity[0] == 80.0f);
+  g_nfx.n = 0;
+  le_note_fx_off(fx, 1, nfx_play, &g_nfx);
+  CHECK(g_nfx.n == 3 && g_nfx.key[2] == 79 && g_nfx.velocity[2] == 0.0f);
+  CHECK(!le_note_fx_held(fx, 1) && le_note_fx_held(fx, 2));
+  /* a strike takes the place of what its origin holds; one that joins a chord
+   * does not */
+  nfx_note(fx, 2, 40, 80.0f);
+  CHECK(g_nfx.n == 6 && g_nfx.velocity[2] == 0.0f && g_nfx.key[3] == 52);
+  g_nfx.n = 0;
+  le_note_fx_note(fx, 2, 41, 80.0f, 1, nfx_play, &g_nfx);
+  CHECK(g_nfx.n == 3 && g_nfx.velocity[0] == 80.0f);
+  g_nfx.n = 0;
+  le_note_fx_off_matching(fx, 0xf0, 0x10, nfx_play, &g_nfx);
+  CHECK(g_nfx.n == 0);
+  le_note_fx_off_matching(fx, 0xf0, 0, nfx_play, &g_nfx);
+  CHECK(g_nfx.n == 6 && !le_note_fx_held(fx, 2));
+  nfx_note(fx, 3, 60, 80.0f);
+  le_note_fx_cut(fx);
+  CHECK(!le_note_fx_held(fx, 3));
+  /* no more keys than it holds, and none that nobody could let go of */
+  int32_t struck = 0;
+  for (uint32_t i = 0; i < 60; ++i) {
+    nfx_note(fx, 100 + i, 30 + (int32_t)i, 80.0f);
+    struck += g_nfx.n;
+  }
+  CHECK(struck == 128);
+  le_note_fx_free(fx);
+  /* a Scale's keys have one holder, the last */
+  float to_one[LE_NFX_SCALE_PARAMS] = {0, 0, 0, 0, 127};
+  fx = nfx_one(LE_NOTE_FX_SCALE, to_one);
+  nfx_note(fx, 1, 60, 100.0f);
+  nfx_note(fx, 2, 61, 90.0f);
+  CHECK(g_nfx.n == 2 && g_nfx.key[0] == 60 && g_nfx.velocity[0] == 0.0f);
+  CHECK(g_nfx.key[1] == 60 && g_nfx.velocity[1] == 90.0f);
+  CHECK(!le_note_fx_held(fx, 1) && le_note_fx_held(fx, 2));
+  le_note_fx_free(fx);
+}
+
+static void nfx_count(void* to, int32_t key, float velocity) {
+  (void)key;
+  (void)velocity;
+  ++*(int32_t*)to;
+}
+
+/* Chords in series multiply, whatever comes out of the last one; and no two
+ * chains roll alike. */
+static void test_note_fx_bounds(void) {
+  printf("test_note_fx_bounds\n");
+  int32_t ids[LE_NOTE_FX_MAX];
+  float v[LE_NOTE_FX_MAX * LE_NFX_CHORD_PARAMS];
+  for (int32_t i = 0; i < LE_NOTE_FX_MAX - 1; ++i) {
+    const float six[LE_NFX_CHORD_PARAMS] = {1, 2, 3, 4, 5, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    ids[i] = LE_NOTE_FX_CHORD;
+    memcpy(v + i * LE_NFX_CHORD_PARAMS, six, sizeof(six));
+  }
+  /* a Scale has one holder a key, so its keys never fill what is held */
+  ids[LE_NOTE_FX_MAX - 1] = LE_NOTE_FX_SCALE;
+  memcpy(v + (LE_NOTE_FX_MAX - 1) * LE_NFX_CHORD_PARAMS,
+         (const float[LE_NFX_SCALE_PARAMS]){0, 0, 0, 0, 127},
+         LE_NFX_SCALE_PARAMS * sizeof(float));
+  le_note_fx* fx = NULL;
+  CHECK(le_note_fx_new(ids, LE_NOTE_FX_MAX, v, &fx) == LE_OK);
+  int32_t played = 0;
+  le_note_fx_note(fx, 1, 60, 100.0f, 0, nfx_count, &played);
+  CHECK(played > 100 && played <= 2048);
+  le_note_fx_free(fx);
+  const float any[LE_NFX_RANDOM_PARAMS] = {1, 12, 1, 0, 0};
+  le_note_fx* a = nfx_one(LE_NOTE_FX_RANDOM, any);
+  le_note_fx* b = nfx_one(LE_NOTE_FX_RANDOM, any);
+  int32_t same = 0;
+  for (int32_t i = 0; i < 100; ++i) same += nfx_key(a, 60) == nfx_key(b, 60);
+  CHECK(same < 30);
+  le_note_fx_free(a);
+  le_note_fx_free(b);
+}
+
+static void test_note_fx_refuses(void) {
+  printf("test_note_fx_refuses\n");
+  le_note_fx* fx = (le_note_fx*)&g_nfx;
+  CHECK(le_note_fx_new(NULL, 0, NULL, &fx) == LE_OK && fx == NULL);
+  float v[LE_NOTE_FX_MAX_PARAMS * (LE_NOTE_FX_MAX + 1)] = {0};
+  int32_t ids[LE_NOTE_FX_MAX + 1];
+  for (int32_t i = 0; i <= LE_NOTE_FX_MAX; ++i) ids[i] = LE_NOTE_FX_PITCH;
+  CHECK(le_note_fx_new(ids, LE_NOTE_FX_MAX + 1, v, &fx) == LE_ERR_INVALID);
+  CHECK(le_note_fx_new(ids, -1, v, &fx) == LE_ERR_INVALID);
+  CHECK(le_note_fx_new(ids, 1, NULL, &fx) == LE_ERR_INVALID);
+  CHECK(le_note_fx_new(NULL, 1, v, &fx) == LE_ERR_INVALID);
+  ids[1] = 99;
+  CHECK(le_note_fx_new(ids, 2, v, &fx) == LE_ERR_INVALID && fx == NULL);
+  v[1] = NAN;
+  CHECK(le_note_fx_new(ids, 1, v, &fx) == LE_ERR_INVALID && fx == NULL);
+}
+
+/* A chain that plays its notes through effects: who holds them is the
+ * player's, not the keys that come out. */
+static void test_rack_note_effects(void) {
+  printf("test_rack_note_effects\n");
+  float l, r;
+  rck_begin();
+  const le_inst_chain rack = ins_chain(-1, LE_INST_DEVICE_RACK);
+  CHECK(le_rack_add_chain(&g_rck, &rack, NULL) == 0);
+  const le_inst_chain c = ins_chain(0, LE_INST_DEVICE_DRIFT);
+  rck_add(&c);
+  const int32_t chord = LE_NOTE_FX_CHORD, pitch = LE_NOTE_FX_PITCH;
+  const float triad[LE_NFX_CHORD_PARAMS] = {4, 7, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  CHECK(le_rack_set_note_effects(&g_rck, 0, &chord, 1, triad) == LE_OK);
+  CHECK(le_rack_set_note_effects(&g_rck, 1, &pitch, 1, (const float[]){0, 60, 12, 0}) == LE_OK);
+  CHECK(le_rack_set_note_effects(&g_rck, 2, &chord, 1, triad) == LE_ERR_INVALID);
+  rck_play();
+  const uint32_t me = 0x3005u;
+  le_rack_note_on(&g_rck, me, 60, 100, 0);
+  le_rack_render(&g_rck, g_rck_l, g_rck_r, 64);
+  CHECK(le_rack_active(&g_rck) == 3);
+  CHECK(le_rack_held(&g_rck, me) && !le_rack_held(&g_rck, 60) && !le_rack_held(&g_rck, 64));
+  /* a pedal keeps what is let go, until its own origin is released */
+  le_rack_sustain(&g_rck, 0x3040u, 1);
+  le_rack_note_off(&g_rck, 60); /* a key of the chord is nobody's origin */
+  CHECK(le_rack_held(&g_rck, me));
+  le_rack_release_matching(&g_rck, 0xff00u, 0x2000u);
+  CHECK(le_rack_held(&g_rck, me) && g_rck.sustain_n == 1);
+  le_rack_note_off(&g_rck, me);
+  CHECK(!le_rack_held(&g_rck, me));
+  rck_peaks(&l, &r);
+  CHECK(le_rack_active(&g_rck) == 3 && le_rack_oldest(&g_rck, 1) != UINT64_MAX);
+  le_rack_release_matching(&g_rck, 0xff00u, 0x3000u);
+  CHECK(g_rck.sustain_n == 0);
+  le_rack_note_on(&g_rck, me, 60, 100, 0);
+  le_rack_release_matching(&g_rck, 0xff00u, 0x3000u);
+  CHECK(!le_rack_held(&g_rck, me));
+  /* a note its effects drop ends the one its origin holds */
+  le_rack_note_on(&g_rck, me, 60, 100, 0);
+  le_rack_note_on(&g_rck, me, 20, 100, 0);
+  CHECK(le_rack_oldest(&g_rck, 1) != UINT64_MAX);
+  for (int32_t i = 0; i < 100 && le_rack_active(&g_rck) > 0; ++i) rck_peaks(&l, &r);
+  CHECK(le_rack_active(&g_rck) == 0);
+  le_rack_note_on(&g_rck, me, 60, 100, 0);
+  le_rack_cut(&g_rck);
+  CHECK(!le_rack_held(&g_rck, me));
+  rck_end();
+}
+
+/* Where a chain's expression rests, from the rack it is in where it does not
+ * say, and the player's above it. */
+static void test_rack_rests(void) {
+  printf("test_rack_rests\n");
+  rck_begin();
+  le_inst_chain rack = ins_chain(-1, LE_INST_DEVICE_RACK);
+  rack.modulation = 0.25f;
+  rack.slide = 0.5f;
+  CHECK(le_rack_add_chain(&g_rck, &rack, NULL) == 0);
+  le_inst_chain c = ins_chain(0, LE_INST_DEVICE_DRIFT);
+  c.modulation = c.slide = -1.0f;
+  c.pressure = 0.75f;
+  rck_add(&c);
+  const le_drift* d = (const le_drift*)le_rack_chain_device(&g_rck, 1, LE_INST_DEVICE_DRIFT);
+  rck_play();
+  CHECK(d->mod == 0.25f && d->pressure == 0.75f && d->slide == 0.5f);
+  le_rack_expression(&g_rck, LE_SYNTH_MOD, 0.1f);
+  le_rack_expression(&g_rck, LE_SYNTH_PRESSURE, 0.9f);
+  CHECK(d->mod == 0.25f && d->pressure == 0.9f);
+  le_rack_expression(&g_rck, LE_SYNTH_MOD, 0.6f);
+  CHECK(d->mod == 0.6f);
+  le_rack_cut(&g_rck);
+  CHECK(d->mod == 0.25f && d->pressure == 0.75f && d->slide == 0.5f);
+  rck_end();
+}
+
 /* What a rack refuses, and what the engine hands it. */
 static void test_engine_rack(void) {
   printf("test_engine_rack\n");
@@ -421,6 +731,12 @@ static void test_engine_rack(void) {
   CHECK(le_engine_set_rack_chain_effects(e, 0, 2, NULL, 0, NULL, NULL) == LE_ERR_INVALID);
   const int32_t fx = LE_INST_FX_MIXER;
   CHECK(le_engine_set_rack_chain_effects(e, 0, 0, &fx, 1, NULL, NULL) == LE_OK);
+  const int32_t up = LE_NOTE_FX_PITCH;
+  const float octave[LE_NFX_PITCH_PARAMS] = {12, 0, 127, 0};
+  CHECK(le_engine_set_rack_chain_note_effects(e, 0, 2, &up, 1, octave) == LE_ERR_INVALID);
+  CHECK(le_engine_set_rack_chain_note_effects(e, LE_MAX_INSTRUMENTS, 0, &up, 1, octave) ==
+        LE_ERR_INVALID);
+  CHECK(le_engine_set_rack_chain_note_effects(e, 0, 0, &up, 1, octave) == LE_OK);
   CHECK(le_engine_commit_instrument_rack(e, 0) == LE_OK);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_RACK, NULL) == LE_OK);
   CHECK(le_engine_instrument_note_on(e, 0, 1, 60, 100) == LE_OK);
@@ -451,5 +767,12 @@ static void run_instrument_rack_tests(void) {
   test_rack_return_wakes_for_its_echo();
   test_rack_chains_line_up();
   test_rack_shares_and_changes();
+  test_note_fx_velocity();
+  test_note_fx_keys();
+  test_note_fx_hold();
+  test_note_fx_bounds();
+  test_note_fx_refuses();
+  test_rack_note_effects();
+  test_rack_rests();
   test_engine_rack();
 }

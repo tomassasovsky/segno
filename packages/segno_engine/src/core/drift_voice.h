@@ -216,8 +216,9 @@ typedef struct le_drift {
   float applied[LE_DRIFT_PARAMS];
   int32_t applied_any;
   le_drift_config c;
-  /* instrument-wide expression: bend -1..1, modulation and pressure 0..1 */
-  float bend, mod, pressure;
+  /* instrument-wide expression: bend -1..1, modulation, pressure
+   * and slide 0..1 */
+  float bend, mod, pressure, slide;
   float global_bend; /* the bend factor every voice reads */
   uint32_t sustain[LE_DRIFT_SUSTAIN_MAX];
   int32_t sustain_n;
@@ -271,7 +272,7 @@ void le_drift_set_values(le_drift* d, const float* values);
  * origin is replaced first, unless `chord` (a chord's later notes share
  * their origin with the first). Returns 0, or -1 on bad arguments. */
 int32_t le_drift_note_on(le_drift* d, uint32_t origin, int32_t note,
-                         int32_t velocity, int chord);
+                         float velocity, int chord);
 
 /* Releases every held voice of `origin` (sustained if sustain holds). */
 void le_drift_note_off(le_drift* d, uint32_t origin);

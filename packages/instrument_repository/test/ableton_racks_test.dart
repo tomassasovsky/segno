@@ -627,6 +627,10 @@ void main() {
       chains: [
         AbletonChain(
           sound: driftSound(),
+          noteEffects: const [
+            AbletonEffect(device: 'MidiPitcher', values: {'Pitch': 12}),
+          ],
+          rests: const ChainRests(modulation: 0.5, pressure: 0, slide: 1),
           pad: const ChainPad(note: 36, plays: 60),
           velocities: const ChainRange(low: 3, fadeLow: 3),
           output: 0,
@@ -648,6 +652,14 @@ void main() {
         'pad': [36, 60],
       },
       {'pad': 36},
+      {'noteEffects': 1},
+      {'rests': 1},
+      {
+        'rests': {'slide': 1.5},
+      },
+      {
+        'rests': {'pressure': 'full'},
+      },
       {
         'keys': [0, 127, 0, 0.5],
       },

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:instrument_repository/src/ableton_effects.dart';
+import 'package:instrument_repository/src/ableton_note_effects.dart';
 import 'package:instrument_repository/src/models/sound.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
@@ -78,6 +79,8 @@ AbletonSound? _rackSound(AbletonPreset rack, String name) {
   final returns = [for (final each in contents.returns) _returnOf(each)];
   if (chains case [final only]
       when only.pad == null &&
+          only.noteEffects.isEmpty &&
+          only.rests == const ChainRests() &&
           only.keys == const ChainRange() &&
           only.velocities == const ChainRange() &&
           only.output == null &&
@@ -152,6 +155,8 @@ AbletonChain? _chainOf(
 }) {
   AbletonSound? sound;
   var instruments = 0;
+  final noteEffects = <AbletonEffect>[];
+  var rests = const ChainRests();
   final effects = <AbletonEffect>[];
   for (final device in chain.devices) {
     if (!_isOn(device)) continue;
@@ -161,6 +166,12 @@ AbletonChain? _chainOf(
     } else if (abletonDevices[device.device] case final table?) {
       instruments++;
       sound = table.soundOf(device) ?? (throw const _NotPlayed());
+    } else if (abletonNoteEffects[device.device] case final table?) {
+      final effect = table.effectOf(device) ?? (throw const _NotPlayed());
+      if (table.plays(effect)) noteEffects.add(effect);
+    } else if (isMpeControl(device)) {
+      if (rests != const ChainRests()) throw const _NotPlayed();
+      rests = restsOf(device) ?? (throw const _NotPlayed());
     } else {
       effects.addAll(_effectsOf(device));
     }
@@ -184,6 +195,8 @@ AbletonChain? _chainOf(
       chains: sound.chains,
       returns: sound.returns,
     ),
+    noteEffects: List.unmodifiable(noteEffects),
+    rests: rests,
     pad: note == null ? null : _padOf(chain, note),
     keys: _rangeOf(chain, 'KeyRange'),
     // Velocity 1 is the softest there is.
@@ -333,11 +346,12 @@ final class RackPart {
         sends: back!.sends,
       );
     }
-    final AbletonChain(:sound, :pad) = chain;
+    final AbletonChain(:sound, :rests, :pad) = chain;
+    final noteEffects = engineNoteEffects(chain.noteEffects);
     final nested = isPlayableRack(sound.device);
     final table = abletonDevices[sound.device];
     final deviceValues = nested ? const <double>[] : table?.engineValues(sound);
-    if (deviceValues == null) return null;
+    if (deviceValues == null || noteEffects == null) return null;
     return InstrumentRackChain(
       device: nested ? InstrumentDevice.rack : table!.engine,
       rack: rack,
@@ -346,6 +360,10 @@ final class RackPart {
       samples: load.pads,
       wavetables: load.wavetables,
       effects: effectValues,
+      noteEffects: noteEffects,
+      modulation: rests.modulation,
+      pressure: rests.pressure,
+      slide: rests.slide,
       pad: pad == null
           ? null
           : InstrumentPad(note: pad.note, plays: pad.plays, choke: pad.choke),

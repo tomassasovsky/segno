@@ -130,7 +130,7 @@ typedef struct le_wavetable {
   int32_t sample_rate;
   float bpm;
   float values[LE_WT_PARAMS];
-  float bend, mod_wheel, pressure;
+  float bend, mod_wheel, pressure, slide;
   uint32_t rng;
   uint32_t sustain[LE_WT_SUSTAIN_MAX];
   int32_t sustain_n;
@@ -165,7 +165,7 @@ void le_wavetable_set_values(le_wavetable* d, const float* values);
  * built-in table (a sine, a triangle, a saw and a square). */
 int32_t le_wavetable_prepare_table(le_wavetable* d, int32_t osc, const float* samples,
                                    int32_t frames);
-int32_t le_wavetable_note_on(le_wavetable* d, uint32_t origin, int32_t note, int32_t velocity,
+int32_t le_wavetable_note_on(le_wavetable* d, uint32_t origin, int32_t note, float velocity,
                              int chord);
 void le_wavetable_note_off(le_wavetable* d, uint32_t origin);
 int32_t le_wavetable_sustain(le_wavetable* d, uint32_t origin, int on);
