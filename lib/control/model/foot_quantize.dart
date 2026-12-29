@@ -232,10 +232,9 @@ class FootQuantizeProjection extends Equatable {
   /// Whether Undo, Clear and the encoder have a setting to change.
   bool get editable => missingBeat == null && selection.channels.isNotEmpty;
 
-  /// Whether a press or a hold of [button] does something now: the pedal's
-  /// light reads it, as the screen's card does. Rec/Play and Stop do their
-  /// looper jobs here (`usablePedals`). An empty track is still one to record
-  /// on.
+  /// Whether a press or a hold of [button] does something now: Undo's
+  /// and Clear's lights read it (`modeJobs`), as the screen's cards do. An
+  /// empty track is still one to record on.
   bool usable(PedalButton button) => switch (pedalRoles[button]!.press) {
     FootQuantizeAction.coarser || FootQuantizeAction.finer => editable,
     _ => true,

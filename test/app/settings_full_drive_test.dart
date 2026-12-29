@@ -174,7 +174,7 @@ void main() {
     await settings.flush();
     expect(
       stored().keys.where((key) => key.startsWith('audio.')),
-      hasLength(7),
+      hasLength(8),
     );
   });
 

@@ -232,7 +232,7 @@ void main() {
     await _pump();
   }
 
-  test('Undo and Clear glow once the Fade times can be used', () async {
+  test('Undo and Clear light once the Fade times can be used', () async {
     final rig = _Rig();
     try {
       rig.control.setMode(InteractionMode.fade);
@@ -241,8 +241,8 @@ void main() {
       expect(rig.link.lastFrame!.isLit(PedalButton.clear), isFalse);
       await rig.fade.load();
       await _pump();
-      expect(rig.link.lastFrame!.isDim(PedalButton.undo), isTrue);
-      expect(rig.link.lastFrame!.isDim(PedalButton.clear), isTrue);
+      expect(rig.link.lastFrame!.isOn(PedalButton.undo), isTrue);
+      expect(rig.link.lastFrame!.isOn(PedalButton.clear), isTrue);
     } finally {
       await rig.close();
     }

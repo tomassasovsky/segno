@@ -215,8 +215,9 @@ class _Pair extends StatelessWidget {
 }
 
 /// The interface: its picture, name and channel counts, whether it is there,
-/// and Change interface. A device that could not be opened, or an apply the
-/// interface turned down, is said under the title.
+/// and Change interface. A device that could not be opened, an apply the
+/// interface turned down, or a USB port it should not use, is said under the
+/// title.
 class _InterfaceBlock extends StatelessWidget {
   const new();
 
@@ -226,6 +227,7 @@ class _InterfaceBlock extends StatelessWidget {
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
+      l10n,
       state,
       playbackId: shown.playbackDeviceId,
       captureId: shown.captureDeviceId,
@@ -256,7 +258,14 @@ class _InterfaceBlock extends StatelessWidget {
             : l10n.systemDefault);
     final inputs = current?.inputChannels ?? status.inputChannels;
     final outputs = current?.outputChannels ?? status.outputChannels;
-    final outcome = _outcome(context.setupPalette, l10n, state);
+    final outcome =
+        _outcome(context.setupPalette, l10n, state) ??
+        (drafted || state.sharedPortDevice.isEmpty
+            ? null
+            : (
+                text: l10n.sharedPortTitle(state.sharedPortDevice),
+                color: context.setupPalette.amber,
+              ));
     return SetupBlock(
       title: l10n.setupIoInterface,
       help: outcome?.text,

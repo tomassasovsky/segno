@@ -127,7 +127,9 @@ class App extends StatefulWidget {
     this.instrumentRepository,
     this.abletonLibrary,
     this.audioRecoveryConfig,
+    this.savedAudioConfig,
     this.appliance = false,
+    this.cardSharesTouchController,
     super.key,
   });
 
@@ -169,6 +171,10 @@ class App extends StatefulWidget {
   /// Settings shows Power only there.
   final bool appliance;
 
+  /// Whether a sound card is on the USB controller the touch screens use,
+  /// which makes its port the wrong one (SEG-302). Null off the console.
+  final bool Function(int card)? cardSharesTouchController;
+
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
   /// owner checking a private table would refuse nothing.
@@ -193,6 +199,11 @@ class App extends StatefulWidget {
   /// [AudioRecoveryCubit] so the engine auto-starts when that device reappears.
   /// `null` (the default) when the engine started or there is no pinned device.
   final EngineConfig? audioRecoveryConfig;
+
+  /// The audio config saved at the start, handed to the [AudioSetupCubit],
+  /// whose page shows it while nothing has opened. `null` (the default) when
+  /// none is saved.
+  final StoredAudioConfig? savedAudioConfig;
 
   /// The shared settings repository (persists latency calibration + config).
   final SettingsRepository settings;
@@ -947,8 +958,10 @@ class _AppState extends State<App> {
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
+              savedConfig: widget.savedAudioConfig,
               guards: widget.guards,
               backing: widget.backingRepository,
+              cardSharesTouchController: widget.cardSharesTouchController,
             ),
           ),
           // Eager (not lazy): the MIDI-setup cubit performs the launch
@@ -1353,10 +1366,7 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             audio.editDevice(
               playbackDeviceId: plugged.playbackDeviceId,
-              // A box with no input of its own keeps the input in use.
-              captureDeviceId: plugged.captureDeviceId.isEmpty
-                  ? audio.state.captureDeviceId
-                  : plugged.captureDeviceId,
+              captureDeviceId: pluggedCaptureId(plugged, audio.state),
             );
             unawaited(openDeviceSettings());
           },

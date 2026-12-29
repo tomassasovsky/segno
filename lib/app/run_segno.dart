@@ -350,6 +350,14 @@ Future<void> runSegno(
     }
   }
 
+  // For Setup, after the start, which may have saved another one.
+  StoredAudioConfig? savedAudioConfig;
+  try {
+    savedAudioConfig = await settings.loadAudioConfig();
+  } on KeyValueStoreException catch (error, stack) {
+    AppLog.error('saved audio not read', error: error, stack: stack);
+  }
+
   // The 7" readout's end of the screen link, on the appliance; the macOS dev
   // host has no readout.
   final readout = ReadoutRepository(
@@ -374,6 +382,7 @@ Future<void> runSegno(
         midiDeviceRepository: midiDeviceRepository,
         pedalRepository: pedalRepository,
         audioRecoveryConfig: audioRecoveryConfig,
+        savedAudioConfig: savedAudioConfig,
         settings: settings,
         mixSettings: mixSettings,
         readout: readout,
@@ -396,6 +405,9 @@ Future<void> runSegno(
         guards: registry,
         storage: storage,
         appliance: appliance,
+        cardSharesTouchController: appliance
+            ? soundCardSharesTouchController
+            : null,
         console: console,
         // The factory effects catalogue, through the app's asset bundle.
         fxCatalogue: FxCatalogueRepository(
