@@ -144,6 +144,12 @@ static int timing_track_gate(le_engine* e, int channel, int gate) {
 
 static int g_failures = 0;
 
+/* What the suite is told about the machine's free memory: that it is not known.
+ * So how much a machine has never decides whether a step is given up
+ * (engine_memory.h). A test of that sets le_test_mem_available_hook, and sets
+ * it back to this. */
+static int64_t test_mem_unknown(void) { return -1; }
+
 #ifdef LE_NATIVE_TESTS
 static int g_process_after_clear_posted;
 static int g_process_record_image_staged;
@@ -21832,6 +21838,50 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+static void test_record_with_other_effects_waits_for_publication(void) {
+  printf("test_record_with_other_effects_waits_for_publication\n");
+  /* A take keeps its sound with effects in two planes, left and right (#1713).
+   * A press with another effects setting adds the two to the live slot, or
+   * drops them, one after the other, and a block that is running could find one
+   * and not the other. So the press waits for the block that empties the track,
+   * or that starts a take on it, as one that replaces them does. */
+  if (le_test_heard_force) return; /* no press changes them then */
+  for (int had = 0; had <= 1; ++had) {
+    for (int via = 0; via <= 2; ++via) { /* a Clear, an Undo, a first Record */
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, 4800) == LE_OK);
+      const le_record_image was = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f}, .heard_mask = (uint32_t)had};
+      const le_record_image other = {.revision = 2, .lane_mask = 1,
+                                     .gain = {1.0f}, .heard_mask = !had};
+      float out[2 * LOOP_N];
+      CHECK(le_engine_record_with_image(e, 0, &was) == LE_OK);
+      if (via < 2) {
+        process_const(e, .5f, LOOP_N, out);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        drain(e);
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+        CHECK((via == 0 ? le_engine_clear(e, 0) : le_engine_undo(e, 0)) == LE_OK);
+      }
+      const int32_t live = load_i32(&e->tracks[0].lanes[0].a_live);
+      float *l = NULL, *r = NULL, *l2 = NULL, *r2 = NULL;
+      CHECK(le_heard_planes(e, 0, 0, live, &l, &r) == had);
+      const uint64_t posted = e->commands_posted;
+      CHECK(le_engine_record_with_image(e, 0, &other) == LE_ERR_NOT_READY);
+      CHECK(e->commands_posted == posted);
+      CHECK(le_heard_planes(e, 0, 0, live, &l2, &r2) == had);
+      CHECK(l2 == l && r2 == r);
+      drain(e); /* that block is over */
+      if (via < 2) CHECK(le_engine_record_with_image(e, 0, &other) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+      CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
+                            &l, &r) == (via < 2 ? !had : had));
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* SEG-52: two empty tracks waiting on one count-in. The commit starts the
  * first, then the second start empties it again (close_active_capture) on the
  * same frame, with no command on that track to ticket. Record on it inside
@@ -42327,6 +42377,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_memory.h"
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
@@ -42367,6 +42418,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
+#include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
@@ -42441,6 +42493,7 @@ static int shard_init(void) {
 
 int main(void) {
   if (shard_init() != 0) return 2;
+  le_test_mem_available_hook = test_mem_unknown;
   /* #1729: the whole suite with every track chain run as a job (a local
    * tool: run with SEGNO_TRK_JOBS_FORCE=1). */
   if (getenv("SEGNO_TRK_JOBS_FORCE")) {
@@ -42538,6 +42591,7 @@ int main(void) {
   SHARD(run_drum_sampler_tests);
   SHARD(run_instrument_fx_tests);
   SHARD(run_instrument_rack_tests);
+  SHARD(run_note_timed_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42714,6 +42768,8 @@ int main(void) {
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
+  SHARD(run_memory_tests);
+  SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42773,6 +42829,7 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_with_other_effects_waits_for_publication);
   SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
   SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
   SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);

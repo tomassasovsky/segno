@@ -159,6 +159,9 @@ abstract final class AbletonPresetReader {
     String name,
     List<String> folderPath,
   ) {
+    if (element.name.local.startsWith('MxDevice')) {
+      return _maxDevice(element, name, folderPath);
+    }
     final values = <String, StoredValue>{};
     final unread = <String>[];
     final parts = <Map<String, StoredValue>>[];
@@ -175,6 +178,74 @@ abstract final class AbletonPresetReader {
       unread: unread,
       sampleParts: List.unmodifiable(parts),
     );
+  }
+
+  /// The Max for Live device [element] holds: its On, the name of its patch
+  /// as `Patch`, its parameters by their names, and what else it keeps, each
+  /// number by its name in a `Settings/`.
+  static AbletonPreset _maxDevice(
+    XmlElement element,
+    String name,
+    List<String> folderPath,
+  ) {
+    String? stored(XmlElement? parameter) =>
+        parameter?.getElement('Manual')?.getAttribute('Value');
+    final patch = element
+        .getElement('PatchSlot')
+        ?.descendantElements
+        .where((e) => e.name.local == 'RelativePath')
+        .firstOrNull
+        ?.getAttribute('Value');
+    final parameters = element
+        .getElement('ParameterList')
+        ?.getElement('ParameterList')
+        ?.childElements;
+    return AbletonPreset(
+      device: element.name.local,
+      kind: PresetKind.device,
+      name: name,
+      folderPath: folderPath,
+      values: {
+        if (stored(element.getElement('On')) case final on?)
+          'On': StoredValue(on),
+        if (patch != null) 'Patch': StoredValue(p.url.basename(patch)),
+        for (final parameter in parameters ?? const <XmlElement>[])
+          if (parameter.getElement('Name')?.getAttribute('Value')
+              case final name?)
+            if (stored(parameter.getElement('Timeable')) case final value?)
+              name: StoredValue(value),
+        ..._maxSettings(element),
+      },
+      unread: const [],
+    );
+  }
+
+  /// The numbers of the settings a Max for Live device keeps: a hexadecimal
+  /// JSON object of short lists.
+  static Map<String, StoredValue> _maxSettings(XmlElement element) {
+    final hex = element
+        .getElement('BlobSlot')
+        ?.descendantElements
+        .where((e) => e.name.local == 'Blob')
+        .firstOrNull
+        ?.innerText
+        .replaceAll(RegExp(r'\s'), '');
+    if (hex == null || hex.length.isOdd) return const {};
+    try {
+      final text = utf8.decode([
+        for (var i = 0; i < hex.length; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]);
+      final settings = jsonDecode(text.replaceAll('\x00', ''));
+      if (settings is! Map<String, dynamic>) return const {};
+      return {
+        for (final MapEntry(:key, :value) in settings.entries)
+          if (value case [final num number, ...])
+            'Settings/$key': StoredValue('$number'),
+      };
+    } on FormatException {
+      return const {};
+    }
   }
 
   /// The rack preset [element] holds, inside [depth] other racks.

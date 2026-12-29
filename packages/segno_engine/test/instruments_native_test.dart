@@ -499,6 +499,47 @@ void main() {
       EngineResult.invalid,
     );
     expect(hand([back], slot: -1), EngineResult.invalid);
+    final up = InstrumentRackChain(
+      device: InstrumentDevice.impulse,
+      values: pad.values,
+      samples: pad.samples,
+      pad: pad.pad,
+      out: 0,
+      noteEffects: const [
+        InstrumentNoteEffectValues(InstrumentNoteEffect.pitch, [12, 0, 127, 0]),
+        InstrumentNoteEffectValues(InstrumentNoteEffect.velocity, [
+          0,
+          0,
+          0,
+          2,
+          100,
+          0,
+          127,
+          0,
+        ]),
+      ],
+      modulation: 0.5,
+      pressure: 0.25,
+      slide: 1,
+    );
+    expect(hand([up, back]), EngineResult.ok);
+    expect(
+      hand([
+        InstrumentRackChain(
+          device: InstrumentDevice.impulse,
+          values: pad.values,
+          noteEffects: const [
+            InstrumentNoteEffectValues(InstrumentNoteEffect.pitch, [
+              double.nan,
+              0,
+              127,
+              0,
+            ]),
+          ],
+        ),
+      ]),
+      EngineResult.invalid,
+    );
     expect(hand([pad, back]), EngineResult.ok);
     engine
       ..instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100)

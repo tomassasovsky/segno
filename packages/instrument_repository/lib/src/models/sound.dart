@@ -174,9 +174,11 @@ List<Map<String, dynamic>> _partsOf(Map<String, dynamic> json, String name) {
   return parts.cast<Map<String, dynamic>>();
 }
 
-List<AbletonEffect> _effectsOf(Map<String, dynamic> json) => List.unmodifiable([
-  for (final effect in _partsOf(json, 'effects'))
-    AbletonEffect.fromJson(effect),
+List<AbletonEffect> _effectsOf(
+  Map<String, dynamic> json, [
+  String name = 'effects',
+]) => List.unmodifiable([
+  for (final effect in _partsOf(json, name)) AbletonEffect.fromJson(effect),
 ]);
 
 /// The keys or velocities a rack's chain plays, [low] to [high]: at their own
@@ -217,6 +219,46 @@ final class ChainRange extends Equatable {
   List<Object?> get props => [low, high, fadeLow, fadeHigh];
 }
 
+/// Where the expression of a chain's instrument rests while it is not played,
+/// 0..1: null where that of the rack it is in does, at 0 for the slot's own.
+final class ChainRests extends Equatable {
+  /// Rests; none unless it says otherwise.
+  const new({this.modulation, this.pressure, this.slide});
+
+  factory _fromJson(Object? json) {
+    if (json == null) return const ChainRests();
+    if (json is! Map<String, dynamic> ||
+        json.values.any((rest) => rest is! num || rest < 0 || rest > 1)) {
+      throw FormatException('Malformed chain rests', json);
+    }
+    double? rest(String name) => (json[name] as num?)?.toDouble();
+    return ChainRests(
+      modulation: rest('modulation'),
+      pressure: rest('pressure'),
+      slide: rest('slide'),
+    );
+  }
+
+  /// The modulation wheel.
+  final double? modulation;
+
+  /// The pressure.
+  final double? pressure;
+
+  /// The slide.
+  final double? slide;
+
+  /// The JSON form.
+  Map<String, dynamic> toJson() => {
+    'modulation': ?modulation,
+    'pressure': ?pressure,
+    'slide': ?slide,
+  };
+
+  @override
+  List<Object?> get props => [modulation, pressure, slide];
+}
+
 /// What makes a chain a drum rack's pad: the one key it answers.
 final class ChainPad extends Equatable {
   /// A pad on the key [note], playing [plays].
@@ -240,6 +282,8 @@ final class AbletonChain extends Equatable {
   /// A chain playing [sound].
   const new({
     required this.sound,
+    this.noteEffects = const [],
+    this.rests = const ChainRests(),
     this.pad,
     this.keys = const ChainRange(),
     this.velocities = const ChainRange(),
@@ -257,6 +301,8 @@ final class AbletonChain extends Equatable {
     final padNumbers = pad == null ? null : _wholeNumbers(pad as Object, 3);
     return AbletonChain(
       sound: AbletonSound.fromJson(sound),
+      noteEffects: _effectsOf(json, 'noteEffects'),
+      rests: ChainRests._fromJson(json['rests']),
       pad: padNumbers == null
           ? null
           : ChainPad(
@@ -273,6 +319,12 @@ final class AbletonChain extends Equatable {
 
   /// What it plays, with its effects, its volume and pan last.
   final AbletonSound sound;
+
+  /// What its notes pass before they reach [sound], in series.
+  final List<AbletonEffect> noteEffects;
+
+  /// Where [sound]'s expression rests.
+  final ChainRests rests;
 
   /// The key it answers in a drum rack; null for a chain that plays [keys]
   /// and [velocities].
@@ -294,6 +346,9 @@ final class AbletonChain extends Equatable {
   /// The JSON form.
   Map<String, dynamic> toJson() => {
     'sound': sound.toJson(),
+    if (noteEffects.isNotEmpty)
+      'noteEffects': [for (final effect in noteEffects) effect.toJson()],
+    if (rests != const ChainRests()) 'rests': rests.toJson(),
     if (pad case final pad?) 'pad': pad.props,
     if (keys != const ChainRange()) 'keys': keys.props,
     if (velocities != const ChainRange()) 'velocities': velocities.props,
@@ -301,7 +356,16 @@ final class AbletonChain extends Equatable {
   };
 
   @override
-  List<Object?> get props => [sound, pad, keys, velocities, output, sends];
+  List<Object?> get props => [
+    sound,
+    noteEffects,
+    rests,
+    pad,
+    keys,
+    velocities,
+    output,
+    sends,
+  ];
 }
 
 /// A return of a rack: effects that play what its chains send it.
@@ -363,7 +427,8 @@ List<int> _wholeNumbers(Object json, int count) {
   return json.cast<int>();
 }
 
-/// An effect a rack plays after its instrument.
+/// An effect a rack plays: one of sound after its instrument, or one of notes
+/// before it.
 final class AbletonEffect extends Equatable {
   /// The effect [device] with [values], playing [samples].
   const new({

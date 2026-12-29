@@ -3378,6 +3378,29 @@ external int le_engine_set_rack_chain_effects(
   ffi.Pointer<le_inst_fx_sound> sounds,
 );
 
+/// The note effects chain `chain`, no return, plays its notes through before
+/// its instrument (LE_NOTE_FX_*, at most LE_NOTE_FX_MAX, in series; 0: none),
+/// and every one's parameters, one effect after another, each clamped to its
+/// range.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+  )
+>()
+external int le_engine_set_rack_chain_note_effects(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int chain,
+  ffi.Pointer<ffi.Int32> effects,
+  int count,
+  ffi.Pointer<ffi.Float> values,
+);
+
 /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
 /// with a record press continues into overdub instead of playback, except on a
 /// take whose length is already set (a later take in Multi, a primary recorded
@@ -5244,7 +5267,7 @@ const int LE_INST_FX_LIMITER = 8;
 
 const int LE_INST_FX_MAX = 24;
 
-const int LE_INST_FX_MAX_PARAMS = 96;
+const int LE_INST_FX_MAX_PARAMS = 240;
 
 const int LE_INST_FX_MIXER = 1;
 
@@ -5270,9 +5293,13 @@ const int LE_INST_FX_REDUX = 14;
 
 const int LE_INST_FX_REVERB = 4;
 
+const int LE_INST_FX_ROAR = 35;
+
 const int LE_INST_FX_SATURATOR = 2;
 
 const int LE_INST_FX_SHIFTER = 22;
+
+const int LE_INST_FX_SPECTRAL_TIME = 36;
 
 const int LE_INST_FX_TUBE = 28;
 
@@ -5463,6 +5490,24 @@ const int LE_MONITOR_THROUGH_ARMED = 1;
 const int LE_MONITOR_THROUGH_OFF = 0;
 
 const int LE_MONITOR_THROUGH_RECORDING = 2;
+
+const int LE_NOTE_FX_ARPEGGIATOR = 6;
+
+const int LE_NOTE_FX_CHORD = 2;
+
+const int LE_NOTE_FX_LENGTH = 7;
+
+const int LE_NOTE_FX_MAX = 8;
+
+const int LE_NOTE_FX_MAX_PARAMS = 19;
+
+const int LE_NOTE_FX_PITCH = 3;
+
+const int LE_NOTE_FX_RANDOM = 5;
+
+const int LE_NOTE_FX_SCALE = 4;
+
+const int LE_NOTE_FX_VELOCITY = 1;
 
 const int LE_OPERATOR_DESTS = 24;
 
@@ -10648,6 +10693,390 @@ enum le_ifx_reverb_param {
   };
 }
 
+/// LE_INST_FX_ROAR's parameters: each one's range, then its default.
+enum le_ifx_roar_param {
+  LE_IFX_ROA_ON(0),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_INPUT(1),
+
+  /// less below and more above, -1..1, 0
+  LE_IFX_ROA_TONE(2),
+
+  /// 80..2000 Hz, 180
+  LE_IFX_ROA_TONE_HZ(3),
+
+  /// the tone is undone after the stages, 0
+  LE_IFX_ROA_COLOR(4),
+
+  /// single, serial, parallel, multi band, mid side, feedback, 0..5; 3
+  LE_IFX_ROA_ROUTING(5),
+
+  /// of the first two stages, 0..1, 0.5
+  LE_IFX_ROA_BLEND(6),
+
+  /// 20..5000 Hz, 200
+  LE_IFX_ROA_LOW_HZ(7),
+
+  /// 200..18000 Hz, 2000
+  LE_IFX_ROA_HIGH_HZ(8),
+
+  /// a stage that is off is silent, 1
+  LE_IFX_ROA_ON_1(9),
+
+  /// 1
+  LE_IFX_ROA_SHAPER_ON_1(10),
+
+  /// the curve, 0..11, 0
+  LE_IFX_ROA_SHAPER_1(11),
+
+  /// 0..1, 0
+  LE_IFX_ROA_AMOUNT_1(12),
+
+  /// -1..1, 0
+  LE_IFX_ROA_BIAS_1(13),
+
+  /// a gain, 0.06..15.8, 1
+  LE_IFX_ROA_TRIM_1(14),
+
+  /// 1
+  LE_IFX_ROA_FILTER_ON_1(15),
+
+  /// low, band and high pass, notch, peak, morph, comb, resampling, dispersion, 0..8; 0
+  LE_IFX_ROA_FILTER_1(16),
+
+  /// 20..20000 Hz, 16000
+  LE_IFX_ROA_FREQUENCY_1(17),
+
+  /// 0..1, 0.1
+  LE_IFX_ROA_RESONANCE_1(18),
+
+  /// 0..1, 0
+  LE_IFX_ROA_MORPH_1(19),
+
+  /// a gain, 0.25..4, 1
+  LE_IFX_ROA_PEAK_1(20),
+
+  /// before the curve, 0
+  LE_IFX_ROA_FILTER_FIRST_1(21),
+
+  /// as of the first
+  LE_IFX_ROA_ON_2(22),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_2(23),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_2(24),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_2(25),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_2(26),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_2(27),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_2(28),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_2(29),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_2(30),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_2(31),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_2(32),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_2(33),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_2(34),
+
+  /// as of the first
+  LE_IFX_ROA_ON_3(35),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_ON_3(36),
+
+  /// as of the first
+  LE_IFX_ROA_SHAPER_3(37),
+
+  /// as of the first
+  LE_IFX_ROA_AMOUNT_3(38),
+
+  /// as of the first
+  LE_IFX_ROA_BIAS_3(39),
+
+  /// as of the first
+  LE_IFX_ROA_TRIM_3(40),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_ON_3(41),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_3(42),
+
+  /// as of the first
+  LE_IFX_ROA_FREQUENCY_3(43),
+
+  /// as of the first
+  LE_IFX_ROA_RESONANCE_3(44),
+
+  /// as of the first
+  LE_IFX_ROA_MORPH_3(45),
+
+  /// as of the first
+  LE_IFX_ROA_PEAK_3(46),
+
+  /// as of the first
+  LE_IFX_ROA_FILTER_FIRST_3(47),
+
+  /// 0..1, 0
+  LE_IFX_ROA_FEEDBACK(48),
+
+  /// a time, a note value, a triplet, a dotted one, a pitch, 0..4; 0
+  LE_IFX_ROA_FEEDBACK_MODE(49),
+
+  /// 0.001..0.5 s, 0.018
+  LE_IFX_ROA_FEEDBACK_TIME(50),
+
+  /// 1/128 to a whole note, -7..0, -4
+  LE_IFX_ROA_FEEDBACK_SYNC(51),
+
+  /// a key, 12..84, 33
+  LE_IFX_ROA_FEEDBACK_NOTE(52),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_FEEDBACK_HZ(53),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_FEEDBACK_WIDTH(54),
+
+  /// 0
+  LE_IFX_ROA_FEEDBACK_INVERT(55),
+
+  /// it dies once the sound has stopped, 1
+  LE_IFX_ROA_FEEDBACK_GATE(56),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO1_TIME(57),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO1_HZ(58),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO1_SYNC(59),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO1_SIXTEENTHS(60),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO1_WAVE(61),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO1_MORPH(62),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO1_SMOOTH(63),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_LFO2_TIME(64),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_LFO2_HZ(65),
+
+  /// 1/64 to 8 bars, -6..3, 0
+  LE_IFX_ROA_LFO2_SYNC(66),
+
+  /// 1..64, 8
+  LE_IFX_ROA_LFO2_SIXTEENTHS(67),
+
+  /// sine, triangle, square, ramp up or down, 0..4; 1
+  LE_IFX_ROA_LFO2_WAVE(68),
+
+  /// -1..1, 0
+  LE_IFX_ROA_LFO2_MORPH(69),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_LFO2_SMOOTH(70),
+
+  /// Hz, a note value, a triplet, a dotted one, sixteenths, 0..4; 1
+  LE_IFX_ROA_NOISE_TIME(71),
+
+  /// 0.01..10, 1
+  LE_IFX_ROA_NOISE_HZ(72),
+
+  /// 1/64 to 8 bars, -6..3, -2
+  LE_IFX_ROA_NOISE_SYNC(73),
+
+  /// 1..64, 4
+  LE_IFX_ROA_NOISE_SIXTEENTHS(74),
+
+  /// smooth, wandering, held, brown, 0..3; 0
+  LE_IFX_ROA_NOISE_TYPE(75),
+
+  /// 0..1, 0.05
+  LE_IFX_ROA_NOISE_SMOOTH(76),
+
+  /// a gain, 1..63, 1
+  LE_IFX_ROA_ENV_AMOUNT(77),
+
+  /// 0..0.1 s, 0.001
+  LE_IFX_ROA_ENV_ATTACK(78),
+
+  /// 1
+  LE_IFX_ROA_ENV_HOLD(79),
+
+  /// 0.01..3 s, 0.1
+  LE_IFX_ROA_ENV_RELEASE(80),
+
+  /// 0..1, 0
+  LE_IFX_ROA_ENV_THRESHOLD(81),
+
+  /// 50..18000 Hz, 1000
+  LE_IFX_ROA_ENV_HZ(82),
+
+  /// 0.5..9 octaves, 8
+  LE_IFX_ROA_ENV_WIDTH(83),
+
+  /// of all four, 0..2, 1
+  LE_IFX_ROA_MODULATION(84),
+
+  /// note values and pitches move in whole steps, 1
+  LE_IFX_ROA_STEPPED(85),
+
+  /// 0..1, 0.25
+  LE_IFX_ROA_COMPRESSION(86),
+
+  /// it does not hear the bass, 1
+  LE_IFX_ROA_COMPRESSOR_PASS(87),
+
+  /// a gain, 0.004..4, 1
+  LE_IFX_ROA_OUTPUT(88),
+
+  /// 0..1, 1
+  LE_IFX_ROA_DRY_WET(89),
+
+  /// the curves run at a higher rate, 0
+  LE_IFX_ROA_HIGH_QUALITY(90),
+
+  /// from here on how much LFO 1, LFO 2, the envelope and the noise each move
+  /// INPUT, TONE, TONE_HZ and BLEND, AMOUNT, BIAS, TRIM, FREQUENCY, RESONANCE,
+  /// MORPH and PEAK of each stage, FEEDBACK, its time, HZ and WIDTH, OUTPUT,
+  /// DRY_WET, the rate and MORPH of each LFO, and the noise's rate: -1..1, 0
+  LE_IFX_ROA_MATRIX(91),
+  LE_IFX_ROA_MATRIX_LAST(234),
+  LE_IFX_ROA_PARAMS(235);
+
+  final int value;
+  const le_ifx_roar_param(this.value);
+
+  static le_ifx_roar_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_ROA_ON,
+    1 => LE_IFX_ROA_INPUT,
+    2 => LE_IFX_ROA_TONE,
+    3 => LE_IFX_ROA_TONE_HZ,
+    4 => LE_IFX_ROA_COLOR,
+    5 => LE_IFX_ROA_ROUTING,
+    6 => LE_IFX_ROA_BLEND,
+    7 => LE_IFX_ROA_LOW_HZ,
+    8 => LE_IFX_ROA_HIGH_HZ,
+    9 => LE_IFX_ROA_ON_1,
+    10 => LE_IFX_ROA_SHAPER_ON_1,
+    11 => LE_IFX_ROA_SHAPER_1,
+    12 => LE_IFX_ROA_AMOUNT_1,
+    13 => LE_IFX_ROA_BIAS_1,
+    14 => LE_IFX_ROA_TRIM_1,
+    15 => LE_IFX_ROA_FILTER_ON_1,
+    16 => LE_IFX_ROA_FILTER_1,
+    17 => LE_IFX_ROA_FREQUENCY_1,
+    18 => LE_IFX_ROA_RESONANCE_1,
+    19 => LE_IFX_ROA_MORPH_1,
+    20 => LE_IFX_ROA_PEAK_1,
+    21 => LE_IFX_ROA_FILTER_FIRST_1,
+    22 => LE_IFX_ROA_ON_2,
+    23 => LE_IFX_ROA_SHAPER_ON_2,
+    24 => LE_IFX_ROA_SHAPER_2,
+    25 => LE_IFX_ROA_AMOUNT_2,
+    26 => LE_IFX_ROA_BIAS_2,
+    27 => LE_IFX_ROA_TRIM_2,
+    28 => LE_IFX_ROA_FILTER_ON_2,
+    29 => LE_IFX_ROA_FILTER_2,
+    30 => LE_IFX_ROA_FREQUENCY_2,
+    31 => LE_IFX_ROA_RESONANCE_2,
+    32 => LE_IFX_ROA_MORPH_2,
+    33 => LE_IFX_ROA_PEAK_2,
+    34 => LE_IFX_ROA_FILTER_FIRST_2,
+    35 => LE_IFX_ROA_ON_3,
+    36 => LE_IFX_ROA_SHAPER_ON_3,
+    37 => LE_IFX_ROA_SHAPER_3,
+    38 => LE_IFX_ROA_AMOUNT_3,
+    39 => LE_IFX_ROA_BIAS_3,
+    40 => LE_IFX_ROA_TRIM_3,
+    41 => LE_IFX_ROA_FILTER_ON_3,
+    42 => LE_IFX_ROA_FILTER_3,
+    43 => LE_IFX_ROA_FREQUENCY_3,
+    44 => LE_IFX_ROA_RESONANCE_3,
+    45 => LE_IFX_ROA_MORPH_3,
+    46 => LE_IFX_ROA_PEAK_3,
+    47 => LE_IFX_ROA_FILTER_FIRST_3,
+    48 => LE_IFX_ROA_FEEDBACK,
+    49 => LE_IFX_ROA_FEEDBACK_MODE,
+    50 => LE_IFX_ROA_FEEDBACK_TIME,
+    51 => LE_IFX_ROA_FEEDBACK_SYNC,
+    52 => LE_IFX_ROA_FEEDBACK_NOTE,
+    53 => LE_IFX_ROA_FEEDBACK_HZ,
+    54 => LE_IFX_ROA_FEEDBACK_WIDTH,
+    55 => LE_IFX_ROA_FEEDBACK_INVERT,
+    56 => LE_IFX_ROA_FEEDBACK_GATE,
+    57 => LE_IFX_ROA_LFO1_TIME,
+    58 => LE_IFX_ROA_LFO1_HZ,
+    59 => LE_IFX_ROA_LFO1_SYNC,
+    60 => LE_IFX_ROA_LFO1_SIXTEENTHS,
+    61 => LE_IFX_ROA_LFO1_WAVE,
+    62 => LE_IFX_ROA_LFO1_MORPH,
+    63 => LE_IFX_ROA_LFO1_SMOOTH,
+    64 => LE_IFX_ROA_LFO2_TIME,
+    65 => LE_IFX_ROA_LFO2_HZ,
+    66 => LE_IFX_ROA_LFO2_SYNC,
+    67 => LE_IFX_ROA_LFO2_SIXTEENTHS,
+    68 => LE_IFX_ROA_LFO2_WAVE,
+    69 => LE_IFX_ROA_LFO2_MORPH,
+    70 => LE_IFX_ROA_LFO2_SMOOTH,
+    71 => LE_IFX_ROA_NOISE_TIME,
+    72 => LE_IFX_ROA_NOISE_HZ,
+    73 => LE_IFX_ROA_NOISE_SYNC,
+    74 => LE_IFX_ROA_NOISE_SIXTEENTHS,
+    75 => LE_IFX_ROA_NOISE_TYPE,
+    76 => LE_IFX_ROA_NOISE_SMOOTH,
+    77 => LE_IFX_ROA_ENV_AMOUNT,
+    78 => LE_IFX_ROA_ENV_ATTACK,
+    79 => LE_IFX_ROA_ENV_HOLD,
+    80 => LE_IFX_ROA_ENV_RELEASE,
+    81 => LE_IFX_ROA_ENV_THRESHOLD,
+    82 => LE_IFX_ROA_ENV_HZ,
+    83 => LE_IFX_ROA_ENV_WIDTH,
+    84 => LE_IFX_ROA_MODULATION,
+    85 => LE_IFX_ROA_STEPPED,
+    86 => LE_IFX_ROA_COMPRESSION,
+    87 => LE_IFX_ROA_COMPRESSOR_PASS,
+    88 => LE_IFX_ROA_OUTPUT,
+    89 => LE_IFX_ROA_DRY_WET,
+    90 => LE_IFX_ROA_HIGH_QUALITY,
+    91 => LE_IFX_ROA_MATRIX,
+    234 => LE_IFX_ROA_MATRIX_LAST,
+    235 => LE_IFX_ROA_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_ifx_roar_param: $value'),
+  };
+}
+
 /// LE_INST_FX_SATURATOR's parameters: each one's range, then its default.
 enum le_ifx_saturator_param {
   LE_IFX_SAT_ON(0),
@@ -10893,6 +11322,144 @@ enum le_ifx_shifter_param {
     34 => LE_IFX_SHF_FEEDBACK,
     35 => LE_IFX_SHF_PARAMS,
     _ => throw ArgumentError('Unknown value for le_ifx_shifter_param: $value'),
+  };
+}
+
+/// LE_INST_FX_SPECTRAL_TIME's parameters: each one's range, then its
+/// default.
+enum le_ifx_spectral_time_param {
+  LE_IFX_SPT_ON(0),
+
+  /// it can freeze the sound, 0
+  LE_IFX_SPT_FREEZER(1),
+
+  /// it is frozen, 0
+  LE_IFX_SPT_FREEZE(2),
+
+  /// it waits for a strike to be over, 0
+  LE_IFX_SPT_AVOID_ONSETS(3),
+
+  /// frozen anew again and again, 0
+  LE_IFX_SPT_RETRIGGER(4),
+
+  /// at each strike or at intervals, 0, 1; 0
+  LE_IFX_SPT_RETRIGGER_SYNC(5),
+
+  /// seconds or a note value, 0, 1; 0
+  LE_IFX_SPT_INTERVAL_SYNC(6),
+
+  /// 0.02..10 s, 0.5
+  LE_IFX_SPT_INTERVAL(7),
+
+  /// 1/64 to 8 bars, 0..21, 6
+  LE_IFX_SPT_INTERVAL_NOTE(8),
+
+  /// into the next, or in and out, 0, 1; 0
+  LE_IFX_SPT_FADE(9),
+
+  /// 0.002..10 s, 0.002
+  LE_IFX_SPT_FADE_IN(10),
+
+  /// of the interval, 0..1, 0
+  LE_IFX_SPT_CROSSFADE(11),
+
+  /// 0.02..10 s, 0.04
+  LE_IFX_SPT_FADE_OUT(12),
+
+  /// to strikes, 0..1, 0.5
+  LE_IFX_SPT_SENSITIVITY(13),
+
+  /// 1
+  LE_IFX_SPT_DELAY(14),
+
+  /// seconds, a note value, sixteenths, triplet or dotted ones, 0..4; 0
+  LE_IFX_SPT_TIME_UNIT(15),
+
+  /// 0.01..3 s, 0.25
+  LE_IFX_SPT_TIME(16),
+
+  /// 1/64 to 8 bars, 0..21, 15
+  LE_IFX_SPT_TIME_NOTE(17),
+
+  /// 1..16, 3
+  LE_IFX_SPT_SIXTEENTHS(18),
+
+  /// 0..1, 0
+  LE_IFX_SPT_FEEDBACK(19),
+
+  /// high or low sound comes later, -2..2 s, 0
+  LE_IFX_SPT_TILT(20),
+
+  /// 0..0.4 s, 0
+  LE_IFX_SPT_SPRAY(21),
+
+  /// keeps both from low or high sound, -1..1, 0
+  LE_IFX_SPT_MASK(22),
+
+  /// 0..1, 0
+  LE_IFX_SPT_SPREAD(23),
+
+  /// -400..400 Hz, 0
+  LE_IFX_SPT_SHIFT(24),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DELAY_DRY_WET(25),
+
+  /// what goes in, 0..1, 1
+  LE_IFX_SPT_INPUT(26),
+
+  /// 0..3, 1
+  LE_IFX_SPT_RESOLUTION(27),
+
+  /// 0..1, 0.5
+  LE_IFX_SPT_DRY_WET(28),
+
+  /// the dry sound does not wait for the other, 0
+  LE_IFX_SPT_DRY_AT_ONCE(29),
+
+  /// 0
+  LE_IFX_SPT_DELAY_FIRST(30),
+  LE_IFX_SPT_PARAMS(31);
+
+  final int value;
+  const le_ifx_spectral_time_param(this.value);
+
+  static le_ifx_spectral_time_param fromValue(int value) => switch (value) {
+    0 => LE_IFX_SPT_ON,
+    1 => LE_IFX_SPT_FREEZER,
+    2 => LE_IFX_SPT_FREEZE,
+    3 => LE_IFX_SPT_AVOID_ONSETS,
+    4 => LE_IFX_SPT_RETRIGGER,
+    5 => LE_IFX_SPT_RETRIGGER_SYNC,
+    6 => LE_IFX_SPT_INTERVAL_SYNC,
+    7 => LE_IFX_SPT_INTERVAL,
+    8 => LE_IFX_SPT_INTERVAL_NOTE,
+    9 => LE_IFX_SPT_FADE,
+    10 => LE_IFX_SPT_FADE_IN,
+    11 => LE_IFX_SPT_CROSSFADE,
+    12 => LE_IFX_SPT_FADE_OUT,
+    13 => LE_IFX_SPT_SENSITIVITY,
+    14 => LE_IFX_SPT_DELAY,
+    15 => LE_IFX_SPT_TIME_UNIT,
+    16 => LE_IFX_SPT_TIME,
+    17 => LE_IFX_SPT_TIME_NOTE,
+    18 => LE_IFX_SPT_SIXTEENTHS,
+    19 => LE_IFX_SPT_FEEDBACK,
+    20 => LE_IFX_SPT_TILT,
+    21 => LE_IFX_SPT_SPRAY,
+    22 => LE_IFX_SPT_MASK,
+    23 => LE_IFX_SPT_SPREAD,
+    24 => LE_IFX_SPT_SHIFT,
+    25 => LE_IFX_SPT_DELAY_DRY_WET,
+    26 => LE_IFX_SPT_INPUT,
+    27 => LE_IFX_SPT_RESOLUTION,
+    28 => LE_IFX_SPT_DRY_WET,
+    29 => LE_IFX_SPT_DRY_AT_ONCE,
+    30 => LE_IFX_SPT_DELAY_FIRST,
+    31 => LE_IFX_SPT_PARAMS,
+    _ => throw ArgumentError(
+      'Unknown value for le_ifx_spectral_time_param: $value',
+    ),
   };
 }
 
@@ -11173,6 +11740,18 @@ final class le_inst_chain extends ffi.Struct {
   /// they are added: 0..4
   @ffi.Array.multi([6])
   external ffi.Array<ffi.Float> send;
+
+  /// What its instrument's modulation wheel, pressure and slide rest at,
+  /// 0..1; below 0, as those of the rack it is in, which rest at 0. A wheel or
+  /// pressure above it takes its place.
+  @ffi.Float()
+  external double modulation;
+
+  @ffi.Float()
+  external double pressure;
+
+  @ffi.Float()
+  external double slide;
 }
 
 /// A sound an effect plays, an impulse response: `frames` frames of each of
@@ -11848,6 +12427,313 @@ final class le_mix_settings extends ffi.Struct {
 
   @ffi.Array.multi([8])
   external ffi.Array<ffi.Int32> lane_count;
+}
+
+/// Plays the keys held one after another, in time with the song.
+enum le_nfx_arp_param {
+  /// the order: 0 up, 1 down, 2 up and down, 3 down and up, 4
+  /// and 5 those with the ends twice, 6 converge, 7 diverge,
+  /// 8 both, 9 the highest between, 10 and back, 11 the
+  /// lowest between, 12 and back, 13 as struck, 14 all at
+  /// once, 15 random, 16 every key once at random, 17 one
+  /// random order
+  LE_NFX_ARP_MODE(0),
+
+  /// the step it starts at, -8..8
+  LE_NFX_ARP_OFFSET(1),
+
+  /// how often it plays, 0..16; 0: on and on
+  LE_NFX_ARP_REPEATS(2),
+
+  /// 0/1: RATE, not TIME, says how long a step is
+  LE_NFX_ARP_SYNC(3),
+
+  /// 1/32 to 4 quarter notes, 0..13
+  LE_NFX_ARP_RATE(4),
+
+  /// 10..1000 ms
+  LE_NFX_ARP_TIME(5),
+
+  /// how much of a step a key lasts, 1..200 %
+  LE_NFX_ARP_GATE(6),
+
+  /// the pattern starts again: 0 never, 1 with each new key,
+  /// 2 every RESTART_BEATS
+  LE_NFX_ARP_RESTART(7),
+
+  /// a quarter note to 4 bars, 0..14
+  LE_NFX_ARP_RESTART_BEATS(8),
+
+  /// 0/1: it goes on once the keys are let go
+  LE_NFX_ARP_HOLD(9),
+
+  /// DISTANCE is in 0 semitones, 1 steps of the major scale of
+  /// KEY, 2 of the minor
+  LE_NFX_ARP_SCALE(10),
+
+  /// 0..11
+  LE_NFX_ARP_KEY(11),
+
+  /// how often it moves by DISTANCE, 0..8
+  LE_NFX_ARP_OCTAVES(12),
+
+  /// -24..24
+  LE_NFX_ARP_DISTANCE(13),
+
+  /// 0/1: velocities go to TARGET over DECAY
+  LE_NFX_ARP_VELOCITY(14),
+
+  /// 0/1: and again each time the pattern starts again
+  LE_NFX_ARP_VELOCITY_RESTART(15),
+
+  /// 10..60000 ms
+  LE_NFX_ARP_DECAY(16),
+
+  /// 0..127
+  LE_NFX_ARP_TARGET(17),
+
+  /// 0/1: random never moves a key the last of OCTAVES
+  LE_NFX_ARP_FEWER_OCTAVES(18),
+  LE_NFX_ARP_PARAMS(19);
+
+  final int value;
+  const le_nfx_arp_param(this.value);
+
+  static le_nfx_arp_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_ARP_MODE,
+    1 => LE_NFX_ARP_OFFSET,
+    2 => LE_NFX_ARP_REPEATS,
+    3 => LE_NFX_ARP_SYNC,
+    4 => LE_NFX_ARP_RATE,
+    5 => LE_NFX_ARP_TIME,
+    6 => LE_NFX_ARP_GATE,
+    7 => LE_NFX_ARP_RESTART,
+    8 => LE_NFX_ARP_RESTART_BEATS,
+    9 => LE_NFX_ARP_HOLD,
+    10 => LE_NFX_ARP_SCALE,
+    11 => LE_NFX_ARP_KEY,
+    12 => LE_NFX_ARP_OCTAVES,
+    13 => LE_NFX_ARP_DISTANCE,
+    14 => LE_NFX_ARP_VELOCITY,
+    15 => LE_NFX_ARP_VELOCITY_RESTART,
+    16 => LE_NFX_ARP_DECAY,
+    17 => LE_NFX_ARP_TARGET,
+    18 => LE_NFX_ARP_FEWER_OCTAVES,
+    19 => LE_NFX_ARP_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_arp_param: $value'),
+  };
+}
+
+/// Up to six notes with each note.
+enum le_nfx_chord_param {
+  /// semitones, -36..36; 0, or one before it: no note
+  LE_NFX_CHORD_SHIFT_1(0),
+
+  /// of the note's velocity, 0.01..2
+  LE_NFX_CHORD_VELOCITY_1(6),
+
+  /// 0..1
+  LE_NFX_CHORD_CHANCE_1(12),
+  LE_NFX_CHORD_PARAMS(18);
+
+  final int value;
+  const le_nfx_chord_param(this.value);
+
+  static le_nfx_chord_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_CHORD_SHIFT_1,
+    6 => LE_NFX_CHORD_VELOCITY_1,
+    12 => LE_NFX_CHORD_CHANCE_1,
+    18 => LE_NFX_CHORD_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_chord_param: $value'),
+  };
+}
+
+/// Gives every key the same length.
+enum le_nfx_length_param {
+  /// it plays when a key is 0 struck, 1 let go
+  LE_NFX_LENGTH_TRIGGER(0),
+
+  /// 0/1: until the first key after all were let go
+  LE_NFX_LENGTH_LATCH(1),
+
+  /// 0/1: BEATS, not TIME, says how long
+  LE_NFX_LENGTH_SYNC(2),
+
+  /// 1/16 to 1 quarter notes, 1..9; 0: no notes
+  LE_NFX_LENGTH_BEATS(3),
+
+  /// 10..60000 ms
+  LE_NFX_LENGTH_TIME(4),
+
+  /// how much of it, 1..200 %
+  LE_NFX_LENGTH_GATE(5),
+
+  /// of a key let go: its velocity then, not when it was
+  /// struck, 0..100 %
+  LE_NFX_LENGTH_BALANCE(6),
+
+  /// softer the longer it was held, 10..60000 ms; the
+  /// most: no softer
+  LE_NFX_LENGTH_DECAY(7),
+
+  /// and high keys later, -1..1
+  LE_NFX_LENGTH_KEY_SCALE(8),
+  LE_NFX_LENGTH_PARAMS(9);
+
+  final int value;
+  const le_nfx_length_param(this.value);
+
+  static le_nfx_length_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_LENGTH_TRIGGER,
+    1 => LE_NFX_LENGTH_LATCH,
+    2 => LE_NFX_LENGTH_SYNC,
+    3 => LE_NFX_LENGTH_BEATS,
+    4 => LE_NFX_LENGTH_TIME,
+    5 => LE_NFX_LENGTH_GATE,
+    6 => LE_NFX_LENGTH_BALANCE,
+    7 => LE_NFX_LENGTH_DECAY,
+    8 => LE_NFX_LENGTH_KEY_SCALE,
+    9 => LE_NFX_LENGTH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_length_param: $value'),
+  };
+}
+
+/// Moves notes by PITCH.
+enum le_nfx_pitch_param {
+  /// semitones, -128..128
+  LE_NFX_PITCH_PITCH(0),
+
+  /// 0..127
+  LE_NFX_PITCH_LOWEST(1),
+
+  /// 0..127, from the lowest
+  LE_NFX_PITCH_RANGE(2),
+
+  /// 0 plays the notes in the range only, 1 wraps what comes
+  /// out into it, 2 holds it to its ends
+  LE_NFX_PITCH_MODE(3),
+  LE_NFX_PITCH_PARAMS(4);
+
+  final int value;
+  const le_nfx_pitch_param(this.value);
+
+  static le_nfx_pitch_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_PITCH_PITCH,
+    1 => LE_NFX_PITCH_LOWEST,
+    2 => LE_NFX_PITCH_RANGE,
+    3 => LE_NFX_PITCH_MODE,
+    4 => LE_NFX_PITCH_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_pitch_param: $value'),
+  };
+}
+
+/// Moves notes by chance: by SCALE semitones times 1 to CHOICES.
+enum le_nfx_random_param {
+  /// 0..1
+  LE_NFX_RANDOM_CHANCE(0),
+
+  /// 1..24
+  LE_NFX_RANDOM_CHOICES(1),
+
+  /// 1..24
+  LE_NFX_RANDOM_SCALE(2),
+
+  /// 0 up, 1 down, 2 both
+  LE_NFX_RANDOM_SIGN(3),
+
+  /// 0/1: one after another, not by chance
+  LE_NFX_RANDOM_ALTERNATE(4),
+  LE_NFX_RANDOM_PARAMS(5);
+
+  final int value;
+  const le_nfx_random_param(this.value);
+
+  static le_nfx_random_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_RANDOM_CHANCE,
+    1 => LE_NFX_RANDOM_CHOICES,
+    2 => LE_NFX_RANDOM_SCALE,
+    3 => LE_NFX_RANDOM_SIGN,
+    4 => LE_NFX_RANDOM_ALTERNATE,
+    5 => LE_NFX_RANDOM_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_random_param: $value'),
+  };
+}
+
+/// Gives each of an octave's notes another.
+enum le_nfx_scale_param {
+  /// the key the octave starts at, 0..11
+  LE_NFX_SCALE_BASE(0),
+
+  /// semitones, -36..36
+  LE_NFX_SCALE_TRANSPOSE(1),
+
+  /// 0/1: none moves by more than 6 semitones
+  LE_NFX_SCALE_FOLD(2),
+
+  /// 0..127: the notes from here on
+  LE_NFX_SCALE_LOWEST(3),
+
+  /// 0..128: up to this many above are given another
+  LE_NFX_SCALE_RANGE(4),
+
+  /// and the notes, in semitones from the octave's start,
+  /// 0..12; -1: none
+  LE_NFX_SCALE_NOTE_0(5),
+  LE_NFX_SCALE_PARAMS(17);
+
+  final int value;
+  const le_nfx_scale_param(this.value);
+
+  static le_nfx_scale_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_SCALE_BASE,
+    1 => LE_NFX_SCALE_TRANSPOSE,
+    2 => LE_NFX_SCALE_FOLD,
+    3 => LE_NFX_SCALE_LOWEST,
+    4 => LE_NFX_SCALE_RANGE,
+    5 => LE_NFX_SCALE_NOTE_0,
+    17 => LE_NFX_SCALE_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_scale_param: $value'),
+  };
+}
+
+/// Velocities from LOWEST to LOWEST + RANGE, curved, come out from MIN_OUT to
+/// MAX_OUT.
+enum le_nfx_velocity_param {
+  /// -1..1: louder or softer throughout
+  LE_NFX_VEL_DRIVE(0),
+
+  /// -1..1: away from the middle, or towards it
+  LE_NFX_VEL_COMPAND(1),
+
+  /// 0..127: the most a velocity is off by
+  LE_NFX_VEL_RANDOM(2),
+
+  /// outside the range: 0 the nearest end, 1 no note; 2 every
+  /// note at MAX_OUT
+  LE_NFX_VEL_MODE(3),
+
+  /// 0..127, as those below
+  LE_NFX_VEL_MAX_OUT(4),
+  LE_NFX_VEL_MIN_OUT(5),
+  LE_NFX_VEL_RANGE(6),
+  LE_NFX_VEL_LOWEST(7),
+  LE_NFX_VEL_PARAMS(8);
+
+  final int value;
+  const le_nfx_velocity_param(this.value);
+
+  static le_nfx_velocity_param fromValue(int value) => switch (value) {
+    0 => LE_NFX_VEL_DRIVE,
+    1 => LE_NFX_VEL_COMPAND,
+    2 => LE_NFX_VEL_RANDOM,
+    3 => LE_NFX_VEL_MODE,
+    4 => LE_NFX_VEL_MAX_OUT,
+    5 => LE_NFX_VEL_MIN_OUT,
+    6 => LE_NFX_VEL_RANGE,
+    7 => LE_NFX_VEL_LOWEST,
+    8 => LE_NFX_VEL_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_nfx_velocity_param: $value'),
+  };
 }
 
 enum le_operator_param {

@@ -1,11 +1,11 @@
-// Fixture generator for schema 32 (not part of this commit's tree): the
-// v31_loop_quantize generator, with the pad a layer (SEG-308).
+// Fixture generator for schema 33 (not part of this commit's tree): the
+// v32_note_effects generator, with the pad a layer (SEG-308).
 //
-// The v31 generator's notes follow.
-// Fixture generator for schema 31 (not part of this commit's tree): the
-// v30_rack_chains generator, with Quantize (SEG-306): eighths at 80% by
-// default, track 2 off, track 4 on eighth triplets, all under the bypass. The
-// input trims and pairs are no longer written.
+// The v32 generator's notes follow.
+// Fixture generator for schema 32 (not part of this commit's tree): the
+// v30_rack_chains generator, with what the notes of the first chain pass
+// before its instrument, and where its expression rests (SEG-109), all
+// invented. Its Quantize settings are those of v31_loop_quantize.
 //
 // The v30 generator's notes follow.
 // Fixture generator for schema 30 (not part of this commit's tree): the
@@ -168,7 +168,6 @@ FakeSessionEngine seededEngine() {
     ..seedAnchor(1, 1)
     ..speed = le.SpeedFactor.half
     ..transposeBypass = true
-    ..loopQuantizeBypass = true
     ..seedTranspose(0, 2)
     ..seedTranspose(2, -12)
     ..seedHeard(0, 0, [
@@ -190,9 +189,9 @@ SessionRepository repoFor(le.AudioEngine engine) => SessionRepository(
 );
 
 void main() {
-  test('generate v32_layers', () async {
+  test('generate v33_layers', () async {
     await repoFor(seededEngine()).save(
-      '$out/v32_layers',
+      '$out/v33_layers',
       chains: SessionChains(
         laneChains: const [
         SessionLaneChain(channel: 0, lane: 0, encoded: laneChain0),
@@ -262,6 +261,7 @@ void main() {
         laneInputs: {(3, 0): 1, (3, 1): 33},
         laneOutputs: {(3, 0): 2},
         laneCounts: {3: 2},
+        inputSetup: SessionInputSetup(trimDb: {0: -3}, pairs: {0: 0.2}),
         outputSetup: SessionOutputSetup(level: {0: 0.8}, mono: {1: true}),
         trackLevels: {1: 0.7},
         defaultFadeDurationMs: 6000,
@@ -299,14 +299,6 @@ void main() {
         trackFollowTempoOverrides: {1: true, 3: false},
         defaultPitchMode: PitchMode.followsSpeed,
         trackPitchModeOverrides: {2: PitchMode.unchanged},
-        defaultLoopQuantize: LoopQuantize(
-          LoopQuantizeNote.eighth,
-          amount: 80,
-        ),
-        trackLoopQuantizeOverrides: {
-          1: LoopQuantize.off,
-          3: LoopQuantize(LoopQuantizeNote.eighthTriplet),
-        },
         trackNames: {0: 'Guitar', 4: 'Coro 2'},
         trackMonitorThrough: {
           1: MonitorThrough.armed,
@@ -388,6 +380,13 @@ void main() {
                       preset: 'Kick',
                       values: {'Global_Volume': 0.5},
                     ),
+                    noteEffects: [
+                      SessionSoundEffect(
+                        device: 'MidiPitcher',
+                        values: {'Pitch': -12},
+                      ),
+                    ],
+                    rests: SessionChainRests(pressure: 0.25, slide: 0.5),
                     pad: SessionChainPad(note: 36, plays: 60, choke: 1),
                     sends: [0.5],
                   ),
