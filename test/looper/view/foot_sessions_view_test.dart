@@ -503,6 +503,22 @@ void main() {
       expect(label(tester, 4), 'Effects | Delay, Reverb');
     });
 
+    testWidgets('a loop that is not whole bars gives its beats', (
+      tester,
+    ) async {
+      previewIs(
+        const SessionPreview(
+          summary: SessionSummary(id: 'b', name: 'b'),
+          tracks: [],
+          fxCount: 0,
+          sampleRate: 48000,
+          loopBeats: 7,
+        ),
+      );
+      await show(tester);
+      expect(label(tester, 2), 'Loop length | 7 beats');
+    });
+
     testWidgets('a setup with nothing in it says each of those in words', (
       tester,
     ) async {

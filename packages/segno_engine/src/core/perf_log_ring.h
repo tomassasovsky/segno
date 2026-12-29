@@ -457,12 +457,15 @@ static inline int le_log_extract(const le_command* command, le_log_command* out)
       command->code == LE_CMD_SET_LENGTH ||
       command->code == LE_CMD_SET_FOLLOW_TEMPO ||
       command->code == LE_CMD_SET_PITCH_MODE ||
+      command->code == LE_CMD_SET_LOOP_QUANTIZE ||
+      command->code == LE_CMD_LOOP_QUANTIZE_BYPASS ||
       command->code == LE_CMD_SET_MIX ||
       command->code == LE_CMD_RECORD_IMAGE ||
       command->code == LE_CMD_SET_LENGTH_PRESETS ||
       command->code == LE_CMD_RENDER_FREEZE ||
       command->code == LE_CMD_BOUNCE ||
-      command->code == LE_CMD_BOUNCE_RECOVER) return 0;
+      command->code == LE_CMD_BOUNCE_RECOVER ||
+      command->code == LE_CMD_STOP_TRACK) return 0;
   out->code = command->code;
   memcpy(&out->arg_i, &command->arg_i, 16);
   return 1;
