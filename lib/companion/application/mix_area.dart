@@ -230,7 +230,10 @@ class MixArea extends BridgeArea {
   static bool _canStop(LooperState state) =>
       state.transport.countingIn ||
       state.tracks.any(
-        (track) => track.isRunning || track.pendingLaunch != null,
+        (track) =>
+            track.isRunning ||
+            track.waitsToStart ||
+            track.pendingLaunch != null,
       );
 
   /// The highest levels since the last call.
