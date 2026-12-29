@@ -473,6 +473,18 @@ void main() {
       );
 
       blocTest<EditCubit, EditState>(
+        'has no click any more when it is stopped before the files are open',
+        build: build,
+        act: (cubit) async {
+          await open(cubit);
+          edits.opening = Completer<void>().future;
+          unawaited(cubit.playWithClick(3));
+          await cubit.stop();
+        },
+        verify: (cubit) => expect(ready(cubit).clicked, isNull),
+      );
+
+      blocTest<EditCubit, EditState>(
         'says so when a file is missing',
         setUp: () => edits.isMissingFile = true,
         build: build,

@@ -506,7 +506,9 @@ class EditCubit extends Cubit<EditState> {
 
   Future<void> stop() async {
     // Nothing else says it when the files are still being opened.
-    _emitReady((ready) => ready.copyWith(isPlaying: false));
+    _emitReady(
+      (ready) => ready.copyWith(isPlaying: false, clicked: () => null),
+    );
     await _edits.stop();
   }
 
