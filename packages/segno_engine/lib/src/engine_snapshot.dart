@@ -479,6 +479,87 @@ enum PitchMode {
       code == 1 ? PitchMode.followsSpeed : PitchMode.unchanged;
 }
 
+/// The note value Quantize moves a recorded loop's notes to (SEG-306); codes
+/// mirror the native `le_quantize_note`.
+enum LoopQuantizeNote {
+  /// The loop plays as recorded.
+  off(0),
+
+  /// Quarter notes.
+  quarter(1),
+
+  /// Eighth notes.
+  eighth(2),
+
+  /// Eighth-note triplets.
+  eighthTriplet(3),
+
+  /// Sixteenth notes.
+  sixteenth(4),
+
+  /// Sixteenth-note triplets.
+  sixteenthTriplet(5);
+
+  new(this.code);
+
+  /// The native value.
+  final int code;
+
+  /// Projects a native value; an unknown one reads [off].
+  static LoopQuantizeNote fromCode(int code) =>
+      values.firstWhere((note) => note.code == code, orElse: () => off);
+}
+
+/// A Quantize setting (SEG-306): notes move [amount] percent of the way to
+/// the nearest line of [note].
+@immutable
+class LoopQuantize {
+  /// Creates a setting.
+  const new(this.note, {this.amount = 100});
+
+  /// The loop plays as recorded.
+  static const off = LoopQuantize(LoopQuantizeNote.off);
+
+  /// The note value.
+  final LoopQuantizeNote note;
+
+  /// How far a note moves to its line, in percent: 0 to 100.
+  final int amount;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LoopQuantize && note == other.note && amount == other.amount;
+
+  @override
+  int get hashCode => Object.hash(note, amount);
+
+  @override
+  String toString() => 'LoopQuantize(${note.name}, $amount%)';
+}
+
+/// What a track with Quantize sounds (SEG-306); codes mirror the native
+/// `le_loop_quantize_state`.
+enum LoopQuantizeState {
+  /// The take as recorded: Quantize is off or bypassed, or the loop has no
+  /// beat to move notes to.
+  asPlayed(0),
+
+  /// The corrected copy for the setting in force is still to come.
+  preparing(1),
+
+  /// The corrected copy sounds.
+  corrected(2);
+
+  new(this.code);
+
+  /// The native value.
+  final int code;
+
+  /// Projects a native value; an unknown one reads [asPlayed].
+  static LoopQuantizeState fromCode(int code) =>
+      values.firstWhere((state) => state.code == code, orElse: () => asPlayed);
+}
+
 /// A track's Transpose (#1179): the pitch the player set (`stored`, -12..12
 /// semitones) and the pitch actually sounding (`effective`). `effective` is 0
 /// while the track's pitch-shifted render is pending or refused, and while
@@ -815,6 +896,8 @@ class TrackSnapshot {
     this.takeSnaps = 0,
     this.followTempoOverride,
     this.pitchModeOverride,
+    this.loopQuantizeOverride,
+    this.loopQuantizeState = LoopQuantizeState.asPlayed,
     this.pitchEffectiveCents = 0,
     this.spanFrames = 0,
     this.anchorLap = 0,
@@ -868,6 +951,8 @@ class TrackSnapshot {
       takeSnaps = 0,
       followTempoOverride = null,
       pitchModeOverride = null,
+      loopQuantizeOverride = null,
+      loopQuantizeState = LoopQuantizeState.asPlayed,
       pitchEffectiveCents = 0,
       spanFrames = 0,
       anchorLap = 0,
@@ -943,6 +1028,13 @@ class TrackSnapshot {
     pitchModeOverride: native.pitch_override < 0
         ? null
         : PitchMode.fromCode(native.pitch_override),
+    loopQuantizeOverride: native.loop_quantize < 0
+        ? null
+        : LoopQuantize(
+            LoopQuantizeNote.fromCode(native.loop_quantize),
+            amount: native.loop_quantize_amount,
+          ),
+    loopQuantizeState: LoopQuantizeState.fromCode(native.loop_quantize_state),
     pitchEffectiveCents: native.pitch_effective_cents,
     spanFrames: native.span_frames,
     anchorLap: native.anchor_lap,
@@ -989,6 +1081,13 @@ class TrackSnapshot {
   /// This track's Pitch override (#1179): null inherits
   /// [EngineSnapshot.pitchMode].
   final PitchMode? pitchModeOverride;
+
+  /// This track's Quantize setting (SEG-306): null inherits
+  /// [EngineSnapshot.loopQuantize].
+  final LoopQuantize? loopQuantizeOverride;
+
+  /// What the track sounds with its Quantize setting.
+  final LoopQuantizeState loopQuantizeState;
 
   /// The pitch a tempo retime puts on what the track sounds now, in cents
   /// (#1179): 0 at its own tempo, while the pitch bridge keeps the pitch
@@ -1231,6 +1330,8 @@ class TrackSnapshot {
           takeSnaps == other.takeSnaps &&
           followTempoOverride == other.followTempoOverride &&
           pitchModeOverride == other.pitchModeOverride &&
+          loopQuantizeOverride == other.loopQuantizeOverride &&
+          loopQuantizeState == other.loopQuantizeState &&
           pitchEffectiveCents == other.pitchEffectiveCents &&
           spanFrames == other.spanFrames &&
           anchorLap == other.anchorLap &&
@@ -1280,6 +1381,8 @@ class TrackSnapshot {
     takeSnaps,
     followTempoOverride,
     pitchModeOverride,
+    loopQuantizeOverride,
+    loopQuantizeState,
     pitchEffectiveCents,
     spanFrames,
     anchorLap,
@@ -1863,6 +1966,8 @@ class EngineSnapshot {
     this.followTempo = false,
     this.tempoFollow = TempoFollowState.free,
     this.pitchMode = PitchMode.unchanged,
+    this.loopQuantize = LoopQuantize.off,
+    this.loopQuantizeBypass = false,
     this.quantize = false,
     this.recordTimingRevision = 0,
     this.recordTimingResult = 0,
@@ -1970,6 +2075,8 @@ class EngineSnapshot {
       followTempo = false,
       tempoFollow = TempoFollowState.free,
       pitchMode = PitchMode.unchanged,
+      loopQuantize = LoopQuantize.off,
+      loopQuantizeBypass = false,
       quantize = false,
       recordTimingRevision = 0,
       recordTimingResult = 0,
@@ -2089,6 +2196,11 @@ class EngineSnapshot {
       followTempo: native.follow_tempo != 0,
       tempoFollow: TempoFollowState.fromCode(native.tempo_follow),
       pitchMode: PitchMode.fromCode(native.pitch_follows_speed),
+      loopQuantize: LoopQuantize(
+        LoopQuantizeNote.fromCode(native.loop_quantize),
+        amount: native.loop_quantize_amount,
+      ),
+      loopQuantizeBypass: native.loop_quantize_bypass != 0,
       quantize: native.quantize != 0,
       recordTimingRevision: native.record_timing_revision,
       recordTimingResult: native.record_timing_result,
@@ -2206,6 +2318,8 @@ class EngineSnapshot {
     bool? followTempo,
     TempoFollowState? tempoFollow,
     PitchMode? pitchMode,
+    LoopQuantize? loopQuantize,
+    bool? loopQuantizeBypass,
     bool? quantize,
     int? recordTimingRevision,
     int? recordTimingResult,
@@ -2310,6 +2424,8 @@ class EngineSnapshot {
     followTempo: followTempo ?? this.followTempo,
     tempoFollow: tempoFollow ?? this.tempoFollow,
     pitchMode: pitchMode ?? this.pitchMode,
+    loopQuantize: loopQuantize ?? this.loopQuantize,
+    loopQuantizeBypass: loopQuantizeBypass ?? this.loopQuantizeBypass,
     quantize: quantize ?? this.quantize,
     recordTimingRevision: recordTimingRevision ?? this.recordTimingRevision,
     recordTimingResult: recordTimingResult ?? this.recordTimingResult,
@@ -2699,6 +2815,12 @@ class EngineSnapshot {
   /// The Pitch default every track inherits (#1179).
   final PitchMode pitchMode;
 
+  /// The Quantize setting every track inherits (SEG-306).
+  final LoopQuantize loopQuantize;
+
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  final bool loopQuantizeBypass;
+
   /// The global loop-grid record quantize gate the engine holds (slice 2b):
   /// what a record press over a master waits for, together with
   /// [quantizeDiv]. Published so the effective record timing is read from
@@ -2912,6 +3034,8 @@ class EngineSnapshot {
           followTempo == other.followTempo &&
           tempoFollow == other.tempoFollow &&
           pitchMode == other.pitchMode &&
+          loopQuantize == other.loopQuantize &&
+          loopQuantizeBypass == other.loopQuantizeBypass &&
           quantize == other.quantize &&
           recordTimingRevision == other.recordTimingRevision &&
           recordTimingResult == other.recordTimingResult &&
@@ -3018,6 +3142,8 @@ class EngineSnapshot {
     followTempo,
     tempoFollow,
     pitchMode,
+    loopQuantize,
+    loopQuantizeBypass,
     quantize,
     recordTimingRevision,
     recordTimingResult,

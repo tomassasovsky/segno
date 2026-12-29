@@ -18,6 +18,8 @@ import 'package:segno_engine/segno_engine.dart'
         GridDivision,
         HistoryEntry,
         HistoryKind,
+        LoopQuantize,
+        LoopQuantizeNote,
         LooperMode,
         MonitorThrough,
         PitchMode,
@@ -215,6 +217,8 @@ class SessionSettings {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.trackLoopQuantizeOverrides = const {},
     this.trackMonitorThrough = const {},
     this.instruments = const SessionInstruments(),
     this.trackNames = const {},
@@ -292,6 +296,10 @@ class SessionSettings {
       defaultPitchMode = source.defaultPitchMode,
       trackPitchModeOverrides = Map.unmodifiable(
         source.trackPitchModeOverrides,
+      ),
+      defaultLoopQuantize = source.defaultLoopQuantize,
+      trackLoopQuantizeOverrides = Map.unmodifiable(
+        source.trackLoopQuantizeOverrides,
       ),
       trackMonitorThrough = Map.unmodifiable(source.trackMonitorThrough),
       instruments = _detachedInstruments(source.instruments),
@@ -417,6 +425,12 @@ class SessionSettings {
 
   /// Explicit Pitch choices for any track.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// The Quantize setting every track inherits (SEG-306).
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Explicit Quantize settings for any track.
+  final Map<int, LoopQuantize> trackLoopQuantizeOverrides;
 
   /// When each track's effects are heard on the inputs it records (SEG-125);
   /// a track absent here is off.
@@ -3678,6 +3692,8 @@ class SessionRepository {
       trackFollowTempoOverrides: settings.trackFollowTempoOverrides,
       defaultPitchMode: settings.defaultPitchMode,
       trackPitchModeOverrides: settings.trackPitchModeOverrides,
+      defaultLoopQuantize: settings.defaultLoopQuantize,
+      trackLoopQuantizeOverrides: settings.trackLoopQuantizeOverrides,
       trackMonitorThrough: settings.trackMonitorThrough,
       // Transforms of the takes (#1179), so the engine's, like Fade and
       // Reverse. A session without takes has none to play at a speed or to
@@ -3686,6 +3702,8 @@ class SessionRepository {
           ? SpeedFactor.normal
           : snapshot.speed.toRepo,
       transposeBypass: captured.tracks.isNotEmpty && snapshot.transposeBypass,
+      loopQuantizeBypass:
+          captured.tracks.isNotEmpty && snapshot.loopQuantizeBypass,
       clickMode: settings.clickMode,
       clickOutputMask: settings.clickMask,
       clickVolume: settings.clickVolume,

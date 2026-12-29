@@ -166,6 +166,7 @@ class SessionSettingsCoordinator {
     oneShot: _playback.oneShotOwner.durable,
     followTempo: _playback.followTempoOwner.durable,
     pitchMode: _playback.pitchModeOwner.durable,
+    loopQuantize: _playback.loopQuantizeOwner.durable,
     recordLength: _record.durableRecordLengthSnapshot,
     recordTiming: _timing.durableRecordTimingSnapshot,
     fade: _fade.owner.durable,

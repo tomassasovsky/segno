@@ -3583,6 +3583,14 @@
     "@pitchModeSettingsRecoveryTitle": {
         "description": "Persistent recovery title for a Pitch preference."
     },
+    "loopQuantizeSettingsRefusedTitle": "Quantize change was not applied",
+    "@loopQuantizeSettingsRefusedTitle": {
+        "description": "Quantize preference could not be confirmed."
+    },
+    "loopQuantizeSettingsRecoveryTitle": "Quantize settings need recovery",
+    "@loopQuantizeSettingsRecoveryTitle": {
+        "description": "Persistent recovery title for a Quantize preference."
+    },
     "decaySettingsRefusedTitle": "Decay change was not applied",
     "@decaySettingsRefusedTitle": {
         "description": "Toast title after a decay setting is refused."

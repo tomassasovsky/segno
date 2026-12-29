@@ -658,11 +658,16 @@ void main() {
 }
 
 /// The Audio & tempo owners' restored defaults (#1179): Follow on, Pitch
-/// unchanged, ready beside the others once their stored keys are read.
+/// unchanged, Quantize off, ready beside the others once their stored keys
+/// are read.
 PlaybackOptions _withAudioTempo(PlaybackOptions options) => options.copyWith(
   followTempo: InheritSnapshot(defaultValue: true, trackOverrides: const {}),
   pitchMode: InheritSnapshot(
     defaultValue: PitchMode.unchanged,
+    trackOverrides: const {},
+  ),
+  loopQuantize: InheritSnapshot(
+    defaultValue: LoopQuantize.off,
     trackOverrides: const {},
   ),
 );

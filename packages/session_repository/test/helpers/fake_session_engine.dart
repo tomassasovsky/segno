@@ -148,6 +148,9 @@ class FakeSessionEngine
   SpeedFactor speed = SpeedFactor.normal;
   bool transposeBypass = false;
 
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  bool loopQuantizeBypass = false;
+
   /// The session-level crowned primary track reported by [snapshot] (B5c,
   /// D18); `-1` = none.
   int primaryTrack = -1;
@@ -342,6 +345,7 @@ class FakeSessionEngine
     looperMode: looperMode,
     speed: speed,
     transposeBypass: transposeBypass,
+    loopQuantizeBypass: loopQuantizeBypass,
     primaryTrack: primaryTrack,
     quantize: quantize,
     overdubFeedback: overdubFeedback,
@@ -768,6 +772,14 @@ class FakeSessionEngine
 
   @override
   RequestAdmission setPitchMode({int? channel, PitchMode? mode}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
       (result: EngineResult.invalid, request: 0);
 
   @override

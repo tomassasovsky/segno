@@ -184,8 +184,8 @@ class _OneShotOwner extends Fake
   );
 }
 
-class _InheritOwner<T extends Object> extends Fake
-    implements SettingsOwner<InheritSnapshot<T>, bool?> {
+class _InheritOwner<T extends Object, S extends Object> extends Fake
+    implements SettingsOwner<InheritSnapshot<T>, S?> {
   new(this.durable);
 
   @override
@@ -214,6 +214,15 @@ class _PlaybackOwner extends Fake implements PlaybackSettings {
       _InheritOwner(
         InheritSnapshot(
           defaultValue: PitchMode.unchanged,
+          trackOverrides: const {},
+        ),
+      );
+
+  @override
+  final SettingsOwner<InheritSnapshot<LoopQuantize>, int?> loopQuantizeOwner =
+      _InheritOwner(
+        InheritSnapshot(
+          defaultValue: LoopQuantize.off,
           trackOverrides: const {},
         ),
       );

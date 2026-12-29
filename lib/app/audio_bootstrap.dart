@@ -59,6 +59,9 @@ Future<AutoStartResult> tryAutoStartEngine({
   await _stageOrLog(
     PitchModeFamily(repository: repository, settings: settings),
   );
+  await _stageOrLog(
+    LoopQuantizeFamily(repository: repository, settings: settings),
+  );
 
   // Mode and every track length form one startup image, staged before audio
   // opens like the families above.
@@ -295,6 +298,12 @@ Future<AutoStartResult> _tryAutoStartEngine({
   if (!startupPitch.isOk) {
     AppLog.error(
       'audio auto-start: Pitch replay unconfirmed ${startupPitch.name}',
+    );
+  }
+  final startupQuantize = await repository.settleLoopQuantize();
+  if (!startupQuantize.isOk) {
+    AppLog.error(
+      'audio auto-start: Quantize replay unconfirmed ${startupQuantize.name}',
     );
   }
   final startupTiming = await repository.settleRecordTimingSettings();
@@ -645,6 +654,12 @@ Future<bool> _firstRunAutoStart({
   if (!startupPitch.isOk) {
     AppLog.error(
       'audio first-run: Pitch replay unconfirmed ${startupPitch.name}',
+    );
+  }
+  final startupQuantize = await repository.settleLoopQuantize();
+  if (!startupQuantize.isOk) {
+    AppLog.error(
+      'audio first-run: Quantize replay unconfirmed ${startupQuantize.name}',
     );
   }
   final startupTiming = await repository.settleRecordTimingSettings();

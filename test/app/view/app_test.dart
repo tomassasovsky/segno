@@ -2599,8 +2599,8 @@ void main() {
               AppNoticeId.recordTimingSettings,
               () => timing.owner.ready,
             ),
-            // Follow tempo and Pitch read as null until their owner is
-            // ready.
+            // Follow tempo, Pitch and Quantize read as null until their owner
+            // is ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
               () => playback.state.followTempo != null,
@@ -2608,6 +2608,10 @@ void main() {
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
               () => playback.state.pitchMode != null,
+            ),
+            OwnedSetting.loopQuantize => (
+              AppNoticeId.loopQuantizeSettings,
+              () => playback.state.loopQuantize != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2621,7 +2625,9 @@ void main() {
             ..publishRecordStartCommands = key != OwnedSetting.recordStart
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
-                key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
+                key == OwnedSetting.followTempo ||
+                    key == OwnedSetting.pitchMode ||
+                    key == OwnedSetting.loopQuantize
                 ? le.EngineResult.invalid
                 : le.EngineResult.ok
             ..commandsAreSettled = false;
@@ -2645,6 +2651,10 @@ void main() {
             ),
             OwnedSetting.pitchMode => playback.setPitchMode(
               mode: PitchMode.followsSpeed,
+              channel: 2,
+            ),
+            OwnedSetting.loopQuantize => playback.setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth),
               channel: 2,
             ),
             OwnedSetting.decay ||

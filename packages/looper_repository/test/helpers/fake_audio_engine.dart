@@ -394,8 +394,8 @@ class FakeAudioEngine
     installedTransposes[channel] = semitones;
   });
 
-  /// What the Follow tempo and Pitch settings admit and the receipt each
-  /// answers later (#1179), and every admitted call, in order.
+  /// What the Follow tempo, Pitch and Quantize settings admit and the receipt
+  /// each answers later (#1179), and every admitted call, in order.
   EngineResult settingAdmission = EngineResult.ok;
   EngineResult settingResult = EngineResult.ok;
   final List<({String kind, int? channel, Object? value})> settingCalls = [];
@@ -415,6 +415,14 @@ class FakeAudioEngine
   @override
   RequestAdmission setPitchMode({int? channel, PitchMode? mode}) =>
       _admitSetting('pitch', channel, mode);
+
+  @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      _admitSetting('quantize', channel, value);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      _admitSetting('quantizeBypass', null, bypassed);
 
   @override
   RequestAdmission setTransposeBypass({required bool bypassed}) =>
@@ -2612,6 +2620,8 @@ class _LengthSnapshot extends EngineSnapshot {
         followTempo: source.followTempo,
         tempoFollow: source.tempoFollow,
         pitchMode: source.pitchMode,
+        loopQuantize: source.loopQuantize,
+        loopQuantizeBypass: source.loopQuantizeBypass,
         quantize: engine.lastQuantize ?? source.quantize,
         recordTimingRevision: engine.recordTimingRevision,
         recordTimingResult: engine.recordTimingResult,
@@ -2643,6 +2653,8 @@ class _LengthTrack extends TrackSnapshot {
         transpose: source.transpose,
         followTempoOverride: source.followTempoOverride,
         pitchModeOverride: source.pitchModeOverride,
+        loopQuantizeOverride: source.loopQuantizeOverride,
+        loopQuantizeState: source.loopQuantizeState,
         pitchEffectiveCents: source.pitchEffectiveCents,
         spanFrames: source.spanFrames,
         anchorLap: source.anchorLap,

@@ -102,6 +102,8 @@ void main() {
         .thenAnswer((_) => const Stream<EngineResult>.empty());
     when(() => repository.pitchModeFailures)
         .thenAnswer((_) => const Stream<EngineResult>.empty());
+    when(() => repository.loopQuantizeFailures)
+        .thenAnswer((_) => const Stream<EngineResult>.empty());
     when(() => repository.settleOneShot())
         .thenAnswer((_) async => EngineResult.ok);
     when(() => repository.oneShotRestartIntent).thenAnswer(
