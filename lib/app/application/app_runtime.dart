@@ -244,7 +244,10 @@ class AppRuntime {
       controls: sessions.controls,
       guards: guards,
     );
-    backingView = BackingCubit(player: backingPlayer);
+    backingView = BackingCubit(
+      player: backingPlayer,
+      sessionBlocked: () => fxPersistence.sessionTransitionActive,
+    );
     backingMixView = BackingMixCubit(settings: backingSettings);
   }
 
