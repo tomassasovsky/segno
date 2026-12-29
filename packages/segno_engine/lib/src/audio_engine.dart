@@ -467,12 +467,37 @@ abstract interface class LooperTransport {
   /// to a following track's pitch. Admitted like [setFollowTempo].
   RequestAdmission setPitchMode({int? channel, PitchMode? mode});
 
+  /// Sets the Quantize default ([channel] null, [value] required) or track
+  /// [channel]'s own ([value] null inherits), SEG-306: the notes of a recorded
+  /// loop move onto the beat, the take kept. A corrected copy is rendered in
+  /// the background and [TrackSnapshot.loopQuantizeState] says when it sounds.
+  /// Admitted like [setFollowTempo]; [EngineResult.invalid] also for an amount
+  /// outside 0 to 100.
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value});
+
+  /// Plays every track as recorded, its Quantize setting kept, or corrected
+  /// again (SEG-306).
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed});
+
   /// Consumes a completed Fade, Reverse, Speed, Transpose, length, Follow
-  /// tempo or Pitch callback result; null means still pending.
+  /// tempo, Pitch or Quantize callback result; null means still pending.
   EngineResult? readRequestResult(int request);
 
   /// Halts track [channel]'s playback, retaining the loop buffer.
   EngineResult stopTrack({int channel = 0});
+
+  /// Stops track [channel] alone (SEG-201): now, at the end of its pass, or
+  /// after fading out over [fadeSeconds]. The track's own Fade comes back
+  /// once it is silent. A second call while the stop waits stops it now, and
+  /// [play] calls the stop off. A capture ends first, on its record-timing
+  /// grid when it has one. With [all] every track that runs when the stop
+  /// lands stops with it, as with Sync's running primary track.
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  });
 
   /// The Rec-mode Stop's mute (#1773): the next mute of each of track
   /// [channel]'s lanes, when it lands on the stopped track and the lane was
@@ -486,8 +511,10 @@ abstract interface class LooperTransport {
   /// fit, so the caller refuses the whole Stop instead of applying half.
   EngineResult spareTail({int channel = 0, int following = 0});
 
-  /// Resumes playback of track [channel].
-  EngineResult play({int channel = 0});
+  /// Resumes playback of track [channel]. With [aligned] the track plays from
+  /// its own beginning, and waits for the shared loop's next top while that
+  /// loop runs (SEG-201); a second call while it waits calls the start off.
+  EngineResult play({int channel = 0, bool aligned = false});
 
   /// Erases track [channel] (and resets the master loop if all tracks empty).
   ///
@@ -623,7 +650,9 @@ abstract interface class LooperTransport {
   EngineResult finalizeTake({required int channel});
 
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-  /// with a record press continues into overdub instead of playback.
+  /// with a record press continues into overdub instead of playback. A take
+  /// whose length is already set plays: a later take in Multi, or a primary
+  /// recorded again beside another loop.
   EngineResult setRecDub({required bool enabled});
 
   /// Sets whether a free first take's close snaps to the take's own beat
@@ -2118,6 +2147,20 @@ abstract interface class InstrumentHost {
   EngineResult setImpulseSamples({
     required int slot,
     required List<ImpulseSample> samples,
+  });
+
+  /// Hands [slot] the [chains] its rack plays, at most [kRackChainsMax]: a
+  /// slot whose device is [InstrumentDevice.rack] plays them from the next
+  /// block, those before fading out; none plays nothing. Everything in them
+  /// is copied on the calling thread. The slot keeps them until others are
+  /// handed over, whatever device it plays meanwhile.
+  /// [EngineResult.invalid] for another slot or a chain the engine does not
+  /// take ([InstrumentRackChain.isValid]; one in a rack that is not before
+  /// it), [EngineResult.capacity] when memory runs out (nothing changed),
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]

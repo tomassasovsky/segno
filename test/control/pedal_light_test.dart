@@ -25,7 +25,8 @@ enum _Drives {
 }
 
 /// A pedal lights for the first of its Press and Hold with something to
-/// switch: full when that is on, dim when it is off, dark with neither.
+/// switch: full when that is on, dim when it is off, dark with neither. In
+/// Custom a Press that acts once is full whatever the Hold is.
 void main() {
   late InstrumentsRig rig;
   late InstrumentsControl control;
@@ -89,6 +90,7 @@ void main() {
     Future<void> Function(PedalButton button, _Drives press, _Drives hold)
     assign, {
     bool Function(PedalButton button, _Drives press)? canHold,
+    bool? once,
   }) async {
     for (final button in buttons) {
       for (final press in _Drives.values) {
@@ -98,7 +100,9 @@ void main() {
           await pump();
           expectLight(
             button,
-            press.reads ?? hold.reads,
+            press == _Drives.nothing && once != null
+                ? once
+                : press.reads ?? hold.reads,
             '$mode ${button.name}, Press ${press.name}, Hold ${hold.name}',
           );
         }
@@ -220,6 +224,7 @@ void main() {
           pair: ControlGesturePair(press: action(press), hold: action(hold)),
         ),
       ),
+      once: true,
     );
   });
 

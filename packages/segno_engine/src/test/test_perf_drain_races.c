@@ -13,6 +13,8 @@
  * that the drain seals and opens many of them mid-take, then checks that
  * every frame landed in a sealed part whose header sizes match its file.
  *
+ * It also races Track start and Track stop (SEG-201) against the callback.
+ *
  * It runs in the plain native suite (the functional check) and in the
  * native-tests-tsan job (NATIVE_TESTS_ONLY=races, -fsanitize=thread).
  */
@@ -222,6 +224,82 @@ static void drop_race(double fps, int run) {
   g_engine = NULL;
 }
 
+/* ---- Track start and Track stop (SEG-201) against the callback ---- */
+
+static _Atomic int g_waits_done;
+
+static void* waits_audio_thread(void* arg) {
+  (void)arg;
+  float in[RACE_BLOCK * 2] = {0};
+  float out[RACE_BLOCK * 2];
+  while (!atomic_load(&g_waits_done)) {
+    le_engine_process(g_engine, out, in, RACE_BLOCK);
+  }
+  return NULL;
+}
+
+/* Every press that starts, stops or calls off a wait, and the reads of what
+ * waits, while the callback lands them. A full ring refuses a press, which is
+ * no failure here. */
+static void test_track_waits_against_the_callback(void) {
+  printf("test_track_waits_against_the_callback\n");
+  static float pcm[9600];
+  for (int i = 0; i < 9600; ++i) pcm[i] = (float)(i % 100) * 0.001f;
+  g_engine = le_engine_create();
+  CHECK(le_engine_configure(g_engine, 48000, 2, 2, 48000) == LE_OK);
+  /* Sync takes a track of two loops, and its primary stops the others. */
+  float out[RACE_BLOCK * 2];
+  float in[RACE_BLOCK * 2] = {0};
+  CHECK(le_engine_set_looper_mode(g_engine, LE_LOOPER_MODE_SYNC) == LE_OK);
+  le_engine_process(g_engine, out, in, RACE_BLOCK);
+  for (int c = 0; c < 3; ++c) {
+    CHECK(le_engine_import_track(g_engine, c, pcm, 4800 * (c % 2 + 1)) ==
+          LE_OK);
+  }
+  CHECK(le_engine_commit_session(g_engine, 4800, 0) == LE_OK);
+  for (int c = 0; c < 3; ++c) CHECK(le_engine_play(g_engine, c) == LE_OK);
+  atomic_store(&g_waits_done, 0);
+  pthread_t audio;
+  pthread_create(&audio, NULL, waits_audio_thread, NULL);
+  int seen = 0;
+  for (int i = 0; i < 4000; ++i) {
+    const int32_t c = i % 3;
+    uint64_t id;
+    switch (i % 11) {
+      case 0: (void)le_engine_stop_track_when(g_engine, c, LE_STOP_END, 0, 0);
+        break;
+      case 1: (void)le_engine_play_aligned(g_engine, c); break;
+      case 2:
+        (void)le_engine_stop_track_when(g_engine, c, LE_STOP_FADE, 0.02f,
+                                        i % 5 == 0);
+        break;
+      case 3: (void)le_engine_play_aligned(g_engine, (c + 1) % 3); break;
+      case 4: (void)le_engine_stop_track_when(g_engine, c, LE_STOP_NOW, 0, 0);
+        break;
+      case 5: (void)le_engine_play(g_engine, c); break;
+      case 6: (void)le_engine_cancel_arm(g_engine, c); break;
+      case 7: (void)le_engine_toggle_fade(g_engine, c, 0.02f, &id); break;
+      case 8: (void)le_engine_stop_record_control(g_engine, c); break;
+      case 9: (void)le_engine_stop_track(g_engine, c); break;
+      default: (void)le_engine_play_aligned(g_engine, c); break;
+    }
+    for (int32_t t = 0; t < 3; ++t) {
+      le_track_snapshot s;
+      le_engine_get_track(g_engine, t, &s);
+      CHECK(s.transport_wait >= LE_TRACK_WAIT_NONE &&
+            s.transport_wait <= LE_TRACK_WAIT_FADE);
+      CHECK(s.transport_wait_progress >= 0.0f &&
+            s.transport_wait_progress < 1.0f);
+      seen += s.transport_wait != LE_TRACK_WAIT_NONE;
+    }
+    if (i % 20 == 0) sleep_ms(1);
+  }
+  atomic_store(&g_waits_done, 1);
+  pthread_join(audio, NULL);
+  CHECK(seen > 0);
+  le_engine_destroy(g_engine);
+}
+
 int main(void) {
   char dir[512];
   const char* tmp = getenv("TMPDIR");
@@ -278,6 +356,7 @@ int main(void) {
   for (int r = 0; r < (int)(sizeof(rates) / sizeof(rates[0])); ++r) {
     drop_race(rates[r], r);
   }
+  test_track_waits_against_the_callback();
   if (g_failures == 0) printf("ALL PASSED\n");
   return g_failures == 0 ? 0 : 1;
 }

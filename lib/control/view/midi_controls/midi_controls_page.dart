@@ -277,10 +277,10 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                   ),
                   incoming: MidiIncomingPanel(
                     messages: control.state.midiEdit?.incoming ?? const [],
-                    clockBpm: context.select<LooperBloc, int?>((bloc) {
+                    clockBpm: context.select<LooperBloc, double?>((bloc) {
                       final transport = bloc.state.transport;
                       return transport.tempoSource == TempoSource.external
-                          ? transport.tempoBpm.round()
+                          ? transport.tempoBpm
                           : null;
                     }),
                   ),

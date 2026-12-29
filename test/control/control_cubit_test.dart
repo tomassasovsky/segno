@@ -281,6 +281,7 @@ void main() {
       when(() => looper.mixSettingsSettled).thenReturn(true);
 
       when(() => looper.mixRecoveryRequired).thenReturn(false);
+      when(() => looper.recordingInputsLocked(any())).thenReturn(false);
 
       when(() => looper.mixSettingsFailures)
           .thenAnswer((_) => const Stream.empty());
@@ -2901,8 +2902,8 @@ void main() {
         },
       );
 
-      test('a pedal is dim while what it switches is off, and dark when it '
-          'has nothing to switch', () async {
+      test('a pedal is on for something it does once, dim while what it '
+          'switches is off, and dark with nothing to switch', () async {
         Future<PedalStateFrame> frameFor(
           ControlGesturePair pair, [
           Track track = const Track(
@@ -2933,26 +2934,34 @@ void main() {
             switches,
             reason: operation.name,
           );
-          expect(recorded.isOn(PedalButton.track1), isFalse);
+          expect(recorded.isOn(PedalButton.track1), !switches);
           final empty = await frameFor(pair, const Track());
           expect(
             empty.isLit(PedalButton.track1),
-            isFalse,
+            !switches,
             reason: '${operation.name} on an empty track',
           );
         }
-        for (final (action, dim) in const [
-          (CommandAction(ControlCommand.stop), false),
-          (CommandAction(ControlCommand.undo), false),
-          (CommandAction(ControlCommand.tapTempo), false),
-          (CommandAction(ControlCommand.recordPerformance), true),
-          (ModeAction(InteractionMode.fade), false),
-          (SelectTrackAction(1), false),
-          (UnavailableAction('future:thing'), false),
+        for (final (action, on) in const <(ControlAction, bool?)>[
+          (CommandAction(ControlCommand.stop), true),
+          (CommandAction(ControlCommand.undo), true),
+          (CommandAction(ControlCommand.tapTempo), true),
+          (CommandAction(ControlCommand.recordPerformance), false),
+          (ModeAction(InteractionMode.fade), true),
+          (SelectTrackAction(1), null),
+          (UnavailableAction('future:thing'), null),
         ]) {
           final frame = await frameFor(ControlGesturePair(press: action));
-          expect(frame.isDim(PedalButton.track1), dim, reason: action.key);
-          expect(frame.isOn(PedalButton.track1), isFalse, reason: action.key);
+          expect(
+            frame.isDim(PedalButton.track1),
+            on == false,
+            reason: action.key,
+          );
+          expect(
+            frame.isOn(PedalButton.track1),
+            on ?? false,
+            reason: action.key,
+          );
         }
         final half = await frameFor(
           const ControlGesturePair(
@@ -3024,7 +3033,8 @@ void main() {
         expect(transport.lastFrame!.isOn(PedalButton.track1), isFalse);
       });
 
-      test('a Press with no on and off leaves the light to the Hold', () async {
+      test('a Press that acts once keeps its light on whatever the Hold '
+          'switches', () async {
         await assign(
           PedalButton.track1,
           const ControlGesturePair(
@@ -3044,7 +3054,7 @@ void main() {
           ]),
         );
         await pumpEventQueue();
-        expect(transport.lastFrame!.isDim(PedalButton.track1), isTrue);
+        expect(transport.lastFrame!.isOn(PedalButton.track1), isTrue);
       });
 
       test('a refused Custom Record/Play goes dark again', () async {
@@ -3068,7 +3078,7 @@ void main() {
         expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
       });
 
-      test('a refused Custom Clear All goes dark again', () async {
+      test('a refused Custom Clear All goes back to its own light', () async {
         await assign(
           PedalButton.stop,
           const ControlGesturePair(
@@ -3089,7 +3099,10 @@ void main() {
         expect(transport.lastFrame?.colorFor(PedalButton.stop), ledWhite);
         transport.press(PedalButton.stop, down: false);
         await pumpEventQueue();
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+        expect(
+          transport.lastFrame?.colorFor(PedalButton.stop),
+          const PedalColours().of(PedalButton.stop),
+        );
       });
 
       test(

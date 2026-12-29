@@ -954,6 +954,30 @@ static inline void le_pan_gains(float pan, float* gl, float* gr) {
   *gr = pan < 0.0f ? far : 1.0f;
 }
 
+/* The Quantize correction a source render carries (SEG-306): the setting, and
+ * the grid whose lines the notes move to. All zero is as played. */
+typedef struct le_loop_quant {
+  int32_t set;   /* le_loop_quant_pack: the note value and the amount */
+  int32_t beats; /* denominator notes in `span` frames */
+  int32_t span;
+  int32_t ts_num, ts_den;
+  int32_t once; /* played once: its end does not run into its start */
+} le_loop_quant;
+
+/* A Quantize setting in one word, so both halves are always one setting's. */
+static inline int32_t le_loop_quant_pack(int32_t note, int32_t percent) {
+  return note | percent << 8;
+}
+static inline int32_t le_loop_quant_note(int32_t set) { return set & 0xff; }
+static inline int32_t le_loop_quant_percent(int32_t set) { return set >> 8; }
+
+static inline int le_loop_quant_same(const le_loop_quant* a,
+                                     const le_loop_quant* b) {
+  return a->set == b->set && a->beats == b->beats && a->span == b->span &&
+         a->ts_num == b->ts_num && a->ts_den == b->ts_den &&
+         a->once == b->once;
+}
+
 /* One rendered Loop-stage wet-cache entry (FX v3 part 2): a lane's full loop,
  * pre-rendered through its record-route chain at the volume baked into the key,
  * as INTERLEAVED STEREO floats (chains decorrelate a mono source, so entries
@@ -981,6 +1005,7 @@ typedef struct le_wet_entry {
   int32_t kind;
   int32_t semitones;
   int32_t out_len;
+  le_loop_quant quant; /* the notes a source render moved (SEG-306) */
   /* A source render of a lane whose slot holds a heard image (#1713): 3,
    * its pcm the clean take's render then the image's two planes', each
    * out_len frames; otherwise 0 (the clean take's alone). */
@@ -1004,18 +1029,20 @@ typedef struct le_wet_entry {
 static inline int le_wet_entry_key_matches_kind(
     const le_wet_entry* ent, uint32_t audio_rev, uint64_t chain_fp,
     uint32_t vol_bits, int32_t len, int32_t kind, int32_t semitones,
-    int32_t out_len) {
-  return ent->audio_rev == audio_rev && ent->chain_fp == chain_fp &&
+    int32_t out_len, const le_loop_quant* quant) {
+  return le_loop_quant_same(&ent->quant, quant) &&
+         ent->audio_rev == audio_rev && ent->chain_fp == chain_fp &&
          ent->vol_bits == vol_bits && ent->len == len && ent->kind == kind &&
          ent->semitones == semitones && ent->out_len == out_len;
 }
-/* A Pre print's key: kind 0, no shift, its own length. */
+/* A Pre print's key: kind 0, no shift, its own length, as played. */
 static inline int le_wet_entry_key_matches(const le_wet_entry* ent,
                                            uint32_t audio_rev,
                                            uint64_t chain_fp,
                                            uint32_t vol_bits, int32_t len) {
+  const le_loop_quant none = {0};
   return le_wet_entry_key_matches_kind(ent, audio_rev, chain_fp, vol_bits, len,
-                                       0, 0, len);
+                                       0, 0, len, &none);
 }
 
 /* How far a stretch render's length may sit from the span it plays over and
@@ -1035,16 +1062,18 @@ static inline int le_src_len_within(int32_t have, int32_t want) {
 /* A source render's key (kind 1, E8): chain and volume fixed at 0, keyed on
  * the track's content key (le_track.a_src_key).
  * Whether source render `ent` serves a track whose content key, take length
- * and pitch are key / len / semitones and whose wanted render length is
- * `want_out` (len: no stretch; the span: pitch kept across a retime). The
- * one key predicate, with a stretch within the tolerance. A span within the
- * tolerance of the take already wants the take's own length
- * (le_track_want_out), which the plain render matches exactly. */
+ * and pitch are key / len / semitones, whose notes Quantize moves as `quant`
+ * says, and whose wanted render length is `want_out` (len: no stretch; the
+ * span: pitch kept across a retime). The one key predicate, with a stretch
+ * within the tolerance. A span within the tolerance of the take already wants
+ * the take's own length (le_track_want_out), which the plain render matches
+ * exactly. */
 static inline int le_src_entry_fits(const le_wet_entry* ent, uint32_t key,
                                     int32_t len, int32_t semitones,
+                                    const le_loop_quant* quant,
                                     int32_t want_out, int need_planes) {
   if (!le_wet_entry_key_matches_kind(ent, key, 0, 0, len, 1, semitones,
-                                     ent->out_len)) {
+                                     ent->out_len, quant)) {
     return 0;
   }
   /* [need_planes]: only a render that carries the lane's heard image too
@@ -2300,6 +2329,11 @@ typedef struct le_track {
    * its head (0 = its own length), so a change is logged exactly once. */
   int32_t follow_override;
   _Atomic int32_t a_follow_override;
+  /* Quantize (SEG-306): this track's own setting (le_loop_quant_pack; -1
+   * inherits the default), callback-owned; and whether it was moving notes at
+   * the last block, so no print of the take as played engages. */
+  _Atomic int32_t a_loop_quantize;
+  int32_t quant_on;
   int32_t log_play_len;
   /* The shared-clock length the take was laid down against (0: the current
    * one), callback-owned and published for control's punch-in guard. A
@@ -2984,6 +3018,39 @@ typedef struct le_clock_send {
   uint32_t thru_begun; /* the last number given to a port's a_thru */
 } le_clock_send;
 
+/* What waits (SEG-201, engine_track_wait.inc). GRID: a stop that waits for a
+ * capture's armed end, and then does `when`. */
+enum {
+  LE_WAIT_NONE = 0,
+  LE_WAIT_START,
+  LE_WAIT_END,
+  LE_WAIT_FADE,
+  LE_WAIT_GRID,
+};
+typedef struct le_wait {
+  int32_t kind;
+  int32_t when; /* GRID: a le_stop_when, and its fade-out's time */
+  float seconds;
+  int64_t elapsed, total; /* frames waited; FADE: the whole fade-out */
+} le_wait;
+typedef struct le_track_wait {
+  le_wait w;
+  int32_t alone;    /* stopped while others ran: le_unpark_stopped skips it */
+  int32_t from_top; /* its next start is from its own beginning */
+  /* A stop's fade-out drives le_track::fade; the track's own Fade is kept
+   * here until the track is silent. `fading` while a stop waits on it. */
+  int32_t fade_kept, fading;
+  le_fade keep;
+  _Atomic uint32_t a_wait; /* published: progress (24 bits) << 8 | le_track_transport_wait */
+} le_track_wait;
+/* The stop of the whole rig. */
+typedef struct le_stop_all {
+  le_wait w;
+  int32_t lead;    /* the track it was asked on */
+  int32_t follow;  /* END: the track whose pass it plays out */
+  uint32_t spared; /* the tracks a press called it off for */
+} le_stop_all;
+
 struct le_engine {
   /* The device backend driving the lifecycle (le_select_backend's choice),
    * remembered so le_engine_stop / le_engine_destroy release the device through
@@ -3382,7 +3449,8 @@ struct le_engine {
    * says the request is a Record (its arm waits on the target with
    * pending_trigger 3) rather than a Play. song_elapsed counts the frames
    * the source has sounded with a length since; song_edge latches that
-   * Band's source has reached its lap end. One packed word publishes the
+   * Band's source has reached its lap end, and 2 that it stopped there: the
+   * loop then runs on to the top alone. One packed word publishes the
    * request: bits 0..6 target + 1 (0 = none), bit 7 the Record kind, upper
    * 24 bits the fraction played, so a reader never pairs one request's
    * target with another's kind or progress. */
@@ -3447,6 +3515,10 @@ struct le_engine {
    * (le_tempo_latch) clears retime_len. */
   int32_t follow_tempo;
   _Atomic int32_t a_follow_tempo;
+  /* Quantize (SEG-306): the default every track inherits
+   * (le_loop_quant_pack), and 1 while all play as played. The callback's. */
+  _Atomic int32_t a_loop_quantize;
+  _Atomic int32_t a_loop_quantize_bypass;
   /* The Pitch default every track inherits (#1179 Part 4a-ii): 0 Unchanged
    * (the plan's default), 1 Follows speed. */
   int32_t pitch_follows;
@@ -3878,7 +3950,8 @@ struct le_engine {
 
   /* When `rec_dub` is set, finalizing a recording with a record (second) press
    * continues into overdub instead of playback (the second-press "rec/dub"
-   * mode). A stop still ends in playback/stopped. Independently of this flag, a
+   * mode), except on a take whose length is set (le_press_end_state). A stop still
+   * ends in playback/stopped. Independently of this flag, a
    * track recorded over an existing master that auto-finishes (reaches its loop
    * length with no press) always continues into overdub, so layering stays live
    * rather than auto-stopping to playback the moment the loop completes.
@@ -4254,6 +4327,15 @@ struct le_engine {
    * (le_fx_monitor_job), which a live track's job waits for. */
   le_live live;
   _Atomic uint32_t a_mon_done[LE_MAX_MONITORED_INPUTS];
+  /* Track start and Track stop (SEG-201, engine_track_wait.inc), at the end
+   * so no field the mixer reads moves. waits has a bit for each track with a
+   * wait and one for stop_all, start_waits for the tracks whose Play waits:
+   * the shared clock runs on to the top for them. Callback-owned but for
+   * a_wait. */
+  uint32_t waits, start_waits;
+  uint32_t stops_landed; /* stopped on their own since le_stops_settle */
+  le_stop_all stop_all;
+  le_track_wait wait[LE_MAX_TRACKS];
   /* Four chunk maps (LE_DUB_CHUNK) per track in one block, allocated for the
    * longest loop at configure and cleared by the callback as it takes one into
    * use. Two belong to the undo layers in flight, and each track points to
@@ -4560,6 +4642,34 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
+/* How track [t]'s notes are to be moved now (SEG-306): all zero to play it as
+ * recorded, which it does with Quantize off or bypassed, in Free and Song,
+ * where a track runs on its own length, and without a beat grid. The grid is
+ * the one of the clock the take was laid down against, so a retime moves no
+ * line. From the published fields, for the callback and control alike. */
+static inline le_loop_quant le_track_want_quant(le_engine* e, le_track* t) {
+  const le_loop_quant none = {0};
+  const int32_t own = load_i32(&t->a_loop_quantize);
+  const int32_t set = own >= 0 ? own : load_i32(&e->a_loop_quantize);
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  const int32_t laid = load_i32(&t->a_span_clock);
+  const le_loop_quant q = {set,
+                           load_i32(&e->a_loop_beats),
+                           laid > 0 ? laid : load_i32(&e->a_master_len),
+                           load_i32(&e->a_ts_num),
+                           load_i32(&e->a_ts_den),
+                           load_i32(&t->a_one_shot) != 0};
+  if (le_loop_quant_note(set) == LE_QUANTIZE_OFF ||
+      le_loop_quant_percent(set) == 0 ||
+      load_i32(&e->a_loop_quantize_bypass) ||
+      mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG ||
+      q.beats <= 0 || q.span <= 0 || q.ts_num <= 0 || q.ts_den <= 0 ||
+      load_i32(&t->lanes[0].a_len) <= 0) {
+    return none;
+  }
+  return q;
+}
+
 /* The fixed multiple a later take records to, 0 for Auto. In Multi every
  * track is one master loop long (song-mode-spec.md: "locked to the same
  * length"), so every later take records as an explicit ×1: it finishes by
@@ -4669,6 +4779,27 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
   return load_i32(&e->a_primary_track) == ch;
+}
+
+/* Whether the running take on channel [ch] has its length already, whatever
+ * is played: a later take in Multi, or a primary recorded again beside
+ * another loop (finalize_new_track's one-base-loop rule, whose guard on a
+ * take already longer this repeats). */
+static inline int le_take_length_is_set(le_engine* e, int32_t ch) {
+  if (e->clock.length <= 0) return 0;
+  if (le_effective_multiple(e) > 0) return 1;
+  const le_track* t = &e->tracks[ch];
+  return le_is_reestablishing_primary(e, ch) &&
+         t->record_pos - t->record_start <= e->clock.length;
+}
+
+/* The state a Record press ends channel [ch]'s running take in. Rec/dub goes
+ * on into overdub, but not from a take whose length is set: the overdub would
+ * only go on capturing the same loop, and the press would seem to do nothing
+ * (SEG-317). Left alone, that take still ends into overdub. */
+static inline int32_t le_press_end_state(le_engine* e, int32_t ch) {
+  return e->rec_dub && !le_take_length_is_set(e, ch) ? LE_TRACK_OVERDUBBING
+                                                     : LE_TRACK_PLAYING;
 }
 
 /* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the

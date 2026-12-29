@@ -612,6 +612,14 @@ class FakePerformanceEngine
       (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
   EngineResult? readRequestResult(int request) => EngineResult.invalid;
 
   @override
@@ -623,11 +631,19 @@ class FakePerformanceEngine
 
   @override
   EngineResult stopTrack({int channel = 0}) => EngineResult.ok;
+
+  @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool all = false,
+  }) => EngineResult.ok;
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
       EngineResult.ok;
   @override
-  EngineResult play({int channel = 0}) => EngineResult.ok;
+  EngineResult play({int channel = 0, bool aligned = false}) => EngineResult.ok;
   @override
   EngineResult undo({int channel = 0}) => EngineResult.ok;
   @override

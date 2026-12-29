@@ -277,7 +277,13 @@ enum InstrumentEffect {
   autoFilter(LE_INST_FX_AUTO_FILTER),
 
   /// the older Auto Filter (`le_ifx_old_auto_filter_param`).
-  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER);
+  oldAutoFilter(LE_INST_FX_OLD_AUTO_FILTER),
+
+  /// Multiband Dynamics (`le_ifx_multiband_param`).
+  multibandDynamics(LE_INST_FX_MULTIBAND),
+
+  /// Grain Delay (`le_ifx_grain_delay_param`).
+  grainDelay(LE_INST_FX_GRAIN_DELAY);
 
   new(this.id);
 
@@ -310,6 +316,8 @@ enum InstrumentEffect {
     shifter => le_ifx_shifter_param.LE_IFX_SHF_PARAMS.value,
     autoFilter => le_ifx_auto_filter_param.LE_IFX_AFL_PARAMS.value,
     oldAutoFilter => le_ifx_old_auto_filter_param.LE_IFX_OAF_PARAMS.value,
+    multibandDynamics => le_ifx_multiband_param.LE_IFX_MBD_PARAMS.value,
+    grainDelay => le_ifx_grain_delay_param.LE_IFX_GDL_PARAMS.value,
   };
 }
 
@@ -394,7 +402,11 @@ enum InstrumentDevice {
 
   /// The drum sampler, for Impulse presets (`le_impulse_param`). It plays
   /// the pad samples `InstrumentHost.setImpulseSamples` gives its slot.
-  impulse(LE_INST_DEVICE_IMPULSE);
+  impulse(LE_INST_DEVICE_IMPULSE),
+
+  /// Several instruments side by side, for racks: it takes no values, and
+  /// plays the chains `InstrumentHost.setInstrumentRack` gives its slot.
+  rack(LE_INST_DEVICE_RACK);
 
   new(this.id);
 
@@ -413,8 +425,174 @@ enum InstrumentDevice {
     wavetable => le_wavetable_param.LE_WT_PARAMS.value,
     sampler => le_sampler_param.LE_SAMPLER_PARAMS.value,
     impulse => le_impulse_param.LE_IMPULSE_PARAMS.value,
+    rack => 0,
   };
 }
+
+/// The most chains one rack holds, its returns and the chains of the racks
+/// inside it included (`LE_INST_CHAINS_MAX`).
+const int kRackChainsMax = LE_INST_CHAINS_MAX;
+
+/// The most returns one rack has (`LE_INST_SENDS_MAX`).
+const int kRackReturnsMax = LE_INST_SENDS_MAX;
+
+/// The keys or velocities a rack's chain plays, [low] to [high]: at their
+/// own velocity from [fadeLow] to [fadeHigh], and softer towards the ends.
+@immutable
+final class InstrumentRange {
+  /// A range, whole unless it says otherwise.
+  const new({
+    this.low = 0,
+    this.high = 127,
+    this.fadeLow = 0,
+    this.fadeHigh = 127,
+  });
+
+  /// The lowest it plays, 0..127.
+  final int low;
+
+  /// The highest it plays, 0..127.
+  final int high;
+
+  /// The lowest it plays at full velocity.
+  final int fadeLow;
+
+  /// The highest it plays at full velocity.
+  final int fadeHigh;
+
+  /// Whether the engine takes it.
+  bool get isValid =>
+      low >= 0 &&
+      low <= fadeLow &&
+      fadeLow <= fadeHigh &&
+      fadeHigh <= high &&
+      high <= 127;
+}
+
+/// What makes a rack's chain a pad: the one key it answers.
+@immutable
+final class InstrumentPad {
+  /// A pad on the key [note], playing [plays].
+  const new({required this.note, required this.plays, this.choke = 0});
+
+  /// The key it answers, 0..127.
+  final int note;
+
+  /// The note it plays its instrument at, 0..127.
+  final int plays;
+
+  /// Its group, 1..16: a pad of it silences the others. 0 for none.
+  final int choke;
+
+  /// Whether the engine takes it.
+  bool get isValid =>
+      _inRange(note, 0, 127) &&
+      _inRange(plays, 0, 127) &&
+      _inRange(choke, 0, LE_INST_CHOKE_GROUPS);
+}
+
+/// One chain of a rack: an instrument, or the rack its own chains name, with
+/// its effects and what it plays; or a return, which plays what the others
+/// send it (`le_inst_chain`).
+@immutable
+final class InstrumentRackChain {
+  /// A chain playing [device] with [values].
+  const new({
+    required InstrumentDevice this.device,
+    this.rack,
+    this.values = const [],
+    this.zones = const [],
+    this.samples = const [],
+    this.wavetables = const [],
+    this.effects = const [],
+    this.pad,
+    this.keys = const InstrumentRange(),
+    this.velocities = const InstrumentRange(),
+    this.out,
+    this.sends = const [],
+  });
+
+  /// A return of the rack that is chain [rack].
+  const new returning({
+    this.rack,
+    this.effects = const [],
+    this.out,
+    this.sends = const [],
+  }) : device = null,
+       values = const [],
+       zones = const [],
+       samples = const [],
+       wavetables = const [],
+       pad = null,
+       keys = const InstrumentRange(),
+       velocities = const InstrumentRange();
+
+  /// Its instrument, [InstrumentDevice.rack] for a rack of the chains that
+  /// name it, or null for a return.
+  final InstrumentDevice? device;
+
+  /// The chain, by its place in the list, that is the rack this is in; null
+  /// for the slot's own rack. It comes before this one.
+  final int? rack;
+
+  /// Its instrument's values, as `InstrumentHost.setInstrumentDevice` takes
+  /// them.
+  final List<double> values;
+
+  /// The zones a sample player plays.
+  final List<InstrumentSampleZone> zones;
+
+  /// The pads' samples a drum sampler plays.
+  final List<ImpulseSample> samples;
+
+  /// The wavetables Wavetable's oscillators play, in their order; an empty
+  /// one plays the built-in table.
+  final List<Float32List> wavetables;
+
+  /// Its effects in series, its volume and pan last.
+  final List<InstrumentEffectValues> effects;
+
+  /// The key a pad answers; null for a chain that plays [keys] and
+  /// [velocities].
+  final InstrumentPad? pad;
+
+  /// The keys it plays.
+  final InstrumentRange keys;
+
+  /// The velocities it plays.
+  final InstrumentRange velocities;
+
+  /// The return it plays into, by its place among its rack's; null for the
+  /// rack's own sound.
+  final int? out;
+
+  /// The gain it sends each of its rack's returns, in their order, 0..4;
+  /// those it leaves out get nothing.
+  final List<double> sends;
+
+  /// Whether every part of it is one the engine takes, alone.
+  bool get isValid =>
+      values.length == (device?.params ?? 0) &&
+      !values.any((v) => v.isNaN) &&
+      zones.length <= kSamplerZonesMax &&
+      zones.every((zone) => zone.isValid) &&
+      samples.length <= kImpulsePads &&
+      samples.every((sample) => sample.isValid) &&
+      wavetables.length <= 2 &&
+      wavetables.every(_tableValid) &&
+      effects.length <= kInstrumentEffectsMax &&
+      effects.every((effect) => effect.isComplete) &&
+      (pad?.isValid ?? true) &&
+      keys.isValid &&
+      velocities.isValid &&
+      sends.length <= kRackReturnsMax &&
+      sends.every((gain) => gain >= 0 && gain <= 4);
+}
+
+/// Whether [samples] are whole frames of a wavetable, and not too many.
+bool _tableValid(Float32List samples) =>
+    samples.length % kWavetableFrame == 0 &&
+    samples.length <= kWavetableFrame * kWavetableFramesMax;
 
 /// What a remap matches.
 enum MidiRemapKind {

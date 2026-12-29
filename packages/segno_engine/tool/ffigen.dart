@@ -41,6 +41,8 @@ const _enums = {
   'le_loopback_kind',
   'le_plugin_format',
   'le_plugin_param_flags',
+  'le_stop_when',
+  'le_track_transport_wait',
   'le_cache_state',
   'le_cache_reason',
   'le_xrun_kind',
@@ -84,6 +86,8 @@ const _enums = {
   'le_ifx_shifter_param',
   'le_ifx_auto_filter_param',
   'le_ifx_old_auto_filter_param',
+  'le_ifx_multiband_param',
+  'le_ifx_grain_delay_param',
   'le_impulse_param',
   'le_impulse_zone_setting',
 };

@@ -7430,6 +7430,25 @@ void main() {
       expect(engine.lastTransposeBypass, isNull);
     });
 
+    test('the Quantize bypass a reopen kept goes with the last take and '
+        'stays with one (SEG-306)', () {
+      engine.nextSnapshot = clearedSnapshot().copyWith(
+        loopQuantizeBypass: true,
+      );
+      final empty = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(empty.dispose);
+      expect(engine.settingCalls, [
+        (kind: 'quantizeBypass', channel: null, value: false),
+      ]);
+      expect(engine.lastTransposeBypass, isNull);
+
+      engine.settingCalls.clear();
+      engine.nextSnapshot = _playingSnapshot.copyWith(loopQuantizeBypass: true);
+      final playing = buildRepo()..startEngine(const EngineConfig());
+      addTearDown(playing.dispose);
+      expect(engine.settingCalls, isEmpty);
+    });
+
     test('a pitch past an octave is refused before the rig is cleared', () {
       engine.nextSnapshot = clearedSnapshot();
       final repo = buildRepo()..startEngine(const EngineConfig());

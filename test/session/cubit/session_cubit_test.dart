@@ -54,6 +54,20 @@ class _WriteThenThrowPersistence implements MixSettingsPersistence {
   int restores = 0;
 
   @override
+  Future<InterfaceSetup> loadInterface(String device) async => (
+    inputs: const InputSetup.empty(),
+    outputs: const OutputSetup(),
+    disabledOutputs: const <int>{},
+  );
+
+  @override
+  Future<void> saveOutputEnabled(
+    String device, {
+    required int output,
+    required bool enabled,
+  }) async {}
+
+  @override
   Future<String?> read(String device) async => durable;
 
   @override
@@ -170,8 +184,8 @@ class _OneShotOwner extends Fake
   );
 }
 
-class _InheritOwner<T extends Object> extends Fake
-    implements SettingsOwner<InheritSnapshot<T>, bool?> {
+class _InheritOwner<T extends Object, S extends Object> extends Fake
+    implements SettingsOwner<InheritSnapshot<T>, S?> {
   new(this.durable);
 
   @override
@@ -200,6 +214,15 @@ class _PlaybackOwner extends Fake implements PlaybackSettings {
       _InheritOwner(
         InheritSnapshot(
           defaultValue: PitchMode.unchanged,
+          trackOverrides: const {},
+        ),
+      );
+
+  @override
+  final SettingsOwner<InheritSnapshot<LoopQuantize>, int?> loopQuantizeOwner =
+      _InheritOwner(
+        InheritSnapshot(
+          defaultValue: LoopQuantize.off,
           trackOverrides: const {},
         ),
       );
@@ -254,6 +277,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(const SessionRig());
+    registerFallbackValue(const InputSetup.empty());
     registerFallbackValue(const SessionChains());
     registerFallbackValue(const SessionSettings());
     registerFallbackValue(_conversion);

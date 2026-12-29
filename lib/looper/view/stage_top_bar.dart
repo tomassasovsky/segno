@@ -16,6 +16,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_mode_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
@@ -26,6 +27,7 @@ import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_session_menu.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -323,28 +325,6 @@ class _FootModeChip extends StatelessWidget {
     );
   }
 }
-
-/// What the band's chip calls a foot mode: `Fade`, `Mixer`, `Multiply`.
-String footModeName(AppLocalizations l10n, InteractionMode mode) =>
-    switch (mode) {
-      InteractionMode.record => l10n.readoutFootModeTracks,
-      InteractionMode.mute => l10n.plateStateMute,
-      InteractionMode.fx => l10n.actionModeFx,
-      InteractionMode.custom => l10n.actionModeCustom,
-      InteractionMode.mixer => l10n.footMixerTitle,
-      InteractionMode.fade => l10n.actionModeFade,
-      InteractionMode.reverse => l10n.actionModeReverse,
-      InteractionMode.speed => l10n.actionModeSpeed,
-      InteractionMode.transpose => l10n.actionModeTranspose,
-      InteractionMode.tempo => l10n.actionModeTempo,
-      InteractionMode.bounce => l10n.actionModeBounce,
-      InteractionMode.backing => l10n.actionModeBacking,
-      InteractionMode.peel => l10n.actionModePeel,
-      InteractionMode.tuner => l10n.actionModeTuner,
-      InteractionMode.multiply => l10n.actionModeMultiply,
-      InteractionMode.divide => l10n.actionModeDivide,
-      InteractionMode.sessions => l10n.actionModeSessions,
-    };
 
 /// The menu button: three lines, or the close cross on white while the menu
 /// is open (`STAGE / Top band`). It owns the menu's layer, which draws over
@@ -1193,10 +1173,6 @@ class _TempoBlockState extends State<_TempoBlock> {
     unawaited(openLoopSettings(initial: LoopSettingsTab.tempo));
   }
 
-  static String _figure(double bpm) => bpm == bpm.roundToDouble()
-      ? bpm.toStringAsFixed(0)
-      : bpm.toStringAsFixed(1);
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -1209,7 +1185,7 @@ class _TempoBlockState extends State<_TempoBlock> {
         tsDen: transport.tsDen,
       );
     });
-    final bpm = tempo.hasTempo ? _figure(tempo.bpm) : '—';
+    final bpm = tempoFigure(tempo.hasTempo ? tempo.bpm : 0);
     final signature = '${tempo.tsNum}/${tempo.tsDen}';
     return OverlayPortal(
       controller: _panel,

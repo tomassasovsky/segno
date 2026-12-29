@@ -9,6 +9,8 @@ export 'package:audio_values/audio_values.dart'
         GridDivision,
         HistoryEntry,
         HistoryKind,
+        LoopQuantize,
+        LoopQuantizeNote,
         LooperMode,
         MonitorThrough,
         PitchMode,

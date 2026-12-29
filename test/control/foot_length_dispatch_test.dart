@@ -686,8 +686,8 @@ void main() {
     }
   });
 
-  test('the selected recorded track lights; an accepted edit lights its '
-      'pedal', () async {
+  test('the selected recorded track lights, and Clear while it can double '
+      'it', () async {
     final rig = await enter();
     try {
       await tap(rig, PedalButton.track2);
@@ -696,14 +696,7 @@ void main() {
           rig.link.lastFrame!.onMask & (1 << button.index) != 0;
       expect(lit(PedalButton.track2), isTrue);
       expect(lit(PedalButton.track1), isFalse);
-      expect(lit(PedalButton.clear), isFalse);
-      rig.press(PedalButton.clear);
-      await _pump();
-      await rig.poll();
-      expect(lit(PedalButton.clear), isTrue, reason: 'held, accepted');
-      rig.release(PedalButton.clear);
-      await rig.poll();
-      expect(lit(PedalButton.clear), isFalse);
+      expect(lit(PedalButton.clear), isTrue);
     } finally {
       await rig.close();
     }
