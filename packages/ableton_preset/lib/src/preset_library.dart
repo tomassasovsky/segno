@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/drum_sampler_schema.dart';
 import 'package:ableton_preset/src/hybrid_responses.dart';
 import 'package:ableton_preset/src/impulse_schema.dart';
 import 'package:ableton_preset/src/live_samples.dart';
@@ -276,7 +277,10 @@ final class _Walk {
         if (entry.preset case final preset?)
           for (final device in _devicesOf(preset)) ...[
             for (final part in device.sampleParts) ?part[samplerZonePlace]?.raw,
-            for (final slot in impulseSamples(device))
+            for (final slot in [
+              ...impulseSamples(device),
+              ...drumSamplerSamples(device),
+            ])
               ?slot[samplerZonePlace]?.raw,
             for (final place in hybridResponsePlaces)
               ?device.values[place]?.raw,

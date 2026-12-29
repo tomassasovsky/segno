@@ -359,7 +359,7 @@ void main() {
       for (var i = 0; i < 2 * frames; i++)
         (16000 * math.sin(2 * math.pi * 220 * (i ~/ 2) / 48000)).round(),
     ]);
-    final kick = ImpulseSample(
+    final kick = PadSample(
       pad: 0,
       start: 0,
       end: frames.toDouble(),
@@ -368,7 +368,14 @@ void main() {
       sampleRate: 44100,
       markers: const [0, 12000, frames],
     );
-    expect(engine.setImpulseSamples(slot: 0, samples: [kick]), EngineResult.ok);
+    expect(
+      engine.setPadSamples(
+        slot: 0,
+        device: InstrumentDevice.impulse,
+        samples: [kick],
+      ),
+      EngineResult.ok,
+    );
     expect(
       engine.setInstrumentDevice(
         slot: 0,
@@ -387,14 +394,19 @@ void main() {
       ..pump(frames: 256);
     expect(engine.snapshot().instruments.peaks[0], greaterThan(0));
     expect(
-      engine.setImpulseSamples(slot: -1, samples: [kick]),
+      engine.setPadSamples(
+        slot: -1,
+        device: InstrumentDevice.impulse,
+        samples: [kick],
+      ),
       EngineResult.invalid,
     );
     expect(
-      engine.setImpulseSamples(
+      engine.setPadSamples(
         slot: 0,
+        device: InstrumentDevice.impulse,
         samples: [
-          ImpulseSample(
+          PadSample(
             pad: 0,
             start: 0,
             end: 1,
@@ -407,7 +419,14 @@ void main() {
       ),
       EngineResult.invalid,
     );
-    expect(engine.setImpulseSamples(slot: 0, samples: []), EngineResult.ok);
+    expect(
+      engine.setPadSamples(
+        slot: 0,
+        device: InstrumentDevice.impulse,
+        samples: [],
+      ),
+      EngineResult.ok,
+    );
   });
 
   test('a rack plays the pad a key asks for, through its return', () {
@@ -420,7 +439,7 @@ void main() {
       device: InstrumentDevice.impulse,
       values: engine.instrumentDeviceDefaults(InstrumentDevice.impulse),
       samples: [
-        ImpulseSample(
+        PadSample(
           pad: 0,
           start: 0,
           end: frames.toDouble(),
