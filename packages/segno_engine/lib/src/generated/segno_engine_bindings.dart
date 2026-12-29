@@ -4022,11 +4022,12 @@ external int le_engine_transpose_step(
 /// clear, and returns LE_OK. Until then what would lose the take or act before
 /// it is back returns LE_ERR_NOT_READY. On the track: an undoable clear, a redo,
 /// a stop, a mute. On any track: a play, a record that starts a capture,
-/// le_engine_stop_track_when, a tempo or a tap, a length edit that re-clocks the
-/// loop. le_engine_crown_primary refuses the track as it does any still busy,
-/// and after le_engine_cut_sound the take comes back stopped. A held undo the
-/// mode or a sibling's defining take refuses by then is dropped, and the next
-/// undo still restores the take.
+/// le_engine_stop_track_when, a tempo or a tap, a time signature,
+/// le_engine_set_sync_tempo, le_engine_scale_loop_bars, a length edit that
+/// re-clocks the loop. le_engine_crown_primary refuses the track as it does any
+/// still busy, and after le_engine_cut_sound the take comes back stopped. A held
+/// undo the mode or a sibling's defining take refuses by then is dropped, and
+/// the next undo still restores the take.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_undo(ffi.Pointer<le_engine> engine, int channel);
 

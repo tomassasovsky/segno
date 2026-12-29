@@ -393,6 +393,49 @@ static void test_presses_elsewhere_behind_a_held_clear_undo(void) {
   }
 }
 
+/* A press on the beat grid reads the returning take's: it is refused until that
+ * take is there, and then does what it does to any loop. The loop is two bars
+ * at 120, a tempo taken from it: the grid's own length, not CU_LEN. */
+static void test_grid_presses_behind_a_held_clear_undo(void) {
+  printf("test_grid_presses_behind_a_held_clear_undo\n");
+  enum { SIGNATURE, SYNC_OFF, BARS_UP, BARS_DOWN, PRESSES };
+  static const int bars[PRESSES] = {2, 2, 4, 1}; /* once the take is back */
+  for (int press = 0; press < PRESSES; ++press) {
+    for (int applied = 0; applied < 2; ++applied) {
+      const int failures = g_failures;
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, 5 * 48000) == LE_OK);
+      le_engine_set_rec_dub(e, 0);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      cu_run(e, 4 * 48000, 0.25f);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      cu_settle(e);
+      CHECK(load_i32(&e->a_loop_beats) == 8 && load_i32(&e->a_loop_bars) == 2);
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      if (applied) cu_run(e, CU_BLOCK, 0.0f);
+      int32_t rc = LE_OK;
+      switch (press) {
+        case SIGNATURE: rc = le_engine_set_time_signature(e, 3, 4); break;
+        case SYNC_OFF: rc = le_engine_set_sync_tempo(e, 0); break;
+        case BARS_UP: rc = le_engine_scale_loop_bars(e, 1); break;
+        default: rc = le_engine_scale_loop_bars(e, -1); break;
+      }
+      CHECK(rc == (applied ? LE_OK : LE_ERR_NOT_READY));
+      cu_settle(e);
+      const int want = applied ? bars[press] : 2;
+      le_track_snapshot t;
+      le_engine_get_track(e, 0, &t);
+      CHECK(t.state == LE_TRACK_PLAYING && t.length_frames == 4 * 48000);
+      CHECK(load_i32(&e->a_loop_bars) == want);
+      CHECK(load_i32(&e->a_loop_beats) == 4 * want);
+      CHECK(load_i32(&e->a_ts_num) == 4);
+      le_engine_destroy(e);
+      CU_ROW(failures, "press %d, applied %d", press, applied);
+    }
+  }
+}
+
 /* Cut all sound is never refused, and leaves nothing playing: a take an Undo
  * is bringing back returns stopped, as it does when the cut finds it there. */
 static void test_cut_sound_behind_a_held_clear_undo(void) {
@@ -514,6 +557,7 @@ static void run_clear_undo_tests(void) {
   test_transport_behind_a_held_clear_undo();
   test_rig_stop_behind_a_held_clear_undo();
   test_presses_elsewhere_behind_a_held_clear_undo();
+  test_grid_presses_behind_a_held_clear_undo();
   test_cut_sound_behind_a_held_clear_undo();
   test_length_edit_behind_a_held_clear_undo();
   test_held_clear_undo_beside_a_cancelled_take();

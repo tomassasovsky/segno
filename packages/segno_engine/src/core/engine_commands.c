@@ -5200,6 +5200,8 @@ int32_t le_engine_scale_loop_bars(le_engine* engine, int32_t direction) {
     return LE_ERR_NOT_RUNNING;
   }
   if (le_clock_external_requested(engine)) return LE_ERR_EXTERNAL_CLOCK;
+  const int32_t held = le_any_clear_undo_settle(engine);
+  if (held != LE_OK) return held;
   return le_push(engine, LE_CMD_SCALE_LOOP_BARS, direction > 0 ? 1 : -1, 0.0f);
 }
 
@@ -5208,6 +5210,8 @@ int32_t le_engine_set_time_signature(le_engine* engine, int32_t num,
   /* Reject unsupported signatures outright (the audio thread re-validates so
    * a raw post_command cannot sneak one through either). */
   if (!le_grid_signature_valid(num, den)) return LE_ERR_INVALID;
+  const int32_t held = le_any_clear_undo_settle(engine);
+  if (held != LE_OK) return held;
   return le_push(engine, LE_CMD_SET_TIME_SIGNATURE, num, (float)den);
 }
 
@@ -5219,6 +5223,9 @@ int32_t le_engine_tap_tempo(le_engine* engine) {
 }
 
 int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on) {
+  /* Off, a take on its way back would return with no beats. */
+  const int32_t held = le_any_clear_undo_settle(engine);
+  if (held != LE_OK) return held;
   return le_push(engine, LE_CMD_SET_SYNC_TEMPO, 0, on ? 1.0f : 0.0f);
 }
 
