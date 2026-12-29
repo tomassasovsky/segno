@@ -226,6 +226,51 @@ void main() {
     expect(notices.state.banners, isEmpty);
   });
 
+  group('an interface on the shared USB port (SEG-302)', () {
+    const shared = AudioSetupState(sharedPortDevice: 'Scarlett 4i4 USB');
+
+    testWidgets('is a warning with a way to dismiss it and no other button', (
+      tester,
+    ) async {
+      await pump(tester, audioState: shared);
+      expect(bannerId(), AppNoticeId.sharedPort);
+      expect(notices.state.banner?.notice.tone, NoticeTone.warning);
+      expect(notices.state.banner?.notice.action, isNull);
+      await tester.tap(find.byKey(const Key('sharedPort_dismiss')));
+      verify(() => audio.dismissSharedPort()).called(1);
+    });
+
+    testWidgets('stands while a track records', (tester) async {
+      await pump(
+        tester,
+        audioState: shared,
+        looperState: const LooperState(
+          status: EngineStatus(isConnected: true),
+          tracks: [Track(state: TrackState.recording)],
+        ),
+      );
+      expect(bannerId(), AppNoticeId.sharedPort);
+      verifyNever(() => looper.add(any()));
+    });
+
+    testWidgets('goes when dismissed, and when the interface is moved', (
+      tester,
+    ) async {
+      await pump(tester, audioState: shared);
+      for (final gone in [
+        shared.copyWith(sharedPortDismissed: true),
+        const AudioSetupState(),
+      ]) {
+        audioStates.add(gone);
+        await tester.pump();
+        expect(notices.state.banners, isEmpty);
+        audioStates.add(shared);
+        await tester.pump();
+        expect(bannerId(), AppNoticeId.sharedPort);
+      }
+    });
+  });
+
   group('a lost audio interface', () {
     testWidgets('is critical, names the device and offers Open setup', (
       tester,

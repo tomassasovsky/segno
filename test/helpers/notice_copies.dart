@@ -77,6 +77,12 @@ final noticeCopies = <NoticeCopy>[
     tone: NoticeTone.critical,
     action: (l) => l.deviceLostBannerAction,
   ),
+  _copy(
+    'shared USB port',
+    (l) => l.sharedPortTitle('Scarlett 18i20 USB'),
+    body: (l) => l.sharedPortBody,
+    secondary: (l) => l.dismiss,
+  ),
   _copy('audio starting', (l) => l.audioStartingBanner),
   _copy(
     'effects held',
