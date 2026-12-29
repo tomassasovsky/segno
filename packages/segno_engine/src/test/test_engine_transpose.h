@@ -716,6 +716,59 @@ static void test_transpose_reopen_keeps_speed_and_pitch(void) {
   le_engine_destroy(e);
 }
 
+/* Two whole-track prints are waiting for the worker when a third track's pitch
+ * step comes: its render goes ahead of the print that has not begun, so that
+ * print is still unfinished when the step sounds (SEG-310). */
+static void test_transpose_renders_before_waiting_prints(void) {
+  printf("test_transpose_renders_before_waiting_prints\n");
+  static float take[8 * TP_SR];
+  static float out[4096];
+  const int32_t len = 8 * TP_SR;
+  uint64_t id;
+  for (int i = 0; i < len; ++i) take[i] = 0.2f * (float)sin(0.05 * i);
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TP_SR, 1, 1, len + 1000) == LE_OK);
+  for (int t = 0; t < 3; ++t) {
+    CHECK(le_engine_import_track(e, t, take, len) == LE_OK);
+  }
+  CHECK(le_engine_commit_session(e, len, 0) == LE_OK);
+  for (int t = 0; t < 3; ++t) CHECK(le_engine_play(e, t) == LE_OK);
+  drain(e);
+  for (int t = 0; t < 2; ++t) {
+    CHECK(le_engine_set_track_fx_count(e, t, 4, 4) == LE_OK); /* Pre */
+    for (int s = 0; s < 4; ++s) {
+      CHECK(le_engine_set_track_fx(e, t, s, LE_FX_REVERB) == LE_OK);
+    }
+  }
+  drain(e);
+  le_lane_cache_info info[2];
+  for (int t = 0; t < 2; ++t) le_engine_get_track_cache(e, t, &info[t]);
+  for (int at = 0; at < CACHE_SETTLE; at += 4096) {
+    rev_process(e, out, 4096, 64);
+  }
+  /* The first poll starts both prints; these copy them to the end. */
+  const int polls = 2 * 2 * len / LE_CACHE_COPY_TICK_FRAMES + 2;
+  for (int k = 0; k < polls; ++k) le_engine_get_track_cache(e, 0, &info[0]);
+  CHECK(le_engine_install_transpose(e, 2, 5, &id) == LE_OK);
+  drain(e);
+  rev_process(e, out, 64, 64);
+  le_engine_get_transpose_cache(e, 2, &info[0]); /* the new key, settling */
+  rev_process(e, out, 48 * LE_CACHE_SOURCE_SETTLE_MS + 64, 64);
+  for (int t = 0; t < 2; ++t) {
+    le_engine_get_track_cache(e, t, &info[t]);
+    CHECK(info[t].state == LE_CACHE_RENDERING);
+  }
+  for (int k = 0; k < 20000 && tp_effective(e, 2) != 5; ++k) {
+    for (int t = 0; t < 2; ++t) le_engine_get_track_cache(e, t, &info[t]);
+    test_sleep_ms(1);
+    rev_process(e, out, 64, 64);
+  }
+  CHECK(tp_effective(e, 2) == 5);
+  CHECK(info[0].state == LE_CACHE_RENDERING ||
+        info[1].state == LE_CACHE_RENDERING);
+  le_engine_destroy(e);
+}
+
 static void run_transpose_tests(void) {
   test_transpose_two_pass_undo_renders_afresh();
   test_transpose_handed_out_slot_has_no_key();
@@ -730,6 +783,7 @@ static void run_transpose_tests(void) {
   test_transpose_arm_while_transposed();
   test_transpose_two_lanes_move_together();
   test_transpose_no_print_while_transposed();
+  test_transpose_renders_before_waiting_prints();
   test_transpose_stopped_render_kept_and_configure();
   test_transpose_reopen_keeps_speed_and_pitch();
 }
