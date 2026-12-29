@@ -389,6 +389,13 @@ void main() {
       expect(repo.stemsRendered(dir), isTrue);
     });
 
+    test('leaves the stems out when their index is no text', () async {
+      final dir = take('perf-20261006-201500', files: stems);
+      File('$dir/stems/stems.json').writeAsBytesSync([0xff, 0xfe, 0xff]);
+
+      expect((await only()).stemsReady, isFalse);
+    });
+
     test('never lists a link, to a file or to a folder', () async {
       final secret = File('${tempDir.path}/secret/a.wav')
         ..createSync(recursive: true);
