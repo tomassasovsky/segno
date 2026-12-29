@@ -13,6 +13,7 @@
  * The effect sleeps through silence, and wakes from its start, unless its
  * own hiss sounds.
  */
+#include "engine_fx_simd.h"
 #include "instrument_fx_dsp.h"
 
 #define EC_FUSED(a, b, c) fmaf(a, b, c)
@@ -107,17 +108,20 @@ typedef struct ec_svf { float s1, s2; } ec_svf;
 /* Where a tap reads: the newest `window` speeds and their sum, 32.32. */
 typedef struct ec_tap { int64_t sum; int32_t window; } ec_tap;
 
+/* The left's and the right's of a value, at a double's alignment. */
+typedef double ec_two __attribute__((vector_size(16), aligned(8)));
+
 /* The high-pass's and the low-pass's circuits, voltages and capacitors. */
 typedef struct ec_high {
-  double a[5], s[6];
-  double d; /* the amplifier's input */
-  double block;
+  ec_two a[5], s[6];
+  ec_two d; /* the amplifier's input */
+  ec_two block;
 } ec_high;
 
 typedef struct ec_low {
-  double a[5], s[6];
-  double diff; /* across the first stage's inputs */
-  double block;
+  ec_two a[5], s[6];
+  ec_two diff; /* across the first stage's inputs */
+  ec_two block;
 } ec_low;
 
 typedef struct ec_channel {
@@ -128,8 +132,6 @@ typedef struct ec_channel {
   float glide;  /* and where a repitching one is */
   float to[2];  /* the two taps' delays */
   float env, mod;
-  ec_high high;
-  ec_low low;
 } ec_channel;
 
 typedef struct ec_line { float* b; int32_t n, at; } ec_line;
@@ -148,6 +150,8 @@ typedef struct echo {
   int32_t size, speeds; /* frames of a line, and of its speeds */
   int32_t head, count, speed_at, speed_count;
   ec_channel ch[2];
+  ec_high high; /* both channels' filters */
+  ec_low low;
   float glide_c;
   int32_t repitch;
   int32_t tap, fade_frames, fade_left;
@@ -473,10 +477,19 @@ static void read_tapes(echo* d, const float bend[2], float out[2]) {
 
 /* ---- the filters' circuits ---- */
 
-static inline double ec_limit(double v, double most) { return v < -most ? -most : v > most ? most : v; }
+static inline ec_two ec_both(double x) { return (ec_two){x, x}; }
+
+static inline ec_two ec_abs(ec_two x) {
+  return (ec_two)((le_l2)x & le_l2_set1(INT64_MAX));
+}
+
+static inline ec_two ec_limit(ec_two v, double most) {
+  const ec_two lo = ec_both(-most), hi = ec_both(most);
+  return le_d2_pick((le_l2)(v < lo), lo, le_d2_pick((le_l2)(v > hi), hi, v));
+}
 
 /* A stage's soft limit: z times ec_slope(z), 1 at 2. */
-static inline double ec_slope(double z) { return 1.0 - z * z * 0.25 + z * z * fabs(z) * 0.0625; }
+static inline ec_two ec_slope(ec_two z) { return 1.0 - z * z * 0.25 + z * z * ec_abs(z) * 0.0625; }
 
 /* The tangent of half the cutoff's turn, for `f` Hz. */
 static double ec_tangent(const echo* d, double f) {
@@ -486,8 +499,8 @@ static double ec_tangent(const echo* d, double f) {
 }
 
 /* The last capacitor, which keeps what is constant out. */
-static inline double ec_block(const echo* d, double* s, double in) {
-  const double out = (d->blocker * in - *s) / (d->blocker + EC_G);
+static inline ec_two ec_block(const echo* d, ec_two* s, ec_two in) {
+  const ec_two out = (d->blocker * in - *s) / (d->blocker + EC_G);
   *s = 2.0 * d->blocker * (in - out) - *s;
   return out;
 }
@@ -498,37 +511,37 @@ static inline double ec_block(const echo* d, double* s, double in) {
 
 static void ec_high_rest(const echo* d, ec_high* f) {
   memset(f, 0, sizeof(*f));
-  f->s[2] = -d->g[2] * EC_BUFFER_REST;
-  f->s[3] = -d->g[3] * EC_BUFFER_REST;
-  f->s[4] = -d->g[4] * EC_BUFFER_REST;
-  f->s[5] = d->gc * EC_BUFFER_REST;
-  f->block = d->blocker * EC_BUFFER_REST / EC_HIGH_SCALE;
+  f->s[2] = ec_both(-d->g[2] * EC_BUFFER_REST);
+  f->s[3] = ec_both(-d->g[3] * EC_BUFFER_REST);
+  f->s[4] = ec_both(-d->g[4] * EC_BUFFER_REST);
+  f->s[5] = ec_both(d->gc * EC_BUFFER_REST);
+  f->block = ec_both(d->blocker * EC_BUFFER_REST / EC_HIGH_SCALE);
 }
 
 /* Four high-pass stages round an amplifier; two passes solve a frame. Each
  * voltage is a line in the amplifier's output until that is known. */
-static double run_high(const echo* d, ec_high* f, double in, double tangent, double res) {
+static ec_two run_high(const echo* d, ec_high* f, ec_two in, ec_two tangent, double res) {
   static const double kBias[5] = {0.0, 0.003, 0.001, -0.004, 0.002};
   const double vs = 0.99098 * 2.0 * EC_VT;
   const double r = 4.0 * res;
-  const double open = 0.99098 * d->g[1] * tangent;
-  double x = ec_limit(in / (10.0 * vs), 6.0);
-  const double x2 = x * x;
+  const ec_two open = 0.99098 * d->g[1] * tangent;
+  ec_two x = ec_limit(in / (10.0 * vs), 6.0);
+  const ec_two x2 = x * x;
   x *= (1.0 + x2 * (0.09713866643739003 + 0.0005187561102793681 * x2)) /
        (1.0 + x2 * (0.4298347838464428 + 0.0112204839857536 * x2));
-  const double u = (1.0 + r) * EC_HIGH_SCALE * 10.0 * vs * x;
-  const double x0 = (d->gc * u - f->s[0]) / (d->gc + EC_G);
+  const ec_two u = (1.0 + r) * EC_HIGH_SCALE * 10.0 * vs * x;
+  const ec_two x0 = (d->gc * u - f->s[0]) / (d->gc + EC_G);
   const double couple = d->gc / (d->gc + EC_G);
-  const double held = f->s[5] / (d->gc + EC_G);
+  const ec_two held = f->s[5] / (d->gc + EC_G);
   const double back = 1.03 * r;
-  double w[5], y = 0.0;
+  ec_two w[5], y = ec_both(0.0);
   for (int32_t pass = 0; pass < 2; ++pass) {
-    double by[5], plus[5], tilt[5], rest[5];
-    double p = 1.0, q = 0.0; /* w = p w0 + q */
+    ec_two by[5], plus[5], tilt[5], rest[5];
+    ec_two p = ec_both(1.0), q = ec_both(0.0); /* w = p w0 + q */
     for (int32_t i = 1; i < 5; ++i) {
-      const double z = kBias[i] - f->a[i] / (2.0 * EC_VT);
-      const double gi = open * (1.0 + z * z * (0.10447673499584198 + 0.0494404099881649 * fabs(z)));
-      const double over = 1.0 / (d->g[i] + gi);
+      const ec_two z = kBias[i] - f->a[i] / (2.0 * EC_VT);
+      const ec_two gi = open * (1.0 + z * z * (0.10447673499584198 + 0.0494404099881649 * ec_abs(z)));
+      const ec_two over = 1.0 / (d->g[i] + gi);
       by[i] = d->g[i] * over;
       plus[i] = f->s[i] * over;
       tilt[i] = 0.9962407350540161 + 2.0 * 0.00013347165076993406 * f->a[i];
@@ -536,9 +549,9 @@ static double run_high(const echo* d, ec_high* f, double in, double tangent, dou
       q = tilt[i] * (by[i] * q + plus[i]) + rest[i];
       p *= tilt[i] * by[i];
     }
-    const double z = ec_limit(f->d / (4.0 * EC_VT), 2.0);
-    const double slope = ec_slope(z);
-    const double w0 = (4.0 * EC_VT * z * slope +
+    const ec_two z = ec_limit(f->d / (4.0 * EC_VT), 2.0);
+    const ec_two slope = ec_slope(z);
+    const ec_two w0 = (4.0 * EC_VT * z * slope +
                        slope * (x0 - back * (couple * q - held) - f->d)) /
                       (1.0 + slope * back * couple * p);
     w[0] = ec_limit(w0, 4.0 * EC_VT);
@@ -560,8 +573,8 @@ static const double kLowOffset[7] = {0.0,       0.0210892, -0.00312967, 0.029921
 #define EC_LOW_REST 2.5
 #define EC_LOW_MOST 0.17403260041486178 /* VT 0.225 ln(1 + 0.1 / 1e-14) */
 
-static inline double low_output(const ec_low* f, double r) {
-  const double z = ec_limit(kLowOffset[6] - f->a[2] / (4.0 * EC_VT), 2.0);
+static inline ec_two low_output(const ec_low* f, double r) {
+  const ec_two z = ec_limit(kLowOffset[6] - f->a[2] / (4.0 * EC_VT), 2.0);
   return (1.0 + 0.309 * r) * 8.0 * EC_VT / EC_LOW_SCALE * z * ec_slope(z);
 }
 
@@ -569,45 +582,45 @@ static void ec_low_rest(const echo* d, ec_low* f, double res) {
   memset(f, 0, sizeof(*f));
   const double r = 4.04 * res;
   for (int32_t j = 1; j < 5; ++j) {
-    f->a[j] = 2.0 * EC_VT * (-kLowOffset[1] - kLowOffset[j + 1]);
+    f->a[j] = ec_both(2.0 * EC_VT * (-kLowOffset[1] - kLowOffset[j + 1]));
     f->s[j] = d->g[j] * f->a[j];
   }
-  const double z = ec_limit(kLowOffset[6] - f->a[4] / (4.0 * EC_VT), 2.0);
-  f->s[0] = d->gc * -EC_LOW_REST;
+  const ec_two z = ec_limit(kLowOffset[6] - f->a[4] / (4.0 * EC_VT), 2.0);
+  f->s[0] = ec_both(d->gc * -EC_LOW_REST);
   f->s[5] = d->gc * (r * 8.0 * EC_VT * z * ec_slope(z) - EC_LOW_REST);
   f->block = d->blocker * low_output(f, r);
 }
 
 /* Four low-pass stages, each a current into a capacitor, in the loop of an
  * amplifier; solved as the high-pass is, for the amplifier's output. */
-static double run_low(const echo* d, ec_low* f, double in, double tangent, double res) {
+static ec_two run_low(const echo* d, ec_low* f, ec_two in, ec_two tangent, double res) {
   const double r = 4.04 * res;
-  const double current = 1.0005 * 2.0 * EC_VT * d->g[1] * tangent;
-  const double steep = current / (2.0 * EC_VT);
-  const double zi = ec_limit(0.16129 * in, 2.0);
-  const double u = (1.0 + r) / (1.0 + 0.309 * r) * (EC_LOW_SCALE / 0.16129) * zi * ec_slope(zi);
+  const ec_two current = 1.0005 * 2.0 * EC_VT * d->g[1] * tangent;
+  const ec_two steep = current / (2.0 * EC_VT);
+  const ec_two zi = ec_limit(0.16129 * in, 2.0);
+  const ec_two u = (1.0 + r) / (1.0 + 0.309 * r) * (EC_LOW_SCALE / 0.16129) * zi * ec_slope(zi);
   const double over = 1.0 / (EC_G + 2.0 * d->gc);
-  const double n2 = (d->gc * (u + EC_LOW_REST) - f->s[0] + EC_G * EC_LOW_REST) * over;
-  const double n1 = u + EC_LOW_REST - n2;
+  const ec_two n2 = (d->gc * (u + EC_LOW_REST) - f->s[0] + EC_G * EC_LOW_REST) * over;
+  const ec_two n1 = u + EC_LOW_REST - n2;
   const double by_v = d->gc * r * over; /* m2 = by_v v + m0 */
-  const double m0 = (d->gc * EC_LOW_REST - f->s[5] + EC_G * EC_LOW_REST) * over;
-  double v = 0.0, m2 = 0.0;
+  const ec_two m0 = (d->gc * EC_LOW_REST - f->s[5] + EC_G * EC_LOW_REST) * over;
+  ec_two v = ec_both(0.0), m2 = ec_both(0.0);
   for (int32_t pass = 0; pass < 2; ++pass) {
     /* each current is slope a + rest */
-    double slope[5], rest[5], denom[5];
+    ec_two slope[5], rest[5], denom[5];
     for (int32_t j = 0; j < 5; ++j) {
-      const double old = j == 0 ? f->diff : f->a[j];
-      const double z = ec_limit(old / (2.0 * EC_VT) + kLowOffset[j + 1], 2.0);
-      const double q = ec_slope(z);
+      const ec_two old = j == 0 ? f->diff : f->a[j];
+      const ec_two z = ec_limit(old / (2.0 * EC_VT) + kLowOffset[j + 1], 2.0);
+      const ec_two q = ec_slope(z);
       slope[j] = steep * q;
       rest[j] = current * z * q - slope[j] * old;
       if (j > 0) denom[j] = 1.0 / (d->g[j] + slope[j]);
     }
-    const double z = ec_limit(kLowOffset[6] - f->a[4] / (4.0 * EC_VT), 2.0);
-    const double q = ec_slope(z);
+    const ec_two z = ec_limit(kLowOffset[6] - f->a[4] / (4.0 * EC_VT), 2.0);
+    const ec_two q = ec_slope(z);
     /* a = p v + s */
-    double p = slope[0] * by_v * denom[1];
-    double s = (f->s[1] - rest[0] - slope[0] * (n2 - m0) - rest[1]) * denom[1];
+    ec_two p = slope[0] * by_v * denom[1];
+    ec_two s = (f->s[1] - rest[0] - slope[0] * (n2 - m0) - rest[1]) * denom[1];
     for (int32_t j = 2; j < 5; ++j) {
       p = slope[j - 1] * p * denom[j];
       s = (f->s[j] + rest[j - 1] + slope[j - 1] * s - rest[j]) * denom[j];
@@ -616,13 +629,13 @@ static double run_low(const echo* d, ec_low* f, double in, double tangent, doubl
     v = ec_limit(v, 8.0 * EC_VT);
     m2 = by_v * v + m0;
     f->diff = n2 - m2;
-    double from = -(rest[0] + slope[0] * f->diff);
+    ec_two from = -(rest[0] + slope[0] * f->diff);
     for (int32_t j = 1; j < 5; ++j) {
       f->a[j] = ec_limit((f->s[j] + from - rest[j]) * denom[j], EC_LOW_MOST);
       from = rest[j] + slope[j] * f->a[j];
     }
   }
-  const double m1 = r * v + EC_LOW_REST - m2;
+  const ec_two m1 = r * v + EC_LOW_REST - m2;
   f->s[0] = 2.0 * d->gc * (n1 - n2) - f->s[0];
   f->s[5] = 2.0 * d->gc * (m1 - m2) - f->s[5];
   for (int32_t j = 1; j < 5; ++j) f->s[j] = 2.0 * d->g[j] * f->a[j] - f->s[j];
@@ -632,19 +645,18 @@ static double run_low(const echo* d, ec_low* f, double in, double tangent, doubl
 /* The amount a resonance of up to 0.3 feeds back. */
 static double ec_resonance(double res) { return 4.0 * res / (7.0 - 3.0 * res); }
 
-static float run_filters(echo* d, int32_t c, float x) {
-  ec_channel* h = &d->ch[c];
-  double y = (double)x;
-  y = 3.6363636363636362 * run_high(d, &h->high, 0.275 * y, d->tune[c][0], d->loop[0]);
-  y = 3.6363636363636362 * run_low(d, &h->low, 0.275 * y, d->tune[c][1], d->loop[1]);
-  return (float)y;
+static void run_filters(echo* d, float x[2]) {
+  ec_two y = {(double)x[0], (double)x[1]};
+  const ec_two high = {d->tune[0][0], d->tune[1][0]}, low = {d->tune[0][1], d->tune[1][1]};
+  y = 3.6363636363636362 * run_high(d, &d->high, 0.275 * y, high, d->loop[0]);
+  y = 3.6363636363636362 * run_low(d, &d->low, 0.275 * y, low, d->loop[1]);
+  x[0] = (float)y[0];
+  x[1] = (float)y[1];
 }
 
 static void rest_filters(echo* d) {
-  for (int32_t c = 0; c < 2; ++c) {
-    ec_high_rest(d, &d->ch[c].high);
-    ec_low_rest(d, &d->ch[c].low, d->loop[1]);
-  }
+  ec_high_rest(d, &d->high);
+  ec_low_rest(d, &d->low, d->loop[1]);
 }
 
 /* ---- the plate ---- */
@@ -1199,11 +1211,11 @@ static void run_frame(echo* d, float* left, float* right) {
   for (int32_t c = 0; c < 2; ++c) {
     if (!d->filter_on) {
       s[c] = ec_saturate(s[c], d->rest);
-      continue;
+    } else if (d->swing > 0.0f) {
+      ec_tune(d, c, ec_exp2(d->swing * mod[c]));
     }
-    if (d->swing > 0.0f) ec_tune(d, c, ec_exp2(d->swing * mod[c]));
-    s[c] = run_filters(d, c, s[c]);
   }
+  if (d->filter_on) run_filters(d, s);
   const int32_t place = d->level > 0.0f ? d->place : -1;
   float verb[2] = {0.0f, 0.0f};
   if (place == 2) run_reverb(d, s, verb);

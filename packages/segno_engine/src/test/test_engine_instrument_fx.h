@@ -2734,13 +2734,14 @@ static void test_instrument_fx_delay_tempo(void) {
   CHECK(g_ifx_out[0][at] > 0.99f);
 }
 
-/* The convolver against the sum it stands for: each shape of response, short
- * and long, in blocks of any size, and again once it is told to forget. */
+/* The convolver against the sum it stands for: each shape of response, as
+ * long as each kind of block it is applied in takes, in blocks of any size,
+ * and again once it is told to forget. */
 static void test_instrument_fx_convolver(void) {
   printf("test_instrument_fx_convolver\n");
-  enum { N = 14000, LONG = 9000 };
+  enum { N = 36000, LONG = 27000 };
   static float h[4 * LONG];
-  static const int32_t lengths[] = {1, 100, 129, 4097, LONG};
+  static const int32_t lengths[] = {1, 100, 129, 9000, LONG};
   static const int32_t blocks[] = {64, 37, 256};
   CHECK(le_fx_convolver_new(h, 100, 3) == NULL);
   CHECK(le_fx_convolver_new(h, 0, 2) == NULL);
@@ -2771,7 +2772,7 @@ static void test_instrument_fx_convolver(void) {
     }
     le_rt_free(c);
     double worst = 0.0;
-    for (int32_t i = 0; i < N; i += 131) {
+    for (int32_t i = 0; i < N; i += 331) {
       for (int side = 0; side < 2; ++side) {
         double want = 0.0;
         for (int32_t j = 0; j < frames && j <= i; ++j) {
