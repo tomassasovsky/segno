@@ -83,6 +83,15 @@ const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
   client: UnsupportedTouchCalibrationClient(),
 );
 
+/// A console whose voltage alarm is [_alarm].
+class _VoltageFactsClient(final Stream<bool> _alarm)
+    extends FakeConsoleFactsClient {
+  this : super(latency: Duration.zero);
+
+  @override
+  Stream<bool> undervoltage() => _alarm;
+}
+
 /// The unsupported repositories and clients [App] used to construct when a
 /// caller omitted them. Storage built here shares its guard table with that
 /// [App] and is disposed with the test; an injected storage stays its caller's.
@@ -2590,8 +2599,8 @@ void main() {
               AppNoticeId.recordTimingSettings,
               () => timing.owner.ready,
             ),
-            // Follow tempo and Pitch read as null until their owner is
-            // ready.
+            // Follow tempo, Pitch and Quantize read as null until their owner
+            // is ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
               () => playback.state.followTempo != null,
@@ -2599,6 +2608,10 @@ void main() {
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
               () => playback.state.pitchMode != null,
+            ),
+            OwnedSetting.loopQuantize => (
+              AppNoticeId.loopQuantizeSettings,
+              () => playback.state.loopQuantize != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2612,7 +2625,9 @@ void main() {
             ..publishRecordStartCommands = key != OwnedSetting.recordStart
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
-                key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
+                key == OwnedSetting.followTempo ||
+                    key == OwnedSetting.pitchMode ||
+                    key == OwnedSetting.loopQuantize
                 ? le.EngineResult.invalid
                 : le.EngineResult.ok
             ..commandsAreSettled = false;
@@ -2636,6 +2651,10 @@ void main() {
             ),
             OwnedSetting.pitchMode => playback.setPitchMode(
               mode: PitchMode.followsSpeed,
+              channel: 2,
+            ),
+            OwnedSetting.loopQuantize => playback.setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth),
               channel: 2,
             ),
             OwnedSetting.decay ||
@@ -4045,14 +4064,16 @@ void main() {
       );
 
       Future<(FakePedalLink, PedalRepository)> pumpWithPedal(
-        WidgetTester tester,
-      ) async {
+        WidgetTester tester, {
+        ConsoleFactsClient? facts,
+      }) async {
         final link = FakePedalLink();
         final pedal = PedalRepository(link);
         link.hello();
         final clients = _passedClients(
           performanceRepository,
           pedal: pedal,
+          consoleFacts: facts,
           own: addTearDown,
         );
         await tester.pumpWidget(
@@ -4293,6 +4314,240 @@ void main() {
         expect(notice.secondary, isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
+      });
+
+      group('too little voltage (SEG-102)', () {
+        const fresh = PedalPowerSupply(
+          profile: PedalPowerProfile.matches,
+          millivolts: 20000,
+          milliamps: 4700,
+          maxMilliamps: 4700,
+        );
+        const weak = PedalPowerSupply(
+          profile: PedalPowerProfile.matches,
+          millivolts: 20000,
+          milliamps: 3250,
+          maxMilliamps: 3250,
+        );
+        late StreamController<bool> alarm;
+
+        setUp(() => alarm = StreamController<bool>());
+        tearDown(() => alarm.close());
+
+        Future<(FakePedalLink, PedalRepository)> pumpPower(
+          WidgetTester tester,
+        ) => pumpWithPedal(tester, facts: _VoltageFactsClient(alarm.stream));
+
+        /// Makes the voltage [low], long enough for the message to follow.
+        Future<void> voltage(WidgetTester tester, {required bool low}) async {
+          alarm.add(low);
+          await tester.pump();
+          await tester.pump(
+            low
+                ? ConsoleFactsRepository.lowPowerHold
+                : ConsoleFactsRepository.lowPowerSettle,
+          );
+          await tester.pump();
+        }
+
+        Future<void> end(WidgetTester tester, PedalRepository pedal) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(pedal.helloTimeout);
+        }
+
+        testWidgets('is said until the voltage recovers', (tester) async {
+          final (_, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await tester.pump(ConsoleFactsRepository.lowPowerHold);
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await voltage(tester, low: false);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await end(tester, pedal);
+        });
+
+        testWidgets('dismissed, stays away until the supply recovers and '
+            'fails again', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          noticesOf(tester).state.banners
+              .firstWhere((shown) => shown.notice.id == AppNoticeId.lowPower)
+              .notice
+              .secondary!
+              .onPressed();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await report(tester, link, fresh);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await voltage(tester, low: false);
+          await voltage(tester, low: true);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
+
+        testWidgets('is the one message while the charger is weak too', (
+          tester,
+        ) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          expect(noticeSaid(AppNoticeId.weakCharger), isFalse);
+          await end(tester, pedal);
+        });
+
+        testWidgets('takes the place of a weak-charger message on screen', (
+          tester,
+        ) async {
+          final (link, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 5));
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isFalse);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
+
+        int weakSaid() => _noticeLog!.shown
+            .where((notice) => notice.id == AppNoticeId.weakCharger)
+            .length;
+
+        /// Makes the voltage normal long enough to count, over a weak charger
+        /// whose board is still linked when it does.
+        Future<void> recover(WidgetTester tester, FakePedalLink link) async {
+          alarm.add(false);
+          await tester.pump();
+          await tester.pump(
+            ConsoleFactsRepository.lowPowerSettle - const Duration(seconds: 1),
+          );
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+        }
+
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pumpAndSettle();
+          // Said now, so the next recovery does not repeat it.
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message it replaced is said again once '
+            'the voltage recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 5));
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isFalse);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          expect(weakSaid(), 2);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message gone before the voltage dropped '
+            'is not repeated when it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, weak);
+          noticesOf(tester).clear(AppNoticeId.weakCharger);
+          await tester.pump();
+          expect(weakSaid(), 1);
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once when the voltage recovers under the Power screen, after it '
+            'goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          power.open(_named);
+          await tester.pump();
+          await recover(tester, link);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a charger that drops under the Power screen is said once '
+            'after it goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          power.open(_named);
+          await tester.pump();
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('waits behind the power-cycle message, which names the '
+            'fix, and follows its Not now', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          await report(tester, link, stale);
+          expect(noticeUp(tester, AppNoticeId.powerCycle), isTrue);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await pressNoticeAction(tester, AppNoticeId.powerCycle);
+          await tester.pumpAndSettle();
+          expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
       });
 
       testWidgets('a charger under 90 W is said once, with no banner', (
@@ -6109,6 +6364,53 @@ void main() {
       expect(windowService.readouts.last.activeBank, 1);
     });
 
+    testWidgets("on FX mode's Inputs the readout follows an instrument's name "
+        '(SEG-298)', (tester) async {
+      _console(tester);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        isRunning: true,
+        devicePresent: true,
+        inputChannels: 0,
+      );
+      void instrument(String name) => repository.setInstrumentSources([
+        LiveSource.instrument(slot: 0, instrument: 'piano', name: name),
+      ]);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream)
+        ..startEngine(const EngineConfig());
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      instrument('Keys');
+      repository.setMonitorEffects(
+        input: kInstrumentSourceBase,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+      );
+      Future<void> tick() async {
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      await tick();
+      final control =
+          tester.element(find.byType(LooperPage)).read<ControlCubit>()
+            ..setMode(InteractionMode.fx)
+            ..switchFootFxDomain();
+      await tick();
+      String job() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Track 1')
+          .job;
+      expect(job(), 'Turn Keys chain off');
+
+      final before = control.state;
+      instrument('Organ');
+      await tick();
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(job(), 'Turn Organ chain off');
+    });
+
     testWidgets("in Custom the readout's Undo drops the track's name when only "
         'the clear history changes (SEG-167)', (tester) async {
       _console(tester);
@@ -6984,6 +7286,72 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('"Use it" on an interface with no input drafts it without the '
+        'absent input (SEG-315)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      le.AudioDevice output(String id, String name) =>
+          le.AudioDevice(id: id, name: name, isDefault: false, isInput: false);
+      engine.devices = [output(':0,0', 'Built-in')];
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: settings),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midiDeviceRepository,
+          settings: settings,
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+          savedAudioConfig: const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':2,0',
+            captureDeviceId: ':2,1',
+          ),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pump();
+      final audio = tester
+          .element(find.byType(Navigator).first)
+          .read<AudioSetupCubit>();
+      expect(audio.state.captureDeviceId, ':2,1');
+
+      engine.devices = [
+        output(':0,0', 'Built-in'),
+        output(':3,0', 'Output box'),
+      ];
+      audio.refreshDevices();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await pressNoticeAction(tester, AppNoticeId.audioPlugged);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byType(DevicePage), findsOneWidget);
+      expect(audio.state.draft?.playbackDeviceId, ':3,0');
+      expect(audio.state.draft?.captureDeviceId, '');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('macOS PlatformMenuBar survives MaterialApp theme rebuild and '
         'DevTools select-widget override without remounting', (tester) async {

@@ -14,6 +14,7 @@ enum OwnedSetting {
   clickPan,
   followTempo,
   pitchMode,
+  loopQuantize,
   instruments,
 }
 

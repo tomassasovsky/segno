@@ -6,4 +6,4 @@
 library;
 
 export 'package:local_storage_client/local_storage_client.dart'
-    show SharedPreferencesKeyValueStore;
+    show JsonFileKeyValueStore, SharedPreferencesKeyValueStore;

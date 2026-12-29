@@ -178,6 +178,10 @@ void main() {
           defaultValue: looper.defaultPitchMode,
           trackOverrides: looper.trackPitchModeOverrides,
         ),
+        loopQuantize: InheritSnapshot(
+          defaultValue: looper.defaultLoopQuantize,
+          trackOverrides: looper.trackLoopQuantizeOverrides,
+        ),
       ),
     );
     // Wipe to an empty rig so a failed load would be visible, then load back.

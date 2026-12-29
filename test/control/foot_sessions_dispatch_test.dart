@@ -510,7 +510,7 @@ void main() {
         await again.stomp(PedalButton.bank);
         await again.stomp(PedalButton.bank);
         expect(again.selection.page, 0);
-        expect(again.lit(PedalButton.bank), isFalse);
+        expect(again.lit(PedalButton.bank), isTrue);
       } finally {
         await again.close();
       }

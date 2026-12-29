@@ -431,12 +431,9 @@ void main() {
         expect(rig.store.values['pedal.setup'], PedalSetup.fresh.encode());
         rig.control.setMode(InteractionMode.custom);
         await _pump();
-        // Every editable switch is published to the face; none is lit
-        // until a contact or the state its action shows.
-        expect(rig.control.state.customLit.keys.toSet(), {
-          for (final button in PedalButton.values)
-            if (!PedalBindingKey.unbindable.contains(button)) button,
-        });
+        // The default map acts once or opens modes, but for pedal 2, whose
+        // Hold records the performance: off now.
+        expect(rig.control.state.customLit, {PedalButton.track2: false});
       } finally {
         await rig.close();
       }
@@ -580,7 +577,7 @@ void main() {
         }
       }
 
-      expect(rig.control.state.customLit[PedalButton.clear], isFalse);
+      expect(rig.control.state.customLit[PedalButton.clear], isNull);
       expectParity();
       await rig.stomp(PedalButton.clear);
       expect(rig.control.state.cursor, 1);
@@ -588,7 +585,7 @@ void main() {
       expectParity();
       rig.control.selectTrack(0);
       await _pump();
-      expect(rig.control.state.customLit[PedalButton.clear], isFalse);
+      expect(rig.control.state.customLit[PedalButton.clear], isNull);
       expectParity();
       // Outside Custom the face is gone and nothing is published.
       rig.control.setMode(InteractionMode.record);
@@ -837,7 +834,9 @@ void main() {
         rig.freeBytes = null;
         await rig.stomp(PedalButton.stop);
         await _untilPerfArmed(rig);
-        await _pump(const Duration(milliseconds: 30));
+        for (var i = 0; i < 200 && !rig.lit(PedalButton.stop); i++) {
+          await _pump(const Duration(milliseconds: 10));
+        }
         expect(rig.engine.perfArmCalls, 1);
         expect(rig.refused, isEmpty);
         expect(rig.lit(PedalButton.stop), isTrue);

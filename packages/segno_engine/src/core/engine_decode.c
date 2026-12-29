@@ -154,6 +154,25 @@ int64_t le_resample_frames(int64_t in_frames, int32_t in_rate,
   return in_frames * (int64_t)out_rate / (int64_t)in_rate;
 }
 
+void le_resample_row(double r, int32_t half, double frac, float* row) {
+  const double i0_beta = le_rs_bessel_i0(LE_RS_BETA);
+  const int32_t taps = 2 * half;
+  double sum = 0.0;
+  for (int32_t j = 0; j < taps; ++j) {
+    const double x = (double)(j - half + 1) - frac;
+    const double u = x / half;
+    double w = 0.0;
+    if (u > -1.0 && u < 1.0) {
+      const double px = M_PI * r * x;
+      const double sinc = x == 0.0 ? 1.0 : sin(px) / px;
+      w = r * sinc * le_rs_bessel_i0(LE_RS_BETA * sqrt(1.0 - u * u)) / i0_beta;
+    }
+    row[j] = (float)w;
+    sum += w;
+  }
+  for (int32_t j = 0; j < taps; ++j) row[j] = (float)(row[j] / sum);
+}
+
 /* Converts [out_frames] outputs starting at index [out_first] of the output
  * grid, from [in_frames] inputs whose first is frame [in_origin] of the
  * source (both grids start together at frame 0). The whole-file case is
@@ -182,25 +201,8 @@ static int32_t le_resample_span(const float* in, int32_t in_stride,
    * position is i + k / phases. */
   float* table = (float*)malloc((size_t)phases * (size_t)taps * sizeof(float));
   if (table == NULL) return LE_ERR_CAPACITY;
-  const double i0_beta = le_rs_bessel_i0(LE_RS_BETA);
   for (int64_t k = 0; k < phases; ++k) {
-    const double frac = (double)k / (double)phases;
-    double sum = 0.0;
-    float* row = table + k * taps;
-    for (int32_t j = 0; j < taps; ++j) {
-      const double x = (double)(j - half + 1) - frac;
-      const double u = x / half;
-      double w = 0.0;
-      if (u > -1.0 && u < 1.0) {
-        const double px = M_PI * r * x;
-        const double sinc = x == 0.0 ? 1.0 : sin(px) / px;
-        w = r * sinc * le_rs_bessel_i0(LE_RS_BETA * sqrt(1.0 - u * u)) /
-            i0_beta;
-      }
-      row[j] = (float)w;
-      sum += w;
-    }
-    for (int32_t j = 0; j < taps; ++j) row[j] = (float)(row[j] / sum);
+    le_resample_row(r, half, (double)k / (double)phases, table + k * taps);
   }
   for (int64_t t = 0; t < out_frames; ++t) {
     const int64_t num = (out_first + t) * (int64_t)in_rate;

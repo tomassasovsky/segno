@@ -95,17 +95,6 @@ String transposeFigure(int semitones) => switch (semitones) {
   _ => '+$semitones',
 };
 
-/// Whether Record / Play starts or closes a take on the [cursor] track, so it
-/// acts as the foot lands, like in every mode, and offers no Hold: a take's
-/// ends are where the player steps. On a recorded track its Hold bypasses
-/// Transpose, so the tap waits for the release.
-bool transposeRecordsOnContact(LooperState looper, int cursor) {
-  final track = looper.tracks
-      .where((track) => track.channel == cursor)
-      .firstOrNull;
-  return track == null || !track.hasContent || track.isCapturing;
-}
-
 /// Transient Transpose selection; the pitches live in the engine and the
 /// visible bank is the shared rig bank.
 class FootTransposeSelection extends Equatable {
@@ -216,9 +205,8 @@ class FootTransposeProjection extends Equatable {
   /// The track shown in visible [slot].
   FootTransposeTrack trackAt(int slot) => tracks[channelAt(slot)];
 
-  /// Whether a press or a hold of [button] does something now: the screen's
-  /// card and the pedal's light both read it. Rec/Play and Stop do their
-  /// looper jobs here (`usablePedals`).
+  /// Whether a press or a hold of [button] does something now: what the
+  /// screen's card reads. Rec/Play and Stop do their looper jobs here.
   bool usable(PedalButton button) => switch (pedalRoles[button]!) {
     FootTransposePedal(:final slot?) => trackAt(slot).available,
     // With no loop selected there is no pitch to move.

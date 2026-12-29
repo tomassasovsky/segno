@@ -157,6 +157,7 @@ void main() {
       });
       when(() => settings.saveTrackMonitorThrough(0, any()))
           .thenAnswer((_) async {});
+      when(() => settings.flush()).thenAnswer((_) async {});
     });
 
     Future<FxEditStatus> set(MonitorThrough mode) async =>
@@ -178,14 +179,13 @@ void main() {
     });
 
     test('says when it could not be saved', () async {
-      when(() => settings.saveTrackMonitorThrough(0, any()))
+      when(() => settings.flush())
           .thenAnswer((_) async => throw StateError('full'));
       expect(await set(MonitorThrough.armed), FxEditStatus.unsaved);
       expect(now, MonitorThrough.armed);
       // Chosen again, it is saved, and the engine is left alone.
       clearInteractions(repository);
-      when(() => settings.saveTrackMonitorThrough(0, any()))
-          .thenAnswer((_) async {});
+      when(() => settings.flush()).thenAnswer((_) async {});
       expect(await set(MonitorThrough.armed), FxEditStatus.applied);
       verifyNever(
         () => repository.setMonitorThrough(
