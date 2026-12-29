@@ -26,4 +26,8 @@ abstract interface class ConsoleFactsClient {
   /// previous system can use them again. This count is how an install that
   /// had paired devices is told they will not reconnect.
   Future<int> retiredBluetoothPairings();
+
+  /// Whether the supply's voltage is too low, each time that changes, short
+  /// dips included. Nothing where the machine does not measure it.
+  Stream<bool> undervoltage();
 }

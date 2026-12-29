@@ -610,6 +610,9 @@ typedef enum le_command_code {
   /* Read the master loop as twice (arg_i > 0) or half (arg_i < 0) its bars,
    * keeping the audio (#1936, le_engine_scale_loop_bars). Never logged. */
   LE_CMD_SCALE_LOOP_BARS = 146,
+  /* Stop one track now, at the end of its pass, or faded out (SEG-201,
+   * le_engine_stop_track_when). The LE_CMD_STOP it ends in is logged. */
+  LE_CMD_STOP_TRACK = 147,
   LE_CMD_RENDER_FREEZE = 112, /* render recipe (#1202): the callback records
                                * every source's read law; never raw-posted */
   LE_CMD_BOUNCE = 113,         /* Bounce (#1202): installs a rendered result on
@@ -623,6 +626,8 @@ typedef enum le_command_code {
   LE_CMD_SET_CLOCK_SYNC = 124,
   LE_CMD_SET_FOLLOW_TEMPO = 120, /* checked internal Follow tempo setting
                                   * (#1179 Part 4a) */
+  LE_CMD_SET_LOOP_QUANTIZE = 148, /* checked internal Quantize setting, and */
+  LE_CMD_LOOP_QUANTIZE_BYPASS = 149, /* its "as played" switch (SEG-306) */
   LE_CMD_SET_PITCH_MODE = 121, /* checked internal Pitch setting (#1179 Part
                                 * 4a-ii); 122-123 are held for #1179 */
 
@@ -1297,6 +1302,31 @@ typedef struct le_fade_image {
   uint64_t lifetime, generation;
 } le_fade_image;
 
+/* What le_track_snapshot.transport_wait says (SEG-201). */
+typedef enum le_track_transport_wait {
+  LE_TRACK_WAIT_NONE = 0,
+  LE_TRACK_WAIT_START = 1, /* a Play waits for the loop's next top */
+  LE_TRACK_WAIT_END = 2,   /* a stop waits for the end of the pass */
+  LE_TRACK_WAIT_FADE = 3,  /* a stop fades the track out */
+} le_track_transport_wait;
+
+/* The note values Quantize moves notes to, coarse to fine (SEG-306). */
+typedef enum le_quantize_note {
+  LE_QUANTIZE_OFF = 0,
+  LE_QUANTIZE_QUARTER = 1,
+  LE_QUANTIZE_EIGHTH = 2,
+  LE_QUANTIZE_EIGHTH_TRIPLET = 3,
+  LE_QUANTIZE_SIXTEENTH = 4,
+  LE_QUANTIZE_SIXTEENTH_TRIPLET = 5,
+} le_quantize_note;
+
+/* What a track with Quantize sounds. */
+typedef enum le_loop_quantize_state {
+  LE_LOOP_QUANTIZE_AS_PLAYED = 0, /* off, bypassed, or no beat to move to */
+  LE_LOOP_QUANTIZE_PREPARING = 1, /* its corrected copy is still to come */
+  LE_LOOP_QUANTIZE_CORRECTED = 2,
+} le_loop_quantize_state;
+
 typedef struct le_track_snapshot {
   le_fade_image fade;
   uint64_t fade_revision;
@@ -1477,6 +1507,23 @@ typedef struct le_track_snapshot {
    * from the loop top, as many as the take has reached. When the take closes,
    * its shape is mapped onto the finished loop. */
   int32_t capture_viz_points;
+  /* Trailing (SEG-201): the start or the stop that waits on this track (a
+   * le_track_transport_wait), and how much of the wait has gone, 0..1. The
+   * progress stays below 1: the wait ends by landing. A Song or Band section
+   * waiting for another one is le_snapshot's song_queued_track, and a stop
+   * waiting for its capture's end reads as that armed end (`pending`). */
+  int32_t transport_wait;
+  float transport_wait_progress;
+  /* Trailing (SEG-306): this track's Quantize note value (-1 inherits
+   * le_snapshot.loop_quantize and its amount, else a le_quantize_note), its
+   * amount in percent, and whether what sounds is corrected (a
+   * le_loop_quantize_state). */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_state;
+  /* The frames until it lands, 0 with none: for a stop of the whole rig, to
+   * the end of the pass that stop plays out, on whichever track that is. */
+  int32_t transport_wait_frames;
 } le_track_snapshot;
 
 /* ===================== Audio-callback telemetry (#722) =====================
@@ -2126,7 +2173,7 @@ typedef struct le_snapshot {
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
   /* Trailing (#1228 Part 3b): 1 while the loops do not run at the external
    * clock's tempo: the change waits for a take, an overdub, an arm or a
-   * count-in to end, or this loop cannot be retimed (no bar grid, or no room
+   * count-in to end, or this loop cannot be retimed (no beat grid, or no room
    * for the new length). */
   int32_t clock_tempo_held;
   /* Trailing (#1228 Part 3b): how many times a tempo change on the external
@@ -2149,18 +2196,24 @@ typedef struct le_snapshot {
    * created and never reset. The interval is known only to the callback, so
    * le_engine_tap_tempo answered LE_OK; the host reports each increase. */
   uint32_t tap_tempo_refusals;
+  /* Trailing (SEG-306): the Quantize note value every track inherits (a
+   * le_quantize_note), its amount in percent, and 1 while every track plays
+   * as played. */
+  int32_t loop_quantize;
+  int32_t loop_quantize_amount;
+  int32_t loop_quantize_bypass;
 } le_snapshot;
 
 /* What a song-tempo change does now (le_snapshot.tempo_follow, #1179 Part
  * 4a). With no content, or only loops recorded before any tempo was set
  * (SEG-278), the tempo is free. With content that used the tempo it retimes
- * the shared clock only on a bar grid (Multi, Sync or Band with a tempo)
+ * the shared clock only on a beat grid (Multi, Sync or Band with a tempo)
  * with at least one track following, and never while a track records,
  * overdubs, is armed or launching, or a count-in runs. */
 typedef enum le_tempo_follow_state {
   LE_TEMPO_FOLLOW_FREE = 0,        /* nothing recorded holds the tempo */
   LE_TEMPO_FOLLOW_RETIMES = 1,     /* a change retimes the recorded tracks */
-  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no bar grid to follow */
+  LE_TEMPO_FOLLOW_NO_GRID = 2,     /* locked: no beat grid to follow */
   LE_TEMPO_FOLLOW_NO_FOLLOWER = 3, /* locked: no track follows the tempo */
   LE_TEMPO_FOLLOW_BUSY = 4,        /* locked while capture, arm or count-in */
 } le_tempo_follow_state;
@@ -2684,6 +2737,17 @@ LE_EXPORT int32_t le_engine_read_track_visual(le_engine* engine,
                                               int32_t channel, float* out,
                                               int32_t max_points);
 
+/* Reads where the notes of track [channel]'s loop are, for the marks of the
+ * Quantize foot mode (SEG-306): up to `max_notes` pairs in `out`, each the
+ * place a note was played and the place it is heard now, both 0..1 of the
+ * loop, in the order played. A note is heard where it was played unless the
+ * copy that sounds has its notes moved. Returns how many notes the loop has,
+ * which may be more than `max_notes`, LE_ERR_NOT_READY while they are being
+ * looked for (ask again) or with no loop to look in, or LE_ERR_INVALID.
+ * Looking runs in the background, and only for a track that is asked about. */
+LE_EXPORT int32_t le_engine_read_loop_notes(le_engine* engine, int32_t channel,
+                                            float* out, int32_t max_notes);
+
 /* Name of the active duplex/playback device, or "" if not running. The returned
  * pointer is owned by the engine and valid until the next start/stop. */
 LE_EXPORT const char* le_engine_device_name(le_engine* engine);
@@ -2735,6 +2799,38 @@ LE_EXPORT int32_t le_engine_cancel_latency(le_engine* engine, uint32_t request);
  * undo — never a copy. */
 LE_EXPORT int32_t le_engine_record(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_stop_track(le_engine* engine, int32_t channel);
+
+/* How le_engine_stop_track_when stops a track (SEG-201). */
+typedef enum le_stop_when {
+  LE_STOP_NOW = 0,
+  LE_STOP_END = 1,  /* at the end of the pass it plays */
+  LE_STOP_FADE = 2, /* after fading out */
+} le_stop_when;
+
+/* Stops track `channel` alone (SEG-201). `when` is a le_stop_when; `seconds`
+ * is the fade-out's time from full level and is read with LE_STOP_FADE only.
+ * The track's own Fade is untouched: it comes back once the track is silent.
+ * A second call while the stop waits stops the track now, and
+ * le_engine_play calls it off. A track whose Play waits stays stopped.
+ *
+ * A first take or an overdub ends first, on its record-timing grid when it
+ * has one; an overdub stopped with LE_STOP_END records to the end of its
+ * pass. A take stops there whatever `when` says. A running count-in is
+ * cancelled instead.
+ *
+ * `last` says that no other track is heard. A stop that then lands at once
+ * stops the whole rig: every track that runs, and what was about to start. One
+ * that waits stops `channel` alone, and a stop on a track that does not run
+ * stops nothing else.
+ *
+ * In Sync a stop of the running primary track is always one of the whole rig,
+ * on one frame: every track that runs when it lands, one started since the
+ * call included, but for those a le_engine_play or le_engine_record called off
+ * meanwhile. A call on the primary calls all of it off. A track
+ * stopped alone stays stopped when a later start brings a stopped rig back. */
+LE_EXPORT int32_t le_engine_stop_track_when(le_engine* engine, int32_t channel,
+                                            int32_t when, float seconds,
+                                            int32_t last);
 /* The Rec-mode Stop's mute (#1773): the next mute of each of track
  * `channel`'s lanes, if it lands while the track is stopped and the lane was
  * unmuted, leaves the lane's tail ringing: the gate stays open, so the Post
@@ -2773,6 +2869,15 @@ LE_EXPORT int32_t le_engine_spare_tail(le_engine* engine, int32_t channel,
  * a Record on a section waiting to play turns that request into a Record.
  * Overdub and finish on the sounding section stay immediate. */
 LE_EXPORT int32_t le_engine_play(le_engine* engine, int32_t channel);
+/* Track start: Aligned (SEG-201). As le_engine_play, but the stopped track
+ * plays from its own beginning, and on a running shared loop it waits for
+ * that loop's next top (le_track_snapshot.transport_wait). It starts at once
+ * where there is no top to wait for: on a held rig, whose other tracks start
+ * with it, also from their beginnings, and in Free. Song's sections start
+ * from the top as it is. A Band section waits for a sounding one as in
+ * le_engine_play, and lands from its beginning. A second Play calls the wait
+ * off, as do a Record, a Stop and le_engine_cancel_arm. */
+LE_EXPORT int32_t le_engine_play_aligned(le_engine* engine, int32_t channel);
 LE_EXPORT int32_t le_engine_clear(le_engine* engine, int32_t channel);
 /* Clear that leaves a restore point: identical to le_engine_clear, except the
  * track's history survives with a LE_HIST_CLEAR entry pushed on top, so the next
@@ -3122,7 +3227,7 @@ LE_EXPORT int32_t le_engine_finalize_take(le_engine* engine, int32_t channel);
  * back takes it again; the tempo VALUE and its source survive the clear (a
  * derived one goes with the last loop).
  * Follow tempo (#1179 Part 4a, le_engine_set_follow_tempo) lifts the lock for
- * set_tempo and tap_tempo when a following track plays on a bar grid: the
+ * set_tempo and tap_tempo when a following track plays on a beat grid: the
  * change then retimes the recorded tracks (le_snapshot.tempo_follow). */
 
 /* Sets the tempo in denominator-note beats per minute, clamped to 30..300.
@@ -3180,7 +3285,7 @@ LE_EXPORT int32_t le_engine_tap_tempo(le_engine* engine);
 
 /* Enables/disables loop<->grid sync (default ON). When on, finalizing the
  * DEFINING loop establishes the grid relationship: with a tempo already set
- * (manual/tapped/derived) the loop's whole-bar count is rounded to the
+ * (manual/tapped/derived) the loop is rounded to whole beats of the
  * existing grid and the tempo is untouched; with no tempo set (source none)
  * a tempo is derived from the loop per D7 (whole bars in the current
  * signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -3811,7 +3916,9 @@ LE_EXPORT int32_t le_engine_set_track_length_presets(
     le_engine* engine, const int32_t* bars, int32_t count);
 
 /* Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
- * with a record press continues into overdub instead of playback. A stop press
+ * with a record press continues into overdub instead of playback, except on a
+ * take whose length is already set (a later take in Multi, a primary recorded
+ * again beside another loop): that one plays. A stop press
  * always ends in playback/stopped. Independent of this setting, a track recorded
  * over an existing master that auto-finishes (reaches its loop length with no
  * press) always continues into overdub, so layering stays live rather than
@@ -3826,7 +3933,9 @@ LE_EXPORT int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled);
  * count of at least two, a late press closes the loop on that beat line and
  * plays on from the frames it passed it by; an early press keeps recording
  * up to the line and closes there. Any other press closes where it landed.
- * A track's snapshot counts each snapped close (take_snaps). */
+ * A track's snapshot counts each snapped close (take_snaps). With a tempo set
+ * this has no say: a take that sets a loop's length then always closes on the
+ * nearest beat of that tempo, uncounted, in every looper mode (SEG-321). */
 LE_EXPORT int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled);
 
 /* Sets the global master output gain (clamped to 0..1), applied post-mix to the
@@ -5007,10 +5116,16 @@ LE_EXPORT int32_t le_engine_commit_session(le_engine* engine,
  * the opposite target on the callback, with a full traversal of [seconds]:
  * finite, at least 0.01 and as long as asked, so a fade over several passes
  * of a long loop is never cut short.
+ * Fade to moves the track to full level ([in] nonzero) or to silence. A track
+ * already there or on its way is left as it is, its time included, and the
+ * request succeeds, so a late or repeated one does no harm.
  * Install accepts amount/target 0..1; zero seconds requires amount == target.
- * Both use bounded receipt storage and leave the image unchanged on refusal. */
+ * All use bounded receipt storage and leave the image unchanged on refusal. */
 LE_EXPORT int32_t le_engine_toggle_fade(le_engine* engine, int32_t channel,
                                        float seconds, uint64_t* request);
+LE_EXPORT int32_t le_engine_fade_to(le_engine* engine, int32_t channel,
+                                   int32_t in, float seconds,
+                                   uint64_t* request);
 LE_EXPORT int32_t le_engine_install_fade(le_engine* engine, int32_t channel,
                                         const le_fade_image* image,
                                         uint64_t* request);
@@ -5117,7 +5232,7 @@ typedef enum le_length_edit {
 LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
                                         int32_t edit, uint64_t* request);
 
-/* Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/* Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
  * change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
  * master length becomes the recorded length scaled by recorded / new tempo
  * (rounded up to a whole number of the largest active Sync division), the
@@ -5133,6 +5248,26 @@ LE_EXPORT int32_t le_engine_edit_length(le_engine* engine, int32_t channel,
 LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
                                             int32_t channel, int32_t value,
                                             uint64_t* request);
+/* Quantize (SEG-306): moves the notes of a recorded loop onto the beat, by
+ * [amount] percent of the way to the nearest line of [note] (a
+ * le_quantize_note). The take is kept. The cache worker renders a corrected
+ * copy, which the track crossfades to at the same position; until it lands the
+ * take plays as recorded, or the copy of the setting before. The lines divide
+ * the loop itself, so it needs a loop with a beat grid: in Free and Song, and
+ * with no grid, a track plays as recorded. [channel] -1 sets the default
+ * (LE_QUANTIZE_OFF until set); a track sets its own ([note] -1 inherits the
+ * default and its amount). An overdub is heard as played until the loop it
+ * leaves is corrected again. LE_ERR_INVALID for a bad channel, note or
+ * amount. */
+LE_EXPORT int32_t le_engine_set_loop_quantize(le_engine* engine,
+                                              int32_t channel, int32_t note,
+                                              int32_t amount,
+                                              uint64_t* request);
+/* Plays every track as recorded ([on] 1), its Quantize setting kept, or
+ * corrected again (0). */
+LE_EXPORT int32_t le_engine_set_loop_quantize_bypass(le_engine* engine,
+                                                     int32_t on,
+                                                     uint64_t* request);
 /* Pitch across a retime (#1179 Part 4a-ii). A following track that plays
  * over another span than its take's either keeps its pitch (0 Unchanged,
  * the default): the cache worker renders the take time-stretched to the
@@ -5150,9 +5285,10 @@ LE_EXPORT int32_t le_engine_set_follow_tempo(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_pitch_mode(le_engine* engine, int32_t channel,
                                           int32_t value, uint64_t* request);
 /* Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
- * tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
- * (a Bounce over a sounding effect tail lands only when the tail has ended),
- * INVALID for an absent/consumed/retired id; otherwise OK and fills result. */
+ * tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
+ * publication (a Bounce over a sounding effect tail lands only when the tail
+ * has ended), INVALID for an absent/consumed/retired id; otherwise OK and
+ * fills result. */
 LE_EXPORT int32_t le_engine_read_request_result(le_engine* engine,
                                                uint64_t request,
                                                int32_t* result);

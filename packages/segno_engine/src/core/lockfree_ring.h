@@ -33,6 +33,13 @@ extern "C" {
 /* evt.frame of a retire no armed capture logged. */
 #define LE_RETIRE_UNLOGGED UINT64_MAX
 
+/* What a LE_CMD_FADE does with its image. */
+typedef enum {
+  LE_FADE_TOGGLE,  /* turns the track around, over the image's seconds */
+  LE_FADE_INSTALL, /* takes the whole image */
+  LE_FADE_TO,      /* heads for the image's target, unless it already does */
+} le_fade_op;
+
 typedef struct le_command {
   int32_t code;
   union {
@@ -112,6 +119,7 @@ typedef struct le_command {
       int32_t value;
       uint32_t sequence;
       int32_t cancel_count_in; /* admission was an owned countdown cancellation */
+      int32_t undo; /* an Undo ends the pass: a stop that waits is kept */
     } clock;
     struct { /* SET_CLOCK_SYNC (#1228): one complete sync vector. */
       int32_t port, follow_transport, loss_policy;
@@ -124,11 +132,18 @@ typedef struct le_command {
       int32_t count;
       int32_t bars[LE_MAX_TRACKS];
     } presets;
-    struct {
-      int32_t channel, slot, install;
+    struct { /* LE_CMD_FADE: op is an le_fade_op. */
+      int32_t channel, slot, op;
       le_fade_image image;
     } fade;
     struct { int32_t channel; float amount, target, seconds; } fade_log;
+    struct { /* LE_CMD_STOP_TRACK (SEG-201): a le_stop_when, whether no
+              * other track is heard and whether a capture's end waits for its
+              * grid. */
+      int32_t channel;
+      uint8_t when, last, grid, pad;
+      float seconds;
+    } stop_track;
     struct { /* LE_CMD_REVERSE (#1162): install == 0 toggles, 1 sets target. */
       int32_t channel, slot, install, target;
     } reverse;
@@ -153,7 +168,8 @@ typedef struct le_command {
       uint32_t index_lo, index_hi;
     } transpose_log;
     struct { /* LE_CMD_SET_FOLLOW_TEMPO (#1179 Part 4a): channel -1 sets the
-              * default (0/1), a track its override (-1 inherits). */
+              * default (0/1), a track its override (-1 inherits). The Pitch
+              * and Quantize settings too. */
       int32_t channel, slot, value;
     } follow;
     struct { /* LE_PLOG_HEAD_SPAN: the span a track's take plays over (0 =

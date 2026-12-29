@@ -85,16 +85,17 @@ double le_grid_div_frames(const le_tempo_grid* g, int32_t div);
  * RECONCILIATION NOTE (for A3's quantize arming): these boundaries are
  * absolute, from the nominal BPM. Once a live loop exists the LOOP-LOCKED
  * grid (le_grid_beat_at over the actual length) is the truth, and the two
- * diverge whenever len != bars * frames_per_bar (a rounded bar count).
+ * diverge whenever len is not whole beats long (a rounded beat count).
  * Quantize arming against a live loop must derive its boundaries from the
  * loop-locked grid — use this function only when no loop constrains the
  * grid (e.g. pre-first-loop count-in math). */
 int64_t le_grid_next_boundary(const le_tempo_grid* g, int64_t pos, int32_t div);
 
-/* Whole-bar count of a `loop_frames`-long loop on this grid, rounded to the
- * NEAREST bar, minimum 1 (D7: an existing grid rounds the bar COUNT — the
- * audio length is never altered). Returns 0 for a degenerate grid or length. */
-int32_t le_grid_bars_for_loop(const le_tempo_grid* g, int32_t loop_frames);
+/* Whole beats (denominator notes) in a `loop_frames`-long loop on this grid,
+ * the NEAREST count, minimum 1: the audio length is never altered. Beats, not
+ * bars (SEG-318): 6 beats read as 2 bars of 4/4 would click at 4/3 of the
+ * tempo they were played at. Returns 0 for a degenerate grid or length. */
+int32_t le_grid_beats_for_loop(const le_tempo_grid* g, int32_t loop_frames);
 
 /* Derives a tempo from a freshly recorded loop (D7, TempoSource.none only).
  * First a power-of-two bar count (1 to LE_GRID_LIKELY_MAX_BARS) whose tempo

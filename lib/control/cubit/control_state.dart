@@ -20,6 +20,7 @@ class ControlState extends Equatable {
     this.pedalSetupRuntimeUnsaved = false,
     this.footMixer = const FootMixerSelection(),
     this.footMixerFailure = 0,
+    this.footFx = const FootMixerSelection(),
     this.footFade = const FootFadeSelection(),
     this.footFadeFailure = 0,
     this.footFadeRefusedEmpty = 0,
@@ -30,6 +31,9 @@ class ControlState extends Equatable {
     this.footTranspose = const FootTransposeSelection(),
     this.footTransposeFailure = 0,
     this.footTransposeRefusal = FootTransposeRefusal.busy,
+    this.footQuantize = const FootQuantizeSelection(),
+    this.footQuantizeFailure = 0,
+    this.footQuantizeRefusal = FootQuantizeRefusal.select,
     this.footTempoFailure = 0,
     this.footTempoRefusal = FootTempoRefusal.busy,
     this.footTempoRefusedClear = false,
@@ -158,6 +162,10 @@ class ControlState extends Equatable {
   /// Repeated failed Mixer mute actions notify the current flow once each.
   final int footMixerFailure;
 
+  /// What FX mode's track pedals show: Tracks, whose page is [activeBank], or
+  /// a page of Inputs. Its channel is unused.
+  final FootMixerSelection footFx;
+
   /// Transient Fade time selection; the visible bank is [activeBank].
   final FootFadeSelection footFade;
 
@@ -196,6 +204,16 @@ class ControlState extends Equatable {
 
   /// Why the latest [footTransposeFailure] happened.
   final FootTransposeRefusal footTransposeRefusal;
+
+  /// Transient Quantize selection, across both banks (SEG-306).
+  final FootQuantizeSelection footQuantize;
+
+  /// Each Quantize press that changed nothing notifies once; the notice reads
+  /// [footQuantizeRefusal].
+  final int footQuantizeFailure;
+
+  /// Why the latest [footQuantizeFailure] happened.
+  final FootQuantizeRefusal footQuantizeRefusal;
 
   /// Each refused Tempo pedal notifies the current flow once; the notice
   /// reads [footTempoRefusal].
@@ -245,7 +263,8 @@ class ControlState extends Equatable {
 
   /// Which Custom switches are on: what the cubit projects the switch LEDs
   /// from in Custom mode, published so the face cannot disagree with the
-  /// plate (#1229). Empty outside Custom mode. Derived by the cubit
+  /// plate (#1229). A switch with no on and off is left out. Empty outside
+  /// Custom mode. Derived by the cubit
   /// on every projection, never edited.
   final Map<PedalButton, bool> customLit;
 
@@ -491,6 +510,7 @@ class ControlState extends Equatable {
     bool? pedalSetupRuntimeUnsaved,
     FootMixerSelection? footMixer,
     int? footMixerFailure,
+    FootMixerSelection? footFx,
     FootFadeSelection? footFade,
     int? footFadeFailure,
     int? footFadeRefusedEmpty,
@@ -501,6 +521,9 @@ class ControlState extends Equatable {
     FootTransposeSelection? footTranspose,
     int? footTransposeFailure,
     FootTransposeRefusal? footTransposeRefusal,
+    FootQuantizeSelection? footQuantize,
+    int? footQuantizeFailure,
+    FootQuantizeRefusal? footQuantizeRefusal,
     int? footTempoFailure,
     FootTempoRefusal? footTempoRefusal,
     bool? footTempoRefusedClear,
@@ -568,6 +591,7 @@ class ControlState extends Equatable {
         pedalSetupPersistenceUncertain ?? this.pedalSetupPersistenceUncertain,
     footMixer: footMixer ?? this.footMixer,
     footMixerFailure: footMixerFailure ?? this.footMixerFailure,
+    footFx: footFx ?? this.footFx,
     footFade: footFade ?? this.footFade,
     footFadeFailure: footFadeFailure ?? this.footFadeFailure,
     footFadeRefusedEmpty: footFadeRefusedEmpty ?? this.footFadeRefusedEmpty,
@@ -579,6 +603,9 @@ class ControlState extends Equatable {
     footTranspose: footTranspose ?? this.footTranspose,
     footTransposeFailure: footTransposeFailure ?? this.footTransposeFailure,
     footTransposeRefusal: footTransposeRefusal ?? this.footTransposeRefusal,
+    footQuantize: footQuantize ?? this.footQuantize,
+    footQuantizeFailure: footQuantizeFailure ?? this.footQuantizeFailure,
+    footQuantizeRefusal: footQuantizeRefusal ?? this.footQuantizeRefusal,
     footTempoFailure: footTempoFailure ?? this.footTempoFailure,
     footTempoRefusal: footTempoRefusal ?? this.footTempoRefusal,
     footTempoRefusedClear: footTempoRefusedClear ?? this.footTempoRefusedClear,
@@ -650,6 +677,7 @@ class ControlState extends Equatable {
     pedalSetupRuntimeUnsaved,
     footMixer,
     footMixerFailure,
+    footFx,
     footFade,
     footFadeFailure,
     footFadeRefusedEmpty,
@@ -660,6 +688,9 @@ class ControlState extends Equatable {
     footTranspose,
     footTransposeFailure,
     footTransposeRefusal,
+    footQuantize,
+    footQuantizeFailure,
+    footQuantizeRefusal,
     footTempoFailure,
     footTempoRefusal,
     footTempoRefusedClear,
