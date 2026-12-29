@@ -49,6 +49,8 @@ class Track extends Equatable {
     this.transposeRefused = false,
     this.followTempoOverride,
     this.pitchModeOverride,
+    this.loopQuantizeOverride,
+    this.loopQuantizeState = LoopQuantizeState.asPlayed,
     this.pitchEffectiveCents = 0,
     this.muted = false,
     this.pan = 0,
@@ -67,6 +69,8 @@ class Track extends Equatable {
     this.pending = false,
     this.pendingLaunch,
     this.pendingTrigger,
+    this.wait,
+    this.waitProgress = 0,
     this.lengthPresetBars = 0,
     this.lengthPresetOverride,
     this.recordTimingOverride,
@@ -120,6 +124,14 @@ class Track extends Equatable {
   /// This track's Pitch override (#1179); null inherits
   /// `LooperState.defaultPitchMode`.
   final PitchMode? pitchModeOverride;
+
+  /// This track's Quantize setting (SEG-306); null inherits
+  /// `LooperState.defaultLoopQuantize`.
+  final LoopQuantize? loopQuantizeOverride;
+
+  /// What the track sounds with its Quantize setting: the take as recorded, a
+  /// corrected copy, or whatever it sounded before while that is prepared.
+  final LoopQuantizeState loopQuantizeState;
 
   /// The pitch a tempo retime puts on what the track sounds now, in cents
   /// (#1179): 0 at its own tempo, while the pitch bridge keeps the pitch
@@ -176,6 +188,13 @@ class Track extends Equatable {
 
   /// What that arm waits for, or `null` while nothing is pending.
   final ArmTrigger? pendingTrigger;
+
+  /// The start or the stop waiting on this track, or `null`. A track that
+  /// waits to start is still stopped, and one that waits to stop still plays.
+  final TrackWait? wait;
+
+  /// How much of [wait] has gone, from 0 to below 1.
+  final double waitProgress;
 
   /// Track length in whole base loops (`>= 1`); `> 1` for a loop multiple.
   final int multiple;
@@ -344,6 +363,8 @@ class Track extends Equatable {
     transposeRefused,
     followTempoOverride,
     pitchModeOverride,
+    loopQuantizeOverride,
+    loopQuantizeState,
     pitchEffectiveCents,
     muted,
     pan,
@@ -362,6 +383,8 @@ class Track extends Equatable {
     pending,
     pendingLaunch,
     pendingTrigger,
+    wait,
+    waitProgress,
     lengthPresetBars,
     lengthPresetOverride,
     recordTimingOverride,

@@ -124,6 +124,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRecoveryTitle,
     (l) => l.followTempoSettingsRecoveryTitle,
     (l) => l.pitchModeSettingsRecoveryTitle,
+    (l) => l.loopQuantizeSettingsRecoveryTitle,
     (l) => l.instrumentsSettingsRecoveryTitle,
   ])
     _copy('settings recovery', title, action: (l) => l.powerRetry),
@@ -146,6 +147,7 @@ final noticeCopies = <NoticeCopy>[
     (l) => l.clickPanSettingsRefusedTitle,
     (l) => l.followTempoSettingsRefusedTitle,
     (l) => l.pitchModeSettingsRefusedTitle,
+    (l) => l.loopQuantizeSettingsRefusedTitle,
     (l) => l.instrumentsSettingsRefusedTitle,
     (l) => l.mixSettingsNotSaved,
     (l) => l.mixSettingsNotApplied,
@@ -218,7 +220,7 @@ final noticeCopies = <NoticeCopy>[
   _copy(
     'session tempo skipped',
     (l) => l.midiSyncSessionTempoTitle,
-    body: (l) => l.midiSyncSessionTempoBody('119.97'),
+    body: (l) => l.midiSyncSessionTempoBody('119.9'),
   ),
   _copy(
     'track off the MIDI clock',
@@ -239,6 +241,12 @@ final noticeCopies = <NoticeCopy>[
     'weak charger',
     (l) => l.weakChargerToast('45'),
     body: (l) => l.weakChargerBody,
+  ),
+  _copy(
+    'low power',
+    (l) => l.lowPowerTitle,
+    body: (l) => l.lowPowerBody,
+    secondary: (l) => l.dismiss,
   ),
   _copy(
     'update',

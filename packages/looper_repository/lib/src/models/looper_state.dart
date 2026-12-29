@@ -51,6 +51,8 @@ class LooperState extends Equatable {
     this.tempoFollow = TempoFollowState.free,
     this.defaultFollowTempo = false,
     this.defaultPitchMode = PitchMode.unchanged,
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.loopQuantizeBypass = false,
     this.fxHeld = const {},
     this.fxHoldNotice = const [],
     this.undoableClear = UndoableClear.none,
@@ -180,6 +182,13 @@ class LooperState extends Equatable {
 
   /// The Pitch default every track inherits (#1179).
   final PitchMode defaultPitchMode;
+
+  /// The Quantize setting every track inherits (SEG-306): the repository's
+  /// accepted one, `Track.loopQuantizeOverride` beside it.
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  final bool loopQuantizeBypass;
 
   /// The last clear that can still be undone as one edit: one track's
   /// clear or a Clear all, while every track it cleared still holds its
@@ -333,6 +342,19 @@ class LooperState extends Equatable {
         );
   }
 
+  /// Whether a Record press that ends a take on [channel] beside a running
+  /// loop goes on into overdub (the engine's `le_press_end_state`): under the
+  /// rec/dub setting, unless the take's length is already set, as in Multi or
+  /// on a primary recorded again (SEG-317).
+  bool pressEndsInOverdub(int channel) =>
+      transport.recDub &&
+      switch (transport.looperMode) {
+        LooperMode.multi => false,
+        LooperMode.sync ||
+        LooperMode.band => transport.primaryDesignation != channel,
+        LooperMode.song || LooperMode.free => true,
+      };
+
   /// The one section a "start everything" gesture keeps in Song or Band
   /// (#1077, #1323): a section recording its first take, which has no
   /// content yet but is the section that sounds; else, of [candidates], the
@@ -398,6 +420,8 @@ class LooperState extends Equatable {
     tempoFollow,
     defaultFollowTempo,
     defaultPitchMode,
+    defaultLoopQuantize,
+    loopQuantizeBypass,
     fxHeld,
     fxHoldNotice,
     undoableClear,

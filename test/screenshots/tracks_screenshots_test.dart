@@ -816,7 +816,7 @@ void main() {
           transport: empty
               ? const TransportState()
               : TransportState(
-                  tempoBpm: scene == 'limit' ? 300 : 120.5,
+                  tempoBpm: scene == 'limit' ? 300 : 128.47,
                   tempoSource: scene == 'clock'
                       ? TempoSource.external
                       : TempoSource.manual,
@@ -2692,8 +2692,9 @@ void main() {
           outputBusCount: 2,
           transport: scene == 'unset'
               ? const TransportState()
-              : const TransportState(
-                  tempoBpm: 84,
+              : TransportState(
+                  // The widest a tempo gets, as it is changed.
+                  tempoBpm: scene == 'spanish' ? 128.47 : 84,
                   tempoSource: TempoSource.manual,
                 ),
           // Locked: a take recorded off the bar grid used the tempo. First:
@@ -4686,6 +4687,24 @@ void main() {
           );
           await shoot(tester, 'missing_${name}_${locale.languageCode}');
         }, skip: !rendersScreenshots);
+      }
+    }
+
+    // SEG-102: the supply's voltage is too low, on the stage and in a foot
+    // mode.
+    for (final locale in AppLocalizations.supportedLocales) {
+      for (final large in [false, true]) {
+        for (final foot in [false, true]) {
+          final tag =
+              '${foot ? '_foot' : ''}_${locale.languageCode}'
+              '${large ? '_large' : ''}';
+          testWidgets('a power supply too weak: low_power$tag', (tester) async {
+            if (foot) control.setMode(InteractionMode.reverse);
+            await stage(tester, locale: locale, largeText: large);
+            notices.raise(lowPowerNotice(onDismiss: () {}));
+            await shoot(tester, 'low_power$tag');
+          }, skip: !rendersScreenshots);
+        }
       }
     }
 

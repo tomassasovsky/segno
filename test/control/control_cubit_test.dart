@@ -281,6 +281,7 @@ void main() {
       when(() => looper.mixSettingsSettled).thenReturn(true);
 
       when(() => looper.mixRecoveryRequired).thenReturn(false);
+      when(() => looper.recordingInputsLocked(any())).thenReturn(false);
 
       when(() => looper.mixSettingsFailures)
           .thenAnswer((_) => const Stream.empty());

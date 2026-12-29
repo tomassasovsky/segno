@@ -60,6 +60,19 @@ void main() {
         (v) => v.toEngine,
         (v) => v.toRepo,
       );
+      expect(
+        engine.LoopQuantizeNote.values.map((note) => note.name),
+        LoopQuantizeNote.values.map((note) => note.name),
+      );
+      for (final note in LoopQuantizeNote.values) {
+        final value = LoopQuantize(note, amount: 40);
+        expect(value.toEngine.note.name, note.name);
+        expect(value.toEngine.toRepo, value);
+      }
+      expect(
+        engine.LoopQuantizeState.values.map((v) => v.toRepo),
+        LoopQuantizeState.values,
+      );
       expectRoundTrip(
         LooperMode.values,
         engine.LooperMode.values,
@@ -74,7 +87,19 @@ void main() {
       );
     });
 
+    test('Track stop reaches the engine by name', () {
+      for (final value in TrackStop.values) {
+        expect(value.toEngine.name, value.name);
+      }
+      expect(engine.TrackStop.values, hasLength(TrackStop.values.length));
+    });
+
     test('values read from the engine keep their names', () {
+      expectSameNames(
+        engine.TrackWait.values,
+        TrackWait.values,
+        (v) => v.toRepo,
+      );
       expectSameNames(
         engine.TempoFollowState.values,
         TempoFollowState.values,

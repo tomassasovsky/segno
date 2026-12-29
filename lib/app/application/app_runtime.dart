@@ -65,6 +65,7 @@ class AppRuntime {
     required GuardRegistry guards,
     InstrumentRepository? instruments,
   }) : _looper = repository {
+    _settings = settings;
     fxPersistence = FxChainPersistence(looper: repository);
     mixPersistence = SettingsMixPersistence(settings);
     tempo = TempoSettings(
@@ -318,6 +319,7 @@ class AppRuntime {
   late final StorageCubit storage;
 
   final LooperRepository _looper;
+  late final SettingsRepository _settings;
   bool _closing = false;
   Future<void>? _startFuture;
   Future<void>? _closeFuture;
@@ -381,6 +383,21 @@ class AppRuntime {
     if (await owners.flush() case final failure?) {
       throw StateError('${failure.key.name} was not confirmed');
     }
+    await _writeSettings();
+  }
+
+  /// How long the end of the app waits for the drive to take the settings. A
+  /// write takes a fraction of it; a full or dead drive takes none.
+  static const Duration settingsWriteLimit = Duration(seconds: 2);
+
+  /// Puts the last changes on the drive. One that does not take them never
+  /// keeps Segno on.
+  Future<void> _writeSettings() async {
+    try {
+      await _settings.flush().timeout(settingsWriteLimit);
+    } on Exception catch (error) {
+      AppLog.warn('shutdown: the last settings were not saved: $error');
+    }
   }
 
   /// Stops ingress immediately, then disposes owners in dependency order.
@@ -427,6 +444,7 @@ class AppRuntime {
       tempo.close,
       mix.close,
       fxPersistence.close,
+      _writeSettings,
     ]) {
       try {
         await dispose();

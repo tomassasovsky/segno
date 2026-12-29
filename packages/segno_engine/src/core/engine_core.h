@@ -65,6 +65,25 @@ static inline void le_song_cancel(le_engine* e) {
   atomic_store_explicit(&e->a_song_queue, 0u, memory_order_relaxed);
 }
 
+/* Forgets every waiting start and stop (SEG-201); a track that was fading
+ * out for one has its own Fade back. Lifecycle code, while the callback is
+ * stopped. */
+static inline void le_waits_reset(le_engine* e) {
+  e->waits = 0u;
+  e->start_waits = 0u;
+  e->stops_landed = 0u;
+  e->stop_all.w.kind = LE_WAIT_NONE;
+  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
+    le_track_wait* w = &e->wait[c];
+    if (w->fade_kept) e->tracks[c].fade = w->keep;
+    w->w.kind = LE_WAIT_NONE;
+    w->fade_kept = 0;
+    w->fading = 0;
+    w->alone = 0;
+    atomic_store_explicit(&w->a_wait, 0u, memory_order_relaxed);
+  }
+}
+
 /* Forgets the Song section that sounded last (#1077). Audio thread, or
  * lifecycle code while the callback is stopped. */
 static inline void le_song_forget(le_engine* e) {
