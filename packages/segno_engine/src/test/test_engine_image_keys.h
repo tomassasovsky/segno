@@ -235,6 +235,7 @@ static void test_image_keys_of_a_frozen_pass(void) {
   CHECK(le_engine_undo(e, 0) == LE_OK);
   drain(e);
   CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e); /* the block that may still play it is over */
   CHECK(ik_has(e, 0, undone));
   const int32_t freed = e->tracks[0].redo_stack[e->tracks[0].redo_count - 1].slot;
   const le_record_image image = {
