@@ -2844,8 +2844,8 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
  * now (at the line a late press passed, through snap_cut, or as pressed). */
 static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
                               int32_t end_state) {
-  /* Waiting for the line: the close is decided, so another Record or Stop
-   * press does nothing new (the plan's rule). */
+  /* Waiting for the line: the close is decided, so another Record press does
+   * nothing new. A Stop has set the end state (le_stop_now). */
   if (t->snap_end > 0) return 1;
   if (t->xfade_capture > 0) return 0;
   const int32_t line = le_take_snap_len(e, t, ch);
@@ -4236,6 +4236,8 @@ static void le_stop_now(le_engine* e, int32_t ch, uint64_t frame) {
   const int32_t st = load_i32(&t->a_state);
   if (st == LE_TRACK_RECORDING) {
     if (e->clock.length == 0) {
+      /* A closed take that waits for its beat still ends there, stopped. */
+      if (t->snap_end > 0) t->snap_end_state = LE_TRACK_STOPPED;
       if (le_take_snap_press(e, t, ch, LE_TRACK_STOPPED)) return; /* waits for the beat */
       request_master_finalize(e, t, LE_TRACK_STOPPED, frame); /* defers for crossfade */
     } else {

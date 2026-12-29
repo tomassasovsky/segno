@@ -180,7 +180,7 @@ static void test_beat_close_which_beat(void) {
 }
 
 /* While an early press waits for its beat, the take records on, and another
- * Record or Stop does nothing new. A Stop that closes one ends it stopped. */
+ * Record does nothing new. A Stop, first or later, ends the loop stopped. */
 static void test_beat_close_wait(void) {
   printf("test_beat_close_wait\n");
   const int32_t line = 4 * BCL_BEAT;
@@ -200,7 +200,7 @@ static void test_beat_close_wait(void) {
         CHECK(ckl_state(r.e, 0) == LE_TRACK_RECORDING);
         bcl_run(&r, BCL_SEAM + 200);
         CHECK(ckl_state(r.e, 0) ==
-              (stop ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
+              (stop || again == 2 ? LE_TRACK_STOPPED : LE_TRACK_PLAYING));
         CHECK(bcl_len(&r, 0) == line);
         /* All of it is what was played, up to the line. */
         const float* audio = bcl_audio(&r, 0);
@@ -269,6 +269,42 @@ static void test_beat_close_undo(void) {
       le_engine_destroy(plain.e);
       le_engine_destroy(r.e);
     }
+  }
+}
+
+/* A Session keeps the loop on the beat and not the length that was pressed:
+ * loaded, that Undo would be refused and stand before the ones beneath it. An
+ * overdub on it is kept, and so is the length a Session saved after the Undo
+ * finds live. */
+static void test_beat_close_session(void) {
+  printf("test_beat_close_session\n");
+  const int32_t line = 4 * BCL_BEAT, press = line + 300;
+  int32_t kinds[8], skipped[8], starts[8], undo = -1;
+  for (int32_t mode = 0; mode <= LE_LOOPER_MODE_FREE; ++mode) {
+    bcl_rig r = bcl_take(mode, press, BCL_BEAT, NULL);
+    bcl_filed(&r);
+    CHECK(r.e->tracks[0].undo_count == 1);
+    CHECK(le_engine_export_history(r.e, 0, kinds, skipped, starts, 8, &undo) ==
+          0);
+    CHECK(undo == 0);
+    CHECK(le_engine_undo(r.e, 0) == LE_OK);
+    bcl_run(&r, 64);
+    CHECK(bcl_len(&r, 0) == press);
+    CHECK(le_engine_export_history(r.e, 0, kinds, skipped, starts, 8, &undo) ==
+          0);
+    CHECK(undo == 0);
+    CHECK(le_engine_redo(r.e, 0) == LE_OK);
+    bcl_run(&r, 64);
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    bcl_run(&r, line);
+    CHECK(le_engine_record(r.e, 0) == LE_OK);
+    bcl_run(&r, 2 * line);
+    const int32_t layers = r.e->tracks[0].undo_count - 1;
+    CHECK(layers > 0);
+    CHECK(le_engine_export_history(r.e, 0, kinds, skipped, starts, 8, &undo) ==
+          layers);
+    CHECK(undo == layers && kinds[0] == LE_HIST_LAYER);
+    le_engine_destroy(r.e);
   }
 }
 

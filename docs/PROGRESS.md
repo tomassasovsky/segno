@@ -90,14 +90,15 @@ tempo, at least one beat long, in all five modes
 ([plan](plan/2026-12-29-feat-loop-ends-on-the-beat-plan.md)):
 
 - A late press ends the loop on the beat just passed, and it plays on in time.
-- An early press records on to the next beat. Another press meanwhile does
-  nothing.
+- An early press records on to the next beat. Another Record meanwhile does
+  nothing, and a Stop makes the loop end there stopped.
 - Record on another track closes the first take at once. If its beat is still
   ahead, the rest of the loop is silent and the loop plays on in time. A take
   that Clear or Undo ends comes back on whole beats too.
 - The first Undo gives back the length that was pressed, with the tempo as it
   was; Redo ends it on the beat again. In Free and Song each track keeps that
-  Undo; in the other modes it goes once a second track has content.
+  Undo; in the other modes it goes once a second track has content. A session
+  does not save it: loaded, its length would be refused as off the beat.
 
 A take keeps the length it was pressed at when no tempo is set (SEG-226), loops
 are not on the tempo, the track has a set length, an external clock runs, or

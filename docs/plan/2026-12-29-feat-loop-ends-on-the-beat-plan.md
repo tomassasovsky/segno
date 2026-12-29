@@ -36,7 +36,8 @@ because it finds the beat by listening. Here the tempo gives the beat.
 
 - **Late press.** The loop ends on the beat just passed and plays on in time.
   The start of the loop is heard where it would have been, not from its top.
-- **Early press.** Recording goes on to the next beat, then the loop closes.
+- **Early press.** Recording goes on to the next beat, then the loop closes. A
+  Stop meanwhile ends it there stopped; another Record does nothing.
 - **Which beat.** The nearest one, however far off the press was, so never more
   than half a beat. Exactly half way goes to the later beat. A loop is at least
   one beat long.
@@ -104,7 +105,7 @@ beat" must show only for takes with no tempo set.
 - After a late press, the sound goes on without a jump: compared sample by
   sample with a loop closed exactly on the beat.
 - After an early press, the frames up to the line are in the loop, and a second
-  press while it waits does nothing.
+  Record while it waits does nothing.
 - Undo returns the pressed length and its audio; Redo returns the trimmed one.
   The tempo is the same throughout.
 - Every exception above keeps the pressed length.

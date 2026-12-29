@@ -1524,8 +1524,7 @@ typedef struct {
   int32_t retempo; /* LENGTH (SEG-226): applying it keeps the beat count and
                     * derives the tempo again from its length, as a first
                     * take's close does; 0 keeps the tempo (a length edit).
-                    * Not saved with a Session: a loaded entry keeps the
-                    * tempo, and an Undo the beat rule refuses is reported. */
+                    * Never saved with a Session (le_export_window). */
   /* BOUNCE (#1202) only, besides len/state/master_len/muted_mask/fade_amount:
    * the Sync divisor, the read direction, the segment origin, and the
    * bounce's group (one per bounce). A Bounce with Clear sources (Part 4b)
@@ -2181,9 +2180,9 @@ typedef struct le_track {
   /* A first take's close snapped to the beat, its own (SEG-226) or the set
    * tempo's (SEG-321), audio-thread-local, all 0 when not. snap_press: the
    * length the press would have given. snap_at: where a take that had to
-   * close before its line had got to (le_take_close_early). snap_end: an early press's beat line, which the take
-   * records up to before it closes, with the end state the press asked
-   * for. */
+   * close before its line had got to (le_take_close_early). snap_end: an
+   * early press's beat line, which the take records up to before it closes,
+   * with the end state the press, or a Stop after it, asked for. */
   int32_t snap_press;
   int32_t snap_at;
   int32_t snap_cut; /* the beat line the take closes at */
