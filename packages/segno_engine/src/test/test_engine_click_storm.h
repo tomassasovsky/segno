@@ -12,6 +12,8 @@
  * - No press moves the beat while the loop plays, and the loop's clock
  *   never jumps.
  * - A take that waited for the bar, the beat or the loop starts on it.
+ * - With a tempo set, a take that makes a loop makes it whole beats long,
+ *   however it closes. Undo gives back the length it was closed at.
  *
  * A failure prints its script. Run that alone with SEGNO_STORM_SCRIPT, and
  * more with SEGNO_STORM_SESSIONS, the random sessions per mode; it also runs
@@ -76,6 +78,7 @@ typedef struct {
   int shown_wrong;
   int32_t timing;
   int muted;
+  float bpm_was;   /* the tempo before the one that is set */
 } cks_rig;
 
 #define CKS_FAIL(r, ...)                                         \
@@ -220,6 +223,41 @@ static void cks_check_grid(cks_rig* r, const char* when) {
   r->beat_bpm = s->bpm;
 }
 
+/* A take that made a loop between [p] and [a] made it whole beats long. The
+ * beat is chosen as the take is closed, which may be before a last change of
+ * the tempo. */
+static void cks_check_made(cks_rig* r, const cks_state* p, const char* when) {
+  const cks_state* a = &r->b;
+  if (a->bpm != p->bpm) r->bpm_was = p->bpm;
+  if (p->source == LE_TEMPO_SOURCE_NONE || a->mode != p->mode ||
+      !load_i32(&r->e->a_sync_tempo)) {
+    return;
+  }
+  for (int t = 0; t < r->e->track_count; ++t) {
+    const int own = cks_own_clocks(a);
+    if (p->state[t] != LE_TRACK_RECORDING ||
+        a->state[t] == LE_TRACK_RECORDING || a->state[t] == LE_TRACK_EMPTY ||
+        (!own && p->len > 0) ||
+        load_i32(&r->e->tracks[t].a_length_preset_bars) > 0) {
+      continue;
+    }
+    const int32_t len = own ? a->own_len[t] : a->len;
+    if (len + CKL_SR / 100 + cks_fpb(a->bpm) > r->e->max_loop_frames) continue;
+    const float bpms[] = {a->bpm, r->bpm_was};
+    double off = 1e9;
+    for (int i = 0; i < 2; ++i) {
+      if (!(bpms[i] > 0.0f)) continue;
+      const double miss =
+          fabs(len - cks_whole_beats(len, bpms[i]) * 60.0 * CKL_SR / bpms[i]);
+      if (miss < off) off = miss;
+    }
+    if (off > 0.6) {
+      CKS_FAIL(r, "%s: track %d made a loop of %d frames, %.1f off the beat",
+               when, t, len, off);
+    }
+  }
+}
+
 /* The click over the shared loop. It may come up to 2 ms after its beat, as
  * a loop that closes after the mix does. */
 static void cks_check_shared(cks_rig* r, int got) {
@@ -255,7 +293,7 @@ static void cks_check_shared(cks_rig* r, int got) {
  * a steady count. */
 static void cks_check_own(cks_rig* r, int got) {
   const cks_state* s = &r->a;
-  int playing = 0, want = 0;
+  int playing = 0, want = 0, either = 0;
   for (int t = 0; t < r->e->track_count; ++t) {
     if ((s->state[t] != LE_TRACK_PLAYING &&
          s->state[t] != LE_TRACK_OVERDUBBING) ||
@@ -266,9 +304,14 @@ static void cks_check_own(cks_rig* r, int got) {
     const int beat = cks_beat(s->own_pos[t], s->own_len[t],
                               cks_whole_beats(s->own_len[t], s->bpm), s->num);
     if (beat) want = beat;
+    /* Either count when the loop is half a beat out. */
+    either |= cks_whole_beats(s->own_len[t], s->bpm * 1.0001f) !=
+              cks_whole_beats(s->own_len[t], s->bpm * 0.9999f);
   }
   const int32_t fpb = cks_fpb(s->bpm);
-  if (playing) {
+  if (playing && either) {
+    r->by_loop = 1;
+  } else if (playing) {
     if (got && !want && !s->closing) {
       CKS_FAIL(r, "a click on no playing loop's beat");
     }
@@ -302,6 +345,7 @@ static void cks_frame(cks_rig* r) {
       a->source != LE_TEMPO_SOURCE_DERIVED && a->bpm != b->bpm) {
     CKS_FAIL(r, "the tempo went from %.2f to %.2f by itself", a->bpm, b->bpm);
   }
+  cks_check_made(r, a, "playing");
   cks_check_grid(r, "playing");
   const int runs = cks_runs(r, a);
   const int shared = !cks_own_clocks(a) && a->len > 0;
@@ -480,9 +524,14 @@ static int32_t cks_press(cks_rig* r, char key, int32_t v) {
   if (key != 'G' && a->num != p.num) {
     CKS_FAIL(r, "%s changed the time signature", name);
   }
+  cks_check_made(r, &p, name);
+  /* Between a closed take's two lengths, whose beats are as many. */
+  const int undone = strchr("UY", key) != NULL && a->len != p.len &&
+                     a->beats == p.beats;
+  if (undone) r->beat_len = 0.0;
   cks_check_grid(r, name);
   /* Clear ends the loop, and these three make another grid. */
-  if (strchr("CZXGnQ", key) == NULL && cks_runs(r, &p) && cks_runs(r, a)) {
+  if (strchr("CZXGnQ", key) == NULL && !undone && cks_runs(r, &p) && cks_runs(r, a)) {
     const double from = cks_phase(&p), to = cks_phase(a);
     if (from >= 0.0 && to >= 0.0) {
       const double beat = (double)a->len / a->beats;

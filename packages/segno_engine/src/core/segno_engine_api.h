@@ -3933,7 +3933,9 @@ LE_EXPORT int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled);
  * count of at least two, a late press closes the loop on that beat line and
  * plays on from the frames it passed it by; an early press keeps recording
  * up to the line and closes there. Any other press closes where it landed.
- * A track's snapshot counts each snapped close (take_snaps). */
+ * A track's snapshot counts each snapped close (take_snaps). With a tempo set
+ * this has no say: a take that sets a loop's length then always closes on the
+ * nearest beat of that tempo, uncounted, in every looper mode (SEG-321). */
 LE_EXPORT int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled);
 
 /* Sets the global master output gain (clamped to 0..1), applied post-mix to the

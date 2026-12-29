@@ -73,6 +73,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 With a tempo set, a loop ends on the nearest beat (SEG-321)
+
+A take that sets a loop's length used to keep the length it was closed at, so
+the click, which divides the loop into whole beats, drifted from its notes by
+about as much as the press was off. It now ends on the nearest beat of the
+tempo, at least one beat long, in all five modes
+([plan](plan/2026-12-29-feat-loop-ends-on-the-beat-plan.md)):
+
+- A late press ends the loop on the beat just passed, and it plays on in time.
+- An early press records on to the next beat. Another Record meanwhile does
+  nothing, and a Stop makes the loop end there stopped.
+- Record on another track closes the first take at once. If its beat is still
+  ahead, the rest of the loop is silent and the loop plays on in time. A take
+  that Clear or Undo ends comes back on whole beats too.
+- The first Undo gives back the length that was pressed, with the tempo as it
+  was; Redo ends it on the beat again. In Free and Song each track keeps that
+  Undo; in the other modes it goes once a second track has content. A session
+  does not save it: loaded, its length would be refused as off the beat.
+
+A take keeps the length it was pressed at when no tempo is set (SEG-226), loops
+are not on the tempo, the track has a set length, an external clock runs, or
+the beat does not fit in the loop memory.
+
+`test_engine_beat_close.h` compares a take closed up to 249 ms early or late,
+sample by sample and click included, with the same take closed on the beat.
+The random sessions of SEG-320 check that every new loop is whole beats. Not
+tried on the console yet.
+
 ## December 2026 Odd and random presses against the click and the tempo lock (SEG-320)
 
 `test_engine_click_storm.h` plays 46 written sequences and 12 random sessions
@@ -111,12 +139,11 @@ The other cases found in the five modes:
 - With "Always", closing a first take on a beat could click twice.
 
 `test_engine_click_lock.h` compares the click with the loop frame by frame:
-every mode, 8 take lengths, 4 places to press Record on the next track, with
-"Recording" and "Always". A take closed off the beat is still divided evenly
+every mode, 8 places to close the take, 4 places to press Record on the next track, with
+"Recording" and "Always". A loop off the beat is divided evenly
 into its nearest whole beats, so the click drifts from its notes by up to about
-as much as the press was late or early. SEG-226 leaves out takes with a tempo
-set, so nothing covers this yet. The only loop cannot be
-halved at a kept tempo when it holds an odd number of beats, and the refusal
+as much as it is off; since SEG-321 a take ends on the beat. The only loop
+cannot be halved at a kept tempo when it holds an odd number of beats, and the refusal
 says so; 7 beats used to pass as 8.
 
 On screen, a loop that is not whole bars gives its beats: on the readout's
