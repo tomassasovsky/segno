@@ -130,7 +130,8 @@ void main() {
     expect(projection.lit(PedalButton.bank), isFalse);
   });
 
-  test('the pedal lights are the sources, then the destination', () {
+  test('the pedal lights are the sources, then the destination, and Next and '
+      'Back', () {
     List<bool> lit(FootBounceSelection selection, int bank) {
       final frame = projectFrame(
         _rig(),
@@ -149,16 +150,21 @@ void main() {
 
     const mode = PedalButton.mode;
     const clear = PedalButton.clear;
-    expect(lit(_chosen(), 0), only({mode, clear, PedalButton.track1}));
+    const next = PedalButton.recPlay;
+    const back = PedalButton.stop;
+    expect(lit(_chosen(), 0), only({mode, clear, next, PedalButton.track1}));
     expect(
       lit(_chosen(), 1),
-      only({mode, clear, PedalButton.bank, PedalButton.track1}),
+      only({mode, clear, next, PedalButton.bank, PedalButton.track1}),
     );
     final choosing = _chosen(step: FootBounceStep.destination, destination: 2);
-    expect(lit(choosing, 0), only({mode, clear, PedalButton.track3}));
+    expect(
+      lit(choosing, 0),
+      only({mode, clear, next, back, PedalButton.track3}),
+    );
     expect(
       lit(choosing.copyWith(keepSources: false), 0),
-      only({mode, PedalButton.track3}),
+      only({mode, next, back, PedalButton.track3}),
     );
   });
 }

@@ -65,7 +65,13 @@ void main() {
       ).open(copyFixture('v7_master_full'));
       final rig = rigFromBundle(opened.bundle);
 
-      expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
+      expect(
+        MixSettingsSnapshot.fromRig(
+          rig,
+          consoleInputs: const InputSetup.empty(),
+        ).isValid,
+        isTrue,
+      );
       expect(
         typesOf(decodeFxChain(opened.bundle.session.allTracksChain).entries),
         [TrackEffectType.filter],
@@ -117,6 +123,7 @@ void main() {
     'v28_fade_passes',
     'v29_rack_sound',
     'v30_rack_chains',
+    'v31_loop_quantize',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -125,10 +132,16 @@ void main() {
         syncDirectory: (_) {},
       ).open(copyFixture(name));
       final rig = rigFromBundle(opened.bundle);
-      expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
+      expect(
+        MixSettingsSnapshot.fromRig(
+          rig,
+          consoleInputs: const InputSetup.empty(),
+        ).isValid,
+        isTrue,
+      );
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v30') ? isNull : isNotNull,
+        name.startsWith('v31') ? isNull : isNotNull,
       );
     });
   }

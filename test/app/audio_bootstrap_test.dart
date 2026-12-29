@@ -19,6 +19,8 @@ import 'package:segno_engine/segno_engine.dart'
         EngineResult,
         GridDivision,
         LatencyState,
+        LoopQuantize,
+        LoopQuantizeNote,
         LoopbackInfo,
         LoopbackKind,
         LooperMode,
@@ -704,6 +706,8 @@ void main() {
         expect(repository.defaultFollowTempo, isTrue);
         expect(repository.trackFollowTempoOverrides, isEmpty);
         expect(repository.defaultPitchMode, PitchMode.unchanged);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
         expect(repository.followTempoSettingsSettled, isTrue);
         // Absent defaults never materialize stored keys.
         expect(
@@ -726,6 +730,15 @@ void main() {
           channel: 5,
           followsSpeed: false,
         );
+        const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 75);
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: null,
+          code: eighths.code,
+        );
+        await settings.restoreLoopQuantizeCheckpoint(
+          channel: 6,
+          code: LoopQuantize.off.code,
+        );
         final result = await tryAutoStartEngine(
           repository: repository,
           settings: settings,
@@ -738,6 +751,22 @@ void main() {
         expect(repository.trackPitchModeOverrides, {5: PitchMode.unchanged});
         expect(repository.followTempoSettingsSettled, isTrue);
         expect(repository.pitchModeSettingsSettled, isTrue);
+        expect(repository.defaultLoopQuantize, eighths);
+        expect(repository.trackLoopQuantizeOverrides, {6: LoopQuantize.off});
+        expect(repository.loopQuantizeSettingsSettled, isTrue);
+      });
+
+      test('an unknown stored Quantize code leaves it off and audio still '
+          'opens', () async {
+        await settings.restoreLoopQuantizeCheckpoint(channel: 1, code: 9100);
+        final result = await tryAutoStartEngine(
+          repository: repository,
+          settings: settings,
+          mixSettings: testMixSettings(repository, settings: settings),
+        );
+        expect(result.started, isTrue);
+        expect(repository.defaultLoopQuantize, LoopQuantize.off);
+        expect(repository.trackLoopQuantizeOverrides, isEmpty);
       });
     });
 
@@ -1274,48 +1303,45 @@ void main() {
       expect(engine.laneOutput[(1, 0)], 0x4);
     });
 
-    test(
-      'refuses a saved half-pair instead of silently changing sources',
-      () async {
-        await settings.saveAudioConfig(
-          const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
-        );
-        await settings.seedInputSetup('Fake Device', (
-          trimDb: <int, double>{},
-          pan: <int, double>{},
-          pairs: {0: 0.2},
-        ));
-        engine.nextSnapshot = const EngineSnapshot(
-          isRunning: true,
-          sampleRate: 48000,
-          bufferFrames: 128,
-          inputChannels: 2,
-          outputChannels: 2,
-          framesProcessed: 0,
-          xrunCount: 0,
-          inputRms: 0,
-          inputPeak: 0,
-          outputRms: 0,
-          latencyState: le.LatencyState.idle,
-          measuredLatencyMs: -1,
-          tracks: _emptyTrackSlots,
-        );
+    test('a saved pair over tracks that record one side of it starts, and '
+        'changes neither', () async {
+      await settings.saveAudioConfig(
+        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
+      );
+      await settings.seedInputSetup('Fake Device', (
+        trimDb: <int, double>{},
+        pan: <int, double>{},
+        pairs: {0: 0.2},
+      ));
+      engine.nextSnapshot = const EngineSnapshot(
+        isRunning: true,
+        sampleRate: 48000,
+        bufferFrames: 128,
+        inputChannels: 2,
+        outputChannels: 2,
+        framesProcessed: 0,
+        xrunCount: 0,
+        inputRms: 0,
+        inputPeak: 0,
+        outputRms: 0,
+        latencyState: le.LatencyState.idle,
+        measuredLatencyMs: -1,
+        tracks: _emptyTrackSlots,
+      );
 
-        final started = await tryAutoStartEngine(
-          mixSettings: testMixSettings(repository, settings: settings),
-          repository: repository,
-          settings: settings,
-        );
+      final started = await tryAutoStartEngine(
+        mixSettings: testMixSettings(repository, settings: settings),
+        repository: repository,
+        settings: settings,
+      );
 
-        expect(started.started, isFalse);
-        expect(engine.stopCalls, greaterThan(0));
-        expect(repository.inputSetup.pairs, isEmpty);
-        expect(
-          (await settings.loadMixSettings('Fake Device')).inputSetup.pairs,
-          {0: 0.2},
-        );
-      },
-    );
+      expect(started.started, isTrue);
+      expect(repository.inputSetup.pairs, {0: 0.2});
+      expect(repository.laneCount(0), 1);
+      expect((await settings.loadMixSettings('Fake Device')).inputSetup.pairs, {
+        0: 0.2,
+      });
+    });
 
     for (final key in [
       'looper.mode',

@@ -19,12 +19,12 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
 import 'package:segno/control/model/foot_backing.dart';
 import 'package:segno/control/model/foot_bounce.dart';
-import 'package:segno/control/model/foot_custom.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_quantize.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
@@ -36,16 +36,15 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
-/// running. State-based and mute-ignored — keyboard-muting every track does
-/// NOT park (mute silences; only Stop freezes playheads).
+/// running or waiting to start. State-based and mute-ignored —
+/// keyboard-muting every track does NOT park (mute silences; only Stop
+/// freezes playheads).
 bool isParked(LooperState looper) {
   var anyContent = false;
   for (final t in looper.tracks) {
     if (!t.hasContent) continue;
     anyContent = true;
-    if (t.state == TrackState.playing || t.state == TrackState.overdubbing) {
-      return false;
-    }
+    if (t.isRunning || t.waitsToStart) return false;
   }
   return anyContent;
 }
@@ -90,21 +89,38 @@ bool showsSectionQueue(LooperState looper, InteractionMode mode) =>
     (mode == InteractionMode.mute &&
         looper.transport.looperMode == LooperMode.band);
 
-/// The footswitch that shows [queuedSongTrack] and how far its pill has
-/// filled, `0`..`254` of 255. No switch for a section on the other bank: its
-/// pill is not on the plate.
+/// Whether the pedal shows [channel] waiting to start (SEG-201): in Record
+/// and Mute mode, green as a waiting section is, whatever its mute.
+bool showsStartWait(LooperState looper, ControlState overlay, int channel) =>
+    overlay.mode.isPlateState &&
+    (looper.tracks.elementAtOrNull(channel)?.waitsToStart ?? false);
+
+/// The footswitch that shows [queuedSongTrack], or with none the first track
+/// on the plate that waits to start ([showsStartWait]; they all start
+/// together), and how far its pill has filled, `0`..`254` of 255. No switch
+/// for a track on the other bank: its pill is not on the plate.
 ({PedalButton? button, int progress}) queuedSongPill(
   LooperState looper,
   ControlState overlay,
 ) {
-  final queued = queuedSongTrack(looper, overlay);
+  final section = queuedSongTrack(looper, overlay);
+  final queued =
+      section ??
+      looper.tracks
+          .where(
+            (track) =>
+                overlay.bankContains(track.channel) &&
+                showsStartWait(looper, overlay, track.channel),
+          )
+          .firstOrNull
+          ?.channel;
   if (queued == null || !overlay.bankContains(queued)) {
     return (button: null, progress: 0);
   }
-  final progress = (looper.transport.songQueueProgress * 255).floor().clamp(
-    0,
-    254,
-  );
+  final share = section == null
+      ? looper.tracks[queued].waitProgress
+      : looper.transport.songQueueProgress;
+  final progress = (share * 255).floor().clamp(0, 254);
   return (
     button: PedalButton
         .values[PedalButton.track1.index + queued - overlay.bankBaseChannel],
@@ -137,7 +153,8 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// show each section with a take that is not muted. Record mode: the cursor
 /// and any capturing track read red, except a Song or Band section waiting
 /// to start ([queuedSongTrack]), which reads green for a waiting Play and
-/// red for a waiting Record (its pill fills) even on the cursor. FX mode:
+/// red for a waiting Record (its pill fills) even on the cursor. In both, a
+/// track waiting to start reads green ([showsStartWait]). FX mode:
 /// blue = the track's Track-stage chain is engaged. Custom mode: blue = the
 /// pedal has a function, and one that can be off is on.
 ///
@@ -158,6 +175,7 @@ PedalTrackLed projectTrackLed(
   final track = channel >= 0 && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  if (showsStartWait(looper, overlay, channel)) return PedalTrackLed.green;
   switch (overlay.mode) {
     case InteractionMode.mute:
       if (looper.transport.looperMode == LooperMode.song) {
@@ -224,6 +242,13 @@ PedalTrackLed projectTrackLed(
               overlay.footTranspose.channels.contains(channel))
           ? PedalTrackLed.blue
           : PedalTrackLed.off;
+    case InteractionMode.quantize:
+      // Lit while the track is in the selection Undo and Clear move.
+      return (track != null &&
+              (track.hasContent || track.isCapturing) &&
+              overlay.footQuantize.channels.contains(channel))
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
     case InteractionMode.backing:
       // The track switches pick files here (`FootBackingProjection.lights`).
       return PedalTrackLed.off;
@@ -253,6 +278,11 @@ PedalTrackLed projectTrackLed(
       // used to light from track N's chain and stay lit when you stomped it
       // off. Present-but-null is a stale binding: R25 says it lights nothing,
       // which the old reading could not honour either.
+      // In Inputs the track switches stand for inputs: their light is the
+      // switch light alone.
+      if (overlay.footFx.domain == FootMixerDomain.inputs) {
+        return PedalTrackLed.off;
+      }
       if (boundChains.containsKey(channel)) {
         return (boundChains[channel] ?? false)
             ? PedalTrackLed.blue
@@ -278,7 +308,6 @@ PedalStateFrame projectFrame(
   bool performanceArmed = false,
   double masterGain = 1.0,
   Map<int, bool?> boundChains = const {},
-  Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Map<int, bool> customFunctions = const {},
   Map<PedalButton, bool> physicalCustomStates = const {},
   Map<PedalButton, bool> tunerStates = const {},
@@ -335,21 +364,21 @@ PedalStateFrame projectFrame(
     tunerStates: tunerStates,
     sessionStates: sessionStates,
     backing: backing,
+    fadeDurations: fadeDurations,
     sessionHeld: onSessions ? sessionHeld : const {},
-    boundSwitches: boundSwitches,
     pressed: pressed,
     clearFilling: clearFilling,
   );
-  final usable = usablePedals(
+  final off = switchesOff(
     looper,
     overlay,
-    fadeDurations: fadeDurations,
-    tempoSettings: tempoSettings,
+    physicalCustomStates: physicalCustomStates,
     backing: backing,
+    tempoSettings: tempoSettings,
   );
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
-    if (lights[button.index] != null || usable.contains(button)) {
+    if (lights[button.index] != null || off.contains(button)) {
       activeButtonMask |= 1 << button.index;
     }
   }
@@ -389,6 +418,7 @@ PedalStateFrame projectFrame(
       InteractionMode.reverse ||
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
@@ -409,8 +439,8 @@ PedalStateFrame projectFrame(
       for (final button in PedalButton.values)
         if (lights[button.index] case final lit?)
           _colorOf(overlay, button, lit, overdubRed: overdubRed)
-        else if (usable.contains(button))
-          _dimmed(_colorOf(overlay, button, _wouldShow(overlay, button)))
+        else if (off.contains(button))
+          _dimmed(_colorOf(overlay, button, PedalLedState.lit))
         else
           ledDark,
     ],
@@ -439,8 +469,9 @@ PedalStateFrame projectFrame(
 }
 
 /// What each footswitch is showing, indexed by [PedalButton.index]: the
-/// state it is on for, or `null` when it is off. An off pedal that a press
-/// can use ([usablePedals]) glows dimly, and any other is dark.
+/// state it is on for, or `null` when it is not on. A pedal with a job of the
+/// mode's own ([modeJobs]) is on while it can do it. A pedal whose switch is
+/// off ([switchesOff]) lights dimly, and any other is dark.
 ///
 /// A held pedal reads [PedalLedState.pressed] whatever else it shows, MODE
 /// included, unless it is in [clearFilling]: a clear hold's fill is running
@@ -460,8 +491,8 @@ List<PedalLedState?> projectPedalLights(
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
   FootBackingProjection? backing,
+  FadeDurations? fadeDurations,
   Set<PedalButton> sessionHeld = const {},
-  Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
 }) {
@@ -486,6 +517,7 @@ List<PedalLedState?> projectPedalLights(
           ? PedalLedState.recording
           : PedalLedState.playing;
     }
+    if (showsStartWait(looper, overlay, channel)) return PedalLedState.playing;
     return switch (mode) {
       // The armed track keeps its colour whatever it is doing; another one
       // lights only while it captures.
@@ -505,6 +537,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.peel => PedalLedState.peelable,
       InteractionMode.speed ||
       InteractionMode.transpose ||
+      InteractionMode.quantize ||
       InteractionMode.tempo ||
       InteractionMode.bounce ||
       InteractionMode.backing ||
@@ -534,7 +567,14 @@ List<PedalLedState?> projectPedalLights(
         ((physicalCustomStates[button] ?? false) ? PedalLedState.lit : null);
   }
 
-  PedalLedState? own(PedalButton button) => switch (button) {
+  final jobs = modeJobs(
+    looper,
+    overlay,
+    backing: backing,
+    fadeDurations: fadeDurations,
+  );
+
+  PedalLedState? shown(PedalButton button) => switch (button) {
     // Always lit, in the mode's own colour, as the pedal always was.
     PedalButton.mode => PedalLedState.current,
     // The Tuner face's own lights: the tuned input, Stop while muted, Bank
@@ -599,29 +639,26 @@ List<PedalLedState?> projectPedalLights(
                   )
           ? PedalLedState.selected
           : null,
+    PedalButton.bank
+        when mode == InteractionMode.fx &&
+            overlay.footFx.domain == FootMixerDomain.inputs =>
+      overlay.footFx.page > 0 ? PedalLedState.laterBank : null,
     PedalButton.bank =>
       overlay.activeBank == 1 ? PedalLedState.laterBank : null,
     // Slot-less pedals on the hold-less performance surfaces light only
     // while held.
     _ when _slotless(mode, button) => null,
     _ when mode == InteractionMode.custom => customState(button),
-    // FX mode (#1229): Clear lights only for what its binding drives, as
-    // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
-    // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
-    // light as in Record mode: Rec/Play shows the loop state, Stop and Undo
-    // stay dark.
-    PedalButton.clear when mode == InteractionMode.fx =>
-      (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
-    // A track chain with no effects in it has nothing to be on, as on its
-    // face.
+    // FX mode (#1229): Clear and the track pedals light for what they switch.
+    // Rec/Play, Stop and Undo keep their looper jobs
+    // (`PedalBindingKey.keepsItsJob`), so they fall through and light as in
+    // Record mode: Rec/Play shows the loop state, Stop and Undo stay dark.
+    PedalButton.clear ||
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
-    PedalButton.track4
-        when mode == InteractionMode.fx &&
-            fxFace[button].emptyChain &&
-            fxFace[button].hold?.reading == null =>
-      null,
+    PedalButton.track4 when mode == InteractionMode.fx =>
+      (fxFace[button].isOn ?? false) ? PedalLedState.engaged : null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
@@ -629,6 +666,8 @@ List<PedalLedState?> projectPedalLights(
     PedalButton.recPlay => loopState(),
     PedalButton.undo || PedalButton.stop || PedalButton.clear => null,
   };
+  PedalLedState? own(PedalButton button) =>
+      shown(button) ?? (jobs.contains(button) ? PedalLedState.lit : null);
 
   // A held pedal reads pressed, except under a running clear-hold fill
   // (#1534): there the fill draws over the pill's own state colour (playing
@@ -665,181 +704,314 @@ PedalColor _colorOf(
   return setup.colours.of(button) ?? ledWhite;
 }
 
-/// What an off [button] would show once on, for the colour it glows in: the
-/// take Rec/Play would start, the armed track, a track that plays. Every
-/// other light is the pedal's own colour.
-PedalLedState _wouldShow(ControlState overlay, PedalButton button) {
-  final mode = overlay.mode;
-  final track = kTrackSwitches.contains(button);
-  return switch (mode) {
-    InteractionMode.record when track => PedalLedState.selected,
-    InteractionMode.mute when track => PedalLedState.playing,
-    InteractionMode.record || InteractionMode.mute || InteractionMode.fx
-        when button == PedalButton.recPlay =>
-      PedalLedState.recording,
-    InteractionMode.custom when _recordsInCustom(overlay, button) =>
-      PedalLedState.recording,
-    _ => PedalLedState.lit,
-  };
-}
-
 /// Whether Clear all clears [track]: it holds a loop, is recording one, or
 /// holds one undone to empty that Redo would bring back.
 bool clearable(Track track) =>
     track.hasContent || track.isCapturing || track.canRedo;
 
-/// Whether Custom puts Record / Play on [button]'s press.
-bool _recordsInCustom(ControlState overlay, PedalButton button) =>
-    overlay.pedalSetup.customFor(button, bank: overlay.activeBank).press ==
-    const CommandAction(ControlCommand.recordPlay);
+/// Whether Custom puts Record / Play on [button]: its Press, or its Hold with
+/// no Press assigned.
+bool _recordsInCustom(ControlState overlay, PedalButton button) {
+  final pair = overlay.pedalSetup.customFor(button, bank: overlay.activeBank);
+  return (pair.press ?? pair.hold) ==
+      const CommandAction(ControlCommand.recordPlay);
+}
 
 /// [colour] at half its value, about a fifth of the light once the board
 /// applies its gamma.
 PedalColor _dimmed(PedalColor colour) =>
     PedalColor(colour.r ~/ 2, colour.g ~/ 2, colour.b ~/ 2);
 
-/// The pedals a press or a hold of does something now, by the same rules the
-/// on-screen cards read (each face's `usable`), so the screen and the pedal
-/// cannot disagree. [fadeDurations] are the confirmed Fade times, null while
-/// the settings need recovery, [tempoSettings] says whether the click and the
-/// count-in can change, and [backing] is the Backing face, in Backing mode.
-Set<PedalButton> usablePedals(
+/// The pedals that do something of the mode's own and can do it now: they
+/// light at full (SEG-297). A pedal doing what it does in Tracks (Rec/Play,
+/// Stop, Undo, Clear all, the other bank) is not here, nor one that switches
+/// something on and off or chooses a speed, an input, a session or a file
+/// ([switchesOff]), nor one that chooses a track, which lights for the choice
+/// alone. [fadeDurations] are the confirmed Fade times, null while the
+/// settings need recovery.
+Set<PedalButton> modeJobs(
   LooperState looper,
   ControlState overlay, {
-  FadeDurations? fadeDurations,
-  TempoState tempoSettings = const TempoState(),
   FootBackingProjection? backing,
+  FadeDurations? fadeDurations,
 }) {
-  final mode = overlay.mode;
-  final bank = overlay.activeBank;
-  bool inTracks(PedalButton button) => switch (button) {
-    PedalButton.recPlay =>
-      // Mute mode's only brings loops back.
-      mode != InteractionMode.mute || looper.hasContent,
-    PedalButton.stop => _stopActs(looper, overlay),
-    PedalButton.undo =>
-      looper.canUndo(overlay.cursor) ||
-          (looper.tracks.elementAtOrNull(overlay.cursor)?.canRedo ?? false),
-    PedalButton.clear => looper.tracks.any(clearable),
-    PedalButton.track1 ||
-    PedalButton.track2 ||
-    PedalButton.track3 ||
-    PedalButton.track4 =>
-      // Record mode's selects the track, recorded or not.
-      mode == InteractionMode.record ||
-          _mutable(
-            looper,
-            overlay.bankBaseChannel + button.index - PedalButton.track1.index,
-          ),
-    PedalButton.mode || PedalButton.bank => true,
-  };
-  // A foot mode's own pedals; Rec/Play and Stop keep their looper jobs.
-  bool Function(PedalButton) keepingTransport(
-    bool Function(PedalButton) face,
-  ) =>
-      (button) => button == PedalButton.recPlay || button == PedalButton.stop
-      ? inTracks(button)
-      : face(button);
-  final usable = switch (mode) {
-    InteractionMode.record || InteractionMode.mute => inTracks,
-    InteractionMode.fx => () {
-      final face = projectFootFx(
-        overlay,
+  const undo = PedalButton.undo;
+  const clear = PedalButton.clear;
+  const bank = PedalButton.bank;
+  switch (overlay.mode) {
+    case InteractionMode.custom:
+      return {
+        bank,
+        if (!overlay.pedalSetupUnavailable)
+          for (final button in PedalButton.values)
+            if (button != PedalButton.mode &&
+                button != bank &&
+                _customJob(overlay, button))
+              button,
+      };
+    case InteractionMode.mixer:
+      // The levels do not matter here, so no monitors.
+      final face = projectFootMixer(
         looper,
-        chainAt: overlay.rig.chainEntriesAt,
+        overlay.footMixer,
+        monitors: const {},
       );
-      return (PedalButton button) => face[button].role == FootFxRole.looper
-          ? inTracks(button)
-          : face[button].usable;
-    }(),
-    InteractionMode.custom => () {
-      final face = projectFootCustom(overlay);
-      return (PedalButton button) => face[button].usable;
-    }(),
-    InteractionMode.mixer => keepingTransport(
-      projectFootMixer(looper, overlay.footMixer, monitors: const {}).usable,
-    ),
-    InteractionMode.fade => keepingTransport(
-      projectFootFade(
+      return {
+        for (final button in const [undo, clear, bank])
+          if (face.usable(button)) button,
+      };
+    case InteractionMode.fx:
+      // As in Mixer: the next page, and on Hold tracks or inputs.
+      return const {bank};
+    case InteractionMode.fade:
+      final face = projectFootFade(
         looper,
         overlay.footFade,
-        bank: bank,
+        bank: overlay.activeBank,
         durations: fadeDurations,
-      ).usable,
-    ),
-    InteractionMode.reverse => keepingTransport(
-      projectFootReverse(looper, bank: bank).usable,
-    ),
-    InteractionMode.peel => keepingTransport(
-      projectFootPeel(looper, bank: bank, peeled: overlay.footPeeled).usable,
-    ),
-    InteractionMode.speed => keepingTransport(projectFootSpeed(looper).usable),
-    InteractionMode.tempo => keepingTransport(
-      projectFootTempo(looper, tempoSettings).usable,
-    ),
-    InteractionMode.transpose => keepingTransport(
-      projectFootTranspose(looper, overlay.footTranspose, bank: bank).usable,
-    ),
-    InteractionMode.bounce => projectFootBounce(
-      overlay.footBounce,
-      looper,
-      bank: bank,
-    ).enabled,
-    InteractionMode.backing =>
-      (PedalButton button) =>
-          backing != null &&
-          (backing.pressable(button) || backing.holdable(button)),
-    InteractionMode.multiply || InteractionMode.divide => () {
+      );
+      return {
+        for (final button in const [undo, clear])
+          if (face.usable(button)) button,
+      };
+    case InteractionMode.tempo:
+      final face = projectFootTempo(looper, const TempoState());
+      return {
+        for (final button in const [
+          undo,
+          clear,
+          PedalButton.track1,
+          PedalButton.track4,
+        ])
+          if (face.usable(button)) button,
+      };
+    case InteractionMode.transpose:
+      final face = projectFootTranspose(
+        looper,
+        overlay.footTranspose,
+        bank: overlay.activeBank,
+      );
+      return {
+        for (final button in const [undo, clear])
+          if (face.usable(button)) button,
+      };
+    case InteractionMode.quantize:
+      final face = projectFootQuantize(
+        looper,
+        overlay.footQuantize,
+        bank: overlay.activeBank,
+      );
+      return {
+        for (final button in const [undo, clear])
+          if (face.usable(button)) button,
+      };
+    case InteractionMode.multiply:
+    case InteractionMode.divide:
       final face = projectFootLength(
         looper,
-        bank: bank,
+        bank: overlay.activeBank,
         cursor: overlay.cursor,
       );
-      return keepingTransport((button) => face.usable(button, mode));
-    }(),
-    InteractionMode.tuner => () {
+      return {
+        if (overlay.mode == InteractionMode.divide &&
+            face.usable(undo, overlay.mode))
+          undo,
+        if (face.usable(clear, overlay.mode)) clear,
+      };
+    case InteractionMode.bounce:
+      final face = projectFootBounce(
+        overlay.footBounce,
+        looper,
+        bank: overlay.activeBank,
+      );
+      return {
+        for (final button in const [PedalButton.recPlay, PedalButton.stop])
+          if (face.enabled(button)) button,
+      };
+    case InteractionMode.tuner:
       final face = projectFootTuner(
         looper,
         overlay.footTuner,
         overlay.tunerPreferences,
       );
-      return (PedalButton button) => face[button].available;
-    }(),
-    InteractionMode.sessions => () {
+      return {
+        for (final button in const [undo, clear, bank])
+          if (face[button].available) button,
+      };
+    case InteractionMode.sessions:
       final face = projectFootSessions(
         overlay.sessionCatalogue,
         overlay.footSessions,
       );
-      return keepingTransport((button) => face[button].available);
-    }(),
-  };
-  return PedalButton.values.where(usable).toSet();
-}
-
-/// Whether Stop has something to stop: in Record mode the armed track, and
-/// anywhere else every running loop.
-bool _stopActs(LooperState looper, ControlState overlay) {
-  if (looper.transport.countingIn) return true;
-  if (overlay.mode != InteractionMode.record) {
-    return looper.songWaitingSection != null ||
-        looper.tracks.any((track) => track.hasContent && track.isRunning);
+      return {
+        for (final button in const [undo, clear, bank])
+          if (face[button].available) button,
+      };
+    case InteractionMode.backing:
+      if (backing == null) return const {};
+      return {
+        for (final button in const [PedalButton.recPlay, undo, clear, bank])
+          if (backing.pressable(button) || backing.holdable(button)) button,
+      };
+    // Every pedal here does its Tracks job, switches a track or an effect,
+    // or chooses.
+    case InteractionMode.record:
+    case InteractionMode.mute:
+    case InteractionMode.reverse:
+    case InteractionMode.peel:
+    case InteractionMode.speed:
+      return const {};
   }
-  final track = looper.tracks.elementAtOrNull(overlay.cursor);
-  return track != null &&
-      (track.isCapturing ||
-          track.pending ||
-          track.pendingLaunch != null ||
-          track.hasContent && !track.muted);
 }
 
-/// Whether Mute mode's press on [channel] does something: it holds a take or
-/// is recording one, except in Song, where a take keeps its pass.
-bool _mutable(LooperState looper, int channel) {
-  final track = looper.tracks.elementAtOrNull(channel);
-  if (track == null) return false;
-  return looper.transport.looperMode == LooperMode.song
-      ? track.hasContent && !track.isCapturing
-      : track.hasContent || track.isCapturing;
+/// Whether [button] lights in Custom for what the performer put on it: its
+/// Press, or its Hold with no Press assigned, acts once or opens a mode.
+bool _customJob(ControlState overlay, PedalButton button) {
+  final pair = overlay.pedalSetup.customFor(button, bank: overlay.activeBank);
+  final action = pair.press ?? pair.hold;
+  return action != null &&
+      !pair.isUsualFor(button) &&
+      overlay.rig.actionResolves(action) &&
+      switch (action) {
+        // A track chosen, as in Tracks.
+        SelectTrackAction() => false,
+        InstrumentAction(:final hold) => hold != InstrumentHold.latch,
+        TrackOperationAction(:final operation) => !const {
+          TrackOperation.mute,
+          TrackOperation.solo,
+          TrackOperation.fade,
+          TrackOperation.reverse,
+        }.contains(operation),
+        // Record / Play shows the loop.
+        CommandAction(
+          command: ControlCommand.recordPlay ||
+              ControlCommand.recordPerformance,
+        ) =>
+          false,
+        _ => true,
+      };
+}
+
+/// The pedals whose something is off now: they light dimly, unless they light
+/// for a job ([modeJobs]). That is a switch that is off, and a speed, tuner
+/// input, session or backing file a press would change to. A pedal that acts
+/// once, one that chooses a track, one with nothing to switch, and a track
+/// muted or out of the mix in Mute mode are not here. [physicalCustomStates]
+/// are the Custom pedals with an on and an off, and [tempoSettings] says
+/// whether the click and the count-in can change.
+Set<PedalButton> switchesOff(
+  LooperState looper,
+  ControlState overlay, {
+  Map<PedalButton, bool> physicalCustomStates = const {},
+  FootBackingProjection? backing,
+  TempoState tempoSettings = const TempoState(),
+}) {
+  final mode = overlay.mode;
+  switch (mode) {
+    case InteractionMode.fade:
+      // A first take still going in has nothing to fade yet.
+      return {
+        for (final (slot, button) in kTrackSwitches.indexed)
+          if (looper.tracks.elementAtOrNull(overlay.bankBaseChannel + slot)
+              case final track?
+              when track.hasContent &&
+                  track.state != TrackState.recording &&
+                  !track.fade.attenuated)
+            button,
+      };
+    case InteractionMode.reverse:
+      final face = projectFootReverse(looper, bank: overlay.activeBank);
+      return {
+        for (final (slot, button) in kTrackSwitches.indexed)
+          if (face.trackAt(slot) case final track
+              when track.usable && !track.reversed)
+            button,
+      };
+    case InteractionMode.fx:
+      final face = projectFootFx(
+        overlay,
+        looper,
+        chainAt: overlay.rig.chainEntriesAt,
+      );
+      return {
+        for (final button in PedalButton.values)
+          if (face[button].isOn == false) button,
+      };
+    case InteractionMode.custom:
+      return {
+        for (final MapEntry(key: button, value: on)
+            in physicalCustomStates.entries)
+          if (!on) button,
+      };
+    case InteractionMode.tempo:
+      final face = projectFootTempo(looper, tempoSettings);
+      return {
+        for (final button in const [PedalButton.track2, PedalButton.track3])
+          if (!face.isOn(button) && face.usable(button)) button,
+      };
+    case InteractionMode.transpose:
+      // Its Hold turns Transpose off and on.
+      return {if (looper.transposeBypass) PedalButton.recPlay};
+    case InteractionMode.bounce:
+      // Clear switches the option of the step in view.
+      final face = projectFootBounce(
+        overlay.footBounce,
+        looper,
+        bank: overlay.activeBank,
+      );
+      return {
+        if ((face.step == FootBounceStep.sources ||
+                face.step == FootBounceStep.destination) &&
+            !face.lit(PedalButton.clear))
+          PedalButton.clear,
+      };
+    case InteractionMode.tuner:
+      final face = projectFootTuner(
+        looper,
+        overlay.footTuner,
+        overlay.tunerPreferences,
+      );
+      return {
+        for (final button in const [PedalButton.stop, ...kTrackSwitches])
+          if (face[button].available && !face[button].lit) button,
+      };
+    case InteractionMode.speed:
+      final face = projectFootSpeed(looper);
+      return {
+        for (final MapEntry(key: button, value: pedal)
+            in FootSpeedProjection.pedalRoles.entries)
+          if (pedal.factor != null &&
+              pedal.factor != face.speed &&
+              face.usable(button))
+            button,
+      };
+    case InteractionMode.sessions:
+      final face = projectFootSessions(
+        overlay.sessionCatalogue,
+        overlay.footSessions,
+      );
+      return {
+        for (final button in kTrackSwitches)
+          if (face[button].available && !face[button].lit) button,
+      };
+    case InteractionMode.backing:
+      if (backing == null) return const {};
+      return {
+        for (final button in kTrackSwitches)
+          if (backing.pressable(button) && !backing.lights.containsKey(button))
+            button,
+      };
+    // Nothing here is on or off: a pedal chooses a track, and a Peel press
+    // takes one more layer off. A track not heard in Mute mode is dark.
+    case InteractionMode.record:
+    case InteractionMode.mute:
+    case InteractionMode.mixer:
+    case InteractionMode.quantize:
+    case InteractionMode.peel:
+    case InteractionMode.multiply:
+    case InteractionMode.divide:
+      return const {};
+  }
 }
 
 /// Whether [button] is a slot-less pedal on a hold-less performance surface

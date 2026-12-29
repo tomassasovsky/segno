@@ -148,6 +148,9 @@ class FakeSessionEngine
   SpeedFactor speed = SpeedFactor.normal;
   bool transposeBypass = false;
 
+  /// Whether every track plays as recorded, its Quantize setting kept.
+  bool loopQuantizeBypass = false;
+
   /// The session-level crowned primary track reported by [snapshot] (B5c,
   /// D18); `-1` = none.
   int primaryTrack = -1;
@@ -342,6 +345,7 @@ class FakeSessionEngine
     looperMode: looperMode,
     speed: speed,
     transposeBypass: transposeBypass,
+    loopQuantizeBypass: loopQuantizeBypass,
     primaryTrack: primaryTrack,
     quantize: quantize,
     overdubFeedback: overdubFeedback,
@@ -723,6 +727,13 @@ class FakeSessionEngine
   }) => (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) => (result: EngineResult.invalid, request: 0);
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -771,6 +782,14 @@ class FakeSessionEngine
       (result: EngineResult.invalid, request: 0);
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) =>
+      (result: EngineResult.invalid, request: 0);
+
+  @override
   EngineResult? readRequestResult(int request) => EngineResult.invalid;
 
   @override
@@ -791,7 +810,7 @@ class FakeSessionEngine
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) => EngineResult.ok;
   @override
   EngineResult spareTail({int channel = 0, int following = 0}) =>
@@ -1326,6 +1345,8 @@ class FakeSessionEngine
   Float32List readVisual() => Float32List(0);
   @override
   Float32List readTrackVisual(int channel) => Float32List(0);
+  @override
+  Float32List? readLoopNotes(int channel) => Float32List(0);
   @override
   void dispose() {}
 

@@ -18,7 +18,7 @@ extension _FootTransposeControl on ControlCubit {
     final hold = role.hold;
     if (hold == null ||
         (role.press == FootTransposeAction.recordPlay &&
-            transposeRecordsOnContact(_l, state.cursor))) {
+            recordsOnContact(_l, state.cursor))) {
       _dispatchTransposeAction(role.press, role.slot);
       return;
     }

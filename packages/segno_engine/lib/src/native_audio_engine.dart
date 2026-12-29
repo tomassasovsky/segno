@@ -86,7 +86,7 @@ class NativeAudioEngine implements AudioEngine {
   @override
   String get deviceName {
     _checkAlive();
-    return le_engine_device_name(_engine).cast<Utf8>().toDartString();
+    return readNativeText(le_engine_device_name(_engine));
   }
 
   @override
@@ -736,6 +736,24 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) {
+    _checkAlive();
+    final request = calloc<Uint64>();
+    try {
+      final result = EngineResult.fromCode(
+        le_engine_fade_to(_engine, channel, fadeIn ? 1 : 0, seconds, request),
+      );
+      return (result: result, request: request.value);
+    } finally {
+      calloc.free(request);
+    }
+  }
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -881,6 +899,28 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (channel == null && value == null) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _admit(
+      (request) => le_engine_set_loop_quantize(
+        _engine,
+        channel ?? -1,
+        value?.note.code ?? -1,
+        value?.amount ?? 0,
+        request,
+      ),
+    );
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) => _admit(
+    (request) =>
+        le_engine_set_loop_quantize_bypass(_engine, bypassed ? 1 : 0, request),
+  );
+
+  @override
   RequestAdmission setTransposeBypass({required bool bypassed}) => _admit(
     (request) =>
         le_engine_set_transpose_bypass(_engine, bypassed ? 1 : 0, request),
@@ -1023,7 +1063,7 @@ class NativeAudioEngine implements AudioEngine {
     TrackStop when, {
     int channel = 0,
     double fadeSeconds = 0,
-    bool all = false,
+    bool last = false,
   }) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -1032,7 +1072,7 @@ class NativeAudioEngine implements AudioEngine {
         channel,
         when.code,
         fadeSeconds,
-        all ? 1 : 0,
+        last ? 1 : 0,
       ),
     );
   }
@@ -2672,6 +2712,22 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  Float32List? readLoopNotes(int channel) {
+    _checkAlive();
+    final count = le_engine_read_loop_notes(_engine, channel, nullptr, 0);
+    if (count == le_result.LE_ERR_NOT_READY.value) return null;
+    if (count <= 0) return Float32List(0);
+    final out = calloc<Float>(count * 2);
+    try {
+      // Read again with room for them all: only this thread changes the count.
+      final n = le_engine_read_loop_notes(_engine, channel, out, count);
+      return n < 0 ? null : Float32List.fromList(out.asTypedList(count * 2));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     _checkAlive();
     final dirPtr = target.captureDir.toNativeUtf8();
@@ -3506,36 +3562,47 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setImpulseSamples({
+  EngineResult setPadSamples({
     required int slot,
-    required List<ImpulseSample> samples,
+    required InstrumentDevice device,
+    required List<PadSample> samples,
   }) {
     _checkAlive();
-    if (samples.length > kImpulsePads || samples.any((s) => !s.isValid)) {
+    if (samples.length > kPadsMax || samples.any((s) => !s.isValid)) {
       return EngineResult.invalid;
     }
-    return _setPads(slot, _ownInstrument, samples);
+    return _setPads(device, slot, _ownInstrument, samples);
   }
 
-  EngineResult _setPads(int slot, int chain, List<ImpulseSample> samples) {
+  EngineResult _setPads(
+    InstrumentDevice device,
+    int slot,
+    int chain,
+    List<PadSample> samples,
+  ) {
     final begun = EngineResult.fromCode(
-      le_engine_begin_impulse_samples(_engine, slot, chain),
+      le_engine_begin_pad_samples(_engine, device.id, slot, chain),
     );
     if (begun != EngineResult.ok) return begun;
     for (final sample in samples) {
-      final added = _addImpulseSample(slot, chain, sample);
+      final added = _addPadSample(device, slot, chain, sample);
       if (added != EngineResult.ok) return added;
     }
     return EngineResult.fromCode(
-      le_engine_commit_impulse_samples(_engine, slot, chain),
+      le_engine_commit_pad_samples(_engine, device.id, slot, chain),
     );
   }
 
-  EngineResult _addImpulseSample(int slot, int chain, ImpulseSample sample) {
+  EngineResult _addPadSample(
+    InstrumentDevice device,
+    int slot,
+    int chain,
+    PadSample sample,
+  ) {
     final int16 = sample.int16;
     final float32 = sample.float32;
     final markerCount = sample.markers.length;
-    final settings = le_impulse_zone_setting.LE_IMPULSE_ZONE_SETTINGS.value;
+    final settings = le_pad_sample_setting.LE_PAD_SAMPLE_SETTINGS.value;
     final zone = calloc<Double>(settings);
     final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
     Pointer<Int16> intData = nullptr;
@@ -3557,8 +3624,9 @@ class NativeAudioEngine implements AudioEngine {
         floatData.asTypedList(float32.length).setAll(0, float32);
       }
       return EngineResult.fromCode(
-        le_engine_add_impulse_sample(
+        le_engine_add_pad_sample(
           _engine,
+          device.id,
           slot,
           chain,
           zone,
@@ -3639,7 +3707,7 @@ class NativeAudioEngine implements AudioEngine {
       result = _setSamples(slot, at, chain.zones);
     }
     if (chain.samples.isNotEmpty && result.isOk) {
-      result = _setPads(slot, at, chain.samples);
+      result = _setPads(chain.device!, slot, at, chain.samples);
     }
     for (final (osc, table) in chain.wavetables.indexed) {
       if (table.isEmpty || !result.isOk) continue;

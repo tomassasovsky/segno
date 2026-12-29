@@ -123,7 +123,8 @@ final class AbletonDeviceTable {
   final Map<String, double> zonePlayedAs;
 
   /// The samples [AbletonPreset] stores in the form of zones: its sample
-  /// parts, or Impulse's slots ([impulseSamples]).
+  /// parts, Impulse's slots ([impulseSamples]) or Drum Sampler's one
+  /// ([drumSamplerSamples]).
   final List<Map<String, StoredValue>> Function(AbletonPreset) samplesOf;
 
   /// What a preset may ask for that this build does not play, by the stored
@@ -356,6 +357,12 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
     schema: ImpulseSchema(),
     zoneParameters: impulseZoneParameters,
     samplesOf: impulseSamples,
+  ),
+  drumSamplerDevice: AbletonDeviceTable.ofSchema(
+    engine: InstrumentDevice.drumSampler,
+    schema: const DrumSamplerSchema(),
+    zoneParameters: drumSamplerZoneParameters,
+    samplesOf: drumSamplerSamples,
   ),
 });
 

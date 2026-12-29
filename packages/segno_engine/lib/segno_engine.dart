@@ -66,6 +66,9 @@ export 'src/engine_snapshot.dart'
         LaneSnapshot,
         LaneSource,
         LatencyState,
+        LoopQuantize,
+        LoopQuantizeNote,
+        LoopQuantizeState,
         LooperMode,
         LooperModeGate,
         MonitorThrough,
@@ -95,7 +98,6 @@ export 'src/fx_recipe.dart'
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
-        ImpulseSample,
         InstrumentDevice,
         InstrumentEffect,
         InstrumentEffectSound,
@@ -110,8 +112,8 @@ export 'src/instruments.dart'
         MidiCaptureHandle,
         MidiInputSnapshot,
         MidiRemapKind,
+        PadSample,
         kImpulsePadFields,
-        kImpulsePads,
         kInstrumentEffectsMax,
         kInstrumentSourceBase,
         kMaxChordNotes,
@@ -121,6 +123,7 @@ export 'src/instruments.dart'
         kMaxRemapNotes,
         kMaxSources,
         kMaxVoiceLimit,
+        kPadsMax,
         kRackChainsMax,
         kRackReturnsMax,
         kSamplerFramesMax,

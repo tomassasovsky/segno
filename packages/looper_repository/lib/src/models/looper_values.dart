@@ -31,6 +31,19 @@ enum TempoFollowState {
   busy,
 }
 
+/// What a track with Quantize sounds (SEG-306).
+enum LoopQuantizeState {
+  /// The take as recorded: Quantize is off or bypassed, or the loop has no
+  /// beat to move notes to.
+  asPlayed,
+
+  /// The corrected copy for the setting in force is still to come.
+  preparing,
+
+  /// The corrected copy sounds.
+  corrected,
+}
+
 /// A track's stored and sounding transpose, in semitones.
 typedef TransposePitch = ({int stored, int effective});
 

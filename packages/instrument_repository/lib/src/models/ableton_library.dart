@@ -52,6 +52,7 @@ final class DrivePresets extends PresetPlace {
 /// (`UltraAnalog` is Analog); the element's own name when it has no other.
 String abletonDeviceName(String device) => switch (device) {
   'AudioEffectGroupDevice' => 'Audio Effect Rack',
+  'DrumCell' => 'Drum Sampler',
   'DrumGroupDevice' => 'Drum Rack',
   'InstrumentGroupDevice' => 'Instrument Rack',
   'InstrumentImpulse' => 'Impulse',

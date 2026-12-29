@@ -23,15 +23,6 @@ import 'package:segno/looper/view/tempo_step_button.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// What each Hear click choice is called on the tempo panel (`Tempo: the
-/// tempo panel`).
-String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
-  ClickMode.off => l10n.loopClickOff,
-  ClickMode.rec => l10n.loopClickRecording,
-  ClickMode.recFirst => l10n.loopClickFirst,
-  ClickMode.playRec => l10n.loopClickAlways,
-};
-
 /// A gain as the panels' sliders say it: whole decibels, `0 dB`, `−6 dB`,
 /// `+3 dB`, and `−∞` for silence.
 String stagePanelGain(double gain) {

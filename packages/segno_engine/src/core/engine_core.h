@@ -80,7 +80,7 @@ static inline void le_waits_reset(le_engine* e) {
     w->fade_kept = 0;
     w->fading = 0;
     w->alone = 0;
-    atomic_store_explicit(&w->a_wait, 0u, memory_order_relaxed);
+    atomic_store_explicit(&w->a_wait, UINT64_C(0), memory_order_relaxed);
   }
 }
 
@@ -643,6 +643,10 @@ int le_mix_valid(const le_engine* engine, const le_mix_settings* settings);
 int le_image_valid(const le_engine* engine, int32_t channel,
                    const le_record_image* image);
 int32_t le_push_cmd(le_engine* engine, le_command cmd);
+
+/* 1 when the callback has applied and published every command posted so far.
+ * le_engine_commands_settled also counts an Undo still to be posted. */
+int le_commands_applied(const le_engine* engine);
 
 /* Logs [cmd] from the control thread at the current capture frame, onto
  * perf.log_ctrl_ring (engine_commands.c); a no-op when not armed. */

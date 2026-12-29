@@ -10,7 +10,6 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_reading.dart';
 import 'package:segno/looper/view/foot_stage.dart';
-import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 

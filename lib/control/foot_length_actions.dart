@@ -24,11 +24,28 @@ class FootLengthActions {
   /// / Divide surface and every assigned Multiply or Divide.
   Future<FootLengthRefusal?> edit(int channel, LengthEdit edit) async {
     if (channel < 0 || channel >= 8) return FootLengthRefusal.empty;
-    final refusal = readFootLengthTrack(repository.state, channel).refusal;
-    if (refusal != null) return refusal;
+    final looper = repository.state;
+    final track = readFootLengthTrack(looper, channel);
+    if (track.refusal case final refusal?) return refusal;
     final result = await repository.editLength(channel: channel, edit: edit);
-    return footLengthRefusalOf(result);
+    final refusal = footLengthRefusalOf(result);
+    return refusal == FootLengthRefusal.incompatible &&
+            edit != LengthEdit.doubled &&
+            _setsTheLoop(looper, channel) &&
+            (track.totalBeats?.isOdd ?? false)
+        ? FootLengthRefusal.oddBeats
+        : refusal;
   }
+
+  /// Whether [channel] alone sets the shared loop, which stays whole beats.
+  /// Beside other loops, or in Free and Song, a half may be any length, and a
+  /// refusal has another reason.
+  static bool _setsTheLoop(LooperState looper, int channel) =>
+      looper.transport.looperMode != LooperMode.free &&
+      looper.transport.looperMode != LooperMode.song &&
+      !looper.tracks.any(
+        (track) => track.channel != channel && track.hasContent,
+      );
 }
 
 /// The refusal an engine verdict names, or null for an accepted edit.

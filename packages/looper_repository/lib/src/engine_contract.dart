@@ -82,6 +82,28 @@ extension PitchModeFromEngine on engine.PitchMode {
   PitchMode get toRepo => PitchMode.values.byName(name);
 }
 
+/// The engine's Quantize setting for this value.
+extension LoopQuantizeEngine on LoopQuantize {
+  /// The engine setting.
+  engine.LoopQuantize get toEngine => engine.LoopQuantize(
+    engine.LoopQuantizeNote.values.byName(note.name),
+    amount: amount,
+  );
+}
+
+/// The looper's Quantize setting for an engine one.
+extension LoopQuantizeFromEngine on engine.LoopQuantize {
+  /// The looper setting.
+  LoopQuantize get toRepo =>
+      LoopQuantize(LoopQuantizeNote.values.byName(note.name), amount: amount);
+}
+
+/// The looper's Quantize state for an engine state.
+extension LoopQuantizeStateFromEngine on engine.LoopQuantizeState {
+  /// The looper state.
+  LoopQuantizeState get toRepo => LoopQuantizeState.values.byName(name);
+}
+
 /// The looper's mode gate for an engine gate.
 extension LooperModeGateFromEngine on engine.LooperModeGate {
   /// The looper gate.
