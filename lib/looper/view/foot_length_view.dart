@@ -19,6 +19,7 @@ String footLengthRefusalText(
   FootLengthRefusal.empty => l10n.footLengthEmpty,
   FootLengthRefusal.busy => l10n.footLengthBusy,
   FootLengthRefusal.incompatible => l10n.footLengthIncompatible,
+  FootLengthRefusal.oddBeats => l10n.footLengthOddBeats,
   FootLengthRefusal.capacity => l10n.footLengthCapacity,
   FootLengthRefusal.failed => l10n.footLengthFailure,
 };
@@ -73,17 +74,21 @@ class FootLengthView extends StatelessWidget {
           button: PedalButton.undo,
           press: l10n.footLengthKeep(halves.first),
           hold: l10n.footPedalUndo,
+          pressAvailable: selected.available,
+          holdAvailable: selected.canUndo,
           enabled: projection.usable(PedalButton.undo, mode),
         ),
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthKeep(halves.last),
+          pressAvailable: selected.available,
           enabled: projection.usable(PedalButton.clear, mode),
         ),
       } else
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthDoubleOf(name),
+          pressAvailable: selected.available,
           enabled: projection.usable(PedalButton.clear, mode),
         ),
     };
@@ -182,13 +187,21 @@ class _SelectedLength extends StatelessWidget {
     final bars = track.bars;
     final String sub;
     final String note;
-    final List<({String label, bool on})> tiles;
+    final List<({String label, String? range, bool on})> tiles;
     if (divide) {
       final halves = _Halves.of(l10n, track);
       sub = name;
       tiles = [
-        (label: l10n.footLengthFirstHalfOf(halves.first), on: true),
-        (label: l10n.footLengthLastHalfOf(halves.last), on: true),
+        (
+          label: l10n.footLengthFirstHalf,
+          range: track.halves == null ? null : halves.first,
+          on: true,
+        ),
+        (
+          label: l10n.footLengthLastHalf,
+          range: track.halves == null ? null : halves.last,
+          on: true,
+        ),
       ];
       final half = bars != null && bars.isEven
           ? loopCountWords(l10n, bars: bars ~/ 2, beats: null)
@@ -211,12 +224,16 @@ class _SelectedLength extends StatelessWidget {
       tiles = bars != null && bars * 2 <= 4
           ? [
               for (var bar = 1; bar <= bars * 2; bar++)
-                (label: l10n.footLengthBar(bar), on: bar <= bars),
+                (label: l10n.footLengthBar(bar), range: null, on: bar <= bars),
             ]
           : bars != null
           ? [
-              (label: l10n.footLengthBars(1, bars), on: true),
-              (label: l10n.footLengthBars(bars + 1, bars * 2), on: false),
+              (label: l10n.footLengthBars(1, bars), range: null, on: true),
+              (
+                label: l10n.footLengthBars(bars + 1, bars * 2),
+                range: null,
+                on: false,
+              ),
             ]
           : const [];
       note = doubledWords == null
@@ -238,7 +255,11 @@ class _SelectedLength extends StatelessWidget {
             children: [
               for (final tile in tiles)
                 Expanded(
-                  child: _BarTile(label: tile.label, on: tile.on),
+                  child: _BarTile(
+                    label: tile.label,
+                    range: tile.range,
+                    on: tile.on,
+                  ),
                 ),
             ],
           ),
@@ -276,11 +297,15 @@ class _Halves {
   final String last;
 }
 
-/// One bar of the selected loop: what stays lit, what a change adds.
+/// A bar, some bars or a half of the selected loop: what stays lit, what a
+/// change adds.
 class _BarTile extends StatelessWidget {
-  const new({required this.label, required this.on});
+  const new({required this.label, required this.range, required this.on});
 
   final String label;
+
+  /// The bars or beats of a half, on a line of their own.
+  final String? range;
   final bool on;
 
   @override
@@ -295,15 +320,11 @@ class _BarTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        AppText(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w500,
-            color: on ? context.stagePalette.ink : context.stagePalette.faint,
-          ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final line in [label, ?range]) _BarTileLine(line, on: on),
+          ],
         ),
         Expanded(
           child: Row(
@@ -327,6 +348,28 @@ class _BarTile extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+/// One line of a [_BarTile]: shrunk when the tile is too narrow for it.
+class _BarTileLine extends StatelessWidget {
+  const new(this.text, {required this.on});
+
+  final String text;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: AppText(
+      text,
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w500,
+        color: on ? context.stagePalette.ink : context.stagePalette.faint,
+      ),
     ),
   );
 }

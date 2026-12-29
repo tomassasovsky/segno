@@ -3,8 +3,9 @@
 Data client for facts that only the Segno appliance image knows about itself:
 how the disk is used (sessions, captures, plugins, system, free space), what
 the console is (serial number, system image build, display panel names, the
-firmware last flashed onto the console board), and how many Bluetooth
-pairings an earlier build left on the data volume. It is pure Dart with no
+firmware last flashed onto the console board), whether the Pi's supply voltage
+is too low, and how many Bluetooth pairings an earlier build left on the data
+volume. It is pure Dart with no
 Flutter dependency. The app creates it in `lib/app/run_segno.dart` and reads it through
 `console_facts_repository`.
 
@@ -47,6 +48,9 @@ Future<void> printFacts({
   console board flash record under `/data/segno`) and never starts a
   process. Volume capacity comes from the caller's `diskSpace` function; the
   app passes the engine's `statvfs` reading.
+- The under-voltage alarm is the `rpi_volt` one under `/sys/class/hwmon`, read
+  once a second. The client reports every change;
+  `ConsoleFactsRepository.lowPower` decides when a dip is worth a message.
 - Plugin bytes in a local reading are always 0 (plugin data is counted in
   `systemBytes`).
 

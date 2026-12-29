@@ -17,6 +17,7 @@
 #include "engine_core.h"    /* le_lanes_active */
 #include "engine_fx.h"      /* le_octaver_latency */
 #include "engine_heard.h"   /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
 #include "engine_instruments.h"
@@ -135,6 +136,22 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_st = load_i32(&tr->a_transpose_st);
   out->follow_override = load_i32(&tr->a_follow_override);
   out->pitch_override = load_i32(&tr->a_pitch_override);
+  {
+    /* Quantize (SEG-306): the setting, and what sounds. Only control frees a
+     * pinned render. */
+    const int32_t own = load_i32(&tr->a_loop_quantize);
+    const int32_t set = own >= 0 ? own : load_i32(&engine->a_loop_quantize);
+    const le_loop_quant want = le_track_want_quant(engine, tr);
+    const le_wet_entry* src =
+        atomic_load_explicit(&tr->a_src_pin[0], memory_order_acquire);
+    out->loop_quantize = own >= 0 ? le_loop_quant_note(own) : -1;
+    out->loop_quantize_amount = le_loop_quant_percent(set);
+    out->loop_quantize_state =
+        want.set == 0 ? LE_LOOP_QUANTIZE_AS_PLAYED
+        : src != NULL && le_loop_quant_same(&src->quant, &want)
+            ? LE_LOOP_QUANTIZE_CORRECTED
+            : LE_LOOP_QUANTIZE_PREPARING;
+  }
   out->span_frames = load_i32(&tr->a_span_clock); /* #1179 Part 4b */
   out->anchor_lap = active ? load_i32(&tr->a_anchor) : 0; /* #854 */
   {
@@ -170,6 +187,11 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->capture_target_frames = active ? load_i32(&tr->a_capture_target) : 0;
   out->capture_viz_points =
       active ? load_i32(&engine->a_cap_viz_filled[tr - engine->tracks]) : 0;
+  const uint64_t wait = atomic_load_explicit(
+      &engine->wait[tr - engine->tracks].a_wait, memory_order_relaxed);
+  out->transport_wait = (int32_t)(wait & 0xFFu);
+  out->transport_wait_progress = (float)((uint32_t)wait >> 8) / 16777216.0f;
+  out->transport_wait_frames = (int32_t)(wait >> 32);
   out->pending_trigger =
       active && out->pending ? load_i32(&tr->a_pending_trigger) : -1;
 }
@@ -475,7 +497,7 @@ int32_t le_tempo_follow_now(le_engine* e) {
     return counting_in || capturing ? LE_TEMPO_FOLLOW_BUSY
                                     : LE_TEMPO_FOLLOW_FREE;
   }
-  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_bars) <= 0) {
+  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_beats) <= 0) {
     return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_NO_GRID;
   }
   if (!follower) return LE_TEMPO_FOLLOW_NO_FOLLOWER;
@@ -739,6 +761,10 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->follow_tempo = load_i32(&engine->a_follow_tempo);
   out->tempo_follow = le_tempo_follow_now(engine);
   out->pitch_follows_speed = load_i32(&engine->a_pitch_follows);
+  const int32_t quantize = load_i32(&engine->a_loop_quantize);
+  out->loop_quantize = le_loop_quant_note(quantize);
+  out->loop_quantize_amount = le_loop_quant_percent(quantize);
+  out->loop_quantize_bypass = load_i32(&engine->a_loop_quantize_bypass);
   out->recorded_length_frames = load_i32(&engine->a_rec_master_len);
   const uint32_t song = atomic_load_explicit(&engine->a_song_queue,
                                             memory_order_relaxed);
@@ -908,10 +934,10 @@ void le_engine_get_lane(le_engine* engine, int32_t channel, int32_t lane,
     const le_heard* h = &engine->heard[channel][lane];
     const int32_t live = load_i32(&ln->a_live);
     const int attaching =
-        h->attach[0] != NULL && h->attach_slot == live &&
+        h->attach_slot == live &&
         h->attach_posted !=
             atomic_load_explicit(&h->a_attach_done, memory_order_acquire);
-    out->heard = attaching || le_heard_has(engine, channel, lane, live);
+    out->heard = attaching || le_slot_heard(engine, channel, lane, live);
     out->source = atomic_load_explicit(&h->a_source, memory_order_relaxed) ==
                           LE_HEARD_SOURCE_CLEAN
                       ? LE_LANE_SOURCE_CLEAN

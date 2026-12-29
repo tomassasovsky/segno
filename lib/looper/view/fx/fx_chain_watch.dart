@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/track_effects.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 
 /// The chain at [address] in [state], for every stage but a live input's,
@@ -20,6 +21,16 @@ List<TrackEffect> fxChainAt(LooperState state, FxAddress address) =>
         state.tracks.elementAtOrNull(address.index)?.effects ?? const [],
       FxStage.allTracks => state.allTracksChain.entries,
       FxStage.output => state.outputEffects(address.index),
+    };
+
+/// The chains that switch with the whole one at [address] in [state], in
+/// signal order: a track's with those its recording brought ([trackChains]).
+List<FxAddress> fxChainsWith(LooperState state, FxAddress address) =>
+    switch (address.stage == FxStage.track
+    ? state.tracks.elementAtOrNull(address.index)
+    : null) {
+      null => [address],
+      final track => [for (final chain in trackChains(track)) chain.address],
     };
 
 /// The chain at [address], watched: a live input's from the monitor cubit,

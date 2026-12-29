@@ -123,6 +123,10 @@ void main() {
       defaultValue: looper.defaultPitchMode,
       trackOverrides: looper.trackPitchModeOverrides,
     ),
+    loopQuantize: InheritSnapshot(
+      defaultValue: looper.defaultLoopQuantize,
+      trackOverrides: looper.trackLoopQuantizeOverrides,
+    ),
   );
 
   SessionChains chains() =>

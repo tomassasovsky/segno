@@ -161,6 +161,48 @@ void main() {
     expect(engine.snapshot().transposeBypass, isFalse);
   });
 
+  test('a session opens with its Quantize settings and bypass, and the next '
+      'one with its own (SEG-306)', () async {
+    SessionRig quantized({required bool bypass}) => SessionRig(
+      baseLengthFrames: 480,
+      defaultLoopQuantize: const LoopQuantize(
+        LoopQuantizeNote.eighthTriplet,
+        amount: 70,
+      ),
+      trackLoopQuantizeOverrides: const {1: LoopQuantize.off},
+      loopQuantizeBypass: bypass,
+      tracks: [
+        SessionRigTrack(
+          fadeAmount: 1,
+          reversed: false,
+          channel: 0,
+          lanes: [lane(0, take(480, .25))],
+        ),
+      ],
+    );
+
+    await repository.applySession(quantized(bypass: true));
+    var snapshot = engine.snapshot();
+    expect(
+      snapshot.loopQuantize,
+      const le.LoopQuantize(le.LoopQuantizeNote.eighthTriplet, amount: 70),
+    );
+    expect(snapshot.tracks[0].loopQuantizeOverride, isNull);
+    expect(snapshot.tracks[1].loopQuantizeOverride, le.LoopQuantize.off);
+    expect(snapshot.loopQuantizeBypass, isTrue);
+
+    await repository.applySession(quantized(bypass: false));
+    expect(engine.snapshot().loopQuantizeBypass, isFalse);
+
+    // A session without takes turns the last one's bypass off too.
+    await repository.applySession(quantized(bypass: true));
+    await repository.applySession(const SessionRig());
+    snapshot = engine.snapshot();
+    expect(snapshot.loopQuantizeBypass, isFalse);
+    expect(snapshot.loopQuantize, le.LoopQuantize.off);
+    expect(snapshot.tracks[1].loopQuantizeOverride, isNull);
+  });
+
   for (final mode in [LooperMode.song, LooperMode.free]) {
     test('a ${mode.name} session with two tracks of different lengths opens '
         'with each track stopped on its own length', () async {

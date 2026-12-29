@@ -41,6 +41,8 @@ const _enums = {
   'le_loopback_kind',
   'le_plugin_format',
   'le_plugin_param_flags',
+  'le_stop_when',
+  'le_track_transport_wait',
   'le_cache_state',
   'le_cache_reason',
   'le_xrun_kind',

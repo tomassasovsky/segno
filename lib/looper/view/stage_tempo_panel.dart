@@ -23,15 +23,6 @@ import 'package:segno/looper/view/tempo_step_button.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// What each Hear click choice is called on the tempo panel (`Tempo: the
-/// tempo panel`).
-String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
-  ClickMode.off => l10n.loopClickOff,
-  ClickMode.rec => l10n.loopClickRecording,
-  ClickMode.recFirst => l10n.loopClickFirst,
-  ClickMode.playRec => l10n.loopClickAlways,
-};
-
 /// A gain as the panels' sliders say it: whole decibels, `0 dB`, `−6 dB`,
 /// `+3 dB`, and `−∞` for silence.
 String stagePanelGain(double gain) {
@@ -258,7 +249,9 @@ class _TempoControlsState extends State<_TempoControls> {
               child: StagePanelTap(
                 key: const Key('stage_tempo_type'),
                 radius: 14,
-                semanticLabel: l10n.a11yStageTempoType(tempoFigure(bpm)),
+                semanticLabel: l10n.a11yStageTempoType(
+                  tempoFigure(bpm, exact: true),
+                ),
                 onTap: live
                     ? () => unawaited(_type(bpm > 0 ? bpm : kStartingTempo))
                     : null,
@@ -272,7 +265,7 @@ class _TempoControlsState extends State<_TempoControls> {
                       spacing: 10,
                       children: [
                         AppText(
-                          tempoFigure(bpm),
+                          tempoFigure(bpm, exact: true),
                           key: const Key('stage_tempo_figure'),
                           maxLines: 1,
                           style: TextStyle(
