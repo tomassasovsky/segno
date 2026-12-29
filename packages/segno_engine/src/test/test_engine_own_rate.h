@@ -1699,6 +1699,39 @@ static void test_own_rate_pitch_step_during_a_print(void) {
   own_pair_free(&p);
 }
 
+/* The whole track's print, put together from the finished prints of 8 lanes
+ * kept at their own rate, is copied in a poll or two: a print needs no
+ * conversion, so its frames are not charged for one (SEG-312). Charged, this
+ * copy took more than 50 polls, and an edit late in the lap missed the one loop
+ * top where the print may start. */
+static void test_own_rate_print_of_finished_prints(void) {
+  printf("test_own_rate_print_of_finished_prints\n");
+  own_pair p = own_pair_make(48000, LE_LOOPER_MODE_FREE);
+  const own_take t = own_take_ms(0, 600, LE_MAX_LANES, 0);
+  own_load(&p, 0, &t);
+  own_commit(&p, 0);
+  OWN_OK(&p, le_engine_play(e, 0));
+  for (int l = 0; l < LE_MAX_LANES; ++l) {
+    OWN_OK(&p, le_engine_set_lane_fx_count(e, 0, l, 1, 1));
+    OWN_OK(&p, le_engine_set_lane_fx(e, 0, l, 0, LE_FX_DRIVE));
+  }
+  OWN_OK(&p, le_engine_set_track_fx_count(e, 0, 1, 1));
+  OWN_OK(&p, le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE));
+  own_until(&p, own_track_printed, 0);
+  OWN_OK(&p, le_engine_set_track_fx_param(e, 0, 0, 0, 0.3f));
+  own_settle(&p, p.block);
+  CHECK(!own_track_printing(p.own)); /* the new key, settling */
+  own_settle(&p, CACHE_SETTLE);
+  le_lane_cache_info i;
+  for (int polls = 0; polls < 8; ++polls) {
+    le_engine_get_track_cache(p.own, 0, &i);
+    if (i.state == LE_CACHE_CACHED) break;
+    test_sleep_ms(100); /* for the worker to render it */
+  }
+  CHECK(i.state == LE_CACHE_CACHED);
+  own_pair_free(&p);
+}
+
 static int own_stretched(le_engine* e) {
   return pk_sounding(e, 0) == PK_LEN90;
 }

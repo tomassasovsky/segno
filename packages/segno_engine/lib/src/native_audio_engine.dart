@@ -3528,6 +3528,7 @@ class NativeAudioEngine implements AudioEngine {
     final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
     Pointer<Int16> intData = nullptr;
     Pointer<Float> floatData = nullptr;
+    final arena = Arena();
     try {
       if (markerCount > 0) {
         markers.asTypedList(markerCount).setAll(0, zone.markers);
@@ -3552,13 +3553,41 @@ class NativeAudioEngine implements AudioEngine {
           zone.sampleRate,
           markers,
           markerCount,
+          zone.warp == null ? nullptr : _warpOf(zone.warp!, arena),
         ),
       );
     } finally {
+      arena.releaseAll();
       if (markers != nullptr) calloc.free(markers);
       if (intData != nullptr) calloc.free(intData);
       if (floatData != nullptr) calloc.free(floatData);
     }
+  }
+
+  /// [warp] for the engine, which copies it, in [arena]'s memory.
+  static Pointer<le_sampler_warp> _warpOf(
+    InstrumentSampleWarp warp,
+    Arena arena,
+  ) {
+    final points = warp.frames.length;
+    final onsets = warp.onsets.length;
+    final native = arena<le_sampler_warp>();
+    native.ref
+      ..mode = warp.mode.index
+      ..repeat = warp.repeat.index
+      ..grid = warp.grid
+      ..envelope = warp.envelope
+      ..point_count = points
+      ..frames = arena<Double>(points)
+      ..beats = arena<Double>(points)
+      ..onsets = onsets == 0 ? nullptr : arena<Int32>(onsets)
+      ..onset_count = onsets;
+    native.ref.frames.asTypedList(points).setAll(0, warp.frames);
+    native.ref.beats.asTypedList(points).setAll(0, warp.beats);
+    if (onsets > 0) {
+      native.ref.onsets.asTypedList(onsets).setAll(0, warp.onsets);
+    }
+    return native;
   }
 
   @override
@@ -3681,7 +3710,10 @@ class NativeAudioEngine implements AudioEngine {
         ..pad_note = chain.pad?.note ?? -1
         ..play_note = chain.pad?.plays ?? 0
         ..choke = chain.pad?.choke ?? 0
-        ..out = chain.out ?? -1;
+        ..out = chain.out ?? -1
+        ..modulation = chain.modulation ?? -1
+        ..pressure = chain.pressure ?? -1
+        ..slide = chain.slide ?? -1;
       for (final (range, to) in [
         (chain.keys, native.ref.key),
         (chain.velocities, native.ref.velocity),
@@ -3703,6 +3735,9 @@ class NativeAudioEngine implements AudioEngine {
     }
     if (at < 0) return EngineResult.fromCode(at);
     var result = _setEffects(slot, at, chain.effects);
+    if (chain.noteEffects.isNotEmpty && result.isOk) {
+      result = _setNoteEffects(slot, at, chain.noteEffects);
+    }
     if (chain.zones.isNotEmpty && result.isOk) {
       result = _setSamples(slot, at, chain.zones);
     }
@@ -3714,6 +3749,36 @@ class NativeAudioEngine implements AudioEngine {
       result = _setWavetable(slot, at, osc, table);
     }
     return result;
+  }
+
+  EngineResult _setNoteEffects(
+    int slot,
+    int chain,
+    List<InstrumentNoteEffectValues> effects,
+  ) {
+    final values = [for (final effect in effects) ...effect.values];
+    final ids = calloc<Int32>(effects.length);
+    final native = calloc<Float>(values.length);
+    try {
+      ids
+          .asTypedList(effects.length)
+          .setAll(0, effects.map((each) => each.effect.id));
+      native.asTypedList(values.length).setAll(0, values);
+      return EngineResult.fromCode(
+        le_engine_set_rack_chain_note_effects(
+          _engine,
+          slot,
+          chain,
+          ids,
+          effects.length,
+          native,
+        ),
+      );
+    } finally {
+      calloc
+        ..free(ids)
+        ..free(native);
+    }
   }
 
   @override

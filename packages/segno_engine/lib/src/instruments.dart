@@ -42,6 +42,93 @@ const int kSamplerFramesMax = LE_SAMPLER_FRAMES_MAX;
 /// The most transient markers one zone's sample holds.
 const int kSamplerMarkersMax = LE_SAMPLER_MARKERS_MAX;
 
+/// The most warp markers one zone holds.
+const int kSamplerWarpPointsMax = LE_SAMPLER_WARP_POINTS_MAX;
+
+/// How a warped zone follows the song's tempo, in the native
+/// `le_sampler_warp_mode` order.
+enum SampleWarpMode {
+  /// In segments, each at the note's pitch.
+  beats,
+
+  /// By the speed the sample is read at, whatever the note.
+  rePitch,
+}
+
+/// What fills the time a segment leaves when the song is slower than the
+/// sample, in the native `le_sampler_warp_repeat` order.
+enum SampleWarpRepeat {
+  /// Silence.
+  off,
+
+  /// The segment's second half, over again.
+  forward,
+
+  /// The segment's second half, back and forth.
+  backAndForth,
+}
+
+/// How a zone's sample follows the song's tempo.
+@immutable
+final class InstrumentSampleWarp {
+  /// A warp whose [frames] fall on [beats].
+  const new({
+    required this.mode,
+    required this.frames,
+    required this.beats,
+    this.repeat = SampleWarpRepeat.off,
+    this.grid = 0,
+    this.envelope = 1,
+    this.onsets = const [],
+  });
+
+  /// How it follows.
+  final SampleWarpMode mode;
+
+  /// What fills the time a segment leaves.
+  final SampleWarpRepeat repeat;
+
+  /// A segment's length in beats, or 0 for one from each of [onsets] to
+  /// the next.
+  final double grid;
+
+  /// 0..1: how long a segment takes to die away, or 1 to hold its level.
+  final double envelope;
+
+  /// The warp markers, 2 to [kSamplerWarpPointsMax]: frames, ascending.
+  final List<double> frames;
+
+  /// The beat each of [frames] falls on, ascending.
+  final List<double> beats;
+
+  /// Where the sample's notes and hits start, frames, ascending within the
+  /// sample.
+  final List<int> onsets;
+
+  /// Whether the engine takes the warp for a sample of [length] frames.
+  bool isValidFor(int length) =>
+      frames.length >= 2 &&
+      frames.length <= kSamplerWarpPointsMax &&
+      frames.length == beats.length &&
+      _ascending(frames) &&
+      _ascending(beats) &&
+      grid >= 0 &&
+      grid <= 64 &&
+      envelope >= 0 &&
+      envelope <= 1 &&
+      onsets.length <= kSamplerMarkersMax &&
+      _ascending(onsets) &&
+      (onsets.isEmpty || (onsets.first >= 0 && onsets.last <= length));
+
+  static bool _ascending(List<num> values) {
+    for (var i = 0; i < values.length; i++) {
+      if (!values[i].isFinite) return false;
+      if (i > 0 && values[i] <= values[i - 1]) return false;
+    }
+    return true;
+  }
+}
+
 /// One zone a sample player plays: its [kSamplerZoneSettings] settings in
 /// the zone order (`le_sampler_zone_setting`), its sample, interleaved,
 /// in exactly one of [int16] and [float32], and the sample's transient
@@ -56,6 +143,7 @@ final class InstrumentSampleZone {
     this.int16,
     this.float32,
     this.markers = const [],
+    this.warp,
   });
 
   /// The zone's settings, [kSamplerZoneSettings] of them.
@@ -78,18 +166,23 @@ final class InstrumentSampleZone {
   /// them.
   final List<int> markers;
 
+  /// How the sample follows the song's tempo, unless the device plays it
+  /// backward; null plays it as it is.
+  final InstrumentSampleWarp? warp;
+
   /// The sample's frames.
   int get frames => (int16?.length ?? float32?.length ?? 0) ~/ channels;
 
   /// Whether the engine takes the zone: its settings all finite and of the
-  /// right count, one sample of whole frames, 1 or 2 channels, a rate, and
-  /// markers in order within the sample.
+  /// right count, one sample of whole frames, 1 or 2 channels, a rate,
+  /// markers in order within the sample, and a [warp] it can follow.
   bool get isValid {
     return settings.length == kSamplerZoneSettings &&
         settings.every((v) => v.isFinite) &&
         sampleRate > 0 &&
         sampleRate < 1e7 &&
-        _sampleValid(int16, float32, channels, markers);
+        _sampleValid(int16, float32, channels, markers) &&
+        (warp?.isValidFor(frames) ?? true);
   }
 }
 
@@ -307,7 +400,28 @@ enum InstrumentEffect {
   oldRedux(LE_INST_FX_OLD_REDUX),
 
   /// Filter Delay (`le_ifx_filter_delay_param`).
-  filterDelay(LE_INST_FX_FILTER_DELAY);
+  filterDelay(LE_INST_FX_FILTER_DELAY),
+
+  /// Roar (`le_ifx_roar_param`).
+  roar(LE_INST_FX_ROAR),
+
+  /// Spectral Time (`le_ifx_spectral_time_param`).
+  spectralTime(LE_INST_FX_SPECTRAL_TIME),
+
+  /// Vocoder (`le_ifx_vocoder_param`).
+  vocoder(LE_INST_FX_VOCODER),
+
+  /// Resonators (`le_ifx_resonators_param`).
+  resonators(LE_INST_FX_RESONATORS),
+
+  /// Corpus (`le_ifx_corpus_param`).
+  corpus(LE_INST_FX_CORPUS),
+
+  /// Beat Repeat (`le_ifx_beat_repeat_param`).
+  beatRepeat(LE_INST_FX_BEAT_REPEAT),
+
+  /// Spectral Resonator (`le_ifx_spectral_resonator_param`).
+  spectralResonator(LE_INST_FX_SPECTRAL_RESONATOR);
 
   new(this.id);
 
@@ -350,6 +464,14 @@ enum InstrumentEffect {
     oldPhaser => le_ifx_old_phaser_param.LE_IFX_OPH_PARAMS.value,
     oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
     filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
+    roar => le_ifx_roar_param.LE_IFX_ROA_PARAMS.value,
+    spectralTime => le_ifx_spectral_time_param.LE_IFX_SPT_PARAMS.value,
+    vocoder => le_ifx_vocoder_param.LE_IFX_VOC_PARAMS.value,
+    resonators => le_ifx_resonators_param.LE_IFX_RSN_PARAMS.value,
+    corpus => le_ifx_corpus_param.LE_IFX_CRP_PARAMS.value,
+    beatRepeat => le_ifx_beat_repeat_param.LE_IFX_BRP_PARAMS.value,
+    spectralResonator =>
+      le_ifx_spectral_resonator_param.LE_IFX_SRS_PARAMS.value,
   };
 }
 
@@ -466,6 +588,67 @@ enum InstrumentDevice {
   };
 }
 
+/// The most note effects one chain has (`LE_NOTE_FX_MAX`).
+const int kNoteEffectsMax = LE_NOTE_FX_MAX;
+
+/// What a rack's chain may play its notes through before its instrument.
+/// Mirrors the native `LE_NOTE_FX_*` ids.
+enum InstrumentNoteEffect {
+  /// Velocity (`le_nfx_velocity_param`).
+  velocity(LE_NOTE_FX_VELOCITY),
+
+  /// Chord (`le_nfx_chord_param`).
+  chord(LE_NOTE_FX_CHORD),
+
+  /// Pitch (`le_nfx_pitch_param`).
+  pitch(LE_NOTE_FX_PITCH),
+
+  /// Scale (`le_nfx_scale_param`).
+  scale(LE_NOTE_FX_SCALE),
+
+  /// Random (`le_nfx_random_param`).
+  random(LE_NOTE_FX_RANDOM),
+
+  /// Arpeggiator (`le_nfx_arp_param`).
+  arpeggiator(LE_NOTE_FX_ARPEGGIATOR),
+
+  /// Note Length (`le_nfx_length_param`).
+  noteLength(LE_NOTE_FX_LENGTH);
+
+  new(this.id);
+
+  /// The native effect id.
+  final int id;
+
+  /// How many parameters it takes.
+  int get params => switch (this) {
+    velocity => le_nfx_velocity_param.LE_NFX_VEL_PARAMS.value,
+    chord => le_nfx_chord_param.LE_NFX_CHORD_PARAMS.value,
+    pitch => le_nfx_pitch_param.LE_NFX_PITCH_PARAMS.value,
+    scale => le_nfx_scale_param.LE_NFX_SCALE_PARAMS.value,
+    random => le_nfx_random_param.LE_NFX_RANDOM_PARAMS.value,
+    arpeggiator => le_nfx_arp_param.LE_NFX_ARP_PARAMS.value,
+    noteLength => le_nfx_length_param.LE_NFX_LENGTH_PARAMS.value,
+  };
+}
+
+/// A note effect and the value of each of its parameters.
+@immutable
+final class InstrumentNoteEffectValues {
+  /// [effect] with [values].
+  const new(this.effect, this.values);
+
+  /// The effect.
+  final InstrumentNoteEffect effect;
+
+  /// Its parameters, in its native order.
+  final List<double> values;
+
+  /// Whether [values] is one number for each of the effect's parameters.
+  bool get isComplete =>
+      values.length == effect.params && !values.any((v) => v.isNaN);
+}
+
 /// The most chains one rack holds, its returns and the chains of the racks
 /// inside it included (`LE_INST_CHAINS_MAX`).
 const int kRackChainsMax = LE_INST_CHAINS_MAX;
@@ -542,6 +725,10 @@ final class InstrumentRackChain {
     this.samples = const [],
     this.wavetables = const [],
     this.effects = const [],
+    this.noteEffects = const [],
+    this.modulation,
+    this.pressure,
+    this.slide,
     this.pad,
     this.keys = const InstrumentRange(),
     this.velocities = const InstrumentRange(),
@@ -560,6 +747,10 @@ final class InstrumentRackChain {
        zones = const [],
        samples = const [],
        wavetables = const [],
+       noteEffects = const [],
+       modulation = null,
+       pressure = null,
+       slide = null,
        pad = null,
        keys = const InstrumentRange(),
        velocities = const InstrumentRange();
@@ -588,6 +779,19 @@ final class InstrumentRackChain {
 
   /// Its effects in series, its volume and pan last.
   final List<InstrumentEffectValues> effects;
+
+  /// What its notes pass before its instrument, in series.
+  final List<InstrumentNoteEffectValues> noteEffects;
+
+  /// Where its instrument's modulation wheel rests, 0..1; null for where that
+  /// of the rack it is in does. A wheel above it takes its place.
+  final double? modulation;
+
+  /// Where its instrument's pressure rests, as [modulation].
+  final double? pressure;
+
+  /// The slide its instrument's notes have, as [modulation].
+  final double? slide;
 
   /// The key a pad answers; null for a chain that plays [keys] and
   /// [velocities].
@@ -619,6 +823,13 @@ final class InstrumentRackChain {
       wavetables.every(_tableValid) &&
       effects.length <= kInstrumentEffectsMax &&
       effects.every((effect) => effect.isComplete) &&
+      noteEffects.length <= kNoteEffectsMax &&
+      noteEffects.every((effect) => effect.isComplete) &&
+      [
+        modulation,
+        pressure,
+        slide,
+      ].every((rest) => rest == null || (rest >= 0 && rest <= 1)) &&
       (pad?.isValid ?? true) &&
       keys.isValid &&
       velocities.isValid &&

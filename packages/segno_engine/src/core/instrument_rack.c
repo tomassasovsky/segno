@@ -11,8 +11,10 @@
 #include <string.h>
 
 #include "instrument_fx.h"
+#include "instrument_note_fx.h"
 #include "rt_alloc.h"
 #include "sampler_voice.h"
+#include "synth_voice.h" /* LE_SYNTH_SLIDE */
 #include "wavetable_voice.h"
 
 /* The most frames a chain renders at once. */
@@ -20,10 +22,8 @@
 /* A chain sleeps, costing nothing until its next note, once what it plays
  * has stayed under this... */
 #define RACK_QUIET 1e-6f
-/* ...for this long, seconds: longer than the gap between two repeats of an
- * effect that keeps sound (a delay). */
+/* ...for this long, seconds, or for as long as its effects keep sound. */
 #define RACK_QUIET_PLAIN 0.1f
-#define RACK_QUIET_KEEPS 10.0f
 /* A return's input holds this many frames, in a ring: the chunk it plays, and
  * after that what a return that runs later plays into it, heard RACK_CHUNK
  * frames late whatever the chunks' lengths. */
@@ -42,6 +42,8 @@ typedef struct rack_chain {
   le_inst_chain is;
   const le_inst_device* dv; /* NULL for a rack or a return */
   void* d;
+  le_note_fx* notes; /* its note effects; NULL: none */
+  float rest[LE_SYNTH_SLIDE + 1]; /* what each expression rests at, by kind */
   le_fx_strip* strip; /* its effects, then its volume and pan; NULL: none */
   int32_t next;       /* the next chain or return of the same rack, or -1 */
   rack_row row;       /* what a rack holds */
@@ -90,6 +92,7 @@ static void free_set(le_rack_set* s) {
     le_rt_free(c->bus);
     le_rt_free(c->line);
     le_fx_strip_free(c->strip);
+    le_note_fx_free(c->notes);
   }
   le_rt_free(s);
 }
@@ -142,6 +145,12 @@ static int chain_ok(const le_rack_set* s, const le_inst_chain* c) {
   return c->choke >= 0 && c->choke <= LE_INST_CHOKE_GROUPS;
 }
 
+/* What an expression of chain `c` rests at. */
+static float rest_of(const le_rack_set* s, const le_inst_chain* c, int32_t kind, float own) {
+  if (own >= 0.0f) return fminf(own, 1.0f);
+  return c->rack >= 0 ? s->c[c->rack].rest[kind] : 0.0f;
+}
+
 /* Puts chain `at` last on the list `head` starts. */
 static void append(le_rack_set* s, int32_t* head, int32_t at) {
   while (*head >= 0) head = &s->c[*head].next;
@@ -154,6 +163,9 @@ int32_t le_rack_add_chain(le_rack* r, const le_inst_chain* chain, const float* v
   if (s->count >= LE_INST_CHAINS_MAX || !chain_ok(s, chain)) return LE_ERR_INVALID;
   rack_chain c = {.is = *chain, .next = -1, .row = kNoRow};
   c.quiet_max = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
+  c.rest[LE_SYNTH_MOD] = rest_of(s, chain, LE_SYNTH_MOD, chain->modulation);
+  c.rest[LE_SYNTH_PRESSURE] = rest_of(s, chain, LE_SYNTH_PRESSURE, chain->pressure);
+  c.rest[LE_SYNTH_SLIDE] = rest_of(s, chain, LE_SYNTH_SLIDE, chain->slide);
   if (chain->is_return) {
     c.bus = (float*)le_rt_alloc_prefaulted(2 * RACK_BUS * sizeof(float));
     if (c.bus == NULL) return LE_ERR_CAPACITY;
@@ -195,8 +207,21 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
   le_fx_strip_free(c->strip);
   c->strip = strip;
   c->latency = le_fx_strip_latency(strip);
-  c->quiet_max = (int32_t)((le_fx_strip_keeps(strip) ? RACK_QUIET_KEEPS : RACK_QUIET_PLAIN) *
-                           (float)r->sample_rate);
+  const int32_t plain = (int32_t)(RACK_QUIET_PLAIN * (float)r->sample_rate);
+  const int32_t keeps = le_fx_strip_keeps(strip);
+  c->quiet_max = keeps > plain ? keeps : plain;
+  return LE_OK;
+}
+
+int32_t le_rack_set_note_effects(le_rack* r, int32_t chain, const int32_t* effects,
+                                 int32_t count, const float* values) {
+  rack_chain* c = building_chain(r, chain);
+  if (c == NULL || c->is.is_return) return LE_ERR_INVALID;
+  le_note_fx* notes = NULL;
+  const int32_t result = le_note_fx_new(effects, count, values, &notes);
+  if (result != LE_OK) return result;
+  le_note_fx_free(c->notes);
+  c->notes = notes;
   return LE_OK;
 }
 
@@ -346,6 +371,8 @@ int32_t le_rack_init(le_rack* r, int32_t sample_rate) {
   memset(r, 0, sizeof(*r));
   r->sample_rate = sample_rate;
   r->voice_limit = 32;
+  /* until it is told: 120 to the minute, in 4/4 */
+  r->time = (le_note_time){.frame = 2.0 / sample_rate, .second = 2.0, .bar = 4.0};
   return 0;
 }
 
@@ -357,13 +384,21 @@ int32_t le_rack_init(le_rack* r, int32_t sample_rate) {
     BODY                                                                \
   }
 
+/* What chain `c` hears of an expression: the player's, once it is above where
+ * the chain's rests. */
+static float expression_of(const le_rack* r, const rack_chain* c, int32_t kind) {
+  const float played = kind < LE_SYNTH_SLIDE ? r->expression[kind] : 0.0f;
+  return kind == LE_SYNTH_BEND ? played : fmaxf(played, c->rest[kind]);
+}
+
 /* Gives an instrument what every one of the rack's has: a new one, or one
  * whose cut let go of it. */
 static void share_state(le_rack* r, rack_chain* c) {
   c->dv->set_voice_limit(c->d, r->voice_limit);
   if (r->tempo > 0.0f) c->dv->set_tempo(c->d, r->tempo);
-  for (int32_t k = 0; k < 3; ++k) {
-    if (r->expression[k] != 0.0f) c->dv->expression(c->d, k, r->expression[k]);
+  for (int32_t k = 0; k <= LE_SYNTH_SLIDE; ++k) {
+    const float value = expression_of(r, c, k);
+    if (value != 0.0f) c->dv->expression(c->d, k, value);
   }
   for (int32_t k = 0; k < r->sustain_n; ++k) c->dv->sustain(c->d, r->sustain[k], 1);
 }
@@ -390,33 +425,53 @@ void le_rack_set_values(le_rack* r, const float* values) {
 }
 
 /* How much of a note at `at` a range lets through: all of it between its
- * fades, none outside it. */
-static float range_gain(const le_inst_range* z, int32_t at) {
-  if (at < z->lo || at > z->hi) return 0.0f;
-  if (at < z->fade_lo) return (float)(at - z->lo + 1) / (float)(z->fade_lo - z->lo + 1);
-  if (at > z->fade_hi) return (float)(z->hi - at + 1) / (float)(z->hi - z->fade_hi + 1);
+ * fades, none outside it. What a Velocity leaves between two whole numbers
+ * is still in the lower one's range, on its way out. */
+static float range_gain(const le_inst_range* z, float at) {
+  if (at < (float)z->lo || at >= (float)z->hi + 1.0f) return 0.0f;
+  if (at < (float)z->fade_lo) return (at - (float)z->lo + 1.0f) / (float)(z->fade_lo - z->lo + 1);
+  if (at > (float)z->fade_hi) return ((float)z->hi - at + 1.0f) / (float)(z->hi - z->fade_hi + 1);
   return 1.0f;
 }
 
 /* The velocity chain `c` plays a note at, 0 when it does not play it. */
-static int32_t chain_velocity(const le_inst_chain* c, int32_t note, int32_t velocity) {
-  if (c->pad_note >= 0) return note == c->pad_note ? velocity : 0;
-  const float g = range_gain(&c->key, note) * range_gain(&c->velocity, velocity);
-  if (g <= 0.0f) return 0;
-  const int32_t v = (int32_t)((float)velocity * g + 0.5f);
-  return v < 1 ? 1 : v;
+static float chain_velocity(const le_inst_chain* c, int32_t note, float velocity) {
+  if (c->pad_note >= 0) return note == c->pad_note ? velocity : 0.0f;
+  const float g = range_gain(&c->key, (float)note) * range_gain(&c->velocity, velocity);
+  return g <= 0.0f ? 0.0f : fmaxf(velocity * g, 1.0f);
 }
 
-/* Ends `origin`'s notes on every instrument of chain `at`. */
-static void let_go(le_rack_set* s, int32_t at, uint32_t origin) {
+static void let_go(le_rack* r, le_rack_set* s, int32_t at, uint32_t origin);
+
+/* Ends the notes `origin` plays on what chain `at` holds. */
+static void end_notes(le_rack* r, le_rack_set* s, int32_t at, uint32_t origin) {
   rack_chain* c = &s->c[at];
   if (c->d != NULL) c->dv->note_off(c->d, origin);
-  for (int32_t i = c->row.first; i >= 0; i = s->c[i].next) let_go(s, i, origin);
+  for (int32_t i = c->row.first; i >= 0; i = s->c[i].next) let_go(r, s, i, origin);
+}
+
+/* What comes out of a chain's note effects, on its way to what the chain
+ * holds: there a key is its own origin. */
+typedef struct rack_keys {
+  le_rack* r;
+  le_rack_set* s;
+  int32_t at;
+} rack_keys;
+
+static void play_key(void* to, int32_t key, float velocity);
+
+/* Ends `origin`'s notes on every instrument of chain `at`. */
+static void let_go(le_rack* r, le_rack_set* s, int32_t at, uint32_t origin) {
+  rack_keys to = {r, s, at};
+  const le_note_out out = {&r->time, play_key, &to};
+  if (s->c[at].notes != NULL) le_note_fx_off(s->c[at].notes, origin, &out);
+  else end_notes(r, s, at, origin);
 }
 
 /* Silences every instrument of chain `at`; the pedals stay as they are. */
 static void silence(le_rack* r, int32_t at) {
   rack_chain* c = &r->live->c[at];
+  if (c->notes != NULL) le_note_fx_cut(c->notes);
   if (c->d != NULL) {
     c->dv->cut(c->d);
     share_state(r, c);
@@ -424,16 +479,44 @@ static void silence(le_rack* r, int32_t at) {
   for (int32_t i = c->row.first; i >= 0; i = r->live->c[i].next) silence(r, i);
 }
 
+static void chains_note_on(le_rack* r, int32_t first, uint32_t origin, int32_t note,
+                           float velocity, int chord);
+
+/* A note to what chain `c` holds. */
+static void strike(le_rack* r, rack_chain* c, uint32_t origin, int32_t note, float velocity,
+                   int chord) {
+  if (c->d != NULL) c->dv->note_on(c->d, origin, note, velocity, chord);
+  else chains_note_on(r, c->row.first, origin, note, velocity, chord);
+}
+
+/* Chain `at` plays, and so do the racks it is in. */
+static void wake(le_rack_set* s, int32_t at) {
+  for (; at >= 0; at = s->c[at].is.rack) {
+    s->c[at].awake = 1;
+    s->c[at].quiet = 0;
+  }
+}
+
+static void play_key(void* to, int32_t key, float velocity) {
+  const rack_keys* k = (const rack_keys*)to;
+  if (velocity > 0.0f) {
+    wake(k->s, k->at);
+    strike(k->r, &k->s->c[k->at], (uint32_t)key, key, velocity, 0);
+  } else {
+    end_notes(k->r, k->s, k->at, (uint32_t)key);
+  }
+}
+
 /* A note to the chains of one rack, `first` on. */
 static void chains_note_on(le_rack* r, int32_t first, uint32_t origin, int32_t note,
-                           int32_t velocity, int chord) {
+                           float velocity, int chord) {
   le_rack_set* s = r->live;
   for (int32_t i = first; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
-    const int32_t v = chain_velocity(&c->is, note, velocity);
-    if (v == 0) {
+    const float v = chain_velocity(&c->is, note, velocity);
+    if (v == 0.0f) {
       /* a strike takes the place of its origin's note in every chain */
-      if (!chord) let_go(s, i, origin);
+      if (!chord) let_go(r, s, i, origin);
       continue;
     }
     for (int32_t j = first; j >= 0 && c->is.choke != 0; j = s->c[j].next) {
@@ -442,19 +525,24 @@ static void chains_note_on(le_rack* r, int32_t first, uint32_t origin, int32_t n
     int32_t n = note;
     if (c->is.pad_note >= 0) {
       /* a pad holds one note, whoever strikes it */
-      if (c->struck && c->origin != origin) let_go(s, i, c->origin);
+      if (c->struck && c->origin != origin) let_go(r, s, i, c->origin);
       c->struck = 1;
       c->origin = origin;
       n = c->is.play_note;
     }
-    c->awake = 1;
-    c->quiet = 0;
-    if (c->d != NULL) c->dv->note_on(c->d, origin, n, v, chord);
-    else chains_note_on(r, c->row.first, origin, n, v, chord);
+    /* one that only waits for its first note is awake too */
+    wake(s, i);
+    if (c->notes == NULL) {
+      strike(r, c, origin, n, v, chord);
+      continue;
+    }
+    rack_keys to = {r, s, i};
+    const le_note_out out = {&r->time, play_key, &to};
+    le_note_fx_note(c->notes, origin, n, v, chord, &out);
   }
 }
 
-int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, int32_t velocity, int chord) {
+int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, float velocity, int chord) {
   if (r == NULL) return -1;
   take_set(r);
   if (r->live == NULL) return -1;
@@ -463,8 +551,10 @@ int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, int32_t veloc
 }
 
 void le_rack_note_off(le_rack* r, uint32_t origin) {
-  if (r == NULL) return;
-  EACH_INSTRUMENT(r->live, c->dv->note_off(c->d, origin);)
+  if (r == NULL || r->live == NULL) return;
+  for (int32_t i = r->live->row.first; i >= 0; i = r->live->c[i].next) {
+    let_go(r, r->live, i, origin);
+  }
 }
 
 int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on) {
@@ -484,30 +574,58 @@ int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on) {
 void le_rack_expression(le_rack* r, int32_t kind, float value) {
   if (r == NULL || kind < 0 || kind > 2 || value != value) return;
   r->expression[kind] = value;
-  EACH_INSTRUMENT(r->live, c->dv->expression(c->d, kind, value);)
+  EACH_INSTRUMENT(r->live, c->dv->expression(c->d, kind, expression_of(r, c, kind));)
+}
+
+/* Ends the notes of the origins whose `mask` bits are `value`, from chain
+ * `first` of a rack on. */
+static void release_chains(le_rack* r, int32_t first, uint32_t mask, uint32_t value) {
+  le_rack_set* s = r->live;
+  for (int32_t i = first; i >= 0; i = s->c[i].next) {
+    rack_chain* c = &s->c[i];
+    rack_keys to = {r, s, i};
+    const le_note_out out = {&r->time, play_key, &to};
+    if (c->notes != NULL) le_note_fx_off_matching(c->notes, mask, value, &out);
+    else if (c->d != NULL) c->dv->release_matching(c->d, mask, value);
+    else release_chains(r, c->row.first, mask, value);
+  }
 }
 
 void le_rack_release_matching(le_rack* r, uint32_t mask, uint32_t value) {
-  if (r == NULL) return;
+  if (r == NULL || r->live == NULL) return;
+  release_chains(r, r->live->row.first, mask, value);
   for (int32_t i = r->sustain_n - 1; i >= 0; --i) {
-    if ((r->sustain[i] & mask) == value) r->sustain[i] = r->sustain[--r->sustain_n];
+    if ((r->sustain[i] & mask) == value) le_rack_sustain(r, r->sustain[i], 0);
   }
-  EACH_INSTRUMENT(r->live, c->dv->release_matching(c->d, mask, value);)
+}
+
+static int chains_hold(const le_rack_set* s, int32_t first, uint32_t origin) {
+  for (int32_t i = first; i >= 0; i = s->c[i].next) {
+    const rack_chain* c = &s->c[i];
+    if (c->notes != NULL ? le_note_fx_held(c->notes, origin)
+        : c->d != NULL   ? c->dv->held(c->d, origin)
+                         : chains_hold(s, c->row.first, origin)) {
+      return 1;
+    }
+  }
+  return 0;
 }
 
 int32_t le_rack_held(const le_rack* r, uint32_t origin) {
-  if (r == NULL) return 0;
-  EACH_INSTRUMENT(r->live, if (c->dv->held(c->d, origin)) return 1;)
-  return 0;
+  return r != NULL && r->live != NULL && chains_hold(r->live, r->live->row.first, origin);
 }
 
 void le_rack_cut(le_rack* r) {
   if (r == NULL) return;
   for (int32_t k = 0; k < 3; ++k) r->expression[k] = 0.0f;
   r->sustain_n = 0;
-  EACH_INSTRUMENT(r->live, c->dv->cut(c->d);)
+  EACH_INSTRUMENT(r->live, {
+    c->dv->cut(c->d);
+    share_state(r, c);
+  })
   for (int32_t i = 0; r->live != NULL && i < r->live->count; ++i) {
     rack_chain* c = &r->live->c[i];
+    if (c->notes != NULL) le_note_fx_cut(c->notes);
     /* what waits in its line plays out: the voices' short fade follows it */
     if (c->strip == NULL || !c->awake) continue;
     le_fx_strip_cut(c->strip);
@@ -557,6 +675,20 @@ void le_rack_set_tempo(le_rack* r, float bpm) {
   EACH_INSTRUMENT(r->live, c->dv->set_tempo(c->d, bpm);)
 }
 
+void le_rack_set_beat(le_rack* r, const le_inst_beat* beat) {
+  if (r == NULL || beat == NULL || !(beat->frame > 0.0)) return;
+  le_note_time* t = &r->time;
+  t->frame = beat->frame;
+  t->second = beat->frame * (double)r->sample_rate;
+  t->bar = beat->bar;
+  if (beat->running) {
+    const double top = t->now - beat->at;
+    /* a loop starts over, the song goes on: its top stays where it was */
+    t->top = t->grid && beat->lap > 0.0 ? top + beat->lap * round((t->top - top) / beat->lap) : top;
+  }
+  t->grid = beat->running;
+}
+
 /* Whether an instrument holds a voice the budget can fade; one that does not
  * only fades or rings out, as the engine tells its own devices apart. */
 static int holds_voice(const rack_chain* c) { return c->dv->oldest(c->d, 0) != UINT64_MAX; }
@@ -593,13 +725,15 @@ static void add(float* to, const float* from, int32_t n, float gain) {
 }
 
 /* Runs chain `c`'s effects over what it plays, and lets it sleep once that
- * has been quiet for long enough. */
-static void finish(rack_chain* c, float* l, float* r, int32_t n, float bpm, int busy) {
-  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, bpm);
+ * has been quiet for long enough, unless an effect of its counts on. */
+static void finish(rack_chain* c, float* l, float* r, int32_t n, const le_inst_beat* beat,
+                   int busy) {
+  if (c->strip != NULL) le_fx_strip_run(c->strip, l, r, n, beat);
   float peak = 0.0f;
   for (int32_t i = 0; i < n; ++i) peak = fmaxf(peak, fmaxf(fabsf(l[i]), fabsf(r[i])));
   if (busy || peak > RACK_QUIET) c->quiet = 0;
-  else if ((c->quiet += n) >= c->quiet_max) c->awake = 0;
+  else if (c->quiet < c->quiet_max) c->quiet += n;
+  if (c->quiet >= c->quiet_max && !le_fx_strip_counts(c->strip)) c->awake = 0;
 }
 
 /* Adds what `c` played `wait` frames ago to `l` and `r`; the newest of it is
@@ -663,8 +797,8 @@ static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const fl
     add(l, cl, n, 1.0f);
     add(r, cr, n, 1.0f);
   }
-  /* one that goes to sleep has been quiet for long: it wakes no return */
-  for (int32_t k = 0; k < row->returns && c->awake; ++k) {
+  /* one that has been quiet for long wakes no return */
+  for (int32_t k = 0; k < row->returns && c->quiet < c->quiet_max; ++k) {
     const float g = c->is.send[k] + (c->is.out == k ? 1.0f : 0.0f);
     if (g == 0.0f) continue;
     rack_chain* to = &s->c[row->ret[k]];
@@ -681,36 +815,65 @@ static void hand_on(le_rack_set* s, const rack_row* row, rack_chain* c, const fl
   }
 }
 
-/* Renders one rack, its chains and returns added up, into `l` and `r`.
+static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
+                      int32_t n);
+
+/* Renders what chain `at` holds, playing the notes that come due on the way.
+ * Returns whether it is busy. */
+static int render_held(le_rack* r, le_rack_set* s, int32_t at, float* cl, float* cr, int32_t n) {
+  rack_chain* c = &s->c[at];
+  const double start = r->time.now;
+  /* a set that leaves only fades */
+  const int timed = c->notes != NULL && s == r->live && le_note_fx_keeps_time(c->notes);
+  int busy = 0;
+  for (int32_t done = 0; done < n;) {
+    int32_t m = n - done;
+    if (timed) {
+      r->time.now = start + (double)done * r->time.frame;
+      rack_keys to = {r, s, at};
+      const le_note_out out = {&r->time, play_key, &to};
+      m = le_note_fx_run(c->notes, m, &out);
+    }
+    if (c->d != NULL) {
+      c->dv->render(c->d, cl + done, cr + done, m);
+      busy = c->dv->active(c->d) > 0 || c->dv->fading(c->d) > 0;
+    } else {
+      busy = render_row(r, s, &c->row, cl + done, cr + done, m);
+    }
+    done += m;
+  }
+  r->time.now = start;
+  return busy || (timed && le_note_fx_waits(c->notes));
+}
+
+/* Renders one rack, its chains and returns added up, into `l` and `rr`.
  * Returns whether any of them is awake. */
-static int render_row(le_rack_set* s, const rack_row* row, float* l, float* r, int32_t n,
-                      float bpm) {
+static int render_row(le_rack* r, le_rack_set* s, const rack_row* row, float* l, float* rr,
+                      int32_t n) {
+  const le_note_time* t = &r->time;
+  /* the rack counts on where the song has no beats, for a chain that slept too */
+  const le_inst_beat beat = {
+      .bpm = r->tempo, .frame = t->frame, .bar = t->bar, .at = t->now - t->top, .running = 1};
   int awake = 0;
   float cl[RACK_CHUNK], cr[RACK_CHUNK];
   memset(l, 0, sizeof(float) * (size_t)n);
-  memset(r, 0, sizeof(float) * (size_t)n);
+  memset(rr, 0, sizeof(float) * (size_t)n);
   for (int32_t i = row->first; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
     if (!c->awake) continue;
-    int busy;
-    if (c->d != NULL) {
-      c->dv->render(c->d, cl, cr, n);
-      busy = c->dv->active(c->d) > 0 || c->dv->fading(c->d) > 0;
-    } else {
-      busy = render_row(s, &c->row, cl, cr, n, bpm);
-    }
-    finish(c, cl, cr, n, bpm, busy);
+    const int busy = render_held(r, s, i, cl, cr, n);
+    finish(c, cl, cr, n, &beat, busy);
     awake |= c->awake;
-    hand_on(s, row, c, cl, cr, l, r, n);
+    hand_on(s, row, c, cl, cr, l, rr, n);
   }
   for (int32_t i = row->playing; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
     c->ran = 1;
     if (!c->awake) continue;
     take_fed(c, cl, cr, n);
-    finish(c, cl, cr, n, bpm, 0);
+    finish(c, cl, cr, n, &beat, 0);
     awake |= c->awake;
-    hand_on(s, row, c, cl, cr, l, r, n);
+    hand_on(s, row, c, cl, cr, l, rr, n);
   }
   for (int32_t i = row->playing; i >= 0; i = s->c[i].next) {
     rack_chain* c = &s->c[i];
@@ -737,7 +900,7 @@ void le_rack_render(le_rack* r, float* left, float* right, int32_t frames) {
     float* l = left + f0;
     float* rr = right + f0;
     if (r->live != NULL) {
-      render_row(r->live, &r->live->row, l, rr, n, r->tempo);
+      render_row(r, r->live, &r->live->row, l, rr, n);
     } else {
       memset(l, 0, sizeof(float) * (size_t)n);
       memset(rr, 0, sizeof(float) * (size_t)n);
@@ -745,7 +908,7 @@ void le_rack_render(le_rack* r, float* left, float* right, int32_t frames) {
     for (le_rack_set** at = &r->leaving; *at != NULL;) {
       le_rack_set* s = *at;
       float sl[RACK_CHUNK], sr[RACK_CHUNK];
-      render_row(s, &s->row, sl, sr, n, r->tempo);
+      render_row(r, s, &s->row, sl, sr, n);
       for (int32_t i = 0; i < n && s->left > 0; ++i) {
         const float g = (float)--s->left / (float)s->fade;
         l[i] += sl[i] * g;
@@ -758,5 +921,6 @@ void le_rack_render(le_rack* r, float* left, float* right, int32_t frames) {
       *at = s->next;
       retire(r, s);
     }
+    r->time.now += (double)n * r->time.frame;
   }
 }

@@ -2338,10 +2338,12 @@ typedef struct le_track {
   int32_t follow_override;
   _Atomic int32_t a_follow_override;
   /* Quantize (SEG-306): this track's own setting (le_loop_quant_pack; -1
-   * inherits the default), callback-owned; and whether it was moving notes at
-   * the last block, so no print of the take as played engages. */
+   * inherits the default), callback-owned. */
   _Atomic int32_t a_loop_quantize;
-  int32_t quant_on;
+  /* Whether the track wants other sound than its take as played, a pitch or
+   * moved notes, so no print of the take plays (le_transpose_select, each
+   * block). */
+  int32_t take_altered;
   int32_t log_play_len;
   /* The shared-clock length the take was laid down against (0: the current
    * one), callback-owned and published for control's punch-in guard. A
@@ -3202,6 +3204,8 @@ struct le_engine {
    * reopen). */
   uint8_t inst_dev_used[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
   int32_t inst_dev_rate;
+  /* audio thread: the last tempo there was, which they keep without one */
+  float inst_tempo;
   /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
   int32_t inst_device[LE_MAX_INSTRUMENTS];
   /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a
@@ -5279,6 +5283,30 @@ static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
     if (load_i32(&e->tracks[c].lanes[0].a_len) > 0) return c;
   }
   return -1;
+}
+
+/* Whether something waits for the loop's top, which the clock runs on to with
+ * no track running (SEG-201): a Play, or the Band section after one whose
+ * stop has landed. */
+static inline int le_wait_runs_loop(const le_engine* e) {
+  return e->start_waits != 0u || (e->song_target >= 0 && e->song_edge == 2);
+}
+
+/* Whether the transport is HELD: no track is playing, recording, or
+ * overdubbing and none waits for the loop's top, so the loop clock sits at
+ * the top (advance_transport_frame's idle branch). The audio-thread twin of
+ * le_transport_active on the control side — the unpark rule below fires only
+ * from this state. */
+static inline int le_transport_held(le_engine* e) {
+  if (le_wait_runs_loop(e)) return 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    const int32_t st = load_i32(&e->tracks[c].a_state);
+    if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
+        st == LE_TRACK_OVERDUBBING) {
+      return 0;
+    }
+  }
+  return 1;
 }
 
 /* Forgets the anchor and any tempo change it was following (#1228 Part 3b). */

@@ -1,4 +1,4 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
+<!-- cspell:words lfos heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
 # Segno — Progress & Roadmap
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
@@ -69,7 +69,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-319 | A faceplate with both screens and the LED ring screwed to it, so the screen towers leave the base (segno-hardware, stacked on its PR 30). Designed and checked in CAD; waits for the owner's approval, then a countersink test on an offcut and a test print of the ring parts | plan | needs-plan-approval | `feat/faceplate-screw-mounts` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), and the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser`, stacked in that order | build | needs-merge | `feat/ableton-older-flanger-phaser` |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser` (#2372), Live's note effects on `feat/ableton-note-effects` (#2381), and its Arpeggiator and Note Length on `feat/ableton-arpeggiator` (#2383), Roar on `feat/ableton-roar` (#2387), and Spectral Time on `feat/ableton-spectral-time` (#2388), `feat/ableton-parallel-effects` (#2389), Simpler's warped samples on `feat/ableton-warped-samples` (#2396), and Vocoder, Resonators, Corpus and Beat Repeat on `feat/ableton-last-effects` (#2397), synced LFOs that follow the song on `feat/ableton-synced-lfos` (#2401), Spectral Resonator on `feat/ableton-spectral-resonator` (#2403), faster instruments and effects on `perf/ableton-voices` (#2405), and what Live's renders showed on `fix/ableton-warped-start`, stacked in that order | build | needs-merge | `fix/ableton-warped-start` |
 
 ---
 
@@ -722,6 +722,202 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Warped samples and layered zones match Live (SEG-109)
+
+- Simpler's warped samples are checked against Live's renders in 41 cases. 39
+  agree at -34 to -96 dB, most of them below -50. The other two loop
+  with a random pan, which no two renders share.
+- A warped note reads its sample in a line between frames, whatever
+  Interpolation is. A repeat ends at the marker Live's does, and a one-shot's
+  fade ends with the note.
+- Each zone a note plays takes a voice of the sampler's count, in Simpler and
+  Sampler. With one voice a note plays its first zone only, where all of them
+  sounded before. A one-shot has one voice.
+- When there are not voices for every waiting note, the oldest gives way.
+  It used to start late, once another note had ended.
+- Spectral Resonator plays each number of harmonics it is set to: 3 were 2, and
+  206 were 205. Set to follow notes, one at a time, it rings at its own pitch.
+  Settings that draw nothing at random agree with Live's renders at -95 dB or
+  better, until the sound has died away once: Live starts it again at random.
+
+## December 2026 Instruments and their effects run faster (SEG-109)
+
+- On the pedal, the 60 heaviest of Live's presets that play take 11 to 72% of
+  one core on average, 34% over all of them. Before, the highest took 119%.
+  The test plays overlapping chords of four notes, or a drum kit
+  twice every eighth note, in blocks of 64 frames, with the app running. In
+  all but one, 99 blocks of 100 are done within the time a block lasts; that
+  one, Frozen Rings Pad, needs 112%.
+- Wavetable and Drift take a third to a half of what they did, and Meld, EQ
+  Eight, Overdrive, Dynamic Tube and Echo less too. Their sound is the same
+  to the bit in all the presets that play. Several values are worked out at
+  once (`engine_fx_simd.h`), and what a voice's settings come to is worked out
+  when they move, not every frame.
+- An impulse response of ten seconds takes 5.7% of a core, not 13.7%. What is
+  more than 0.3 seconds in is applied in blocks of 8192 frames, spread as the
+  shorter ones are. This one rounds differently: -127 dB or better against
+  what it gave before.
+
+## December 2026 Spectral Resonator after an instrument (SEG-109)
+
+- An instrument's effects include Live's Spectral Resonator: up to 2048 sines a
+  side, tuned as the harmonics of a note, that ring where the sound is loud.
+  It has its decay and damping, shift and stretch, unison, and the Chorus,
+  Wander and Granular modulation.
+- It plays 1536 frames late at every sample rate, its dry sound with it, as
+  Live's does.
+- No note reaches it, so with its pitch set to MIDI it plays what Live's does
+  when no track is chosen there. A preset that rounds its harmonics to a scale
+  does not play.
+- Of the racks Live 12 Suite installs, 739 of the 810 instrument racks play, up
+  from 735.
+- Where Live draws its sines' phases at random, only the level and the spectrum
+  can agree with its renders.
+- On a Mac it takes about 0.2% of real time at its defaults.
+
+## December 2026 An effect's synced LFO follows the song (SEG-109)
+
+- After an instrument, a wave set to a note value stands where the song does:
+  the same bar place gives the same sound each time. This holds for Auto Pan,
+  both Auto Filters, Flanger, both Phasers, Shifter, Echo and Roar, and for the
+  intervals Spectral Time freezes at. Before, a wave kept the tempo and began
+  its cycle when the sound did.
+- It goes on through a loop that starts over, so a wave longer than the loop
+  is not cut short. It goes to the new place when the song jumps, and without a
+  song it counts on at the tempo. One that spins, or that Roar's matrix speeds
+  up, takes its place at a start or a jump and runs freely from there.
+- In a signature of eighths the tempo counts eighths. Instruments, racks and
+  their effects now take that as eighths. Before, they took it as quarters, and
+  their note values lasted half as long as they should.
+- With the tempo cleared, all of them keep the last one there was.
+- The effects' renders match Live's as before or better: a synced Flanger now
+  has no difference, from -57 dB.
+
+## December 2026 Vocoder, Resonators, Corpus and Beat Repeat (SEG-109)
+
+- An instrument's effects include four more of Live's: the Vocoder, with its
+  noise or the sound itself as the carrier; Resonators; Corpus, all seven of
+  its bodies; and Beat Repeat.
+- An effect may follow the song, not only its tempo. Beat Repeat starts at the
+  song's intervals, goes on through a loop that starts over, and without a
+  song counts on at the tempo by itself, where Live's waits for the transport.
+- Of the racks Live 12 Suite installs, 735 of the 810 instrument racks play, up
+  from 723, and 72 of the 90 drum racks, up from 71.
+- A preset does not play when its Vocoder follows another track or a pitch, or
+  its Resonators follow the song's scale. No note reaches Corpus, so its MIDI
+  pitch stays at the lowest and its MIDI gate shut.
+- Checked against Live's renders at 48 kHz. Corpus: -60 to -108 dB in the 23
+  cases without a free-running LFO, up to the first pause. Resonators: -81 to
+  -133 dB once run at the sample rate the test set was made at. Beat Repeat: no
+  difference up to the first pause, where Live waits for sound to return and
+  Segno plays on. The Vocoder: -114 dB or better without its noise, which is
+  random in Live.
+- The times on the pedal are above.
+
+## December 2026 Simpler plays warped samples at the song's tempo (SEG-109)
+
+- A warped sample follows the song's tempo, from its warp markers. Beats plays
+  it in segments, from one onset to the next or over a grid of beats, each at
+  the note's pitch, with its repeat (off, forward, back and forth) and its
+  envelope. Re-Pitch reads it at the tempo's speed, whatever the key.
+- The onsets are those the preset stores, or those in the analysis file kept
+  beside the sample. With neither, a segment lasts a quarter beat.
+- Tones, Texture, Complex and Complex Pro do not play, nor does a warped sample
+  played backward or one in Sampler, so such a preset does not either.
+- Of the 90 drum racks Live 12 Suite installs, 71 play, up from 60.
+- A session keeps the warp among the zone's settings, so its schema is
+  unchanged.
+
+## December 2026 Effects side by side after an instrument (SEG-109)
+
+- A rack plays when its sound goes through effect chains side by side, after its
+  instrument, in a return or within one another. They become returns of a rack,
+  which the engine already had, so its latency lines up and the session schema
+  is unchanged.
+- A rack of note effects with one chain plays in its place. Several side by
+  side do not play yet.
+- Of the racks Live 12 Suite installs, 723 of the 810 instrument racks play, up
+  from 714, and 60 of the 90 drum racks, up from 59.
+- Not yet checked against Live's renders.
+
+## December 2026 Spectral Time after an instrument (SEG-109)
+
+- An instrument's effects include Live's Spectral Time: its freezer, frozen by
+  hand, at each strike or at intervals, and its delay, which plays every band
+  of the sound late by a time of its own. Of the 810 instrument racks Live 12
+  Suite installs, 714 play, up from 701.
+- Checked against Live's renders at 48 kHz, 23 test sounds: 19 at -95 dB or
+  better, one at -88 dB, and three at -72 to -79 dB, where rounding slowly
+  turns the frozen bands.
+- It plays 13 to 107 ms behind the notes, by its Resolution, as Live's does;
+  a rack holds its other chains back to match. A preset can leave the dry sound
+  on time.
+- Intervals in note values start when the sound does, not at the song's place.
+- Once all it holds has long been quiet it waits and starts over with the next
+  sound, so a preset saved frozen holds the first note, not the silence before.
+- A rack's chain stays awake for as long as its effects can still repeat
+  something, 32 seconds with the longest of these delays, not ten.
+- One takes 32 MB, whatever its settings. On the Mac it takes
+  under 0.5% of a core.
+
+## December 2026 Roar after an instrument (SEG-109)
+
+- An instrument's effects include Live's Roar: its twelve curves and nine
+  filters, the six ways to route its stages, the feedback, the compressor, and
+  the two LFOs, the envelope and the noise that move 36 of its settings. Of the
+  810 instrument racks Live 12 Suite installs, 701 play, up from 685, and 59 of
+  its 90 drum racks, up from 57.
+- The most parameters an effect takes went from 96 to 240; Roar has 235.
+- Checked against Live's renders at 48 kHz, 64 test sounds: 47 at -80 dB or
+  better. Three more are once the LFOs start where Live's do: Live starts Roar
+  afresh after a silence, with its LFOs at the song's place, and here they run
+  on. Ten use random numbers, which differ on each run; their levels stay
+  within what those numbers change. In three, a feedback loop or a modulated
+  sample rate turns differences in rounding into an audible one. One, the bit
+  crusher, is at -61 dB: single samples round to the next step.
+- Not played: a Roar whose envelope follows another track, or whose feedback
+  follows the notes of one. No preset that Live installs does either.
+- Its times on the pedal are above.
+
+## December 2026 Racks play Live's Arpeggiator and Note Length (SEG-109)
+
+- A rack's chain also plays its notes through Live's Arpeggiator and Note
+  Length. Of the 810 instrument racks Live 12 Suite installs, 685 play, up from
+  665, and 57 of its 90 drum racks, up from 56.
+- Synced steps fall on the song's beats: the loop's, or before there is one the
+  count-in's, the first take's or the click's. In Free and Song mode, with the
+  transport stopped, or with none of those, the first key starts the beat.
+- Steps and note ends land on their own frame, not on the block's first.
+- Checked against Live's renders at 48 kHz, 50 test racks of one setting each:
+  46 at about -70 dB or better. The Arpeggiator's Random and Random Other pick
+  other keys than Live does. A free rate of 20 ms runs up to one frame a step
+  faster than Live. Live left out the first of the notes in one Note Length
+  test; the others there are at -70 dB.
+- Not played: an Arpeggiator with a groove, one that follows the set's scale, or
+  one that transposes in a scale other than major and minor.
+- The times on the pedal are above.
+
+## December 2026 Racks play Live's note effects (SEG-109)
+
+- A rack's chain plays its notes through Live's Velocity, Random, Pitch, Chord
+  and Scale before its instrument, and MPE Control gives a note the slide and
+  pressure it starts at. Of the 810 instrument racks Live 12 Suite installs,
+  665 play, up from 578, and 56 of its 90 drum racks, up from 50.
+- What comes out of the note effects is played by key. A key struck again while
+  it is held restarts its voice, and the first note to let go ends it. After
+  Scale, and Pitch in Fold and Limit, a key belongs to the last note only.
+- A velocity between two whole numbers stays as it is on its way to the
+  instrument. Analog, Collision, Electric and Tension drop the fraction, and
+  one between two chains' velocity ranges plays the lower chain.
+- Checked against Live's renders at 48 kHz with test racks of one setting each:
+  about -70 dB for every one that is not random. The exception is MPE Control
+  sending pressure to aftertouch, -23 dB on its first note.
+- Random picks other notes than Live does, from the same set.
+- Not played: a Chord with Strum, a Scale that follows
+  the set, chains side by side inside a MIDI rack, and other Max devices.
+- Sessions keep a chain's note effects (schema 32).
+- The times on the pedal are above.
+
 ## December 2026 The older Flanger, Phaser and Redux, and Filter Delay after an instrument (SEG-109)
 
 - Racks play Live's older Flanger, Phaser and Redux, and Filter Delay. Of the
@@ -743,7 +939,7 @@ rules follow the Looper X.
   Phaser is at another place.
 - Auto Pan, the older Auto Filter and Erosion share code with them and play the
   same to the bit as before.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Erosion, Dynamic Tube, Vinyl Distortion and Gate after an instrument (SEG-109)
 
@@ -759,7 +955,7 @@ rules follow the Looper X.
 - Live stops an effect while its input is silent. Here Erosion's sine goes on,
   so after a pause it is at another place in its turn.
 - A rack whose Gate listens to another track does not play.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Live's Drum Sampler plays, with an editor (SEG-109)
 
@@ -774,7 +970,7 @@ rules follow the Looper X.
 - Slide as the modulation's source stays at rest: Segno sends no slide.
 - The editor has a Sample tab and a Filter tab. The effect shows the two
   settings of the type picked.
-- Not timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 drum racks and racks of several instruments (SEG-109)
 
@@ -797,7 +993,7 @@ rules follow the Looper X.
   loud.
 - Sessions keep a rack's chains and returns, and the samples of an effect's
   impulse response (schema 30).
-- A rack's sound has no editor. Large racks have not been timed on the pedal.
+- A rack's sound has no editor. The times on the pedal are above.
 
 ## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
 
@@ -811,8 +1007,8 @@ rules follow the Looper X.
   with it. Here they go on, so after a pause a grain starts at another moment.
 - A rack whose Multiband Dynamics listens to another track, or plays what it
   listens to, does not play.
-- They take 0.5% and 0.1% of one core of an M-series Mac. They have not been
-  timed on the pedal.
+- They take 0.5% and 0.1% of one core of an M-series Mac. The times
+  on the pedal are above.
 
 ## December 2026 both Auto Filters after an instrument (SEG-109)
 
@@ -825,11 +1021,10 @@ rules follow the Looper X.
   both go on, so a filter that moves stands somewhere else after a pause.
   Moving filters are checked against reference values instead: -84 dB or
   better, but for DFM presets, a comb preset (-61) and the random waves.
-- While synced, the LFO keeps the tempo but not the place in the song.
 - High quality, an external side chain and the older filter's legacy mode are
   not played, so a rack that uses one does not play.
 - The plain filters take up to 0.3% of one core of an M-series Mac, the
-  circuits up to 1.5%. They have not been timed on the pedal.
+  circuits up to 1.5%. The times on the pedal are above.
 
 ## December 2026 five more of Live's effects after an instrument (SEG-109)
 
@@ -847,7 +1042,7 @@ rules follow the Looper X.
 - Shifter's MIDI pitch mode is not played, so a rack that uses it does not
   play. None of Live's presets does.
 - Pedal takes up to 1.6% of one core of an M-series Mac, 5.6% oversampled;
-  the other four 0.3% or less. They have not been timed on the pedal.
+  the other four 0.3% or less. The times on the pedal are above.
 
 ## December 2026 Hybrid Reverb after an instrument (SEG-109)
 
@@ -864,7 +1059,7 @@ rules follow the Looper X.
   own motion is random, so two renders of Live differ too: there the levels
   agree within 1.5 dB in every octave, 2.6 in Prism.
 - It takes 1.3 to 2.6% of one core of an M-series Mac, 2.8 MB, and what the
-  response needs. It has not been timed on the pedal.
+  response needs. Its times on the pedal are above.
 
 ## December 2026 eight more of Live's effects after an instrument (SEG-109)
 
@@ -886,7 +1081,7 @@ rules follow the Looper X.
 - Three play late and Segno does not make up for it: Redux 64 frames (none
   in Eco), Glue Compressor 32 with oversampling, Compressor its look-ahead.
 - The heaviest, Echo with everything on, takes about 2.4% of one core of an
-  M-series Mac. They have not been timed on the pedal.
+  M-series Mac. The times on the pedal are above.
 
 ## December 2026 four more of Live's effects after an instrument (SEG-109)
 
@@ -899,8 +1094,6 @@ rules follow the Looper X.
   Live's; its two random waves differ in every render of Live's too.
 - Limiter plays 64 to 262 frames late, its look-ahead. Live makes up for that
   against other tracks; Segno does not.
-- A synced Phaser-Flanger follows the tempo, but starts its cycle when the
-  sound starts, not from the bar.
 
 ## December 2026 Live's instrument racks play (SEG-109)
 
@@ -949,8 +1142,8 @@ rules follow the Looper X.
   their targets, the Time target included.
 - The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
   Sampler adds the Selector and a Modulation tab listed by source.
-- A preset that slices or warps its sample, or has more than 128 zones,
-  does not play yet. A zone whose sample Internal does not hold is left
+- A preset that slices its sample, or has more than 128 zones, does not
+  play yet. A zone whose sample Internal does not hold is left
   out, and sent again once a scan copies that sample in.
 - Checked against Live's renders of 42 cases: most match to -60 dB or
   better. Those left are presets whose free-running LFO starts at a

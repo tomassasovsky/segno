@@ -159,6 +159,9 @@ abstract final class AbletonPresetReader {
     String name,
     List<String> folderPath,
   ) {
+    if (element.name.local.startsWith('MxDevice')) {
+      return _maxDevice(element, name, folderPath);
+    }
     final values = <String, StoredValue>{};
     final unread = <String>[];
     final parts = <Map<String, StoredValue>>[];
@@ -175,6 +178,74 @@ abstract final class AbletonPresetReader {
       unread: unread,
       sampleParts: List.unmodifiable(parts),
     );
+  }
+
+  /// The Max for Live device [element] holds: its On, the name of its patch
+  /// as `Patch`, its parameters by their names, and what else it keeps, each
+  /// number by its name in a `Settings/`.
+  static AbletonPreset _maxDevice(
+    XmlElement element,
+    String name,
+    List<String> folderPath,
+  ) {
+    String? stored(XmlElement? parameter) =>
+        parameter?.getElement('Manual')?.getAttribute('Value');
+    final patch = element
+        .getElement('PatchSlot')
+        ?.descendantElements
+        .where((e) => e.name.local == 'RelativePath')
+        .firstOrNull
+        ?.getAttribute('Value');
+    final parameters = element
+        .getElement('ParameterList')
+        ?.getElement('ParameterList')
+        ?.childElements;
+    return AbletonPreset(
+      device: element.name.local,
+      kind: PresetKind.device,
+      name: name,
+      folderPath: folderPath,
+      values: {
+        if (stored(element.getElement('On')) case final on?)
+          'On': StoredValue(on),
+        if (patch != null) 'Patch': StoredValue(p.url.basename(patch)),
+        for (final parameter in parameters ?? const <XmlElement>[])
+          if (parameter.getElement('Name')?.getAttribute('Value')
+              case final name?)
+            if (stored(parameter.getElement('Timeable')) case final value?)
+              name: StoredValue(value),
+        ..._maxSettings(element),
+      },
+      unread: const [],
+    );
+  }
+
+  /// The numbers of the settings a Max for Live device keeps: a hexadecimal
+  /// JSON object of short lists.
+  static Map<String, StoredValue> _maxSettings(XmlElement element) {
+    final hex = element
+        .getElement('BlobSlot')
+        ?.descendantElements
+        .where((e) => e.name.local == 'Blob')
+        .firstOrNull
+        ?.innerText
+        .replaceAll(RegExp(r'\s'), '');
+    if (hex == null || hex.length.isOdd) return const {};
+    try {
+      final text = utf8.decode([
+        for (var i = 0; i < hex.length; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]);
+      final settings = jsonDecode(text.replaceAll('\x00', ''));
+      if (settings is! Map<String, dynamic>) return const {};
+      return {
+        for (final MapEntry(:key, :value) in settings.entries)
+          if (value case [final num number, ...])
+            'Settings/$key': StoredValue('$number'),
+      };
+    } on FormatException {
+      return const {};
+    }
   }
 
   /// The rack preset [element] holds, inside [depth] other racks.
@@ -307,9 +378,20 @@ abstract final class AbletonPresetReader {
       for (final part in element.findElements('MultiSamplePart')) {
         final zone = <String, StoredValue>{};
         for (final child in part.childElements) {
-          _collect(child, '', depth + 2, zone, unread);
+          _collect(child, '', 1, zone, unread);
         }
         parts.add(Map.unmodifiable(zone));
+      }
+      return;
+    }
+    // A stretched sample's markers and onsets share their names too: each is
+    // told by its place among them.
+    if (_warpLists[element.name.local] case (final item, final settings)?) {
+      for (final (i, event) in element.findElements(item).indexed) {
+        for (final name in settings) {
+          final raw = event.getAttribute(name);
+          if (raw != null) values['$key/$item.$i/$name'] = StoredValue(raw);
+        }
       }
       return;
     }
@@ -333,8 +415,16 @@ abstract final class AbletonPresetReader {
     }
   }
 
-  /// How deep a device's parameters are read; Live's own sit four deep at
-  /// most. A document nested without end stops here.
+  /// The lists of a zone's warping, each with its items' name and what they
+  /// store.
+  static const _warpLists = {
+    'WarpMarkers': ('WarpMarker', ['SecTime', 'BeatTime']),
+    'UserOnsets': ('OnsetEvent', ['Time']),
+  };
+
+  /// How deep a device's parameters, and those of one of its zones, are
+  /// read; Live's own sit five deep at most. A document nested without end
+  /// stops here.
   static const _maxDepth = 8;
 
   /// A parameter is an element holding `<Manual Value=...>`, or a

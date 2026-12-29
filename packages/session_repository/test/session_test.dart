@@ -619,10 +619,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v31) and the grid in beats', () {
+    test('serializes the manifest version (v32) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 31);
+      expect(json['version'], 32);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1088,6 +1088,10 @@ void main() {
                 preset: 'Kick',
                 values: {'Volume': 1},
               ),
+              noteEffects: [
+                SessionSoundEffect(device: 'MidiPitcher', values: {'Pitch': 7}),
+              ],
+              rests: SessionChainRests(modulation: 1, pressure: 0, slide: 0.5),
               pad: SessionChainPad(note: 36, plays: 60, choke: 1),
               output: 1,
               sends: [0.5, 0],
@@ -1224,6 +1228,18 @@ void main() {
             {'output': 0.5},
             {
               'sends': ['loud'],
+            },
+            {
+              'noteEffects': ['Pitch'],
+            },
+            {
+              'rests': <Object>[1],
+            },
+            {
+              'rests': {'slide': 1.5},
+            },
+            {
+              'rests': {'slide': null},
             },
           ])
             ableton({

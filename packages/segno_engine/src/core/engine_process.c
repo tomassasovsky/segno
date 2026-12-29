@@ -120,30 +120,6 @@ static float le_fade_own(const le_engine* e, const le_track* t) {
   return w->fade_kept ? w->keep.target : (float)t->fade.amount;
 }
 
-/* Whether something waits for the loop's top, which the clock runs on to with
- * no track running (SEG-201): a Play, or the Band section after one whose
- * stop has landed. */
-static int le_wait_runs_loop(const le_engine* e) {
-  return e->start_waits != 0u || (e->song_target >= 0 && e->song_edge == 2);
-}
-
-/* Whether the transport is HELD: no track is playing, recording, or
- * overdubbing and none waits for the loop's top, so the loop clock sits at
- * the top (advance_transport_frame's idle branch). The audio-thread twin of
- * le_transport_active on the control side — the unpark rule below fires only
- * from this state. */
-static int le_transport_held(le_engine* e) {
-  if (le_wait_runs_loop(e)) return 0;
-  for (int32_t c = 0; c < e->track_count; ++c) {
-    const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
-        st == LE_TRACK_OVERDUBBING) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
 /* Whether any track is capturing (a take or an overdub pass). */
 static int le_any_capturing(le_engine* e) {
   for (int32_t c = 0; c < e->track_count; ++c) {
@@ -6430,7 +6406,6 @@ static void le_bounce_set_transforms(le_engine* e, le_track* t,
     /* As LE_CMD_TRANSPOSE: the sounding pitch follows with its render. */
     t->transpose_st = g->transpose_st;
     store_i32(&t->a_transpose_st, g->transpose_st);
-    le_track_disengage_prints(t);
   }
   if (g->reversed) {
     t->head.reversed = 1;
@@ -7744,7 +7719,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       if (result == LE_OK) {
         t->transpose_st = target;
         store_i32(&t->a_transpose_st, target);
-        if (target != 0) le_track_disengage_prints(t);
       }
       atomic_store_explicit(&e->receipts[cmd->transpose.slot].result, result,
                              memory_order_relaxed);
@@ -7754,9 +7728,6 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
     case LE_CMD_TRANSPOSE_BYPASS:
       e->transpose_bypass = cmd->transpose.semitones != 0;
       store_i32(&e->a_transpose_bypass, e->transpose_bypass);
-      for (int c = 0; c < e->track_count && !e->transpose_bypass; ++c) {
-        if (e->tracks[c].transpose_st != 0) le_track_disengage_prints(&e->tracks[c]);
-      }
       atomic_store_explicit(&e->receipts[cmd->transpose.slot].result, LE_OK,
                              memory_order_relaxed);
       atomic_fetch_add_explicit(&e->a_bypass_applied, 1, memory_order_release);
@@ -10385,14 +10356,17 @@ static void le_transpose_select(le_engine* e, int tc, const int32_t* lane_n,
     const uint32_t rev =
         atomic_load_explicit(&tr->a_src_key, memory_order_acquire);
     const le_loop_quant quant = le_track_want_quant(e, tr);
-    if (quant.set != 0 && !tr->quant_on) le_track_disengage_prints(tr);
-    if (quant.set == 0 && tr->quant_on) {
-      /* The live chains hold corrected notes: a print waits for a complete
-       * lap of the take as played (#939). */
+    /* A print is of the take as played: none plays while the track wants a
+     * pitch or moved notes. */
+    const int altered = want != 0 || quant.set != 0;
+    if (altered && !tr->take_altered) le_track_disengage_prints(tr);
+    if (!altered && tr->take_altered) {
+      /* The live chains hold the altered take: a print waits for a complete
+       * lap of the take as played (#939, SEG-314). */
       tr->bus_run.restart = 1;
       for (int l = 0; l < LE_MAX_LANES; ++l) tr->lanes[l].run.restart = 1;
     }
-    tr->quant_on = quant.set != 0;
+    tr->take_altered = altered;
     int engaged = (want != 0 || want_out != take || quant.set != 0) &&
                   lane_n[t] > 0 &&
                   (le_src_pick(e, t, lane_n[t], rev, take, want, &quant,
@@ -11232,11 +11206,11 @@ static inline void le_chain_run_step(le_chain_run* run, const le_track* tr,
 
 /* The whole-track print's twin of le_run_matches_print (#939). It displaces
  * the track chain and every part's chain, so each must match it; a part
- * already playing its own print, or with no chain, plays what the print was
- * rendered from. */
+ * already playing its own print, or whose chain does nothing, plays what the
+ * print was rendered from. */
 static inline int le_track_print_run_matches(
     le_track* tr, int32_t lanes, const le_wet_entry** lane_ent,
-    const int32_t* lane_fx_count
+    const int* lane_has_fx
 #ifdef LE_MIX_HEARD_TU
     , const le_heard* heard
 #endif
@@ -11244,7 +11218,7 @@ static inline int le_track_print_run_matches(
   if (!le_run_matches_print(tr, &tr->bus_run)) return 0;
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane* ln = &tr->lanes[l];
-    if (lane_fx_count[l] == 0) continue;
+    if (!lane_has_fx[l]) continue;
 #ifdef LE_MIX_HEARD_TU
     /* A part playing its heard image runs no Pre run (#1713, #1741). */
     if (heard[l].mix >= 1.0f) continue;
@@ -12500,13 +12474,13 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
      * forward over the backward read. */
     if (tce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
         le_head_is_integral(&tr->head) &&
-        (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
+        !tr->take_altered &&
         !load_i32(&tr->a_track_cache_active) && trk_rp == 0 &&
 #ifdef LE_MIX_HEARD_TU
-        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t],
+        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], has_fx[t],
                                    e->heard[t])) {
 #else
-        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t])) {
+        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], has_fx[t])) {
 #endif
 #ifdef LE_MIX_JOBS_TU
       le_trk_jobs_flush(e, 1u << t); /* before the chains settle */
@@ -12811,7 +12785,7 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
       }
       if (wce != NULL && st[t] == LE_TRACK_PLAYING && !tr->head.reversed &&
           le_head_is_integral(&tr->head) &&
-          (tr->transpose_st == 0 || e->transpose_bypass) && !tr->quant_on &&
+          !tr->take_altered &&
           !load_i32(&ln->a_cache_active) && rp == 0 &&
           le_run_matches_print(tr, &ln->run)) {
 #ifdef LE_MIX_JOBS_TU
