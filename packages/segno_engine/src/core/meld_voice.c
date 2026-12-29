@@ -412,34 +412,35 @@ static void env_release(le_meld_env* e, const env_def* p) {
   env_enter(e, ENV_RELEASE, p);
 }
 
-static float env_step(le_meld_env* e, const env_def* p) {
+/* One step: the output into `y`, and whether the stage ends with it, for
+ * env_end to enter the next one. */
+static int env_run(le_meld_env* e, float* y) {
   const float x = e->x;
   if (e->left != 0) {
     e->left--;
     e->x = fmaf(-(float)e->left, e->step, 1.0f);
   }
-  const float start = e->start, delta = e->delta;
-  const float c = env_curve(e, x);
-  if (e->left == 0) {
-    switch (e->stage) {
-      case ENV_DELAY: env_enter(e, ENV_ATTACK, p); break;
-      case ENV_ATTACK: env_enter(e, ENV_DECAY, p); break;
-      case ENV_DECAY: env_enter(e, env_after_decay(p->loop), p); break;
-      case ENV_RELEASE: env_enter(e, ENV_IDLE, p); break;
-      case ENV_TAIL:
-        if (p->loop == LOOP_AD) {
-          env_enter(e, ENV_ATTACK, p);
-        } else if (p->loop == LOOP_LOOP) {
-          env_enter(e, p->time[0] > 0.0f ? ENV_ATTACK : p->time[1] > 0.0f ? ENV_DECAY : ENV_TAIL,
-                    p);
-        } else {
-          env_enter(e, ENV_IDLE, p);
-        }
-        break;
-      default: break;
-    }
+  *y = e->delta == 0.0f ? e->start : fmaf(e->delta, env_curve(e, x), e->start);
+  return e->left == 0 && e->stage != ENV_SUSTAIN && e->stage != ENV_IDLE;
+}
+
+static void env_end(le_meld_env* e, const env_def* p) {
+  switch (e->stage) {
+    case ENV_DELAY: env_enter(e, ENV_ATTACK, p); break;
+    case ENV_ATTACK: env_enter(e, ENV_DECAY, p); break;
+    case ENV_DECAY: env_enter(e, env_after_decay(p->loop), p); break;
+    case ENV_RELEASE: env_enter(e, ENV_IDLE, p); break;
+    case ENV_TAIL:
+      if (p->loop == LOOP_AD) {
+        env_enter(e, ENV_ATTACK, p);
+      } else if (p->loop == LOOP_LOOP) {
+        env_enter(e, p->time[0] > 0.0f ? ENV_ATTACK : p->time[1] > 0.0f ? ENV_DECAY : ENV_TAIL, p);
+      } else {
+        env_enter(e, ENV_IDLE, p);
+      }
+      break;
+    default: break;
   }
-  return e->y = fmaf(delta, c, start);
 }
 
 
@@ -2869,8 +2870,12 @@ static void tick_copy(le_meld* d, le_meld_voice* v, le_meld_copy* cp, int first)
   for (int32_t e = 0; e < 2; ++e) {
     le_meld_engine* en = &cp->e[e];
     const int32_t o = e * 5;
-    const env_def m = mod_def(d, e, en->mod_dx, en->mod_sustain);
-    (void)env_step(&en->mod, &m);
+    float y;
+    if (env_run(&en->mod, &y)) {
+      const env_def m = mod_def(d, e, en->mod_dx, en->mod_sustain);
+      env_end(&en->mod, &m);
+    }
+    en->mod.y = y;
     lfo1_tick(&en->lfo1);
     lfo2_tick(&en->lfo2);
     const float g = pitch_tick(en, ei(d, e, LE_MELD_E_GLIDE_MODE));
@@ -2966,8 +2971,12 @@ static void copy_sample(le_meld* d, le_meld_voice* v, le_meld_copy* cp, const mv
   cp->count++;
   for (int32_t e = 0; e < 2; ++e) {
     le_meld_engine* en = &cp->e[e];
-    const env_def a = amp_def(d, e, en->amp_dx, en->amp_sustain);
-    (void)env_step(&en->amp, &a);
+    float y;
+    if (env_run(&en->amp, &y)) {
+      const env_def a = amp_def(d, e, en->amp_dx, en->amp_sustain);
+      env_end(&en->amp, &a);
+    }
+    en->amp.y = y;
   }
   if (--cp->tick_left == 0) {
     tick_copy(d, v, cp, first);

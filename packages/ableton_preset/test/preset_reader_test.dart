@@ -81,6 +81,42 @@ void main() {
       );
     });
 
+    test("reads a zone's warp markers and onsets, each by its place", () {
+      final part = samplePart('Samples/A.wav').replaceFirst(
+        '</MultiSamplePart>',
+        [
+          '<SampleWarpProperties><WarpMarkers>',
+          '<WarpMarker Id="4" SecTime="0" BeatTime="-1" />',
+          '<WarpMarker Id="9" SecTime="0.5" />',
+          '</WarpMarkers><Onsets><UserOnsets>',
+          '<OnsetEvent Time="0.25" Energy="Invalid" IsVolatile="false" />',
+          '</UserOnsets>${leaf('HasUserOnsets', true)}</Onsets>',
+          '<TimeSignature><TimeSignatures><RemoteableTimeSignature Id="0">',
+          leaf('Numerator', 7),
+          '</RemoteableTimeSignature></TimeSignatures></TimeSignature>',
+          '</SampleWarpProperties></MultiSamplePart>',
+        ].join(),
+      );
+      final preset = _decode(samplerPreset('OriginalSimpler', [part]));
+      expect(
+        {
+          for (final MapEntry(:key, :value)
+              in preset.sampleParts.single.entries)
+            if (key.startsWith('SampleWarpProperties/'))
+              key.substring('SampleWarpProperties/'.length): value.raw,
+        },
+        {
+          'WarpMarkers/WarpMarker.0/SecTime': '0',
+          'WarpMarkers/WarpMarker.0/BeatTime': '-1',
+          'WarpMarkers/WarpMarker.1/SecTime': '0.5',
+          'Onsets/UserOnsets/OnsetEvent.0/Time': '0.25',
+          'Onsets/HasUserOnsets': 'true',
+          'TimeSignature/TimeSignatures/RemoteableTimeSignature/Numerator': '7',
+        },
+      );
+      expect(preset.unread, isEmpty);
+    });
+
     test('reads a Manual value and not its MIDI mapping range', () {
       final preset = _decode(
         devicePreset('Drift', [

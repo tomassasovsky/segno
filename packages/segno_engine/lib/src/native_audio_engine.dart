@@ -16,6 +16,7 @@ import 'package:segno_engine/src/engine_snapshot.dart';
 import 'package:segno_engine/src/ffi_strings.dart';
 import 'package:segno_engine/src/fx_recipe.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
+import 'package:segno_engine/src/held_image.dart';
 import 'package:segno_engine/src/history_entry.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/interface_inputs.dart';
@@ -1493,6 +1494,66 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  int holdImage(int channel, int ordinal) {
+    _checkAlive();
+    final hold = le_engine_hold_image(_engine, channel, ordinal);
+    if (hold > 0) return hold;
+    if (hold == le_result.LE_ERR_NOT_READY.value) throw const HeldImageGone();
+    throw StateError(
+      'layer $ordinal of track $channel cannot be held: '
+      '${EngineResult.fromCode(hold).name}',
+    );
+  }
+
+  @override
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard = false,
+    int offset = 0,
+    Float32List? into,
+  }) {
+    _checkAlive();
+    final samples = into?.length ?? 0;
+    final buf = samples == 0 ? nullptr : malloc<Float>(samples);
+    final stamp = calloc<Uint32>();
+    try {
+      final n = le_engine_hold_read(
+        _engine,
+        hold,
+        lane,
+        heard ? 1 : 0,
+        offset,
+        heard ? samples ~/ 2 : samples,
+        buf,
+        stamp,
+      );
+      if (n < 0) {
+        if (n == le_result.LE_ERR_NOT_READY.value) return const HeldBusy();
+        if (n == le_result.LE_ERR_NOT_FOUND.value) return const HeldGone();
+        throw StateError(
+          'lane $lane of hold $hold cannot be read: '
+          '${EngineResult.fromCode(n).name}',
+        );
+      }
+      if (into != null && n > 0) {
+        final read = heard ? 2 * n : n;
+        into.setRange(0, read, buf.asTypedList(read));
+      }
+      return HeldFrames(n, stamp: stamp.value);
+    } finally {
+      calloc.free(stamp);
+      if (buf != nullptr) malloc.free(buf);
+    }
+  }
+
+  @override
+  void releaseHold(int hold) {
+    _checkAlive();
+    le_engine_hold_release(_engine, hold);
+  }
+
+  @override
   TrackHistory exportHistory(int channel) {
     _checkAlive();
     final undoCount = calloc<Int32>();
@@ -2728,6 +2789,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  void perfNoteLoop(int channel, int rev) {
+    _checkAlive();
+    le_perf_note_loop(_engine, channel, rev);
+  }
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     _checkAlive();
     final dirPtr = target.captureDir.toNativeUtf8();
@@ -3528,6 +3595,7 @@ class NativeAudioEngine implements AudioEngine {
     final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
     Pointer<Int16> intData = nullptr;
     Pointer<Float> floatData = nullptr;
+    final arena = Arena();
     try {
       if (markerCount > 0) {
         markers.asTypedList(markerCount).setAll(0, zone.markers);
@@ -3552,13 +3620,41 @@ class NativeAudioEngine implements AudioEngine {
           zone.sampleRate,
           markers,
           markerCount,
+          zone.warp == null ? nullptr : _warpOf(zone.warp!, arena),
         ),
       );
     } finally {
+      arena.releaseAll();
       if (markers != nullptr) calloc.free(markers);
       if (intData != nullptr) calloc.free(intData);
       if (floatData != nullptr) calloc.free(floatData);
     }
+  }
+
+  /// [warp] for the engine, which copies it, in [arena]'s memory.
+  static Pointer<le_sampler_warp> _warpOf(
+    InstrumentSampleWarp warp,
+    Arena arena,
+  ) {
+    final points = warp.frames.length;
+    final onsets = warp.onsets.length;
+    final native = arena<le_sampler_warp>();
+    native.ref
+      ..mode = warp.mode.index
+      ..repeat = warp.repeat.index
+      ..grid = warp.grid
+      ..envelope = warp.envelope
+      ..point_count = points
+      ..frames = arena<Double>(points)
+      ..beats = arena<Double>(points)
+      ..onsets = onsets == 0 ? nullptr : arena<Int32>(onsets)
+      ..onset_count = onsets;
+    native.ref.frames.asTypedList(points).setAll(0, warp.frames);
+    native.ref.beats.asTypedList(points).setAll(0, warp.beats);
+    if (onsets > 0) {
+      native.ref.onsets.asTypedList(onsets).setAll(0, warp.onsets);
+    }
+    return native;
   }
 
   @override

@@ -149,7 +149,7 @@ typedef struct le_meld_filter {
     struct {
       float hz, prm, decay, damp;
       float freq[LE_MELD_MODES], amp[LE_MELD_MODES], s1[LE_MELD_MODES], s2[LE_MELD_MODES];
-      float g[LE_MELD_MODES], k[LE_MELD_MODES];
+      float g[LE_MELD_MODES], gk[LE_MELD_MODES], h[LE_MELD_MODES];
       int32_t freq_dirty, coef_dirty, countdown;
     } modal;
   } s;

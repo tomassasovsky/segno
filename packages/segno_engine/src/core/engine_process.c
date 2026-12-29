@@ -11202,11 +11202,11 @@ static inline void le_chain_run_step(le_chain_run* run, const le_track* tr,
 
 /* The whole-track print's twin of le_run_matches_print (#939). It displaces
  * the track chain and every part's chain, so each must match it; a part
- * already playing its own print, or with no chain, plays what the print was
- * rendered from. */
+ * already playing its own print, or whose chain does nothing, plays what the
+ * print was rendered from. */
 static inline int le_track_print_run_matches(
     le_track* tr, int32_t lanes, const le_wet_entry** lane_ent,
-    const int32_t* lane_fx_count
+    const int* lane_has_fx
 #ifdef LE_MIX_HEARD_TU
     , const le_heard* heard
 #endif
@@ -11214,7 +11214,7 @@ static inline int le_track_print_run_matches(
   if (!le_run_matches_print(tr, &tr->bus_run)) return 0;
   for (int32_t l = 0; l < lanes; ++l) {
     le_lane* ln = &tr->lanes[l];
-    if (lane_fx_count[l] == 0) continue;
+    if (!lane_has_fx[l]) continue;
 #ifdef LE_MIX_HEARD_TU
     /* A part playing its heard image runs no Pre run (#1713, #1741). */
     if (heard[l].mix >= 1.0f) continue;
@@ -12472,10 +12472,10 @@ LE_AUDIO_HOT_AT(4) void mix_tracks_frame_heard(
         !tr->take_altered &&
         !load_i32(&tr->a_track_cache_active) && trk_rp == 0 &&
 #ifdef LE_MIX_HEARD_TU
-        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t],
+        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], has_fx[t],
                                    e->heard[t])) {
 #else
-        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], fx_count[t])) {
+        le_track_print_run_matches(tr, lane_n[t], cache_ent[t], has_fx[t])) {
 #endif
 #ifdef LE_MIX_JOBS_TU
       le_trk_jobs_flush(e, 1u << t); /* before the chains settle */

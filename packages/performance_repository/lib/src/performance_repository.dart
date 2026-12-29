@@ -129,7 +129,11 @@ class PerformanceRepository {
   /// does: a take finalizing or recovering, a render in progress, then a
   /// take whose delivery is still held ([holdArm]).
   PerformanceArmBusy? get armBusy {
-    if (_finalizesInFlight > 0) return PerformanceArmBusy.finalizing;
+    // From the Stop on, which writes the loops before the take ends.
+    if (_finalizesInFlight > 0 ||
+        _status == PerformanceCaptureStatus.finalizing) {
+      return PerformanceArmBusy.finalizing;
+    }
     if (!renderProgress.done) return PerformanceArmBusy.rendering;
     if (_armHolds > 0) return PerformanceArmBusy.finalizing;
     return null;
@@ -453,7 +457,8 @@ class PerformanceRepository {
   /// supplies the lane/monitor effect chains and master-limiter state the
   /// engine snapshot alone cannot read back (see [PerformanceChains]), and
   /// [names] what the player calls each track and input
-  /// ([PerformanceNames]).
+  /// ([PerformanceNames]). Both are read as the capture starts, after the
+  /// loops were written: the player can change them until then.
   ///
   /// Refused with [EngineResult.notReady] while a take finalizes or
   /// recovers, or a render is in flight (#671), and when the guard table
@@ -473,8 +478,8 @@ class PerformanceRepository {
   /// or that a power cut ends, is finished when the same drive comes back
   /// ([recoverDriveTakes]).
   Future<EngineResult> arm({
-    PerformanceChains chains = const PerformanceChains(),
-    PerformanceNames names = const PerformanceNames(),
+    PerformanceChains Function() chains = PerformanceChains.new,
+    PerformanceNames Function() names = PerformanceNames.new,
     String? root,
     GuardScope scope = const GuardScope.internal(),
     RecordingDrive? drive,
@@ -516,8 +521,8 @@ class PerformanceRepository {
 
   /// The body of [arm] past its entry gate; runs with [_armInFlight] held.
   Future<EngineResult> _armGated(
-    PerformanceChains chains,
-    PerformanceNames names, {
+    PerformanceChains Function() currentChains,
+    PerformanceNames Function() currentNames, {
     required String? root,
     required GuardScope scope,
     required RecordingDrive? drive,
@@ -536,11 +541,13 @@ class PerformanceRepository {
     }
     await _createDurably(dir);
 
-    final snapshot = _engine.snapshot();
-    final tracks = _captureSettledLanes(
-      dir,
+    final (snapshot, written) = await _writeSettledLoops(dir, atDisarm: false);
+    final chains = currentChains();
+    final names = currentNames();
+    final tracks = _describeLanes(
+      snapshot,
+      written,
       chains: chains,
-      writeChains: true,
       names: names.tracks,
     );
     final armSnapshot = PerformanceArmSnapshot(
@@ -841,23 +848,20 @@ class PerformanceRepository {
 
   /// The disarm-time snapshot of the take in [dir], taken while the engine
   /// is still the live session's.
-  PerformanceDisarmSnapshot _disarmSnapshot(String dir) =>
-      PerformanceDisarmSnapshot(
-        // Re-read here, not copied from the arm snapshot: D6's tempo lock
-        // only engages once grid content exists, so a tempo dialed in — or
-        // derived by the first loop — after an arm-over-empty-grid is only
-        // knowable now. This is the authoritative tempo a DAW export stamps;
-        // the arm-time copy serves crash salvage, which never gets this pass
-        // (#281). Read before perfDisarm, while the engine is still the live
-        // session's.
-        tempoBpm: _engine.snapshot().tempoBpm,
-        tracks: _captureSettledLanes(
-          dir,
-          chains: const PerformanceChains(),
-          writeChains: false,
-          atDisarm: true,
-        ),
-      );
+  Future<PerformanceDisarmSnapshot> _disarmSnapshot(String dir) async {
+    final (snapshot, written) = await _writeSettledLoops(dir, atDisarm: true);
+    return PerformanceDisarmSnapshot(
+      // Re-read here, not copied from the arm snapshot: D6's tempo lock
+      // only engages once grid content exists, so a tempo dialed in — or
+      // derived by the first loop — after an arm-over-empty-grid is only
+      // knowable now. This is the authoritative tempo a DAW export stamps;
+      // the arm-time copy serves crash salvage, which never gets this pass
+      // (#281). Read before perfDisarm, while the engine is still the live
+      // session's.
+      tempoBpm: snapshot.tempoBpm,
+      tracks: _describeLanes(snapshot, written),
+    );
+  }
 
   /// The stop in flight. A second one that comes meanwhile (the drive pulled
   /// while the player stops the take) shares it: the engine stops once and
@@ -867,11 +871,13 @@ class PerformanceRepository {
   /// [_disarmSnapshot], or null when the take's directory is gone: the drive
   /// was pulled. The loops then have nowhere to go, and the take must still
   /// stop; what reached the drive is finished when it comes back.
-  PerformanceDisarmSnapshot? _disarmSnapshotUnlessGone(String dir) {
+  Future<PerformanceDisarmSnapshot?> _disarmSnapshotUnlessGone(
+    String dir,
+  ) async {
     bool gone() => !Directory(dir).existsSync();
     if (gone()) return null;
     try {
-      return _disarmSnapshot(dir);
+      return await _disarmSnapshot(dir);
     } on FileSystemException {
       if (gone()) return null;
       rethrow;
@@ -896,7 +902,7 @@ class PerformanceRepository {
     final PerformanceDisarmSnapshot? disarmSnapshot;
     final EngineResult result;
     try {
-      disarmSnapshot = _disarmSnapshotUnlessGone(dir);
+      disarmSnapshot = await _disarmSnapshotUnlessGone(dir);
       result = _engine.perfDisarm().toRepo;
     } on Object {
       // The lanes could not be exported, or the engine's disarm threw:
@@ -2414,42 +2420,178 @@ class PerformanceRepository {
   void _warn(String dir, String why) =>
       _log?.call('performance: ${_basename(dir)} $why');
 
-  /// Exports every currently-settled lane's PCM as a WAV directly into
-  /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
-  /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
-  /// `deferred: true` lane entries instead of exporting (D-SNAP) — its buffer
-  /// is being written by the audio thread and exporting it would tear. So does
-  /// a track whose last overdub is still being finished.
+  /// Writes every currently-settled lane's loop as a WAV directly into
+  /// `<dir>/loops/`, and returns what it wrote by track, with the snapshot it
+  /// holds for ([_describeLanes]). A track currently capturing
+  /// (recording/overdubbing) is left out (D-SNAP): its buffer is being written
+  /// by the audio thread and reading it would tear. So is a track whose last
+  /// overdub is still being finished.
+  ///
+  /// The loops are read and written in blocks while the player plays on
+  /// (SEG-300). A track that changed meanwhile is written again, so what is
+  /// returned holds at that moment: the caller arms or disarms at once, with
+  /// no other wait between.
   ///
   /// [atDisarm] is the disarm pass: its files are named `-end`, beside the arm
-  /// pass's, because a stem plays both images. It also writes each track's
-  /// settled take id onto its lane-0 entry as `takeId` (#819), which the
-  /// offline renderer reads only from `disarmSnapshot.tracks`.
-  List<PerformanceTrackSnapshot> _captureSettledLanes(
+  /// pass's, because a stem plays both images.
+  Future<(EngineSnapshot, Map<int, _WrittenLoops>)> _writeSettledLoops(
     String dir, {
-    required PerformanceChains chains,
-    required bool writeChains,
-    bool atDisarm = false,
+    required bool atDisarm,
+  }) async {
+    final written = <int, _WrittenLoops>{};
+    var driveFull = false;
+    while (true) {
+      final snapshot = _engine.snapshot();
+      final stale = [
+        for (final (channel, track) in snapshot.tracks.indexed)
+          if (_isSettled(track) &&
+              (written[channel]?.rev != _engine.trackAudioRev(channel) ||
+                  written[channel]?.laneCount != track.lanes.length))
+            channel,
+      ];
+      if (stale.isEmpty) {
+        for (final MapEntry(key: channel, value: loops) in written.entries) {
+          if (loops.lanes.containsKey(0) &&
+              _isSettled(snapshot.tracks[channel])) {
+            _engine.perfNoteLoop(channel, loops.rev);
+          }
+        }
+        return (snapshot, written);
+      }
+      for (final channel in stale) {
+        try {
+          written[channel] = await _writeLoops(
+            dir,
+            channel,
+            atDisarm: atDisarm,
+            write: !driveFull,
+          );
+        } on HeldImageGone {
+          // The track changed under the read: looked at again.
+          await Future<void>.delayed(_changedLoopInterval);
+        } on FileSystemException {
+          if (!atDisarm) rethrow;
+          // The take is still finalized. Its manifest names the loops that
+          // are not there, so a stem that needs one is reported failed.
+          driveFull = true;
+          _deleteEndLoops(dir);
+        }
+      }
+    }
+  }
+
+  static const Duration _changedLoopInterval = Duration(milliseconds: 16);
+
+  /// Whether [track]'s loop can be read: nothing is recording over it, and no
+  /// pass is still fading out after its punch-out (SEG-50).
+  static bool _isSettled(TrackSnapshot track) =>
+      track.state != engine.TrackState.recording &&
+      track.state != engine.TrackState.overdubbing &&
+      !track.layerInFlight;
+
+  static String _loopName(int channel, int lane, {required bool atDisarm}) =>
+      'loops/track$channel-lane$lane${atDisarm ? '-end' : ''}';
+
+  /// Writes the loop of each lane of the settled track [channel] into [dir]
+  /// and says what it wrote; without [write], only what it would have. Throws
+  /// a [HeldImageGone] when the track changed before that.
+  Future<_WrittenLoops> _writeLoops(
+    String dir,
+    int channel, {
+    required bool atDisarm,
+    required bool write,
+  }) async {
+    final snapshot = _engine.snapshot();
+    final track = snapshot.tracks[channel];
+    final lanes = <int, ({int frames, bool heard})>{};
+    // Read before the loop is, so that a change since shows.
+    final loops = _WrittenLoops(
+      rev: _engine.trackAudioRev(channel),
+      laneCount: track.lanes.length,
+      lanes: lanes,
+    );
+    if (track.lanes.every((lane) => lane.lengthFrames <= 0)) return loops;
+    if (!_isSettled(track)) throw const HeldImageGone();
+    final hold = _engine.holdImage(
+      channel,
+      _engine.exportHistory(channel).undoCount,
+    );
+    try {
+      for (final (lane, laneSnapshot) in track.lanes.indexed) {
+        if (laneSnapshot.lengthFrames <= 0) continue;
+        final clean = HeldImage(_engine, hold, lane: lane);
+        if (clean.frames == 0) continue;
+        // What the player heard (#1713): the wet stem plays it where the lane
+        // played it. Of the same image as the clean take, so the two stand
+        // frame for frame.
+        final heard = HeldImage(_engine, hold, lane: lane, heard: true);
+        lanes[lane] = (
+          frames: clean.frames,
+          heard: heard.frames == clean.frames,
+        );
+        if (!write) continue;
+        final name = _loopName(channel, lane, atDisarm: atDisarm);
+        for (final (suffix, image) in [
+          ('', clean),
+          if (heard.frames == clean.frames) ('-heard', heard),
+        ]) {
+          final file = File('$dir/$name$suffix.wav');
+          file.parent.createSync(recursive: true);
+          // Flushed: the sync of the file is what writes its size into its
+          // entry on vfat (#1801).
+          await WavCodec.writeFloat32(
+            file,
+            image.writeTo,
+            frames: image.frames,
+            sampleRate: snapshot.sampleRate,
+            channels: image.channels,
+          );
+        }
+      }
+    } finally {
+      _engine.releaseHold(hold);
+    }
+    // The files' entries in `loops/`, and `loops/` itself in the take, are
+    // written back about 30 s later otherwise: a stick pulled before that
+    // loses them (#1801).
+    if (write && lanes.isNotEmpty) {
+      try {
+        _io
+          ..syncDirectory('$dir/loops')
+          ..syncDirectory(dir);
+      } on Object {
+        // The loops are in place; a pulled drive may not keep them.
+      }
+    }
+    return loops;
+  }
+
+  /// Metadata for the tracks of [snapshot], their loops [written]
+  /// ([_writeSettledLoops]). One that is capturing has `deferred: true` lanes.
+  ///
+  /// The arm gives the [chains], and has every active lane, including those of
+  /// empty tracks that can be restored during capture. Without them it is the
+  /// disarm pass, which has each track's settled take id on its lane-0 entry
+  /// as `takeId` (#819): the offline renderer reads it only from
+  /// `disarmSnapshot.tracks`.
+  List<PerformanceTrackSnapshot> _describeLanes(
+    EngineSnapshot snapshot,
+    Map<int, _WrittenLoops> written, {
+    PerformanceChains? chains,
     Map<int, String> names = const {},
   }) {
-    final snapshot = _engine.snapshot();
+    final atDisarm = chains == null;
     final tracks = <PerformanceTrackSnapshot>[];
-    var touchedLoops = false;
-    var driveFull = false;
     for (var channel = 0; channel < snapshot.tracks.length; channel++) {
       final track = snapshot.tracks[channel];
-      final capturing =
-          track.state == engine.TrackState.recording ||
-          track.state == engine.TrackState.overdubbing ||
-          // A pass still fading out after its punch-out (SEG-50).
-          track.layerInFlight;
+      final capturing = !_isSettled(track);
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
-        final laneChain = writeChains
-            ? _laneChain(chains, channel, laneIndex)
-            : null;
-        if (capturing || (writeChains && lane.lengthFrames <= 0)) {
+        final laneChain = chains == null
+            ? null
+            : _laneChain(chains, channel, laneIndex);
+        if (capturing || (!atDisarm && lane.lengthFrames <= 0)) {
           lanes.add(
             PerformanceLaneSnapshot(
               lane: laneIndex,
@@ -2465,59 +2607,17 @@ class PerformanceRepository {
           );
           continue;
         }
-        if (lane.lengthFrames <= 0) continue;
-        final pcm = _engine.exportTrackLane(channel, laneIndex);
-        if (pcm.isEmpty) continue;
-
-        final end = atDisarm ? '-end' : '';
-        final filename = 'loops/track$channel-lane$laneIndex$end.wav';
-        final wavFile = File('$dir/$filename');
-        final heardName = 'loops/track$channel-lane$laneIndex$end-heard.wav';
-        // What the player heard (#1713): the wet stem plays it where the
-        // lane played it. Exported in the same settled window as the clean
-        // take, so the two stand frame for frame.
-        final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
-        final heardFile = heard.length == 2 * pcm.length ? heardName : null;
-        touchedLoops = true;
-        try {
-          if (!driveFull) {
-            wavFile.parent.createSync(recursive: true);
-            // Flushed: the sync of the file is what writes its size into its
-            // entry on vfat (#1801).
-            wavFile.writeAsBytesSync(
-              WavCodec.encodeFloat32(
-                samples: pcm,
-                sampleRate: snapshot.sampleRate,
-                channels: 1,
-              ),
-              flush: true,
-            );
-            if (heardFile != null) {
-              File('$dir/$heardName').writeAsBytesSync(
-                WavCodec.encodeFloat32(
-                  samples: heard,
-                  sampleRate: snapshot.sampleRate,
-                  channels: 2,
-                ),
-                flush: true,
-              );
-            }
-          }
-        } on FileSystemException {
-          if (!atDisarm) rethrow;
-          // The take is still finalized. Its manifest names the loops that
-          // are not there, so a stem that needs one is reported failed.
-          driveFull = true;
-          _deleteEndLoops(dir);
-        }
+        final loop = written[channel]?.lanes[laneIndex];
+        if (loop == null) continue;
+        final name = _loopName(channel, laneIndex, atDisarm: atDisarm);
         lanes.add(
           PerformanceLaneSnapshot(
             lane: laneIndex,
-            lengthFrames: pcm.length,
+            lengthFrames: loop.frames,
             deferred: false,
-            pcmFile: filename,
-            heardFile: heardFile,
-            playsClean: heardFile != null && lane.source == LaneSource.clean,
+            pcmFile: '$name.wav',
+            heardFile: loop.heard ? '$name-heard.wav' : null,
+            playsClean: loop.heard && lane.source == LaneSource.clean,
             effects: laneChain?.effects ?? const [],
             chainEnabled: laneChain?.chainEnabled ?? true,
             volume: lane.volume,
@@ -2528,7 +2628,7 @@ class PerformanceRepository {
             // track's settled take id so the offline renderer can anchor this
             // disarm image by identity. Presence-keyed (written only when > 0);
             // never stamped on the arm pass, which the renderer never reads it
-            // from — see [atDisarm].
+            // from.
             takeId: atDisarm && laneIndex == 0 ? track.settledTakeId : 0,
           ),
         );
@@ -2547,18 +2647,6 @@ class PerformanceRepository {
           name: _givenName(names[channel]),
         ),
       );
-    }
-    // The files' entries in `loops/`, and `loops/` itself in the take, are
-    // written back about 30 s later otherwise: a stick pulled before that
-    // loses them (#1801).
-    if (touchedLoops) {
-      try {
-        _io
-          ..syncDirectory('$dir/loops')
-          ..syncDirectory(dir);
-      } on Object {
-        // The loops are in place; a pulled drive may not keep them.
-      }
     }
     return tracks;
   }
@@ -3130,4 +3218,18 @@ final class PerformanceArmHold {
     _released = true;
     _onRelease();
   }
+}
+
+/// The loops of a track a performance recording has written, by lane.
+class _WrittenLoops {
+  const new({required this.rev, required this.laneCount, required this.lanes});
+
+  /// The track's content revision they are of.
+  final int rev;
+
+  /// How many lanes the track had.
+  final int laneCount;
+
+  /// The length of each lane's loop, and whether its heard image is there too.
+  final Map<int, ({int frames, bool heard})> lanes;
 }

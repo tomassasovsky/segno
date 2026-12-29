@@ -155,6 +155,10 @@ static void oph_set_tempo(void* p, float bpm) {
   fx_lfo_tempo(&d->lfo, bpm, oph_lfo(d));
 }
 
+static void oph_set_beat(void* p, const le_inst_beat* beat) {
+  fx_lfo_beat(&((old_phaser*)p)->lfo, beat);
+}
+
 /* An all-pass that turns the phase around at `hz`: two poles, as sharp as the
  * colour says, or one. */
 static fx_biquad oph_pass(const old_phaser* d, float hz) {
@@ -169,10 +173,10 @@ static fx_biquad oph_pass(const old_phaser* d, float hz) {
   return (fx_biquad){.b0 = ends, .b1 = turn, .b2 = (a + 1.0f) * n, .a1 = turn, .a2 = ends};
 }
 
-static void oph_step(old_phaser* d) {
+static void oph_step(old_phaser* d, int32_t i) {
   const float* v = d->v.now;
   const float swing = v[LE_IFX_OPH_LFO_AMOUNT] * v[LE_IFX_OPH_LFO_AMOUNT];
-  fx_lfo_tick(&d->lfo, oph_lfo(d));
+  fx_lfo_tick(&d->lfo, oph_lfo(d), i);
   for (int k = 0; k < 2; ++k) {
     const float octaves = fmaf(3.0f * d->lfo.out[k], swing,
                                (float)d->level * 4.0f * v[LE_IFX_OPH_ENV_AMOUNT]);
@@ -214,7 +218,7 @@ static void oph_process(void* p, float* left, float* right, int32_t frames) {
     if (moved) oph_coefficients(d);
     for (int32_t i = at; i < at + n; ++i) {
       const float x = left[i];
-      if (d->count == 0) oph_step(d);
+      if (d->count == 0) oph_step(d, i);
       d->count = (d->count + 1) % FX_LFO_EVERY;
       d->level = fx_follow(&d->follower, d->level, x);
       for (int k = 0; k < 2; ++k) {
@@ -224,6 +228,7 @@ static void oph_process(void* p, float* left, float* right, int32_t frames) {
     }
     at += n;
   }
+  fx_song_pass(&d->lfo.song, frames);
 }
 
 const le_inst_fx le_ifx_old_phaser = {
@@ -235,6 +240,7 @@ const le_inst_fx le_ifx_old_phaser = {
     .init = oph_init,
     .set_values = oph_set_values,
     .set_tempo = oph_set_tempo,
+    .set_beat = oph_set_beat,
     .reset = oph_reset,
     .process = oph_process,
 };

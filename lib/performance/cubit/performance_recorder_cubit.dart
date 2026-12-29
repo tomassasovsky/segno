@@ -521,8 +521,8 @@ class PerformanceRecorderCubit({
     final EngineResult result;
     try {
       result = await _performance.arm(
-        chains: _currentChains(),
-        names: _currentNames(),
+        chains: _currentChains,
+        names: _currentNames,
         root: target.root,
         scope: target.scope,
         drive: target.drive,

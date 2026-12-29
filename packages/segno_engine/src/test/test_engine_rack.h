@@ -308,6 +308,111 @@ static void test_rack_waits_for_a_late_repeat(void) {
   rck_end();
 }
 
+/* A chain's effect knows where the song is: what sounds at the bar is
+ * repeated a sixteenth later, and the note itself is not heard. */
+static void test_rack_effects_follow_the_song(void) {
+  printf("test_rack_effects_follow_the_song\n");
+  rck_begin();
+  const le_inst_chain c = rck_chain(-1);
+  const int32_t at = rck_add(&c), fx = LE_INST_FX_BEAT_REPEAT;
+  float v[LE_IFX_BRP_PARAMS];
+  CHECK(le_inst_fx_defaults(fx, v, LE_IFX_BRP_PARAMS) == LE_OK);
+  v[LE_IFX_BRP_MIX] = 2.0f;
+  CHECK(le_rack_set_effects(&g_rck, at, &fx, 1, v, NULL) == LE_OK);
+  rck_play();
+  le_rack_set_tempo(&g_rck, 120.0f);
+  const le_inst_beat beat = {
+      .bpm = 120.0f, .frame = 1.0 / 24000, .bar = 4.0, .at = 3.9, .running = 1};
+  le_rack_set_beat(&g_rck, &beat);
+  float before = 0.0f;
+  int32_t first = -1;
+  for (int32_t i = 0; i < 12000; i += 480) {
+    if (i == 2400) le_rack_note_on(&g_rck, 1, 60, 100, 0);
+    le_rack_render(&g_rck, g_rck_l, g_rck_r, 480);
+    for (int32_t j = 0; j < 480 && first < 0; ++j) {
+      if (fabsf(g_rck_l[j]) > 1e-5f) first = i + j;
+    }
+    if (i < 7920) before = fmaxf(before, drift_peak(g_rck_l, 480));
+  }
+  CHECK(before == 0.0f);
+  CHECK(first >= 8400 - 48 && first < 8400 + 240);
+  rck_end();
+}
+
+/* Without a song a chain that slept has its place with the others still. */
+static void test_rack_effects_count_together(void) {
+  printf("test_rack_effects_count_together\n");
+  float left[2];
+  const int32_t fx = LE_INST_FX_AUTO_PAN;
+  float v[LE_IFX_APN_PARAMS];
+  CHECK(le_inst_fx_defaults(fx, v, LE_IFX_APN_PARAMS) == LE_OK);
+  v[LE_IFX_APN_SYNC] = v[LE_IFX_APN_AMOUNT] = 1.0f;
+  v[LE_IFX_APN_BEATS] = 15.0f; /* a bar */
+  for (int k = 0; k < 2; ++k) {
+    rck_begin();
+    const le_inst_chain c = rck_chain(-1);
+    const int32_t at = rck_add(&c);
+    CHECK(le_rack_set_effects(&g_rck, at, &fx, 1, v, NULL) == LE_OK);
+    rck_play();
+    le_rack_set_tempo(&g_rck, 120.0f);
+    const le_inst_beat beat = {.bpm = 120.0f, .frame = 1.0 / 24000, .bar = 4.0};
+    /* the second time a knock keeps it awake for a part of the way */
+    if (k == 1) le_rack_note_on(&g_rck, 1, 60, 100, 0);
+    for (int32_t i = 0; i < 20 * 96000 + 36000; i += 480) {
+      le_rack_set_beat(&g_rck, &beat);
+      le_rack_render(&g_rck, g_rck_l, g_rck_r, 480);
+      if (i == 48000 && k == 1) le_rack_note_off(&g_rck, 1);
+    }
+    le_rack_note_on(&g_rck, 2, 60, 100, 0);
+    float l, r;
+    rck_peaks(&l, &r);
+    CHECK(l > 0.01f || r > 0.01f);
+    left[k] = l / (l + r); /* one knock is not quite the next */
+    rck_end();
+  }
+  if (!(fabsf(left[1] - left[0]) < 0.02f)) printf("  %g and %g\n", left[0], left[1]);
+  CHECK(fabsf(left[1] - left[0]) < 0.02f);
+}
+
+/* However long a chain has been silent, it repeats at the song's beats. */
+static void test_rack_effects_count_through_silence(void) {
+  printf("test_rack_effects_count_through_silence\n");
+  enum { BEAT = 24000 };
+  for (int32_t from = 0; from < 4; ++from) {
+    rck_begin();
+    const le_inst_chain c = rck_chain(-1);
+    const int32_t at = rck_add(&c), fx = LE_INST_FX_BEAT_REPEAT;
+    float v[LE_IFX_BRP_PARAMS];
+    CHECK(le_inst_fx_defaults(fx, v, LE_IFX_BRP_PARAMS) == LE_OK);
+    v[LE_IFX_BRP_MIX] = 2.0f;
+    v[LE_IFX_BRP_OFFSET] = 12.0f; /* three beats into the bar */
+    CHECK(le_rack_set_effects(&g_rck, at, &fx, 1, v, NULL) == LE_OK);
+    rck_play();
+    le_rack_set_tempo(&g_rck, 120.0f);
+    /* a note, twenty seconds of nothing, and one a beat into a bar */
+    const int32_t again = (41 - from) * BEAT;
+    int32_t first = -1;
+    for (int32_t i = 0; i < again + 4 * BEAT; i += 480) {
+      const le_inst_beat beat = {.bpm = 120.0f,
+                                 .frame = 1.0 / BEAT,
+                                 .bar = 4.0,
+                                 .at = from + (double)i / BEAT,
+                                 .running = 1};
+      le_rack_set_beat(&g_rck, &beat);
+      if (i == 0 || i == again) le_rack_note_on(&g_rck, i == 0 ? 1 : 2, 60, 100, 0);
+      if (i == 480) le_rack_note_off(&g_rck, 1);
+      le_rack_render(&g_rck, g_rck_l, g_rck_r, 480);
+      for (int32_t j = 0; j < 480 && i >= again && first < 0; ++j) {
+        if (fabsf(g_rck_l[j]) > 1e-5f) first = i + j - again;
+      }
+    }
+    const int32_t want = 2 * BEAT + BEAT / 4;
+    if (abs(first - want) > 240) printf("  from beat %d: %d, not %d\n", from, first, want);
+    CHECK(abs(first - want) <= 240);
+    rck_end();
+  }
+}
+
 /* A limiter that a quiet note leaves as it is, its look-ahead late. */
 static void rck_limiter(int32_t chain) {
   const int32_t fx = LE_INST_FX_LIMITER;
@@ -799,6 +904,9 @@ static void run_instrument_rack_tests(void) {
   test_rack_returns_in_a_loop();
   test_rack_return_wakes_for_its_echo();
   test_rack_waits_for_a_late_repeat();
+  test_rack_effects_follow_the_song();
+  test_rack_effects_count_together();
+  test_rack_effects_count_through_silence();
   test_rack_chains_line_up();
   test_rack_shares_and_changes();
   test_note_fx_velocity();
