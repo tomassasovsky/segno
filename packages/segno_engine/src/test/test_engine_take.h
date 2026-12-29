@@ -545,6 +545,8 @@ static void test_take_ends_on_the_beat_at_its_limit(void) {
   }
 }
 
+/* The two long ones, test_take_first_one_meets_the_end and
+ * test_take_over_a_loop_meets_the_end, are entries of their own in main. */
 static void run_take_tests(void) {
   test_take_without_the_first_track();
   test_take_gives_up_old_steps();
@@ -555,7 +557,5 @@ static void run_take_tests(void) {
   test_take_is_whole_bars_of_another_clock();
   test_take_handed_over();
   test_take_ends_on_the_beat_at_its_limit();
-  test_take_first_one_meets_the_end();
-  test_take_over_a_loop_meets_the_end();
   le_test_mem_available_hook = test_mem_unknown;
 }

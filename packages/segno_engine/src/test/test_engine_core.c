@@ -42976,6 +42976,8 @@ int main(void) {
   SHARD(run_memory_tests);
   SHARD(run_hold_tests);
   SHARD(run_take_tests);
+  SHARD(test_take_first_one_meets_the_end);
+  SHARD(test_take_over_a_loop_meets_the_end);
   SHARD(run_memory_ask_tests);
   SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
