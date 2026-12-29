@@ -8,6 +8,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
+import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
@@ -277,6 +278,176 @@ class LoopPitchBlock extends StatelessWidget {
   }
 }
 
+/// Why Quantize has nothing to act on.
+enum _NoBeat {
+  /// Loops do not follow the tempo in this session.
+  tempoSyncOff,
+
+  /// Free mode: each track runs on its own length.
+  free,
+
+  /// Song mode: each section runs on its own length.
+  song,
+}
+
+/// Watches whether the loops have a beat to snap to; null while they do. Off
+/// tempo sync comes first, since no other mode brings the beat back.
+_NoBeat? _watchNoBeat(BuildContext context) =>
+    context.select<LooperBloc, _NoBeat?>((bloc) {
+      final transport = bloc.state.transport;
+      if (!transport.syncTempo) return _NoBeat.tempoSyncOff;
+      return switch (transport.looperMode) {
+        LooperMode.free => _NoBeat.free,
+        LooperMode.song => _NoBeat.song,
+        LooperMode.multi || LooperMode.sync || LooperMode.band => null,
+      };
+    });
+
+/// Quantize (SEG-306): the note value a recorded loop's notes move to, and
+/// how far. With Off chosen the amount is dimmed and keeps its value; with no
+/// beat to snap to the whole setting is, and the help says why.
+class LoopQuantizeBlock extends StatefulWidget {
+  /// Creates a [LoopQuantizeBlock] for [track], or the defaults.
+  const new({this.track, super.key});
+
+  /// The track's channel, or null for the defaults.
+  final int? track;
+
+  @override
+  State<LoopQuantizeBlock> createState() => _LoopQuantizeBlockState();
+}
+
+class _LoopQuantizeBlockState extends State<LoopQuantizeBlock> {
+  /// The amount under the finger while the slider is dragged.
+  int? _draft;
+
+  /// The amount at a place on the slider, in steps of 5%.
+  static int _percentOf(double fraction) => (fraction * 20).round() * 5;
+
+  void _set(LoopQuantize? value) {
+    final cubit = context.read<PlaybackOptionsCubit>();
+    if (cubit.state.loopQuantize == null) return;
+    unawaited(cubit.setLoopQuantize(channel: widget.track, value: value));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scope = widget.track;
+    final setting = context
+        .select<PlaybackOptionsCubit, InheritSnapshot<LoopQuantize>?>(
+          (cubit) => cubit.state.loopQuantize,
+        );
+    final own = scope == null ? null : setting?.trackOverrides[scope];
+    final value = own ?? setting?.defaultValue ?? LoopQuantize.off;
+    final noBeat = _watchNoBeat(context);
+    // On the defaults' page, any track that uses them.
+    final preparing = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.tracks.any(
+        (track) =>
+            track.loopQuantizeState == LoopQuantizeState.preparing &&
+            (scope == null
+                ? track.loopQuantizeOverride == null
+                : track.channel == scope),
+      ),
+    );
+    final off = value.note == LoopQuantizeNote.off;
+    final ready = setting != null && noBeat == null;
+    final amount = _draft ?? value.amount;
+    final amountOn = ready && !off;
+    return SetupBlock(
+      title: l10n.loopQuantizeTitle,
+      explain: l10n.explainLoopQuantize,
+      help: switch (noBeat) {
+        _NoBeat.tempoSyncOff => l10n.loopQuantizeNoSync,
+        _NoBeat.free => l10n.loopQuantizeNoBeat(l10n.looperModeFreeLabel),
+        _NoBeat.song => l10n.loopQuantizeNoBeat(l10n.looperModeSongLabel),
+        null => [
+          ?loopScopeHelp(l10n, track: scope, custom: own != null),
+          if (preparing)
+            l10n.loopQuantizePreparing
+          else if (off)
+            l10n.loopQuantizeHelpOff
+          else
+            l10n.loopQuantizeHelpOn(loopQuantizeNoteLabel(l10n, value.note)),
+        ].join(' · '),
+      },
+      headRight: own != null && ready
+          ? LoopUseDefaultButton(
+              key: const Key('loop_quantize_use_default'),
+              onTap: () => _set(null),
+            )
+          : null,
+      children: [
+        LoopBlockFoot(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The drawing's widths, on the page and on a track's page.
+              Expanded(
+                flex: scope == null ? 1120 : 792,
+                child: SetupChoice<LoopQuantizeNote>(
+                  values: LoopQuantizeNote.values,
+                  selected: value.note,
+                  underTick: true,
+                  size: 21,
+                  flex: (note) => switch (note) {
+                    LoopQuantizeNote.eighthTriplet ||
+                    LoopQuantizeNote.sixteenthTriplet => 3,
+                    _ => 2,
+                  },
+                  label: (note) => loopQuantizeNoteLabel(l10n, note),
+                  keyOf: (note) => Key('loop_quantize_${note.name}'),
+                  dimChosen: noBeat != null,
+                  onChanged: ready
+                      ? (note) => _set(LoopQuantize(note, amount: value.amount))
+                      : null,
+                ),
+              ),
+              SizedBox(width: scope == null ? 32 : 28),
+              Expanded(
+                flex: scope == null ? 672 : 376,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Opacity(
+                    opacity: amountOn ? 1 : 0.4,
+                    child: SetupSlider(
+                      key: const Key('loop_quantize_amount'),
+                      value: amount / 100,
+                      label: l10n.loopQuantizeAmount(amount),
+                      semanticLabel: l10n.loopQuantizeAmountLabel,
+                      labelOf: (fraction) =>
+                          l10n.loopQuantizeAmount(_percentOf(fraction)),
+                      low: l10n.loopQuantizeAsPlayed,
+                      high: l10n.loopQuantizeOnTheBeat,
+                      onChanged: amountOn
+                          ? (fraction) =>
+                                setState(() => _draft = _percentOf(fraction))
+                          : null,
+                      onChangeEnd: (fraction) {
+                        setState(() => _draft = null);
+                        _set(
+                          LoopQuantize(
+                            value.note,
+                            amount: _percentOf(fraction),
+                          ),
+                        );
+                      },
+                      onChangeCancel: () {
+                        if (mounted) setState(() => _draft = null);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// How many settings the track on [channel] keeps of its own.
 int _ownSettings(BuildContext context, int channel) {
   final record = context.select<RecordOptionsCubit, (bool, int?)>(
@@ -295,6 +466,7 @@ int _ownSettings(BuildContext context, int channel) {
       state.trackOverdubDecayOverrides[channel] != null,
       state.followTempo?.trackOverrides[channel] != null,
       state.pitchMode?.trackOverrides[channel] != null,
+      state.loopQuantize?.trackOverrides[channel] != null,
     ].where((own) => own).length;
   });
   return (!record.$1 && record.$2 != null ? 1 : 0) +
@@ -393,14 +565,16 @@ class LoopTrackPickBlock extends StatelessWidget {
       title: l10n.loopScopeTracks,
       children: [
         LoopBlockFoot(
-          child: SetupChoice<int>(
-            values: [for (var i = 0; i < count; i++) i],
-            selected: track,
-            underTick: true,
-            size: 21,
-            label: (channel) => names[channel],
-            keyOf: (channel) => Key('loop_scope_track_$channel'),
-            onChanged: onTrack,
+          // The drawing's 72 px choices, clear of the title above them.
+          child: Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: SetupChoice<int>(
+              values: [for (var i = 0; i < count; i++) i],
+              selected: track,
+              label: (channel) => names[channel],
+              keyOf: (channel) => Key('loop_scope_track_$channel'),
+              onChanged: onTrack,
+            ),
           ),
         ),
       ],
