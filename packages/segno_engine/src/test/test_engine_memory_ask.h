@@ -137,14 +137,14 @@ static int32_t ask_do(le_engine* e, ask_case what, uint32_t job) {
     }
     case ASK_SAMPLE: {
       float zone[LE_SAMPLER_ZONE_SETTINGS] = {0};
-      CHECK(le_engine_begin_instrument_samples(e, 0) == LE_OK);
-      return le_engine_add_instrument_sample(e, 0, zone, NULL, wave, 100000, 1,
-                                             48000, NULL, 0);
+      CHECK(le_engine_begin_instrument_samples(e, 0, -1) == LE_OK);
+      return le_engine_add_instrument_sample(e, 0, -1, zone, NULL, wave, 100000,
+                                             1, 48000, NULL, 0);
     }
     case ASK_DRUM: {
       double zone[LE_IMPULSE_ZONE_SETTINGS] = {0};
-      CHECK(le_engine_begin_impulse_samples(e, 0) == LE_OK);
-      return le_engine_add_impulse_sample(e, 0, zone, NULL, wave, 100000, 1,
+      CHECK(le_engine_begin_impulse_samples(e, 0, -1) == LE_OK);
+      return le_engine_add_impulse_sample(e, 0, -1, zone, NULL, wave, 100000, 1,
                                           48000, NULL, 0);
     }
     case ASK_FILE:
