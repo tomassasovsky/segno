@@ -1696,8 +1696,7 @@ class _BeatsToLoopStart extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LivePlayhead<int>(
     key: ValueKey(loopBeats),
-    select: (playhead) =>
-        math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
+    select: (playhead) => math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
     builder: (context, left) => builder(left),
   );
 }

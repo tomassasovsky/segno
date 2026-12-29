@@ -102,7 +102,9 @@ The other cases found in the five modes:
 `test_engine_click_lock.h` compares the click with the loop frame by frame:
 every mode, 8 take lengths, 4 places to press Record on the next track, with
 "Recording" and "Always". A take closed off the beat is still divided evenly
-into its nearest whole beats; trimming it is SEG-226. The only loop cannot be
+into its nearest whole beats, so the click drifts from its notes by up to about
+as much as the press was late or early. SEG-226 leaves out takes with a tempo
+set, so nothing covers this yet. The only loop cannot be
 halved at a kept tempo when it holds an odd number of beats, and the refusal
 says so; 7 beats used to pass as 8.
 
