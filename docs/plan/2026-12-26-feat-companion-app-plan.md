@@ -177,8 +177,8 @@ The state is a flat map from key to value. A patch carries the whole new value o
 | `takes` | `items` [{`id`, `name`, `at` ISO 8601, `seconds`, `stems` (`ready`, `coming`, `none`), `bytes`}] newest first | `PR.listCaptures` :1818 and phase 2 |
 
 - `playing` = any track runs or captures, or a count-in or a launch waits. So the button says Stop during a count-in, and Stop ends it.
-- `canPlay` is phase 3's `canResume`. `canStop` = `playing` and no track records its first take: `parkAll` skips such a track (CC:1791, CC:2717 to :2723), so a Stop
-  would change nothing and must not answer `ok`.
+- `canPlay` is phase 3's `canResume`. `canStop` = a count-in, a waiting launch or any running track. `parkAll` skips a track that records its first take
+  (CC:1791, CC:2717 to :2723), so when nothing but such a take goes on a Stop would change nothing and must not answer `ok`.
 - Inputs are numbered from 0. An instrument is input `32 + slot`. A stereo pair is one `input` record under its left member, with `pair: true`.
 - `looks` = [{`look`, `on`}], enough for the small pictures. `on` already joins the pedal's, the rack's and the chain's switch.
 - `spot` is `track:<ch>` or `input:<id>`. A chain is `track:<ch>`, `input:<id>` or `loop:<ch>:<lane>` (`FxStage.track`, `.input`, `.loop`;
@@ -205,7 +205,7 @@ absolute. A gain is linear. The fader's travel is the app's matter, through `mix
 | `SetInputPan` `inputPan` | `input`, `pan` | `setInputPan` MSC:1346, or `setPairBalance` MSC:1430 for a pair |
 | `SetInputMute` `inputMute` | `input`, `muted` | `applyMonitorMute(...)` `lib/app/monitor_mute.dart:8`, both members in one turn |
 | `SetInputRecords` `inputRecords` | `input`, `ch`, `on` | `setRecordingInput(channel:, input:, selected:)` MSC:1375 |
-| `SetTempo` `tempo` | `bpm` 30..300 | `tempoLocked(state)` first, then `TempoSettings.setTempo` TS:198 |
+| `SetTempo` `tempo` | `bpm` 30..300, or 0 to clear it (the undo of a first tempo) | `tempoLocked(state)` first, then `TempoSettings.setTempo` TS:198 |
 | `SetSignature` `signature` | `num`, `den` | `signatureLocked(state)` first, then `setTimeSignature` TS:233; only `kValidTimeSignatures` (`lib/looper/model/tempo_state.dart:17`) |
 | `SetClickMode` `clickMode` | `mode` | `clickModeOwner.set(mode)` TS:55 (`SettingsOwner.set`, `settings_owner.dart:221`) |
 | `SetClickLevel` `clickLevel` | `gain` 0..2 | `clickVolumeOwner.set(gain)` TS:52 |
@@ -243,7 +243,7 @@ recording.", or "Opening X stops the music.". One rule, on the console, so no ra
 |---|---|
 | `staleRevision` | the command's `rev` is not `sessionRevision`; nothing was tried |
 | `tooLate` | `at` is over 250 ms ago for `hit`, over 1 s for all else; nothing was tried |
-| `wouldInterrupt` | it would end a recording or the music: `sessionOpen`, a mute of a capturing track, Stop during a first take |
+| `wouldInterrupt` | it would end a recording or the music: `sessionOpen`, a mute of a capturing track, Stop when nothing but a first take goes on |
 | `sessionBusy` | `sessionTransitionActive`, or `inputRestoreFailed` for inputs |
 | `locked` | tempo, signature or recording-input lock; `EngineResult.syncLocked`, `modeMismatch`, `wouldClear` |
 | `externalClock` | `clockOwnsTempo(state)`, `EngineResult.externalClock` |
@@ -251,7 +251,7 @@ recording.", or "Opening X stops the music.". One rule, on the console, so no ra
 | `invalid` | out of range; `EngineResult.invalid`, `unsupported`, `tooLong`, `noCommonCycle` |
 | `noRoom` | `FxEditStatus.overBudget`, `EngineResult.capacity`, `AddRefusal.full` |
 | `replaced` | a later value for the same control took its place |
-| `notReady` | `canResume` is false, `takeLocked`, `EngineResult.notReady`, `notRunning`, `device`, `noInstrument`, `tracksChanged`, others |
+| `notReady` | the console is making its last save or has said goodbye; `canResume` is false, `takeLocked`, `EngineResult.notReady`, `notRunning`, `device`, `noInstrument`, `tracksChanged`, others |
 | `notSaved` | `MixSettingsStatus.storageFailed`, `recoveryRequired`; with `ok` for `FxEditStatus.unsaved`: heard, not saved |
 | `unsupported`, `failed` | unknown kind; an exception, logged on the console |
 
@@ -303,7 +303,7 @@ finished take, a session, when the drawn and the real place differ by over 30 ms
 
 ### Undo
 The app keeps up to 40 steps per link, shared by Mix, Sounds and Beat. A step holds the old value of the touched control: one per gesture. A value step is dropped when
-the control no longer has the value this app set: someone else moved it since. Pedal switches, added and removed pedals and loaded sounds cannot be put back with a
+the control no longer has the value this app set: someone else moved it since. Pedal switches, added and removed pedals, loaded sounds and a kit's sound cannot be put back with a
 value, so their `result` carries `undo`, a key for the steps back. The console keeps 40 per link and refuses with `notFound` once other hands changed that chain. A new
 link, `rev` or `boot` clears the list. The app never restores whole state: that would undo what the feet did.
 
@@ -620,7 +620,7 @@ Common to every phase, not repeated below:
 ### Phase 2: takes the console can lend
 - **Status:** Not started
 - **Branch:** `feat/companion-take-reads-p2`. **Depends on:** nothing. **Notes:** `takes.md` §1 to §3, §6
-- **Scope:** `CaptureSummary` gains `takeId` (from the manifest; a hash of the folder name for takes without one), `stemsReady` and `bytes`, all with defaults, so the
+- **Scope:** `CaptureSummary` gains `takeId` (from the manifest; a hash of the sidecar's `slug`, which a rename keeps, for takes without one), `stemsReady` and `bytes`, all with defaults, so the
   Library's tests that construct one still compile. `Stream<void> capturesChanged` after finalize, recovery, rename, delete and stems done. `companionFiles(CaptureSummary)`
   returns the allow-list. `takePicture(CaptureSummary)` gives 512 peak bytes: `readPeaks` (PR:2208) reads the whole master each time, about 1.4 GB for an hour, so the
   result is kept in the take's folder through `writeTakeFile` (PR:2936), and one is computed at a time.
@@ -751,7 +751,7 @@ Common to every phase, not repeated below:
 - **Files touched:** `lib/companion/application/**`, `test/companion/**`
 - **Acceptance criteria:** with the native engine: a remote level is saved, shows on the Mixer and survives a restart; while a controller sweeps one track, a remote
   drag of another ends on the remote's last value; both members of a pair are muted or neither; a mute of a recording track is `wouldInterrupt` and the take goes on;
-  Stop during a first take is refused, and during a count-in ends it; a refused range or lock raises no notice on the console; the bridge imports no view.
+  Stop is refused when nothing but a first take goes on, stops the loops that play beside one, and ends a count-in; a refused range or lock raises no notice on the console; the bridge imports no view.
 - **Validation:** root `T` on `test/companion`
 
 ### Phase 12: the app's look
