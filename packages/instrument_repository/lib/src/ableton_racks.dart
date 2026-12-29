@@ -7,7 +7,6 @@ import 'package:instrument_repository/src/ableton_effects.dart';
 import 'package:instrument_repository/src/models/sound.dart';
 import 'package:segno_engine/segno_engine.dart'
     show
-        ImpulseSample,
         InstrumentDevice,
         InstrumentEffectSound,
         InstrumentEffectValues,
@@ -15,6 +14,7 @@ import 'package:segno_engine/segno_engine.dart'
         InstrumentRackChain,
         InstrumentRange,
         InstrumentSampleZone,
+        PadSample,
         kRackChainsMax,
         kRackReturnsMax;
 
@@ -378,7 +378,7 @@ final class RackLoad {
   final List<InstrumentSampleZone> zones;
 
   /// The pads' samples of its drum sampler.
-  final List<ImpulseSample> pads;
+  final List<PadSample> pads;
 
   /// The wavetables of its oscillators.
   final List<Float32List> wavetables;
