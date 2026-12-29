@@ -295,12 +295,25 @@ void main() {
       channels: 1,
       sampleRate: 48000,
       markers: const [0, 6000, 12000, frames],
+      warp: const InstrumentSampleWarp(
+        mode: SampleWarpMode.beats,
+        repeat: SampleWarpRepeat.forward,
+        envelope: 0.5,
+        frames: [0, frames / 2],
+        beats: [0, 1],
+        onsets: [0, 6000],
+      ),
     );
     final stereo = InstrumentSampleZone(
       settings: sampleZoneSettings(frames),
       int16: pcm,
       channels: 2,
       sampleRate: 44100,
+      warp: const InstrumentSampleWarp(
+        mode: SampleWarpMode.rePitch,
+        frames: [0, 1000],
+        beats: [0, 0.25],
+      ),
     );
     expect(
       engine.setInstrumentSamples(slot: 0, zones: [mono, stereo]),

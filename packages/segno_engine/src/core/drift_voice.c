@@ -5,14 +5,17 @@
  * description in signal order. Every float operation is written in the
  * order and precision the description gives (fmaf where a step is one
  * fused multiply-add, separate operations otherwise), so contraction is
- * switched off for this file.
+ * switched off for this file. A block's four lanes run together, one per
+ * vector lane.
  */
 #include "drift_voice.h"
 
 #include <math.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <string.h>
 
+#include "engine_fx_simd.h"
 #include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
@@ -60,31 +63,47 @@ static inline float copysign_f(float m, float s) {
   return f32((bits(m) & 0x7fffffffu) | (bits(s) & 0x80000000u));
 }
 
-/* 2^s: the bias 127 added, clamped to 0..255, split into an integer and a
- * fraction, a fourth-order polynomial for the fraction. 2^0 is exactly 1. */
-static inline float exp2_biased(float x) {
-  x = fminf(fmaxf(x, 0.0f), 255.0f);
-  const int32_t i = (int32_t)x;
-  const float f = x - (float)i;
-  float p = fmaf(f, f32(0x3c5cfc5e), f32(0x3d55b4ee));
-  p = fmaf(f, p, f32(0x3e771411));
-  p = fmaf(f, p, f32(0x3f316bbb));
-  p = fmaf(f, p, 1.0f);
-  return p * f32((uint32_t)i << 23);
+static inline le_f4 clamp4(le_f4 x, float lo, float hi) {
+  return le_f4_min(le_f4_max(x, le_f4_set1(lo)), le_f4_set1(hi));
 }
 
-static inline float exp2a(float s) { return exp2_biased(s + 127.0f); }
+/* a b + c at a constant b and c, rounded once. */
+static inline le_f4 fma4(le_f4 a, float b, float c) {
+  return le_f4_fma(a, le_f4_set1(b), le_f4_set1(c));
+}
+
+/* a b + c at a constant c. */
+static inline le_f4 horner4(le_f4 a, le_f4 b, float c) { return le_f4_fma(a, b, le_f4_set1(c)); }
+
+/* 2^s: the bias 127 added, clamped to 0..255, split into an integer and a
+ * fraction, a fourth-order polynomial for the fraction. 2^0 is exactly 1. */
+static inline le_f4 exp2_biased4(le_f4 x) {
+  x = clamp4(x, 0.0f, 255.0f);
+  const le_s4 i = le_s4_of(x);
+  const le_f4 f = x - le_f4_from(i);
+  le_f4 p = fma4(f, f32(0x3c5cfc5e), f32(0x3d55b4ee));
+  p = horner4(f, p, f32(0x3e771411));
+  p = horner4(f, p, f32(0x3f316bbb));
+  p = horner4(f, p, 1.0f);
+  return p * (le_f4)((le_u4)i << 23);
+}
+
+static inline le_f4 exp2a4(le_f4 s) { return exp2_biased4(s + le_f4_set1(127.0f)); }
+
+static float exp2a(float s) { return exp2a4(le_f4_set1(s))[0]; }
 
 /* log2 x for x > 0: the exponent plus a rational form of the mantissa. */
-static inline float log2a(float x) {
-  const uint32_t b = bits(x);
-  const float m = f32((b & 0x007fffffu) | 0x3f800000u) + -1.0f;
-  const float e = (float)(((int32_t)b >> 23) - 127);
-  float n = fmaf(m, f32(0xbd1d6217), f32(0x3ec6d2bb));
-  n = fmaf(m, n, f32(0x4007a7e2));
+static inline le_f4 log2a4(le_f4 x) {
+  const le_u4 b = (le_u4)x;
+  const le_f4 m = (le_f4)((b & 0x007fffffu) | 0x3f800000u) + -1.0f;
+  const le_f4 e = le_f4_from(((le_s4)b >> 23) - 127);
+  le_f4 n = fma4(m, f32(0xbd1d6217), f32(0x3ec6d2bb));
+  n = horner4(m, n, f32(0x4007a7e2));
   n = m * n;
   return n / (m + f32(0x3fbc1962)) + e;
 }
+
+static float log2a(float x) { return log2a4(le_f4_set1(x))[0]; }
 
 /* 1 - 2^x: a one-pole coefficient. The power rounds to the nearest
  * integer, a cubic covers the rest. */
@@ -109,28 +128,31 @@ static inline float time_coefficient(float rate, float seconds) {
 }
 
 /* An odd seventh-order sine of x in [-pi/2, pi/2]. */
-static inline float sin7(float x) {
-  const float x2 = x * x;
-  float p = fmaf(f32(0xb93fba43), x2, f32(0x3c0810f6));
-  p = fmaf(p, x2, f32(0xbe2aa62a));
-  p = fmaf(p, x2, f32(0x3f7fffe4));
+static inline le_f4 sin7x4(le_f4 x) {
+  const le_f4 x2 = x * x;
+  le_f4 p = fma4(x2, f32(0xb93fba43), f32(0x3c0810f6));
+  p = horner4(p, x2, f32(0xbe2aa62a));
+  p = horner4(p, x2, f32(0x3f7fffe4));
   return x * p;
 }
 
-/* x - floor(x), with the floor through a truncation. */
-static inline float frac_tr(float x, float* floor_out) {
-  float tr = fabsf(x) < 8388608.0f ? (float)(int32_t)x : x;
-  if (tr > x) tr = tr - 1.0f;
-  if (floor_out != NULL) *floor_out = tr;
-  return x - tr;
+static float sin7(float x) { return sin7x4(le_f4_set1(x))[0]; }
+
+/* floor(x) through a truncation. */
+static inline le_f4 floor_tr(le_f4 x) {
+  const le_f4 t = le_f4_pick((le_u4)(le_f4_abs(x) < 8388608.0f), le_f4_from(le_s4_of(x)), x);
+  return le_f4_pick((le_u4)(t > x), t - 1.0f, t);
 }
 
-static inline float wrap01(float t) { return t < 0.0f ? t + 1.0f : t; }
+/* x - floor(x). */
+static inline le_f4 frac_tr(le_f4 x) { return x - floor_tr(x); }
+
+static inline le_f4 wrap01(le_f4 t) { return le_f4_pick((le_u4)(t < 0.0f), t + 1.0f, t); }
 
 /* The two-word xorshift every random source in Drift steps: shifts 10,
  * 13 and 10; the step's output is the new second word. */
-static inline uint32_t xorshift2(uint32_t* x, uint32_t* y) {
-  const uint32_t t = *x ^ (*x << 10);
+static inline le_u4 xorshift2(le_u4* x, le_u4* y) {
+  const le_u4 t = *x ^ (*x << 10);
   *x = *y;
   *y = *y ^ (*y >> 10) ^ t ^ (t >> 13);
   return *y;
@@ -138,15 +160,13 @@ static inline uint32_t xorshift2(uint32_t* x, uint32_t* y) {
 
 /* Uniform in [-1, 1): the top 23 bits as the mantissa of a float in
  * [2, 4), minus 3. */
-static inline float uniform(uint32_t r) {
-  return f32((r >> 9) | 0x40000000u) + -3.0f;
-}
+static inline le_f4 uniform(le_u4 r) { return (le_f4)((r >> 9) | 0x40000000u) + -3.0f; }
 
 /* A Gaussian from two uniform draws (radius first, then angle). */
-static inline float gaussian(float u_radius, float u_angle) {
-  const float w = 1.0f - u_radius;
-  const float rad = sqrtf((1.0f - log2a(w)) * f32(0x3fb17218));
-  return clampf(sin7(u_angle * f32(0x3fc90fdb)) * rad, -10.0f, 10.0f);
+static inline le_f4 gaussian(le_f4 u_radius, le_f4 u_angle) {
+  const le_f4 w = 1.0f - u_radius;
+  const le_f4 rad = le_f4_sqrt((1.0f - log2a4(w)) * f32(0x3fb17218));
+  return clamp4(sin7x4(u_angle * f32(0x3fc90fdb)) * rad, -10.0f, 10.0f);
 }
 
 /* Seeds a generator pair (Live seeds them from the system's entropy, so
@@ -162,6 +182,69 @@ static void seed_pair(uint32_t* x, uint32_t* y, uint32_t salt, int32_t lane) {
   h ^= h >> 16;
   *y = h;
   if (*x == 0u && *y == 0u) *x = 0xffffffffu;
+}
+
+/* ---- a block's lanes together ---- */
+
+/* le_drift_ramp, le_drift_ms2_state and le_drift_lane, field for field, one
+ * vector lane per lane of a block: what the samples run on. */
+typedef struct ramp4 {
+  le_f4 value, target, step, count;
+} ramp4;
+
+typedef struct ms2_state4 {
+  le_f4 c_in, c1, c2, c_out;
+  le_f4 vin, b1, w;
+} ms2_state4;
+
+typedef struct lanes4 {
+  le_f4 env[2], env_gate[2], env_stage[2], env_count[2], env_step[2];
+  le_f4 cyc_ph, cyc_inc;
+  le_f4 lfo_ph, lfo_inc;
+  le_u4 lfo_x, lfo_y;
+  le_f4 lfo_prev, lfo_b, lfo_d;
+  le_f4 ph[2], inc[2], off[2];
+  le_f4 f1[2];
+  le_u4 f1_x, f1_y;
+  ms2_state4 ms2[2];
+  le_f4 lp_fc, lp_res;
+  le_f4 hp[2];
+  le_u4 nz_x, nz_y;
+  le_f4 note_target, note_glide, hz_target, hz_glide, note_inc;
+  le_f4 drift1, drift2, drift_cut, detune, note_bend, tracking;
+  le_f4 ratio1, ratio2, bend, cut;
+  le_f4 note_gain;
+  le_f4 key;
+  le_f4 gate;
+  ramp4 vel, pressure, slide;
+  le_u4 pending, pending_note;
+  le_f4 pending_vel;
+  le_f4 lfo_rate_mod, cyc_rate_mod;
+} lanes4;
+
+#define LANE_WORDS ((int32_t)(sizeof(le_drift_lane) / sizeof(uint32_t)))
+
+_Static_assert(LE_DRIFT_LANES == 4 && sizeof(lanes4) == sizeof(le_drift_block),
+               "lanes4 mirrors le_drift_lane");
+_Static_assert(offsetof(lanes4, pending) == 4 * offsetof(le_drift_lane, pending),
+               "lanes4 mirrors le_drift_lane");
+
+static void lanes_load(lanes4* q, const le_drift_block* blk) {
+  uint32_t in[4][sizeof(le_drift_lane) / 4], out[sizeof(le_drift_lane) / 4][4];
+  memcpy(in, blk, sizeof in);
+  for (int32_t w = 0; w < LANE_WORDS; ++w) {
+    for (int32_t k = 0; k < 4; ++k) out[w][k] = in[k][w];
+  }
+  memcpy(q, out, sizeof out);
+}
+
+static void lanes_store(le_drift_block* blk, const lanes4* q) {
+  uint32_t in[sizeof(le_drift_lane) / 4][4], out[4][sizeof(le_drift_lane) / 4];
+  memcpy(in, q, sizeof in);
+  for (int32_t w = 0; w < LANE_WORDS; ++w) {
+    for (int32_t k = 0; k < 4; ++k) out[k][w] = in[w][k];
+  }
+  memcpy(blk, out, sizeof out);
 }
 
 /* ---- parameters ---- */
@@ -342,7 +425,7 @@ static float map_exp(float x, float lo, float hi) {
   const float a = le_log2f(lo);
   const float b = le_log2f(hi) - a;
   const float v = position((le_log2f(x) - a) / b);
-  return exp2_biased(fmaf(v, b, a) + 127.0f);
+  return exp2a(fmaf(v, b, a));
 }
 
 /* The mixer gains: 0 to +6 dB, -42 dB at a tenth of the travel: map_knee
@@ -615,19 +698,19 @@ static void apply_detune(le_drift* d) {
 /* ---- filters: shared ---- */
 
 /* tan(w / 2) for the filter I prewarp and the high-pass. */
-static inline float tan_half(float w) {
-  const float x = w * 0.5f;
-  const float x2 = x * x;
-  const float num = x * fmaf(f32(0xbdc5aeb2), x2, f32(0x3f7ffff7));
-  const float den = fmaf(fmaf(f32(0x3c238b08), x2, f32(0xbedc1790)), x2, 1.0f);
+static inline le_f4 tan_half(le_f4 w) {
+  const le_f4 x = w * 0.5f;
+  const le_f4 x2 = x * x;
+  const le_f4 num = x * fma4(x2, f32(0xbdc5aeb2), f32(0x3f7ffff7));
+  const le_f4 den = horner4(fma4(x2, f32(0x3c238b08), f32(0xbedc1790)), x2, 1.0f);
   return num / den;
 }
 
 /* tan(a) for filter II, a clamped to +-1.54. */
-static inline float tan_ms2(float a) {
-  const float a2 = a * a;
-  const float num = a * (f32(0x3f80245f) - a2 * f32(0x3d99a49c));
-  const float den = 1.0f - a2 * f32(0x3ecf68e0);
+static inline le_f4 tan_ms2(le_f4 a) {
+  const le_f4 a2 = a * a;
+  const le_f4 num = a * (f32(0x3f80245f) - a2 * f32(0x3d99a49c));
+  const le_f4 den = 1.0f - a2 * f32(0x3ecf68e0);
   return num / den;
 }
 
@@ -638,70 +721,71 @@ static inline float tan_ms2(float a) {
 #define F1_POST 1.5f
 
 typedef struct f1_coef {
-  float tap, g1, g2, k, b, c, noise, rumble1, rumble2;
+  float tap, noise;
+  le_f4 g1, g2, k, b, c, rumble1, rumble2;
 } f1_coef;
 
-static void f1_coefficients(f1_coef* o, float drive, float cutoff, float res,
-                            float noise_scale, float rate) {
-  const float f = cutoff / rate;
-  const float w = fminf(f * f32(0x40c90fdb), f32(0x4048a8e9));
-  const float g = tan_half(w);
+static inline void f1_coefficients(f1_coef* o, float drive, le_f4 cutoff, le_f4 res,
+                                   float noise_scale, float rate) {
+  const le_f4 f = cutoff / rate;
+  const le_f4 w = le_f4_min(f * f32(0x40c90fdb), le_f4_set1(f32(0x4048a8e9)));
+  const le_f4 g = tan_half(w);
   const float sq = sqrtf(F1_RATIO);
-  const float g1 = (1.0f / sq) * g;
-  const float g2 = sq * g;
-  o->g1 = clampf(g1 / (g1 + 1.0f), f32(0x3727c5ac), f32(0x3f7f7cee));
-  o->g2 = clampf(g2 / (g2 + 1.0f), f32(0x3727c5ac), f32(0x3f7f7cee));
+  const le_f4 g1 = (1.0f / sq) * g;
+  const le_f4 g2 = sq * g;
+  o->g1 = clamp4(g1 / (g1 + 1.0f), f32(0x3727c5ac), f32(0x3f7f7cee));
+  o->g2 = clamp4(g2 / (g2 + 1.0f), f32(0x3727c5ac), f32(0x3f7f7cee));
   /* above resonance 1 and 0.075 of the rate the resonance is held back */
-  const float ff = 1.5f * fmaxf(f - f32(0x3d99999a), 0.0f);
-  const float rr = fmaxf(res - 1.0f, 0.0f) * 2.0f;
-  const float r = res * (1.0f / ((ff * rr) + 1.0f));
-  o->k = fmaxf(r, f32(0x3a83126f)) * ((1.0f / F1_RATIO) + 1.0f);
+  const le_f4 ff = 1.5f * le_f4_max(f - f32(0x3d99999a), le_f4_set1(0.0f));
+  const le_f4 rr = le_f4_max(res - 1.0f, le_f4_set1(0.0f)) * 2.0f;
+  const le_f4 r = res * (1.0f / ((ff * rr) + 1.0f));
+  o->k = le_f4_max(r, le_f4_set1(f32(0x3a83126f))) * ((1.0f / F1_RATIO) + 1.0f);
   o->b = 1.0f - o->k * (o->g2 * (1.0f - o->g1));
   const float n3 = F1_N * (F1_N * F1_N);
   o->c = 1.0f / (n3 * ((1.0f - o->b) + (1.0f - o->b)));
   o->tap = drive * (1.0f / F1_POST);
   o->noise = fmaxf(noise_scale * f32(0x3951b717), f32(0x3727c5ac));
-  const float cr = cutoff + 10.0f;
+  const le_f4 cr = cutoff + 10.0f;
   o->rumble1 = ((o->noise * 30000.0f) * cutoff) / (cr * cr);
   o->rumble2 = o->rumble1 * f32(0x3dcccccd);
 }
 
 /* v - 2 (kN v)^3: about v - v^3 / 3. */
-static inline float f1_shape(float v) {
-  const float t = F1_N * v;
-  const float c = t * (t * t);
+static inline le_f4 f1_shape(le_f4 v) {
+  const le_f4 t = F1_N * v;
+  const le_f4 c = t * (t * t);
   return v - (c + c);
 }
 
-static float f1_process(le_drift_lane* l, const f1_coef* o, float x) {
-  float u[6];
+static inline le_f4 f1_process(lanes4* l, const f1_coef* o, le_f4 x) {
+  le_f4 u[6];
   for (int32_t i = 0; i < 6; ++i) u[i] = uniform(xorshift2(&l->f1_x, &l->f1_y));
-  const float n0 = gaussian(u[0], u[1]);
-  const float n1 = gaussian(u[2], u[3]);
-  const float n2 = gaussian(u[4], u[5]);
-  const float x0 = (x * o->tap) + n0 * o->rumble1;
-  const float x1 = (x * 0.0f) + n1 * o->rumble2;
-  const float x2 = (x * 0.0f) + n2 * o->noise;
-  const float s1 = l->f1[0], s2 = l->f1[1];
+  const le_f4 n0 = gaussian(u[0], u[1]);
+  const le_f4 n1 = gaussian(u[2], u[3]);
+  const le_f4 n2 = gaussian(u[4], u[5]);
+  const le_f4 x0 = (x * o->tap) + n0 * o->rumble1;
+  const le_f4 x1 = (x * 0.0f) + n1 * o->rumble2;
+  const le_f4 x2 = (x * 0.0f) + n2 * o->noise;
+  const le_f4 s1 = l->f1[0], s2 = l->f1[1];
   /* the zero-delay loop: a depressed cubic y^3 + Q y + P = 0, solved in
    * closed form with an approximate cube root and one Newton step */
-  const float q = o->b * o->c;
-  const float p = o->c * -((s2 + x2) + o->g2 * ((x1 + (s1 - s2)) + o->g1 * (x0 - s1)));
-  const float h = p * 0.5f;
-  const float q3 = q * f32(0x3eaaaaab);
-  const float disc = (h * h) + q3 * (q3 * q3);
-  const float sd = sqrtf(disc);
-  const float a = ((sd + sd) - p) * 4.0f;
-  const float v = clampf(log2a(a) * f32(0x3eaaaaab) + 127.0f, 0.0f, 255.0f);
-  const float c0 = exp2_biased(v);
-  const float c1 = ((c0 + c0) + a / (c0 * c0)) * f32(0x3eaaaaab);
-  const float y = clampf((c1 + (q * 4.0f) / (c1 * -3.0f)) * 0.5f, -1.0f, 1.0f);
-  const float fb = o->k * f1_shape(y);
-  const float m1 = s1 + o->g1 * ((x0 - fb) - s1);
+  const le_f4 q = o->b * o->c;
+  const le_f4 p = o->c * -((s2 + x2) + o->g2 * ((x1 + (s1 - s2)) + o->g1 * (x0 - s1)));
+  const le_f4 h = p * 0.5f;
+  const le_f4 q3 = q * f32(0x3eaaaaab);
+  const le_f4 disc = (h * h) + q3 * (q3 * q3);
+  const le_f4 sd = le_f4_sqrt(disc);
+  const le_f4 a = ((sd + sd) - p) * 4.0f;
+  const le_f4 v = clamp4(log2a4(a) * f32(0x3eaaaaab) + 127.0f, 0.0f, 255.0f);
+  const le_f4 c0 = exp2_biased4(v);
+  const le_f4 c1 = ((c0 + c0) + a / (c0 * c0)) * f32(0x3eaaaaab);
+  const le_f4 y = clamp4((c1 + (q * 4.0f) / (c1 * -3.0f)) * 0.5f, -1.0f, 1.0f);
+  const le_f4 fb = o->k * f1_shape(y);
+  const le_f4 m1 = s1 + o->g1 * ((x0 - fb) - s1);
   l->f1[0] = s1 + ((m1 - s1) + (m1 - s1));
-  const float m2 = s2 + o->g2 * ((fb + (x1 + m1)) - s2);
+  const le_f4 m2 = s2 + o->g2 * ((fb + (x1 + m1)) - s2);
   l->f1[1] = s2 + ((m2 - s2) + (m2 - s2));
-  return F1_POST * f1_shape(clampf(x2 + m2, -1.0f, 1.0f));
+  return F1_POST * f1_shape(clamp4(x2 + m2, -1.0f, 1.0f));
 }
 
 /* ---- filter II: two sections of an MS-20 style Sallen-Key low-pass ---- */
@@ -796,29 +880,34 @@ static const ms2_curve kBuffer = {kBufferRows, 0xc0d9999a, 0x41100000, 0xb22f1bb
                                   0xbf64f67b, 0x41b80000, 0x3fc26e2d};
 
 /* The curve's value at x, and p(x) (the secant of a curve through 0). */
-static inline float ms2_curve_at(const ms2_curve* c, float x, float* secant) {
+static inline le_f4 ms2_curve_at(const ms2_curve* c, le_f4 x, le_f4* secant) {
   const float lo = f32(c->lo), hi = f32(c->hi);
-  const float xc = clampf(x, lo, hi);
-  const float t = (xc - lo) * f32(c->scale);
-  const int32_t i = (int32_t)fminf(t, f32(c->last));
-  const float f = t - (float)i;
-  const uint32_t* r = c->rows + 4 * i;
-  const float p = (f32(r[0]) + f * f32(r[1])) + (f * f) * (f32(r[2]) + f * f32(r[3]));
-  const float ext = fminf(x - lo, 0.0f) * f32(c->slope_lo) + fmaxf(x - hi, 0.0f) * f32(c->slope_hi);
+  const le_f4 zero = le_f4_set1(0.0f);
+  const le_f4 xc = clamp4(x, lo, hi);
+  const le_f4 t = (xc - lo) * f32(c->scale);
+  const le_s4 i = le_s4_of(le_f4_min(t, le_f4_set1(f32(c->last))));
+  const le_f4 f = t - le_f4_from(i);
+  le_f4 r[4];
+  for (int32_t k = 0; k < 4; ++k) r[k] = (le_f4)le_u4_load(c->rows + 4 * i[k]);
+  le_f4_transpose(r);
+  const le_f4 p = (r[0] + f * r[1]) + (f * f) * (r[2] + f * r[3]);
+  const le_f4 ext =
+      le_f4_min(x - lo, zero) * f32(c->slope_lo) + le_f4_max(x - hi, zero) * f32(c->slope_hi);
   if (secant != NULL) *secant = p;
   return (f32(c->offset) + ext) + xc * p;
 }
 
-static inline void ms2_diode(float a, float* value, float* secant) {
+static inline void ms2_diode(le_f4 a, le_f4* value, le_f4* secant) {
   *value = ms2_curve_at(&kDiode, a, secant);
 }
 
 typedef le_drift_ms2_setup ms2_setup;
 
 static void ms2_prepare(ms2_setup* s, float fs) {
-  s->vb = ms2_curve_at(&kBuffer, 0.0f, NULL);
-  s->buf_hi = ms2_curve_at(&kBuffer, MS2_VS * 4.0f, NULL);
-  s->buf_lo = ms2_curve_at(&kBuffer, -MS2_VS * 4.0f, NULL);
+  const le_f4 at = ms2_curve_at(&kBuffer, (le_f4){0.0f, MS2_VS * 4.0f, -MS2_VS * 4.0f, 0.0f}, NULL);
+  s->vb = at[0];
+  s->buf_hi = at[1];
+  s->buf_lo = at[2];
   s->inv_fs = 1.0f / fs;
   const float two = 1.0f / 0.5f;
   s->top = fs * f32(0x3ef5c28f);
@@ -838,19 +927,19 @@ static void ms2_prepare(ms2_setup* s, float fs) {
 
 /* A section's per-sample coefficients. */
 typedef struct ms2_coef {
-  float g, kfb, kg, p460, p410, p400, p450, p3f0;
+  le_f4 g, kfb, kg, p460, p410, p400, p450, p3f0;
 } ms2_coef;
 
-static void ms2_section_coef(ms2_coef* o, const ms2_setup* s, float fc, float q) {
-  const float fcs = fminf(fmaxf(fc, 1.0f), s->top);
-  const float arg = clampf((f32(0x40490fd0) * s->inv_fs) * fcs, f32(0xbfc51eb8), f32(0x3fc51eb8));
+static inline void ms2_section_coef(ms2_coef* o, const ms2_setup* s, le_f4 fc, le_f4 q) {
+  const le_f4 fcs = clamp4(fc, 1.0f, s->top);
+  const le_f4 arg = clamp4((f32(0x40490fd0) * s->inv_fs) * fcs, f32(0xbfc51eb8), f32(0x3fc51eb8));
   o->g = (s->gc1 * s->g_scale) * tan_ms2(arg);
   o->kfb = q * MS2_FEEDBACK;
   o->kg = s->kappa * o->g;
   o->p460 = s->vb * -o->kg;
   o->p410 = 1.0f / (o->kg + s->gc2);
   o->p400 = o->p410 * -o->kg;
-  const float p420 = 1.0f / o->kg;
+  const le_f4 p420 = 1.0f / o->kg;
   o->p450 = p420 * o->p460;
   o->p3f0 = p420 * -o->kg;
 }
@@ -858,61 +947,61 @@ static void ms2_section_coef(ms2_coef* o, const ms2_setup* s, float fc, float q)
 /* Both sections' coefficients from the cutoff and resonance: the
  * resonance curve, its limit near the top of the range, and the second
  * section's smaller share. */
-static void ms2_coefficients(ms2_coef* o, const ms2_setup* s, float fc, float r) {
+static inline void ms2_coefficients(ms2_coef* o, const ms2_setup* s, le_f4 fc, le_f4 r) {
   const float a = s->inv_fs;
   const float b = fminf(s->inv_fs * 10000.0f + 0.25f, 0.5f);
   const float c = 1.0f / (b * (b * b));
-  const float rr = fminf(r, 2.0f);
-  const float e = fmaxf(rr + -1.0f, 0.0f);
-  const float q = (rr * 4.0f) / ((rr * 3.0f) + 1.0f) + e * (e * 4.0f);
-  const float dd = fminf(b, fc * a) - b;
-  const float qmax = (dd * dd) * (dd * (c * (1.0f - fmaxf(q, 1.0f)))) + 1.0f;
-  const float ql = fminf(q, qmax);
-  const float q2 = ((r * f32(0x3f333333)) + ((1.0f - r) * 0.5f)) * ql;
+  const le_f4 one = le_f4_set1(1.0f);
+  const le_f4 rr = le_f4_min(r, le_f4_set1(2.0f));
+  const le_f4 e = le_f4_max(rr + -1.0f, le_f4_set1(0.0f));
+  const le_f4 q = (rr * 4.0f) / ((rr * 3.0f) + 1.0f) + e * (e * 4.0f);
+  const le_f4 dd = le_f4_min(le_f4_set1(b), fc * a) - b;
+  const le_f4 qmax = (dd * dd) * (dd * (c * (1.0f - le_f4_max(q, one)))) + 1.0f;
+  const le_f4 ql = le_f4_min(q, qmax);
+  const le_f4 q2 = ((r * f32(0x3f333333)) + ((1.0f - r) * 0.5f)) * ql;
   ms2_section_coef(&o[0], s, fc, ql);
   ms2_section_coef(&o[1], s, fc, q2);
 }
 
-static inline float ms2_ota(float z) {
-  return ((z * z) * -0.25f + 1.0f) + z * ((z * fabsf(z)) * 0.0625f);
+static inline le_f4 ms2_ota(le_f4 z) {
+  return ((z * z) * -0.25f + 1.0f) + z * ((z * le_f4_abs(z)) * 0.0625f);
 }
 
-static float ms2_section(le_drift_ms2_state* st, const ms2_coef* o,
-                         const ms2_setup* s, float x) {
-  const float u = MS2_GI * x;
-  const float cout = st->c_out * -s->b_out;
-  const float c2 = o->p410 * (o->p460 + st->c2);
-  const float vin = st->c_in * -s->b_in - u * s->a_in;
-  const float mb = -s->vb - c2;
-  float e_in = st->vin, e_b1 = st->b1, e_w = st->w;
-  float x_node = 0.0f, v1 = 0.0f, v2 = 0.0f, b1 = 0.0f, b2 = 0.0f, w = 0.0f;
+static inline le_f4 ms2_section(ms2_state4* st, const ms2_coef* o, const ms2_setup* s, le_f4 x) {
+  const le_f4 u = MS2_GI * x;
+  const le_f4 cout = st->c_out * -s->b_out;
+  const le_f4 c2 = o->p410 * (o->p460 + st->c2);
+  const le_f4 vin = st->c_in * -s->b_in - u * s->a_in;
+  const le_f4 mb = -s->vb - c2;
+  le_f4 e_in = st->vin, e_b1 = st->b1, e_w = st->w;
+  le_f4 x_node = le_f4_set1(0.0f), v1 = le_f4_set1(0.0f), v2 = le_f4_set1(0.0f), b1 = le_f4_set1(0.0f), b2 = le_f4_set1(0.0f), w = le_f4_set1(0.0f);
   for (int32_t pass = 0; pass < 2; ++pass) {
-    const float ad = o->kfb * e_w + f32(0x3c1374bc);
-    float dv, dt;
+    const le_f4 ad = o->kfb * e_w + f32(0x3c1374bc);
+    le_f4 dv, dt;
     ms2_diode(ad, &dv, &dt);
-    const float dd = e_in - e_b1;
-    const float z = clampf(dd * s->kappa + f32(0x3c75c28f), -2.0f, 2.0f);
-    const float lz = ms2_ota(z);
-    const float h = z * lz;
-    const float gh = h * o->g;
-    const float kl = lz * o->kg;
-    float alpha = gh - dd * kl;
-    const float kt = o->kfb * dt;
-    const float delta = dv - e_w * kt;
-    const float beta = s->a_out * kt;
-    const float gamma = o->p400 * -beta;
-    const float inv1 = 1.0f / (kl + s->gc1);
+    const le_f4 dd = e_in - e_b1;
+    const le_f4 z = clamp4(dd * s->kappa + f32(0x3c75c28f), -2.0f, 2.0f);
+    const le_f4 lz = ms2_ota(z);
+    const le_f4 h = z * lz;
+    const le_f4 gh = h * o->g;
+    const le_f4 kl = lz * o->kg;
+    le_f4 alpha = gh - dd * kl;
+    const le_f4 kt = o->kfb * dt;
+    const le_f4 delta = dv - e_w * kt;
+    const le_f4 beta = s->a_out * kt;
+    const le_f4 gamma = o->p400 * -beta;
+    const le_f4 inv1 = 1.0f / (kl + s->gc1);
     alpha = ((alpha + st->c1) - kl * s->vb) * inv1;
-    const float rho = inv1 * -kl;
-    const float mu = s->gc1 * -inv1;
-    const float den = 1.0f / (1.0f - gamma * mu);
-    const float rv = rho * vin;
-    const float num = cout * kt + (delta + (beta * mb + gamma * ((rv - s->vb) - alpha)));
-    x_node = clampf(den * num, -MS2_VS, MS2_VS);
-    v1 = clampf((alpha - rv) - mu * x_node, -MS2_VS * 4.0f, MS2_VS * 4.0f);
-    b1 = clampf(s->vb + v1, s->buf_lo, s->buf_hi);
-    v2 = clampf(c2 - o->p400 * b1, -MS2_VS * 4.0f, MS2_VS * 4.0f);
-    b2 = clampf(s->vb + v2, s->buf_lo, s->buf_hi);
+    const le_f4 rho = inv1 * -kl;
+    const le_f4 mu = s->gc1 * -inv1;
+    const le_f4 den = 1.0f / (1.0f - gamma * mu);
+    const le_f4 rv = rho * vin;
+    const le_f4 num = cout * kt + (delta + (beta * mb + gamma * ((rv - s->vb) - alpha)));
+    x_node = clamp4(den * num, -MS2_VS, MS2_VS);
+    v1 = clamp4((alpha - rv) - mu * x_node, -MS2_VS * 4.0f, MS2_VS * 4.0f);
+    b1 = clamp4(s->vb + v1, s->buf_lo, s->buf_hi);
+    v2 = clamp4(c2 - o->p400 * b1, -MS2_VS * 4.0f, MS2_VS * 4.0f);
+    b2 = clamp4(s->vb + v2, s->buf_lo, s->buf_hi);
     w = cout - s->a_out * b2;
     e_in = vin;
     e_b1 = b1;
@@ -921,39 +1010,39 @@ static float ms2_section(le_drift_ms2_state* st, const ms2_coef* o,
   st->vin = vin;
   st->b1 = b1;
   st->w = w;
-  st->c_in = fmaf(((u - vin) * s->gc_in) - st->c_in, 2.0f, st->c_in);
-  st->c1 = fmaf(((v1 - x_node) * s->gc1) - st->c1, 2.0f, st->c1);
-  st->c2 = fmaf((s->gc2 * v2) - st->c2, 2.0f, st->c2);
-  st->c_out = fmaf(((b2 - w) * s->gc_out) - st->c_out, 2.0f, st->c_out);
+  st->c_in = le_f4_fma(((u - vin) * s->gc_in) - st->c_in, le_f4_set1(2.0f), st->c_in);
+  st->c1 = le_f4_fma(((v1 - x_node) * s->gc1) - st->c1, le_f4_set1(2.0f), st->c1);
+  st->c2 = le_f4_fma((s->gc2 * v2) - st->c2, le_f4_set1(2.0f), st->c2);
+  st->c_out = le_f4_fma(((b2 - w) * s->gc_out) - st->c_out, le_f4_set1(2.0f), st->c_out);
   return w * (1.0f / MS2_GI);
 }
 
 /* A section at its operating point with no input: eight passes at a fixed
  * diode argument. */
-static void ms2_rest(le_drift_ms2_state* st, const ms2_coef* o, const ms2_setup* s) {
-  float d0, dt;
-  ms2_diode(f32(0x3c1374bc), &d0, &dt);
-  float e = 0.0f, x_node = 0.0f, v1 = 0.0f, v2 = 0.0f, b1 = 0.0f, b2 = 0.0f;
+static void ms2_rest(ms2_state4* st, const ms2_coef* o, const ms2_setup* s) {
+  le_f4 d0, dt;
+  ms2_diode(le_f4_set1(f32(0x3c1374bc)), &d0, &dt);
+  le_f4 e = le_f4_set1(0.0f), x_node = le_f4_set1(0.0f), v1 = le_f4_set1(0.0f), v2 = le_f4_set1(0.0f), b1 = le_f4_set1(0.0f), b2 = le_f4_set1(0.0f);
   for (int32_t i = 0; i < 8; ++i) {
-    const float z = clampf(f32(0x3c75c28f) - s->kappa * e, -2.0f, 2.0f);
-    const float lz = ms2_ota(z);
-    const float h = z * lz;
-    const float gh = o->g * h;
-    const float kl = o->kg * lz;
-    x_node = clampf(d0, -MS2_VS, MS2_VS);
-    v1 = clampf(((gh + e * kl) / kl) - s->vb, -MS2_VS * 4.0f, MS2_VS * 4.0f);
-    b1 = clampf(s->vb + v1, s->buf_lo, s->buf_hi);
-    v2 = clampf(o->p450 - o->p3f0 * b1, -MS2_VS * 4.0f, MS2_VS * 4.0f);
-    b2 = clampf(s->vb + v2, s->buf_lo, s->buf_hi);
+    const le_f4 z = clamp4(f32(0x3c75c28f) - s->kappa * e, -2.0f, 2.0f);
+    const le_f4 lz = ms2_ota(z);
+    const le_f4 h = z * lz;
+    const le_f4 gh = o->g * h;
+    const le_f4 kl = o->kg * lz;
+    x_node = clamp4(d0, -MS2_VS, MS2_VS);
+    v1 = clamp4(((gh + e * kl) / kl) - s->vb, -MS2_VS * 4.0f, MS2_VS * 4.0f);
+    b1 = clamp4(s->vb + v1, s->buf_lo, s->buf_hi);
+    v2 = clamp4(o->p450 - o->p3f0 * b1, -MS2_VS * 4.0f, MS2_VS * 4.0f);
+    b2 = clamp4(s->vb + v2, s->buf_lo, s->buf_hi);
     e = b1;
   }
-  st->c_in = s->gc_in * 0.0f;
+  st->c_in = le_f4_set1(s->gc_in * 0.0f);
   st->c1 = s->gc1 * (v1 - x_node);
   st->c2 = s->gc2 * v2;
   st->c_out = b2 * s->gc_out;
-  st->vin = 0.0f;
+  st->vin = le_f4_set1(0.0f);
   st->b1 = b1;
-  st->w = 0.0f;
+  st->w = le_f4_set1(0.0f);
 }
 
 /* ---- per-block filter state ---- */
@@ -967,10 +1056,12 @@ static void lowpass_rest(le_drift* d, le_drift_lane* l, int32_t type) {
   }
   const ms2_setup* s = &d->c.ms2;
   ms2_coef o[2];
-  ms2_coefficients(o, s, l->lp_fc, l->lp_res);
+  ms2_coefficients(o, s, le_f4_set1(l->lp_fc), le_f4_set1(l->lp_res));
   for (int32_t i = 0; i < 2; ++i) {
-    memset(&l->ms2[i], 0, sizeof l->ms2[i]);
-    ms2_rest(&l->ms2[i], &o[i], s);
+    ms2_state4 st;
+    ms2_rest(&st, &o[i], s);
+    l->ms2[i] = (le_drift_ms2_state){st.c_in[0], st.c1[0], st.c2[0], st.c_out[0],
+                                     st.vin[0],  st.b1[0], st.w[0]};
   }
 }
 
@@ -981,24 +1072,24 @@ static void block_wake(le_drift* d, le_drift_block* blk) {
   const int32_t type = d->c.filter_type;
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) lowpass_rest(d, &blk->lane[k], type);
   if (!(d->c.res > f32(0x3f7d70a4))) return;
+  lanes4 l;
+  lanes_load(&l, blk);
+  const le_f4 fc = le_f4_set1(0.5f * d->rate);
   for (int32_t pass = 0; pass < 2; ++pass) {
-    const float x = (pass == 0 ? 1.0f : 0.0f) * 0.25f;
-    for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
-      le_drift_lane* l = &blk->lane[k];
-      const float fc = 0.5f * d->rate;
-      if (type == 0) {
-        f1_coef o;
-        f1_coefficients(&o, 1.0f, fc, l->lp_res, 0.0f, d->rate);
-        (void)f1_process(l, &o, x);
-      } else {
-        const ms2_setup* s = &d->c.ms2;
-        ms2_coef o[2];
-        ms2_coefficients(o, s, fc, l->lp_res);
-        const float y1 = ms2_section(&l->ms2[0], &o[0], s, x);
-        (void)ms2_section(&l->ms2[1], &o[1], s, y1);
-      }
+    const le_f4 x = le_f4_set1((pass == 0 ? 1.0f : 0.0f) * 0.25f);
+    if (type == 0) {
+      f1_coef o;
+      f1_coefficients(&o, 1.0f, fc, l.lp_res, 0.0f, d->rate);
+      (void)f1_process(&l, &o, x);
+    } else {
+      const ms2_setup* s = &d->c.ms2;
+      ms2_coef o[2];
+      ms2_coefficients(o, s, fc, l.lp_res);
+      const le_f4 y1 = ms2_section(&l.ms2[0], &o[0], s, x);
+      (void)ms2_section(&l.ms2[1], &o[1], s, y1);
     }
   }
+  lanes_store(blk, &l);
 }
 
 /* ---- the LFO ---- */
@@ -1007,60 +1098,69 @@ static float lfo_start_phase(int32_t shape) {
   return shape <= 1 ? 0.25f : shape <= 3 ? 0.5f : 0.0f;
 }
 
-/* The LFO shape at phase p; Sample & Hold and Wander step their generator
+/* The LFO shape at its phase; Sample & Hold and Wander step their generator
  * every call and take a new value where the half-cycle phase wraps. */
-static float lfo_shape(le_drift_lane* l, int32_t shape, float p) {
+static inline le_f4 lfo_shape(lanes4* l, int32_t shape) {
+  const le_f4 p = l->lfo_ph;
   switch (shape) {
     case 0: {
-      const float tri = 1.0f - fabsf(2.0f - fabsf((p * 4.0f) + -3.0f));
-      return sin7(tri * f32(0x3fc90fdb));
+      const le_f4 tri = 1.0f - le_f4_abs(2.0f - le_f4_abs((p * 4.0f) + -3.0f));
+      return sin7x4(tri * f32(0x3fc90fdb));
     }
-    case 1: return 1.0f - fabsf(2.0f - fabsf((p * 4.0f) + -3.0f));
+    case 1: return 1.0f - le_f4_abs(2.0f - le_f4_abs((p * 4.0f) + -3.0f));
     case 2: {
-      const float w = 0.5f > p ? p : p + -1.0f;
+      const le_f4 w = le_f4_pick((le_u4)(0.5f > p), p, p + -1.0f);
       return w + w;
     }
     case 3: {
-      const float w = 0.5f > p ? p : p + -1.0f;
+      const le_f4 w = le_f4_pick((le_u4)(0.5f > p), p, p + -1.0f);
       return w * -2.0f;
     }
-    case 4: return 0.5f > p ? 1.0f : -1.0f;
+    case 4: return le_f4_pick((le_u4)(0.5f > p), le_f4_set1(1.0f), le_f4_set1(-1.0f));
     case 5:
     case 6: {
-      const float q = frac_tr(p + p, NULL);
-      const float u = uniform(xorshift2(&l->lfo_x, &l->lfo_y));
-      const int cross = l->lfo_prev > q;
+      const le_f4 q = frac_tr(p + p);
+      const le_f4 u = uniform(xorshift2(&l->lfo_x, &l->lfo_y));
+      const le_u4 cross = (le_u4)(l->lfo_prev > q);
       l->lfo_prev = q;
-      if (shape == 5) {
-        if (cross) l->lfo_b = u;
-        return l->lfo_b;
-      }
-      if (cross) {
-        const float base = l->lfo_b + l->lfo_d;
-        l->lfo_d = u - base;
-        l->lfo_b = base;
-      }
+      if (shape == 5) return l->lfo_b = le_f4_pick(cross, u, l->lfo_b);
+      const le_f4 base = l->lfo_b + l->lfo_d;
+      l->lfo_d = le_f4_pick(cross, u - base, l->lfo_d);
+      l->lfo_b = le_f4_pick(cross, base, l->lfo_b);
       /* an S-curve over the half cycle: 2q^2, then 1 - 2(1 - q)^2 */
-      const float w = 0.75f - (q * 0.5f);
-      const float a = 0.5f - w;
-      const float m = fabsf(0.5f - w);
-      float k = (m * (0.5f - m)) * 16.0f;
-      k = copysign_f(k, a);
-      float s = (k + 1.0f) * 0.5f;
+      const le_f4 w = 0.75f - (q * 0.5f);
+      const le_f4 a = 0.5f - w;
+      const le_f4 m = le_f4_abs(0.5f - w);
+      le_f4 k = (m * (0.5f - m)) * 16.0f;
+      k = le_f4_copysign(k, a);
+      le_f4 s = (k + 1.0f) * 0.5f;
       s = s + ((1.0f - s) * 0.0f);
       return l->lfo_b + (l->lfo_d * s);
     }
     case 7:
     case 8: {
-      const int ended = l->lfo_prev > p;
-      l->lfo_prev = ended ? 2.0f : p;
-      const float e = ended ? 0.0f : 1.0f - p;
+      const le_u4 ended = (le_u4)(l->lfo_prev > p);
+      l->lfo_prev = le_f4_pick(ended, le_f4_set1(2.0f), p);
+      const le_f4 e = le_f4_pick(ended, le_f4_set1(0.0f), 1.0f - p);
       if (shape == 7) return e;
-      const float e2 = e * e;
+      const le_f4 e2 = e * e;
       return e2 * e2;
     }
-    default: return 0.0f;
+    default: return le_f4_set1(0.0f);
   }
+}
+
+/* A step of the random shapes' generators, all four lanes'. */
+static le_f4 lfo_draw(le_drift_block* blk) {
+  le_drift_lane* l = blk->lane;
+  le_u4 x = {l[0].lfo_x, l[1].lfo_x, l[2].lfo_x, l[3].lfo_x};
+  le_u4 y = {l[0].lfo_y, l[1].lfo_y, l[2].lfo_y, l[3].lfo_y};
+  const le_f4 u = uniform(xorshift2(&x, &y));
+  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+    l[k].lfo_x = x[k];
+    l[k].lfo_y = y[k];
+  }
+  return u;
 }
 
 /* A retriggered note: the lane restarts at its shape's start phase, and
@@ -1069,23 +1169,17 @@ static void lfo_retrigger(le_drift_block* blk, int32_t lane, int32_t shape) {
   le_drift_lane* l = &blk->lane[lane];
   l->lfo_ph = lfo_start_phase(shape);
   l->lfo_prev = -1.0f;
-  float u1[4], u2[4];
-  for (int32_t k = 0; k < 4; ++k) {
-    u1[k] = uniform(xorshift2(&blk->lane[k].lfo_x, &blk->lane[k].lfo_y));
-  }
-  for (int32_t k = 0; k < 4; ++k) {
-    u2[k] = uniform(xorshift2(&blk->lane[k].lfo_x, &blk->lane[k].lfo_y));
-  }
+  const le_f4 u1 = lfo_draw(blk);
+  const le_f4 u2 = lfo_draw(blk);
   l->lfo_b = u1[0];
   l->lfo_d = u2[0] - u1[0];
 }
 
-static inline float lfo_advance(float ph, float inc, float* inc_out) {
-  inc = clampf(inc, f32(0xbefffffc), f32(0x3efffffc));
+static inline le_f4 lfo_advance(le_f4 ph, le_f4 inc, le_f4* inc_out) {
+  inc = clamp4(inc, f32(0xbefffffc), f32(0x3efffffc));
   *inc_out = inc;
   ph = inc + ph;
-  if (ph >= 1.0f) ph = ph + -1.0f;
-  return ph;
+  return le_f4_pick((le_u4)(ph >= 1.0f), ph + -1.0f, ph);
 }
 
 /* ---- the blocks ---- */
@@ -1110,9 +1204,8 @@ static void block_reset(le_drift* d, le_drift_block* blk) {
     l->cyc_ph = 0.0f;
     l->lfo_ph = lfo_start_phase(shape);
   }
-  float u1[4], u2[4];
-  for (int32_t k = 0; k < 4; ++k) u1[k] = uniform(xorshift2(&blk->lane[k].lfo_x, &blk->lane[k].lfo_y));
-  for (int32_t k = 0; k < 4; ++k) u2[k] = uniform(xorshift2(&blk->lane[k].lfo_x, &blk->lane[k].lfo_y));
+  const le_f4 u1 = lfo_draw(blk);
+  const le_f4 u2 = lfo_draw(blk);
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
     le_drift_lane* l = &blk->lane[k];
     l->lfo_b = u1[k];
@@ -1143,12 +1236,12 @@ static void ramp_to(le_drift_ramp* r, int32_t n, float t) {
   r->step = (t - r->value) / (float)(n - 1);
 }
 
-static inline float ramp_tick(le_drift_ramp* r) {
-  const float before = r->value;
-  const int was_zero = r->count == 0.0f;
-  const float c = was_zero ? 0.0f : r->count + -1.0f;
+static inline le_f4 ramp_tick(ramp4* r) {
+  const le_f4 before = r->value;
+  const le_u4 on = ~(le_u4)(r->count == 0.0f);
+  const le_f4 c = le_f4_keep(r->count + -1.0f, on);
   r->count = c;
-  r->value = r->target - (was_zero ? 0.0f : r->step * c);
+  r->value = r->target - le_f4_keep(r->step * c, on);
   return before;
 }
 
@@ -1207,7 +1300,6 @@ static void note_start(le_drift* d, le_drift_block* blk, int32_t k, int32_t note
     for (int32_t e = 0; e < 2; ++e) l->env_gate[e] = l->env_stage[e] = 0.0f;
   }
   l->cyc_ph = 0.0f;
-  l->started = 1;
   ramp_set(&l->pressure, d->pressure);
   ramp_set(&l->slide, d->slide);
   l->note_bend = 1.0f;
@@ -1244,40 +1336,34 @@ static const float kPitchRange[LE_DRIFT_SOURCES] = {4.0f, 4.0f, 2.0f, 10.0f,
 
 /* The gain a gain-type target or the LFO's own source takes: amount a,
  * unipolar source u. */
-static inline float gain_mod(float a, float u) {
-  const float s = a > 0.0f ? u : 1.0f - u;
+static inline le_f4 gain_mod(float a, le_f4 u) {
+  const le_f4 s = a > 0.0f ? u : 1.0f - u;
   return (1.0f - fabsf(a)) + (fabsf(a) * s);
 }
 
-static void envelope_tick(le_drift_lane* l, const le_drift_config* c, int32_t e) {
-  const float g = 1.0f * l->gate;
+static inline void envelope_tick(lanes4* l, const le_drift_config* c, int32_t e) {
+  const le_f4 zero = le_f4_set1(0.0f), one = le_f4_set1(1.0f);
+  const le_f4 g = 1.0f * l->gate;
   l->env_gate[e] = g;
-  float s = l->env_stage[e];
-  float n = l->env_count[e];
-  const float y = l->env[e];
-  if (s == 0.0f && g == 1.0f) {
-    s = 1.0f;
-    n = c->att_n[e];
-    l->env_step[e] = c->att_f[e] * (1.0f - y);
-  }
-  if (s == 1.0f && n == 0.0f) s = 2.0f;
-  const int keep = (g != 0.0f && s != -1.0f) || (s == -1.0f && !(y < f32(0x3a83126f)));
-  if (!keep) s = 0.0f;
-  n = n > 0.0f ? n + -1.0f : 0.0f;
-  float k, target = 0.0f, inc = 0.0f;
-  if (s == 1.0f) {
-    k = 0.0f;
-    target = 1.0f;
-    inc = l->env_step[e];
-  } else if (s == 2.0f) {
-    k = c->dec_k[e];
-    target = c->sustain[e];
-  } else if (s == 0.0f) {
-    k = c->rel_k[e];
-  } else {
-    k = c->fade_k;
-  }
-  l->env[e] = clampf(y + (((target - y) * k) + inc), 0.0f, 1.0f);
+  le_f4 s = l->env_stage[e];
+  le_f4 n = l->env_count[e];
+  const le_f4 y = l->env[e];
+  const le_u4 start = (le_u4)(s == 0.0f) & (le_u4)(g == 1.0f);
+  s = le_f4_pick(start, one, s);
+  n = le_f4_pick(start, le_f4_set1(c->att_n[e]), n);
+  l->env_step[e] = le_f4_pick(start, c->att_f[e] * (1.0f - y), l->env_step[e]);
+  s = le_f4_pick((le_u4)(s == 1.0f) & (le_u4)(n == 0.0f), le_f4_set1(2.0f), s);
+  const le_u4 fades = (le_u4)(s == -1.0f);
+  const le_u4 keep = (~(le_u4)(g == 0.0f) & ~fades) | (fades & ~(le_u4)(y < f32(0x3a83126f)));
+  s = le_f4_keep(s, keep);
+  n = le_f4_keep(n + -1.0f, (le_u4)(n > 0.0f));
+  /* attack: a straight line; the others: a one-pole to their target */
+  const le_u4 attack = (le_u4)(s == 1.0f), decay = (le_u4)(s == 2.0f);
+  le_f4 k = le_f4_pick((le_u4)(s == 0.0f), le_f4_set1(c->rel_k[e]), le_f4_set1(c->fade_k));
+  k = le_f4_pick(decay, le_f4_set1(c->dec_k[e]), le_f4_pick(attack, zero, k));
+  const le_f4 target = le_f4_pick(decay, le_f4_set1(c->sustain[e]), le_f4_keep(one, attack));
+  const le_f4 inc = le_f4_keep(l->env_step[e], attack);
+  l->env[e] = clamp4(y + (((target - y) * k) + inc), 0.0f, 1.0f);
   l->env_stage[e] = s;
   l->env_count[e] = n;
 }
@@ -1285,394 +1371,429 @@ static void envelope_tick(le_drift_lane* l, const le_drift_config* c, int32_t e)
 /* The cycling envelope at phase p: a triangle peaking at the MidPoint over
  * the middle of the knob, crossfading into a quartic spike at either end,
  * Hold lifting and flattening its top. */
-static float cycling_shape(float p, float m, float hold) {
+static inline le_f4 cycling_shape(le_f4 p, float m, float hold) {
   const int lo = 0.5f > m;
-  const float pp = lo ? 1.0f - p : p;
+  const le_f4 pp = lo ? 1.0f - p : p;
   float mp = (m + f32(0xbe4ccccd)) / f32(0x3f19999a);
   mp = mp + ((1.0f - mp) * 0.0f);
   mp = clampf(mp, 0.0f, 1.0f);
-  const float up = mp == 0.0f ? 0.0f : p / mp;
-  const float dn = mp == 1.0f ? 1.0f : (1.0f - p) / (1.0f - mp);
-  const float tri = mp > p ? up : dn;
+  const le_f4 up = mp == 0.0f ? le_f4_set1(0.0f) : p / mp;
+  const le_f4 dn = mp == 1.0f ? le_f4_set1(1.0f) : (1.0f - p) / (1.0f - mp);
+  const le_f4 tri = le_f4_pick((le_u4)(mp > p), up, dn);
   const float z = f32(0x3e4ccccd);
   const float kz = 1.0f / (1.0f - z);
-  float qa = (pp - z) * kz;
+  le_f4 qa = (pp - z) * kz;
   qa = qa * qa;
   qa = qa * qa;
-  const float quart = z > pp ? 0.0f : qa;
+  const le_f4 quart = le_f4_keep(qa, ~(le_u4)(z > pp));
   const float mm = lo ? m : 1.0f - m;
   const float b = clampf(mm * 5.0f, 0.0f, 1.0f);
-  const float shape = ((1.0f - b) * quart) + (b * tri);
+  const le_f4 shape = ((1.0f - b) * quart) + (b * tri);
   const float den = (hold * f32(0x3d4ccccd)) + (1.0f - hold);
-  return clampf((1.0f / den) * shape, 0.0f, 1.0f);
+  return clamp4((1.0f / den) * shape, 0.0f, 1.0f);
 }
 
 /* The oscillators' 2-sample band-limiting residuals. */
-static inline float blep(float t, float dt) {
-  const float e = 1.0f - dt;
-  float bpart = 0.0f, apart = 0.0f;
-  if (t > e) {
-    const float q = (t - e) / dt;
-    bpart = q * q;
-  }
-  if (dt > t) {
-    const float r = (t / dt) + -1.0f;
-    apart = 0.0f - r * r;
-  }
+static inline le_f4 blep(le_f4 t, le_f4 dt) {
+  const le_f4 e = 1.0f - dt;
+  const le_f4 q = (t - e) / dt;
+  const le_f4 bpart = le_f4_keep(q * q, (le_u4)(t > e));
+  const le_f4 r = (t / dt) + -1.0f;
+  const le_f4 apart = le_f4_keep(0.0f - r * r, (le_u4)(dt > t));
   return bpart + apart;
 }
 
-static inline float blamp(float t, float dt) {
-  const float e = 1.0f - dt;
-  float apart = 0.0f, bpart = 0.0f;
-  if (dt > t) {
-    const float c = (t / dt) + -1.0f;
-    apart = 0.0f - c * (c * c);
-  }
-  if (t > e) {
-    const float dd = ((t + -1.0f) / dt) + 1.0f;
-    bpart = dd * (dd * dd);
-  }
+static inline le_f4 blamp(le_f4 t, le_f4 dt) {
+  const le_f4 e = 1.0f - dt;
+  const le_f4 c = (t / dt) + -1.0f;
+  const le_f4 apart = le_f4_keep(0.0f - c * (c * c), (le_u4)(dt > t));
+  const le_f4 dd = ((t + -1.0f) / dt) + 1.0f;
+  const le_f4 bpart = le_f4_keep(dd * (dd * dd), (le_u4)(t > e));
   return (bpart + apart) / 6.0f;
 }
 
-static inline float triangle(float th) {
-  return 1.0f - fabsf(2.0f - fabsf((th * 4.0f) + -3.0f));
+static inline le_f4 triangle(le_f4 th) {
+  return 1.0f - le_f4_abs(2.0f - le_f4_abs((th * 4.0f) + -3.0f));
 }
 
 /* One oscillator sample. th: the phase read this sample; s: the shape
  * (0 for osc 2); inc: the unclamped increment; dt: |the effective
  * increment|. */
-static float oscillator(int32_t wave, float th, float s, float inc_eff) {
-  const float dt = fabsf(inc_eff);
+static inline le_f4 oscillator(int32_t wave, le_f4 th, le_f4 s, le_f4 inc_eff) {
+  const le_f4 dt = le_f4_abs(inc_eff);
+  const le_f4 one = le_f4_set1(1.0f);
   switch (wave) {
     case WAVE_SAW: {
-      const float k = (clampf(s, 0.0f, 1.0f) * 10.0f) + 1.0f;
-      const float f = frac_tr(th * k, NULL);
-      const float n = 0.5f > f ? f : f + -1.0f;
-      const float t = wrap01(f + -0.5f);
-      const float h = blep(t, fabsf(inc_eff * k)) * 0.5f;
+      const le_f4 k = (clamp4(s, 0.0f, 1.0f) * 10.0f) + 1.0f;
+      const le_f4 f = frac_tr(th * k);
+      const le_f4 n = le_f4_pick((le_u4)(0.5f > f), f, f + -1.0f);
+      const le_f4 t = wrap01(f + -0.5f);
+      const le_f4 h = blep(t, le_f4_abs(inc_eff * k)) * 0.5f;
       return (n + n) - (h + h);
     }
     case WAVE_SHARK: {
-      const float sc = clampf(s, 0.0f, 1.0f);
-      const float w = sc + ((1.0f - sc) * f32(0x3dcccccd));
-      const float u = frac_tr((th + 0.25f) - (w * 0.5f), NULL);
-      const float ramp = (u + -0.5f) * -2.0f;
-      const float tri = triangle(th);
-      const int win = w >= 1.0f - u;
-      const float base = win ? ramp : tri;
-      const float e8 = dt * 8.0f;
-      const float p1 = blamp(wrap01(th + -0.25f), dt);
-      const float p2 = blamp(wrap01(th + -0.75f), dt);
-      const float ct = win ? 0.0f : ((e8 * p2) - (e8 * p1));
-      const float jump = (w + w) * (blep(u, dt) * 0.5f);
-      float cw = 0.0f;
-      if (w != 1.0f && w != 0.0f) {
-        const float q1 = blamp(u, dt);
-        const float q2 = blamp(wrap01(u - (1.0f - w)), dt);
-        cw = ((dt + dt) * q2) - ((dt * 6.0f) * q1);
-      }
+      const le_f4 sc = clamp4(s, 0.0f, 1.0f);
+      const le_f4 w = sc + ((1.0f - sc) * f32(0x3dcccccd));
+      const le_f4 u = frac_tr((th + 0.25f) - (w * 0.5f));
+      const le_f4 ramp = (u + -0.5f) * -2.0f;
+      const le_f4 tri = triangle(th);
+      const le_u4 win = (le_u4)(w >= 1.0f - u);
+      const le_f4 base = le_f4_pick(win, ramp, tri);
+      const le_f4 e8 = dt * 8.0f;
+      const le_f4 p1 = blamp(wrap01(th + -0.25f), dt);
+      const le_f4 p2 = blamp(wrap01(th + -0.75f), dt);
+      const le_f4 ct = le_f4_keep((e8 * p2) - (e8 * p1), ~win);
+      const le_f4 jump = (w + w) * (blep(u, dt) * 0.5f);
+      const le_f4 q1 = blamp(u, dt);
+      const le_f4 q2 = blamp(wrap01(u - (1.0f - w)), dt);
+      const le_f4 cw = le_f4_keep(((dt + dt) * q2) - ((dt * 6.0f) * q1),
+                                  ~((le_u4)(w == 1.0f) | (le_u4)(w == 0.0f)));
       return ((base + ct) + jump) + cw;
     }
     case WAVE_TRIANGLE: {
-      const float g = (clampf(s, 0.0f, 1.0f) * 7.0f) + 1.0f;
-      const float e8 = dt * 8.0f;
-      const float tri = triangle(th);
-      const float p1 = blamp(wrap01(th + -0.25f), dt);
-      const float p2 = blamp(wrap01(th + -0.75f), dt);
-      float x = ((e8 * p2) + (tri - (e8 * p1))) * g;
+      const le_f4 g = (clamp4(s, 0.0f, 1.0f) * 7.0f) + 1.0f;
+      const le_f4 e8 = dt * 8.0f;
+      const le_f4 tri = triangle(th);
+      const le_f4 p1 = blamp(wrap01(th + -0.25f), dt);
+      const le_f4 p2 = blamp(wrap01(th + -0.75f), dt);
+      le_f4 x = ((e8 * p2) + (tri - (e8 * p1))) * g;
       /* folds with different thresholds above and below zero */
-      if (x > f32(0x40870a3d)) x = f32(0x41070a3d) - x;
-      if (-5.75f > x) x = -11.5f - x;
-      if (x > f32(0x4013d70a)) x = f32(0x4093d70a) - x;
-      if (f32(0xc02eb852) > x) x = f32(0xc0aeb852) - x;
-      if (x > 1.0f) x = 2.0f - x;
-      if (-1.0f > x) x = -2.0f - x;
-      return x;
+      x = le_f4_pick((le_u4)(x > f32(0x40870a3d)), f32(0x41070a3d) - x, x);
+      x = le_f4_pick((le_u4)(-5.75f > x), -11.5f - x, x);
+      x = le_f4_pick((le_u4)(x > f32(0x4013d70a)), f32(0x4093d70a) - x, x);
+      x = le_f4_pick((le_u4)(f32(0xc02eb852) > x), f32(0xc0aeb852) - x, x);
+      x = le_f4_pick((le_u4)(x > 1.0f), 2.0f - x, x);
+      return le_f4_pick((le_u4)(-1.0f > x), -2.0f - x, x);
     }
     case WAVE_RECTANGLE: {
-      const float pw = fminf(fmaxf((s * f32(0x3efae148)) + 0.5f, 0.0f), f32(0x3f7ffffe));
-      const float naive = pw > th ? 1.0f : -1.0f;
-      const float h1 = blep(th, dt) * 0.5f;
-      const float y = (h1 + h1) + naive;
-      const float h2 = blep(wrap01(th - pw), dt) * 0.5f;
+      const le_f4 pw = clamp4((s * f32(0x3efae148)) + 0.5f, 0.0f, f32(0x3f7ffffe));
+      const le_f4 naive = le_f4_pick((le_u4)(pw > th), one, -one);
+      const le_f4 h1 = blep(th, dt) * 0.5f;
+      const le_f4 y = (h1 + h1) + naive;
+      const le_f4 h2 = blep(wrap01(th - pw), dt) * 0.5f;
       return y - (h2 + h2);
     }
     case WAVE_PULSE: {
-      const float sc = clampf(s, 0.0f, 1.0f);
-      const float k = (sc * 10.0f) + 1.0f;
-      const float x = th * k;
-      float win = 1.0f;
-      if (x > 1.0f) {
-        const float a = 1.0f - ((x + -1.0f) / (k + -1.0f));
-        win = a * a;
-      }
-      const float f = frac_tr(x, NULL);
-      const float w = (sc * f32(0x3f4a3d71)) + f32(0x3e4ccccd);
-      const float naive = w > f ? 1.0f : -1.0f;
-      const float ra = blep(f, dt);
-      const float y = naive + ((ra * 0.5f) + (ra * 0.5f));
-      const float rb = blep(wrap01(f - w), dt);
-      const float pulse = y - ((rb * 0.5f) + (rb * 0.5f));
-      const float a = (1.0f - sc) * ((pulse + 1.0f) * 0.5f);
-      const float qv = w > f ? ((((f / w) * 0.5f) * 4.0f) + -3.0f) : -3.0f;
-      const float z = 1.0f - fabsf(2.0f - fabsf(qv));
-      const float bump = sin7(z * f32(0x3fc90fdb));
-      float m = a + (sc * bump);
+      const le_f4 sc = clamp4(s, 0.0f, 1.0f);
+      const le_f4 k = (sc * 10.0f) + 1.0f;
+      const le_f4 x = th * k;
+      const le_f4 away = 1.0f - ((x + -1.0f) / (k + -1.0f));
+      const le_f4 win = le_f4_pick((le_u4)(x > 1.0f), away * away, one);
+      const le_f4 f = frac_tr(x);
+      const le_f4 w = (sc * f32(0x3f4a3d71)) + f32(0x3e4ccccd);
+      const le_u4 high = (le_u4)(w > f);
+      const le_f4 naive = le_f4_pick(high, one, -one);
+      const le_f4 ra = blep(f, dt);
+      const le_f4 y = naive + ((ra * 0.5f) + (ra * 0.5f));
+      const le_f4 rb = blep(wrap01(f - w), dt);
+      const le_f4 pulse = y - ((rb * 0.5f) + (rb * 0.5f));
+      const le_f4 a = (1.0f - sc) * ((pulse + 1.0f) * 0.5f);
+      const le_f4 qv =
+          le_f4_pick(high, (((f / w) * 0.5f) * 4.0f) + -3.0f, le_f4_set1(-3.0f));
+      const le_f4 z = 1.0f - le_f4_abs(2.0f - le_f4_abs(qv));
+      const le_f4 bump = sin7x4(z * f32(0x3fc90fdb));
+      le_f4 m = a + (sc * bump);
       m = win * m;
       return (m + m) + -1.0f;
     }
     case WAVE_SINE: {
-      const float g = (clampf(s, 0.0f, 1.0f) * 4.0f) + 1.0f;
-      const float x = 0.5f - th;
-      const float a = fabsf(x);
-      const float s0 = copysign_f((a * (0.5f - a)) * 16.0f, x);
-      const float m = fabsf(s0) * g;
-      float fl;
-      (void)frac_tr(m * 0.5f, &fl);
-      float m2 = m - (fl + fl);
-      if (m2 >= 1.0f) m2 = 2.0f - m2;
-      return copysign_f(m2, x);
+      const le_f4 g = (clamp4(s, 0.0f, 1.0f) * 4.0f) + 1.0f;
+      const le_f4 x = 0.5f - th;
+      const le_f4 a = le_f4_abs(x);
+      const le_f4 s0 = le_f4_copysign((a * (0.5f - a)) * 16.0f, x);
+      const le_f4 m = le_f4_abs(s0) * g;
+      const le_f4 fl = floor_tr(m * 0.5f);
+      le_f4 m2 = m - (fl + fl);
+      m2 = le_f4_pick((le_u4)(m2 >= 1.0f), 2.0f - m2, m2);
+      return le_f4_copysign(m2, x);
     }
     case WAVE_SATURATED: {
-      const float sp = s + 0.25f;
-      const float tri = triangle(th);
-      const float y = clampf(sp * tri, -0.25f, 0.25f);
-      const float x = 0.5f - y;
-      const float a = fabsf(0.5f - y);
-      const float v = copysign_f((a * (0.5f - a)) * 16.0f, x);
+      const le_f4 sp = s + 0.25f;
+      const le_f4 tri = triangle(th);
+      const le_f4 y = clamp4(sp * tri, -0.25f, 0.25f);
+      const le_f4 x = 0.5f - y;
+      const le_f4 a = le_f4_abs(0.5f - y);
+      const le_f4 v = le_f4_copysign((a * (0.5f - a)) * 16.0f, x);
       return (v + -1.5f) * f32(0x3f266666);
     }
-    default: return 0.0f;
+    default: return le_f4_set1(0.0f);
   }
 }
 
 /* Advances an oscillator's phase and returns the phase to read this
  * sample (the one before the step, the last offset added). */
-static float osc_phase(le_drift_lane* l, int32_t i, float inc, float off,
-                       float* inc_eff) {
-  const float ph_old = l->ph[i], off_old = l->off[i];
-  const float ic = clampf(inc, f32(0xbefffffc), f32(0x3efffffc));
-  float p = ic + ph_old;
-  if (p >= 1.0f) p = p + -1.0f;
-  l->ph[i] = p;
+static inline le_f4 osc_phase(lanes4* l, int32_t i, le_f4 inc, le_f4 off, le_f4* inc_eff) {
+  const le_f4 ph_old = l->ph[i], off_old = l->off[i];
+  const le_f4 ic = clamp4(inc, f32(0xbefffffc), f32(0x3efffffc));
+  const le_f4 p = ic + ph_old;
+  l->ph[i] = le_f4_pick((le_u4)(p >= 1.0f), p + -1.0f, p);
   l->inc[i] = ic;
   *inc_eff = i == 0 ? (inc + off) - off_old : (off + inc) - off_old;
   l->off[i] = off;
-  float t = ph_old + off_old;
-  if (t >= 1.0f) t = t + -1.0f;
-  if (t < 0.0f) t = t + 1.0f;
-  if (t == 1.0f) t = f32(0x3f7ffffe);
+  le_f4 t = ph_old + off_old;
+  t = le_f4_pick((le_u4)(t >= 1.0f), t + -1.0f, t);
+  t = le_f4_pick((le_u4)(t < 0.0f), t + 1.0f, t);
+  return le_f4_pick((le_u4)(t == 1.0f), le_f4_set1(f32(0x3f7ffffe)), t);
+}
+
+/* The high-pass's coefficients at a cutoff. */
+typedef struct hp_coef {
+  le_f4 g, gk, a1;
+} hp_coef;
+
+#define HP_KD f32(0x3f2e2650)
+
+static inline hp_coef hp_coefficients(le_f4 hz, float rate) {
+  const le_f4 fh = clamp4(hz, 20.0f, 20000.0f);
+  const le_f4 w = le_f4_min((fh * f32(0x40c90fdb)) / rate, le_f4_set1(f32(0x40488f2d)));
+  const le_f4 t = tan_half(w);
+  hp_coef o;
+  o.g = (t + t) * 0.5f;
+  o.gk = o.g + HP_KD;
+  o.a1 = o.g / ((o.g * o.gk) + 1.0f);
+  return o;
+}
+
+/* What a block's samples share: the settings a render holds still. */
+typedef struct tick_set {
+  float glide;
+  int lfo_ratio, cyc_ratio;
+  int hp_moves; /* the matrix reaches the high-pass */
+  float range[LE_DRIFT_SOURCES];
+  hp_coef hp; /* where nothing moves it */
+} tick_set;
+
+static tick_set tick_settings(const le_drift* d) {
+  const le_drift_config* c = &d->c;
+  tick_set t;
+  t.glide = d->glide_on ? c->glide_k : 1.0f;
+  t.lfo_ratio = c->lfo_mode == RATE_RATIO;
+  t.cyc_ratio = c->cycling && c->cyc_mode == RATE_RATIO;
+  memcpy(t.range, kPitchRange, sizeof t.range);
+  if (t.lfo_ratio) t.range[LE_DRIFT_SRC_LFO] = 0.0f;
+  if (t.cyc_ratio) t.range[LE_DRIFT_SRC_ENV2] = 0.0f;
+  t.hp_moves = 0;
+  for (int32_t j = 0; j < 3; ++j) t.hp_moves |= c->mtx_tgt[j] == LE_DRIFT_TGT_HP_FREQ;
+  t.hp = hp_coefficients(le_f4_set1(c->hp_hz), d->rate);
   return t;
 }
 
 /* One sample of a block's four lanes. */
-static void block_tick(le_drift* d, le_drift_block* blk, float* out) {
+static inline le_f4 block_tick(const le_drift* d, const tick_set* set, lanes4* l) {
   const le_drift_config* c = &d->c;
-  const float glide = d->glide_on ? c->glide_k : 1.0f;
-  const int lfo_ratio = c->lfo_mode == RATE_RATIO;
-  const int cyc_ratio = c->cycling && c->cyc_mode == RATE_RATIO;
-  float range[LE_DRIFT_SOURCES];
-  memcpy(range, kPitchRange, sizeof range);
-  if (lfo_ratio) range[LE_DRIFT_SRC_LFO] = 0.0f;
-  if (cyc_ratio) range[LE_DRIFT_SRC_ENV2] = 0.0f;
-  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
-    le_drift_lane* l = &blk->lane[k];
-    l->started = 0;
+  const float glide = set->glide;
+  const le_f4 zero = le_f4_set1(0.0f), one = le_f4_set1(1.0f);
 
-    /* pitch: the glide in hertz and in semitones, then the phase step */
-    l->hz_glide = ((1.0f - glide) * l->hz_glide) + (glide * l->hz_target);
-    l->note_glide = ((1.0f - glide) * l->note_glide) + (glide * l->note_target);
-    l->note_inc = c->transpose_ratio * (l->bend * (l->hz_glide / d->rate));
+  /* pitch: the glide in hertz and in semitones, then the phase step */
+  l->hz_glide = ((1.0f - glide) * l->hz_glide) + (glide * l->hz_target);
+  l->note_glide = ((1.0f - glide) * l->note_glide) + (glide * l->note_target);
+  l->note_inc = c->transpose_ratio * (l->bend * (l->hz_glide / d->rate));
 
-    /* envelopes, or the cycling envelope as Env 2 */
-    envelope_tick(l, c, 0);
-    float env2;
-    if (c->cycling) {
-      l->env_gate[1] = 1.0f * l->gate;
-      env2 = cycling_shape(l->cyc_ph, c->cyc_mid, c->cyc_hold);
-    } else {
-      envelope_tick(l, c, 1);
-      env2 = l->env[1];
-    }
-    const float vel = ramp_tick(&l->vel);
-    const float pres = ramp_tick(&l->pressure);
-    const float slide = ramp_tick(&l->slide);
-
-    /* the sources, the LFO first (its own gain reads them with the LFO at
-     * 0) */
-    float raw[LE_DRIFT_SOURCES] = {l->env[0], env2, 0.0f, l->key, vel, d->mod, pres, slide};
-    const float shape_v = lfo_shape(l, c->lfo_shape, l->lfo_ph);
-    const float lfo = shape_v * (c->lfo_amount * gain_mod(c->lfo_mod_amount,
-                                                          fmaxf(raw[c->lfo_mod_src], 0.0f)));
-    raw[LE_DRIFT_SRC_LFO] = lfo;
-    float bi[LE_DRIFT_SOURCES], uni[LE_DRIFT_SOURCES];
-    memcpy(bi, raw, sizeof bi);
-    memcpy(uni, raw, sizeof uni);
-    bi[LE_DRIFT_SRC_VELOCITY] = vel + f32(0xbf010204);
-    if (c->lfo_shape != 7 && c->lfo_shape != 8) uni[LE_DRIFT_SRC_LFO] = fmaxf((lfo + 1.0f) * 0.5f, 0.0f);
-    uni[LE_DRIFT_SRC_KEY] = fmaxf(l->key, 0.0f);
-
-    /* the modulation */
-    const float pm = ((bi[c->pm_src[0]] * c->pm_amt[0]) * range[c->pm_src[0]]) +
-                     ((bi[c->pm_src[1]] * c->pm_amt[1]) * range[c->pm_src[1]]);
-    const float m_pitch = exp2a(pm);
-    float phase = 0.0f;
-    {
-      float lf[2] = {0.0f, 0.0f}, en[2] = {0.0f, 0.0f};
-      for (int32_t j = 0; j < 2; ++j) {
-        if (lfo_ratio && c->pm_src[j] == LE_DRIFT_SRC_LFO) lf[j] = bi[LE_DRIFT_SRC_LFO] * c->pm_amt[j];
-        if (cyc_ratio && c->pm_src[j] == LE_DRIFT_SRC_ENV2) {
-          const float e = bi[LE_DRIFT_SRC_ENV2] + -0.5f;
-          en[j] = c->pm_amt[j] * (e + e);
-        }
-      }
-      phase = ((lf[0] + lf[1]) + en[0]) + en[1];
-    }
-    float g1 = 1.0f, g2 = 1.0f, gn = 1.0f, gv = 1.0f;
-    float sh = raw[c->shape_src] * c->shape_mod;
-    float lp = (bi[c->fm_src[0]] * c->fm_amt[0]) + (bi[c->fm_src[1]] * c->fm_amt[1]);
-    float res = 0.0f, hp = 0.0f, det = 0.0f, lr = 0.0f, cr = 0.0f;
-    for (int32_t j = 0; j < 3; ++j) {
-      const int32_t src = c->mtx_src[j];
-      const float a = c->mtx_amt[j];
-      switch (c->mtx_tgt[j]) {
-        case LE_DRIFT_TGT_OSC1_GAIN: g1 = g1 * gain_mod(a, uni[src]); break;
-        case LE_DRIFT_TGT_OSC2_GAIN: g2 = g2 * gain_mod(a, uni[src]); break;
-        case LE_DRIFT_TGT_NOISE_GAIN: gn = gn * gain_mod(a, uni[src]); break;
-        case LE_DRIFT_TGT_MAIN_VOLUME: gv = gv * gain_mod(a, uni[src]); break;
-        case LE_DRIFT_TGT_OSC1_SHAPE: sh = sh + bi[src] * a; break;
-        case LE_DRIFT_TGT_LP_FREQ: lp = lp + bi[src] * a; break;
-        case LE_DRIFT_TGT_LP_RES: res = res + bi[src] * a; break;
-        case LE_DRIFT_TGT_HP_FREQ: hp = hp + bi[src] * a; break;
-        case LE_DRIFT_TGT_OSC2_DETUNE: det = det + raw[src] * a; break;
-        case LE_DRIFT_TGT_LFO_RATE: lr = lr + raw[src] * a; break;
-        case LE_DRIFT_TGT_CYC_RATE: cr = cr + raw[src] * a; break;
-        default: break;
-      }
-    }
-    const float m_lp = exp2a(lp * 10.0f);
-    const float m_hp = exp2a(hp * 10.0f);
-    const float m_det = exp2a(det);
-    const float m_amp = (raw[LE_DRIFT_SRC_ENV1] * ((1.0f - c->vol_vel) + (raw[LE_DRIFT_SRC_VELOCITY] * c->vol_vel))) * gv;
-    l->lfo_rate_mod = exp2a(lr * 4.0f);
-    l->cyc_rate_mod = exp2a(cr * 4.0f);
-
-    /* the LFO and the cycling envelope advance */
-    l->lfo_ph = lfo_advance(l->lfo_ph,
-                            lfo_ratio ? (c->lfo_ratio * l->note_inc) * l->lfo_rate_mod
-                                      : c->lfo_step * l->lfo_rate_mod,
-                            &l->lfo_inc);
-    if (c->cycling) {
-      l->cyc_ph = lfo_advance(l->cyc_ph,
-                              c->cyc_mode == RATE_RATIO ? (c->cyc_ratio * l->note_inc) * l->cyc_rate_mod
-                                                        : c->cyc_step * l->cyc_rate_mod,
-                              &l->cyc_inc);
-    }
-
-    /* oscillators */
-    const float base = m_pitch * l->note_inc;
-    const float shape1 = c->shape + sh;
-    const float off = clampf(phase, f32(0xbf7ffffe), f32(0x3f7ffffe));
-    const float inc1 = (base * c->osc1_ratio) * l->ratio1;
-    const float inc2 = base * ((c->osc2_ratio * l->ratio2) * m_det);
-    float eff1, eff2;
-    const float th1 = osc_phase(l, 0, inc1, off, &eff1);
-    const float th2 = osc_phase(l, 1, inc2, off, &eff2);
-
-    /* noise: two steps, a Gaussian */
-    const uint32_t r1 = xorshift2(&l->nz_x, &l->nz_y);
-    const uint32_t r2 = xorshift2(&l->nz_x, &l->nz_y);
-    const float noise = gaussian(uniform(r1), uniform(r2));
-
-    /* the mixer */
-    const float ga = (c->on1 ? g1 : 0.0f) * c->gain1;
-    const float gb = (c->on2 ? g2 : 0.0f) * c->gain2;
-    /* with the noise switched off its modulation is skipped, not its
-     * signal: the floor in gain_noise keeps it audible */
-    const float gc = (c->on_noise ? gn : 1.0f) * c->gain_noise;
-    const float o2 = gb * oscillator(c->osc2, th2, 0.0f, eff2);
-    const float o1 = ga * oscillator(c->osc1, th1, shape1, eff1);
-    const float nz = noise * gc;
-    const float sum_f = ((c->thru1 ? o1 : 0.0f) + (c->thru2 ? o2 : 0.0f)) + (c->thru_noise ? nz : 0.0f);
-    const float sum = (o1 + o2) + nz;
-    const float bypass = (sum - sum_f) * f32(0x3e034ae2);
-    const float x = clampf(sum_f, f32(0xbfcccccd), f32(0x3f4ccccd)) * 0.25f;
-
-    /* the low-pass */
-    const float fc = clampf((c->lp_hz * l->cut) * m_lp, 10.0f, 20000.0f);
-    const float rs = clampf(c->res + res, 0.0f, f32(0x3fa66666));
-    l->lp_fc = fc;
-    l->lp_res = rs;
-    float y;
-    if (c->filter_type == 0) {
-      f1_coef o;
-      f1_coefficients(&o, 2.5f, fc, rs, f32(0x3dcccccd), d->rate);
-      y = f1_process(l, &o, x) * f32(0x3ea1e89b);
-    } else {
-      const ms2_setup* s = &c->ms2;
-      ms2_coef o[2];
-      ms2_coefficients(o, s, fc, rs);
-      const float y1 = ms2_section(&l->ms2[0], &o[0], s, x * 3.0f);
-      y = ms2_section(&l->ms2[1], &o[1], s, y1) * f32(0x3e638e39);
-    }
-
-    /* the high-pass */
-    {
-      const float fh = clampf(c->hp_hz * m_hp, 20.0f, 20000.0f);
-      const float w = fminf((fh * f32(0x40c90fdb)) / d->rate, f32(0x40488f2d));
-      const float t = tan_half(w);
-      const float g = (t + t) * 0.5f;
-      const float kd = f32(0x3f2e2650);
-      const float gk = g + kd;
-      const float a1 = g / ((g * gk) + 1.0f);
-      const float s1 = l->hp[0], s2 = l->hp[1];
-      const float dlt = y - s2;
-      const float bp = (dlt - s1 * gk) * a1;
-      const float lo = (s1 + dlt * g) * a1;
-      const float band = s1 + bp;
-      const float low = s2 + lo;
-      l->hp[0] = s1 + (bp + bp);
-      l->hp[1] = s2 + (lo + lo);
-      y = (y - band * kd) - low;
-    }
-
-    /* the voice's output */
-    float v = clampf(bypass + y, -c->limit, c->limit);
-    v = v * m_amp;
-    v = v * l->note_gain;
-    out[k] = v * f32(0x404a629c);
+  /* envelopes, or the cycling envelope as Env 2 */
+  envelope_tick(l, c, 0);
+  le_f4 env2;
+  if (c->cycling) {
+    l->env_gate[1] = 1.0f * l->gate;
+    env2 = cycling_shape(l->cyc_ph, c->cyc_mid, c->cyc_hold);
+  } else {
+    envelope_tick(l, c, 1);
+    env2 = l->env[1];
   }
+  const le_f4 vel = ramp_tick(&l->vel);
+  const le_f4 pres = ramp_tick(&l->pressure);
+  const le_f4 slide = ramp_tick(&l->slide);
+
+  /* the sources, the LFO first (its own gain reads them with the LFO at
+   * 0) */
+  le_f4 raw[LE_DRIFT_SOURCES] = {l->env[0], env2, zero, l->key, vel, le_f4_set1(d->mod), pres,
+                                 slide};
+  const le_f4 shape_v = lfo_shape(l, c->lfo_shape);
+  const le_f4 lfo = shape_v * (c->lfo_amount *
+                               gain_mod(c->lfo_mod_amount, le_f4_max(raw[c->lfo_mod_src], zero)));
+  raw[LE_DRIFT_SRC_LFO] = lfo;
+  le_f4 bi[LE_DRIFT_SOURCES], uni[LE_DRIFT_SOURCES];
+  memcpy(bi, raw, sizeof bi);
+  memcpy(uni, raw, sizeof uni);
+  bi[LE_DRIFT_SRC_VELOCITY] = vel + f32(0xbf010204);
+  if (c->lfo_shape != 7 && c->lfo_shape != 8) {
+    uni[LE_DRIFT_SRC_LFO] = le_f4_max((lfo + 1.0f) * 0.5f, zero);
+  }
+  uni[LE_DRIFT_SRC_KEY] = le_f4_max(l->key, zero);
+
+  /* the modulation */
+  const le_f4 pm = ((bi[c->pm_src[0]] * c->pm_amt[0]) * set->range[c->pm_src[0]]) +
+                   ((bi[c->pm_src[1]] * c->pm_amt[1]) * set->range[c->pm_src[1]]);
+  const le_f4 m_pitch = exp2a4(pm);
+  le_f4 phase;
+  {
+    le_f4 lf[2] = {zero, zero}, en[2] = {zero, zero};
+    for (int32_t j = 0; j < 2; ++j) {
+      if (set->lfo_ratio && c->pm_src[j] == LE_DRIFT_SRC_LFO) {
+        lf[j] = bi[LE_DRIFT_SRC_LFO] * c->pm_amt[j];
+      }
+      if (set->cyc_ratio && c->pm_src[j] == LE_DRIFT_SRC_ENV2) {
+        const le_f4 e = bi[LE_DRIFT_SRC_ENV2] + -0.5f;
+        en[j] = c->pm_amt[j] * (e + e);
+      }
+    }
+    phase = ((lf[0] + lf[1]) + en[0]) + en[1];
+  }
+  le_f4 g1 = one, g2 = one, gn = one, gv = one;
+  le_f4 sh = raw[c->shape_src] * c->shape_mod;
+  le_f4 lp = (bi[c->fm_src[0]] * c->fm_amt[0]) + (bi[c->fm_src[1]] * c->fm_amt[1]);
+  le_f4 res = zero, hp = zero, det = zero, lr = zero, cr = zero;
+  for (int32_t j = 0; j < 3; ++j) {
+    const int32_t src = c->mtx_src[j];
+    const float a = c->mtx_amt[j];
+    switch (c->mtx_tgt[j]) {
+      case LE_DRIFT_TGT_OSC1_GAIN: g1 = g1 * gain_mod(a, uni[src]); break;
+      case LE_DRIFT_TGT_OSC2_GAIN: g2 = g2 * gain_mod(a, uni[src]); break;
+      case LE_DRIFT_TGT_NOISE_GAIN: gn = gn * gain_mod(a, uni[src]); break;
+      case LE_DRIFT_TGT_MAIN_VOLUME: gv = gv * gain_mod(a, uni[src]); break;
+      case LE_DRIFT_TGT_OSC1_SHAPE: sh = sh + bi[src] * a; break;
+      case LE_DRIFT_TGT_LP_FREQ: lp = lp + bi[src] * a; break;
+      case LE_DRIFT_TGT_LP_RES: res = res + bi[src] * a; break;
+      case LE_DRIFT_TGT_HP_FREQ: hp = hp + bi[src] * a; break;
+      case LE_DRIFT_TGT_OSC2_DETUNE: det = det + raw[src] * a; break;
+      case LE_DRIFT_TGT_LFO_RATE: lr = lr + raw[src] * a; break;
+      case LE_DRIFT_TGT_CYC_RATE: cr = cr + raw[src] * a; break;
+      default: break;
+    }
+  }
+  const le_f4 m_lp = exp2a4(lp * 10.0f);
+  const le_f4 m_det = exp2a4(det);
+  const le_f4 m_amp = (raw[LE_DRIFT_SRC_ENV1] *
+                       ((1.0f - c->vol_vel) + (raw[LE_DRIFT_SRC_VELOCITY] * c->vol_vel))) * gv;
+  l->lfo_rate_mod = exp2a4(lr * 4.0f);
+  l->cyc_rate_mod = exp2a4(cr * 4.0f);
+
+  /* the LFO and the cycling envelope advance */
+  l->lfo_ph = lfo_advance(l->lfo_ph,
+                          set->lfo_ratio ? (c->lfo_ratio * l->note_inc) * l->lfo_rate_mod
+                                         : c->lfo_step * l->lfo_rate_mod,
+                          &l->lfo_inc);
+  if (c->cycling) {
+    l->cyc_ph = lfo_advance(l->cyc_ph,
+                            set->cyc_ratio ? (c->cyc_ratio * l->note_inc) * l->cyc_rate_mod
+                                           : c->cyc_step * l->cyc_rate_mod,
+                            &l->cyc_inc);
+  }
+
+  /* oscillators */
+  const le_f4 base = m_pitch * l->note_inc;
+  const le_f4 shape1 = c->shape + sh;
+  const le_f4 off = clamp4(phase, f32(0xbf7ffffe), f32(0x3f7ffffe));
+  const le_f4 inc1 = (base * c->osc1_ratio) * l->ratio1;
+  const le_f4 inc2 = base * ((c->osc2_ratio * l->ratio2) * m_det);
+  le_f4 eff1, eff2;
+  const le_f4 th1 = osc_phase(l, 0, inc1, off, &eff1);
+  const le_f4 th2 = osc_phase(l, 1, inc2, off, &eff2);
+
+  /* noise: two steps, a Gaussian */
+  const le_u4 r1 = xorshift2(&l->nz_x, &l->nz_y);
+  const le_u4 r2 = xorshift2(&l->nz_x, &l->nz_y);
+  const le_f4 noise = gaussian(uniform(r1), uniform(r2));
+
+  /* the mixer; an oscillator switched off is not worked out */
+  const le_f4 ga = g1 * c->gain1;
+  const le_f4 gb = g2 * c->gain2;
+  /* with the noise switched off its modulation is skipped, not its
+   * signal: the floor in gain_noise keeps it audible */
+  const le_f4 gc = (c->on_noise ? gn : one) * c->gain_noise;
+  const le_f4 o2 = c->on2 ? gb * oscillator(c->osc2, th2, zero, eff2) : zero;
+  const le_f4 o1 = c->on1 ? ga * oscillator(c->osc1, th1, shape1, eff1) : zero;
+  const le_f4 nz = noise * gc;
+  const le_f4 sum_f =
+      ((c->thru1 ? o1 : zero) + (c->thru2 ? o2 : zero)) + (c->thru_noise ? nz : zero);
+  const le_f4 sum = (o1 + o2) + nz;
+  const le_f4 bypass = (sum - sum_f) * f32(0x3e034ae2);
+  const le_f4 x = clamp4(sum_f, f32(0xbfcccccd), f32(0x3f4ccccd)) * 0.25f;
+
+  /* the low-pass */
+  const le_f4 fc = clamp4((c->lp_hz * l->cut) * m_lp, 10.0f, 20000.0f);
+  const le_f4 rs = clamp4(c->res + res, 0.0f, f32(0x3fa66666));
+  l->lp_fc = fc;
+  l->lp_res = rs;
+  le_f4 y;
+  if (c->filter_type == 0) {
+    f1_coef o;
+    f1_coefficients(&o, 2.5f, fc, rs, f32(0x3dcccccd), d->rate);
+    y = f1_process(l, &o, x) * f32(0x3ea1e89b);
+  } else {
+    const ms2_setup* s = &c->ms2;
+    ms2_coef o[2];
+    ms2_coefficients(o, s, fc, rs);
+    const le_f4 y1 = ms2_section(&l->ms2[0], &o[0], s, x * 3.0f);
+    y = ms2_section(&l->ms2[1], &o[1], s, y1) * f32(0x3e638e39);
+  }
+
+  /* the high-pass */
+  {
+    const hp_coef o =
+        set->hp_moves ? hp_coefficients(c->hp_hz * exp2a4(hp * 10.0f), d->rate) : set->hp;
+    const le_f4 s1 = l->hp[0], s2 = l->hp[1];
+    const le_f4 dlt = y - s2;
+    const le_f4 bp = (dlt - s1 * o.gk) * o.a1;
+    const le_f4 lo = (s1 + dlt * o.g) * o.a1;
+    const le_f4 band = s1 + bp;
+    const le_f4 low = s2 + lo;
+    l->hp[0] = s1 + (bp + bp);
+    l->hp[1] = s2 + (lo + lo);
+    y = (y - band * HP_KD) - low;
+  }
+
+  /* the voice's output */
+  le_f4 v = clamp4(bypass + y, -c->limit, c->limit);
+  v = v * m_amp;
+  v = v * l->note_gain;
+  return v * f32(0x404a629c);
 }
 
 /* An idle block: only the LFO phases run. */
-static void block_idle(le_drift* d, le_drift_block* blk) {
+static void block_idle(const le_drift* d, le_drift_block* blk, int32_t frames) {
   const le_drift_config* c = &d->c;
+  le_drift_lane* l = blk->lane;
+  le_f4 ph = {l[0].lfo_ph, l[1].lfo_ph, l[2].lfo_ph, l[3].lfo_ph};
+  const le_f4 rate = {l[0].lfo_rate_mod, l[1].lfo_rate_mod, l[2].lfo_rate_mod, l[3].lfo_rate_mod};
+  const le_f4 note = {l[0].note_inc, l[1].note_inc, l[2].note_inc, l[3].note_inc};
+  const le_f4 step =
+      (c->lfo_mode == RATE_RATIO ? c->lfo_ratio * note : le_f4_set1(c->lfo_step)) * rate;
+  le_f4 inc = step;
+  for (int32_t i = 0; i < frames; ++i) ph = lfo_advance(ph, step, &inc);
   for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
-    le_drift_lane* l = &blk->lane[k];
-    const float step = c->lfo_mode == RATE_RATIO ? c->lfo_ratio * l->note_inc : c->lfo_step;
-    l->lfo_ph = lfo_advance(l->lfo_ph, step * l->lfo_rate_mod, &l->lfo_inc);
+    l[k].lfo_ph = ph[k];
+    l[k].lfo_inc = inc[k];
   }
 }
 
-/* A block's sample, and the notes waiting on its lanes. */
-static void block_run(le_drift* d, le_drift_block* blk, float* out) {
-  if (!block_active(blk)) {
-    block_idle(d, blk);
-    out[0] = out[1] = out[2] = out[3] = 0.0f;
-    return;
-  }
-  block_tick(d, blk, out);
-  for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
-    le_drift_lane* l = &blk->lane[k];
-    if (l->pending && l->env[0] <= f32(0x3a83126f) && l->env_stage[0] == 0.0f) {
-      l->pending = 0;
-      note_start(d, blk, k, l->pending_note, l->pending_vel);
+/* `frames` samples of a block, and the notes waiting on its lanes. Returns
+ * how many it sounded for: past them it is idle, and `out` is not set. */
+static int32_t block_run(le_drift* d, const tick_set* set, le_drift_block* blk, le_f4* out,
+                         int32_t frames) {
+  int32_t i = 0;
+  if (block_active(blk)) {
+    lanes4 l;
+    lanes_load(&l, blk);
+    for (; i < frames; ++i) {
+      const le_u4 quiet = (le_u4)(l.env[0] <= f32(0x3a83126f)) & (le_u4)(l.env_stage[0] == 0.0f);
+      if (!le_u4_any(~(quiet & (le_u4)(l.gate == 0.0f)))) break;
+      out[i] = block_tick(d, set, &l);
+      const le_u4 due = ~(le_u4)(l.pending == 0u) & (le_u4)(l.env[0] <= f32(0x3a83126f)) &
+                        (le_u4)(l.env_stage[0] == 0.0f);
+      if (!le_u4_any(due)) continue;
+      lanes_store(blk, &l);
+      for (int32_t k = 0; k < LE_DRIFT_LANES; ++k) {
+        if (!due[k]) continue;
+        blk->lane[k].pending = 0;
+        note_start(d, blk, k, blk->lane[k].pending_note, blk->lane[k].pending_vel);
+      }
+      lanes_load(&l, blk);
     }
+    lanes_store(blk, &l);
   }
+  if (i < frames) block_idle(d, blk, frames - i);
+  return i;
 }
-
 
 /* ---- applying the parameters ---- */
 
@@ -2361,57 +2482,60 @@ void le_drift_set_voice_limit(le_drift* d, int32_t limit) {
 
 /* ---- rendering ---- */
 
-/* One sample of every voice, summed by the voice mode. */
-static void mode_tick(le_drift* d, float* out_l, float* out_r) {
-  float out[LE_DRIFT_LANES];
+/* Up to a chunk of every voice, summed by the voice mode. */
+static void chunk_render(le_drift* d, float* left, float* right, int32_t frames) {
+  const tick_set set = tick_settings(d);
+  const float g = d->c.volume;
+  const le_f4 zero = le_f4_set1(0.0f);
+  le_f4 out[LE_DRIFT_CHUNK];
   if (d->mode == MODE_MONO) {
-    block_run(d, &d->blocks[0], out);
-    float s[4];
-    for (int32_t k = 0; k < 4; ++k) s[k] = d->mono_gain[k] * out[k];
-    *out_l = *out_r = (s[0] + s[1]) + (s[2] + s[3]);
+    const le_f4 gain = le_f4_load(d->mono_gain);
+    const int32_t n = block_run(d, &set, &d->blocks[0], out, frames);
+    for (int32_t i = 0; i < frames; ++i) {
+      const le_f4 s = gain * (i < n ? out[i] : zero);
+      left[i] = right[i] = ((s[0] + s[1]) + (s[2] + s[3])) * g;
+    }
     return;
   }
-  float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  le_f4 acc[LE_DRIFT_CHUNK];
+  for (int32_t i = 0; i < frames; ++i) acc[i] = zero;
   for (int32_t b = 0; b < LE_DRIFT_BLOCKS; ++b) {
-    block_run(d, &d->blocks[b], out);
-    for (int32_t k = 0; k < 4; ++k) acc[k] = acc[k] + out[k];
+    const int32_t n = block_run(d, &set, &d->blocks[b], out, frames);
+    for (int32_t i = 0; i < n; ++i) acc[i] = acc[i] + out[i];
   }
-  if (d->mode == MODE_STEREO) {
-    const float even = acc[0] + acc[2];
-    const float odd = acc[1] + acc[3];
-    const float mid = (even + odd) * 0.5f;
-    const float side = ((even - odd) * 0.5f) * d->spread;
-    *out_l = mid + side;
-    *out_r = mid - side;
-  } else if (d->mode == MODE_UNISON) {
+  for (int32_t i = 0; i < frames; ++i) {
+    const le_f4 a = acc[i];
     float l = 0.0f, r = 0.0f;
-    for (int32_t k = 0; k < 4; ++k) {
-      l = l + d->unison_gain[k][0] * acc[k];
-      r = r + d->unison_gain[k][1] * acc[k];
+    if (d->mode == MODE_STEREO) {
+      const float even = a[0] + a[2];
+      const float odd = a[1] + a[3];
+      const float mid = (even + odd) * 0.5f;
+      const float side = ((even - odd) * 0.5f) * d->spread;
+      l = mid + side;
+      r = mid - side;
+    } else if (d->mode == MODE_UNISON) {
+      for (int32_t k = 0; k < 4; ++k) {
+        l = l + d->unison_gain[k][0] * a[k];
+        r = r + d->unison_gain[k][1] * a[k];
+      }
+    } else {
+      l = r = (a[0] + a[1]) + (a[2] + a[3]);
     }
-    *out_l = l;
-    *out_r = r;
-  } else {
-    *out_l = *out_r = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+    left[i] = l * g;
+    right[i] = r * g;
   }
-}
-
-static void render_sample(le_drift* d, float* out_l, float* out_r) {
-  const float g = d->c.volume;
-  float l, r;
-  mode_tick(d, &l, &r);
-  *out_l = l * g;
-  *out_r = r * g;
 }
 
 void le_drift_render(le_drift* d, float* left, float* right, int32_t frames) {
   if (d == NULL) return;
-  for (int32_t i = 0; i < frames; ++i) {
+  for (int32_t i = 0; i < frames;) {
     if (d->chunk_left <= 0) {
       apply_values(d);
       d->chunk_left = LE_DRIFT_CHUNK;
     }
-    d->chunk_left--;
-    render_sample(d, &left[i], &right[i]);
+    const int32_t n = frames - i < d->chunk_left ? frames - i : d->chunk_left;
+    chunk_render(d, &left[i], &right[i], n);
+    d->chunk_left -= n;
+    i += n;
   }
 }

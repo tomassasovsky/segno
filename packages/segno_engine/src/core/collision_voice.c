@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "collision_math.h"
 #include "le_math.h"
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
@@ -22,15 +23,8 @@
 #endif
 #pragma STDC FP_CONTRACT OFF
 
-#define CL_K127 0x1.020408p-7f /* 1/127 rounded to float */
-#define CL_LN2 0.6931471805599453
-#define CL_INV_LN2 1.4426950408889634
-#define CL_PI_D 3.141592653589793
-#define CL_TINY 0x1.e39202p-74f /* 1e-22, an offset against denormals */
 /* Fixed settings, rounded to six figures as Live plays them: the
- * resonators' output scale (step 64 of 0.25..4: 1.0109756) and the mallet's
- * volume and noise route factors (step 84 of -3..3: 0.9685038). */
-#define CL_AMP 0x1.02cf96p+0f        /* 1.01098 */
+ * mallet's volume and noise route factors (step 84 of -3..3: 0.9685038). */
 #define CL_MALLET_MOD 0x1.efdfc2p-1f /* 0.968504 */
 
 enum { CL_VOICE_FREE = 0 };
@@ -170,20 +164,6 @@ float le_collision_clamp(int32_t param, float value) {
 
 /* ---- arithmetic ---- */
 
-/* 2^x: the fraction's e^(f ln 2) by a cubic, scaled by the integer
- * part. */
-static float cl_exp2(float x) {
-  float ip;
-  float f = modff(x, &ip);
-  if (f < 0.0f) {
-    ip += -1.0f;
-    f += 1.0f;
-  }
-  const float y = (float)((double)f * CL_LN2);
-  const float e = fmaf(y * y, fmaf(y, 0x1.99bb28p-3f, 0.5f), y + 1.0f);
-  return ldexpf(e, (int)ip);
-}
-
 /* The engine takes sine and cosine together where it calls sincos
  * (le_sincosf) and apart where it calls sinf and cosf (le_sinf, le_cosf);
  * the two can differ in the last bit. */
@@ -207,54 +187,6 @@ void le_collision_seed(le_collision* d, uint32_t seed) {
   d->rng = seed == 0 ? 123459876u : seed % 0x7fffffffu;
   construct_draws(d);
 }
-
-/* The knob curves on a 0..127 step m: whole steps (the mallet's and the
- * resonators' parameters) or fractional ones (the others). */
-static float cl_lin_i(float lo, float hi, int32_t m) {
-  const float u = m == 64 ? 0.5f : (float)m * CL_K127;
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_lin_f(float lo, float hi, float m) {
-  const float u = m >= 0x1.ffffccp+5f && m < 0x1.00001ap+6f ? 0.5f : m * CL_K127;
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_exp_i(float lo, float hi, int32_t m) {
-  const float r = hi / lo, l = le_logf(r);
-  const float u = (le_expf((float)m * (CL_K127 * l)) - 1.0f) / (r - 1.0f);
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_exp_f(float lo, float hi, float m) {
-  const float r = hi / lo, l = le_logf(r);
-  const float u = (le_expf((m * CL_K127) * l) - 1.0f) / (r - 1.0f);
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_sq_f(float lo, float hi, float m) {
-  const float a = m * CL_K127;
-  const float u = (int32_t)m == 64 ? 0.25f : a * a;
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_cube_i(float lo, float hi, int32_t m) {
-  const float a = (float)m * CL_K127;
-  const float u = m == 64 ? 0.125f : (a * a) * a;
-  return fmaf(hi - lo, u, lo);
-}
-static float cl_int_i(float lo, float hi, int32_t m) {
-  const int32_t span = (int32_t)(hi - lo);
-  if (m > span) m = span;
-  const float u = m == 64 ? 0.5f : (float)m * CL_K127;
-  return lo + (float)(int32_t)((double)(u * 127.0f) + 0.4);
-}
-
-/* A 0..1 knob's step; a bipolar knob's (0 at 64); a position's. */
-static float cl_m01(float v) {
-  v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-  return v <= 0.5f ? v * 128.0f : fmaf(v, 126.0f, 1.0f);
-}
-static float cl_mbi(float v) {
-  v = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
-  return v < 0.0f ? fmaf(v, 63.5f, 63.5f) : fmaf(v, 63.0f, 64.0f);
-}
-static float cl_mpos(float v) { return fmaf(v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v, 31.5f, 64.0f); }
 
 static void cl_ramp_to(le_collision_ramp* r, float target) {
   if (r->cur == target) {
@@ -490,7 +422,7 @@ static void grid_1d(le_collision_table* t, int32_t n) {
   const int32_t g = n + 2;
   for (int32_t k = 0; k < n; ++k) {
     for (int32_t j = 0; j < g; ++j) {
-      t->grid[k * g + j] = le_sinf((float)((double)(j * (k + 1)) * CL_PI_D * (1.0 / (double)(n | 1))));
+      t->grid[k * g + j] = cl_shape_1d(n, k, j);
     }
   }
   t->n = n;
@@ -498,10 +430,28 @@ static void grid_1d(le_collision_table* t, int32_t n) {
   t->two_d = 0;
 }
 
-/* A membrane's or plate's modes: of the grid of m and n, the n lowest, by
- * a stable exchange sort; their shapes sin(m pi i / (G - 1)) sin(n pi j /
+/* A membrane's or plate's shapes, sin(m pi i / (G - 1)) sin(n pi j /
  * (G - 1)) on G x G points. */
-static void grid_2d(le_collision_table* t, int32_t count, float a, int plate) {
+static void grid_2d(le_collision_table* t, const le_collision_modes* m) {
+  const int32_t g = m->points;
+  const double span = (double)(g - 1);
+  for (int32_t k = 0; k < m->n; ++k) {
+    for (int32_t i = 0; i < g; ++i) {
+      const double sx = le_sin((double)i * CL_PI_D * (double)m->across[k] * (1.0 / span));
+      for (int32_t j = 0; j < g; ++j) {
+        const double sy = le_sin((double)j * CL_PI_D * (double)m->up[k] * (1.0 / span));
+        t->grid[k * g * g + i * g + j] = (float)(sy * sx);
+      }
+    }
+  }
+  t->n = m->n;
+  t->g = g;
+  t->two_d = 1;
+}
+
+/* A membrane's or plate's modes: of the grid of m and n, the n lowest, by
+ * a stable exchange sort. */
+static void modes_2d(le_collision_modes* t, int32_t count, float a, int plate) {
   float ratio[200];
   int32_t mi[200], ni[200];
   int32_t s = (int32_t)sqrt((double)count);
@@ -544,27 +494,21 @@ static void grid_2d(le_collision_table* t, int32_t count, float a, int plate) {
       }
     }
   }
-  const int32_t g = s + 3;
-  const double span = (double)(s + 2);
   for (int32_t k = 0; k < count; ++k) {
     t->ratio[k] = ratio[k];
-    for (int32_t i = 0; i < g; ++i) {
-      const double sx = le_sin((double)i * CL_PI_D * (double)mi[k] * (1.0 / span));
-      for (int32_t j = 0; j < g; ++j) {
-        const double sy = le_sin((double)j * CL_PI_D * (double)ni[k] * (1.0 / span));
-        t->grid[k * g * g + i * g + j] = (float)(sy * sx);
-      }
-    }
+    t->across[k] = mi[k];
+    t->up[k] = ni[k];
   }
-  t->n = count;
-  t->g = g;
+  t->points = s + 3;
   t->two_d = 1;
 }
 
-static void build_table(le_collision_table* t, int32_t type, int32_t quality, float aspect) {
+void le_collision_choose(le_collision_modes* t, int32_t type, int32_t quality, float aspect) {
   static const int32_t kModes[4] = {4, 16, 30, 70};
   const int32_t n = quality >= 0 && quality < 4 ? kModes[quality] : 30;
-  t->type = type;
+  t->n = n;
+  t->points = n + 2;
+  t->two_d = 0;
   switch (type) {
     case 1: { /* beam */
       const float b0 = beam_root(0);
@@ -572,7 +516,6 @@ static void build_table(le_collision_table* t, int32_t type, int32_t quality, fl
         const float b = beam_root(k);
         t->ratio[k] = (b * b) / (b0 * b0);
       }
-      grid_1d(t, n);
       break;
     }
     case 2: { /* marimba */
@@ -581,18 +524,26 @@ static void build_table(le_collision_table* t, int32_t type, int32_t quality, fl
         const float b = marimba_root(k);
         t->ratio[k] = (b * b) / (b0 * b0);
       }
-      grid_1d(t, n);
       break;
     }
-    case 4: grid_2d(t, n, aspect, 0); break;
-    case 5: grid_2d(t, n, aspect, 1); break;
+    case 4: modes_2d(t, n, aspect, 0); break;
+    case 5: modes_2d(t, n, aspect, 1); break;
     case 6:
     case 7: t->n = 0; break; /* the waveguides */
     default: /* the string */
       for (int32_t k = 0; k < n; ++k) t->ratio[k] = (float)(k + 1);
-      grid_1d(t, n);
       break;
   }
+}
+
+static void build_table(le_collision_table* t, int32_t type, int32_t quality, float aspect) {
+  le_collision_modes m;
+  le_collision_choose(&m, type, quality, aspect);
+  t->type = type;
+  memcpy(t->ratio, m.ratio, sizeof(float) * (size_t)m.n);
+  if (m.n == 0) t->n = 0;
+  else if (m.two_d) grid_2d(t, &m);
+  else grid_1d(t, m.n);
 }
 
 /* ---- the segment envelope ---- */
@@ -695,35 +646,6 @@ static float lfo_random(le_collision* d) {
   return (x + x) + -1.0f;
 }
 
-/* The synced lengths in whole notes, in the order of Live's menu: its note
- * values from the longest down. */
-static float lfo_length(int32_t s) {
-  static const float kLen[22] = {8.0f,         6.0f,         4.0f,        3.0f,         2.0f,          1.5f,
-                                 1.0f,         0.75f,        0.5f,        0.375f,       1.0f / 3.0f,   0.3125f,
-                                 0.25f,        0.1875f,      1.0f / 6.0f, 0.125f,       1.0f / 12.0f,  0.0625f,
-                                 1.0f / 24.0f, 0.03125f,     1.0f / 48.0f, 0.015625f};
-  return kLen[s < 0 ? 0 : s > 21 ? 21 : s];
-}
-
-/* The waveforms at phase x: a quintic sine, then square, triangle, ramps,
- * sample and hold and random ramp. */
-static float lfo_shape(int32_t wave, float x, float rnd, float prev) {
-  switch (wave) {
-    case 0: {
-      const float a = x * 0x1.860868p+2f, f = x * x;
-      const float b = f * 0x1.e78a82p+6f;
-      const float c = fmaf(f, -0x1.860868p+5f, -0x1.55475cp+6f);
-      return fmaf(fmaf(c, x, b), f, fmaf(a, x, a));
-    }
-    case 1: return 0.5f > x ? -1.0f : 1.0f;
-    case 2: return 0.5f > x ? (x + x) / 0.5f + -1.0f : ((0.5f - x) + (0.5f - x)) / 0.5f + 1.0f;
-    case 3: return (x + x) + -1.0f;
-    case 4: return 1.0f - (x + x);
-    case 5: return rnd;
-    default: return fmaf(rnd - prev, x, prev);
-  }
-}
-
 static void lfo_run(le_collision* d, le_collision_voice* v, int32_t l, int32_t n) {
   le_collision_lfo* o = &v->lfo[l];
   const float* p = d->p;
@@ -737,7 +659,7 @@ static void lfo_run(le_collision* d, le_collision_voice* v, int32_t l, int32_t n
   const float sr = (float)d->sample_rate;
   const float limit = 10.0f / sr;
   if (p[PL(l, L_SYNC)] >= 1.0f) {
-    o->inc = d->bpm / (lfo_length((int32_t)p[PL(l, L_SYNC_RATE)]) * (240.0f * sr));
+    o->inc = d->bpm / (cl_lfo_length((int32_t)p[PL(l, L_SYNC_RATE)]) * (240.0f * sr));
   }
   const int32_t wave = (int32_t)p[PL(l, L_WAVE)];
   const float factor = wave == 5 ? 2.0f : 1.0f;
@@ -750,7 +672,7 @@ static void lfo_run(le_collision* d, le_collision_voice* v, int32_t l, int32_t n
       o->rnd = lfo_random(d);
     }
     o->gate_high = gate;
-    float y = (lfo_shape(wave, o->ph, o->rnd, o->rnd_prev) * e_depth) * o->depth.cur;
+    float y = (cl_lfo_shape(wave, o->ph, o->rnd, o->rnd_prev) * e_depth) * o->depth.cur;
     if (!(y >= -1.0f)) y = -1.0f;
     else if (y > 1.0f) y = 1.0f;
     o->out[i] = y;
@@ -875,32 +797,6 @@ static void mallet_run(le_collision* d, le_collision_voice* v, float* out, int32
 
 /* ---- the noise source ---- */
 
-/* One biquad's coefficients b0 b1 b2 a0 a1 a2 at w radians a sample. */
-static void biquad(float* q, int32_t type, float w, float qq) {
-  double wd = (double)w;
-  if (wd > 2.8274333133294083) wd = 2.8274333477020264;
-  w = (float)fmax(wd, 0.0018849556816844624);
-  float q2 = qq * (1.0f + 1.0f);
-  if (qq > 100.0f) q2 = 200.0f;
-  float s, c;
-  le_sincosf(w, &s, &c);
-  const float alpha = s / q2;
-  if (type == 0) {
-    q[0] = q[2] = (1.0f - c) * 0.5f;
-    q[1] = 1.0f - c;
-  } else if (type == 1) {
-    q[0] = q[2] = fmaf(c, 0.5f, 0.5f);
-    q[1] = -1.0f - c;
-  } else {
-    q[0] = s * 0.5f;
-    q[1] = 0.0f;
-    q[2] = s * -0.5f;
-  }
-  q[3] = alpha + 1.0f;
-  q[4] = c * -2.0f;
-  q[5] = 1.0f - alpha;
-}
-
 /* The filters' coefficients at the cutoff times g, their states cleared. */
 static void noise_coeffs(const le_collision* d, le_collision_voice* v) {
   const float* p = d->p;
@@ -910,26 +806,12 @@ static void noise_coeffs(const le_collision* d, le_collision_voice* v) {
   if (type == 3) {
     const float k = cl_exp2(p[P_N_WIDTH] * 0.5f);
     const float lo = fmaxf(fminf(fc / k, 18000.0f), 50.0f), hi = fmaxf(fminf(k * fc, 18000.0f), 50.0f);
-    biquad(v->nfa[0], 0, (hi * 0x1.921fb6p+2f) / sr, 0x1.69fbe8p-1f);
-    biquad(v->nfa[1], 1, (lo * 0x1.921fb6p+2f) / sr, 0x1.69fbe8p-1f);
+    cl_biquad(v->nfa[0], 0, (hi * 0x1.921fb6p+2f) / sr, 0x1.69fbe8p-1f);
+    cl_biquad(v->nfa[1], 1, (lo * 0x1.921fb6p+2f) / sr, 0x1.69fbe8p-1f);
   } else {
-    biquad(v->nfa[0], type, (fc * 0x1.921fb6p+2f) / sr, p[P_N_Q]);
+    cl_biquad(v->nfa[0], type, (fc * 0x1.921fb6p+2f) / sr, p[P_N_Q]);
   }
   memset(v->nx, 0, sizeof(v->nx));
-}
-
-static float biquad_tick(const float* q, float* st, float x, float in) {
-  float t = q[0] * in;
-  float s = q[4] * st[2];
-  s = fmaf(q[5], st[3], s);
-  t = fmaf(q[1], st[0], t);
-  t = fmaf(q[2], st[1], t);
-  const float y = (t - s) / q[3];
-  st[1] = st[0];
-  st[0] = x;
-  st[3] = st[2];
-  st[2] = y;
-  return y;
 }
 
 static void noise_reset(le_collision* d, le_collision_voice* v) {
@@ -963,8 +845,8 @@ static void noise_run(le_collision* d, le_collision_voice* v, const float* malle
       v->n_g = v->n_g * cl_exp2(env_amt * env);
       noise_coeffs(d, v);
     }
-    float y = biquad_tick(v->nfa[0], v->nx[0], x, x);
-    if (type == 3) y = biquad_tick(v->nfa[1], v->nx[1], y, y + CL_TINY);
+    float y = cl_biquad_tick(v->nfa[0], v->nx[0], x, x);
+    if (type == 3) y = cl_biquad_tick(v->nfa[1], v->nx[1], y, y + CL_TINY);
     float o = y * env;
     if (in4 != 0.0f) o = cl_exp2(in4 * 1.0f) * o;
     out[i] = fmaf(v->n_vol.cur, o, mallet[i]);
@@ -1925,7 +1807,7 @@ static void run_block(le_collision* d) {
  * gain of 0.85, the 250 ms one above 0.92 and a blend between; two moving
  * averages of n/2 + 1 samples (summed in double) smooth it; the delayed
  * output times the smoothed gain is held to +-1. */
-static void limiter_reset(le_collision_limiter* m, int32_t sample_rate) {
+void le_collision_limiter_reset(le_collision_limiter* m, int32_t sample_rate) {
   memset(m, 0, sizeof(*m));
   const float sr = (float)sample_rate;
   const int32_t times = sr > 160000.0f ? 4 : sr > 80000.0f ? 2 : 1;
@@ -1955,7 +1837,7 @@ static float limiter_average(le_collision_limiter* m, int32_t a, float x) {
 
 static float limiter_clean(float x) { return isfinite(x) && fabsf(x) >= 0x1p-126f ? x : 0.0f; }
 
-static void limiter_tick(le_collision_limiter* m, float* l, float* r) {
+void le_collision_limiter_tick(le_collision_limiter* m, float* l, float* r) {
   const float x[2] = {limiter_clean(*l), limiter_clean(*r)};
   const float al = fabsf(x[0]), ar = fabsf(x[1]);
   const float p = al < ar ? ar : al;
@@ -2070,7 +1952,7 @@ int32_t le_collision_init(le_collision* d, int32_t sample_rate) {
   for (int32_t p = 0; p < LE_COLLISION_PARAMS; ++p) d->values[p] = le_collision_default(p);
   for (int32_t r = 0; r < 2; ++r) d->table_key[r][0] = -1.0f;
   le_collision_set_values(d, d->values);
-  limiter_reset(&d->limiter, sample_rate);
+  le_collision_limiter_reset(&d->limiter, sample_rate);
   return 0;
 }
 
@@ -2467,7 +2349,7 @@ static void limiter_silence(le_collision_limiter* m, float* left, float* right, 
   if (run) m->idle += frames;
   for (int32_t s = 0; s < frames; ++s) {
     left[s] = right[s] = 0.0f;
-    if (run) limiter_tick(m, left + s, right + s);
+    if (run) le_collision_limiter_tick(m, left + s, right + s);
   }
 }
 
@@ -2499,7 +2381,7 @@ void le_collision_render(le_collision* d, float* left, float* right, int32_t fra
     return;
   }
   m->idle = 0;
-  for (int32_t s = 0; s < frames; ++s) limiter_tick(m, left + s, right + s);
+  for (int32_t s = 0; s < frames; ++s) le_collision_limiter_tick(m, left + s, right + s);
 }
 
 int32_t le_collision_active(const le_collision* d) {

@@ -4659,6 +4659,14 @@ typedef enum le_perf_stop_reason {
  * left a stale drain session still live). */
 LE_EXPORT int32_t le_perf_arm(le_engine* engine, const le_perf_target* target);
 
+/* Says that the bundle has track `channel`'s loop as it was at content revision
+ * `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
+ * le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
+ * other loop, and one that changed since, has its image staged by the capture
+ * itself. LE_ERR_INVALID for an out-of-range channel. Control thread. */
+LE_EXPORT int32_t le_perf_note_loop(le_engine* engine, int32_t channel,
+                                    uint32_t rev);
+
 /* Disarms performance-recording capture: tells the audio thread to stop
  * writing, waits for a published-quiescent handshake to confirm it has (so
  * there is never a use-after-free or an audio-thread free) — mirroring the
@@ -4975,6 +4983,35 @@ LE_EXPORT int32_t le_engine_import_track_lane(le_engine* engine, int32_t channel
 LE_EXPORT int32_t le_engine_export_image_keys(le_engine* engine,
                                               int32_t channel, uint32_t* keys,
                                               int32_t max);
+
+/* Keeps track `channel`'s image at `ordinal` (le_engine_export_layer) readable
+ * while the player plays on, and returns the hold's id, or a negative error.
+ * The image stays the one held whatever Undo, Clear, an overdub or a new take
+ * do to the track. An Undo or Redo step can still be given up when memory runs
+ * short; the image that was the loop when it was held never is. It is gone only
+ * when a Clear ends an overdub over it before the overdub's layer was whole:
+ * then nobody has it any more. An image held twice has one id, released twice.
+ * Release every hold with le_engine_hold_release. For a settled track:
+ * LE_ERR_NOT_READY when an overdub starts just now. Control thread. */
+LE_EXPORT int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
+                                       int32_t ordinal);
+
+/* Copies up to `frames` frames of lane `lane` of a held image, from frame
+ * `offset`, into `out`: mono, or with `heard` the heard image as L, R pairs.
+ * Returns the frames written; 0 past the end or when the lane has none. With
+ * `frames` 0 nothing is copied and the image's length is returned.
+ * `stamp` names the content read: a take's own ending (its seam fold, its
+ * effects' tail) can still be added to a loop that has just closed, and then
+ * the stamp changes and what was read before is to be read again.
+ * LE_ERR_NOT_READY while an overdub moves the image: ask again later.
+ * LE_ERR_NOT_FOUND once the image is gone. Control thread. */
+LE_EXPORT int32_t le_engine_hold_read(le_engine* engine, int32_t hold,
+                                      int32_t lane, int32_t heard,
+                                      int32_t offset, int32_t frames,
+                                      float* out, uint32_t* stamp);
+
+/* Lets go of a hold. LE_ERR_INVALID for an id that is not held. */
+LE_EXPORT int32_t le_engine_hold_release(le_engine* engine, int32_t hold);
 
 /* Copies up to `max_frames` frames of track `channel`'s lane `lane` image at
  * `ordinal` into `out`. Ordinals run oldest→newest: `[0, undo_count)` are the
@@ -6932,6 +6969,45 @@ typedef enum le_sampler_zone_setting {
 #define LE_SAMPLER_FRAMES_MAX (1 << 27)
 /* The most transient markers one zone's sample holds. */
 #define LE_SAMPLER_MARKERS_MAX (1 << 20)
+/* The most warp markers one zone holds. */
+#define LE_SAMPLER_WARP_POINTS_MAX 4096
+
+/* How a warped zone follows the song's tempo: in segments, each at the
+ * note's pitch, or by the speed it is read at. */
+typedef enum le_sampler_warp_mode {
+  LE_SAMPLER_WARP_BEATS = 0,
+  LE_SAMPLER_WARP_REPITCH,
+  LE_SAMPLER_WARP_MODES
+} le_sampler_warp_mode;
+
+/* What fills the time a segment leaves when the song is slower than the
+ * sample: silence, or the segment's second half over again, forward or back
+ * and forth. */
+typedef enum le_sampler_warp_repeat {
+  LE_SAMPLER_WARP_REPEAT_OFF = 0,
+  LE_SAMPLER_WARP_REPEAT_FORWARD,
+  LE_SAMPLER_WARP_REPEAT_BACK_AND_FORTH,
+  LE_SAMPLER_WARP_REPEATS
+} le_sampler_warp_repeat;
+
+/* A zone's warping. The markers tie `point_count` (2 to
+ * LE_SAMPLER_WARP_POINTS_MAX) frames to the beats they fall on, both
+ * ascending. A segment is `grid` beats long (0..64), or, when that is 0,
+ * runs from one transient to the next: `onsets` holds `onset_count`
+ * ascending frames within the sample (none plays quarter beats). `envelope`
+ * is 0..1: how long each segment takes to die away, or 1 to hold its level.
+ * Re-Pitch reads only the markers. */
+typedef struct le_sampler_warp {
+  int32_t mode;   /* le_sampler_warp_mode */
+  int32_t repeat; /* le_sampler_warp_repeat */
+  double grid;
+  float envelope;
+  int32_t point_count;
+  const double* frames;
+  const double* beats;
+  const int32_t* onsets;
+  int32_t onset_count;
+} le_sampler_warp;
 
 /* The drum sampler (SEG-109): Impulse's eight sample pads. The device's
  * four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
@@ -7126,7 +7202,8 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * `markers` holds the sample's `marker_count` transient markers (frames,
  * ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
  * there are none): Snap moves the start, the end and the loop's start to
- * them.
+ * them. `warp` stretches the sample to the song's tempo, unless the device
+ * plays it backward; NULL plays it as it is.
  * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
  * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
@@ -7136,7 +7213,8 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate,
                                                   const int32_t* markers,
-                                                  int32_t marker_count);
+                                                  int32_t marker_count,
+                                                  const le_sampler_warp* warp);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot, int32_t chain);
 
 /* The samples `device` (LE_INST_DEVICE_IMPULSE or _DRUM_SAMPLER) plays on
@@ -7208,6 +7286,11 @@ LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device
 #define LE_INST_FX_FILTER_DELAY 34 /* le_ifx_filter_delay_param */
 #define LE_INST_FX_ROAR 35 /* le_ifx_roar_param */
 #define LE_INST_FX_SPECTRAL_TIME 36 /* le_ifx_spectral_time_param */
+#define LE_INST_FX_VOCODER 37 /* le_ifx_vocoder_param */
+#define LE_INST_FX_RESONATORS 38 /* le_ifx_resonators_param */
+#define LE_INST_FX_CORPUS 39 /* le_ifx_corpus_param */
+#define LE_INST_FX_BEAT_REPEAT 40 /* le_ifx_beat_repeat_param */
+#define LE_INST_FX_SPECTRAL_RESONATOR 41 /* le_ifx_spectral_resonator_param */
 
 /* The most effects one slot takes. */
 #define LE_INST_FX_MAX 24
@@ -8243,6 +8326,151 @@ typedef enum le_ifx_spectral_time_param {
   LE_IFX_SPT_DELAY_FIRST, /* 0 */
   LE_IFX_SPT_PARAMS
 } le_ifx_spectral_time_param;
+
+/* LE_INST_FX_VOCODER's parameters: each one's range, then its default. */
+typedef enum le_ifx_vocoder_param {
+  LE_IFX_VOC_ON = 0,
+  LE_IFX_VOC_BANDS, /* 4 to 40 in fours, 0..9, 4 */
+  LE_IFX_VOC_LOW, /* of the lowest band, 20..2000 Hz, 80 */
+  LE_IFX_VOC_HIGH, /* of the highest, 200..18000 Hz, 12000 */
+  LE_IFX_VOC_FORMANT, /* moves the carrier's bands, -36..36 semitones, 0 */
+  LE_IFX_VOC_WIDTH, /* of each band, 0.1..2, 1 */
+  LE_IFX_VOC_RETRO, /* the lower a band the wider, 0 */
+  LE_IFX_VOC_GATE, /* a band below it is silent, -60..12 dB, -60 */
+  LE_IFX_VOC_OUTPUT, /* -24..24 dB, 0 */
+  LE_IFX_VOC_ATTACK, /* 1..1000 ms, 1 */
+  LE_IFX_VOC_RELEASE, /* 10..30000 ms, 150 */
+  LE_IFX_VOC_UNVOICED_SENSITIVITY, /* 0..1, 0.5 */
+  LE_IFX_VOC_UNVOICED_SLOW, /* 0 */
+  LE_IFX_VOC_UNVOICED, /* noise for hisses, 0.000316..1; the least is none, which is the default */
+  LE_IFX_VOC_CARRIER, /* 0 noise, 2 the sound itself; 0 */
+  LE_IFX_VOC_NOISE_RATE, /* 100..20000 Hz, 20000 */
+  LE_IFX_VOC_NOISE_DENSITY, /* 0..1, 1 */
+  LE_IFX_VOC_ENHANCE, /* every band of the carrier as loud, 0 */
+  LE_IFX_VOC_DEPTH, /* of the envelopes, 0..2, 1 */
+  LE_IFX_VOC_STEREO, /* mono, a stereo carrier, or each side by itself, 0..2; 1 */
+  LE_IFX_VOC_DRY_WET, /* 0..1, 1 */
+  LE_IFX_VOC_LEVEL, /* of each of the 40 bands, 0..1, 1 */
+  LE_IFX_VOC_LEVEL_LAST = LE_IFX_VOC_LEVEL + 39,
+  LE_IFX_VOC_PARAMS
+} le_ifx_vocoder_param;
+
+/* LE_INST_FX_RESONATORS's parameters: each one's range, then its default. */
+typedef enum le_ifx_resonators_param {
+  LE_IFX_RSN_ON = 0,
+  LE_IFX_RSN_FILTER_ON, /* 1 */
+  LE_IFX_RSN_FILTER_FREQUENCY, /* 50..8000 Hz, 500 */
+  LE_IFX_RSN_FILTER_MODE, /* low, high or band-pass, or a notch, 0..3; 2 */
+  LE_IFX_RSN_POSITIVE, /* all harmonics, or an octave lower and only the odd ones; 1 */
+  LE_IFX_RSN_DECAY, /* 0..100, 50 */
+  LE_IFX_RSN_EVEN, /* high notes ring as long as low ones, 1 */
+  LE_IFX_RSN_COLOR, /* 0..100, 90 */
+  LE_IFX_RSN_WIDTH, /* of the second to the fifth, 0..1, 1 */
+  LE_IFX_RSN_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_RSN_GAIN, /* of the wet sound, -15..15 dB, 0 */
+  LE_IFX_RSN_ON_1, /* the first resonator, 1 */
+  LE_IFX_RSN_NOTE, /* its MIDI note, 12..84, 48 */
+  LE_IFX_RSN_TUNE_1, /* of all of them, -50..50 cents, 0 */
+  LE_IFX_RSN_GAIN_1, /* a gain, 0.0003..2, 1 */
+  LE_IFX_RSN_ON_2, /* the next four, 0 */
+  LE_IFX_RSN_PITCH_2, /* from the first, -24..24 semitones, 0 */
+  LE_IFX_RSN_TUNE_2,
+  LE_IFX_RSN_GAIN_2,
+  LE_IFX_RSN_GAIN_5 = LE_IFX_RSN_GAIN_2 + 12, /* the others in the same order */
+  LE_IFX_RSN_PARAMS
+} le_ifx_resonators_param;
+
+/* LE_INST_FX_CORPUS's parameters: each one's range, then its default. */
+typedef enum le_ifx_corpus_param {
+  LE_IFX_CRP_ON = 0,
+  LE_IFX_CRP_TYPE, /* beam, marimba, string, membrane, plate, pipe, tube, 0..6; 0 */
+  LE_IFX_CRP_QUALITY, /* 4, 16, 30 or 70 modes, 0..3; 2 */
+  LE_IFX_CRP_DECAY, /* 0..1, 0.5 */
+  LE_IFX_CRP_OFF_DECAY, /* while GATE waits for a note, 0..1, 0 */
+  LE_IFX_CRP_MATERIAL, /* -1..1, 0 */
+  LE_IFX_CRP_BRIGHTNESS, /* -1..1, 0 */
+  LE_IFX_CRP_INHARMONICS, /* -1..1, 0 */
+  LE_IFX_CRP_RATIO, /* of a membrane's or plate's sides, 0..1, 0.5 */
+  LE_IFX_CRP_RADIUS, /* a pipe's or tube's, 0..1, 0.5 */
+  LE_IFX_CRP_OPENING, /* a pipe's, 0..1, 1 */
+  LE_IFX_CRP_TUNE, /* 0..1, 0.5 */
+  LE_IFX_CRP_NOTES, /* tuned by notes, of which none come: the lowest; 0 */
+  LE_IFX_CRP_TRANSPOSE, /* with NOTES, -48..48, 0 */
+  LE_IFX_CRP_FINE, /* with NOTES, -50..50 cents, 0 */
+  LE_IFX_CRP_SPREAD, /* one side up and the other down, -1..1, 0 */
+  LE_IFX_CRP_GATE, /* rings only while a note is held, 0 */
+  LE_IFX_CRP_HIT, /* -1..1, 0.5 */
+  LE_IFX_CRP_LISTEN_L, /* -1..1, 0.1 */
+  LE_IFX_CRP_LISTEN_R, /* -1..1, 0.9 */
+  LE_IFX_CRP_BLEED, /* of the sound itself, 0..1, 0 */
+  LE_IFX_CRP_LFO_ON, /* it moves the pitch, 0 */
+  LE_IFX_CRP_LFO_WAVE, /* sine, square, triangle, saw up or down, random held or gliding, 0..6; 0 */
+  LE_IFX_CRP_LFO_SYNC, /* 0 */
+  LE_IFX_CRP_LFO_RATE, /* 0..1, 0.5 */
+  LE_IFX_CRP_LFO_NOTE, /* 8 bars to 1/64, 0..21, 4 */
+  LE_IFX_CRP_LFO_SPIN_ON, /* the sides at two rates, 0 */
+  LE_IFX_CRP_LFO_PHASE, /* between the sides, 0..360, 180 */
+  LE_IFX_CRP_LFO_SPIN, /* 0..0.5, 0 */
+  LE_IFX_CRP_LFO_OFFSET, /* 0..360, 0 */
+  LE_IFX_CRP_LFO_AMOUNT, /* 0..1, 0 */
+  LE_IFX_CRP_FILTER_ON, /* what it hears, 0 */
+  LE_IFX_CRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_CRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_CRP_DRIVE, /* 0..1, 0.5 */
+  LE_IFX_CRP_WIDTH, /* 0..1, 1 */
+  LE_IFX_CRP_DRY_WET, /* 0..1, 0.5 */
+  LE_IFX_CRP_PARAMS
+} le_ifx_corpus_param;
+
+/* LE_INST_FX_BEAT_REPEAT's parameters: each one's range, then its default. */
+typedef enum le_ifx_beat_repeat_param {
+  LE_IFX_BRP_ON = 0,
+  LE_IFX_BRP_CHANCE, /* that it repeats, 0..1, 1 */
+  LE_IFX_BRP_INTERVAL, /* how often it may: 1/32 to 4 bars, doubling, 0..7; 5 */
+  LE_IFX_BRP_OFFSET, /* and how much later, in sixteenths, 0..15; 0 */
+  LE_IFX_BRP_GATE, /* for how long: 1 to 16 sixteenths, then 2, 3 or 4 bars, 0..18; 6 */
+  LE_IFX_BRP_GRID, /* of each repeat: 1/256 to a bar, 0..15; 7 */
+  LE_IFX_BRP_NO_TRIPLETS, /* 0 */
+  LE_IFX_BRP_VARIATION, /* how far the grid strays, 0..10; 0 */
+  LE_IFX_BRP_VARIES, /* each time it starts, every 1/4, 1/8 or 1/16, or with each repeat, 0..4; 0 */
+  LE_IFX_BRP_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH_DECAY, /* 0..1, 0 */
+  LE_IFX_BRP_PITCH, /* semitones down, 0..12, 0 */
+  LE_IFX_BRP_MIX, /* with the sound itself, in its place, or alone, 0..2; 0 */
+  LE_IFX_BRP_VOLUME, /* of the repeats, a gain, 0.0003..2, 1 */
+  LE_IFX_BRP_FILTER_ON, /* of the repeats, 0 */
+  LE_IFX_BRP_FILTER_FREQUENCY, /* 50..18000 Hz, 1000 */
+  LE_IFX_BRP_FILTER_WIDTH, /* 0.5..9 octaves, 4 */
+  LE_IFX_BRP_REPEAT, /* at once, and until it is off again, 0 */
+  LE_IFX_BRP_PARAMS
+} le_ifx_beat_repeat_param;
+
+/* LE_INST_FX_SPECTRAL_RESONATOR's parameters: each one's range, then its
+ * default. */
+typedef enum le_ifx_spectral_resonator_param {
+  LE_IFX_SRS_ON = 0,
+  LE_IFX_SRS_NOTES, /* tuned by notes, of which none come, 0 */
+  LE_IFX_SRS_POLY, /* with NOTES, heard only while one is held, 0 */
+  LE_IFX_SRS_GATE, /* the same without POLY, 0 */
+  LE_IFX_SRS_VOICES, /* 2, 4, 8 or 16, 1..4; 3 */
+  LE_IFX_SRS_BY_NOTE, /* tuned by NOTE, 0 */
+  LE_IFX_SRS_FREQUENCY, /* 8.2..2000 Hz, 110 */
+  LE_IFX_SRS_NOTE, /* 0..96, 45 */
+  LE_IFX_SRS_SHIFT, /* of the sound against the sines, -48..48 semitones, 0 */
+  LE_IFX_SRS_STRETCH, /* between the harmonics, -1..1, 0 */
+  LE_IFX_SRS_DECAY, /* 0.001..20 s, 0.222 */
+  LE_IFX_SRS_HIGH_DAMP, /* 0..1, 0 */
+  LE_IFX_SRS_LOW_DAMP, /* 0..1, 0 */
+  LE_IFX_SRS_MODE, /* none, chorus, wander or granular, 0..3; 0 */
+  LE_IFX_SRS_RATE, /* 0..1, 0.1 */
+  LE_IFX_SRS_PITCH, /* how far MODE moves it, 0..4 semitones, 0 */
+  LE_IFX_SRS_HARMONICS, /* 1..256, 256 */
+  LE_IFX_SRS_UNISON, /* 1, 2, 4 or 8 sines a harmonic, 0..3; 0 */
+  LE_IFX_SRS_UNISON_AMOUNT, /* between them, 0..1 semitones, 0.1 */
+  LE_IFX_SRS_INPUT, /* -24..24 dB, 0 */
+  LE_IFX_SRS_DRY_WET, /* 0..1, 1 */
+  LE_IFX_SRS_PARAMS
+} le_ifx_spectral_resonator_param;
 
 /* The most parameters any effect takes. */
 #define LE_INST_FX_MAX_PARAMS 240

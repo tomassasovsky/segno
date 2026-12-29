@@ -38,6 +38,7 @@
 #include "engine_instruments.h" /* le_instrument_requested (SEG-109) */
 #include "engine_private.h"
 #include "engine_internal.h"
+#include "engine_hold.h"     /* le_hold_moved: what a save reads (SEG-300) */
 #include "engine_memory.h"   /* le_mem_make_room, le_mem_look (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
 #include "layer_staging_ring.h" /* le_layer_staging_ring_push (retired-layer persistence) */
@@ -197,10 +198,16 @@ void le_undo_remove(le_track* t, int32_t at, int32_t n) {
  *
  * PEEL entries (#1164) are evictable like LAYERs: losing one
  * costs a recovery step, never audio the track plays. A redo-side PEEL marker
- * names slot -1, which the `used` scan never matches, so it pins nothing. */
+ * names slot -1, which the `used` scan never matches, so it pins nothing.
+ *
+ * What a save reads (engine_hold.h) is spared while another index is free.
+ * With none, the save loses a step before the player does: first one only the
+ * save still has, then the oldest of all. Whoever takes the slot says so with
+ * le_hold_lose. The image that was the loop is never taken from it. */
 static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
                              int redo_count, int outstanding_count,
                              int* evict) {
+  int only_held = -1;
   *evict = -1;
   le_track* t = &engine->tracks[ch];
   const uint64_t* ticket = engine->slot_ticket[ch];
@@ -221,11 +228,15 @@ static int track_select_slot(le_engine* engine, int32_t ch, int undo_count,
     for (int k = 0; k < outstanding_count && !used; ++k) {
       if (t->outstanding_slots[k] == i) used = 1;
     }
-    if (!used && le_block_over(engine, ticket[i])) return i;
+    if (used || !le_block_over(engine, ticket[i])) continue;
+    if (t->held[i] == 0) return i;
+    if (only_held < 0 && !le_hold_keeps(engine, ch, i)) only_held = i;
   }
+  if (only_held >= 0) return only_held;
   for (int e = 0; e < undo_count; ++e) {
     const le_hist_entry* h = &t->undo_stack[e];
-    if (h->kind == LE_HIST_CLEAR || !le_block_over(engine, ticket[h->slot])) {
+    if (h->kind == LE_HIST_CLEAR || !le_block_over(engine, ticket[h->slot]) ||
+        le_hold_keeps(engine, ch, h->slot)) {
       continue;
     }
     *evict = e;
@@ -245,6 +256,7 @@ static void track_take_slot(le_engine* e, int32_t ch, int slot, int evict) {
     le_undo_remove(t, evict, 1);
     le_publish_undo_depth(t);
   }
+  le_hold_lose(e, ch, slot);
   /* Handed out for new PCM: no key names it any more (a_src_key). */
   atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
   le_own_drop(e, ch, slot);
@@ -1613,6 +1625,7 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
                    evt->evt.frames, 0, evt->evt.frame);
   }
   le_slot_released(engine, ch, evt->evt.slot); /* SEG-300 */
+  le_hold_moved(engine, ch, evt->evt.slot);
   const int frozen_predecessor = t->clear_restore_pending &&
       t->dub_generation == t->clear_restore_generation &&
       evt->evt.generation + 1u == t->clear_restore_generation;
@@ -2221,7 +2234,8 @@ static void le_begin_empty_capture(le_engine* engine, int32_t channel,
      * zeroed cap-sized one right after this, so regrowing it here would map
      * a second buffer on the press only to retire it. */
     if (!zeroing_follows && ln->pool[live] != NULL &&
-        ln->pool_cap[live] < engine->max_loop_frames) {
+        (ln->pool_cap[live] < engine->max_loop_frames ||
+         t->held[live] != 0)) { /* a save still reads the old take */
       float* fresh = le_lane_take_zeroed_cap(engine, ln);
       if (fresh != NULL) { /* the old one is retired: see le_retire_buffer */
         float* old = ln->pool[live];
@@ -2325,7 +2339,9 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
     for (int l = 0; l < lanes; ++l) {
       const le_lane* ln = &t->lanes[l];
       const int slot = slots[n];
-      if (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames) continue;
+      if (ln->pool[slot] && ln->pool_cap[slot] >= e->max_loop_frames &&
+          !(n == 0 && t->held[slot] != 0)) /* a save still reads it */
+        continue;
       /* The live slot gets the lane's zero spare (an untouched mapping
        * made on an earlier drain), so the press maps nothing for it. It has
        * no buffer at all where a take at a rate of its own (SEG-288) is or
@@ -2336,6 +2352,7 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
       if (!allocated[n][l]) goto refused;
     }
   }
+  le_hold_lose(e, channel, shadow);
   for (int n = 0; n < 2; ++n) {
     le_own_drop(e, channel, slots[n]);
     for (int l = 0; l < lanes; ++l) {
@@ -2413,8 +2430,11 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
                                         t->outstanding_count == going)) {
     if (--missing + t->outstanding_count <= going) return 0;
   }
+  /* 1: a step has it, 2: it cannot be had, 3: only a save still reads it
+   * (track_select_slot has the order). */
   unsigned char used[LE_POOL_SLOTS] = {0};
   for (int i = 0; i < LE_POOL_SLOTS; ++i) {
+    if (t->held[i] != 0) used[i] = le_hold_keeps(e, channel, i) ? 2 : 3;
     /* This block may still play it: not free yet, as in track_select_slot. */
     if (!le_block_over(e, e->slot_ticket[channel][i])) used[i] = 2;
   }
@@ -2422,7 +2442,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   for (int i = 0; i < t->outstanding_count; ++i)
     used[t->outstanding_slots[i]] = 2;
   for (int i = 0; i < t->undo_count; ++i)
-    if (!used[t->undo_stack[i].slot]) used[t->undo_stack[i].slot] = 1;
+    if (used[t->undo_stack[i].slot] != 2) used[t->undo_stack[i].slot] = 1;
   /* Redo slots are available at successful punch-in, but their original
    * contents remain untouched if preparation fails. Prefer these/free slots
    * to evicting undo. Select an oldest layer only when the pool is full. */
@@ -2432,6 +2452,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     int slot = -1;
     for (int i = 0; i < LE_POOL_SLOTS; ++i)
       if (!used[i]) { slot = i; break; }
+    for (int i = 0; i < LE_POOL_SLOTS && slot < 0; ++i)
+      if (used[i] == 3) slot = i;
     if (slot < 0) {
       for (int i = 0; i < t->undo_count; ++i) {
         const le_hist_entry entry = t->undo_stack[i];
@@ -2461,6 +2483,7 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
       le_undo_remove(t, i, 1);
       break;
     }
+    le_hold_lose(e, channel, slot);
     /* What the pass writes at once: the first, or the one after the layer
      * that is still on its way out. */
     const int immediate =
@@ -2954,7 +2977,8 @@ static int le_capture_prep_touches_pcm(const le_engine* e, le_track* t, int zero
     const le_lane* ln = &t->lanes[l];
     const int live = load_i32(&t->lanes[l].a_live);
     if (ln->pool[live] != NULL &&
-        (zero || ln->pool_cap[live] < e->max_loop_frames)) return 1;
+        (zero || ln->pool_cap[live] < e->max_loop_frames ||
+         t->held[live] != 0)) return 1;
 
     if (shadow >= 0 && ln->pool[shadow] != NULL &&
         ln->pool_cap[shadow] < shadow_frames) return 1;
@@ -7410,6 +7434,16 @@ static void le_perf_log_callback_telemetry(le_engine* engine, int stalled) {
   fprintf(stderr,
           "segno/cbtel perf-disarm stalled=%d budget=%uus armed%s session%s\n",
           stalled ? 1 : 0, tel.budget_us, armed_buf, session_buf);
+}
+
+int32_t le_perf_note_loop(le_engine* engine, int32_t channel, uint32_t rev) {
+  if (engine == NULL || channel < 0 || channel >= engine->track_count) {
+    return LE_ERR_INVALID;
+  }
+  engine->perf.exported_slot[channel] =
+      load_i32(&engine->tracks[channel].lanes[0].a_live);
+  engine->perf.exported_rev[channel] = rev;
+  return LE_OK;
 }
 
 int32_t le_perf_disarm(le_engine* engine) {

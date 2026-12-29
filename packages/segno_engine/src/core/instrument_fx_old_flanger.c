@@ -153,12 +153,16 @@ static void ofl_set_tempo(void* p, float bpm) {
   fx_lfo_tempo(&d->lfo, bpm, ofl_lfo(d));
 }
 
-/* Where each side's delay goes in the next 16 frames. */
-static void ofl_step(old_flanger* d) {
+static void ofl_set_beat(void* p, const le_inst_beat* beat) {
+  fx_lfo_beat(&((old_flanger*)p)->lfo, beat);
+}
+
+/* Where each side's delay goes in the next 16 frames, from frame `i` on. */
+static void ofl_step(old_flanger* d, int32_t i) {
   const float* v = d->v.now;
   const float swing = v[LE_IFX_OFL_LFO_AMOUNT] * v[LE_IFX_OFL_LFO_AMOUNT];
   const float shortest = v[LE_IFX_OFL_HIGH_QUALITY] >= 0.5f ? 8.0f : 1.0f;
-  fx_lfo_tick(&d->lfo, ofl_lfo(d));
+  fx_lfo_tick(&d->lfo, ofl_lfo(d), i);
   for (int k = 0; k < 2; ++k) {
     ofl_side* s = &d->side[k];
     const float octaves = fmaf((d->lfo.out[k] + 1.0f) * -2.0f, swing,
@@ -192,7 +196,7 @@ static void ofl_process(void* p, float* left, float* right, int32_t frames) {
     const int32_t n = fx_glide_run(&d->v, frames - at, &moved);
     if (moved) ofl_coefficients(d);
     for (int32_t i = at; i < at + n; ++i) {
-      if (d->count == 0) ofl_step(d);
+      if (d->count == 0) ofl_step(d, i);
       d->count = (d->count + 1) % FX_LFO_EVERY;
       for (int k = 0; k < 2; ++k) {
         ofl_side* s = &d->side[k];
@@ -204,6 +208,7 @@ static void ofl_process(void* p, float* left, float* right, int32_t frames) {
     }
     at += n;
   }
+  fx_song_pass(&d->lfo.song, frames);
 }
 
 const le_inst_fx le_ifx_old_flanger = {
@@ -215,6 +220,7 @@ const le_inst_fx le_ifx_old_flanger = {
     .init = ofl_init,
     .set_values = ofl_set_values,
     .set_tempo = ofl_set_tempo,
+    .set_beat = ofl_set_beat,
     .reset = ofl_reset,
     .process = ofl_process,
 };

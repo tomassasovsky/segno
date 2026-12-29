@@ -97,7 +97,8 @@ typedef struct le_drift_ms2_state {
   float vin, b1, w;          /* the last input, first buffer and output */
 } le_drift_ms2_state;
 
-/* One voice: a lane of a block. */
+/* One voice: a lane of a block. Words of 32 bits only: the samples run on
+ * drift_voice.c's lanes4, the same fields in the same order. */
 typedef struct le_drift_lane {
   /* envelopes 1 and 2: level, gate product, stage (LE_DRIFT_STAGE_*, kept
    * as a float), attack samples left and the attack's step */
@@ -136,7 +137,6 @@ typedef struct le_drift_lane {
   float key;       /* the Key source: log2(f / 440) / 10 */
   float gate;
   le_drift_ramp vel, pressure, slide;
-  int32_t started; /* a note started on the lane this sample */
   /* a note waiting for the lane's fade (Reset Oscillator Phase) */
   int32_t pending, pending_note;
   float pending_vel;
