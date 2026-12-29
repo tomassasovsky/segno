@@ -196,7 +196,7 @@ class FootMixerProjection extends Equatable {
   };
 
   /// Number of local pages (an empty source retains one disabled page).
-  int get pageCount => ((channelCount + 3) ~/ 4).clamp(1, kFootMixerMaxPages);
+  int get pageCount => footMixerPages(channelCount);
 
   /// The selected available channel, when any exists on this page.
   FootMixerChannel? get selected => channels
@@ -231,8 +231,18 @@ class FootMixerProjection extends Equatable {
 /// The most pages either domain has: every source, four to a page.
 const int kFootMixerMaxPages = (kMaxSources + 3) ~/ 4;
 
+/// How many pages [count] sources take, four to a page: one, empty, for none.
+int footMixerPages(int count) =>
+    ((count + 3) ~/ 4).clamp(1, kFootMixerMaxPages);
+
+/// Whether [input] of the Inputs inventory can be worked on: not a jack that
+/// carries a loopback capture.
+bool footMixerInputAvailable(LooperState looper, int input) =>
+    input >= kMaxChannels ||
+    (looper.status.excludedInputMask & (1 << input)) == 0;
+
 /// How many jacks lead the Inputs inventory: the device's input channels.
-int _footMixerJacks(LooperState looper) =>
+int footMixerJacks(LooperState looper) =>
     looper.status.inputChannels.clamp(0, kMaxChannels);
 
 /// The channels of [domain] in page order: for Inputs the open device's jacks
@@ -243,7 +253,7 @@ List<int> footMixerChannels(LooperState looper, FootMixerDomain domain) =>
     switch (domain) {
       FootMixerDomain.tracks => [for (var c = 0; c < 8; c++) c],
       FootMixerDomain.inputs => [
-        for (var c = 0; c < _footMixerJacks(looper); c++) c,
+        for (var c = 0; c < footMixerJacks(looper); c++) c,
         if (looper.status.isConnected && looper.status.devicePresent)
           for (final source in looper.liveSources)
             if (source.kind == LiveSourceKind.instrument) source.source,
@@ -269,8 +279,7 @@ FootMixerProjection projectFootMixer(
   final inputs = selection.domain == FootMixerDomain.inputs;
   final order = footMixerChannels(looper, selection.domain);
   final count = order.length;
-  final pages = ((count + 3) ~/ 4).clamp(1, kFootMixerMaxPages);
-  final page = selection.page.clamp(0, pages - 1);
+  final page = selection.page.clamp(0, footMixerPages(count) - 1);
   final slots = <FootMixerChannel>[];
   for (var index = 0; index < 4; index++) {
     final position = page * 4 + index;
@@ -293,9 +302,7 @@ FootMixerProjection projectFootMixer(
         FootMixerChannel(
           channel: channel,
           available:
-              position < count &&
-              (channel >= kMaxChannels ||
-                  (looper.status.excludedInputMask & (1 << channel)) == 0),
+              position < count && footMixerInputAvailable(looper, channel),
           gain: monitor.volume,
           muted: monitor.muted,
           monitorMode: monitor.mode,
@@ -329,6 +336,6 @@ FootMixerProjection projectFootMixer(
     ),
     channels: List.unmodifiable(slots),
     channelCount: count,
-    jackCount: inputs ? _footMixerJacks(looper) : 0,
+    jackCount: inputs ? footMixerJacks(looper) : 0,
   );
 }
