@@ -337,6 +337,78 @@ static void test_take_over_a_long_loop(void) {
   }
 }
 
+/* A take that waits for the loop's top keeps its claim while a take on another
+ * track runs: when it starts it gets its full length all the same. */
+static void test_take_waits_behind_another(void) {
+  printf("test_take_waits_behind_another\n");
+  const int32_t base = 40 * TAKE_RATE;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, 5 * base) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  le_test_mem_available_hook = mem_avail_fixed;
+  g_mem_avail = (int64_t)8 << 30;
+  /* The third track holds the loop, the first is empty: takes begin at once. */
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, 0, base, -1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, -1, 256, -1);
+  CHECK(le_engine_record(e, 2) == LE_OK); /* it waits for the top */
+  take_run(e, 0, 2 * base - 1024, -1);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  take_run(e, -1, base, -1);
+  CHECK(load_i32(&e->tracks[2].lanes[0].a_len) == base);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  take_run(e, -1, base / 2, -1);
+
+  le_record_timing_settings v = timing_vector(e);
+  v.default_timing = 0;
+  v.track_timing[1] = 1; /* the loop's start */
+  CHECK(timing_apply(e, &v) == LE_OK);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  take_run(e, 0, 512, -1);
+  CHECK(load_i32(&e->tracks[1].a_pending));
+  const int64_t claimed = le_take_claimed(e);
+  CHECK(claimed > 0);
+  CHECK(le_engine_record(e, 3) == LE_OK);
+  take_run(e, 0, 512, -1);
+  CHECK(load_i32(&e->tracks[3].a_state) == LE_TRACK_RECORDING);
+  CHECK(load_i32(&e->tracks[1].a_pending));
+  CHECK(le_take_claimed(e) >= claimed);
+  take_run(e, 0, 6 * base, 1);
+  CHECK(load_i32(&e->tracks[3].a_state) == LE_TRACK_PLAYING);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 4 * base);
+  le_test_mem_available_hook = test_mem_unknown;
+  le_engine_destroy(e);
+}
+
+/* What a take may still write is not handed to a file or a stem that is read on
+ * another thread. */
+static void test_take_keeps_its_memory_from_other_threads(void) {
+  printf("test_take_keeps_its_memory_from_other_threads\n");
+  const int32_t base = 40 * TAKE_RATE;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, TAKE_RATE, 1, 2, 5 * base) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  le_test_mem_available_hook = mem_avail_fixed;
+  g_mem_avail = (int64_t)8 << 30;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, 0, base, -1);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  take_run(e, -1, base, -1);
+  const int64_t over = g_mem_avail - LE_MEM_RESERVE_BYTES;
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  take_run(e, 0, 1024, -1);
+  const int64_t claimed = le_take_claimed(e);
+  CHECK(claimed >= (int64_t)20 * TAKE_RATE * 4);
+  CHECK(!le_mem_wait(over - claimed / 2));
+  CHECK(le_mem_wait(over / 2));
+  le_engine_destroy(e);
+  CHECK(le_mem_wait(over)); /* nothing is promised any more */
+  le_test_mem_available_hook = test_mem_unknown;
+}
+
 /* A length in bars has to fit whole when Record is pressed. */
 static void test_take_of_a_fixed_length(void) {
   printf("test_take_of_a_fixed_length\n");
@@ -436,6 +508,8 @@ static void run_take_tests(void) {
   test_take_without_the_first_track();
   test_take_gives_up_old_steps();
   test_take_over_a_long_loop();
+  test_take_waits_behind_another();
+  test_take_keeps_its_memory_from_other_threads();
   test_take_of_a_fixed_length();
   test_take_is_whole_bars_of_another_clock();
   test_take_handed_over();

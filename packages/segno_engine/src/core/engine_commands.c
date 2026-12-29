@@ -1820,6 +1820,7 @@ void le_engine_drain_events(le_engine* engine) {
   le_collect_retired(engine, 0);
   le_mem_look(engine); /* SEG-300 */
   le_take_follow(engine);
+  le_mem_publish(engine);
   le_keep_standbys(engine);
   le_keep_zero_spares(engine);
   /* Queued undo taps apply once their track's flight flag clears. The audio

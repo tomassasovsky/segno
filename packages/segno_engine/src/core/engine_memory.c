@@ -78,9 +78,14 @@ static void le_mem_sleep(void) {
 #endif
 }
 
+/* What is promised and not written yet, as of control's last drain
+ * (le_mem_publish), for the threads that have no engine. */
+static _Atomic int64_t g_mem_promised;
+
 static int le_mem_allows(int64_t bytes) {
+  const int64_t promised = atomic_load(&g_mem_promised);
   const int64_t avail = le_mem_available();
-  return avail < 0 || avail - bytes >= LE_MEM_RESERVE_BYTES;
+  return avail < 0 || avail - promised - bytes >= LE_MEM_RESERVE_BYTES;
 }
 
 int le_mem_wait(int64_t bytes) {
@@ -122,14 +127,21 @@ static void le_mem_answer(le_engine* e) {
   atomic_store(&g_mem_request.answered, id);
 }
 
+/* What is handed out and not filled yet, and what the takes may still write. */
+static int64_t le_mem_promised(le_engine* e) {
+  return le_prefault_unfilled_bytes(e) + le_take_claimed(e);
+}
+
+void le_mem_publish(le_engine* e) {
+  atomic_store(&g_mem_promised, e != NULL ? le_mem_promised(e) : 0);
+}
+
 int64_t le_mem_free(le_engine* e) {
-  /* The unfilled part first: a page that lands between the two readings then
+  /* The promised part first: a page that lands between the two readings then
    * counts twice, never not at all. */
-  const int64_t unfilled = le_prefault_unfilled_bytes(e);
+  const int64_t promised = le_mem_promised(e);
   const int64_t avail = le_mem_available();
-  return avail < 0 ? INT64_MAX
-                   : avail - unfilled - le_take_claimed(e) -
-                         LE_MEM_RESERVE_BYTES;
+  return avail < 0 ? INT64_MAX : avail - promised - LE_MEM_RESERVE_BYTES;
 }
 
 /* ---- what may go now ---- */

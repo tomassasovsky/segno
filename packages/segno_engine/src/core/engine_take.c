@@ -194,10 +194,14 @@ static int32_t le_take_fits(le_engine* e, int32_t ch, int32_t cap, int32_t next,
 }
 
 /* The takes on the other tracks end as this one starts: what they had left is
- * free again. */
+ * free again. A press that still waits there (an arm, or a launch) is not one of
+ * them: its take starts later, and ends this one. */
 static void le_take_end_others(le_engine* e, int32_t ch) {
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c != ch) e->takes[c].ticket = 0;
+    le_track* t = &e->tracks[c];
+    const int waits = load_i32(&t->a_state) == LE_TRACK_EMPTY &&
+                      (e->armed[c] || load_i32(&t->a_pending_launch));
+    if (c != ch && !waits) e->takes[c].ticket = 0;
   }
 }
 

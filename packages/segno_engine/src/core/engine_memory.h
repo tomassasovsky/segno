@@ -86,6 +86,11 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
  * the step that Undo or Redo reaches next on any track. */
 int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes);
 
+/* Tells the other threads what is promised and not written yet (le_mem_free
+ * leaves it out), so that le_mem_wait does not hand it out again. At the end of
+ * the event drain; NULL: the engine is gone. */
+void le_mem_publish(le_engine* e);
+
 /* Answers le_mem_wait. Four times a second while something records: restores
  * the reserve when anything has used it, the app itself included. From the
  * event drain. */
