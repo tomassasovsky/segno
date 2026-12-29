@@ -1620,8 +1620,7 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
 
 /* Looks for the notes in track [t]'s take when someone asked for them since
  * the last tick and the take is not the one they are known for (SEG-306). A
- * job that does not fit now is tried again when they are next asked for; it
- * takes no room from a render. */
+ * job that does not fit now is tried again when they are next asked for. */
 static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
                                     int64_t cap, int t) {
   le_track* tr = &e->tracks[t];
@@ -1639,7 +1638,6 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
   const le_cache_job planned = {
       .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
-  if (c->used_bytes + job_bytes > cap) return;
   le_cache_job* job = NULL;
   for (int j = 0; j < LE_CACHE_JOB_SLOTS && job == NULL; ++j) {
     if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
@@ -1647,7 +1645,8 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
       job = &c->jobs[j];
     }
   }
-  float* dry = job != NULL ? (float*)malloc((size_t)job_bytes) : NULL;
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes)) return;
+  float* dry = (float*)malloc((size_t)job_bytes);
   if (dry == NULL) return;
   memset(job->src, 0, sizeof(job->src));
   job->kind = LE_CACHE_KIND_NOTES;

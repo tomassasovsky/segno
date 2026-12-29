@@ -223,6 +223,12 @@ class FootQuantizeProjection extends Equatable {
       if (selection.channels.contains(track.channel)) track,
   ];
 
+  /// The channels recording their first take.
+  Set<int> get recording => {
+    for (final track in tracks)
+      if (track.state == TrackState.recording) track.channel,
+  };
+
   /// Whether Undo, Clear and the encoder have a setting to change.
   bool get editable => missingBeat == null && selection.channels.isNotEmpty;
 

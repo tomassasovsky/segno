@@ -165,11 +165,10 @@ extension _FootQuantizeControl on ControlCubit {
       bank: bank,
       looper: looper,
     );
-    final recording =
-        projection.tracks.elementAtOrNull(cursor)?.state ==
-        TrackState.recording;
-    final started = recording && !_quantizeCursorRecording;
-    _quantizeCursorRecording = recording;
+    final recording = projection.recording;
+    final started =
+        recording.contains(cursor) && !_quantizeRecording.contains(cursor);
+    _quantizeRecording = recording;
     if (opened || started || state.footQuantize.channels.contains(cursor)) {
       return projection.selection;
     }

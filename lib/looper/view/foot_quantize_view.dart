@@ -61,6 +61,10 @@ String footQuantizeNote(
         ? l10n.footQuantizeRecording
         : l10n.footQuantizeAfterTake(amount);
   }
+  // A loop with no beat grid of its own: nothing is being prepared.
+  if (track.moves && track.status == LoopQuantizeState.asPlayed) {
+    return l10n.loopQuantizeAsPlayed;
+  }
   // The setting in force does not sound yet, or no longer applies.
   final changed = track.moves
       ? track.status != LoopQuantizeState.corrected

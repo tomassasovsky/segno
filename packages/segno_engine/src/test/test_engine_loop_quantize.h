@@ -491,6 +491,17 @@ static void test_loop_quantize_notes(void) {
   CHECK(le_engine_set_loop_quantize_bypass(e, 1, &id) == LE_OK && id);
   rev_process(e, out, 64, 64);
   CHECK(lq_notes(e, 0) == 4 && lq_note[1][1] == lq_note[1][0]);
+  /* A cache full of copies nobody plays makes room to look: a loop played
+   * once is looked at again. */
+  const int64_t full = le_engine_fx_cache_used_bytes(e);
+  CHECK(full > 0 && le_engine_set_fx_cache_cap(e, full) == LE_OK);
+  CHECK(le_engine_set_one_shot(e, 0, 1) == LE_OK);
+  rev_process(e, out, 64, 64);
+  CHECK(le_engine_read_loop_notes(e, 0, out, 8) == LE_ERR_NOT_READY);
+  CHECK(lq_notes(e, 0) == 4);
+  CHECK(le_engine_fx_cache_used_bytes(e) < full);
+  CHECK(le_engine_set_one_shot(e, 0, 0) == LE_OK);
+  CHECK(le_engine_set_fx_cache_cap(e, 64 << 20) == LE_OK);
   /* Its own notes after a layer, and the ones before after an Undo. The layer
    * starts at the top, so its hit falls between two of the take's. */
   static float hit[LQ_LEN], lap[LQ_LEN];

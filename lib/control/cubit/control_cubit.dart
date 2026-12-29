@@ -1588,8 +1588,8 @@ class ControlCubit({
   int _footFadeSession = 0;
   int _footTransposeSession = 0;
   int _footQuantizeSession = 0;
-  // Whether Rec/Play's track recorded a take at the last look, in Quantize.
-  bool _quantizeCursorRecording = false;
+  // The tracks that recorded their first take at the last look, in Quantize.
+  Set<int> _quantizeRecording = const {};
   late final _footMixerActions = FootMixerActions(
     repository: _looper,
     settings: _settings,
@@ -2298,9 +2298,7 @@ class ControlCubit({
           FootQuantizeSelection(channels: {state.cursor}),
           bank: state.activeBank,
         );
-        _quantizeCursorRecording =
-            quantize.tracks.elementAtOrNull(state.cursor)?.state ==
-            TrackState.recording;
+        _quantizeRecording = quantize.recording;
         emit(state.entering(next).copyWith(footQuantize: quantize.selection));
       case InteractionMode.bounce:
         _enterBounce();

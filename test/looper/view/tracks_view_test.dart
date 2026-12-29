@@ -634,7 +634,11 @@ void main() {
           for (final card in tester.widgetList<FootPedalTarget>(
             find.byType(FootPedalTarget),
           ))
-            card.pedal.button: card.pedal.enabled,
+            // A faint card still takes a touch, to say why it does nothing.
+            card.pedal.button:
+                card.pedal.enabled &&
+                (card.pedal.pressAvailable ||
+                    card.pedal.hold != null && card.pedal.holdAvailable),
         };
         final frame = pedalLink.lastFrame!;
         expect(

@@ -182,6 +182,8 @@ void main() {
         'After the overdub',
         true,
       ),
+      // A loop with no beat grid.
+      (_track(0, own: _eighths), 'As played', true),
       (_track(0), 'Select', true),
     ]) {
       await pump(tester, _state([track]));

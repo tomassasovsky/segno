@@ -322,6 +322,21 @@ void main() {
     expect(selected(rig), {0});
   });
 
+  test('a track taken out while it records stays out when Rec/Play comes '
+      'back to it', () async {
+    final rig = await enter();
+    await tap(rig, PedalButton.track3);
+    rig.engine
+      ..recording.add(2)
+      ..publish();
+    await rig.poll();
+    expect(selected(rig), {0, 2});
+    await tap(rig, PedalButton.track2);
+    await tap(rig, PedalButton.track3);
+    expect(rig.control.state.cursor, 2);
+    expect(selected(rig), {0, 1});
+  });
+
   test('a held Rec/Play plays every track as played and back, its settings '
       'kept', () async {
     final rig = await enter(settings: {0: quarter});
