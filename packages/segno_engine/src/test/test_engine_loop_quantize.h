@@ -434,7 +434,92 @@ static void test_loop_quantize_image_and_once(void) {
   le_engine_destroy(e);
 }
 
+/* The places of track ch's notes in lq_note, in frames; -1 while unknown. */
+static int32_t lq_note[8][2];
+static int32_t lq_notes(le_engine* e, int ch) {
+  float at[16], out[256];
+  le_lane_cache_info info;
+  for (int k = 0; k < 4000; ++k) {
+    const int32_t n = le_engine_read_loop_notes(e, ch, at, 8);
+    for (int i = 0; i < n && i < 8; ++i) {
+      for (int j = 0; j < 2; ++j) {
+        lq_note[i][j] = (int32_t)lround(at[2 * i + j] * (double)LQ_LEN);
+      }
+    }
+    if (n >= 0) return n;
+    CHECK(n == LE_ERR_NOT_READY);
+    le_engine_get_transpose_cache(e, ch, &info);
+    test_sleep_ms(1);
+    rev_process(e, out, 256, 256);
+  }
+  return -1;
+}
+
+/* The marks: where each note was played, and where the copy that sounds has
+ * it. A change of setting moves them once its copy sounds, an Undo or a new
+ * layer has its own, and a track nobody asks about is not looked at. */
+static void test_loop_quantize_notes(void) {
+  printf("test_loop_quantize_notes\n");
+  static const int32_t at[] = {900, 24000 - 800, 48000 + 700, 72000 + 960};
+  float out[64];
+  le_engine* e = lq_engine(2);
+  CHECK(le_engine_read_loop_notes(e, 8, out, 8) == LE_ERR_INVALID);
+  CHECK(le_engine_read_loop_notes(e, 0, NULL, 8) == LE_ERR_INVALID);
+  CHECK(le_engine_read_loop_notes(e, 0, out, 8) == LE_ERR_NOT_READY);
+  CHECK(lq_notes(e, 0) == 4);
+  for (int i = 0; i < 4; ++i) {
+    CHECK(abs(lq_note[i][0] - at[i]) <= 96);
+    CHECK(lq_note[i][1] == lq_note[i][0]);
+  }
+  CHECK(le_engine_read_loop_notes(e, 0, NULL, 0) == 4);
+  lq_set(e, 0, LE_QUANTIZE_QUARTER, 100);
+  CHECK(lq_notes(e, 0) == 4 && lq_note[0][1] == lq_note[0][0]);
+  CHECK(lq_until(e, 0, LE_LOOP_QUANTIZE_CORRECTED));
+  CHECK(lq_notes(e, 0) == 4);
+  for (int i = 0; i < 4; ++i) {
+    const int32_t off = lq_note[i][1] - i * 24000;
+    CHECK(abs(off) <= 1 || abs(off - LQ_LEN) <= 1);
+    CHECK(abs(lq_note[i][0] - at[i]) <= 96);
+  }
+  /* The copy before still sounds, so its places stand. */
+  lq_set(e, 0, LE_QUANTIZE_QUARTER, 50);
+  CHECK(lq_state(e, 0) == LE_LOOP_QUANTIZE_PREPARING);
+  CHECK(lq_notes(e, 0) == 4 && abs(lq_note[1][1] - 24000) <= 1);
+  CHECK(lq_until(e, 0, LE_LOOP_QUANTIZE_CORRECTED));
+  CHECK(lq_notes(e, 0) == 4 && abs(lq_note[1][1] - 23600) <= 96);
+  uint64_t id = 0;
+  CHECK(le_engine_set_loop_quantize_bypass(e, 1, &id) == LE_OK && id);
+  rev_process(e, out, 64, 64);
+  CHECK(lq_notes(e, 0) == 4 && lq_note[1][1] == lq_note[1][0]);
+  /* Its own notes after a layer, and the ones before after an Undo. The layer
+   * starts at the top, so its hit falls between two of the take's. */
+  static float hit[LQ_LEN], lap[LQ_LEN];
+  memset(hit, 0, sizeof(hit));
+  qz_hit(hit, LQ_LEN, 12000, 0.4f);
+  le_snapshot now;
+  le_engine_get_snapshot(e, &now);
+  if (now.master_position_frames > 0) {
+    rev_process(e, lap, LQ_LEN - now.master_position_frames, 64);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int32_t k = 0; k < LQ_LEN / 4; k += 64) { /* inside one lap: one layer */
+    le_engine_process(e, lap + k, hit + k, 64);
+  }
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  settle_layers(e);
+  CHECK(lq_notes(e, 0) == 5);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  rev_process(e, out, 64, 64);
+  CHECK(lq_notes(e, 0) == 4);
+  CHECK(le_engine_read_loop_notes(e, 1, out, 8) == LE_ERR_NOT_READY);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  rev_process(e, out, 64, 64);
+  CHECK(le_engine_read_loop_notes(e, 0, out, 8) == LE_ERR_NOT_READY);
+  le_engine_destroy(e);
+}
+
 static void run_loop_quantize_tests(void) {
+  test_loop_quantize_notes();
   test_loop_quantize_corrects_a_take();
   test_loop_quantize_settings();
   test_loop_quantize_moves_lanes_together();

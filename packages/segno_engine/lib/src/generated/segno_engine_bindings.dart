@@ -1754,6 +1754,29 @@ external void le_engine_process(
   int frames,
 );
 
+/// Reads where the notes of track [channel]'s loop are, for the marks of the
+/// Quantize foot mode (SEG-306): up to `max_notes` pairs in `out`, each the
+/// place a note was played and the place it is heard now, both 0..1 of the
+/// loop, in the order played. A note is heard where it was played unless the
+/// copy that sounds has its notes moved. Returns how many notes the loop has,
+/// which may be more than `max_notes`, LE_ERR_NOT_READY while they are being
+/// looked for (ask again) or with no loop to look in, or LE_ERR_INVALID.
+/// Looking runs in the background, and only for a track that is asked about.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_read_loop_notes(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  ffi.Pointer<ffi.Float> out,
+  int max_notes,
+);
+
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
 /// tempo, Pitch, Quantize or Bounce result. Returns NOT_READY before callback
 /// publication (a Bounce over a sounding effect tail lands only when the tail
