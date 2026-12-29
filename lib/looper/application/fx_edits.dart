@@ -163,23 +163,31 @@ class FxEdits {
     return switch (address.stage) {
       FxStage.input =>
         !_persistence.inputRestoreFailed && _isLiveInput(rig, index)
-            ? _looper.monitorEffects(index)
+            ? _chainOf(address)
             : null,
       FxStage.loop =>
         trackExists &&
                 address.lane != null &&
                 address.lane! >= 0 &&
                 address.lane! < _looper.laneCount(index)
-            ? _looper.laneEffects(index, address.lane!)
+            ? _chainOf(address)
             : null,
-      FxStage.track => trackExists ? _looper.trackEffects(index) : null,
-      FxStage.allTracks => index == 0 ? _looper.allTracksEffects : null,
+      FxStage.track => trackExists ? _chainOf(address) : null,
+      FxStage.allTracks => index == 0 ? _chainOf(address) : null,
       FxStage.output =>
-        index >= 0 && index < rig.outputBusCount
-            ? _looper.outputEffects(index)
-            : null,
+        index >= 0 && index < rig.outputBusCount ? _chainOf(address) : null,
     };
   }
+
+  /// The chain the rig remembers at [address], also while the audio is
+  /// closed.
+  List<TrackEffect> _chainOf(FxAddress address) => switch (address.stage) {
+    FxStage.input => _looper.monitorEffects(address.index),
+    FxStage.loop => _looper.laneEffects(address.index, address.lane!),
+    FxStage.track => _looper.trackEffects(address.index),
+    FxStage.allTracks => _looper.allTracksEffects,
+    FxStage.output => _looper.outputEffects(address.index),
+  };
 
   /// [chainAt] for an edit. None is made during a session change: the chain
   /// belongs to the session on its way out, and a save would wait for the next.
@@ -204,27 +212,39 @@ class FxEdits {
   bool _sameRig(int generation, int session) =>
       _looper.mixGeneration == generation && _looper.sessionRevision == session;
 
-  EngineResult _replaceChain(FxAddress address, List<TrackEffect> chain) =>
-      switch (address.stage) {
-        FxStage.input => _looper.setMonitorEffects(
-          input: address.index,
-          effects: chain,
-        ),
-        FxStage.loop => _looper.setLaneEffects(
-          channel: address.index,
-          lane: address.lane!,
-          effects: chain,
-        ),
-        FxStage.track => _looper.setTrackEffects(
-          channel: address.index,
-          effects: chain,
-        ),
-        FxStage.allTracks => _looper.setAllTracksEffects(effects: chain),
-        FxStage.output => _looper.setOutputEffects(
-          bus: address.index,
-          effects: chain,
-        ),
-      };
+  /// With [allowUnavailable], a plugin that does not load again is kept
+  /// silent, and the rest of [chain] plays.
+  EngineResult _replaceChain(
+    FxAddress address,
+    List<TrackEffect> chain, {
+    bool allowUnavailable = false,
+  }) => switch (address.stage) {
+    FxStage.input => _looper.setMonitorEffects(
+      input: address.index,
+      effects: chain,
+      allowUnavailable: allowUnavailable,
+    ),
+    FxStage.loop => _looper.setLaneEffects(
+      channel: address.index,
+      lane: address.lane!,
+      effects: chain,
+      allowUnavailable: allowUnavailable,
+    ),
+    FxStage.track => _looper.setTrackEffects(
+      channel: address.index,
+      effects: chain,
+      allowUnavailable: allowUnavailable,
+    ),
+    FxStage.allTracks => _looper.setAllTracksEffects(
+      effects: chain,
+      allowUnavailable: allowUnavailable,
+    ),
+    FxStage.output => _looper.setOutputEffects(
+      bus: address.index,
+      effects: chain,
+      allowUnavailable: allowUnavailable,
+    ),
+  };
 
   Future<FxEditResult> _editChain(
     FxAddress address,
@@ -336,6 +356,10 @@ class FxEdits {
     final ended = [
       for (final write in writes) _persistence.trialsAt(write.address),
     ];
+    // A chain of its own goes back when its edit fails. A trial, which no
+    // save writes, is taken off by its page.
+    final goesBack = trial == null && weigh;
+    final written = <_ChainWrite>[];
     final ticket = _persistence.beginPending();
     var confirmed = false;
     try {
@@ -343,10 +367,12 @@ class FxEdits {
       if (trial != null) {
         _persistence.beginTrial(writes.single.address, trial);
       }
-      for (final (index, write) in ordered.indexed) {
-        if (_replaceChain(write.address, write.next).isOk) continue;
+      for (final write in ordered) {
+        if (_replaceChain(write.address, write.next).isOk) {
+          written.add(write);
+          continue;
+        }
         if (trial != null) _persistence.endTrials(write.address, [trial]);
-        await _putBack(ordered.sublist(0, index), generation, session);
         return FxEditStatus.refused;
       }
       confirmed = await _taken(generation, session);
@@ -355,13 +381,15 @@ class FxEdits {
           _persistence.endTrials(write.address, ended[index]);
         }
         onConfirmed?.call();
-      } else if (writes.length > 1 && _sameRig(generation, session)) {
-        // The engine drops only the chain that it could not take.
-        await _putBack(ordered, generation, session);
       }
     } on Object {
       return FxEditStatus.refused;
     } finally {
+      try {
+        if (!confirmed && goesBack) await _putBack(written, session);
+      } on Object {
+        // The answer is that the edit failed either way.
+      }
       _persistence.finishPending(ticket);
     }
     if (!_sameRig(generation, session)) return FxEditStatus.stale;
@@ -383,18 +411,39 @@ class FxEdits {
     return applied.isOk && _sameRig(generation, session);
   }
 
-  /// Takes [written] back, in the order that gives room first.
-  Future<void> _putBack(
-    List<_ChainWrite> written,
-    int generation,
-    int session,
-  ) async {
-    if (written.isEmpty) return;
-    for (final write in written.reversed) {
-      _replaceChain(write.address, write.live);
+  /// Takes [written] back, in the order that gives room first, on whatever
+  /// audio the [session] now has: it replays the chains when it opens again.
+  /// What was turned or switched on them meanwhile stays.
+  Future<void> _putBack(List<_ChainWrite> written, int session) async {
+    var left = written.reversed.toList();
+    for (var tries = 0; left.isNotEmpty && tries < _backTries; tries++) {
+      if (tries > 0) await Future<void>.delayed(_backWait);
+      // A chain takes nothing while its last recipe is on its way.
+      await _looper.settleFxRecipes(
+        waitForCallback: true,
+        cancelled: () => _looper.sessionRevision != session,
+      );
+      if (_looper.sessionRevision != session) return;
+      left = [
+        for (final write in left)
+          if (!_goBack(write)) write,
+      ];
     }
-    await _taken(generation, session);
+    await _looper.settleFxRecipes(
+      waitForCallback: true,
+      cancelled: () => _looper.sessionRevision != session,
+    );
   }
+
+  static const _backTries = 64;
+  static const _backWait = Duration(milliseconds: 8);
+
+  /// Whether the chain of [write] is what it was before.
+  bool _goBack(_ChainWrite write) => _replaceChain(
+    write.address,
+    fxRestored(write.live, _chainOf(write.address), after: write.next),
+    allowUnavailable: true,
+  ).isOk;
 
   /// Saves the confirmed chain at [address], as the edit's outcome.
   Future<FxEditResult> _save(

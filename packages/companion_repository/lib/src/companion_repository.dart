@@ -68,8 +68,6 @@ class CompanionRepository {
 
   Future<void>? _loading;
   bool _isRead = false;
-  // What the player asked for last, on or off.
-  bool? _asked;
   Future<void> _saving = Future.value();
   Future<void> _settling = Future.value();
   CompanionServer? _server;
@@ -82,42 +80,28 @@ class CompanionRepository {
   /// Each new [state].
   Stream<CompanionState> get states => _states.stream;
 
-  /// Reads the paired devices and whether the server is on.
-  /// When that fails, each later change tries again.
+  /// Reads the paired devices and whether the server is on. Without them no
+  /// server starts: a phone would pair with a console that has another id and
+  /// other devices once they can be read. [setEnabled] tries again.
   Future<void> load() =>
       _loading ??= _load().whenComplete(() => _loading = null);
 
   Future<void> _load() async {
     if (_isRead) return;
     try {
-      final saved = await _store.load();
-      _isRead = true;
-      _settings = _withSaved(saved);
+      _settings = await _store.load();
     } on CompanionFormatException catch (error) {
       // Nothing in them can be kept.
-      _isRead = true;
       _log('companion: the saved settings are not readable: $error');
     } on Object catch (error) {
       _log('companion: the devices could not be read: $error');
+      return;
     }
+    _isRead = true;
     // It is saved with the first change, which turning the server on is.
-    if (_settings.consoleId == null) _change();
+    if (_settings.consoleId == null) _change(consoleId: _hex(16));
     _publish();
     unawaited(_settle());
-  }
-
-  /// [saved] with what changed here while it could not be read.
-  CompanionSettings _withSaved(CompanionSettings saved) {
-    final here = _settings.devices;
-    return CompanionSettings(
-      enabled: _asked ?? saved.enabled,
-      consoleId: saved.consoleId ?? _settings.consoleId,
-      devices: [
-        for (final device in saved.devices)
-          if (!here.any((other) => other.installId == device.installId)) device,
-        ...here,
-      ],
-    );
   }
 
   /// Turns the server on or off. Turning it on once more tries again after it
@@ -125,7 +109,6 @@ class CompanionRepository {
   Future<void> setEnabled({required bool enabled}) async {
     await load();
     _startFailed = false;
-    _asked = enabled;
     _change(enabled: enabled);
     _publish();
     await Future.wait([_save(), _settle()]);
@@ -143,7 +126,6 @@ class CompanionRepository {
 
   /// Forgets a device, and ends its link and its download.
   Future<void> forget(String deviceId) async {
-    await load();
     final kept = <CompanionDevice>[];
     for (final device in _settings.devices) {
       if (device.id == deviceId) {
@@ -179,7 +161,11 @@ class CompanionRepository {
   // The server.
 
   bool get _wanted =>
-      _settings.enabled && _console != null && !_startFailed && !_closed;
+      _isRead &&
+      _settings.enabled &&
+      _console != null &&
+      !_startFailed &&
+      !_closed;
 
   /// Makes the server what the player wants, one time after another.
   Future<void> _settle() => _settling = _settling.then((_) async {
@@ -313,18 +299,20 @@ class CompanionRepository {
       [for (final byte in _bytes(count)) byte.toRadixString(16).padLeft(2, '0')]
           .join();
 
-  void _change({bool? enabled, List<CompanionDevice>? devices}) =>
-      _settings = CompanionSettings(
-        enabled: enabled ?? _settings.enabled,
-        consoleId: _settings.consoleId ?? _hex(16),
-        devices: devices ?? _settings.devices,
-      );
+  void _change({
+    bool? enabled,
+    String? consoleId,
+    List<CompanionDevice>? devices,
+  }) => _settings = CompanionSettings(
+    enabled: enabled ?? _settings.enabled,
+    consoleId: consoleId ?? _settings.consoleId,
+    devices: devices ?? _settings.devices,
+  );
 
   /// Saves the newest settings, one time after another. What cannot be saved
   /// holds until the console starts again. Nothing goes over settings that
   /// could not be read: the paired devices are in them.
   Future<void> _save() => _saving = _saving.then((_) async {
-    if (!_isRead) await load();
     if (!_isRead) return;
     try {
       await _store.save(_settings);
@@ -337,7 +325,7 @@ class CompanionRepository {
     final status = switch (_server) {
       _ when _closed || !_settings.enabled => CompanionStatus.off,
       _? => CompanionStatus.on,
-      null when _startFailed => CompanionStatus.failed,
+      null when _startFailed || !_isRead => CompanionStatus.failed,
       null => CompanionStatus.starting,
     };
     final next = CompanionState(

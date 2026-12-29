@@ -79,6 +79,7 @@ void main() {
       () => repository.setTrackEffects(
         channel: 0,
         effects: any(named: 'effects'),
+        allowUnavailable: any(named: 'allowUnavailable'),
       ),
     ).thenAnswer((call) {
       chain = call.namedArguments[#effects]! as List<TrackEffect>;
@@ -325,6 +326,7 @@ void main() {
     );
 
     expect(result.status, FxEditStatus.refused);
+    expect([for (final fx in chain) fx.slotId], contains('first'));
     verifyNever(() => persistence.saveConfirmed(any(), settings));
   });
 

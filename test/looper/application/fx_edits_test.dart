@@ -14,6 +14,29 @@ import '../../helpers/helpers.dart';
 class _PickyEngine extends FakeAudioEngine {
   int? refusedTrack;
 
+  /// The audio callback takes nothing until [callback].
+  void hold() {
+    publishFxRecipes = false;
+    commandsAreSettled = false;
+  }
+
+  /// Applies what waits, except what is for the track [dropped].
+  void callback({int? dropped}) {
+    for (final key in [...pendingFxRecipeRevisions.keys]) {
+      final (owner, channel, lane) = key;
+      if (channel == dropped) {
+        pendingFxRecipeRevisions.remove(key);
+      } else {
+        publishFxRecipe(owner: owner, channel: channel, lane: lane);
+      }
+    }
+    publishFxRecipes = true;
+    commandsAreSettled = true;
+  }
+
+  int pedalsOn(int track) =>
+      fxRecipes[(le.FxOwner.track, track, 0)]!.slots.length;
+
   @override
   le.EngineResult setFxRecipe({
     required le.FxOwner owner,
@@ -295,6 +318,58 @@ void main() {
       expect((await edits.replaceBoard([address, other])).status, refused);
       expect(chain(), [pedal('a')]);
       expect(chain(other), [pedal('b')]);
+    });
+
+    test('comes back whole when the last edit of one chain is still on its '
+        'way', () async {
+      put([pedal('a')]);
+      engine.hold();
+      put([pedal('b')], at: other);
+      final result = edits.replaceBoard([address, other]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      engine.callback();
+
+      expect((await result).status, refused);
+      expect(chain(), [pedal('a')]);
+      expect(chain(other), [pedal('b')]);
+      expect(engine.pedalsOn(0), 1);
+      expect(engine.pedalsOn(1), 1);
+    });
+
+    test('comes back with a knob turned meanwhile when the engine drops one '
+        'chain', () async {
+      put([pedal('a'), pedal('b')]);
+      put([pedal('c')], at: other);
+      engine.hold();
+      final result = edits.restoreChains([
+        (address: address, before: [pedal('a')], after: chain()),
+        (address: other, before: const [], after: chain(other)),
+      ]);
+      expect(edits.setParameter(address, 'a', 0, 0.25).status, applied);
+      engine.callback(dropped: 1);
+
+      expect((await result).status, refused);
+      expect([for (final fx in chain()) fx.slotId], ['a', 'b']);
+      expect((chain().first as BuiltInEffect).params.first, 0.25);
+      expect(chain(other), [pedal('c')]);
+      expect(engine.pedalsOn(0), 2);
+      expect(engine.pedalsOn(1), 1);
+    });
+
+    test('comes back when the audio opens again meanwhile', () async {
+      put([pedal('a')]);
+      put([pedal('b')], at: other);
+      engine.hold();
+      final result = edits.replaceBoard([address, other]);
+      engine.callback(dropped: 1);
+      looper.stopEngine();
+      expect(looper.startEngine(const EngineConfig()), EngineResult.ok);
+
+      expect((await result).status, FxEditStatus.stale);
+      expect(chain(), [pedal('a')]);
+      expect(chain(other), [pedal('b')]);
+      expect(engine.pedalsOn(0), 1);
+      expect(engine.pedalsOn(1), 1);
     });
 
     test('of a chain with nothing on it writes nothing', () async {

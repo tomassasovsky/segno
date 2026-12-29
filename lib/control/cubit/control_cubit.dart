@@ -1678,9 +1678,20 @@ class ControlCubit({
   // modes leave to, however many of them were opened in between (SEG-292).
   InteractionMode _footReturn = InteractionMode.record;
 
-  // The resume set of a stopped Mute the player left, for the way back and
-  // for [resumeAll]. Empty once the rig runs again, or after Record.
-  Set<int> _mutedResume = const {};
+  // The tracks left out of the resume set of a stopped Mute the player left,
+  // for the way back and for [resumeAll]. Null once the rig runs again, after
+  // Record, and when no track was left on. Those left out, not those left on:
+  // a take that comes or comes back since is one to hear.
+  Set<int>? _mutedLeftOut;
+
+  /// The resume set of that Mute as the tracks are now.
+  Set<int> get _mutedResume => switch (_mutedLeftOut) {
+    null => const {},
+    final leftOut => _oneSection({
+      for (final track in _tracks)
+        if (_playable(track) && !leftOut.contains(track.channel)) track.channel,
+    }),
+  };
 
   // FX alone returns to the mode that entered it, another foot mode
   // included. Every entry through setMode updates this latch.
@@ -1916,7 +1927,7 @@ class ControlCubit({
     // latches the set while the loop still runs (its stops land a callback
     // later), and a running snapshot in between must not erase that latch.
     final running = _running(looper.tracks).isNotEmpty;
-    if (wasParked && running) _mutedResume = const {};
+    if (wasParked && running) _mutedLeftOut = null;
     if (wasParked && running && state.parkedResume.isNotEmpty) {
       next = next.copyWith(parkedResume: const <int>{});
     } else if (state.parkedResume.any((c) => !playable(c))) {
@@ -1932,15 +1943,16 @@ class ControlCubit({
             !rhythm.containsAll(rhythmBefore)) &&
         looper.transport.looperMode == LooperMode.band) {
       final excluded = next.excluded;
-      Set<int> remarked(Set<int> latched) => latched.isEmpty
-          ? latched
-          : _oneSection({
-              ...latched,
-              for (final channel in rhythm.difference(rhythmBefore))
-                if (playable(channel) && !excluded.contains(channel)) channel,
-            });
-      next = next.copyWith(parkedResume: remarked(next.parkedResume));
-      _mutedResume = remarked(_mutedResume);
+      final marked = {
+        for (final channel in rhythm.difference(rhythmBefore))
+          if (playable(channel) && !excluded.contains(channel)) channel,
+      };
+      if (next.parkedResume.isNotEmpty) {
+        next = next.copyWith(
+          parkedResume: _oneSection({...next.parkedResume, ...marked}),
+        );
+      }
+      _mutedLeftOut = _mutedLeftOut?.difference(marked);
     }
 
     if (state.mode == InteractionMode.mixer) {
@@ -2222,7 +2234,13 @@ class ControlCubit({
     if (next == state.mode) return;
     _surfaceVisit = Object();
     if (state.mode == InteractionMode.mute) {
-      _mutedResume = isParked(_l) ? state.parkedResume : const {};
+      final resume = state.parkedResume;
+      _mutedLeftOut = isParked(_l) && resume.isNotEmpty
+          ? {
+              for (final track in _tracks)
+                if (!resume.contains(track.channel)) track.channel,
+            }
+          : null;
     }
     if (state.mode == InteractionMode.tuner) _leaveTuner();
     final leavesBounce = state.mode == InteractionMode.bounce;
@@ -2233,7 +2251,7 @@ class ControlCubit({
     switch (next) {
       case InteractionMode.record:
         _tracksMode = _footReturn = next;
-        _mutedResume = const {};
+        _mutedLeftOut = null;
         emit(state.entering(next));
       case InteractionMode.mute:
         _tracksMode = _footReturn = next;
@@ -2241,7 +2259,7 @@ class ControlCubit({
         final latched = song && isParked(_l) && state.parkedResume.isNotEmpty;
         // On the way back from another mode, a stopped rig keeps the tracks
         // the player left on.
-        final kept = _mutedResume.where((c) => _playable(_trackAt(c))).toSet();
+        final kept = _mutedResume;
         emit(
           state
               .entering(next)
@@ -2252,7 +2270,7 @@ class ControlCubit({
                 parkedResume: latched
                     ? state.parkedResume
                     : kept.isNotEmpty
-                    ? _oneSection(kept)
+                    ? kept
                     : song
                     ? _running()
                     // Band resumes its rhythm tracks and one section (#1323).
@@ -5819,6 +5837,7 @@ class ControlCubit({
       // Another session's rig: nothing the last one's controls held stays.
       _instrumentSession = _looper.sessionRevision;
       _letGoInstruments((_) => true);
+      _mutedLeftOut = null;
     }
     final ownedLifetimes = _owned.lifetimes;
     if (_ownedLifetimes != ownedLifetimes) {
@@ -5839,17 +5858,19 @@ class ControlCubit({
     // `_l` falls back to the repository's state before the first event.
     final wasParked = isParked(_l);
     final rhythmBefore = _l.transport.rhythmTracks;
-    if (_mutedResume.isNotEmpty) {
+    if (_mutedLeftOut case final leftOut?) {
       // A track the player unmutes is one to hear, as a press in Mute mode
-      // has it. One that no longer has a take leaves, as from parkedResume.
-      _mutedResume = {
+      // has it, and an empty one was not deselected. Of the sections only one
+      // plays, so none joins the one that was chosen.
+      bool rejoins(Track now) {
+        final before = _trackAt(now.channel);
+        return !looperState.isSection(now.channel) &&
+            (!_playable(before) || (before!.muted && !now.muted));
+      }
+
+      _mutedLeftOut = {
         for (final track in looperState.tracks)
-          if (_playable(track) &&
-              (_mutedResume.contains(track.channel) ||
-                  (!track.muted &&
-                      (_trackAt(track.channel)?.muted ?? false) &&
-                      !looperState.isSection(track.channel))))
-            track.channel,
+          if (leftOut.contains(track.channel) && !rejoins(track)) track.channel,
       };
     }
     _looperState = looperState;

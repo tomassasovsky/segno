@@ -179,18 +179,7 @@ void main() {
       });
     });
 
-    test('works without its settings, and says so in the log', () {
-      inFakeTime((rig) {
-        rig.store.failure = Exception('disk');
-        rig.start();
-        expect(rig.log, [contains('disk'), contains('disk')]);
-        final link = rig.online();
-        expect(link.got, contains(isA<Snapshot>()));
-      });
-    });
-
-    test('keeps the saved devices when they can be read only later', () {
-      const id = 'c0';
+    test('lets no device in until its settings can be read', () {
       final phone = CompanionDevice(
         id: 'p',
         installId: 'phone',
@@ -198,19 +187,28 @@ void main() {
         pairedAt: DateTime(2026),
         tokenHash: 'hash',
       );
-      final saved = CompanionSettings(consoleId: id, devices: [phone]);
+      final saved = CompanionSettings(consoleId: 'c0', devices: [phone]);
       inFakeTime((rig) {
         rig.store
           ..saved = saved
           ..failure = Exception('disk');
-        rig.start();
+        unawaited(rig.repository.load());
+        rig.repository.attach(rig.console);
+        unawaited(rig.repository.setEnabled(enabled: true));
+        rig.settle();
+        // A phone would pair with a console that has another id later.
+        expect(rig.server.requests, isNull);
+        expect(rig.state.status, CompanionStatus.failed);
+        expect(rig.log, everyElement(contains('disk')));
+
         rig.store.failure = null;
         expect(rig.store.saved, saved);
-
+        unawaited(rig.repository.setEnabled(enabled: true));
+        rig.settle();
+        expect(rig.state.status, CompanionStatus.on);
+        expect(rig.requests.hello().consoleId, 'c0');
         final tablet = rig.paired();
-        expect(rig.requests.hello().consoleId, id);
-        expect(rig.store.saved.enabled, isTrue);
-        expect(rig.store.saved.consoleId, id);
+        expect(rig.store.saved.consoleId, 'c0');
         expect(
           [for (final device in rig.store.saved.devices) device.id],
           ['p', tablet],
@@ -225,11 +223,10 @@ void main() {
           ..failure = Exception('disk');
         unawaited(rig.repository.load());
         rig.repository.attach(rig.console);
-        unawaited(rig.repository.setEnabled(enabled: false));
         rig
           ..settle()
           ..store.failure = null;
-        unawaited(rig.repository.forget('nobody'));
+        unawaited(rig.repository.setEnabled(enabled: false));
         rig.settle();
         expect(rig.state.status, CompanionStatus.off);
         expect(rig.store.saved, const CompanionSettings(consoleId: 'c0'));

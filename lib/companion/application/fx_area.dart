@@ -28,6 +28,7 @@ class FxArea extends BridgeArea {
     required this._fxEdits,
     required FxCatalogueRepository fxCatalogue,
     required this._undo,
+    required this._shutsDown,
     required LogSink log,
   }) : _sounds = EffectSounds(
          settings: settings,
@@ -40,6 +41,7 @@ class FxArea extends BridgeArea {
   final FxEdits _fxEdits;
   final EffectSounds _sounds;
   final EditUndo _undo;
+  final bool Function() _shutsDown;
   late final _boards = EffectBoards(
     looper: _looper,
     fxPersistence: _fxPersistence,
@@ -131,23 +133,35 @@ class FxArea extends BridgeArea {
         ? CommandReason.noRoom
         : null;
     if (refused != null) return CommandAnswer.refused(refused);
-    final result = await _fxEdits.insertChoice(
-      chain.destination,
-      pedal!.choice,
-      at: index,
-      placement: _placementOn(cables),
+    return await _edited(
+      () async => _ofOne(
+        chain.address,
+        await _fxEdits.insertChoice(
+          chain.destination,
+          pedal!.choice,
+          at: index,
+          placement: _placementOn(cables),
+        ),
+      ),
+      deviceId: deviceId,
     );
-    return await _edited(_ofOne(chain.address, result), deviceId: deviceId);
   });
 
   /// Takes a pedal off a board.
   Future<CommandAnswer> removePedal(
     RemovePedal command, {
     required String deviceId,
-  }) => _onChain(command.chain, slot: command.slot, (chain, _) async {
-    final result = await _fxEdits.removeEntry(chain.address, command.slot);
-    return await _edited(_ofOne(chain.address, result), deviceId: deviceId);
-  });
+  }) => _onChain(
+    command.chain,
+    slot: command.slot,
+    (chain, _) => _edited(
+      () async => _ofOne(
+        chain.address,
+        await _fxEdits.removeEntry(chain.address, command.slot),
+      ),
+      deviceId: deviceId,
+    ),
+  );
 
   /// Replaces what a board has with a sound, or takes every pedal off it.
   Future<CommandAnswer> loadSound(
@@ -166,20 +180,23 @@ class FxArea extends BridgeArea {
         return const CommandAnswer.refused(CommandReason.sessionBusy);
       }
     }
-    return await _onSpot(BoardPlace.tryParse(command.spot), (cables) async {
-      final result = await _fxEdits.replaceBoard(
-        [for (final chain in _chainsOf(cables)) chain.address],
-        sound: choice == null
-            ? null
-            : (
-                choice: choice,
-                placement:
-                    _placementOn(cables) ??
-                    cables.last.chains.last.destination.defaultPlacement,
-              ),
-      );
-      return await _edited(result, deviceId: deviceId);
-    });
+    return await _onSpot(
+      BoardPlace.tryParse(command.spot),
+      (cables) => _edited(
+        () => _fxEdits.replaceBoard(
+          [for (final chain in _chainsOf(cables)) chain.address],
+          sound: choice == null
+              ? null
+              : (
+                  choice: choice,
+                  placement:
+                      _placementOn(cables) ??
+                      cables.last.chains.last.destination.defaultPlacement,
+                ),
+        ),
+        deviceId: deviceId,
+      ),
+    );
   }
 
   /// Switches every pedal of a board.
@@ -246,6 +263,11 @@ class FxArea extends BridgeArea {
     BoardPlace? spot,
     Future<CommandAnswer> Function(List<BoardCable> cables) run,
   ) async {
+    // Asked here again: a sound may have been looked for since the bridge
+    // did.
+    if (_shutsDown()) {
+      return const CommandAnswer.refused(CommandReason.notReady);
+    }
     if (_fxPersistence.sessionTransitionActive) {
       return const CommandAnswer.refused(CommandReason.sessionBusy);
     }
@@ -286,18 +308,21 @@ class FxArea extends BridgeArea {
     ],
   );
 
-  /// The answer to an edit of whole chains. When it landed on a rig that was
-  /// replaced meanwhile, it goes back.
+  /// Makes [edit] of whole chains and answers it. When the audio opened again
+  /// while it was saved, it goes back, but not into another session.
   Future<CommandAnswer> _edited(
-    FxBoardResult result, {
+    Future<FxBoardResult> Function() edit, {
     required String deviceId,
   }) async {
-    final (:status, :changes) = result;
+    final session = _looper.sessionRevision;
+    final (:status, :changes) = await edit();
     Future<FxEditStatus> back() async =>
         (await _fxEdits.restoreChains(changes)).status;
 
     if (!_isDone(status)) {
-      if (changes.isNotEmpty) await back();
+      if (changes.isNotEmpty && session == _looper.sessionRevision) {
+        await back();
+      }
       return _answerOf(status);
     }
     if (changes.isEmpty) return const CommandAnswer.ok();

@@ -214,6 +214,31 @@ void main() {
         );
       });
 
+      test('take back the sound that was there when the change had its '
+          'turn', () async {
+        final rig = await CompanionRig.boot();
+        await rig.run(const AddKit('drums'));
+        final id = shown(rig).kits.single.id;
+        final settings = rig.runtime.instruments!;
+        final sound = rig.instruments.workingCopy.byId(id)!.sound as PatchSound;
+        final tuned = PatchSound(
+          id: 'drums',
+          params: [11, ...sound.params]..removeAt(1),
+        );
+        // Still in the queue when the phone asks.
+        final tuning = settings.owner.update(
+          (live) => live.replace(live.byId(id)!.copyWith(sound: tuned)),
+          address: 'tuning',
+        );
+        final chosen = await rig.run(
+          SetKitSound(kit: id, sound: 'electronic-drums'),
+        );
+        await tuning;
+        expect(shown(rig).kits.single.sound, 'electronic-drums');
+        expect(await rig.run(UndoEdit(chosen.undo!)), _ok);
+        expect(rig.instruments.workingCopy.byId(id)!.sound, tuned);
+      });
+
       test('are refused for want of a sound, a kit, room or time', () async {
         final rig = await CompanionRig.boot();
         for (final command in [

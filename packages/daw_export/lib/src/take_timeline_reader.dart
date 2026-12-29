@@ -291,8 +291,11 @@ class _TrackReplay {
       case _setLanePan:
         // A track's pan is logged for every lane it could have.
         final track = _tracks[channel];
-        if (track != null && !track.playing.begun) {
-          track.pans[_i32(e, 4)] = _f32(e, 8);
+        final lane = _i32(e, 4);
+        if (track != null && !track.placed.contains(lane)) {
+          track.pans[lane] = _f32(e, 8);
+          // One added while the track plays gets its own after the count.
+          if (track.playing.begun && lane < track.count) track.placed.add(lane);
         }
       case _recordStart:
         // A take starts unmuted, and only a lane still muted logs that.
@@ -300,12 +303,14 @@ class _TrackReplay {
           ?..muted.clear()
           ..ending = null;
       case _recordEnd:
-        // Without edges, the Stop or Clear that ended the take came first.
+        // The Clear that ended the take came first, and without edges the
+        // Stop too.
         final track = _tracks[channel];
-        final ending = logsEdges ? null : track?.ending;
+        final ending = track?.ending;
         track
           ?..filled = ending != _clear
-          ..running = ending == null;
+          ..running = ending == null
+          ..discardedAt = ending == _clear ? e.frame : null;
       case _clear:
         // It unmutes every lane, which is not logged.
         _tracks[channel]
@@ -325,7 +330,10 @@ class _TrackReplay {
               ?..filled = true
               ..running = true;
           case _stateStopped:
-            _tracks[channel]
+            // A take that a Clear ended logs this edge too.
+            final track = _tracks[channel];
+            if (track?.discardedAt == e.frame) return;
+            track
               ?..filled = true
               ..running = false;
         }
@@ -342,6 +350,7 @@ class _TrackReplay {
   void _mark(int frame) {
     _tracks.forEach((channel, t) {
       if (t.filled && t.count > t.mostLanes) t.mostLanes = t.count;
+      if (t.running && !t.playing.begun) t.placed.addAll(t.mixed);
       t.playing.mark(frame, on: t.running);
       t.sounding.mark(
         frame,
@@ -365,6 +374,9 @@ class _Track {
   /// The Stop or Clear logged since its last take began, if any.
   int? ending;
 
+  /// The frame of the end of the last take, when a Clear ended it.
+  int? discardedAt;
+
   /// The lanes a snapshot lists: some it may not have had all the time.
   final Set<int> listed = {};
 
@@ -374,6 +386,9 @@ class _Track {
   /// The most lanes it mixed while it held a loop.
   int mostLanes = 0;
   final Map<int, double> pans = {};
+
+  /// The lanes that keep the pan they have: a later one is a move in the mix.
+  final Set<int> placed = {};
   final Set<int> muted = {};
   final _Ranges playing = _Ranges();
   final _Ranges sounding = _Ranges();
