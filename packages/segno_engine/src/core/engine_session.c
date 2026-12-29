@@ -230,24 +230,32 @@ static int32_t le_hist_len_at(const le_hist_entry* stack, int32_t count,
   return live_len;
 }
 
+/* Whether a Session leaves [entry] out (le_export_window). */
+static int le_hist_unsaved(const le_hist_entry* entry) {
+  return entry->kind == LE_HIST_BOUNCE ||
+         (entry->kind == LE_HIST_LENGTH && entry->retempo);
+}
+
 /* The part of a track's history a Session can carry (#1202). A Bounce is
  * never saved: on the Undo side the export starts above the newest BOUNCE
  * entry (the bounced take is the saved base), and on the Redo side it stops
  * at the first BOUNCE or grouped entry (a group must not come back as a lone
- * Redo). *undo_from is the first exported undo index; *redo_floor the lowest
+ * Redo). A snapped close's entry (SEG-226, SEG-321) ends both sides the same
+ * way: loaded, it would be refused, as its length is off the beat, and bar
+ * the way to every entry beneath it. *undo_from is the first exported undo index; *redo_floor the lowest
  * exported redo index (the redo stack exports from redo_count - 1 down). */
 static void le_export_window(const le_track* t, int32_t* undo_from,
                              int32_t* redo_floor) {
   *undo_from = 0;
   for (int32_t i = t->undo_count - 1; i >= 0; --i) {
-    if (t->undo_stack[i].kind == LE_HIST_BOUNCE) {
+    if (le_hist_unsaved(&t->undo_stack[i])) {
       *undo_from = i + 1;
       break;
     }
   }
   *redo_floor = 0;
   for (int32_t k = t->redo_count - 1; k >= 0; --k) {
-    if (t->redo_stack[k].kind == LE_HIST_BOUNCE ||
+    if (le_hist_unsaved(&t->redo_stack[k]) ||
         t->redo_stack[k].group_id != 0) {
       *redo_floor = k + 1;
       break;

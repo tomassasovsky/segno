@@ -265,3 +265,9 @@ String impulsePreset(
   leaf('LinkVoices7and8', true),
   leaf('RelativePitchScrollPosition', 0),
 ]);
+
+/// Drum Sampler's sample element, holding the sample at [place].
+String drumSamplerSample(String place) =>
+    '<UserSample><Value><SampleRef Id="0"><FileRef>'
+    '${leaf('RelativePath', place)}'
+    '</FileRef></SampleRef></Value></UserSample>';

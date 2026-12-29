@@ -40,7 +40,6 @@
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
-#include "impulse_voice.h"   /* le_impulse_begin_samples & co. */
 #include "instrument_rack.h"  /* le_rack_begin & co. */
 #include "sampler_voice.h"   /* le_sampler_begin_samples & co. */
 #include "wavetable_voice.h" /* le_wavetable_prepare_table */
@@ -174,14 +173,13 @@ void le_instruments_destroy(le_engine* e) {
   e->synth = NULL;
   e->inst_bus = NULL;
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-    /* the sample player's samples live apart from its instances */
+    /* samples live apart from the instances that play them */
     for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_SAMPLER &&
                     k < LE_MAX_INSTRUMENTS; ++k) {
       le_sampler_free_samples((le_sampler*)dev_at(e, i, k));
     }
-    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_IMPULSE &&
-                    k < LE_MAX_INSTRUMENTS; ++k) {
-      le_impulse_free_samples((le_impulse*)dev_at(e, i, k));
+    for (int k = 0; e->dev[i] != NULL && k < LE_MAX_INSTRUMENTS; ++k) {
+      le_pad_samples_free(le_inst_device_pads(le_inst_devices[i].id, dev_at(e, i, k)));
     }
     for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_RACK &&
                     k < LE_MAX_INSTRUMENTS; ++k) {
@@ -509,28 +507,30 @@ LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t
 }
 
 
-LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot,
-                                                  int32_t chain) {
-  le_impulse* d = (le_impulse*)instance_at(engine, LE_INST_DEVICE_IMPULSE, slot, chain);
-  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_begin_samples(d));
+/* The pad samples of the instance of `device`, or NULL. */
+static le_pad_samples* pads_at(le_engine* e, int32_t device, int32_t slot, int32_t chain) {
+  return le_inst_device_pads(device, instance_at(e, device, slot, chain));
 }
 
-LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
-                                               int32_t chain, const double* zone, const int16_t* int16,
-                                               const float* float32, int32_t frames,
-                                               int32_t channels, int32_t sample_rate,
-                                               const int32_t* markers,
-                                               int32_t marker_count) {
-  le_impulse* d = (le_impulse*)instance_at(engine, LE_INST_DEVICE_IMPULSE, slot, chain);
-  if (d == NULL) return LE_ERR_INVALID;
-  return sampler_result(le_impulse_add_sample(d, zone, int16, float32, frames, channels,
-                                              sample_rate, markers, marker_count));
+LE_EXPORT int32_t le_engine_begin_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                              int32_t chain) {
+  return sampler_result(le_pad_samples_begin(pads_at(engine, device, slot, chain)));
 }
 
-LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot,
-                                                   int32_t chain) {
-  le_impulse* d = (le_impulse*)instance_at(engine, LE_INST_DEVICE_IMPULSE, slot, chain);
-  return d == NULL ? LE_ERR_INVALID : sampler_result(le_impulse_commit_samples(d));
+LE_EXPORT int32_t le_engine_add_pad_sample(le_engine* engine, int32_t device, int32_t slot,
+                                           int32_t chain, const double* zone,
+                                           const int16_t* int16, const float* float32,
+                                           int32_t frames, int32_t channels,
+                                           int32_t sample_rate, const int32_t* markers,
+                                           int32_t marker_count) {
+  return sampler_result(le_pad_samples_add(pads_at(engine, device, slot, chain), zone, int16,
+                                           float32, frames, channels, sample_rate, markers,
+                                           marker_count));
+}
+
+LE_EXPORT int32_t le_engine_commit_pad_samples(le_engine* engine, int32_t device, int32_t slot,
+                                               int32_t chain) {
+  return sampler_result(le_pad_samples_commit(pads_at(engine, device, slot, chain)));
 }
 
 LE_EXPORT int32_t le_engine_begin_instrument_rack(le_engine* engine, int32_t slot) {

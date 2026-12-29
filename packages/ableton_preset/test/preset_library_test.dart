@@ -339,6 +339,18 @@ void main() {
       expect(keptAt('Samples/S.aif.asd').existsSync(), isFalse);
     });
 
+    test("copies a Drum Sampler preset's sample", () async {
+      write(
+        'Presets/Kick.adv',
+        gzipped(
+          devicePreset('DrumCell', [drumSamplerSample('Samples/Kick.wav')]),
+        ),
+      );
+      write('Library/Samples/Kick.wav', const [1]);
+      await PresetLibrary.scan(root, samplesInto: LiveSamples(kept));
+      expect(keptAt('Samples/Kick.wav').readAsBytesSync(), [1]);
+    });
+
     test("copies the files of a Hybrid Reverb's response", () async {
       String slot(String name, String place) =>
           '''

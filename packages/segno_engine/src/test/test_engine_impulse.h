@@ -1,4 +1,4 @@
-/* SEG-109: the drum sampler. Its own module first (impulse_voice.c, driven
+/* SEG-109: the drum pads. Its own module first (impulse_voice.c, driven
  * directly), then a slot of the engine playing it. Included from
  * test_engine_core.c after test_engine_sampler.h (ins_* helpers,
  * drift_run, drift_peak). The samples are made up here, never a file. */
@@ -39,14 +39,14 @@ static const int32_t kImpMarkers[3] = {0, 3000, IMP_FRAMES};
  * or stereo) at the engine's rate, from frame 0 to the end; Gate decay, so
  * a held note keeps its level. */
 static void imp_reference(le_impulse* d, int32_t pad, int is16, int32_t channels) {
-  le_impulse_free_samples(d);
+  le_pad_samples_free(&d->samples);
   CHECK(le_impulse_init(d, IMP_SR) == 0);
   imp_fixture();
-  const double z[LE_IMPULSE_ZONE_SETTINGS] = {(double)pad, 0.0, (double)IMP_FRAMES};
-  CHECK(le_impulse_begin_samples(d) == 0);
-  CHECK(le_impulse_add_sample(d, z, is16 ? g_imp_i : NULL, is16 ? NULL : g_imp_f, IMP_FRAMES,
+  const double z[LE_PAD_SAMPLE_SETTINGS] = {(double)pad, 0.0, (double)IMP_FRAMES};
+  CHECK(le_pad_samples_begin(&d->samples) == 0);
+  CHECK(le_pad_samples_add(&d->samples, z, is16 ? g_imp_i : NULL, is16 ? NULL : g_imp_f, IMP_FRAMES,
                               channels, IMP_SR, kImpMarkers, 3) == 0);
-  CHECK(le_impulse_commit_samples(d) == 0);
+  CHECK(le_pad_samples_commit(&d->samples) == 0);
   imp_set(d, LE_IMP_PAD_INDEX(pad, LE_IMP_DECAY_MODE), 1.0f);
 }
 
@@ -76,7 +76,7 @@ static void test_impulse_plays_the_sample(void) {
     le_impulse_render(&g_imp, l16, r16, N);
     CHECK(memcmp(l, l16, sizeof(l)) == 0 && memcmp(r, r16, sizeof(r)) == 0);
   }
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Each pad has its key; another key, or a pad with no sample, is silent. */
@@ -100,7 +100,7 @@ static void test_impulse_keys(void) {
   }
   CHECK(le_impulse_note_on(&g_imp, 1, -1, 100, 0) == -1);
   CHECK(le_impulse_note_on(&g_imp, 1, 60, 0, 0) == -1);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Solo plays only the highest soloed pad; Mute silences a pad unless it is
@@ -108,12 +108,12 @@ static void test_impulse_keys(void) {
 static void test_impulse_solo_and_mute(void) {
   printf("test_impulse_solo_and_mute\n");
   imp_reference(&g_imp, 0, 0, 1);
-  const double z[LE_IMPULSE_ZONE_SETTINGS] = {2.0, 0.0, (double)IMP_FRAMES};
-  CHECK(le_impulse_begin_samples(&g_imp) == 0);
-  const double z0[LE_IMPULSE_ZONE_SETTINGS] = {0.0, 0.0, (double)IMP_FRAMES};
-  CHECK(le_impulse_add_sample(&g_imp, z0, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
-  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  const double z[LE_PAD_SAMPLE_SETTINGS] = {2.0, 0.0, (double)IMP_FRAMES};
+  CHECK(le_pad_samples_begin(&g_imp.samples) == 0);
+  const double z0[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, (double)IMP_FRAMES};
+  CHECK(le_pad_samples_add(&g_imp.samples, z0, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   imp_set(&g_imp, LE_IMP_PAD_INDEX(2, LE_IMP_SOLO), 1.0f);
   CHECK(le_impulse_note_on(&g_imp, 1, 60, 100, 1) == 0);
   CHECK(le_impulse_active(&g_imp) == 0); /* the samples are taken at this note */
@@ -130,7 +130,7 @@ static void test_impulse_solo_and_mute(void) {
   CHECK(le_impulse_active(&g_imp) == 0);
   CHECK(le_impulse_note_on(&g_imp, 5, 60, 100, 1) == 0);
   CHECK(le_impulse_active(&g_imp) == 1);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Trigger: the decay runs from the note's start and ends the voice after
@@ -163,7 +163,7 @@ static void test_impulse_decay(void) {
   CHECK(!le_impulse_held(&g_imp, 2));
   le_impulse_render(&g_imp, l, r, 2400);
   CHECK(le_impulse_active(&g_imp) == 0);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Ten voices, at most three on a pad; a held key does not start again;
@@ -186,12 +186,12 @@ static void test_impulse_voices(void) {
   le_impulse_cut(&g_imp);
   le_impulse_render(&g_imp, l, r, N);
   /* the link */
-  const double z7[LE_IMPULSE_ZONE_SETTINGS] = {6.0, 0.0, (double)IMP_FRAMES};
-  const double z8[LE_IMPULSE_ZONE_SETTINGS] = {7.0, 0.0, (double)IMP_FRAMES};
-  CHECK(le_impulse_begin_samples(&g_imp) == 0);
-  CHECK(le_impulse_add_sample(&g_imp, z7, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
-  CHECK(le_impulse_add_sample(&g_imp, z8, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
-  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  const double z7[LE_PAD_SAMPLE_SETTINGS] = {6.0, 0.0, (double)IMP_FRAMES};
+  const double z8[LE_PAD_SAMPLE_SETTINGS] = {7.0, 0.0, (double)IMP_FRAMES};
+  CHECK(le_pad_samples_begin(&g_imp.samples) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z7, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z8, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   for (int32_t k = 0; k < 15; ++k) le_impulse_render(&g_imp, l, r, N);
   CHECK(le_impulse_note_on(&g_imp, 10, 71, 100, 1) == 0);
   CHECK(le_impulse_note_on(&g_imp, 11, 72, 100, 1) == 0);
@@ -206,7 +206,7 @@ static void test_impulse_voices(void) {
   CHECK(le_impulse_oldest(&g_imp, 0) != UINT64_MAX);
   CHECK(le_impulse_fade_oldest(&g_imp, 0) == 1);
   CHECK(le_impulse_oldest(&g_imp, 0) == UINT64_MAX);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* A voice that ends after its note-off frees its place in the table, so a
@@ -217,15 +217,15 @@ static void test_impulse_ended_voices_free_their_place(void) {
   printf("test_impulse_ended_voices_free_their_place\n");
   enum { N = 960 };
   static float l[N], r[N];
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
   CHECK(le_impulse_init(&g_imp, IMP_SR) == 0);
   imp_fixture();
-  CHECK(le_impulse_begin_samples(&g_imp) == 0);
+  CHECK(le_pad_samples_begin(&g_imp.samples) == 0);
   for (int32_t pad = 0; pad < 4; ++pad) {
-    const double z[LE_IMPULSE_ZONE_SETTINGS] = {(double)pad, 0.0, (double)IMP_FRAMES};
-    CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+    const double z[LE_PAD_SAMPLE_SETTINGS] = {(double)pad, 0.0, (double)IMP_FRAMES};
+    CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
   }
-  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   static const int32_t keys[4] = {60, 62, 64, 65};
   uint32_t origin = 1;
   /* six notes on three pads, let go, played to their ends */
@@ -269,7 +269,7 @@ static void test_impulse_ended_voices_free_their_place(void) {
   CHECK(le_impulse_note_on(&g_imp, 52, 60, 100, 1) == 0);
   CHECK(le_impulse_held(&g_imp, 52));
   CHECK(le_impulse_sustain(NULL, 99, 1) == -1);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Global Volume follows a playing voice; a slot's own volume waits for the
@@ -291,7 +291,7 @@ static void test_impulse_global_volume_is_live(void) {
     CHECK(c[i] == g_imp_f[2 * N + i] * (le_cosf(0.78539819f) * gv));
   }
   (void)a;
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* Every stretch mode, filter, saturator and random amount plays a bounded
@@ -329,38 +329,38 @@ static void test_impulse_extremes(void) {
       CHECK(le_impulse_active(&g_imp) == 0);
     }
   }
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* The sample calls check their arguments, and the values their ranges. */
 static void test_impulse_arguments(void) {
   printf("test_impulse_arguments\n");
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
   CHECK(le_impulse_init(&g_imp, IMP_SR) == 0);
-  const double z[LE_IMPULSE_ZONE_SETTINGS] = {0.0, 0.0, 100.0};
-  const double bad_pad[LE_IMPULSE_ZONE_SETTINGS] = {8.0, 0.0, 100.0};
-  const double nan_pad[LE_IMPULSE_ZONE_SETTINGS] = {0.0, NAN, 100.0};
+  const double z[LE_PAD_SAMPLE_SETTINGS] = {0.0, 0.0, 100.0};
+  const double bad_pad[LE_PAD_SAMPLE_SETTINGS] = {8.0, 0.0, 100.0};
+  const double nan_pad[LE_PAD_SAMPLE_SETTINGS] = {0.0, NAN, 100.0};
   static const int32_t back[2] = {10, 5};
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
-  CHECK(le_impulse_commit_samples(&g_imp) == -1);
-  CHECK(le_impulse_begin_samples(&g_imp) == 0);
-  CHECK(le_impulse_add_sample(&g_imp, bad_pad, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, nan_pad, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, z, g_imp_i, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, 100, 3, IMP_SR, NULL, 0) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, 100, 1, IMP_SR, back, 2) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 2) == -1);
-  CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == -1);
+  CHECK(le_pad_samples_begin(&g_imp.samples) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, bad_pad, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, nan_pad, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, g_imp_i, g_imp_f, 100, 1, IMP_SR, NULL, 0) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, 100, 3, IMP_SR, NULL, 0) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, 100, 1, IMP_SR, back, 2) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 2) == -1);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, NULL, g_imp_f, 100, 1, IMP_SR, NULL, 0) == 0);
   /* a pad given twice plays the last */
-  CHECK(le_impulse_add_sample(&g_imp, z, g_imp_i, NULL, 100, 1, IMP_SR, NULL, 0) == 0);
-  CHECK(g_imp.building->count == 1 && g_imp.building->samples[0].is16);
-  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, g_imp_i, NULL, 100, 1, IMP_SR, NULL, 0) == 0);
+  CHECK(g_imp.samples.building->count == 1 && g_imp.samples.building->samples[0].is16);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   CHECK(le_impulse_clamp(LE_IMP_GLOBAL_VOLUME, 99.0f) == 36.0f);
   CHECK(le_impulse_clamp(LE_IMP_PAD_INDEX(7, LE_IMP_FILTER_TYPE), 2.6f) == 3.0f);
   CHECK(le_impulse_clamp(LE_IMP_PAD_INDEX(7, LE_IMP_DECAY), NAN) == 1000.0f);
   CHECK(le_impulse_clamp(LE_IMPULSE_PARAMS, 1.0f) == 0.0f);
   CHECK(le_impulse_default(LE_IMP_PAD_INDEX(0, LE_IMP_FILTER_FREQ)) == 18500.0f);
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 /* An engine slot plays what the module plays offline, in any block size;
@@ -370,14 +370,14 @@ static void test_engine_impulse_slot_matches_offline(void) {
   enum { N = 9600 };
   static float ref_l[N], ref_r[N], l[N], r[N];
   imp_fixture();
-  const double z[LE_IMPULSE_ZONE_SETTINGS] = {4.0, 100.0, (double)IMP_FRAMES};
-  le_impulse_free_samples(&g_imp);
+  const double z[LE_PAD_SAMPLE_SETTINGS] = {4.0, 100.0, (double)IMP_FRAMES};
+  le_pad_samples_free(&g_imp.samples);
   CHECK(le_impulse_init(&g_imp, INS_SR) == 0);
   le_impulse_set_voice_limit(&g_imp, 32);
-  CHECK(le_impulse_begin_samples(&g_imp) == 0);
-  CHECK(le_impulse_add_sample(&g_imp, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers, 3) ==
+  CHECK(le_pad_samples_begin(&g_imp.samples) == 0);
+  CHECK(le_pad_samples_add(&g_imp.samples, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers, 3) ==
         0);
-  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  CHECK(le_pad_samples_commit(&g_imp.samples) == 0);
   CHECK(le_impulse_note_on(&g_imp, ins_origin(1), 67, 100, 0) == 0);
   le_impulse_render(&g_imp, ref_l, ref_r, N);
   CHECK(drift_peak(ref_l, N) > 0.01f);
@@ -385,10 +385,10 @@ static void test_engine_impulse_slot_matches_offline(void) {
   for (int b = 0; b < 5; ++b) {
     le_engine* e = ins_engine(INS_SR);
     drift_run(e, 640, 64, 0, NULL, NULL);
-    CHECK(le_engine_begin_impulse_samples(e, 0, -1) == LE_OK);
-    CHECK(le_engine_add_impulse_sample(e, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers,
+    CHECK(le_engine_begin_pad_samples(e, LE_INST_DEVICE_IMPULSE, 0, -1) == LE_OK);
+    CHECK(le_engine_add_pad_sample(e, LE_INST_DEVICE_IMPULSE, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 2, 44100, kImpMarkers,
                                        3) == LE_OK);
-    CHECK(le_engine_commit_impulse_samples(e, 0, -1) == LE_OK);
+    CHECK(le_engine_commit_pad_samples(e, LE_INST_DEVICE_IMPULSE, 0, -1) == LE_OK);
     CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_IMPULSE, NULL) == LE_OK);
     CHECK(le_engine_instrument_note_on(e, 0, 1, 67, 100) == LE_OK);
     drift_run(e, N, blocks[b], 0, l, r);
@@ -397,22 +397,22 @@ static void test_engine_impulse_slot_matches_offline(void) {
     le_snapshot snap;
     le_engine_get_snapshot(e, &snap);
     CHECK(snap.instrument_device[0] == LE_INST_DEVICE_IMPULSE);
-    CHECK(le_engine_begin_impulse_samples(e, LE_MAX_INSTRUMENTS, -1) == LE_ERR_INVALID);
-    CHECK(le_engine_add_impulse_sample(e, -1, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_begin_pad_samples(e, LE_INST_DEVICE_IMPULSE, LE_MAX_INSTRUMENTS, -1) == LE_ERR_INVALID);
+    CHECK(le_engine_add_pad_sample(e, LE_INST_DEVICE_IMPULSE, -1, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_ERR_INVALID);
-    CHECK(le_engine_add_impulse_sample(e, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_add_pad_sample(e, LE_INST_DEVICE_IMPULSE, 0, -1, z, g_imp_i, NULL, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_ERR_INVALID);
-    CHECK(le_engine_commit_impulse_samples(e, 0, -1) == LE_ERR_INVALID);
-    CHECK(le_engine_commit_impulse_samples(NULL, 0, -1) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_pad_samples(e, LE_INST_DEVICE_IMPULSE, 0, -1) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_pad_samples(NULL, LE_INST_DEVICE_IMPULSE, 0, -1) == LE_ERR_INVALID);
     /* a set committed and never taken is freed with the engine */
-    CHECK(le_engine_begin_impulse_samples(e, 1, -1) == LE_OK);
-    CHECK(le_engine_add_impulse_sample(e, 1, -1, z, NULL, g_imp_f, IMP_FRAMES, 1, 44100, NULL, 0) ==
+    CHECK(le_engine_begin_pad_samples(e, LE_INST_DEVICE_IMPULSE, 1, -1) == LE_OK);
+    CHECK(le_engine_add_pad_sample(e, LE_INST_DEVICE_IMPULSE, 1, -1, z, NULL, g_imp_f, IMP_FRAMES, 1, 44100, NULL, 0) ==
           LE_OK);
-    CHECK(le_engine_commit_impulse_samples(e, 1, -1) == LE_OK);
-    CHECK(le_engine_begin_impulse_samples(e, 2, -1) == LE_OK);
+    CHECK(le_engine_commit_pad_samples(e, LE_INST_DEVICE_IMPULSE, 1, -1) == LE_OK);
+    CHECK(le_engine_begin_pad_samples(e, LE_INST_DEVICE_IMPULSE, 2, -1) == LE_OK);
     le_engine_destroy(e);
   }
-  le_impulse_free_samples(&g_imp);
+  le_pad_samples_free(&g_imp.samples);
 }
 
 static void run_impulse_tests(void) {
