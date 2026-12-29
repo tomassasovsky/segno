@@ -374,6 +374,11 @@ abstract interface class EngineMetering {
   /// lanes summed), for per-track waveform thumbnails. Per-lane waveforms are
   /// not exposed yet.
   Float32List readTrackVisual(int channel);
+
+  /// Where the notes of [channel]'s loop were played and where they are heard
+  /// (SEG-306), as pairs (played, heard) in `0..1` of the loop. Null while they
+  /// are being looked for: asking starts that, so ask again.
+  Float32List? readLoopNotes(int channel);
 }
 
 /// Per-track looper transport + recording-behaviour settings.

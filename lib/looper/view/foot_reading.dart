@@ -4,7 +4,7 @@ import 'package:segno/theme/theme.dart';
 
 /// What a loop plays at in a foot mode (Speed's `2×`, Transpose's `+2 st`):
 /// the value large with its unit small beside it, a few words under it, and
-/// the loop's meter in the rest of the column.
+/// the loop's meter, or the mode's own view, in the rest of the column.
 class FootReading extends StatelessWidget {
   /// Creates a [FootReading].
   const new({
@@ -14,6 +14,7 @@ class FootReading extends StatelessWidget {
     this.unit,
     this.size = figure,
     this.quiet = false,
+    this.well,
     super.key,
   });
 
@@ -41,6 +42,9 @@ class FootReading extends StatelessWidget {
 
   /// Whether the value is not heard now: drawn grey.
   final bool quiet;
+
+  /// What fills the rest of the column; null for the loop's meter.
+  final Widget? well;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +82,7 @@ class FootReading extends StatelessWidget {
         const SizedBox(height: 10),
         FootSoft(note, size: 26, maxLines: 1),
         const SizedBox(height: 22),
-        Expanded(child: FootMeter(channel: channel)),
+        Expanded(child: well ?? FootMeter(channel: channel)),
       ],
     );
   }

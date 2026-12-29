@@ -10,6 +10,7 @@ import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
+import 'package:segno/looper/view/foot_quantize_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
@@ -64,6 +65,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.reverse => const FootReverseView(),
     InteractionMode.speed => const FootSpeedView(),
     InteractionMode.transpose => const FootTransposeView(),
+    InteractionMode.quantize => const FootQuantizeView(),
     InteractionMode.tempo => const FootTempoView(),
     InteractionMode.peel => const FootPeelView(),
     InteractionMode.multiply ||

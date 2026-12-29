@@ -2070,6 +2070,9 @@ class MockAudioEngine
   Float32List readTrackVisual(int channel) => Float32List(0);
 
   @override
+  Float32List? readLoopNotes(int channel) => Float32List(0);
+
+  @override
   Float32List exportTrack(int channel) => Float32List(0);
 
   @override

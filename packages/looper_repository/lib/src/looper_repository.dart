@@ -27,6 +27,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/loop_note.dart';
 import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
@@ -8174,6 +8175,24 @@ class LooperRepository {
   /// Reads the loop waveform (peaks indexed by loop position, `0..1`) of the
   /// mixed output for the visualizer.
   Float32List readWaveform() => _engine.readVisual();
+
+  /// Reads where the notes of track [channel]'s loop were played and are heard
+  /// (SEG-306); empty for a track with no finished loop. Null while they are
+  /// being looked for, after a new layer or an Undo: ask again soon.
+  List<LoopNote>? readLoopNotes(int channel) {
+    final track = lastState.tracks.elementAtOrNull(channel);
+    if (track == null ||
+        !track.hasContent ||
+        track.state == TrackState.recording) {
+      return const [];
+    }
+    final read = _engine.readLoopNotes(channel);
+    if (read == null) return null;
+    return [
+      for (var i = 0; i + 1 < read.length; i += 2)
+        LoopNote(played: read[i], heard: read[i + 1]),
+    ];
+  }
 
   /// Reads track [channel]'s loop waveform for a per-track thumbnail.
   ///

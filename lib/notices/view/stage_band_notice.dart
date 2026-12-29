@@ -120,7 +120,11 @@ Set<String> saidByEditPanel(BuildContext context) {
 /// motion it only fades.
 class StageNoticeMessage extends StatelessWidget {
   /// Creates a [StageNoticeMessage].
-  const new({super.key});
+  const new({this.standing, super.key});
+
+  /// What the band's centre says while no message shows, with a key of its
+  /// own; null for nothing.
+  final Widget? standing;
 
   /// Whether the band has a message to show.
   static bool shows(BuildContext context) {
@@ -168,7 +172,7 @@ class StageNoticeMessage extends StatelessWidget {
         onCard: valuesOn,
       );
     } else {
-      message = const SizedBox.shrink(key: ValueKey('notice_none'));
+      message = standing ?? const SizedBox.shrink(key: ValueKey('notice_none'));
     }
     return _MessageMotion(
       child: KeyedSubtree(

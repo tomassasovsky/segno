@@ -43,6 +43,7 @@ import 'package:segno/control/foot_fade_actions.dart';
 import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
+import 'package:segno/control/foot_quantize_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_transpose_actions.dart';
@@ -55,6 +56,8 @@ import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
+import 'package:segno/control/model/foot_quantize.dart';
+import 'package:segno/control/model/foot_record_contact.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/model/foot_speed.dart';
@@ -64,7 +67,9 @@ import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/backing_settings.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/application/settings_owner.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/model/audio_tempo.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/owned_setting.dart';
@@ -92,6 +97,7 @@ part 'control_foot_backing.dart';
 part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
 part 'control_foot_tempo.dart';
+part 'control_foot_quantize.dart';
 part 'control_foot_transpose.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
@@ -355,6 +361,7 @@ class ControlCubit({
   final BackingPlayer? _backing,
   final BackingSettings? _backingSettings,
   final TempoSettings? _tempo,
+  SettingsOwner<InheritSnapshot<LoopQuantize>, int?>? loopQuantize,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
   final bool Function() _takeLocked = _neverLocked,
@@ -384,6 +391,9 @@ class ControlCubit({
   ///
   /// [_tempo] owns the tempo, the click and the count-in the Tempo foot mode
   /// sets; without it those pedals do nothing.
+  ///
+  /// [loopQuantize] is the setting the Quantize foot mode changes; without it
+  /// those pedals do nothing.
   ///
   /// [_backing] and [_backingSettings] play the session's backing files and
   /// keep what happens at the end of one (SEG-60); without them the backing
@@ -1536,6 +1546,10 @@ class ControlCubit({
   final FootTransposeActions _footTransposeActions = FootTransposeActions(
     repository: looper,
   );
+  final FootQuantizeActions _footQuantizeActions = FootQuantizeActions(
+    repository: looper,
+    settings: loopQuantize,
+  );
 
   /// The Tempo mode's steps, so quick ones add up.
   final _tempoSteps = TempoSteps();
@@ -1573,6 +1587,9 @@ class ControlCubit({
   );
   int _footFadeSession = 0;
   int _footTransposeSession = 0;
+  int _footQuantizeSession = 0;
+  // Whether Rec/Play's track recorded a take at the last look, in Quantize.
+  bool _quantizeCursorRecording = false;
   late final _footMixerActions = FootMixerActions(
     repository: _looper,
     settings: _settings,
@@ -1993,6 +2010,11 @@ class ControlCubit({
       );
       _footTransposeSession = session;
     }
+    if (state.mode == InteractionMode.quantize) {
+      next = next.copyWith(
+        footQuantize: _syncedQuantize(looper, next.activeBank),
+      );
+    }
     if (next != state) emit(next);
   }
 
@@ -2269,6 +2291,17 @@ class ControlCubit({
                     .selection,
               ),
         );
+      case InteractionMode.quantize:
+        // As in Transpose: the selected track is the one to set.
+        _footQuantizeSession = _looper.sessionRevision;
+        final quantize = _footQuantizeActions.project(
+          FootQuantizeSelection(channels: {state.cursor}),
+          bank: state.activeBank,
+        );
+        _quantizeCursorRecording =
+            quantize.tracks.elementAtOrNull(state.cursor)?.state ==
+            TrackState.recording;
+        emit(state.entering(next).copyWith(footQuantize: quantize.selection));
       case InteractionMode.bounce:
         _enterBounce();
       case InteractionMode.backing:
@@ -2377,6 +2410,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.quantize:
       case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
@@ -2639,6 +2673,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.quantize:
       case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
@@ -2794,6 +2829,7 @@ class ControlCubit({
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.transpose:
+      case InteractionMode.quantize:
       case InteractionMode.tempo:
       case InteractionMode.bounce:
       case InteractionMode.backing:
@@ -3421,6 +3457,28 @@ class ControlCubit({
     if (action != null) _dispatchTransposeAction(action, role.slot);
   }
 
+  /// Admits a screen contact on the Quantize surface into the shared ledger.
+  void footQuantizePressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.quantize || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Quantize gesture.
+  void footQuantizeReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Quantize contact without its short action.
+  void footQuantizeCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation uses the same Quantize role as contacts.
+  void activateFootQuantizePedal(PedalButton button, {bool hold = false}) {
+    final role = FootQuantizeProjection.pedalRoles[button]!;
+    if (role.press != FootQuantizeAction.exit && !_quantizeEditable) return;
+    final action = hold ? role.hold : role.press;
+    if (action != null) _dispatchQuantizeAction(action, role.slot);
+  }
+
   /// Admits a screen contact on the Tempo surface into the shared ledger.
   void footTempoPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.tempo || isClosed) return;
@@ -3819,8 +3877,8 @@ class ControlCubit({
   }
 
   /// An encoder turn of [delta] detents: the selected level in foot Mixer, the
-  /// selected time in Fade, the A4 reference in the Tuner, and the master
-  /// output gain everywhere else.
+  /// selected time in Fade, the selected tracks' amount in Quantize, the A4
+  /// reference in the Tuner, and the master output gain everywhere else.
   void encoderTurned(int delta) {
     _trace('encoder $delta');
     // A stage turn only: with a page or dialog open (the power-off dialog
@@ -3835,6 +3893,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.fade) {
       unawaited(stepFootFadeTime(delta));
+      return;
+    }
+    if (state.mode == InteractionMode.quantize) {
+      _turnQuantizeAmount(delta);
       return;
     }
     if (state.mode == InteractionMode.tuner) {
@@ -3935,6 +3997,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.transpose) {
       _onTransposePress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.quantize) {
+      _onQuantizePress(button);
       return;
     }
     if (state.mode == InteractionMode.tempo) {
@@ -4681,6 +4747,7 @@ class ControlCubit({
     InteractionMode.reverse,
     InteractionMode.speed,
     InteractionMode.transpose,
+    InteractionMode.quantize,
     InteractionMode.tempo,
     InteractionMode.bounce,
     InteractionMode.backing,

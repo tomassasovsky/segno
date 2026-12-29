@@ -9361,6 +9361,126 @@
     "@footTransposeRefusedBusy": {
         "description": "A refused Transpose change."
     },
+    "footQuantizeCoarser": "Coarser",
+    "@footQuantizeCoarser": {
+        "description": "Quantize foot mode: the Undo pedal, a longer note value (towards 1/4, then Off)."
+    },
+    "footQuantizeFiner": "Finer",
+    "@footQuantizeFiner": {
+        "description": "Quantize foot mode: the Clear pedal, a shorter note value."
+    },
+    "footQuantizeTriplet": "triplet",
+    "@footQuantizeTriplet": {
+        "description": "Small beside 1/8 or 1/16 in a Quantize column."
+    },
+    "footQuantizeEighthTripletShort": "1/8 T",
+    "@footQuantizeEighthTripletShort": {
+        "description": "1/8 triplet on a pedal's card."
+    },
+    "footQuantizeSixteenthTripletShort": "1/16 T",
+    "@footQuantizeSixteenthTripletShort": {
+        "description": "1/16 triplet on a pedal's card."
+    },
+    "footQuantizeHoldOn": "Quantize on",
+    "@footQuantizeHoldOn": {
+        "description": "Beside the HOLD tag of Rec/Play while every loop is heard as played: holding it brings Quantize back."
+    },
+    "footQuantizeBankSelected": "Bank {bank} · {count} selected",
+    "@footQuantizeBankSelected": {
+        "description": "The Bank pedal's card in the Quantize foot mode: the bank it shows, and how many selected tracks are in it.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeRecording": "Recording",
+    "@footQuantizeRecording": {
+        "description": "Under a track set to Off while its first take records."
+    },
+    "footQuantizeAfterTake": "{percent}% after the take",
+    "@footQuantizeAfterTake": {
+        "description": "Under a track's note value while its first take records: Quantize acts once it ends.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeOverdubbing": "Overdubbing",
+    "@footQuantizeOverdubbing": {
+        "description": "Under a track set to Off while it is overdubbed."
+    },
+    "footQuantizeAmountOverdubbing": "{percent}% · overdubbing",
+    "@footQuantizeAmountOverdubbing": {
+        "description": "Under a track's note value while it is overdubbed and its corrected loop plays.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizeAfterOverdub": "After the overdub",
+    "@footQuantizeAfterOverdub": {
+        "description": "Under a track turned Off while it is overdubbed."
+    },
+    "footQuantizeAmountAfterOverdub": "{percent}% after the overdub",
+    "@footQuantizeAmountAfterOverdub": {
+        "description": "Under a track's note value while it is overdubbed: it is heard once the overdub ends.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "footQuantizePreparing": "Preparing",
+    "@footQuantizePreparing": {
+        "description": "Under a track's note value while its new version is made; the old one plays on."
+    },
+    "footQuantizeRefusedSelect": "Select a track first",
+    "@footQuantizeRefusedSelect": {
+        "description": "A Quantize pedal pressed with no track selected."
+    },
+    "footQuantizeRefusedEmpty": "This track is empty. Rec/Play records here.",
+    "@footQuantizeRefusedEmpty": {
+        "description": "An empty track pressed in the Quantize foot mode."
+    },
+    "footQuantizeRefusedOff": "Quantize is off on the selected tracks",
+    "@footQuantizeRefusedOff": {
+        "description": "The encoder turned to change the amount while every selected track is set to Off."
+    },
+    "footQuantizeRefusedFailed": "Quantize did not change. Try again.",
+    "@footQuantizeRefusedFailed": {
+        "description": "The engine refused to turn Quantize off or on."
+    },
+    "footQuantizeNoBeat": "{mode} mode has no shared beat",
+    "@footQuantizeNoBeat": {
+        "description": "In the top band in the Quantize foot mode: why it does nothing in Free and Song.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "footQuantizeNoBeatFix": "Choose Multi, Sync or Band to use Quantize",
+    "@footQuantizeNoBeatFix": {
+        "description": "Under footQuantizeNoBeat."
+    },
+    "footQuantizeNoSync": "Tempo sync is off in this session",
+    "@footQuantizeNoSync": {
+        "description": "In the top band in the Quantize foot mode: why it does nothing in this session."
+    },
+    "footQuantizeNoSyncDetail": "Its loops have no beat to snap to",
+    "@footQuantizeNoSyncDetail": {
+        "description": "Under footQuantizeNoSync."
+    },
+    "readoutPedalHelpQuantize": "Press track pedals to pick tracks. Undo and Clear make their Quantize coarser and finer; hold either for Off.",
+    "@readoutPedalHelpQuantize": {
+        "description": "The 7-inch readout's Pedals view in the Quantize foot mode."
+    },
     "transposeRecordRefused": "Overdub is unavailable while the track is transposed",
     "@transposeRecordRefused": {
         "description": "A punch-in refused on a track with a Transpose pitch."
