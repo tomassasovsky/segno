@@ -319,6 +319,67 @@ void main() {
         await rest(tester);
       });
 
+      testWidgets('keeps the message when the console renames a session', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.tap(button('Remove the part'));
+        await tester.pumpAndSettle();
+        await songs.keepSessionNames({'s-gone': 'Another name'});
+        await tester.pumpAndSettle();
+        expect(book.song('Slow Tide')!.sessionName, 'Another name');
+        expect(find.text('Intro removed'), findsOneWidget);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(book.songs.first.parts, hasLength(8));
+        await rest(tester);
+      });
+
+      testWidgets('undoes one step after the other from the keyboard', (
+        tester,
+      ) async {
+        await open(tester);
+        final bars = book.songs.first.parts.first.bars;
+        for (var step = 0; step < 3; step++) {
+          await tester.tap(button('Longer'));
+          await tester.pumpAndSettle();
+        }
+        expect(book.songs.first.parts.first.bars, bars + 3);
+
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: button('Undo'),
+                  matching: find.byType(ConstrainedBox),
+                )
+                .first,
+          ),
+        ).requestFocus();
+        await tester.pump();
+        for (var step = 0; step < 3; step++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+        }
+        expect(book.songs.first.parts.first.bars, bars);
+        await rest(tester);
+      });
+
+      testWidgets('leaves the field when a finger undoes what is typed', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.enterText(field('Song name'), 'Paper');
+        await tester.pump();
+        await tester.tap(button('Undo'));
+        await tester.pumpAndSettle();
+
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(book, plannedBook);
+        await rest(tester);
+      });
+
       testWidgets('keeps what is typed when the app goes away', (tester) async {
         await open(tester);
         await tester.enterText(field('Words for Intro'), 'Hello');

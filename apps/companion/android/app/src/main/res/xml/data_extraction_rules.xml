@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing goes to a new phone. root does not cover the other domains. -->
+<!-- Nothing goes to a new phone, an Android one or an iPhone. root does not
+     cover the other domains. platform-specific-params is left out: it names the
+     iPhone app that would get the files, and none does. -->
 <data-extraction-rules>
     <device-transfer>
         <exclude domain="root" path="."/>
@@ -12,4 +14,15 @@
         <exclude domain="device_database" path="."/>
         <exclude domain="device_sharedpref" path="."/>
     </device-transfer>
+    <cross-platform-transfer platform="ios">
+        <exclude domain="root" path="."/>
+        <exclude domain="file" path="."/>
+        <exclude domain="database" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+        <exclude domain="device_root" path="."/>
+        <exclude domain="device_file" path="."/>
+        <exclude domain="device_database" path="."/>
+        <exclude domain="device_sharedpref" path="."/>
+    </cross-platform-transfer>
 </data-extraction-rules>

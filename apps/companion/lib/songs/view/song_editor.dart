@@ -195,7 +195,14 @@ class const _UndoButton({required final bool canUndo}) extends StatelessWidget {
         onPressed: canUndo
             ? () {
                 songs.undo();
-                FocusManager.instance.primaryFocus?.unfocus();
+                // Only a field: the button keeps the keyboard's focus, for the
+                // next step.
+                final focus = FocusManager.instance.primaryFocus;
+                if (focus?.context
+                        ?.findAncestorStateOfType<EditableTextState>() !=
+                    null) {
+                  focus?.unfocus();
+                }
               }
             : null,
       ),

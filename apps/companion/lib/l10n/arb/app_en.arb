@@ -305,6 +305,19 @@
     "@connectMisunderstoodText": {
         "description": "The console keeps saying what the app does not understand"
     },
+    "connectUnreadableTitle": "The pairing can’t be read",
+    "@connectUnreadableTitle": {
+        "description": "This device cannot read the key it was paired with"
+    },
+    "connectUnreadableText": "This device can’t open its pairing with {name}. Pair again to use it.",
+    "@connectUnreadableText": {
+        "description": "This device cannot read the key it was paired with to the console called {name}",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "connectOnText": "This device is connected to {name}.",
     "@connectOnText": {
         "description": "The console called {name} is on",

@@ -77,6 +77,10 @@ enum ConsoleRefusal {
 
   /// It keeps saying what this app does not understand.
   misunderstood,
+
+  /// This device cannot read its own pairing with it: pair again. It is tried
+  /// again.
+  unreadable,
 }
 
 /// A console this device is paired with.

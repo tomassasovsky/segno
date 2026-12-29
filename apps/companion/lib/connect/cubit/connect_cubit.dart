@@ -27,7 +27,7 @@ class ConnectCubit extends Cubit<ConnectState> {
       );
     }
     if (_console.state case ConsoleState(
-      refusal: ConsoleRefusal.forgotten,
+      refusal: ConsoleRefusal.forgotten || ConsoleRefusal.unreadable,
       :final console?,
     )) {
       _askCode(console.address, console.name);
@@ -142,7 +142,7 @@ class ConnectCubit extends Cubit<ConnectState> {
     if (state.chosen case final console?) await _connect(console.address);
   }
 
-  /// Asks for the code of the chosen console, which forgot this device.
+  /// Asks for the code of the chosen console, whose pairing is lost.
   void pairAgain() {
     if (state.chosen case final console?) {
       _askCode(console.address, console.name);

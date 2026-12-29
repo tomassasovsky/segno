@@ -62,6 +62,12 @@ class const LinkNotice({
         step: LinkStep.again,
         stepLabel: l10n.connectAgain,
       ),
+      ConsoleRefusal.unreadable => LinkNotice(
+        title: l10n.connectUnreadableTitle,
+        text: l10n.connectUnreadableText(name),
+        step: LinkStep.pairAgain,
+        stepLabel: l10n.connectPairAgain,
+      ),
       null when state.link == ConsoleLinkStatus.none => LinkNotice(
         title: l10n.connectTitle,
         text: l10n.connectFirstText,

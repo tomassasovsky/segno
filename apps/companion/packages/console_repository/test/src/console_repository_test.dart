@@ -149,6 +149,41 @@ void main() {
       });
     });
 
+    test('asks to pair again when the token can never be read, and still '
+        'links by itself if it can', () {
+      inFakeTime((rig) {
+        final tokens = _MockTokenStore();
+        when(() => tokens.read(any())).thenThrow(const TokenStoreException());
+        unawaited(rig.app.close());
+        final app = rig.app = ConsoleRepository(
+          link: rig.network,
+          discovery: rig.discovery,
+          tokens: tokens,
+          documents: rig.documents,
+          version: '0.1.0',
+          language: () => 'en',
+          now: () => rig.now,
+        );
+
+        unawaited(app.load());
+        rig.wait(10000);
+        expect(app.state.link, ConsoleLinkStatus.refused);
+        expect(app.state.refusal, ConsoleRefusal.unreadable);
+        expect(app.state.console?.name, 'Segno');
+        expect(app.state.known, hasLength(1));
+
+        // The next tries change nothing of that.
+        rig.wait(30000);
+        expect(app.state.refusal, ConsoleRefusal.unreadable);
+        verifyNever(() => tokens.delete(any()));
+
+        when(() => tokens.read(any())).thenAnswer((_) async => 'secret');
+        rig.wait(10400);
+        expect(app.state.link, ConsoleLinkStatus.online);
+        expect(app.state.refusal, isNull);
+      });
+    });
+
     group('when the console is not where it was', () {
       test('searches, and links where it is seen', () {
         inFakeTime((rig) {
