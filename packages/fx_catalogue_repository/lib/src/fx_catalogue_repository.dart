@@ -10,14 +10,21 @@ class FxCatalogueRepository {
   Future<FxCatalogue>? _catalogue;
 
   /// The whole catalogue, read on the first call and kept for the life of
-  /// the process. A read that fails is kept too: every later call answers
-  /// the same error.
+  /// the process. A read that fails is dropped, so the next call reads again.
   ///
   /// Read lazily, not at startup: it is 6 MB of assets that only the Effects
   /// surfaces want, and a rig that never opens them should not pay for it on
   /// the way to the stage.
-  Future<FxCatalogue> catalogue() =>
-      _catalogue ??= FxCatalogueLoader(source: _source).load();
+  Future<FxCatalogue> catalogue() => _catalogue ??= _read();
+
+  Future<FxCatalogue> _read() async {
+    try {
+      return await FxCatalogueLoader(source: _source).load();
+    } on Object {
+      _catalogue = null;
+      rethrow;
+    }
+  }
 
   /// The presets [names] of [family], in that order, read alone rather than
   /// with the whole catalogue; null when the source cannot list what it

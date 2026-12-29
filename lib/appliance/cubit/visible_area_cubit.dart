@@ -49,6 +49,17 @@ class VisibleAreaCubit({required final SettingsRepository _settings})
   /// save fails.
   Future<void> keep(DisplayRole role, VisibleArea area) async {
     await _settings.saveVisibleArea(role, area);
+    _draw(role, area);
+  }
+
+  /// Draws in [role]'s [area] again, after a [keep] whose calibration did not
+  /// go in. A full drive does not stop it.
+  Future<void> putBack(DisplayRole role, VisibleArea area) async {
+    await _settings.restoreVisibleArea(role, area);
+    _draw(role, area);
+  }
+
+  void _draw(DisplayRole role, VisibleArea area) {
     if (isClosed) return;
     emit(
       VisibleAreaState(

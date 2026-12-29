@@ -207,7 +207,9 @@ Follow tempo setting, `LE_CMD_SET_FOLLOW_TEMPO` (120), is refused the same
 way and logs `LE_PLOG_HEAD_SPAN` 329 for every track whose span it moves; a
 retiming tempo change logs `LE_PLOG_RETIME` 330. The Pitch setting, `LE_CMD_SET_PITCH_MODE` (121), is
 refused raw too; what it changes reaches the log as the 331 and 328 of the
-swap it causes. Input capture trim is already present in captured
+swap it causes. Quantize (SEG-306), `LE_CMD_SET_LOOP_QUANTIZE` (148) and
+`LE_CMD_LOOP_QUANTIZE_BYPASS` (149), is refused raw and logs nothing yet, so a
+replay plays the loop as recorded. Input capture trim is already present in captured
 PCM and is not applied a second time by replay.
 
 The tuner's commands are not logged at all: `LE_CMD_SET_TUNER_INPUT` (53)

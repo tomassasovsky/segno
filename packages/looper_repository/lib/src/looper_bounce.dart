@@ -227,7 +227,7 @@ extension _Bounce on LooperRepository {
     _putLaneRows(_laneSource, channel, side.recordedFrom);
     _putLaneRows(_laneMute, channel, side.mutes);
     // The engine puts a mute back as an ordinary one, also one Stop made.
-    _stopMuted.removeWhere((key) => key.$1 == channel);
+    _stopMuted.removeWhere((key, _) => key.$1 == channel);
     _putLaneRows(_laneEffects, channel, chains?.laneEffects ?? side.chains);
     _putLaneRows(_laneChainEnabled, channel, side.chainSwitches);
     _putLaneRows(_laneChainMeta, channel, side.inheritedFrom);
