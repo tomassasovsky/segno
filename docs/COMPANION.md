@@ -235,6 +235,8 @@ CI uploads both sets as the `companion-screenshots` artifact.
 - The parts of a take are read from its log. They can be wrong on a take it was
   not tried with. Check the beat first: a card in Edit offers it.
 - A take without a shared loop gets a time ruler, trim and balance instead.
+- The tracks of a take hold its loops as they were recorded. Quantize is heard
+  in the mix, but not in Edit or the balance.
 - On a phone, Send is on the Takes page and not in Edit.
 
 **On the device**
