@@ -300,6 +300,21 @@ void main() {
       });
     });
 
+    test('cannot say how much of a take is to come while there is no '
+        'folder', () async {
+      await get('take-1');
+      documents.broken.add('folder');
+
+      expect(
+        await takes.bytesOf(
+          'take-1',
+          access: _access,
+          files: TakeFiles.everyTrack,
+        ),
+        isNull,
+      );
+    });
+
     test('hands files to the share sheet', () async {
       final folder = await takes.sendFolder();
       await takes.share(['$folder/song.wav']);
