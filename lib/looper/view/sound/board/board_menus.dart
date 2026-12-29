@@ -4,9 +4,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
@@ -40,6 +42,9 @@ enum BoardMenu {
 
   /// The footswitch of the pedal seen close up.
   footswitch,
+
+  /// The footswitch of the whole board.
+  wholeFootswitch,
 }
 
 /// The menu [menu] beside what opened it, for the board of [spot].
@@ -79,7 +84,7 @@ class BoardMenuPlace extends StatelessWidget {
   /// The pedal seen close up, or null.
   final BoardPedal? pedal;
 
-  /// The middle of the button that opens its footswitches, across.
+  /// The middle of the button that opens the footswitches, across.
   final double footswitchAt;
 
   /// The control whose positions show, or null.
@@ -196,7 +201,30 @@ class BoardMenuPlace extends StatelessWidget {
               open: open,
               origin: Alignment(at / place.width * 2 - 1, 1),
               tip: (edge: AxisDirection.down, at: at),
-              child: BoardFootswitchMenu(pedal: pedal, edits: edits),
+              child: BoardFootswitchMenu(
+                target: boardFootswitchTarget(pedal),
+                name: fxBlockName(context.l10n, pedal.fx),
+                edits: edits,
+              ),
+            ),
+          ),
+        );
+      case BoardMenu.wholeFootswitch:
+        final place = boardWholeFootswitchMenuPlace(footswitchAt);
+        final at = (footswitchAt - place.left).clamp(42.0, place.width - 42);
+        return Positioned.fromRect(
+          rect: place,
+          child: Listener(
+            onPointerDown: (_) => onDown(),
+            child: BoardPopover(
+              open: open,
+              origin: Alignment(at / place.width * 2 - 1, -1),
+              tip: (edge: AxisDirection.up, at: at),
+              child: BoardFootswitchMenu(
+                target: FxChainTarget(spot.destination.address!),
+                name: watchSpotName(context, spot),
+                edits: edits,
+              ),
             ),
           ),
         );

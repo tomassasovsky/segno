@@ -317,10 +317,10 @@ void main() {
     'settings wait for accepted projection and retain unrelated fields',
     () async {
       final ticket = projection.beginPending();
-      final saving = saveTrackFxChain(
+      final saving = saveFxOwner(
         settings: settings,
         projection: projection,
-        channel: 0,
+        address: const FxAddress(stage: FxStage.track),
       );
       await Future<void>.delayed(Duration.zero);
       expect(await settings.loadTrackFxChain(0), isNull);
@@ -377,10 +377,10 @@ void main() {
   test('refused pending recipe leaves accepted projection intact', () async {
     projection.replace(powers: const {}, parameters: {target: .2});
     final ticket = projection.beginPending();
-    final saving = saveTrackFxChain(
+    final saving = saveFxOwner(
       settings: settings,
       projection: projection,
-      channel: 0,
+      address: const FxAddress(stage: FxStage.track),
     );
     projection.finishPending(ticket);
     await saving;
@@ -434,10 +434,10 @@ void main() {
 
   test('session replacement cancels stale awaited settings capture', () async {
     final ticket = projection.beginPending();
-    final saving = saveTrackFxChain(
+    final saving = saveFxOwner(
       settings: settings,
       projection: projection,
-      channel: 0,
+      address: const FxAddress(stage: FxStage.track),
     );
     when(() => looper.sessionRevision).thenReturn(2);
     projection.finishPending(ticket);
@@ -461,10 +461,10 @@ void main() {
         // This drain is already waiting on the owner's own boot barrier.
         projection.scheduleSave(address, settings, debounce: Duration.zero);
       }
-      final saving = saveTrackFxChain(
+      final saving = saveFxOwner(
         settings: settings,
         projection: projection,
-        channel: 0,
+        address: const FxAddress(stage: FxStage.track),
       );
       var closed = false;
       final closing = projection.close().then((_) => closed = true);
@@ -494,10 +494,10 @@ void main() {
       throwsStateError,
     );
     final store = _ControlledStore()..blocked = Completer<void>();
-    final saving = saveTrackFxChain(
+    final saving = saveFxOwner(
       settings: SettingsRepository(store: store),
       projection: owner,
-      channel: 0,
+      address: const FxAddress(stage: FxStage.track),
     );
     await store.entered.future;
     var closed = false;
@@ -519,10 +519,10 @@ void main() {
   test('a disposed owner rejects a newly submitted FX save', () async {
     final store = _ControlledStore();
     await projection.close();
-    await saveTrackFxChain(
+    await saveFxOwner(
       settings: SettingsRepository(store: store),
       projection: projection,
-      channel: 0,
+      address: const FxAddress(stage: FxStage.track),
     );
     expect(store.writes, 0);
   });

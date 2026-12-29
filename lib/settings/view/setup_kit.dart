@@ -610,6 +610,7 @@ class SetupOption extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.autofocus = false,
     super.key,
   });
@@ -640,6 +641,10 @@ class SetupOption extends StatelessWidget {
   /// width, rather than beside it: for a narrow card with height to spare.
   final bool underTick;
 
+  /// Whether it dims while disabled even as the chosen one, for a choice that
+  /// is kept but does nothing now.
+  final bool dimChosen;
+
   /// Whether it takes focus when its page opens.
   final bool autofocus;
 
@@ -668,7 +673,7 @@ class SetupOption extends StatelessWidget {
         autofocus: autofocus,
         onActivate: onTap,
         child: Opacity(
-          opacity: onTap == null && !selected ? 0.4 : 1,
+          opacity: onTap == null && (dimChosen || !selected) ? 0.4 : 1,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             curve: Curves.easeOut,
@@ -854,6 +859,7 @@ class SetupChoice<T> extends StatelessWidget {
     this.minHeight = 64,
     this.size = 23,
     this.underTick = false,
+    this.dimChosen = false,
     this.flex,
     this.enabled,
     this.keyOf,
@@ -888,6 +894,10 @@ class SetupChoice<T> extends StatelessWidget {
   /// ([SetupOption.underTick]).
   final bool underTick;
 
+  /// Whether a disabled row dims its chosen option too
+  /// ([SetupOption.dimChosen]).
+  final bool dimChosen;
+
   /// Each option's share of the row; equal when null.
   final int Function(T value)? flex;
 
@@ -920,6 +930,7 @@ class SetupChoice<T> extends StatelessWidget {
                 minHeight: minHeight,
                 size: size,
                 underTick: underTick,
+                dimChosen: dimChosen,
                 onTap: onChanged == null || !(enabled?.call(value) ?? true)
                     ? null
                     : () => onChanged(value),
@@ -1206,6 +1217,7 @@ class SetupLinkRow extends StatelessWidget {
     this.explain,
     this.value,
     this.sub,
+    this.off,
     this.last = false,
     this.leading,
     this.minHeight = 76,
@@ -1229,6 +1241,10 @@ class SetupLinkRow extends StatelessWidget {
   /// The line under the label.
   final String? sub;
 
+  /// Why the row cannot be opened, in place of [sub]: the row fades and this
+  /// stays readable. Null while it can be.
+  final String? off;
+
   /// Whether it is the last row (no rule under it).
   final bool last;
 
@@ -1247,7 +1263,8 @@ class SetupLinkRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
-    final sub = this.sub;
+    final sub = off ?? this.sub;
+    final opacity = off == null ? 1.0 : 0.4;
     return Explained(
       title: label,
       text: explain,
@@ -1281,11 +1298,14 @@ class SetupLinkRow extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ExplainMark(
-                        title: Text(
-                          label,
-                          style: SetupText.rowLabel(context)
-                              .copyWith(fontSize: labelSize),
+                      Opacity(
+                        opacity: opacity,
+                        child: ExplainMark(
+                          title: Text(
+                            label,
+                            style: SetupText.rowLabel(context)
+                                .copyWith(fontSize: labelSize),
+                          ),
                         ),
                       ),
                       if (sub != null) ...[
@@ -1314,11 +1334,14 @@ class SetupLinkRow extends StatelessWidget {
                   trailing,
                 ],
                 const SizedBox(width: 14),
-                SetupGlyphIcon(
-                  SetupGlyph.chevron,
-                  size: 26,
-                  stroke: 2.6,
-                  color: context.setupPalette.dim,
+                Opacity(
+                  opacity: opacity,
+                  child: SetupGlyphIcon(
+                    SetupGlyph.chevron,
+                    size: 26,
+                    stroke: 2.6,
+                    color: context.setupPalette.dim,
+                  ),
                 ),
               ],
             ),

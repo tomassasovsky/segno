@@ -73,4 +73,40 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('VOX'), findsOneWidget);
   });
+
+  for (final (width, said) in [
+    // Each fits a line: the body has the second to itself.
+    (240.0, 'Weak\nUse the charger'),
+    // The body is longer than a line: the sentence flows over the two.
+    (170.0, 'Weak  Use the charger'),
+  ]) {
+    testWidgets('over two lines at ${width.toInt()} px it says "$said"', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Center(
+          child: SizedBox(
+            width: width,
+            child: const NoticeSentence(
+              title: 'Weak',
+              titleStyle: TextStyle(fontSize: 12),
+              body: 'Use the charger',
+              bodyStyle: TextStyle(fontSize: 12),
+              wraps: true,
+              maxLines: 2,
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final text = tester.widget<RichText>(
+        find.descendant(
+          of: find.byKey(const Key('notice_sentence_wrapped')),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(text.text.toPlainText(), said);
+      expect(text.textAlign, TextAlign.center);
+    });
+  }
 }
