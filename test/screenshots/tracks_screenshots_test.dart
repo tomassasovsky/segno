@@ -31,6 +31,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
+import 'package:segno/common/reorder_grip.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -46,6 +47,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -1802,7 +1804,15 @@ void main() {
 
   // Foot Custom with the map a console starts with (#1908): both banks, and
   // bank A in Spanish.
-  for (final scene in ['bank_a', 'bank_b', 'spanish']) {
+  // The Fade all scenes put it on a press and on a hold (SEG-155).
+  for (final scene in [
+    'bank_a',
+    'bank_b',
+    'spanish',
+    'fade_all',
+    'fade_all_spanish',
+    'fade_all_large',
+  ]) {
     testWidgets('Foot Custom default map, $scene', (tester) async {
       seed(
         LooperState(
@@ -1823,12 +1833,30 @@ void main() {
           ],
         ),
       );
-      await tester.runAsync(() => control.setPedalSetup(PedalSetup.fresh));
+      const fadeAll = TrackOperationAction(
+        operation: TrackOperation.fade,
+        scope: AllTracksScope(),
+      );
+      final setup = scene.startsWith('fade_all')
+          ? PedalSetup.fresh
+                .withCustom(
+                  PedalButton.undo,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+                .withCustom(
+                  PedalButton.track1,
+                  bank: 0,
+                  pair: const ControlGesturePair(press: fadeAll, hold: fadeAll),
+                )
+          : PedalSetup.fresh;
+      await tester.runAsync(() => control.setPedalSetup(setup));
       control.setMode(InteractionMode.custom);
       if (scene == 'bank_b') control.toggleBank();
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene.endsWith('spanish') ? const Locale('es') : null,
+        largeText: scene.endsWith('large'),
       );
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -3006,6 +3034,13 @@ void main() {
     'backing',
     'backing_panel',
     'backing_panel_es',
+    'backing_panel_es_large',
+    'backing_panel_empty',
+    'backing_panel_long',
+    'backing_panel_drag',
+    'backing_panel_clear',
+    'backing_panel_remove',
+    'backing_panel_remove_es_large',
     'rec',
     'rec_low_space',
     'rec_dropouts',
@@ -3027,7 +3062,34 @@ void main() {
       if (scene.startsWith('backing') ||
           scene.startsWith('menu_backing') ||
           (scene.startsWith('rec') && scene.endsWith('_backing'))) {
-        backing = stageBacking(const BackingCubitState(backing: backingFiles));
+        backing = stageBacking(
+          BackingCubitState(
+            backing: switch (scene) {
+              'backing_panel_empty' => const BackingState(),
+              'backing_panel_long' ||
+              'backing_panel_drag' => backingFiles.copyWith(
+                prepared: const [
+                  groove,
+                  BackingItem(digest: 'b', name: 'Slow blues in E'),
+                  BackingItem(digest: 'c', name: 'Old take'),
+                  BackingItem(
+                    digest: 'd',
+                    name:
+                        'Evening lights, the long version with the '
+                        'strings.wav',
+                  ),
+                  BackingItem(digest: 'e', name: 'Encore'),
+                  BackingItem(digest: 'f', name: 'Walk-out music'),
+                ],
+                lengths: const {
+                  'b': Duration(minutes: 4, seconds: 5),
+                  'd': Duration(minutes: 12, seconds: 30),
+                },
+              ),
+              _ => backingFiles,
+            },
+          ),
+        );
         backingMix = stageBackingMix(
           const BackingMixState(
             mix: BackingMix(outputMask: 0x3),
@@ -3048,7 +3110,7 @@ void main() {
       }
       await pump(
         tester,
-        locale: scene.endsWith('_es') ? const Locale('es') : null,
+        locale: scene.contains('_es') ? const Locale('es') : null,
         largeText: scene.endsWith('_large'),
       );
       if (scene.startsWith('effects_failed')) {
@@ -3080,10 +3142,31 @@ void main() {
         );
       }
       if (scene.startsWith('backing_panel')) {
-        await tester.tap(find.byKey(const Key('stage_backing_pill')));
+        StageBackingPanelHost.show();
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      final asks = scene.startsWith('backing_panel_clear')
+          ? 'stage_backing_clear'
+          : scene.startsWith('backing_panel_remove')
+          ? 'stage_backing_remove_1'
+          : null;
+      if (asks != null) {
+        await tester.tap(find.byKey(Key(asks)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      if (scene == 'backing_panel_drag') {
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byType(ReorderGrip).first),
+        );
+        addTearDown(drag.cancel);
+        for (var step = 0; step < 9; step++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await drag.moveBy(const Offset(0, 10));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
       }
       if (scene.startsWith('menu')) {
         // The menu's two cards: Record performance and Backing track.
@@ -3104,7 +3187,15 @@ void main() {
   // SEG-232: the saved take and a stop on its own, said in the band's
   // centre with the session name kept at the edge (Performance recording:
   // saved, auto-stop).
-  for (final scene in const ['saved', 'auto_stop']) {
+  for (final (scene, locale, reason) in [
+    ('saved', null, null),
+    ('es_saved', const Locale('es'), null),
+    for (final reason in PerformanceStopReason.values) ...[
+      ('stopped_${reason.name}', null, reason),
+      ('es_stopped_${reason.name}', const Locale('es'), reason),
+    ],
+  ]) {
+    final saved = reason == null;
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
       final states = StreamController<PerformanceRecorderState>();
@@ -3112,12 +3203,12 @@ void main() {
       whenListen(
         performanceRecorder,
         states.stream,
-        initialState: scene == 'saved'
+        initialState: saved
             ? const PerformanceRecorderRendering(percent: 100)
             : const PerformanceRecorderIdle(),
       );
-      await pump(tester);
-      if (scene == 'saved') {
+      await pump(tester, locale: locale);
+      if (saved) {
         states.add(
           const PerformanceRecorderCompleted(
             PerformanceRecordDone('/a/take'),
@@ -3147,8 +3238,14 @@ void main() {
           Notice(
             id: AppNoticeId.performance,
             tone: NoticeTone.warning,
-            title: (l10n) => perfStoppedTitle(l10n, PerformanceStopReason.idle),
-            body: (l10n) => l10n.perfStoppedKept,
+            title: (l10n) => perfStoppedTitle(l10n, reason),
+            body: reason == PerformanceStopReason.idle
+                ? (l10n) => l10n.perfStoppedKept
+                : null,
+            action: NoticeAction(
+              label: (l10n) => l10n.stageLibrary,
+              onPressed: () {},
+            ),
             explains: true,
           ),
         );
@@ -3158,7 +3255,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
-      if (scene == 'saved') {
+      if (saved && locale == null) {
         // Too long for one line: the facts take a second line, and the
         // Library button stays (part 3's band rule).
         expect(

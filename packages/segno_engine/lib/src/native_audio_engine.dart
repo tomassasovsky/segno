@@ -736,6 +736,24 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) {
+    _checkAlive();
+    final request = calloc<Uint64>();
+    try {
+      final result = EngineResult.fromCode(
+        le_engine_fade_to(_engine, channel, fadeIn ? 1 : 0, seconds, request),
+      );
+      return (result: result, request: request.value);
+    } finally {
+      calloc.free(request);
+    }
+  }
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,

@@ -393,6 +393,14 @@ abstract interface class LooperTransport {
   /// Queues a callback-owned toggle, with a full-travel duration in seconds.
   RequestAdmission toggleFade({required int channel, required double seconds});
 
+  /// Queues a fade to full level ([fadeIn]) or to silence, with a full-travel
+  /// duration in seconds. A track already there or on its way is left as it is.
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  });
+
   /// Installs a complete image bound to observed native material/lifetime.
   RequestAdmission installFade({
     required int channel,
