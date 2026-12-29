@@ -1100,6 +1100,7 @@ static void le_retimed_loop_set(le_engine* e, le_track* primary) {
 }
 
 static void le_restore_musical_grid(le_engine* e, int32_t beats);
+static void le_grid_beat_settle(le_engine* e);
 static void le_rig_reclock(le_engine* e, int32_t m, int32_t beats,
                            uint64_t frame);
 
@@ -1257,9 +1258,10 @@ static float handle_tap(le_engine* e) {
  * following D7's precedence — the loop's AUDIO length is never altered):
  *   - sync off: no grid (loop_bars 0, tempo untouched) — free-form.
  *   - sync on, tempo already set (manual/tapped/derived): round the loop to a
- *     whole-bar COUNT of the existing grid; the tempo is NOT re-derived and
- *     NOT snapped (deliberate change from the old stack, which snapped the
- *     displayed tempo to the loop).
+ *     whole-BEAT count of the existing grid, so its beats stay the ones the
+ *     take was played to (SEG-318: whole bars made 6 beats click as 8); the
+ *     tempo is NOT re-derived and NOT snapped (deliberate change from the old
+ *     stack, which snapped the displayed tempo to the loop).
  *   - sync on, no tempo (source none): derive the tempo from the loop (whole
  *     bars in the current signature, BPM in 30..300 nearest 120) and mark the
  *     source derived.
@@ -1286,8 +1288,8 @@ static void sync_grid_to_loop(le_engine* e, int32_t len) {
   } else {
     const le_tempo_grid g = {load_f32(&e->a_tempo_bpm_bits), num,
                              load_i32(&e->a_ts_den), sr};
-    bars = le_grid_bars_for_loop(&g, len);
-    if (bars < 1) bars = 1;
+    le_set_loop_grid(e, le_grid_beats_for_loop(&g, len));
+    return;
   }
   le_set_loop_grid(e, bars * num);
 }
@@ -1306,8 +1308,10 @@ static int le_grid_reinterpret_bars(le_engine* e, int32_t bars) {
   if (!(bpm >= LE_GRID_TEMPO_MIN) || bpm > LE_GRID_TEMPO_MAX) return 0;
   store_f32(&e->a_tempo_bpm_bits, (float)bpm);
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_DERIVED);
+  const int shown = e->grid_prev_beat >= 0;
   e->grid_prev_beat = -1; /* re-arm beat publication at the next frame */
   le_set_loop_grid(e, bars * num);
+  if (shown) le_grid_beat_settle(e); /* the loop's top has sounded */
   le_tempo_latch(e);
   return 1;
 }
@@ -1555,6 +1559,31 @@ static inline LE_AUDIO_HOT_AT(0) int le_fx_tempo_tick(le_engine* e, uint32_t clo
   return moved;
 }
 
+/* The beat of the shared loop at [pos]: its grid's, else beats of
+ * [nominal_fpb] frames counted from the loop top. */
+static inline int32_t le_loop_beat_at(const le_engine* e, int32_t pos,
+                                      int32_t nominal_fpb) {
+  return e->grid_total_beats > 0
+             ? le_grid_beat_at(pos, e->clock.length, e->grid_total_beats)
+             : pos / nominal_fpb;
+}
+
+/* How far past a beat's first frame it still sounds: a clock slip
+ * (LE_CLOCK_SLIP_MAX_MS), a retime's rounding, or the frame a finalize after
+ * the mix ticks over. */
+#define LE_GRID_BEAT_LATE_MS 2
+
+/* Whether a beat the click shows for the first time at [pos] began there. A
+ * grid set again mid-loop (the beat analysis answered, an Undo brought a loop
+ * back) or a clock that was moved shows the beat under way without a sound:
+ * a click there would be off the beat (SEG-318). */
+static int le_loop_beat_begins(const le_engine* e, int32_t pos, int32_t beat,
+                               int32_t nominal_fpb) {
+  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const int32_t back = pos - 1 - sr * LE_GRID_BEAT_LATE_MS / 1000;
+  return back < 0 || le_loop_beat_at(e, back, nominal_fpb) != beat;
+}
+
 static inline void grid_beat_frame(le_engine* e, int32_t pos, int click_on,
                                    int32_t nominal_fpb) {
   if (e->clock.length <= 0) return;
@@ -1563,16 +1592,14 @@ static inline void grid_beat_frame(le_engine* e, int32_t pos, int click_on,
     if (click_on && pos == 0) e->grid_prev_beat = -1;
     e->click_grid_gate = click_on;
   }
-  const int32_t beat =
-      e->grid_total_beats > 0
-          ? le_grid_beat_at(pos, e->clock.length, e->grid_total_beats)
-          : pos / nominal_fpb;
+  const int32_t beat = le_loop_beat_at(e, pos, nominal_fpb);
   /* A slightly slower tempo put the beat that just sounded a little ahead
    * (le_tempo_moved): it does not sound again. The loop top is at pos 0. */
   if (e->grid_total_beats <= 0 && pos > 0 && beat == e->grid_prev_beat - 1) {
     return;
   }
   if (beat != e->grid_prev_beat) {
+    const int now = e->grid_prev_beat == LE_GRID_BEAT_NOW;
     e->grid_prev_beat = beat;
     const int32_t num = load_i32(&e->a_ts_num);
     const int32_t bar_beat = num > 0 ? beat % num : 0;
@@ -1582,7 +1609,9 @@ static inline void grid_beat_frame(le_engine* e, int32_t pos, int click_on,
     if (e->grid_total_beats > 0 || click_on) {
       store_i32(&e->a_current_beat, bar_beat);
     }
-    if (click_on) trigger_click(e, bar_beat == 0);
+    if (click_on && (now || le_loop_beat_begins(e, pos, beat, nominal_fpb))) {
+      trigger_click(e, bar_beat == 0);
+    }
   }
 }
 
@@ -1614,7 +1643,7 @@ static int le_live_subdiv_ratio(le_engine* e, int32_t ch, int64_t* num,
 
 /* An unlocked tempo/signature change can land over a SURVIVING grid (all
  * tracks empty but the master kept for redo — the undo-to-empty edge, or a
- * whole-rig clear that was undone). Recompute the bar count and beat grid
+ * whole-rig clear that was undone). Recompute the beat grid
  * against the surviving master so the published grid stays coherent with the
  * new value. Deliberately bypasses sync_grid_to_loop: the sync toggle only
  * governs future finalizes and must never destroy a live grid. */
@@ -1625,20 +1654,8 @@ static void regrid_surviving_master(le_engine* e) {
   if (num <= 0) num = 4;
   const le_tempo_grid g = {load_f32(&e->a_tempo_bpm_bits), num,
                            load_i32(&e->a_ts_den), sr};
-  /* A whole-bar grid stays whole bars (D7). A sub-bar grid, left by a
-   * Divide of a sole loop (#1168), counts the nearest whole beats instead,
-   * so it never claims a bar the loop does not hold. */
-  if (load_i32(&e->a_loop_bars) > 0) {
-    int32_t bars = le_grid_bars_for_loop(&g, e->clock.length);
-    if (bars < 1) bars = 1;
-    le_set_loop_grid(e, bars * num);
-  } else {
-    const double fpb = le_grid_frames_per_beat_unit(&g);
-    int64_t beats = fpb > 0.0 ? llround((double)e->clock.length / fpb) : 1;
-    if (beats < 1) beats = 1;
-    if (beats > INT32_MAX / 15) beats = INT32_MAX / 15;
-    le_set_loop_grid(e, (int32_t)beats);
-  }
+  const int32_t beats = le_grid_beats_for_loop(&g, e->clock.length);
+  le_set_loop_grid(e, beats > 0 ? beats : 1);
   e->grid_prev_beat = -1;
 }
 
@@ -5974,10 +5991,10 @@ static void le_head_refollow(le_engine* e, le_track* t, uint64_t frame) {
 }
 
 /* Whether a song-tempo change retimes the recorded tracks now (#1179 Part
- * 4a): a shared clock with a bar grid, a track with content that follows,
+ * 4a): a shared clock with a beat grid, a track with content that follows,
  * and nothing capturing, armed, launching or counting in (Speed's rule). */
 static int le_tempo_follow_open(le_engine* e) {
-  if (e->clock.length <= 0 || load_i32(&e->a_loop_bars) <= 0) return 0;
+  if (e->clock.length <= 0 || load_i32(&e->a_loop_beats) <= 0) return 0;
   int follower = 0;
   for (int c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -9023,10 +9040,19 @@ static inline int le_click_gate(const le_engine* e, int32_t mode, int tc,
     case LE_CLICK_REC_FIRST:
       /* Only the DEFINING first-layer recording (no master yet). */
       if (e->clock.length != 0) return 0;
-      for (int t = 0; t < tc; ++t) {
-        if (st[t] == LE_TRACK_RECORDING) return 1;
+      {
+        /* Free and Song have no master: there it is the take that records
+         * while no track holds a loop (SEG-318). */
+        int recording = 0;
+        for (int t = 0; t < tc; ++t) {
+          if (st[t] == LE_TRACK_RECORDING) {
+            recording = 1;
+          } else if (st[t] != LE_TRACK_EMPTY) {
+            return 0;
+          }
+        }
+        return recording;
       }
-      return 0;
     case LE_CLICK_PLAY_REC:
       for (int t = 0; t < tc; ++t) {
         if (st[t] == LE_TRACK_PLAYING || st[t] == LE_TRACK_RECORDING ||
@@ -9108,6 +9134,52 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
   e->click_free_beat = 0;
 }
 
+/* The track whose loop the click counts from in Free and Song (SEG-318), or
+ * -1 when none plays: the one it counts from already while that plays on, so
+ * the beat does not move under a player, else the lowest that plays. An
+ * external clock's beats are its own. */
+static int32_t le_click_loop(const le_engine* e, int tc, const int32_t* st) {
+  if (e->clock_source >= 0) return -1;
+  int32_t found = -1;
+  for (int32_t t = 0; t < tc; ++t) {
+    if ((st[t] != LE_TRACK_PLAYING && st[t] != LE_TRACK_OVERDUBBING) ||
+        e->tracks[t].free_clock.length <= 0) {
+      continue;
+    }
+    if (t == e->click_loop) return t;
+    if (found < 0) found = t;
+  }
+  return found;
+}
+
+/* Puts the free-running count where track [ch]'s loop is: the loop divided
+ * into its nearest whole beats at the tempo in force, as a shared loop is. */
+static void le_click_follow(le_engine* e, int32_t ch) {
+  const le_loop_clock* c = &e->tracks[ch].free_clock;
+  int32_t num = load_i32(&e->a_ts_num);
+  if (num <= 0) num = 4;
+  const le_tempo_grid g = {load_f32(&e->a_tempo_bpm_bits), num,
+                           load_i32(&e->a_ts_den),
+                           e->sample_rate > 0 ? e->sample_rate : 48000};
+  const int64_t beats = le_grid_beats_for_loop(&g, c->length);
+  if (beats <= 0) return;
+  const int32_t beat = le_grid_beat_at(c->position, c->length, (int32_t)beats);
+  const int64_t from = (beat * (int64_t)c->length + beats - 1) / beats;
+  const int64_t to = ((beat + 1) * (int64_t)c->length + beats - 1) / beats;
+  e->click_free_frame = (int32_t)(c->position - from);
+  e->click_free_fpb = to > from ? (int32_t)(to - from) : 1;
+  e->click_free_beat = beat % num;
+}
+
+/* Whether a first take has been closed and only its seam is still recorded:
+ * its loop's top comes within 10 ms, and is the beat that sounds. */
+static int le_click_top_is_near(const le_engine* e) {
+  for (int32_t t = 0; t < e->track_count; ++t) {
+    if (e->tracks[t].xfade_capture > 0) return 1;
+  }
+  return 0;
+}
+
 /* Advances the count-in / free-running click schedulers and synthesizes one
  * frame of the click voice, in the first frame loop: a count-in's downbeat
  * starts recordings, which the next frame's mix must see. The sample is kept
@@ -9116,13 +9188,23 @@ static void le_count_in_commit(le_engine* e, uint64_t frame) {
  * frame's audibility gate (le_click_gate). Dormant cost with the defaults:
  * the single fused compare at the top (all three terms are audio-thread-local
  * ints that read 0). */
-static inline void click_frame(le_engine* e, uint32_t i, int click_on,
-                               float vol, float gl, float gr, int sr,
-                               uint64_t frame) {
-  /* click_free_running joins the fuse so a gate that fell while no burst was
+static inline void click_frame(le_engine* e, uint32_t i, int click_on, int tc,
+                               const int32_t* st, int free_or_song,
+                               int32_t nominal_fpb, float vol, float gl,
+                               float gr, int sr, uint64_t frame) {
+  /* No shared loop, a tempo, and a track that runs: the beat runs too,
+   * whether the click is heard or not. */
+  int runs = 0;
+  if (e->clock.length <= 0 && nominal_fpb > 0) {
+    for (int t = 0; t < tc && !runs; ++t) {
+      runs = st[t] == LE_TRACK_PLAYING || st[t] == LE_TRACK_RECORDING ||
+             st[t] == LE_TRACK_OVERDUBBING;
+    }
+  }
+  /* click_free_running joins the fuse so a run that ended while no burst was
    * sounding still gets its one clean-up pass (the free-run reset below) —
    * after that the whole term reads 0 again and this stays one compare. */
-  if ((click_on | e->count_in_total | e->click_remaining |
+  if ((click_on | runs | e->count_in_total | e->click_remaining |
        e->click_free_running) == 0) {
     return;
   }
@@ -9150,45 +9232,59 @@ static inline void click_frame(le_engine* e, uint32_t i, int click_on,
       e->fire_after_mix = 0;
     }
   } else {
-    /* Free-running scheduler: with no loop yet (the defining recording) and
-     * a tempo set, the beat phase runs on the nominal grid, re-anchoring its
-     * downbeat whenever it activates. Once a loop exists, grid_beat_frame
-     * schedules the click whether or not sync gave it a grid (#1050): a
-     * free-run there restarted the count at every record press. */
-    const int free_run = click_on && e->clock.length <= 0;
-    if (!free_run) {
+    /* Free-running scheduler, where there is no shared loop: the defining
+     * recording, and Free and Song. The count starts at a downbeat when the
+     * first track runs, and a loop that plays in Free or Song sets its place.
+     * [click_on] only says whether a beat is heard: with the click on
+     * Recording the count used to start again at every record press
+     * (SEG-318). Once a shared loop exists, grid_beat_frame schedules the
+     * click whether or not sync gave it a grid (#1050). */
+    if (!runs) {
       e->click_free_running = 0;
       e->click_free_lead = 0;
+      e->click_loop = -1;
     } else {
+      const int32_t loop = free_or_song ? le_click_loop(e, tc, st) : -1;
+      /* A Song section begins at its own downbeat, wherever the one before it
+       * ended. In Free the beat goes on when its loop stops. */
+      if (loop < 0 && e->click_loop >= 0 &&
+          load_i32(&e->a_looper_mode) == LE_LOOPER_MODE_SONG) {
+        e->click_free_running = 0;
+      }
+      e->click_loop = loop;
       if (!e->click_free_running) {
         e->click_free_running = 1;
         e->click_free_frame = 0;
         e->click_free_beat = 0;
       }
+      if (loop >= 0) {
+        le_click_follow(e, loop);
+        e->click_free_lead = 0;
+      }
       if (e->click_free_frame == 0) {
-        /* Beat boundary: refresh fpb from the published tempo (a pre-content
-         * tempo change retunes the next beat), click, publish the beat. */
-        const float bpm = load_f32(&e->a_tempo_bpm_bits);
-        if (bpm > 0.0f) {
-          const int32_t fpb = (int32_t)llround(60.0 * (double)sr / (double)bpm);
-          e->click_free_fpb = fpb > 0 ? fpb : 1;
-          const int32_t num = load_i32(&e->a_ts_num);
-          trigger_click(e, e->click_free_beat == 0);
+        /* Beat boundary: take the tempo in force (a pre-content tempo change
+         * retunes the next beat), click, publish the beat. */
+        if (loop < 0) e->click_free_fpb = nominal_fpb;
+        const int32_t num = load_i32(&e->a_ts_num);
+        if (click_on) {
+          if (loop >= 0 || !le_click_top_is_near(e)) {
+            trigger_click(e, e->click_free_beat == 0);
+          }
           store_i32(&e->a_current_beat,
                     num > 0 ? e->click_free_beat % num : 0);
-          /* After an external Start the beats are the clock's: the downbeat
-           * was this long ago. */
+        }
+        /* After an external Start the beats are the clock's: the downbeat
+         * was this long ago. */
+        if (e->click_free_lead > 0) {
           e->click_free_frame = e->click_free_lead % e->click_free_fpb;
           if (num > 0) {
             e->click_free_beat = (e->click_free_beat +
                                   e->click_free_lead / e->click_free_fpb) % num;
           }
           e->click_free_lead = 0;
-        } else {
-          e->click_free_fpb = 0; /* no tempo: nothing to click against */
         }
       }
-      if (e->click_free_fpb > 0 && ++e->click_free_frame >= e->click_free_fpb) {
+      if (++e->click_free_frame >= e->click_free_fpb) {
         e->click_free_frame = 0;
         const int32_t num = load_i32(&e->a_ts_num);
         e->click_free_beat = num > 0 ? (e->click_free_beat + 1) % num : 0;
@@ -9610,10 +9706,10 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
       const int wrapped = le_loop_clock_tick(&e->clock);
       if (wrapped) {
         e->loop_iteration++;
-        /* A grid-free loop can be shorter than one nominal beat, leaving
+        /* A loop of one beat, or a grid-free one shorter than that, leaves
          * its beat index at zero throughout. Re-arm on the actual wrap so
          * every loop top clicks even without a beat-index transition. */
-        if (e->grid_total_beats <= 0) e->grid_prev_beat = -1;
+        if (e->grid_total_beats <= 1) e->grid_prev_beat = -1;
       }
       /* Which tracks' grid arms fire on this tick: read by the Once check
        * below, which runs after the arms so it sees what they did. */
@@ -13827,10 +13923,10 @@ static int le_clock_turning(le_engine* e) {
  * it as it locks a local change: the song follows the master, and a track
  * that does not follow the song keeps its recorded speed (owner, D4).
  * Returns 1 when done, 0 to try the next block, -1 when this loop cannot be
- * retimed (no bar grid, or no room for the new length). */
+ * retimed (no beat grid, or no room for the new length). */
 static int le_clock_retime(le_engine* e, float bpm, double k, uint64_t frame) {
   const int32_t len = e->clock.length;
-  if (len <= 0 || load_i32(&e->a_loop_bars) <= 0) return -1;
+  if (len <= 0 || load_i32(&e->a_loop_beats) <= 0) return -1;
   double at = -1.0;
   if (e->lock_on) {
     /* By whole laps the loop is where it was, so the nearest one. A move
@@ -14677,8 +14773,8 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
       const int click_on =
           click_mode != LE_CLICK_OFF ? le_click_gate(e, click_mode, tc, st) : 0;
       grid_beat_frame(e, pos, click_on, nominal_fpb); /* dormant-grid cost: one int compare */
-      click_frame(e, i, click_on, click_vol, click_gl, click_gr, sr,
-                  perf_frame_base + f);
+      click_frame(e, i, click_on, tc, st, free_or_song, nominal_fpb, click_vol,
+                  click_gl, click_gr, sr, perf_frame_base + f);
       par->viz[i] = viz_cursor_frame(e, pos);
       track_viz_tap_frame(e, tc, st, frame_trk_peak);
       /* The FX clock's one store per frame (#941): the command drain set it

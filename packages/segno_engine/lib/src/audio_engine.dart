@@ -455,7 +455,7 @@ abstract interface class LooperTransport {
 
   /// Sets the Follow tempo default every track inherits ([channel] null,
   /// [follow] required) or track [channel]'s override ([follow] null
-  /// inherits), #1179. With content on a bar grid and a following track, a
+  /// inherits), #1179. With content on a beat grid and a following track, a
   /// song-tempo change retimes the recorded tracks
   /// ([EngineSnapshot.tempoFollow]). Admitted whenever the engine is
   /// configured; [EngineResult.invalid] for a bad channel or a default
@@ -814,7 +814,7 @@ abstract interface class TempoControl {
 
   /// Enables/disables loop↔grid sync (default on). When [on], finalizing the
   /// DEFINING loop establishes the grid relationship: with a tempo already
-  /// set, the loop's whole-bar count is rounded to the existing grid and the
+  /// set, the loop is counted in whole beats of the existing grid and the
   /// tempo is untouched; with no tempo set, a tempo is derived from the loop
   /// (D7) and [EngineSnapshot.tempoSource] becomes [TempoSource.derived].
   /// The loop's audio length is never altered either way. When off, the loop

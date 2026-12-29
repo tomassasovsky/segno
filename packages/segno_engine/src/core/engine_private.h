@@ -88,6 +88,10 @@ _Static_assert(LE_PERF_LOG_RING_CAPACITY >
  * sized by this (2 KB per lane), not audio. */
 #define LE_POOL_SLOTS 256
 
+/* grid_prev_beat: sound the beat under way at the next frame (an external
+ * Start whose downbeat is less than a beat old). */
+#define LE_GRID_BEAT_NOW (-2)
+
 /* Retired-layer staging (part 5, D-LAYER): this ring is engine-wide, shared
  * by every track, so it must cover the worst case across ALL of them, not
  * just one — LE_MAX_TRACKS * LE_POOL_SLOTS, i.e. every slot on every track
@@ -3739,7 +3743,8 @@ struct le_engine {
    * block granularity because taps arrive via the ring, which drains at block
    * start). grid_total_beats > 0 iff a loop-driven beat grid is live
    * (a_loop_beats); grid_prev_beat is the last published beat index
-   * (-1 re-arms publication at the next frame). */
+   * (-1 re-arms publication at the next frame, which sounds only a beat that
+   * begins there; LE_GRID_BEAT_NOW sounds the beat under way). */
   uint64_t frame_clock;
   uint64_t last_tap_frame;
   int has_tap;
@@ -3751,9 +3756,12 @@ struct le_engine {
    * click_remaining > 0 while a burst is decaying; click_grid_gate is last
    * frame's loop-locked gate (a rise re-arms grid_prev_beat so the current
    * beat clicks immediately). The free-running scheduler (click_free_*) runs
-   * the beat phase off the nominal grid while no loop exists (the defining
-   * recording); it re-anchors its downbeat each time it activates. Once a
-   * loop exists, grid_beat_frame schedules the click, sync on or off (#1050). */
+   * the beat phase off the nominal grid while no shared loop exists: the
+   * defining recording, and always in Free and Song, where it takes its place
+   * from the loop on track click_loop (-1: none plays). It runs while any
+   * track does, heard or not, so a click that comes on joins the beat
+   * (SEG-318). Once a shared loop exists, grid_beat_frame schedules the
+   * click, sync on or off (#1050). */
   int32_t click_remaining;
   int32_t click_len;
   float click_phase;
@@ -3764,6 +3772,7 @@ struct le_engine {
   int32_t click_free_fpb;   /* frames per beat, refreshed at each beat */
   int32_t click_free_beat;  /* 0..ts_num-1 within the free-run bar */
   int32_t click_free_lead;  /* frames the next free-run began before now */
+  int32_t click_loop;
 
   /* Audio-thread-local backing voices (#1200). `backing_cur` is the loaded
    * buffer and owns it; `backing_fade` is an outgoing sound fading out over
@@ -5168,9 +5177,9 @@ static inline int32_t le_retime_length(le_engine* e, float* bpm,
     ref_bpm = load_f32(&e->a_tempo_bpm_bits);
     ref_len = len;
   }
-  /* Plan 4.2 (4a M2): the new length is the bar count at the new tempo,
-   * round(bars x frames_per_bar), so an external clock (#1228) finds the
-   * loop on its bars. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
+  /* Plan 4.2 (4a M2): the new length is the beat count at the new tempo,
+   * round(beats x frames_per_beat), so an external clock (#1228) finds the
+   * loop on its beats. Within LE_TEMPO_SNAP_BPM of the recorded tempo (a
    * rounded display value, a tap pair, a MIDI tempo; 4a M1) the song
    * returns to the recorded tempo and length exactly, every take on its
    * span again. */
@@ -5184,7 +5193,8 @@ static inline int32_t le_retime_length(le_engine* e, float* bpm,
     if (num <= 0) num = 4;
     const le_tempo_grid g = {*bpm, num, load_i32(&e->a_ts_den),
                              e->sample_rate > 0 ? e->sample_rate : 48000};
-    to = llround((double)load_i32(&e->a_loop_bars) * le_grid_frames_per_bar(&g));
+    to = llround((double)load_i32(&e->a_loop_beats) *
+                 le_grid_frames_per_beat_unit(&g));
   }
   int32_t whole = 1;
   for (int c = 0; c < e->track_count; ++c) {
