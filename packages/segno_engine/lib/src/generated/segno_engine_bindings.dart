@@ -2233,7 +2233,7 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
+/// Follow tempo (#1179 Part 4a). With content on a beat grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
 /// (rounded up to a whole number of the largest active Sync division), the
@@ -3439,7 +3439,7 @@ external int le_engine_set_speed(
 
 /// Enables/disables loop<->grid sync (default ON). When on, finalizing the
 /// DEFINING loop establishes the grid relationship: with a tempo already set
-/// (manual/tapped/derived) the loop's whole-bar count is rounded to the
+/// (manual/tapped/derived) the loop is rounded to whole beats of the
 /// existing grid and the tempo is untouched; with no tempo set (source none)
 /// a tempo is derived from the loop per D7 (whole bars in the current
 /// signature, BPM in 30..300, nearest 120) and tempo_source becomes derived.
@@ -12964,7 +12964,7 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (#1228 Part 3b): 1 while the loops do not run at the external
   /// clock's tempo: the change waits for a take, an overdub, an arm or a
-  /// count-in to end, or this loop cannot be retimed (no bar grid, or no room
+  /// count-in to end, or this loop cannot be retimed (no beat grid, or no room
   /// for the new length).
   @ffi.Int32()
   external int clock_tempo_held;

@@ -53,6 +53,10 @@ enum FootLengthRefusal {
   /// tempo than the take's.
   incompatible,
 
+  /// The only loop is an odd number of beats, so it has no half in whole
+  /// beats.
+  oddBeats,
+
   /// The doubled loop would not fit in the loop memory.
   capacity,
 

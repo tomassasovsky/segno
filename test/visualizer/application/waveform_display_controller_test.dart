@@ -511,7 +511,12 @@ void main() {
           Track(state: TrackState.playing),
           Track(channel: 1, muted: true),
         ],
-        transport: TransportState(currentBeat: 3, loopBars: 4, primaryTrack: 0),
+        transport: TransportState(
+          currentBeat: 3,
+          loopBars: 4,
+          loopBeats: 16,
+          primaryTrack: 0,
+        ),
       ),
     );
     when(() => repository.playhead)
@@ -547,6 +552,7 @@ void main() {
       expect(readout.beat, 3);
       expect(readout.loopBar, 3);
       expect(readout.loopBars, 4);
+      expect(readout.loopBeats, 16);
       expect(readout.song, isFalse);
       expect(readout.songNow, -1);
       expect(readout.songNext, -1);
@@ -678,6 +684,49 @@ void main() {
         clock.flushMicrotasks();
       });
     }
+  });
+
+  test('a 7-beat loop sends its beats and the bar that plays', () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        status: EngineStatus(sampleRate: 1000),
+        tracks: [Track(state: TrackState.playing, lengthFrames: 7000)],
+        transport: TransportState(
+          masterLengthFrames: 7000,
+          loopBeats: 7,
+          currentBeat: 2,
+          looperMode: LooperMode.song,
+        ),
+      ),
+    );
+    fakeAsync((clock) {
+      final display = build()
+        ..start(enabled: true)
+        ..updateContext(
+          const WaveformDisplayContext(
+            cursor: 0,
+            name: 'Track 1',
+            defaultName: true,
+            mode: 'record',
+            bank: 0,
+            goodbye: ReadoutGoodbye.none,
+            views: ReadoutViews(shown: [ReadoutView.time]),
+          ),
+        );
+      // Beat 3 of the first bar, then of the short last one.
+      for (final (beat, bar, left) in [(2.5, 1, 2), (6.5, 2, 1)]) {
+        when(() => repository.playhead)
+            .thenReturn(Playhead(loop: beat / 7, tracks: [beat / 7]));
+        clock.elapse(const Duration(milliseconds: 40));
+        final readout = window.readouts.last;
+        expect((readout.loopBar, readout.beat), (bar, 2));
+        expect((readout.loopBars, readout.loopBeats), (0, 7));
+        expect((readout.tracks.single.bars, readout.selected!.beats), (0, 7));
+        expect(readout.songBarsLeft, left);
+      }
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
   });
 
   test('Song mode sends the section that sounds, the one queued, and the '

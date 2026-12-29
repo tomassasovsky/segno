@@ -4473,12 +4473,13 @@ void main() {
     LooperState counting({
       GridDivision quantize = GridDivision.bar,
       int beat = 1,
+      int loopBeats = 8,
     }) => LooperState(
       transport: TransportState(
         tempoSource: TempoSource.manual,
         tempoBpm: 120,
         masterLengthFrames: 96000,
-        loopBeats: 8,
+        loopBeats: loopBeats,
         primaryTrack: 0,
         currentBeat: beat,
         quantizeDiv: quantize,
@@ -4496,6 +4497,23 @@ void main() {
       seed(counting());
       await pump(tester);
       expect(find.text('Record'), findsOneWidget);
+      expect(find.text('starts in 3 beats'), findsOneWidget);
+    });
+
+    testWidgets('a short last bar ends at the loop start', (tester) async {
+      // 7 beats in 4/4, at the second bar's first beat: 3 are left, not 4.
+      when(() => repository.playhead).thenReturn(const Playhead(loop: 4 / 7));
+      seed(counting(beat: 0, loopBeats: 7));
+      await pump(tester);
+      expect(find.text('starts in 3 beats'), findsOneWidget);
+    });
+
+    testWidgets('a whole bar before a short one counts to its own end', (
+      tester,
+    ) async {
+      when(() => repository.playhead).thenReturn(const Playhead(loop: 1 / 7));
+      seed(counting(loopBeats: 7));
+      await pump(tester);
       expect(find.text('starts in 3 beats'), findsOneWidget);
     });
 

@@ -497,7 +497,7 @@ int32_t le_tempo_follow_now(le_engine* e) {
     return counting_in || capturing ? LE_TEMPO_FOLLOW_BUSY
                                     : LE_TEMPO_FOLLOW_FREE;
   }
-  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_bars) <= 0) {
+  if (load_i32(&e->a_master_len) <= 0 || load_i32(&e->a_loop_beats) <= 0) {
     return busy ? LE_TEMPO_FOLLOW_BUSY : LE_TEMPO_FOLLOW_NO_GRID;
   }
   if (!follower) return LE_TEMPO_FOLLOW_NO_FOLLOWER;
