@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:segno_engine/segno_engine.dart';
+import 'package:segno_engine/testing.dart';
 
 class _FakeLane {
   double volume = 1;
@@ -18,6 +19,9 @@ class _FakeLane {
 
 class _FakeTrack {
   bool layerInFlight = false;
+
+  /// The content revision: every seed is a write and raises it.
+  int audioRev = 0;
   TrackState state = TrackState.empty;
   double volume = 1;
   bool muted = false;
@@ -32,7 +36,7 @@ class _FakeTrack {
 /// persistLiveLanes without the native engine, plus the perf-capture surface
 /// (armed flag, captureDir, forced result codes).
 class FakePerformanceEngine
-    with SimulatedInstruments, SimulatedClockSync
+    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
     implements AudioEngine {
   new({this.sampleRate = 48000});
 
@@ -128,6 +132,7 @@ class FakePerformanceEngine
   }) {
     final track = _tracks[channel]
       ..state = trackState
+      ..audioRev += 1
       ..volume = volume
       ..muted = muted
       ..solo = solo
@@ -153,14 +158,16 @@ class FakePerformanceEngine
   /// Marks track [channel] as mid-capture (no stable PCM), ensuring it has
   /// [lanes] active lanes, by putting the whole track in [state] — either
   /// [TrackState.overdubbing] (the default) or [TrackState.recording]. The
-  /// fake's `_captureSettledLanes`-equivalent rule treats both identically,
+  /// fake's `_writeSettledLoops`-equivalent rule treats both identically,
   /// matching the production repository.
   void markCapturing(
     int channel, {
     int lanes = 1,
     TrackState state = TrackState.overdubbing,
   }) {
-    final track = _tracks[channel]..state = state;
+    final track = _tracks[channel]
+      ..state = state
+      ..audioRev += 1;
     while (track.lanes.length < lanes) {
       track.lanes.add(_FakeLane());
     }
@@ -291,11 +298,12 @@ class FakePerformanceEngine
   }
 
   @override
-  Float32List exportLayer(int channel, int lane, int ordinal) => Float32List(0);
+  Float32List exportLayer(int channel, int lane, int ordinal) =>
+      ordinal == 0 ? exportTrackLane(channel, lane) : Float32List(0);
 
   @override
   Float32List exportLayerHeard(int channel, int lane, int ordinal) =>
-      Float32List(0);
+      ordinal == 0 ? exportTrackLaneHeard(channel, lane) : Float32List(0);
 
   @override
   EngineResult importLayerHeard(
@@ -306,7 +314,7 @@ class FakePerformanceEngine
   ) => EngineResult.ok;
 
   @override
-  int trackAudioRev(int channel) => 0;
+  int trackAudioRev(int channel) => _tracks[channel].audioRev;
 
   @override
   EngineResult importLayer(
@@ -332,6 +340,12 @@ class FakePerformanceEngine
   @override
   EngineResult commitSession(int baseFrames, {required int loopBeats}) =>
       EngineResult.ok;
+
+  /// The loops the bundle was said to have, by track.
+  final Map<int, int> notedLoops = {};
+
+  @override
+  void perfNoteLoop(int channel, int rev) => notedLoops[channel] = rev;
 
   @override
   EngineResult perfArm(PerfTarget target) {
