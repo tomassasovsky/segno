@@ -141,18 +141,36 @@ void main() {
     expect((undo.press, undo.hold), ('Keep bar 1', 'Undo'));
     // Only its first take: a hold still undoes it, which empties the track.
     expect((undo.pressAvailable, undo.holdAvailable), (true, true));
-    expect(find.text('First half · bar 1'), findsOneWidget);
-    expect(find.text('Last half · bar 2'), findsOneWidget);
+    expect(find.text('First half'), findsOneWidget);
+    expect(find.text('bar 1'), findsOneWidget);
+    expect(find.text('Last half'), findsOneWidget);
+    expect(find.text('bar 2'), findsOneWidget);
   });
 
-  for (final locale in const [Locale('en'), Locale('es')]) {
-    for (final largeText in [false, true]) {
-      testWidgets('Divide: both halves say their bars whole '
-          '(${locale.languageCode}, large text $largeText)', (tester) async {
+  for (final mode in [InteractionMode.multiply, InteractionMode.divide]) {
+    for (final bars in [2, 128]) {
+      testWidgets('${mode.name}: the tiles of $bars bars say their words whole '
+          'in Spanish with large text', (tester) async {
         await tester.runAsync(loadBundledFonts);
-        given(const ControlState(mode: InteractionMode.divide));
-        await pump(tester, locale: locale, largeText: largeText);
-        expect(clippedTexts(tester, within: find.byType(FootColumns)), isEmpty);
+        given(ControlState(mode: mode));
+        when(() => looper.state).thenReturn(
+          LooperState(
+            transport: TransportState(
+              deviceRunning: true,
+              masterLengthFrames: 48000,
+              loopBars: bars,
+            ),
+            status: _rig.status,
+            tracks: _rig.tracks,
+          ),
+        );
+        await pump(tester, locale: const Locale('es'), largeText: true);
+        final selected = find.byKey(const ValueKey(0));
+        expect(
+          find.descendant(of: selected, matching: find.byType(FootFigure)),
+          findsOneWidget,
+        );
+        expect(clippedTexts(tester, within: selected), isEmpty);
       });
     }
   }

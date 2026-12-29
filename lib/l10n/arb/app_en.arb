@@ -7500,11 +7500,11 @@
     },
     "footLengthFirstHalf": "First half",
     "@footLengthFirstHalf": {
-        "description": "Foot Divide: the Undo pedal keeps the first half."
+        "description": "Foot Divide: the Undo pedal keeps the first half. Also the name of that half, over its bars."
     },
     "footLengthLastHalf": "Last half",
     "@footLengthLastHalf": {
-        "description": "Foot Divide: the Clear pedal keeps the last half."
+        "description": "Foot Divide: the Clear pedal keeps the last half. Also the name of that half, over its bars."
     },
     "footLengthIncompatible": "That length does not fit the other loops or the current tempo.",
     "@footLengthIncompatible": {
@@ -8932,22 +8932,6 @@
     "@footLengthDoubleOf": {
         "placeholders": {
             "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthFirstHalfOf": "First half · {range}",
-    "@footLengthFirstHalfOf": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthLastHalfOf": "Last half · {range}",
-    "@footLengthLastHalfOf": {
-        "placeholders": {
-            "range": {
                 "type": "String"
             }
         }

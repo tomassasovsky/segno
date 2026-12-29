@@ -2336,8 +2336,6 @@
     "footPeelLayerAction": "Quitar capa {number}",
     "footLengthKeep": "Dejar {range}",
     "footLengthDoubleOf": "Duplicar {name}",
-    "footLengthFirstHalfOf": "Primera mitad · {range}",
-    "footLengthLastHalfOf": "Segunda mitad · {range}",
     "footLengthBarLower": "compás {bar}",
     "footLengthBarsLower": "compases {first}–{last}",
     "footLengthBeatLower": "pulso {beat}",
