@@ -1419,6 +1419,10 @@ static void mem_random_op(mem_pair* p, int heard) {
     }
     case 20: {
       const uint32_t mask = 1u + mem_rand(p) % 7u;
+      if (p->heard) { /* what rings on is in the mix of both, or of none */
+        mem_ring_out(p->a);
+        mem_ring_out(p->b);
+      }
       const int can = mem_can_render(p->a, mask);
       if (mem_can_render(p->b, mask) != can) {
         mem_fail(p, "a track can be read in one engine only", ch, __LINE__);
