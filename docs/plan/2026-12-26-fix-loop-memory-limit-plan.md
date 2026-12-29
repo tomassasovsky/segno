@@ -130,6 +130,11 @@ A step leaves the bottom of its track's history, the way it does today when the
 track has used all 256. A Redo that needs it goes with it: after a Peel and an
 Undo, Redo would otherwise be refused from then on.
 
+A Peel keeps how many Peels lie beneath it, and its Undo puts the overdub back
+under them. A Peel that is dropped is no longer counted. Today it still is: on a
+track that has used all 256, pressing Undo twice can bring two overdubs back in
+the wrong order, and a session saved between the two presses does not open.
+
 ### When a buffer may be freed
 
 Today a dropped step's buffer is used again and stays allocated. Freeing it is
@@ -141,8 +146,9 @@ these hold. If one does not, the next oldest step goes instead.
 - **Nothing is under way on its track:** a Clear the callback has not carried out
   yet, an Undo of a length edit or of a Bounce that waits for its answer, a take
   still being moved into its length, an Open.
-- **The callback has finished a block** since the track's playing loop last
-  changed. The callback publishes a count of finished blocks for this.
+- **The callback has finished a block** that began after the track's playing loop
+  last changed. The control thread numbers each change. The callback reads the
+  latest number as a block begins and reports it as the block ends.
 
 A request names everything it needs, all inputs and their effects, before a
 buffer is chosen. Otherwise making room for the second input could free the

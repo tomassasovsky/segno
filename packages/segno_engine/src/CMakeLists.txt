@@ -52,6 +52,7 @@ add_library(segno_engine SHARED
   core/engine_audition.c     # Library audition voice control API (#1178)
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
+  core/engine_memory.c       # what may be taken, and what goes for it (SEG-300)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
   core/engine_clock_send.c   # MIDI clock out and its scheduler thread (#1228)
   core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
@@ -98,6 +99,9 @@ add_library(segno_engine SHARED
   core/instrument_fx_echo.c
   core/instrument_fx_eq_eight.c
   core/instrument_fx_eq_three.c
+  core/instrument_fx_erosion.c
+  core/instrument_fx_filter_delay.c
+  core/instrument_fx_gate.c
   core/instrument_fx_glue.c
   core/instrument_fx_grain_delay.c
   core/instrument_fx_hybrid.c
@@ -106,6 +110,9 @@ add_library(segno_engine SHARED
   core/instrument_fx_multiband.c
   core/instrument_fx_old_auto_filter.c
   core/instrument_fx_old_chorus.c
+  core/instrument_fx_old_flanger.c
+  core/instrument_fx_old_phaser.c
+  core/instrument_fx_old_redux.c
   core/instrument_fx_overdrive.c
   core/instrument_fx_pedal.c
   core/instrument_fx_phaser.c
@@ -113,7 +120,9 @@ add_library(segno_engine SHARED
   core/instrument_fx_reverb.c
   core/instrument_fx_saturator.c
   core/instrument_fx_shifter.c
+  core/instrument_fx_tube.c
   core/instrument_fx_utility.c
+  core/instrument_fx_vinyl.c
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -259,12 +268,16 @@ if(NOT MSVC)
     core/instrument_fx_circuits.c core/instrument_fx_compressor.c
     core/instrument_fx_delay.c core/instrument_fx_drum_buss.c
     core/instrument_fx_echo.c core/instrument_fx_eq_eight.c core/instrument_fx_eq_three.c
+    core/instrument_fx_erosion.c core/instrument_fx_filter_delay.c core/instrument_fx_gate.c
     core/instrument_fx_glue.c core/instrument_fx_grain_delay.c core/instrument_fx_hybrid.c
     core/instrument_fx_hybrid_reverbs.c core/instrument_fx_limiter.c
     core/instrument_fx_multiband.c core/instrument_fx_old_auto_filter.c
-    core/instrument_fx_old_chorus.c core/instrument_fx_overdrive.c core/instrument_fx_pedal.c
-    core/instrument_fx_phaser.c core/instrument_fx_redux.c core/instrument_fx_reverb.c
-    core/instrument_fx_saturator.c core/instrument_fx_shifter.c core/instrument_fx_utility.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+    core/instrument_fx_old_chorus.c core/instrument_fx_old_flanger.c
+    core/instrument_fx_old_phaser.c core/instrument_fx_old_redux.c
+    core/instrument_fx_overdrive.c core/instrument_fx_pedal.c core/instrument_fx_phaser.c
+    core/instrument_fx_redux.c core/instrument_fx_reverb.c core/instrument_fx_saturator.c
+    core/instrument_fx_shifter.c core/instrument_fx_tube.c core/instrument_fx_utility.c
+    core/instrument_fx_vinyl.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

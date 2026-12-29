@@ -207,14 +207,10 @@ void le_own_gather(const le_own_view* view, int32_t len, int64_t i, int64_t by,
 static le_own_view le_own_view_of(const le_engine* e, int32_t ch, int32_t l,
                                   int32_t slot, const struct le_own_slot* own,
                                   const struct le_own_image* img, int plane) {
-  le_own_view v = {img, plane < 0 ? img->pcm[l] : le_own_plane(img, plane, l),
-                   NULL, NULL};
-  if (own->map != NULL) {
-    v.made = plane < 0 ? e->tracks[ch].lanes[l].pool[slot]
-                       : le_heard_plane(&e->heard[ch][l], plane, slot);
-    if (v.made != NULL) v.map = own->map;
-  }
-  return v;
+  return le_own_look(own, img, l, plane,
+                     own->map == NULL ? NULL
+                     : plane < 0      ? e->tracks[ch].lanes[l].pool[slot]
+                                 : le_heard_plane(&e->heard[ch][l], plane, slot));
 }
 
 int le_own_frame_at(const le_engine* e, int t, int32_t slot,
@@ -651,6 +647,21 @@ static void le_own_count_heard(le_engine* e, int32_t ch,
   }
 }
 
+/* Takes what slot [slot] has of an image off it, for the caller to keep, to
+ * retire or to free. */
+static struct le_own_slot* le_own_unlink(le_engine* e, int32_t ch,
+                                         int32_t slot) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL) return NULL;
+  atomic_store_explicit(&e->own[ch][slot], NULL, memory_order_release);
+  if (own->map == NULL) le_own_count_heard(e, ch, own, -1);
+  if (own->listed) {
+    --e->own_count[ch];
+    atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
+  }
+  return own;
+}
+
 int le_own_publish(le_engine* e, int32_t ch, int32_t slot,
                    struct le_own_image* img) {
   struct le_own_slot* own = le_own_slot_new();
@@ -687,11 +698,13 @@ int le_own_open(le_engine* e, int32_t ch, int32_t slot) {
   _Atomic uint8_t* const map = le_own_map(frames);
   int ok = map != NULL;
   const int32_t lanes = le_lanes_to_prepare(e, ch);
+  uint32_t unfilled = 0;
   for (int32_t l = 0; l < lanes && ok; ++l) {
+    const int heard = le_own_heard(own, l);
     ok = le_lane_ensure_slot(e, &e->tracks[ch].lanes[l], slot, frames) !=
              LE_SLOT_FAILED &&
-         (!le_own_heard(own, l) ||
-          le_heard_match(e, ch, l, slot, 1, LE_HEARD_FREE));
+         (!heard || le_heard_match(e, ch, l, slot, 1, LE_HEARD_FREE));
+    unfilled |= (heard ? 1u | 1u << LE_MAX_LANES : 1u) << l;
   }
   if (!ok) {
     le_own_free_buffers(e, ch, slot);
@@ -702,6 +715,7 @@ int le_own_open(le_engine* e, int32_t ch, int32_t slot) {
   own->dry_heard = 0;
   own->chunks = le_dub_chunks(frames);
   own->map = map;
+  atomic_store_explicit(&own->a_unfilled, unfilled, memory_order_release);
   return 1;
 }
 
@@ -723,7 +737,7 @@ void le_own_filed(le_engine* e, int32_t ch, int32_t slot) {
   struct le_own_slot* own = le_own_at(e, ch, slot);
   if (own == NULL) return;
   if (le_own_needs(own) == NULL) {
-    le_own_drop(e, ch, slot);
+    le_own_retire(e, le_own_unlink(e, ch, slot));
     return;
   }
   le_own_list(e, ch, own);
@@ -741,6 +755,7 @@ void le_own_filed(le_engine* e, int32_t ch, int32_t slot) {
   le_rt_free((void*)own->map);
   own->map = NULL;
   own->chunks = 0;
+  le_own_filled(e, ch, slot); /* no buffer, so none without memory */
 }
 
 /* Whether a layer still to be filed needs an image. */
@@ -761,22 +776,63 @@ void le_own_settle(le_engine* e, int32_t ch) {
     /* In this order, for a pass may be running: a slot with all of its pieces
      * gives no layer an image any more, and one it gave before shows here. */
     if (le_own_layer_waits(e, ch)) return;
-    le_own_drop(e, ch, s);
+    le_own_retire(e, le_own_unlink(e, ch, s));
   }
 }
 
-void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
-  struct le_own_slot* own = le_own_at(e, ch, slot);
+/* Frees what le_own_unlink took off a slot, and gives its reference back. */
+static void le_own_slot_free(struct le_own_slot* own) {
   if (own == NULL) return;
-  atomic_store_explicit(&e->own[ch][slot], NULL, memory_order_release);
-  if (own->map == NULL) le_own_count_heard(e, ch, own, -1);
-  if (own->listed) {
-    --e->own_count[ch];
-    atomic_fetch_sub_explicit(&e->a_own_images, 1, memory_order_relaxed);
-  }
+  le_own_release(le_own_image_of(own));
+  le_rt_free((void*)own->map);
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) le_rt_free(own->copied[l]);
+  le_rt_free(own);
+}
+
+void le_own_retire(le_engine* e, struct le_own_slot* own) {
+  if (own == NULL) return;
   own->ticket = e->commands_posted + 1;
   own->next_retired = e->own_retired;
   e->own_retired = own;
+}
+
+void le_own_drop(le_engine* e, int32_t ch, int32_t slot) {
+  le_own_retire(e, le_own_unlink(e, ch, slot));
+}
+
+void le_own_free(le_engine* e, int32_t ch, int32_t slot) {
+  le_own_slot_free(le_own_unlink(e, ch, slot));
+}
+
+int64_t le_own_bytes(const struct le_own_image* img) {
+  int64_t n = 0;
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    n += img->pcm[l] != NULL;
+    for (int p = 0; p < LE_HEARD_PLANES; ++p) n += img->plane[p][l] != NULL;
+  }
+  return n * ((int64_t)img->frames + img->table->taps) * (int64_t)sizeof(float);
+}
+
+int64_t le_own_unfilled_bytes(const le_engine* e, int32_t ch, int32_t slot) {
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  int64_t frames = 0;
+  for (int32_t l = 0; own != NULL && l < LE_MAX_LANES; ++l) {
+    frames += (int64_t)le_own_unfilled_buffers(own, l) *
+              e->tracks[ch].lanes[l].pool_cap[slot];
+  }
+  return frames * (int64_t)sizeof(float);
+}
+
+void le_own_filled(le_engine* e, int32_t ch, int32_t slot) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL) return;
+  atomic_store_explicit(&own->a_unfilled, 0u, memory_order_release);
+}
+
+void le_own_joined(le_engine* e, int32_t ch, int32_t slot, int32_t l) {
+  struct le_own_slot* own = le_own_at(e, ch, slot);
+  if (own == NULL) return;
+  atomic_fetch_or_explicit(&own->a_unfilled, 1u << l, memory_order_release);
 }
 
 int le_own_attaching(le_engine* e, int32_t ch, int32_t slot, int32_t l,
@@ -813,10 +869,7 @@ void le_own_collect(le_engine* e, int all) {
       continue;
     }
     *at = own->next_retired;
-    le_own_release(le_own_image_of(own));
-    le_rt_free((void*)own->map);
-    for (int32_t l = 0; l < LE_MAX_LANES; ++l) le_rt_free(own->copied[l]);
-    le_rt_free(own);
+    le_own_slot_free(own);
   }
 }
 

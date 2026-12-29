@@ -95,6 +95,11 @@ int le_prefault_paced_pass_for_test(le_engine* e, int64_t* wait_ns);
  * caller may unmap it (le_free_audio_buffer). At most one chunk's wait. */
 void le_prefault_forget(le_engine* e, const float* buf);
 
+/* Bytes the queued jobs have still to fault in: memory that is handed out and
+ * that the kernel still counts as free (engine_memory.h). Of a take, only what
+ * its job is due to reach by now. 0 where buffers are faulted in at once. */
+int64_t le_prefault_unfilled_bytes(le_engine* e);
+
 void le_prefault_clear(le_engine* e);
 void le_prefault_shutdown(le_engine* e);
 
