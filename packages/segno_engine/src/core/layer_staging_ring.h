@@ -36,12 +36,17 @@
 extern "C" {
 #endif
 
+struct le_own_image; /* engine_own_rate.h */
+
 /* One retiring layer's staged PCM. `lane_pcm[i]` for `i < lane_count` is a
  * heap buffer of `frame_count` floats (mono per lane — the same shape as the
  * live pool buffer it was copied from), followed, for a lane in
  * `heard_mask`, by its heard image as `frame_count` (L, R) pairs (#1713);
- * entries at `i >= lane_count` are unused. The consumer (perf_drain.c) takes ownership on pop and must free
- * every `lane_pcm[i] < lane_count` once written.
+ * entries at `i >= lane_count` are unused. With `own_rate` the layer is an
+ * image at a rate of its own (SEG-288) instead: the entry holds a reference
+ * to it, and its first `frame_count` frames at the device's rate are the
+ * layer. The consumer (perf_drain.c) takes ownership on pop and must hand the
+ * entry to le_staged_layer_free once written.
  *
  * `frame` is a control-thread snapshot of a_perf_frames taken when the copy
  * was made — a best-effort anchor for the on-disk filename/manifest, NOT
@@ -51,12 +56,16 @@ extern "C" {
  * see docs/formats/performance-event-log-format.md. */
 typedef struct le_staged_layer {
   int32_t channel;
-  int32_t kind; /* 0: retired overdub layer; 1: the image a callback-applied
+  int16_t kind; /* 0: retired overdub layer; 1: the image a callback-applied
                  * source fact names; 2: what the track played until an
                  * operation replaced it (SEG-50) */
+  int16_t own_rate; /* the audio is `own`, not `lane_pcm` */
   uint32_t restore_id; /* nonzero only for kind 1, unique within this capture */
   int32_t lane_count;
-  float* lane_pcm[LE_MAX_LANES];
+  union {
+    float* lane_pcm[LE_MAX_LANES];
+    struct le_own_image* own;
+  };
   int32_t frame_count;
   int32_t slot;
   uint32_t generation; /* kind 2: the takes and passes the track had
@@ -86,15 +95,15 @@ int le_layer_staging_ring_init(le_layer_staging_ring* ring,
 
 /* Producer side (control thread). Returns 1 if the entry was enqueued, 0 if
  * the ring is full — the caller (le_stage_layer, engine_commands.c)
- * frees every lane_pcm buffer itself in that case, since nothing will ever
- * pop and free them otherwise; this is logged as a dropped layer (a
+ * frees the entry itself in that case, since nothing will ever
+ * pop and free it otherwise; this is logged as a dropped layer (a
  * dedicated overrun atomic — see engine_private.h), not a silent leak. */
 int le_layer_staging_ring_push(le_layer_staging_ring* ring,
                                le_staged_layer entry);
 
 /* Consumer side (drain thread). Writes the next entry into *out and returns
- * 1, or returns 0 if the ring is empty. The caller takes ownership of every
- * lane_pcm[i] for i < lane_count and must free each one. */
+ * 1, or returns 0 if the ring is empty. The caller takes ownership of its
+ * audio and must free the entry. */
 int le_layer_staging_ring_pop(le_layer_staging_ring* ring,
                               le_staged_layer* out);
 
@@ -106,7 +115,7 @@ int le_layer_staging_ring_pop(le_layer_staging_ring* ring,
  * gone, so a layer staged after that sits here until teardown. */
 void le_layer_staging_ring_drain_free(le_layer_staging_ring* ring);
 
-/* Frees every buffer `entry` owns. */
+/* Frees every buffer `entry` owns, or gives its image back. */
 void le_staged_layer_free(le_staged_layer* entry);
 
 #ifdef __cplusplus

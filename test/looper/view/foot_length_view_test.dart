@@ -10,6 +10,7 @@ import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -127,6 +128,12 @@ void main() {
     expect(find.text('Keep bar 1'), findsOneWidget);
     expect(find.text('Keep bar 2'), findsOneWidget);
     expect(rich('Undo'), findsWidgets);
+    final undo = tester
+        .widget<FootStrip>(find.byType(FootStrip))
+        .pedals[PedalButton.undo]!;
+    expect((undo.press, undo.hold), ('Keep bar 1', 'Undo'));
+    // Only its first take: a hold still undoes it, which empties the track.
+    expect((undo.pressAvailable, undo.holdAvailable), (true, true));
     expect(find.text('First half · bar 1'), findsOneWidget);
     expect(find.text('Last half · bar 2'), findsOneWidget);
   });
@@ -149,6 +156,36 @@ void main() {
     await tester.pump();
     verify(() => control.holdFootLengthPedal(PedalButton.undo)).called(1);
     verifyNever(() => control.activateFootLengthPedal(PedalButton.undo));
+  });
+
+  testWidgets('while the track records, the edits read as unavailable, Undo '
+      'does not, and every pedal still takes a touch', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        transport: _rig.transport,
+        status: _rig.status,
+        tracks: const [
+          Track(state: TrackState.overdubbing, lengthFrames: 48000),
+        ],
+      ),
+    );
+    for (final mode in [InteractionMode.divide, InteractionMode.multiply]) {
+      given(ControlState(mode: mode));
+      await pump(tester);
+      final pedals = tester.widget<FootStrip>(find.byType(FootStrip)).pedals;
+      final clear = pedals[PedalButton.clear];
+      expect((clear?.pressAvailable, clear?.enabled), (false, true));
+      if (mode == InteractionMode.divide) {
+        final undo = pedals[PedalButton.undo];
+        expect(
+          (undo?.pressAvailable, undo?.holdAvailable, undo?.enabled),
+          (false, true, true),
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Divide: a one-bar loop halves in beats', (tester) async {
@@ -182,6 +219,31 @@ void main() {
         contacts[PedalButton.track2]!,
       ),
     ).called(1);
+  });
+
+  testWidgets('a loop of 7 beats has a short last segment', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(
+        transport: TransportState(
+          deviceRunning: true,
+          masterLengthFrames: 84000,
+          loopBeats: 7,
+        ),
+        status: EngineStatus(sampleRate: 48000),
+        tracks: [Track(state: TrackState.playing, lengthFrames: 84000)],
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.divide));
+    await pump(tester);
+    final segments = tester.widgetList<Expanded>(
+      find.descendant(
+        of: find.byType(FootLoopBar).first,
+        matching: find.byType(Expanded),
+      ),
+    );
+    expect([for (final segment in segments) segment.flex], [4, 3]);
   });
 
   testWidgets('every refusal has its own notice text', (tester) async {

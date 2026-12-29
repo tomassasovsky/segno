@@ -97,15 +97,6 @@ static const float kVintageLevels[5] = {0.0f, 2048.0f, 512.0f, 256.0f, 128.0f};
 static const float kVintageLow[8] = {0.19603428f, 0.5805693f, 0.942794f,  1.2687873f,
                                      1.5454101f,  1.7638577f, 1.9138806f, 1.9903694f};
 
-static double bessel(double x) {
-  double sum = 1.0, term = 1.0;
-  for (int k = 1; k < 40; ++k) {
-    term *= (x / (2.0 * k)) * (x / (2.0 * k));
-    sum += term;
-  }
-  return sum;
-}
-
 /* A windowed sinc, scaled in each of its places to pass a steady level, and
  * the step it makes of an edge. */
 static void vintage_kernels(vt_clock* c) {
@@ -114,8 +105,8 @@ static void vintage_kernels(vt_clock* c) {
   for (int i = 0; i < VT_LENGTH; ++i) {
     const double x = (double)(i - VT_CENTRE) / VT_POINTS;
     const double w = (double)(i - VT_CENTRE) / VT_CENTRE;
-    h[i] = (i == VT_CENTRE ? 1.0 : le_sin(pi * x) / (pi * x)) * bessel(beta * sqrt(1.0 - w * w)) /
-           bessel(beta);
+    h[i] = (i == VT_CENTRE ? 1.0 : le_sin(pi * x) / (pi * x)) * fx_bessel(beta * sqrt(1.0 - w * w)) /
+           fx_bessel(beta);
   }
   for (int p = 0; p < VT_POINTS; ++p) {
     double sum = 0.0;

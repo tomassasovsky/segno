@@ -51,6 +51,7 @@
 #include "engine_read_head.h" /* le_head_index, the live read law */
 #include "engine_fx.h"       /* fx_apply_chain(_with_gain), state teardown */
 #include "engine_heard.h"    /* the heard image (#1713) */
+#include "engine_own_rate.h" /* le_slot_read */
 #include "engine_wav.h"      /* the one native WAV writer */
 #include "../stretch/le_stretch.h" /* Pitch Unchanged over another span */
 #include "segno_engine_api.h"
@@ -651,7 +652,7 @@ static void le_render_after_freeze(le_engine* e, le_render_job* j) {
        * clean take (a source switch or an attach since begin re-renders),
        * and the frozen slot hold that image. */
       if (le_heard_lane_plays(e, s->channel, l) != s->lane[l].heard ||
-          (s->lane[l].heard && !le_heard_has(e, s->channel, l, s->slot))) {
+          (s->lane[l].heard && !le_slot_heard(e, s->channel, l, s->slot))) {
         le_render_fail(j, LE_ERR_TRACKS_CHANGED);
         return;
       }
@@ -713,31 +714,34 @@ static void le_render_stage(le_engine* e, le_render_job* j) {
       j->stage_pos = 0;
       continue;
     }
-    le_lane* ln = &tr->lanes[j->stage_lane];
-    const float* pcm = ln->pool[s->slot];
-    int32_t n = s->take - j->stage_pos;
-    if (n > LE_RENDER_COPY_CHUNK_FRAMES) n = LE_RENDER_COPY_CHUNK_FRAMES;
-    if (pcm != NULL) {
-      if (ln->pool_cap[s->slot] < s->take) {
+    const int32_t l = j->stage_lane;
+    const int32_t at = j->stage_pos;
+    const int32_t held = le_slot_frames(e, s->channel, l, s->slot);
+    /* An image at a rate of its own is converted as it is staged (SEG-288):
+     * smaller chunks, so one keeps to the time budget. */
+    int32_t n = LE_RENDER_COPY_CHUNK_FRAMES;
+    if (le_own_at(e, s->channel, s->slot) != NULL) n /= LE_OWN_READ_COST;
+    if (n > s->take - at) n = s->take - at;
+    if (held > 0) {
+      if (held < s->take) {
         le_render_fail(j, LE_ERR_TRACKS_CHANGED);
         return;
       }
-      memcpy(s->lane[j->stage_lane].dry + j->stage_pos, pcm + j->stage_pos,
-             (size_t)n * sizeof(float));
-      le_render_lane* rl = &s->lane[j->stage_lane];
-      float* pl;
-      float* pr;
-      if (le_heard_lane_plays(e, s->channel, j->stage_lane) != rl->heard) {
+      le_render_lane* rl = &s->lane[l];
+      le_slot_read(e, s->channel, l, s->slot, LE_SLOT_CLEAN, at, n,
+                   rl->dry + at, 1);
+      if (le_heard_lane_plays(e, s->channel, l) != rl->heard) {
         le_render_fail(j, LE_ERR_TRACKS_CHANGED); /* its source switched */
         return;
       }
-      if (rl->heard &&
-          le_heard_planes(e, s->channel, j->stage_lane, s->slot, &pl, &pr)) {
+      if (rl->heard) {
         /* The heard image (#1713), at level like a print. */
-        for (int32_t f = j->stage_pos; f < j->stage_pos + n; ++f) {
-          rl->pre[2 * f] = pl[f] * rl->vol;
-          rl->pre[2 * f + 1] = pr[f] * rl->vol;
-        }
+        float* pairs = rl->pre + 2 * (size_t)at;
+        le_slot_read(e, s->channel, l, s->slot, LE_SLOT_HEARD_L, at, n, pairs,
+                     2);
+        le_slot_read(e, s->channel, l, s->slot, LE_SLOT_HEARD_R, at, n,
+                     pairs + 1, 2);
+        for (int32_t f = 0; f < 2 * n; ++f) pairs[f] *= rl->vol;
       }
     } /* a lane with no buffer plays silence: the calloc'd zeros */
     j->stage_pos += n;

@@ -112,15 +112,10 @@ class BackingPlayer {
     await _restage();
   }
 
-  /// Moves [digest] one place up; the selection stays on the same file.
-  Future<void> moveUp(String digest) => _move(digest, -1);
-
-  /// Moves [digest] one place down; the selection stays on the same file.
-  Future<void> moveDown(String digest) => _move(digest, 1);
-
-  Future<void> _move(String digest, int by) async {
+  /// Moves [digest] to place [to] of the list; the selection stays on the
+  /// same file.
+  Future<void> move(String digest, int to) async {
     final from = _indexOf(digest);
-    final to = from + by;
     if (from < 0 || to < 0 || to >= _state.prepared.length) return;
     final prepared = [..._state.prepared];
     final item = prepared.removeAt(from);
@@ -160,6 +155,20 @@ class BackingPlayer {
 
   /// Stops and rewinds; a `Play selected` decode in progress is dropped.
   void stop() => _repository.stop();
+
+  /// Plays the loaded file from its start, also once it is off the prepared
+  /// list, and selects it when it is on it.
+  Future<void> restart() async {
+    final loaded = _state.loaded;
+    if (loaded == null) return;
+    select(loaded.digest);
+    if (_repository.state.loaded == null) {
+      await _load(loaded, play: true);
+      return;
+    }
+    _repository.seek(Duration.zero);
+    if (!_repository.state.playing) await _repository.play();
+  }
 
   /// Seeks the loaded file, playing or paused as it was.
   void seek(Duration position) => _repository.seek(position);
@@ -377,12 +386,16 @@ class BackingPlayer {
       ),
     );
     await _refreshMissing(also: loaded);
+    final refusals = _state.failureCount;
     if (loaded == null) {
       clear();
     } else if (_repository.state.loaded == loaded.digest) {
       _emit(_state.copyWith(loaded: loaded));
       await _restage();
-    } else if (!await _load(loaded, play: false)) {
+    } else if (!await _load(loaded, play: false) &&
+        // Every refusal is counted. With none, a later command took the
+        // load's place, and what it did stands.
+        _state.failureCount != refusals) {
       // Keep the session's reference to it, as a Missing one, so the next
       // Save still names it (D9: never dropped silently; review of P5, L1).
       _repository.clear();

@@ -3,6 +3,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:session_repository/session_repository.dart';
 
+const Map<String, dynamic> _inner = {
+  'device': 'Drift',
+  'preset': 'Inner',
+  'values': <String, dynamic>{},
+};
+
 void main() {
   const session = Session(
     sampleRate: 48000,
@@ -197,6 +203,7 @@ void main() {
       baseLengthFrames: 4,
       speed: SpeedFactor.half,
       transposeBypass: true,
+      loopQuantizeBypass: true,
       tracks: [
         SessionTrack(
           channel: 0,
@@ -218,6 +225,7 @@ void main() {
       expect(json['speed'], 'half');
       expect(back.speed, SpeedFactor.half);
       expect(back.transposeBypass, isTrue);
+      expect(back.loopQuantizeBypass, isTrue);
       expect(back.tracks.single.transposeSemitones, -12);
     });
 
@@ -229,6 +237,8 @@ void main() {
         ('speed', 0.5),
         ('transposeBypass', null),
         ('transposeBypass', 'on'),
+        ('loopQuantizeBypass', null),
+        ('loopQuantizeBypass', 'on'),
       ]) {
         expect(
           () => Session.fromJson({...good, key: bad}),
@@ -266,6 +276,11 @@ void main() {
       trackFollowTempoOverrides: {1: true, 3: false},
       defaultPitchMode: PitchMode.followsSpeed,
       trackPitchModeOverrides: {2: PitchMode.unchanged},
+      defaultLoopQuantize: LoopQuantize(LoopQuantizeNote.sixteenth),
+      trackLoopQuantizeOverrides: {
+        1: LoopQuantize(LoopQuantizeNote.eighthTriplet, amount: 55),
+        2: LoopQuantize.off,
+      },
       tracks: [
         SessionTrack(
           channel: 0,
@@ -289,7 +304,7 @@ void main() {
       ],
     );
 
-    test('round-trips the recorded pair, spans and both settings', () {
+    test('round-trips the recorded pair, spans and every setting', () {
       final json = jsonDecode(jsonEncode(retimed.toJson()));
       final back = Session.fromJson(json as Map<String, dynamic>);
       expect(back, retimed);
@@ -300,10 +315,19 @@ void main() {
       expect(back.trackFollowTempoOverrides, {1: true, 3: false});
       expect(back.defaultPitchMode, PitchMode.followsSpeed);
       expect(back.trackPitchModeOverrides, {2: PitchMode.unchanged});
+      expect(
+        back.defaultLoopQuantize,
+        const LoopQuantize(LoopQuantizeNote.sixteenth),
+      );
+      expect(back.trackLoopQuantizeOverrides, {
+        1: const LoopQuantize(LoopQuantizeNote.eighthTriplet, amount: 55),
+        2: LoopQuantize.off,
+      });
       expect(back.hashCode, retimed.hashCode);
     });
 
-    test('defaults: Follow on, Pitch unchanged, no recorded pair', () {
+    test('defaults: Follow on, Pitch unchanged, Quantize off, no '
+        'recorded pair', () {
       const plain = Session(
         sampleRate: 48000,
         channels: 1,
@@ -313,6 +337,7 @@ void main() {
       final json = plain.toJson();
       expect(json['defaultFollowTempo'], isTrue);
       expect(json['defaultPitchMode'], 'unchanged');
+      expect(json['defaultLoopQuantize'], {'note': 'off', 'amount': 100});
       expect(json['recordedTempoBpm'], 0);
       expect(json['recordedLengthFrames'], 0);
       expect(Session.fromJson(json), plain);
@@ -347,6 +372,20 @@ void main() {
         ('trackPitchModeOverrides', null),
         ('trackPitchModeOverrides', {'-1': 'unchanged'}),
         ('trackPitchModeOverrides', {'1': 'sideways'}),
+        ('defaultLoopQuantize', null),
+        ('defaultLoopQuantize', 'eighth'),
+        ('defaultLoopQuantize', {'note': 'eighth'}),
+        ('defaultLoopQuantize', {'note': 'fifth', 'amount': 100}),
+        ('defaultLoopQuantize', {'note': 'eighth', 'amount': 101}),
+        ('defaultLoopQuantize', {'note': 'eighth', 'amount': -1}),
+        ('trackLoopQuantizeOverrides', null),
+        (
+          'trackLoopQuantizeOverrides',
+          {
+            '8': {'note': 'eighth', 'amount': 100},
+          },
+        ),
+        ('trackLoopQuantizeOverrides', {'1': 'eighth'}),
         ('trackMonitorThrough', null),
         ('trackMonitorThrough', {'8': 'armed'}),
         ('trackMonitorThrough', {'1': 'sideways'}),
@@ -580,10 +619,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v29) and the grid in beats', () {
+    test('serializes the manifest version (v31) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 29);
+      expect(json['version'], 31);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -824,6 +863,31 @@ void main() {
         });
       });
 
+      test('the trims and pairs an older save carries are ignored, and not '
+          'written back (SEG-204)', () {
+        final opened = Session.fromJson({
+          ...withInstruments.toJson(),
+          'inputSetup': const {
+            'trimDb': {'0': -6},
+            'pan': {'2': -0.5},
+            'pairs': {'0': 0.25},
+          },
+        });
+        expect(opened.inputPans, {2: -0.5});
+        expect(opened.toJson()['inputSetup'], {
+          'pan': {'2': -0.5},
+        });
+        expect(
+          Session.fromJson({
+            ...withInstruments.toJson(),
+            'inputSetup': const {
+              'trimDb': {'0': -6},
+            },
+          }).toJson().containsKey('inputSetup'),
+          isFalse,
+        );
+      });
+
       test('a lane route and a live monitor on source 33 round-trip', () {
         final routed = Session.fromJson({
           ...withInstruments.toJson(),
@@ -847,7 +911,7 @@ void main() {
         );
         expect(reloaded.laneInputs, {(0, 1): 33, (1, 0): 39});
         expect(reloaded.monitors.single.input, 33);
-        expect(reloaded.inputSetup.pan, {33: -0.5});
+        expect(reloaded.inputPans, {33: -0.5});
         expect(reloaded, routed);
         expect(
           () => Session.fromJson({
@@ -1017,6 +1081,49 @@ void main() {
           effects: [
             SessionSoundEffect(device: 'Saturator', values: {'PreDrive': 6}),
           ],
+          chains: [
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Kick',
+                values: {'Volume': 1},
+              ),
+              pad: SessionChainPad(note: 36, plays: 60, choke: 1),
+              output: 1,
+              sends: [0.5, 0],
+            ),
+            SessionSoundChain(
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Low',
+                values: {},
+                chains: [
+                  SessionSoundChain(
+                    sound: SessionAbletonSound(
+                      device: 'Drift',
+                      preset: 'Inner',
+                      values: {},
+                    ),
+                  ),
+                ],
+              ),
+              keys: SessionChainRange(high: 59, fadeHigh: 48),
+              velocities: SessionChainRange(low: 1, fadeLow: 40),
+            ),
+          ],
+          returns: [
+            SessionSoundReturn(
+              effects: [
+                SessionSoundEffect(
+                  device: 'Hybrid',
+                  values: {'On': 1},
+                  samples: ['Samples/Test/Room.wav'],
+                ),
+              ],
+              sends: [0, 0.25],
+            ),
+            SessionSoundReturn(output: 0),
+          ],
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
@@ -1104,6 +1211,29 @@ void main() {
           ableton({
             'effects': <Object>[
               {'device': 'Saturator', 'values': 6},
+            ],
+          }),
+          for (final chain in [
+            <String, dynamic>{},
+            {
+              'pad': [36, 60],
+            },
+            {
+              'keys': [0, 127],
+            },
+            {'output': 0.5},
+            {
+              'sends': ['loud'],
+            },
+          ])
+            ableton({
+              'chains': <Object>[
+                {if (chain.isNotEmpty) 'sound': _inner, ...chain},
+              ],
+            }),
+          ableton({
+            'returns': <Object>[
+              {'effects': 1},
             ],
           }),
           {...ableton({})}..['ableton'] = <String, dynamic>{'device': 'Drift'},

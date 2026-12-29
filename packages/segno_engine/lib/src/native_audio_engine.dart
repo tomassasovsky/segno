@@ -736,6 +736,24 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission fadeTo({
+    required int channel,
+    required bool fadeIn,
+    required double seconds,
+  }) {
+    _checkAlive();
+    final request = calloc<Uint64>();
+    try {
+      final result = EngineResult.fromCode(
+        le_engine_fade_to(_engine, channel, fadeIn ? 1 : 0, seconds, request),
+      );
+      return (result: result, request: request.value);
+    } finally {
+      calloc.free(request);
+    }
+  }
+
+  @override
   RequestAdmission installFade({
     required int channel,
     required FadeImage image,
@@ -881,6 +899,28 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  RequestAdmission setLoopQuantize({int? channel, LoopQuantize? value}) {
+    if (channel == null && value == null) {
+      return (result: EngineResult.invalid, request: 0);
+    }
+    return _admit(
+      (request) => le_engine_set_loop_quantize(
+        _engine,
+        channel ?? -1,
+        value?.note.code ?? -1,
+        value?.amount ?? 0,
+        request,
+      ),
+    );
+  }
+
+  @override
+  RequestAdmission setLoopQuantizeBypass({required bool bypassed}) => _admit(
+    (request) =>
+        le_engine_set_loop_quantize_bypass(_engine, bypassed ? 1 : 0, request),
+  );
+
+  @override
   RequestAdmission setTransposeBypass({required bool bypassed}) => _admit(
     (request) =>
         le_engine_set_transpose_bypass(_engine, bypassed ? 1 : 0, request),
@@ -1019,6 +1059,25 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult stopTrackWhen(
+    TrackStop when, {
+    int channel = 0,
+    double fadeSeconds = 0,
+    bool last = false,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_stop_track_when(
+        _engine,
+        channel,
+        when.code,
+        fadeSeconds,
+        last ? 1 : 0,
+      ),
+    );
+  }
+
+  @override
   EngineResult spareTail({int channel = 0, int following = 0}) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -1027,9 +1086,13 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult play({int channel = 0}) {
+  EngineResult play({int channel = 0, bool aligned = false}) {
     _checkAlive();
-    return EngineResult.fromCode(le_engine_play(_engine, channel));
+    return EngineResult.fromCode(
+      aligned
+          ? le_engine_play_aligned(_engine, channel)
+          : le_engine_play(_engine, channel),
+    );
   }
 
   @override
@@ -2649,6 +2712,22 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  Float32List? readLoopNotes(int channel) {
+    _checkAlive();
+    final count = le_engine_read_loop_notes(_engine, channel, nullptr, 0);
+    if (count == le_result.LE_ERR_NOT_READY.value) return null;
+    if (count <= 0) return Float32List(0);
+    final out = calloc<Float>(count * 2);
+    try {
+      // Read again with room for them all: only this thread changes the count.
+      final n = le_engine_read_loop_notes(_engine, channel, out, count);
+      return n < 0 ? null : Float32List.fromList(out.asTypedList(count * 2));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
   EngineResult perfArm(PerfTarget target) {
     _checkAlive();
     final dirPtr = target.captureDir.toNativeUtf8();
@@ -3276,6 +3355,15 @@ class NativeAudioEngine implements AudioEngine {
   }) {
     _checkAlive();
     if (effects.any((e) => !e.isComplete)) return EngineResult.invalid;
+    return _setEffects(slot, null, effects);
+  }
+
+  /// Hands [effects] to [slot], or to chain [chain] of the rack begun on it.
+  EngineResult _setEffects(
+    int slot,
+    int? chain,
+    List<InstrumentEffectValues> effects,
+  ) {
     final values = [for (final e in effects) ...e.values];
     final idsPtr = calloc<Int32>(effects.length + 1);
     final valuesPtr = calloc<Float>(values.length + 1);
@@ -3295,14 +3383,24 @@ class NativeAudioEngine implements AudioEngine {
       }
       valuesPtr.asTypedList(values.length).setAll(0, values);
       return EngineResult.fromCode(
-        le_engine_set_instrument_effects(
-          _engine,
-          slot,
-          idsPtr,
-          effects.length,
-          valuesPtr,
-          soundsPtr,
-        ),
+        chain == null
+            ? le_engine_set_instrument_effects(
+                _engine,
+                slot,
+                idsPtr,
+                effects.length,
+                valuesPtr,
+                soundsPtr,
+              )
+            : le_engine_set_rack_chain_effects(
+                _engine,
+                slot,
+                chain,
+                idsPtr,
+                effects.length,
+                valuesPtr,
+                soundsPtr,
+              ),
       );
     } finally {
       for (var i = 0; i < effects.length; i++) {
@@ -3351,6 +3449,18 @@ class NativeAudioEngine implements AudioEngine {
         samples.length > kWavetableFrame * kWavetableFramesMax) {
       return EngineResult.invalid;
     }
+    return _setWavetable(slot, _ownInstrument, oscillator, samples);
+  }
+
+  /// The chain that stands for a slot's own instrument.
+  static const int _ownInstrument = -1;
+
+  EngineResult _setWavetable(
+    int slot,
+    int chain,
+    int oscillator,
+    Float32List samples,
+  ) {
     final frames = samples.length ~/ kWavetableFrame;
     final samplesPtr = calloc<Float>(samples.isEmpty ? 1 : samples.length);
     try {
@@ -3359,6 +3469,7 @@ class NativeAudioEngine implements AudioEngine {
         le_engine_set_instrument_wavetable(
           _engine,
           slot,
+          chain,
           oscillator,
           samplesPtr,
           frames,
@@ -3378,27 +3489,36 @@ class NativeAudioEngine implements AudioEngine {
     if (zones.length > kSamplerZonesMax || zones.any((z) => !z.isValid)) {
       return EngineResult.invalid;
     }
+    return _setSamples(slot, _ownInstrument, zones);
+  }
+
+  EngineResult _setSamples(
+    int slot,
+    int chain,
+    List<InstrumentSampleZone> zones,
+  ) {
     final begun = EngineResult.fromCode(
-      le_engine_begin_instrument_samples(_engine, slot),
+      le_engine_begin_instrument_samples(_engine, slot, chain),
     );
     if (begun != EngineResult.ok) return begun;
     final settings = calloc<Float>(kSamplerZoneSettings);
     try {
       for (final zone in zones) {
         settings.asTypedList(kSamplerZoneSettings).setAll(0, zone.settings);
-        final added = _addSampleZone(slot, zone, settings);
+        final added = _addSampleZone(slot, chain, zone, settings);
         if (added != EngineResult.ok) return added;
       }
     } finally {
       calloc.free(settings);
     }
     return EngineResult.fromCode(
-      le_engine_commit_instrument_samples(_engine, slot),
+      le_engine_commit_instrument_samples(_engine, slot, chain),
     );
   }
 
   EngineResult _addSampleZone(
     int slot,
+    int chain,
     InstrumentSampleZone zone,
     Pointer<Float> settings,
   ) {
@@ -3423,6 +3543,7 @@ class NativeAudioEngine implements AudioEngine {
         le_engine_add_instrument_sample(
           _engine,
           slot,
+          chain,
           settings,
           intData,
           floatData,
@@ -3449,20 +3570,24 @@ class NativeAudioEngine implements AudioEngine {
     if (samples.length > kImpulsePads || samples.any((s) => !s.isValid)) {
       return EngineResult.invalid;
     }
+    return _setPads(slot, _ownInstrument, samples);
+  }
+
+  EngineResult _setPads(int slot, int chain, List<ImpulseSample> samples) {
     final begun = EngineResult.fromCode(
-      le_engine_begin_impulse_samples(_engine, slot),
+      le_engine_begin_impulse_samples(_engine, slot, chain),
     );
     if (begun != EngineResult.ok) return begun;
     for (final sample in samples) {
-      final added = _addImpulseSample(slot, sample);
+      final added = _addImpulseSample(slot, chain, sample);
       if (added != EngineResult.ok) return added;
     }
     return EngineResult.fromCode(
-      le_engine_commit_impulse_samples(_engine, slot),
+      le_engine_commit_impulse_samples(_engine, slot, chain),
     );
   }
 
-  EngineResult _addImpulseSample(int slot, ImpulseSample sample) {
+  EngineResult _addImpulseSample(int slot, int chain, ImpulseSample sample) {
     final int16 = sample.int16;
     final float32 = sample.float32;
     final markerCount = sample.markers.length;
@@ -3491,6 +3616,7 @@ class NativeAudioEngine implements AudioEngine {
         le_engine_add_impulse_sample(
           _engine,
           slot,
+          chain,
           zone,
           intData,
           floatData,
@@ -3507,6 +3633,75 @@ class NativeAudioEngine implements AudioEngine {
       if (intData != nullptr) calloc.free(intData);
       if (floatData != nullptr) calloc.free(floatData);
     }
+  }
+
+  @override
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
+  }) {
+    _checkAlive();
+    if (chains.any((chain) => !chain.isValid)) return EngineResult.invalid;
+    var result = EngineResult.fromCode(
+      le_engine_begin_instrument_rack(_engine, slot),
+    );
+    for (final chain in chains) {
+      if (!result.isOk) return result;
+      result = _addRackChain(slot, chain);
+    }
+    if (!result.isOk) return result;
+    return EngineResult.fromCode(
+      le_engine_commit_instrument_rack(_engine, slot),
+    );
+  }
+
+  /// Adds [chain] to the rack begun on [slot], with all it plays.
+  EngineResult _addRackChain(int slot, InstrumentRackChain chain) {
+    final native = calloc<le_inst_chain>();
+    final values = calloc<Float>(chain.values.length + 1);
+    final int at;
+    try {
+      values.asTypedList(chain.values.length).setAll(0, chain.values);
+      native.ref
+        ..rack = chain.rack ?? -1
+        ..device = chain.device?.id ?? LE_INST_DEVICE_NONE
+        ..is_return = chain.device == null ? 1 : 0
+        ..pad_note = chain.pad?.note ?? -1
+        ..play_note = chain.pad?.plays ?? 0
+        ..choke = chain.pad?.choke ?? 0
+        ..out = chain.out ?? -1;
+      for (final (range, to) in [
+        (chain.keys, native.ref.key),
+        (chain.velocities, native.ref.velocity),
+      ]) {
+        to
+          ..lo = range.low
+          ..hi = range.high
+          ..fade_lo = range.fadeLow
+          ..fade_hi = range.fadeHigh;
+      }
+      for (final (i, gain) in chain.sends.indexed) {
+        native.ref.send[i] = gain;
+      }
+      at = le_engine_add_rack_chain(_engine, slot, native, values);
+    } finally {
+      calloc
+        ..free(native)
+        ..free(values);
+    }
+    if (at < 0) return EngineResult.fromCode(at);
+    var result = _setEffects(slot, at, chain.effects);
+    if (chain.zones.isNotEmpty && result.isOk) {
+      result = _setSamples(slot, at, chain.zones);
+    }
+    if (chain.samples.isNotEmpty && result.isOk) {
+      result = _setPads(slot, at, chain.samples);
+    }
+    for (final (osc, table) in chain.wavetables.indexed) {
+      if (table.isEmpty || !result.isOk) continue;
+      result = _setWavetable(slot, at, osc, table);
+    }
+    return result;
   }
 
   @override

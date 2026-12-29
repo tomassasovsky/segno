@@ -1,4 +1,7 @@
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+
+import 'test_log.dart';
 
 /// A factory catalogue held in memory: [loaded] for the whole catalogue, and
 /// [presets] by family and name for the presets read alone. With [failure]
@@ -37,3 +40,13 @@ class TestFxCatalogue implements FxCatalogueRepository {
     return found;
   }
 }
+
+/// The app's catalogue cubit over an empty catalogue, or one that has failed
+/// to load when [failed].
+FxCatalogueCubit testFxCatalogueCubit({bool failed = false}) =>
+    FxCatalogueCubit(
+      repository: TestFxCatalogue(
+        failure: failed ? StateError('no assets') : null,
+      ),
+      log: silentLog,
+    )..load();
