@@ -3854,10 +3854,6 @@ static void test_instrument_fx_spectral_resonator(void) {
        {{LE_IFX_SRS_NOTES, 1}, {LE_IFX_SRS_POLY, 1}, {LE_IFX_SRS_DRY_WET, 0.5f}},
        {0.0920967f, -0.1689630f, 0.2617804f, 0.2452768f, -0.3796286f, -0.2810715f, 0.2435018f,
         0.2704341f}},
-      {48000, /* or it rings where it was */
-       {{LE_IFX_SRS_NOTES, 1}},
-       {0.1083855f, 0.0518191f, 0.0488748f, 0.1077059f, 0.2577223f, 0.0315041f, -0.8789828f,
-        -0.9524150f}},
   };
   enum { N = 21001 };
   for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
@@ -3902,15 +3898,19 @@ static void test_instrument_fx_spectral_resonator_rings(void) {
       if (u > 0) CHECK(ifx_holds(440.0f + (c == 0 ? -by : by), 9600, 38400) < 0.2 * there);
     }
   }
-  /* 3 harmonics are 2: what the parameter keeps falls just short */
-  static const ifx_setting count[3][1] = {
-      {{LE_IFX_SRS_HARMONICS, 2}}, {{LE_IFX_SRS_HARMONICS, 3}}, {{LE_IFX_SRS_HARMONICS, 4}}};
-  srs_run_once(count[0], 1, 48000, 9600);
+  /* each harmonic counts */
+  static const ifx_setting three[] = {{LE_IFX_SRS_FREQUENCY, 440}, {LE_IFX_SRS_DECAY, 2},
+                                      {LE_IFX_SRS_HARMONICS, 3}};
+  srs_run_once(three, 3, 48000, N);
+  CHECK(ifx_holds(1320.0f, 9600, 9600) > 1e-3);
+  CHECK(ifx_holds(1760.0f, 9600, 9600) < 0.02 * ifx_holds(1320.0f, 9600, 9600));
+  /* tuned by notes that never come, one at a time it rings where it was */
+  static const ifx_setting notes[] = {{LE_IFX_SRS_FREQUENCY, 440}, {LE_IFX_SRS_DECAY, 2},
+                                      {LE_IFX_SRS_NOTES, 1}};
+  srs_run_once(two, 2, 48000, N);
   memcpy(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref));
-  srs_run_once(count[1], 1, 48000, 9600);
+  srs_run_once(notes, 3, 48000, N);
   CHECK(memcmp(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref)) == 0);
-  srs_run_once(count[2], 1, 48000, 9600);
-  CHECK(memcmp(g_ifx_ref, g_ifx_out, sizeof(g_ifx_ref)) != 0);
   /* a grain rings from its start on: none, then twice as loud */
   memset(g_ifx_in, 0, sizeof(g_ifx_in));
   for (int32_t i = 0; i < N; ++i) {

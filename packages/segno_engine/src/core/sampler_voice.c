@@ -974,6 +974,9 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   if (ratio > 1024.0) ratio = 1024.0;
   const int changed = ratio != v->ratio;
   v->ratio = ratio;
+  if (z->warp.mode >= 0) {
+    v->warp_ratio = le_pow(2.0, (double)s / 12.0) * z->rate / (double)d->sample_rate;
+  }
   const double rate = ratio * v->loop_detune;
   v->inc = (int64_t)((v->reverse ? -rate : rate) * FRAC_ONE);
   if (changed && v->xfade_left > 0) xfade_rate(d, v);
@@ -1238,7 +1241,7 @@ static le_smp_warp_clock warp_clock(const le_sampler* d, const le_smp_voice* v) 
   const double out = (double)d->sample_rate, unit = v->zone->rate / out;
   const le_smp_warp_clock c = {
       .beats = (double)d->bpm / 60.0 / out,
-      .ratio = fmin(fmax(v->ratio, unit * 0.0625), unit * 16.0),
+      .ratio = fmin(fmax(v->warp_ratio, unit * 0.0625), unit * 16.0),
       .output = out,
   };
   return c;
@@ -1675,23 +1678,20 @@ static void fade_note(le_sampler* d, uint64_t serial) {
   }
 }
 
-/* Notes holding voices, one per start whatever its zones and Spread:
- * all of them, or (fading) only those fading out. */
-static int32_t notes_in(const le_sampler* d, int fading) {
+/* The voices in use, one for each zone a note plays (Spread's two sides
+ * count once): all of them, or (fading) only those fading out. */
+static int32_t voices_in(const le_sampler* d, int fading) {
   int32_t n = 0;
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     const le_smp_voice* v = &d->voices[i];
-    if (v->state == VOICE_FREE || (fading && v->state != VOICE_FADING)) continue;
-    int first = 1;
-    for (int32_t j = 0; j < i && first; ++j) {
-      first = !(d->voices[j].state != VOICE_FREE && d->voices[j].serial == v->serial);
-    }
-    n += first;
+    if (v->state == VOICE_FREE || v->side == SIDE_RIGHT) continue;
+    n += !fading || v->state == VOICE_FADING;
   }
   return n;
 }
 
 static int32_t voice_count(const le_sampler* d) {
+  if (one_shot(d)) return 1;
   int32_t n = kVoiceCounts[vi(d, LE_SMP_VOICES)];
   const int32_t lim = vf(d, LE_SMP_SPREAD) > 0.0f ? d->voice_limit / 2 : d->voice_limit;
   if (n > lim) n = lim;
@@ -1813,7 +1813,9 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
     const double s0 = fmin(fmax((double)z->z[LE_SMP_ZONE_START], 0.0), last);
     const double s1 = fmin(fmax((double)z->z[LE_SMP_ZONE_END], s0), last);
     if (v->warped) {
-      const double beats = le_smp_warp_beat(&z->warp, s1) - le_smp_warp_beat(&z->warp, s0);
+      /* a warped note's fade ends where it does, not where its zone does */
+      const double end = le_smp_warp_beat(&z->warp, (double)v->end_at / FRAC_ONE);
+      const double beats = end - v->stretch.now;
       one_start(d, &v->one, beats / warp_clock(d, v).beats, 1.0);
     } else {
       one_start(d, &v->one, s1 - s0, v->ratio);
@@ -1975,9 +1977,11 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, float veloc
   const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   const float pan_rnd = lcg_bipolar(&d->rng);
   const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
-  for (int32_t i = 0; i < set->count; ++i) {
+  int32_t left = voice_count(d);
+  for (int32_t i = 0; i < set->count && left > 0; ++i) {
     const le_smp_zone* z = &set->zones[i];
     if (!zone_plays(z, sel, velocity, chooser)) continue;
+    left--;
     for (int32_t s = 0; s < sides; ++s) {
       le_smp_voice* v = free_slot(d);
       if (v == NULL) break;
@@ -1988,18 +1992,39 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, float veloc
   }
 }
 
-/* A note that has to wait for a voice. With one voice only the newest
- * waits. */
-static void enqueue(le_sampler* d, uint32_t origin, int32_t note, float velocity, int glide,
-                    float from) {
-  if (vi(d, LE_SMP_VOICES) == 0) d->queue_n = 0;
-  if (d->queue_n == LE_SMP_QUEUE_MAX) {
-    memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (LE_SMP_QUEUE_MAX - 1));
-    d->queue_n--;
+/* The voices a note takes: one for each zone it plays, the first ones that
+ * fit when the sampler has fewer. */
+static int32_t zones_of(le_sampler* d, int32_t note, float velocity) {
+  const le_smp_set* set = d->live;
+  if (set == NULL) return 0;
+  const int32_t sel = zone_key(d, note), chooser = note_selector(d, note, velocity);
+  const int32_t most = voice_count(d);
+  int32_t n = 0;
+  for (int32_t i = 0; i < set->count && n < most; ++i) {
+    n += zone_plays(&set->zones[i], sel, velocity, chooser);
   }
+  return n;
+}
+
+/* The voices the waiting notes need. */
+static int32_t voices_queued(const le_sampler* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < d->queue_n; ++i) n += d->queue[i].zones;
+  return n;
+}
+
+static void dequeue_oldest(le_sampler* d) {
+  memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
+  d->queue_n--;
+}
+
+/* A note that has to wait for its voices. */
+static void enqueue(le_sampler* d, uint32_t origin, int32_t note, float velocity, int32_t zones,
+                    int glide, float from) {
+  if (d->queue_n == LE_SMP_QUEUE_MAX) dequeue_oldest(d);
   d->queue[d->queue_n++] =
-      (le_smp_queued){.origin = origin, .note = note, .velocity = velocity, .glide = glide,
-                      .from = from, .released = 0};
+      (le_smp_queued){.origin = origin, .note = note, .velocity = velocity, .zones = zones,
+                      .glide = glide, .from = from, .released = 0};
 }
 
 /* The waiting notes start, in order, while there are voices for them, at
@@ -2015,10 +2040,12 @@ static int ticking(const le_sampler* d) {
 }
 
 static void dequeue(le_sampler* d, int32_t at) {
-  while (d->queue_n > 0 && voice_count(d) - notes_in(d, 0) >= 1) {
+  while (d->queue_n > 0) {
+    const int32_t count = voice_count(d);
+    const int32_t zones = d->queue[0].zones < count ? d->queue[0].zones : count;
+    if (count - voices_in(d, 0) < zones) return;
     const le_smp_queued q = d->queue[0];
-    memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
-    d->queue_n--;
+    dequeue_oldest(d);
     /* a note that waited starts as its voice's last fade ends. On a tick's
      * sample, with other notes playing, that tick is still to come */
     const int join = ((int64_t)d->clock + at) % mod_step(d) == 0 && ticking(d);
@@ -2083,16 +2110,10 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float v
       return 0;
     }
   }
-  const le_smp_set* set = d->live;
-  const int32_t sel = zone_key(d, note);
-  const int32_t chooser = note_selector(d, note, velocity);
-  int any = 0;
-  for (int32_t i = 0; set != NULL && i < set->count && !any; ++i) {
-    any = zone_plays(&set->zones[i], sel, velocity, chooser);
-  }
+  const int32_t zones = zones_of(d, note, velocity);
   const int glide = gmode == 1 && d->held_n > 0;
   const float from = d->gkey.key;
-  if (any) {
+  if (zones > 0) {
     int wait = 0;
     if (vi(d, LE_SMP_RETRIGGER)) {
       for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
@@ -2102,11 +2123,13 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float v
         if (sounding(v)) fade_note(d, v->serial);
       }
     }
-    const int32_t used = notes_in(d, 0);
+    /* the oldest that wait give way when there are not voices for all */
     const int32_t count = voice_count(d);
-    if (count - used < 1) {
+    while (d->queue_n > 0 && voices_queued(d) + zones > count) dequeue_oldest(d);
+    const int32_t need = voices_queued(d) + zones;
+    if (count - voices_in(d, 0) < need) {
       wait = 1;
-      for (int32_t need = used - count + 1 - notes_in(d, 1); need > 0; --need) {
+      while (count - voices_in(d, 0) + voices_in(d, 1) < need) {
         le_smp_voice* v = oldest(d, VOICE_RELEASED);
         if (v == NULL) v = oldest(d, VOICE_SUSTAINED);
         if (v == NULL) v = oldest(d, VOICE_HELD);
@@ -2115,7 +2138,7 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float v
         d->stolen++;
       }
     }
-    if (wait) enqueue(d, origin, note, velocity, glide, from);
+    if (wait) enqueue(d, origin, note, velocity, zones, glide, from);
     else start_note(d, origin, note, velocity, glide, from, 0, 0);
   }
   held_push(d, origin, note);
@@ -2531,18 +2554,28 @@ static int warp_advance(le_sampler* d, le_smp_voice* v) {
   return 0;
 }
 
+/* One of a warped note's readers: between two frames, whatever the
+ * Interpolation, but frame by frame when that is linear or none and the
+ * rate a whole number: a hair short of a frame is on it. In Re-Pitch the
+ * reader has no rate of its own. */
+static void read_warp_reader(le_smp_voice* v, const le_smp_warp_reader* k, int32_t interpolation,
+                             int stereo, float fm, float* l, float* r) {
+  const int stepped = interpolation < 2 && k->inc != 0 && (uint32_t)k->inc == 0;
+  read_frame(v, stepped ? k->pos + (1 << 16) : k->pos, stepped ? 0 : 1, stereo, fm, l, r);
+}
+
 /* A warped note's frame: its two readers, crossfading, at its segment's
  * level. */
-static void read_warped(le_smp_voice* v, int stereo, float fm, float* l, float* r) {
+static void read_warped(le_smp_voice* v, int32_t mode, int stereo, float fm, float* l, float* r) {
   const le_smp_stretch* s = &v->stretch;
   const float in = s->rd.gain * s->fade * s->env;
-  read_frame(v, s->rd.pos, 2, stereo, fm, l, r);
+  read_warp_reader(v, &s->rd, mode, stereo, fm, l, r);
   *l = *l * in;
   *r = *r * in;
   if (s->fade_left > 0) {
     const float out = s->tail.gain * (1.0f - s->fade) * s->env;
     float tl, tr;
-    read_frame(v, s->tail.pos, 2, stereo, fm, &tl, &tr);
+    read_warp_reader(v, &s->tail, mode, stereo, fm, &tl, &tr);
     *l = *l + tl * out;
     *r = *r + tr * out;
   }
@@ -2638,7 +2671,7 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
     }
     /* the sample */
     float xl, xr;
-    if (v->warped) read_warped(v, stereo, fmk, &xl, &xr);
+    if (v->warped) read_warped(v, mode, stereo, fmk, &xl, &xr);
     else read_frame(v, v->rd.pos, mode, stereo, fmk, &xl, &xr);
     if (v->xfade_left > 0) {
       float tl, tr;

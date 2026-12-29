@@ -287,17 +287,16 @@ static void srs_choose(spectral_resonator* d) {
   for (int k = 0; k < 2; ++k) {
     memset(d->side[k].level + d->sines, 0, sizeof(float) * (size_t)(MOST - d->sines));
   }
-  d->sounding = copies * (int32_t)fx_log_param(v[LE_IFX_SRS_HARMONICS], 1.0f, 256.0f);
+  d->sounding = copies * (int32_t)v[LE_IFX_SRS_HARMONICS];
   d->shift = fx_exp2(-srs_kept(d, LE_IFX_SRS_SHIFT) / 12.0f);
   const float b = srs_kept(d, LE_IFX_SRS_PITCH) / 12.0f;
   d->bend = (((0.013487903f * b + 0.0521745f) * b + 0.24128748f) * b + 0.6930501f) * b;
 
-  if (!srs_is(d, LE_IFX_SRS_NOTES)) {
-    const float hz = srs_is(d, LE_IFX_SRS_BY_NOTE)
-                         ? 440.0f * fx_exp2((v[LE_IFX_SRS_NOTE] - 69.0f) / 12.0f)
-                         : fx_log_param(v[LE_IFX_SRS_FREQUENCY], 8.2f, 2000.0f);
-    d->first = (hz + hz) * PI / d->pace;
-  }
+  /* set to follow notes, it stays at this pitch: it is played none */
+  const float hz = srs_is(d, LE_IFX_SRS_BY_NOTE)
+                       ? 440.0f * fx_exp2((v[LE_IFX_SRS_NOTE] - 69.0f) / 12.0f)
+                       : fx_log_param(v[LE_IFX_SRS_FREQUENCY], 8.2f, 2000.0f);
+  d->first = (hz + hz) * PI / d->pace;
   const float apart = 1.0f - fx_exp2(srs_kept(d, LE_IFX_SRS_UNISON_AMOUNT) / 12.0f);
   const float stretch = 1.0f + srs_kept(d, LE_IFX_SRS_STRETCH);
   const float high = srs_kept(d, LE_IFX_SRS_HIGH_DAMP), low = srs_kept(d, LE_IFX_SRS_LOW_DAMP);
@@ -548,7 +547,6 @@ static void srs_init(void* p, int32_t sample_rate, const float* v) {
   pthread_once(&g_once, make_tables);
   d->rate = (float)sample_rate;
   d->pace = d->rate / (float)HOP;
-  d->first = 1.0f;
   fx_ceiling_init(&d->ceiling, d->rate);
   fx_glide_init(&d->v, sample_rate, v, LE_IFX_SRS_PARAMS);
   (void)srs_reset(d);

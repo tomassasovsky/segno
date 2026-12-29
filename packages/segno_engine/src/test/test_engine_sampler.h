@@ -324,6 +324,75 @@ static void test_sampler_voices(void) {
   CHECK(memcmp(l, r, sizeof(l)) != 0);
 }
 
+/* Sampler's modulation connections: LFO 2 on the volume, read as 0..1
+ * and multiplied in; the velocity pulling the volume down with a negative
+ * amount; a second connection of the same source to the same target
+ * dropped; LFO 3 scaling LFO 2's connection; the key added to the pan. */
+static const le_smp_voice* smp_voice_of(uint32_t origin) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (g_smp.voices[i].state != 0 && g_smp.voices[i].origin == origin) return &g_smp.voices[i];
+  }
+  return &g_smp.voices[0];
+}
+
+/* Each zone a note plays takes a voice: with fewer voices the first zones
+ * play, and a new note has as many stolen as it needs. */
+static void test_sampler_zone_voices(void) {
+  printf("test_sampler_zone_voices\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  le_sampler* d = &g_smp;
+  /* one voice, two, three and four: three zones on every key */
+  static const int32_t active[4] = {1, 2, 3, 3}, left[4] = {0, 0, 0, 0};
+  for (int32_t k = 0; k < 4; ++k) {
+    smp_reference(d, 0, (double)OPR_SR, 1);
+    CHECK(le_sampler_begin_samples(d) == 0);
+    for (int32_t i = 0; i < 3; ++i) {
+      float z[LE_SAMPLER_ZONE_SETTINGS];
+      smp_zone(z, SMP_FRAMES, 60 + i);
+      CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0, NULL) == 0);
+    }
+    CHECK(le_sampler_commit_samples(d) == 0);
+    smp_set(d, LE_SMP_VOICES, (float)k);
+    CHECK(le_sampler_note_on(d, 1, 60, 100, 0) == 0);
+    le_sampler_render(d, l, r, 64);
+    CHECK(le_sampler_active(d) == active[k]);
+    int32_t roots = 0;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      const le_smp_voice* v = &d->voices[i];
+      if (v->state != 0) roots |= 1 << ((int32_t)v->zone->z[LE_SMP_ZONE_ROOT_KEY] - 60);
+    }
+    CHECK(roots == (1 << active[k]) - 1);
+    /* the next note waits for all it needs, and the first is gone */
+    CHECK(le_sampler_note_on(d, 2, 64, 100, 0) == 0);
+    CHECK(d->queue_n == 1 && le_sampler_active(d) == left[k]);
+    le_sampler_render(d, l, r, N);
+    CHECK(d->queue_n == 0 && le_sampler_active(d) == active[k]);
+    /* of two at once the later one plays, and the other never does */
+    CHECK(le_sampler_note_on(d, 3, 65, 100, 0) == 0);
+    CHECK(le_sampler_note_on(d, 4, 67, 100, 0) == 0);
+    CHECK(d->queue_n == 1 && d->queue[0].note == 67);
+    le_sampler_render(d, l, r, N);
+    le_sampler_note_off(d, 4);
+    le_sampler_render(d, l, r, N);
+    CHECK(d->queue_n == 0);
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (d->voices[i].state != 0) CHECK(d->voices[i].note == 67);
+    }
+  }
+  /* a one-shot has one voice, whatever the count */
+  smp_reference(d, 0, (double)OPR_SR, 1);
+  smp_set(d, LE_SMP_VOICES, 7.0f);
+  smp_set(d, LE_SMP_PLAYBACK_MODE, 1.0f);
+  for (uint32_t k = 1; k < 4; ++k) {
+    CHECK(le_sampler_note_on(d, k, 60 + (int32_t)k, 100, 0) == 0);
+    le_sampler_render(d, l, r, N);
+    CHECK(le_sampler_active(d) == 1 && d->queue_n == 0);
+    CHECK(smp_voice_of(k)->state != 0);
+  }
+  le_sampler_free_samples(d);
+}
+
 /* Snap: the start and the loop's start move to the marker at or before
  * them; bad markers are refused, and two segments are too few. */
 static void test_sampler_snap(void) {
@@ -707,17 +776,6 @@ static void test_sampler_crossfade_rate(void) {
   const double end = (double)v->xfade_end / 4294967296.0;
   CHECK(at <= end && at >= end - 2.0 * v->ratio);
   CHECK(v->xfade_ga == 1.0f);
-}
-
-/* Sampler's modulation connections: LFO 2 on the volume, read as 0..1
- * and multiplied in; the velocity pulling the volume down with a negative
- * amount; a second connection of the same source to the same target
- * dropped; LFO 3 scaling LFO 2's connection; the key added to the pan. */
-static const le_smp_voice* smp_voice_of(uint32_t origin) {
-  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
-    if (g_smp.voices[i].state != 0 && g_smp.voices[i].origin == origin) return &g_smp.voices[i];
-  }
-  return &g_smp.voices[0];
 }
 
 /* An LFO's stereo phase sets its right channel when the LFO retriggers; a
@@ -1444,7 +1502,7 @@ static void warp_reference(le_sampler* d, const le_sampler_warp* w, float bpm) {
   CHECK(le_sampler_add_sample(d, z, NULL, g_warp_x, WARP_FRAMES, 1, (double)OPR_SR, NULL, 0, w) ==
         0);
   CHECK(le_sampler_commit_samples(d) == 0);
-  smp_set(d, LE_SMP_INTERPOLATION, 2.0f);
+  smp_set(d, LE_SMP_INTERPOLATION, 1.0f);
   le_sampler_set_tempo(d, bpm);
 }
 
@@ -1547,7 +1605,7 @@ static void test_sampler_warp_key(void) {
   float d = 0.0f;
   for (int32_t hit = 0; hit < 4; ++hit) {
     for (int32_t i = 0; i < 4000; ++i) {
-      d = fmaxf(d, fabsf(l[hit * 12000 + i] - g_warp_x[hit * 12000 + 2 * i + 1] * g));
+      d = fmaxf(d, fabsf(l[hit * 12000 + i] - g_warp_x[hit * 12000 + 2 * i] * g));
     }
   }
   CHECK(d < 1e-3f);
@@ -1575,6 +1633,52 @@ static void test_sampler_warp_envelope(void) {
   }
 }
 
+/* Between frames a warped note is read in a line, whatever Interpolation
+ * is; at a whole rate linear and none read frame by frame. */
+static void test_sampler_warp_interpolation(void) {
+  printf("test_sampler_warp_interpolation\n");
+  enum { N = 20000 };
+  static float x[4][N], r[N];
+  const le_sampler_warp w = warp_of(LE_SAMPLER_WARP_BEATS, LE_SAMPLER_WARP_REPEAT_OFF, 1.0f);
+  for (int32_t key = 60; key < 64; key += 3) {
+    for (int32_t mode = 0; mode < 4; ++mode) {
+      warp_reference(&g_smp, &w, 120.0f);
+      smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
+      CHECK(le_sampler_note_on(&g_smp, 1, key, 100, 0) == 0);
+      le_sampler_render(&g_smp, x[mode], r, N);
+    }
+    CHECK(memcmp(x[0], x[1], sizeof(r)) == 0);
+    CHECK(memcmp(x[2], x[3], sizeof(r)) == 0);
+    float d = 0.0f;
+    for (int32_t i = 0; i < 5000; ++i) d = fmaxf(d, fabsf(x[1][i] - x[2][i]));
+    CHECK(d < 1e-6f);
+  }
+}
+
+/* A note whose first segment is over within 2 ms plays on through it; after
+ * a longer one the next segment's reader takes over. */
+static void test_sampler_warp_opening(void) {
+  printf("test_sampler_warp_opening\n");
+  static const int32_t brief[2] = {0, 200}, longer[2] = {0, 1000};
+  for (int32_t k = 0; k < 2; ++k) {
+    le_sampler_warp w = warp_of(LE_SAMPLER_WARP_BEATS, LE_SAMPLER_WARP_REPEAT_OFF, 1.0f);
+    w.onsets = k == 0 ? brief : longer;
+    w.onset_count = 2;
+    warp_reference(&g_smp, &w, 60.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    float l, r;
+    double at = 0.0;
+    int32_t jump = 0;
+    for (int32_t i = 1; i < 4000 && jump == 0; ++i) {
+      le_sampler_render(&g_smp, &l, &r, 1);
+      const double now = (double)smp_voice_of(1)->stretch.rd.pos / 4294967296.0;
+      if (fabs(now - at - 1.0) > 0.5) jump = i;
+      at = now;
+    }
+    CHECK(k == 0 ? jump == 0 || jump > 1000 : jump > 500 && jump < 540);
+  }
+}
+
 /* With no transients a segment is a grid of beats. */
 static void test_sampler_warp_grid(void) {
   printf("test_sampler_warp_grid\n");
@@ -1589,7 +1693,7 @@ static void test_sampler_warp_grid(void) {
   float d = 0.0f;
   for (int32_t hit = 0; hit < 4; ++hit) {
     for (int32_t i = 0; i < 4000; ++i) {
-      d = fmaxf(d, fabsf(l[hit * 24000 + i] - g_warp_x[hit * 12000 + i + 1] * g));
+      d = fmaxf(d, fabsf(l[hit * 24000 + i] - g_warp_x[hit * 12000 + i] * g));
     }
   }
   CHECK(d < 1e-3f);
@@ -1600,7 +1704,7 @@ static void test_sampler_warp_grid(void) {
   CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
   le_sampler_render(&g_smp, l, r, N);
   d = 0.0f;
-  for (int32_t i = 0; i < 4000; ++i) d = fmaxf(d, fabsf(l[12000 + i] - g_warp_x[6000 + i + 1] * g));
+  for (int32_t i = 0; i < 4000; ++i) d = fmaxf(d, fabsf(l[12000 + i] - g_warp_x[6000 + i] * g));
   CHECK(d < 1e-3f);
 }
 
@@ -1617,7 +1721,7 @@ static void test_sampler_warp_repitch(void) {
     const float g = g_smp.voices[0].gl;
     le_sampler_render(&g_smp, l, r, N);
     float d = 0.0f;
-    for (int32_t i = 0; i < 40000; ++i) d = fmaxf(d, fabsf(l[2 * i] - g_warp_x[i + 1] * g));
+    for (int32_t i = 0; i < 40000; ++i) d = fmaxf(d, fabsf(l[2 * i] - g_warp_x[i] * g));
     CHECK(d < 1e-3f);
     CHECK(warp_last(l, N) > 95000 && warp_last(l, N) < 96100);
   }
@@ -1736,6 +1840,7 @@ static void run_sampler_tests(void) {
   test_sampler_linear_and_int16();
   test_sampler_loop_and_release();
   test_sampler_voices();
+  test_sampler_zone_voices();
   test_sampler_snap();
   test_sampler_steal_waits();
   test_sampler_oneshot_steal_start();
@@ -1755,6 +1860,8 @@ static void run_sampler_tests(void) {
   test_sampler_warp_beats();
   test_sampler_warp_key();
   test_sampler_warp_envelope();
+  test_sampler_warp_interpolation();
+  test_sampler_warp_opening();
   test_sampler_warp_grid();
   test_sampler_warp_repitch();
   test_sampler_warp_region();
