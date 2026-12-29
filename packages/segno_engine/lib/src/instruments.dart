@@ -310,7 +310,10 @@ enum InstrumentEffect {
   filterDelay(LE_INST_FX_FILTER_DELAY),
 
   /// Roar (`le_ifx_roar_param`).
-  roar(LE_INST_FX_ROAR);
+  roar(LE_INST_FX_ROAR),
+
+  /// Spectral Time (`le_ifx_spectral_time_param`).
+  spectralTime(LE_INST_FX_SPECTRAL_TIME);
 
   new(this.id);
 
@@ -354,6 +357,7 @@ enum InstrumentEffect {
     oldRedux => le_ifx_old_redux_param.LE_IFX_ORX_PARAMS.value,
     filterDelay => le_ifx_filter_delay_param.LE_IFX_FDL_PARAMS.value,
     roar => le_ifx_roar_param.LE_IFX_ROA_PARAMS.value,
+    spectralTime => le_ifx_spectral_time_param.LE_IFX_SPT_PARAMS.value,
   };
 }
 

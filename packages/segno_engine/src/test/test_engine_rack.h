@@ -279,6 +279,35 @@ static void test_rack_return_wakes_for_its_echo(void) {
   rck_end();
 }
 
+/* A chain whose effect repeats a hit after 16 seconds of nothing stays awake
+ * for it. */
+static void test_rack_waits_for_a_late_repeat(void) {
+  printf("test_rack_waits_for_a_late_repeat\n");
+  float l, r, first = 0.0f, between = 0.0f, late = 0.0f;
+  rck_begin();
+  const le_inst_chain c = rck_chain(-1);
+  const int32_t at = rck_add(&c), fx = LE_INST_FX_SPECTRAL_TIME;
+  float v[LE_IFX_SPT_PARAMS];
+  CHECK(le_inst_fx_defaults(fx, v, LE_IFX_SPT_PARAMS) == LE_OK);
+  v[LE_IFX_SPT_TIME_UNIT] = 1.0f;
+  v[LE_IFX_SPT_TIME_NOTE] = 21.0f; /* 8 bars */
+  v[LE_IFX_SPT_RESOLUTION] = 3.0f;
+  CHECK(le_rack_set_effects(&g_rck, at, &fx, 1, v, NULL) == LE_OK);
+  rck_play();
+  le_rack_set_tempo(&g_rck, 120.0f);
+  le_rack_note_on(&g_rck, 1, 60, 100, 0);
+  for (int32_t i = 0; i < 180; ++i) {
+    rck_peaks(&l, &r);
+    if (i < 100) first = fmaxf(first, l);
+    else if (i < 155) between = fmaxf(between, l);
+    else late = fmaxf(late, l);
+  }
+  CHECK(first > 1e-3f);
+  CHECK(between < 1e-6f);
+  CHECK(late > 0.1f * first);
+  rck_end();
+}
+
 /* A limiter that a quiet note leaves as it is, its look-ahead late. */
 static void rck_limiter(int32_t chain) {
   const int32_t fx = LE_INST_FX_LIMITER;
@@ -769,6 +798,7 @@ static void run_instrument_rack_tests(void) {
   test_rack_returns();
   test_rack_returns_in_a_loop();
   test_rack_return_wakes_for_its_echo();
+  test_rack_waits_for_a_late_repeat();
   test_rack_chains_line_up();
   test_rack_shares_and_changes();
   test_note_fx_velocity();

@@ -219,7 +219,8 @@ static const int32_t kIfxAll[] = {LE_INST_FX_MIXER, LE_INST_FX_SATURATOR, LE_INS
                                   LE_INST_FX_GRAIN_DELAY, LE_INST_FX_EROSION, LE_INST_FX_TUBE,
                                   LE_INST_FX_VINYL, LE_INST_FX_GATE, LE_INST_FX_OLD_FLANGER,
                                   LE_INST_FX_OLD_PHASER, LE_INST_FX_OLD_REDUX,
-                                  LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR};
+                                  LE_INST_FX_FILTER_DELAY, LE_INST_FX_ROAR,
+                                  LE_INST_FX_SPECTRAL_TIME};
 enum { IFX_ALL = sizeof(kIfxAll) / sizeof(kIfxAll[0]) };
 
 /* Every parameter at both its limits, reached from the default and back:
@@ -522,6 +523,16 @@ static void test_instrument_fx_blocks(void) {
         then[LE_IFX_ROA_SHAPER_3] = 3.0f;
         then[LE_IFX_ROA_FEEDBACK_TIME] = 0.004f;
         then[ROA_MOVE(6, 0)] = -0.4f;
+        break;
+      case LE_INST_FX_SPECTRAL_TIME:
+        v[LE_IFX_SPT_FREEZER] = v[LE_IFX_SPT_FREEZE] = v[LE_IFX_SPT_RETRIGGER] = 1.0f;
+        v[LE_IFX_SPT_TIME] = 0.02f;
+        v[LE_IFX_SPT_FEEDBACK] = 0.6f;
+        memcpy(then, v, sizeof(then));
+        then[LE_IFX_SPT_DRY_WET] = 0.9f;
+        then[LE_IFX_SPT_FEEDBACK] = 0.3f;
+        then[LE_IFX_SPT_SPRAY] = 0.05f;
+        then[LE_IFX_SPT_FREEZE] = 0.0f;
         break;
       default:
         then[LE_IFX_REVERB_SIZE] = 20.0f;
@@ -3255,6 +3266,331 @@ static void test_instrument_fx_roar_any(void) {
   }
 }
 
+/* Strokes that die away, on the left of two tones. */
+static void ifx_strokes(int32_t n, float by) {
+  memset(g_ifx_in, 0, sizeof(g_ifx_in));
+  for (int32_t i = 0; i < n; ++i) {
+    const double e = by * exp(-(double)(i % 6000) / 1500.0);
+    g_ifx_in[0][i] = (float)(e * (0.5 * sin(0.05 * i) + 0.3 * sin(0.31 * i)));
+    g_ifx_in[1][i] = (float)(e * 0.6 * sin(0.083 * i + 1.0));
+  }
+}
+
+/* `v` as the strokes come out, once it has caught up: at frames 100, 3000,
+ * 7000, 12000 and 20000 on the left, 3000 and 12000 on the right. */
+static void spt_is_like(const float* v, int32_t rate, const float* want, int32_t wants) {
+  static const int32_t at[7] = {100, 3000, 7000, 12000, 20000, 3000, 12000};
+  const le_inst_fx* e = le_inst_fx_find(LE_INST_FX_SPECTRAL_TIME);
+  const int32_t late = e->latency(rate, v);
+  void* d = calloc(1, e->size(rate));
+  CHECK(d != NULL);
+  e->init(d, rate, v);
+  memcpy(g_ifx_out, g_ifx_in, sizeof(g_ifx_out));
+  e->process(d, g_ifx_out[0], g_ifx_out[1], 24000 + late);
+  free(d);
+  for (int32_t k = 0; k < wants; ++k) {
+    const float got = g_ifx_out[k < 5 ? 0 : 1][late + at[k]];
+    if (!(fabsf(got - want[k]) < 1e-4f)) printf("  %d: %g for %g\n", k, got, want[k]);
+    CHECK(fabsf(got - want[k]) < 1e-4f);
+  }
+}
+
+static void spt_settings(float* v, const ifx_setting* set, int32_t n) {
+  CHECK(le_inst_fx_defaults(LE_INST_FX_SPECTRAL_TIME, v, LE_IFX_SPT_PARAMS) == LE_OK);
+  v[LE_IFX_SPT_TIME] = 0.05f;
+  v[LE_IFX_SPT_FEEDBACK] = 0.5f;
+  v[LE_IFX_SPT_DELAY_DRY_WET] = v[LE_IFX_SPT_DRY_WET] = 1.0f;
+  for (int32_t i = 0; i < n && set[i].p != 0; ++i) v[set[i].p] = set[i].to;
+}
+
+static void test_instrument_fx_spectral_time(void) {
+  printf("test_instrument_fx_spectral_time\n");
+  static const struct {
+    ifx_setting set[12];
+    float want[7];
+  } kinds[] = {
+      {{{LE_IFX_SPT_DELAY, 0}},
+       {-0.561907f, -0.044783f, -0.131419f, 0.126125f, 0.030079f, -0.078808f, -0.538527f}},
+      {{{0, 0}},
+       {0.000000f, 0.084240f, -0.034921f, -0.112104f, 0.021415f, 0.300659f, -0.061185f}},
+      {{{LE_IFX_SPT_RESOLUTION, 0}},
+       {0.000000f, -0.012049f, 0.052035f, -0.019667f, -0.034153f, -0.350124f, 0.067292f}},
+      {{{LE_IFX_SPT_RESOLUTION, 3}},
+       {0.000001f, -0.151464f, 0.041124f, -0.019231f, -0.008366f, -0.316706f, -0.058643f}},
+      {{{LE_IFX_SPT_TILT, 0.1f}},
+       {0.000000f, -0.000713f, 0.101739f, -0.268530f, 0.019821f, -0.001746f, -0.047004f}},
+      {{{LE_IFX_SPT_TILT, -0.1f}, {LE_IFX_SPT_SPREAD, 1}},
+       {0.000000f, -0.000069f, -0.071585f, -0.432027f, 0.049831f, -0.001746f, -0.047004f}},
+      {{{LE_IFX_SPT_SPRAY, 0.1f}},
+       {0.000000f, 0.044128f, -0.063087f, 0.116104f, 0.082679f, -0.011916f, 0.025854f}},
+      {{{LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_MASK, 0.8f}, {LE_IFX_SPT_SPREAD, 0.5f}},
+       {0.000000f, -0.057251f, -0.110420f, -0.017893f, 0.091761f, 0.303456f, -0.059395f}},
+      {{{LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_MASK, -0.3f}},
+       {0.000000f, 0.040594f, 0.008233f, -0.007428f, 0.042277f, -0.000353f, 0.029318f}},
+      {{{LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_MASK, -0.9f}},
+       {0.000000f, 0.148183f, 0.047264f, -0.145730f, 0.016234f, 0.299299f, -0.059364f}},
+      {{{LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_MASK, 0.4f}},
+       {0.000000f, -0.010512f, 0.031784f, -0.221926f, 0.054836f, -0.057170f, 0.011418f}},
+      {{{LE_IFX_SPT_SHIFT, 100}},
+       {0.000000f, -0.388485f, 0.072315f, 0.145295f, 0.001300f, -0.316917f, 0.119726f}},
+      {{{LE_IFX_SPT_TIME_UNIT, 4}, {LE_IFX_SPT_SIXTEENTHS, 1}},
+       {0.000000f, 0.000000f, 0.000000f, 0.058421f, -0.069838f, 0.000000f, 0.072135f}},
+      {{{LE_IFX_SPT_DELAY_DRY_WET, 0.5f}, {LE_IFX_SPT_DRY_WET, 0.4f}},
+       {-0.686394f, -0.023939f, -0.173281f, 0.113163f, 0.044562f, 0.013532f, -0.680373f}},
+      {{{LE_IFX_SPT_DELAY_DRY_WET, 0.5f}, {LE_IFX_SPT_DRY_WET, 0.4f}, {LE_IFX_SPT_DRY_AT_ONCE, 1}},
+       {-0.481195f, -0.118535f, -0.151224f, 0.051792f, -0.007233f, -0.115108f, -0.491029f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_DELAY, 0},
+        {LE_IFX_SPT_FADE_IN, 0.05f}},
+       {-0.434288f, 0.337342f, -0.099597f, -0.033767f, -0.047951f, -0.311317f, -0.084211f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_DELAY, 0},
+        {LE_IFX_SPT_RETRIGGER, 1}, {LE_IFX_SPT_FADE_IN, 0.03f}},
+       {-0.066276f, 0.337342f, -0.294399f, 0.006007f, -0.239932f, -0.311317f, -0.095510f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_DELAY, 0},
+        {LE_IFX_SPT_RETRIGGER, 1}, {LE_IFX_SPT_FADE_IN, 0.03f}, {LE_IFX_SPT_FADE, 1},
+        {LE_IFX_SPT_FADE_OUT, 0.05f}},
+       {-0.066276f, 0.014634f, -0.256468f, 0.004681f, -0.110710f, -0.017769f, -0.019715f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_RETRIGGER, 1},
+        {LE_IFX_SPT_RETRIGGER_SYNC, 1}, {LE_IFX_SPT_INTERVAL, 0.1f}, {LE_IFX_SPT_CROSSFADE, 0.5f},
+        {LE_IFX_SPT_DELAY, 0}},
+       {0.000003f, 0.000363f, -0.011924f, 0.012513f, 0.043506f, -0.000596f, -0.053441f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_DELAY, 0},
+        {LE_IFX_SPT_RETRIGGER, 1}, {LE_IFX_SPT_RETRIGGER_SYNC, 1}, {LE_IFX_SPT_INTERVAL_SYNC, 1},
+        {LE_IFX_SPT_INTERVAL_NOTE, 4}, {LE_IFX_SPT_FADE, 1}, {LE_IFX_SPT_FADE_IN, 0.02f},
+        {LE_IFX_SPT_FADE_OUT, 0.03f}},
+       {0.000013f, 0.000000f, -0.082374f, 0.030756f, 0.000000f, 0.000000f, -0.026789f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_RETRIGGER, 1},
+        {LE_IFX_SPT_RETRIGGER_SYNC, 1}, {LE_IFX_SPT_INTERVAL, 0.1f}, {LE_IFX_SPT_CROSSFADE, 0.5f}},
+       {0.000000f, 0.000095f, -0.012239f, 0.015892f, -0.045695f, -0.000184f, 0.019610f}},
+      {{{LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_RETRIGGER, 1},
+        {LE_IFX_SPT_RETRIGGER_SYNC, 1}, {LE_IFX_SPT_INTERVAL, 0.1f}, {LE_IFX_SPT_CROSSFADE, 0.5f},
+        {LE_IFX_SPT_DELAY_FIRST, 1}},
+       {0.000000f, 0.000000f, -0.027219f, 0.284190f, -0.073439f, 0.000000f, 0.067695f}},
+  };
+  float v[LE_IFX_SPT_PARAMS];
+  ifx_strokes(24000, 1.0f);
+  for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
+    spt_settings(v, kinds[k].set, 12);
+    spt_is_like(v, 48000, kinds[k].want, 7);
+  }
+  /* its bands are as wide at other rates */
+  static const ifx_setting spread[] = {{LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_TILT, 0.05f}};
+  spt_settings(v, spread, 2);
+  spt_is_like(v, 44100, (float[]){0.0f, -0.005091f, -0.118521f, -0.045471f, 0.205128f}, 5);
+  spt_is_like(v, 96000, (float[]){0.0f, 0.0f, 0.001690f, 0.008731f, 0.212398f}, 5);
+  /* what comes in too loud is brought down */
+  static const ifx_setting plain[] = {{LE_IFX_SPT_DELAY, 0}};
+  spt_settings(v, plain, 1);
+  ifx_strokes(24000, 4.0f);
+  spt_is_like(v, 48000,
+              (float[]){-1.361124f, -0.098266f, -0.247575f, 0.306761f, 0.059316f, -0.187120f,
+                        -1.397865f},
+              7);
+}
+
+/* Runs `n` frames of the strokes from `from` on, into the output. */
+static void spt_go(void* d, int32_t from, int32_t n) {
+  for (int k = 0; k < 2; ++k) {
+    memcpy(g_ifx_out[k] + from, g_ifx_in[k] + from, sizeof(float) * (size_t)n);
+  }
+  le_inst_fx_find(LE_INST_FX_SPECTRAL_TIME)->process(d, g_ifx_out[0] + from, g_ifx_out[1] + from,
+                                                     n);
+}
+
+/* Freeze holds the sound for as long as it is on, in each of its ways, and
+ * then lets the one that is played through again. */
+static void test_instrument_fx_spectral_time_freeze(void) {
+  printf("test_instrument_fx_spectral_time_freeze\n");
+  enum { N = 48000, SPT = LE_INST_FX_SPECTRAL_TIME };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  for (int way = 0; way < 4; ++way) {
+    float v[LE_IFX_SPT_PARAMS];
+    static const ifx_setting set[] = {{LE_IFX_SPT_DELAY, 0}, {LE_IFX_SPT_FREEZER, 1},
+                                      {LE_IFX_SPT_FADE_IN, 0.02f}, {LE_IFX_SPT_INTERVAL, 0.1f},
+                                      {LE_IFX_SPT_CROSSFADE, 0.5f}};
+    spt_settings(v, set, 5);
+    v[LE_IFX_SPT_RETRIGGER] = way > 0;
+    v[LE_IFX_SPT_RETRIGGER_SYNC] = way > 1;
+    v[LE_IFX_SPT_FADE] = way > 2;
+    /* a tone up to the middle of the time it is frozen, and another late on */
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < N; ++i) {
+      if (i < 12000 || i >= 36000) g_ifx_in[0][i] = g_ifx_in[1][i] = 0.4f * sinf((float)i * 0.05f);
+    }
+    memset(d, 0, e->size(48000));
+    e->init(d, 48000, v);
+    spt_go(d, 0, 10000);
+    v[LE_IFX_SPT_FREEZE] = 1.0f;
+    e->set_values(d, v);
+    spt_go(d, 10000, 18000);
+    v[LE_IFX_SPT_FREEZE] = 0.0f;
+    e->set_values(d, v);
+    spt_go(d, 28000, N - 28000);
+    /* a frozen tone goes on by itself; frozen again and again, what there is
+     * then is silence */
+    const double held = ifx_energy(g_ifx_out, 20000, 28000), tone = 8000.0 * 0.16;
+    if (way == 0) CHECK(held > 0.9 * tone && held < 1.1 * tone);
+    if (way > 1) CHECK(held < 1e-3 * tone);
+    /* the tone after it is as it came in */
+    float worst = 0.0f;
+    for (int32_t i = 44000; i < N; ++i) {
+      worst = fmaxf(worst, fabsf(g_ifx_out[0][i] - g_ifx_in[0][i - 1280]));
+    }
+    CHECK(worst < 1e-4f);
+  }
+  free(d);
+}
+
+/* A freeze that is on before there is any sound holds the start of the first
+ * one, and once that is over and all has long been quiet, of the next. */
+static void test_instrument_fx_spectral_time_waits(void) {
+  printf("test_instrument_fx_spectral_time_waits\n");
+  enum { N = 48000, SPT = LE_INST_FX_SPECTRAL_TIME, PIECE = 256 };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  static const ifx_setting set[] = {
+      {LE_IFX_SPT_DELAY, 0}, {LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}};
+  float v[LE_IFX_SPT_PARAMS];
+  spt_settings(v, set, 3);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  e->init(d, 48000, v);
+  static float want[2][N];
+  for (int turn = 0; turn < 3; ++turn) {
+    /* a tone after half a second of nothing, the last one at once */
+    const int32_t from = turn < 2 ? 24000 : 0;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < 12000; ++i) {
+      g_ifx_in[0][from + i] = g_ifx_in[1][from + i] = 0.4f * cosf((float)i * 0.05f);
+    }
+    for (int32_t at = 0; at < N; at += PIECE) spt_go(d, at, N - at < PIECE ? N - at : PIECE);
+    CHECK(ifx_peak(g_ifx_out, from + 64) < 1e-6f);
+    const double held = ifx_energy(g_ifx_out, 40000, 44000), tone = 4000.0 * 0.16;
+    /* its window was not full yet */
+    CHECK(held > 0.2 * tone && held < 0.5 * tone);
+    if (turn == 0) memcpy(want, g_ifx_out, sizeof(want));
+    if (turn == 1) CHECK(memcmp(want, g_ifx_out, sizeof(want)) == 0);
+    if (turn == 2) {
+      for (int32_t i = 0; i < 24000; i += 97) CHECK(g_ifx_out[0][i] == want[0][24000 + i]);
+    }
+    /* let go of, it falls quiet, and in six seconds it waits again */
+    v[LE_IFX_SPT_FREEZE] = 0.0f;
+    e->set_values(d, v);
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int second = 0; second < 7; ++second) spt_go(d, 0, N);
+    CHECK(ifx_peak(g_ifx_out, N) == 0.0f);
+    v[LE_IFX_SPT_FREEZE] = 1.0f;
+    e->set_values(d, v);
+  }
+  free(d);
+}
+
+/* What was held before the freezer was switched off, or in another of its
+ * ways, is not heard again. */
+static void test_instrument_fx_spectral_time_lets_go(void) {
+  printf("test_instrument_fx_spectral_time_lets_go\n");
+  enum { N = 48000, SPT = LE_INST_FX_SPECTRAL_TIME };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  void* d = calloc(1, e->size(48000));
+  CHECK(d != NULL);
+  for (int way = 0; way < 3; ++way) {
+    static const ifx_setting set[] = {{LE_IFX_SPT_DELAY, 0}, {LE_IFX_SPT_FREEZER, 1}};
+    float v[LE_IFX_SPT_PARAMS];
+    spt_settings(v, set, 2);
+    v[LE_IFX_SPT_FREEZE] = way > 0;
+    v[LE_IFX_SPT_RETRIGGER] = way > 1;
+    memset(g_ifx_in, 0, sizeof(g_ifx_in));
+    for (int32_t i = 0; i < 12000; ++i) {
+      g_ifx_in[0][i] = g_ifx_in[1][i] = 0.4f * cosf((float)i * 0.05f);
+    }
+    memset(d, 0, e->size(48000));
+    e->init(d, 48000, v);
+    spt_go(d, 0, 10000);
+    if (way == 0) {
+      /* off within the tone, and on, frozen, after it */
+      v[LE_IFX_SPT_FREEZER] = 0.0f;
+      e->set_values(d, v);
+      spt_go(d, 10000, 10000);
+      v[LE_IFX_SPT_FREEZER] = v[LE_IFX_SPT_FREEZE] = 1.0f;
+      e->set_values(d, v);
+      spt_go(d, 20000, N - 20000);
+      CHECK(ifx_energy(g_ifx_out, 20000, N) < 1e-6);
+      continue;
+    }
+    v[LE_IFX_SPT_RETRIGGER] = v[LE_IFX_SPT_FADE] = 1.0f;
+    e->set_values(d, v);
+    spt_go(d, 10000, 4000);
+    v[LE_IFX_SPT_FREEZE] = 0.0f;
+    e->set_values(d, v);
+    spt_go(d, 14000, N - 14000);
+    CHECK(ifx_energy(g_ifx_out, 1000, 10000) > 100.0);
+    CHECK(ifx_energy(g_ifx_out, 24000, N) < 1e-6);
+  }
+  free(d);
+}
+
+/* Started over, by a reset or by another size of its bands, it plays as a new
+ * one does, whatever it held. */
+static void test_instrument_fx_spectral_time_anew(void) {
+  printf("test_instrument_fx_spectral_time_anew\n");
+  enum { N = 24000, SPT = LE_INST_FX_SPECTRAL_TIME };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  static float want[2][N];
+  void* d = calloc(1, e->size(48000));
+  void* used = calloc(1, e->size(48000));
+  CHECK(d != NULL && used != NULL);
+  static const ifx_setting set[] = {
+      {LE_IFX_SPT_FREEZER, 1}, {LE_IFX_SPT_FREEZE, 1}, {LE_IFX_SPT_RETRIGGER, 1},
+      {LE_IFX_SPT_FADE_IN, 0.02f}, {LE_IFX_SPT_SPRAY, 0.1f}, {LE_IFX_SPT_SHIFT, 60},
+      {LE_IFX_SPT_DRY_WET, 0.6f}};
+  float v[LE_IFX_SPT_PARAMS], other[LE_IFX_SPT_PARAMS];
+  spt_settings(v, set, 7);
+  memcpy(other, v, sizeof(other));
+  other[LE_IFX_SPT_RESOLUTION] = 2.0f;
+  ifx_strokes(N, 1.0f);
+  e->init(d, 48000, v);
+  spt_go(d, 0, N);
+  memcpy(want[0], g_ifx_out[0], sizeof(want[0]));
+  memcpy(want[1], g_ifx_out[1], sizeof(want[1]));
+  for (int way = 0; way < 2; ++way) {
+    memset(used, 0, e->size(48000));
+    e->init(used, 48000, way == 0 ? v : other);
+    spt_go(used, 0, N);
+    if (way == 0) while (!e->reset(used)) {}
+    else e->set_values(used, v);
+    spt_go(used, 0, N);
+    CHECK(memcmp(want[0], g_ifx_out[0], sizeof(want[0])) == 0);
+    CHECK(memcmp(want[1], g_ifx_out[1], sizeof(want[1])) == 0);
+  }
+  free(d);
+  free(used);
+}
+
+/* Any settings at all give a sound that is one. */
+static void test_instrument_fx_spectral_time_any(void) {
+  printf("test_instrument_fx_spectral_time_any\n");
+  enum { N = 24000, SPT = LE_INST_FX_SPECTRAL_TIME };
+  const le_inst_fx* e = le_inst_fx_find(SPT);
+  static const int32_t rates[3] = {44100, 48000, 96000};
+  uint32_t seed = 77;
+  ifx_strokes(N, 1.0f);
+  for (int turn = 0; turn < 60; ++turn) {
+    float v[2][LE_IFX_SPT_PARAMS];
+    for (int32_t i = 0; i < 2 * LE_IFX_SPT_PARAMS; ++i) {
+      seed = seed * 1664525u + 1013904223u;
+      const int32_t p = i % LE_IFX_SPT_PARAMS;
+      const float at = (float)(seed >> 8) * 0x1p-24f;
+      const float lo = e->clamp(p, -1.0e9f), hi = e->clamp(p, 1.0e9f);
+      const int32_t how = (seed >> 3) % 8;
+      const float to = how == 0 ? lo : how == 1 ? hi : lo + at * (hi - lo);
+      v[i / LE_IFX_SPT_PARAMS][p] = e->clamp(p, to);
+    }
+    v[0][0] = v[1][0] = 1.0f;
+    ifx_run(SPT, v[0], v[1], rates[turn % 3], N, 256, 30.0f + 5.0f * (float)turn, g_ifx_out);
+    CHECK(ifx_peak(g_ifx_out, N) < 5.0f);
+  }
+}
+
 /* The frames a strip plays behind, at the values it is built with: what its
  * effects that are on add up to. */
 static void test_instrument_fx_latency(void) {
@@ -3293,6 +3629,10 @@ static void test_instrument_fx_latency(void) {
       {LE_INST_FX_ROAR, 48000, LE_IFX_ROA_HIGH_QUALITY, 14, LE_IFX_ROA_ROUTING, 1.0f, 1.0f},
       {LE_INST_FX_ROAR, 96000, LE_IFX_ROA_HIGH_QUALITY, 5, 0, 1.0f, 1.0f},
       {LE_INST_FX_ROAR, 192000, LE_IFX_ROA_HIGH_QUALITY, 0, 0, 1.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_TIME, 48000, 0, 1280, 0, 1.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_TIME, 48000, LE_IFX_SPT_RESOLUTION, 5120, 0, 3.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_TIME, 96000, LE_IFX_SPT_RESOLUTION, 1280, 0, 0.0f, 1.0f},
+      {LE_INST_FX_SPECTRAL_TIME, 48000, LE_IFX_SPT_DRY_AT_ONCE, 0, 0, 1.0f, 1.0f},
   };
   CHECK(le_fx_strip_latency(NULL) == 0);
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
@@ -3358,6 +3698,12 @@ static void run_instrument_fx_tests(void) {
   test_instrument_fx_roar();
   test_instrument_fx_roar_gate();
   test_instrument_fx_roar_any();
+  test_instrument_fx_spectral_time();
+  test_instrument_fx_spectral_time_freeze();
+  test_instrument_fx_spectral_time_waits();
+  test_instrument_fx_spectral_time_lets_go();
+  test_instrument_fx_spectral_time_anew();
+  test_instrument_fx_spectral_time_any();
   test_instrument_fx_convolver();
   test_instrument_fx_hybrid();
   test_instrument_fx_hybrid_response();
