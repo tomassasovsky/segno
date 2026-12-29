@@ -166,7 +166,9 @@ static void overdub(int round) {
     if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
   }
   if (round % 20 == 1) {
-    UNTIL((track_now(), atomic_load(&e->heard_tail[0]) != NULL));
+    /* Added in as little as one block, so it is told by the revision. */
+    const uint32_t rev = atomic_load(&e->tracks[0].a_audio_rev);
+    UNTIL((track_now(), atomic_load(&e->tracks[0].a_audio_rev) != rev));
     blocks_pass(10);
   }
   do {

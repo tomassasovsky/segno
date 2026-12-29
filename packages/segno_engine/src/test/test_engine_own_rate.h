@@ -1060,6 +1060,12 @@ static void own_overdub_tail(int32_t ms, int32_t attach) {
     CHECK(before == le_own_pieces(t.len) || attach < t.len);
   }
   for (int k = 0; k < 2; ++k) CHECK(tail_settle(both[k], 0, 96000) < 96000);
+  /* Each ran until its own thread was done, so one may be behind. */
+  for (int k = 0; k < 2; ++k) {
+    while ((int32_t)(both[1 - k]->fx_clock_base - both[k]->fx_clock_base) > 0) {
+      heard_silence(both[k], 64, 64, NULL);
+    }
+  }
   CHECK(own_made(&p, -1) > before);
   own_same_images(&p, 0);
   own_same_state(&p);
