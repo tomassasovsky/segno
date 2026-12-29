@@ -5,17 +5,20 @@ import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:settings_repository/settings_repository.dart';
 
-/// Stateless Fade semantics over the envelope and duration owners.
-/// Control owns contacts and selection; this component caches nothing.
+/// Fade semantics over the envelope and duration owners. Control owns contacts
+/// and selection; this component only puts the fades in order.
 class FootFadeActions {
   /// Connects the already shared owners without introducing a new lifetime.
-  const new({required this.repository, required this.settings});
+  new({required this.repository, required this.settings});
 
   /// Callback-owned envelopes.
   final LooperRepository repository;
 
   /// Sole owner of next-gesture durations.
   final FadeSettings settings;
+
+  // The last fade still waiting for the engine's answer.
+  Future<void>? _running;
 
   /// Live durations, including a held controller value, or null while
   /// settings need recovery.
@@ -52,7 +55,68 @@ class FootFadeActions {
   /// that length: a later change of Speed or tempo does not move it. Refuses
   /// an empty track or unconfirmed settings. Shared by the Fade surface and
   /// assigned Fade actions.
-  Future<EngineResult> toggle(int channel) {
+  Future<EngineResult> toggle(int channel) => _inTurn(
+    () => [
+      _fade(
+        channel,
+        (seconds) => repository.toggleFade(channel: channel, seconds: seconds),
+      ),
+    ],
+  ).then((results) => results.firstOrNull ?? EngineResult.invalid);
+
+  /// Fades [channels] so they all end at the same level, and returns the
+  /// engine's answer for each. While any recorded one is up or fading in, all
+  /// go to silence; once all are out or fading out, all go to full level.
+  /// Every track is told the end it goes to, so one already there stays, and
+  /// an answer that comes late cannot turn a track the wrong way. Empty tracks
+  /// and tracks still on their first take are left out.
+  Future<List<EngineResult>> toggleTogether(List<int> channels) => _inTurn(() {
+    final recorded = [
+      for (final track in repository.state.tracks)
+        if (channels.contains(track.channel) &&
+            track.hasContent &&
+            track.state != TrackState.recording)
+          track,
+    ];
+    final fadeIn = !recorded.any((track) => track.fade.target > 0);
+    return [
+      for (final track in recorded)
+        _fade(
+          track.channel,
+          (seconds) => repository.fadeTo(
+            channel: track.channel,
+            fadeIn: fadeIn,
+            seconds: seconds,
+          ),
+        ),
+    ];
+  });
+
+  /// Starts [fades] once the engine has answered every earlier one, so that
+  /// they read the directions those left. A fade that waited past its session
+  /// or its engine start is dropped.
+  Future<List<EngineResult>> _inTurn(
+    List<Future<EngineResult>> Function() fades,
+  ) {
+    final generation = repository.mixGeneration;
+    Future<List<EngineResult>> run() => repository.mixGeneration != generation
+        ? Future.syncValue(const [])
+        : Future.wait(fades());
+    final before = _running;
+    final results = before == null ? run() : before.then((_) => run());
+    late final Future<void> done;
+    done = results.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_running, done)) _running = null;
+    });
+    _running = done;
+    return results;
+  }
+
+  /// Runs [start] with the seconds a fade of [channel] lasts now.
+  Future<EngineResult> _fade(
+    int channel,
+    Future<EngineResult> Function(double seconds) start,
+  ) {
     final durations = this.durations;
     final track = repository.state.tracks
         .where((track) => track.channel == channel)
@@ -71,7 +135,7 @@ class FootFadeActions {
         // The engine's shortest fade, for a pass of a few milliseconds.
         seconds = max(0.01, time * pass);
     }
-    return repository.toggleFade(channel: channel, seconds: seconds);
+    return start(seconds);
   }
 
   /// [steps] shorter (negative) or longer; see [FadeSettings.step].
