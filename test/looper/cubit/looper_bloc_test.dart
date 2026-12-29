@@ -1456,7 +1456,7 @@ void main() {
         );
         return LooperBloc(
           fxPersistence: FxChainPersistence(looper: repository),
-          mixSettings: testMixSettings(repository),
+          mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           settings: settings,
         );

@@ -222,6 +222,28 @@ void main() {
       expect(starts(on(LooperMode.multi, timing: 100)), [false, false, false]);
     });
 
+    test('a press ends a take in overdub under rec/dub, unless its length '
+        'is set (SEG-317)', () {
+      List<bool> overdubs(LooperMode mode, {bool recDub = true}) {
+        final state = LooperState(
+          transport: TransportState(
+            looperMode: mode,
+            recDub: recDub,
+            primaryTrack: 1,
+            primaryDesignation: 0,
+          ),
+        );
+        return [for (var c = 0; c < 2; c++) state.pressEndsInOverdub(c)];
+      }
+
+      expect(overdubs(LooperMode.multi), [false, false]);
+      expect(overdubs(LooperMode.sync), [false, true]);
+      expect(overdubs(LooperMode.band), [false, true]);
+      expect(overdubs(LooperMode.song), [true, true]);
+      expect(overdubs(LooperMode.free), [true, true]);
+      expect(overdubs(LooperMode.sync, recDub: false), [false, false]);
+    });
+
     test('no other mode has sections', () {
       for (final mode in [LooperMode.multi, LooperMode.sync, LooperMode.free]) {
         expect(rig(mode).isSection(1), isFalse);

@@ -639,7 +639,9 @@ abstract interface class LooperTransport {
   EngineResult finalizeTake({required int channel});
 
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
-  /// with a record press continues into overdub instead of playback.
+  /// with a record press continues into overdub instead of playback. A take
+  /// whose length is already set plays: a later take in Multi, or a primary
+  /// recorded again beside another loop.
   EngineResult setRecDub({required bool enabled});
 
   /// Sets whether a free first take's close snaps to the take's own beat
@@ -2134,6 +2136,20 @@ abstract interface class InstrumentHost {
   EngineResult setImpulseSamples({
     required int slot,
     required List<ImpulseSample> samples,
+  });
+
+  /// Hands [slot] the [chains] its rack plays, at most [kRackChainsMax]: a
+  /// slot whose device is [InstrumentDevice.rack] plays them from the next
+  /// block, those before fading out; none plays nothing. Everything in them
+  /// is copied on the calling thread. The slot keeps them until others are
+  /// handed over, whatever device it plays meanwhile.
+  /// [EngineResult.invalid] for another slot or a chain the engine does not
+  /// take ([InstrumentRackChain.isValid]; one in a rack that is not before
+  /// it), [EngineResult.capacity] when memory runs out (nothing changed),
+  /// [EngineResult.notRunning] before the engine is configured.
+  EngineResult setInstrumentRack({
+    required int slot,
+    required List<InstrumentRackChain> chains,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]

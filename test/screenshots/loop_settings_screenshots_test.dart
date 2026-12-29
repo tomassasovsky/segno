@@ -447,6 +447,7 @@ void main() {
       for (final (name, title) in [
         ('layers', l10n.setupLoopLayersTitle),
         ('click', l10n.setupLoopClickTitle),
+        ('second', l10n.setupLoopSecondTitle),
         ('length', l10n.setupLoopLengthTitle),
         ('bars', l10n.setupLoopTempoToolsTitle),
         ('track_start', l10n.setupTrackStartTitle),

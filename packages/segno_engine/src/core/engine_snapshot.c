@@ -20,6 +20,7 @@
 #include "engine_own_rate.h" /* le_slot_heard */
 #include "engine_internal.h" /* le_perf_drain_self_stopped */
 #include "engine_private.h" /* le_engine, le_track, le_lane, load/store helpers */
+#include "engine_instruments.h"
 #include "segno_engine_api.h"
 
 /* SC sequence + SC tuple fields give one bounded, race-free copy. A full
@@ -135,6 +136,22 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_st = load_i32(&tr->a_transpose_st);
   out->follow_override = load_i32(&tr->a_follow_override);
   out->pitch_override = load_i32(&tr->a_pitch_override);
+  {
+    /* Quantize (SEG-306): the setting, and what sounds. Only control frees a
+     * pinned render. */
+    const int32_t own = load_i32(&tr->a_loop_quantize);
+    const int32_t set = own >= 0 ? own : load_i32(&engine->a_loop_quantize);
+    const le_loop_quant want = le_track_want_quant(engine, tr);
+    const le_wet_entry* src =
+        atomic_load_explicit(&tr->a_src_pin[0], memory_order_acquire);
+    out->loop_quantize = own >= 0 ? le_loop_quant_note(own) : -1;
+    out->loop_quantize_amount = le_loop_quant_percent(set);
+    out->loop_quantize_state =
+        want.set == 0 ? LE_LOOP_QUANTIZE_AS_PLAYED
+        : src != NULL && le_loop_quant_same(&src->quant, &want)
+            ? LE_LOOP_QUANTIZE_CORRECTED
+            : LE_LOOP_QUANTIZE_PREPARING;
+  }
   out->span_frames = load_i32(&tr->a_span_clock); /* #1179 Part 4b */
   out->anchor_lap = active ? load_i32(&tr->a_anchor) : 0; /* #854 */
   {
@@ -510,6 +527,7 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
    * UI's poll cadence, so undo depths stay fresh and queued undo taps apply. */
   le_engine_drain_events(engine);
   le_arms_collect(engine);
+  le_instruments_collect(engine);
   const le_record_timing_readback timing = le_record_timing_read(engine, 1);
   out->record_timing_revision = timing.revision;
   out->record_timing_result = timing.result;
@@ -743,6 +761,10 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->follow_tempo = load_i32(&engine->a_follow_tempo);
   out->tempo_follow = le_tempo_follow_now(engine);
   out->pitch_follows_speed = load_i32(&engine->a_pitch_follows);
+  const int32_t quantize = load_i32(&engine->a_loop_quantize);
+  out->loop_quantize = le_loop_quant_note(quantize);
+  out->loop_quantize_amount = le_loop_quant_percent(quantize);
+  out->loop_quantize_bypass = load_i32(&engine->a_loop_quantize_bypass);
   out->recorded_length_frames = load_i32(&engine->a_rec_master_len);
   const uint32_t song = atomic_load_explicit(&engine->a_song_queue,
                                             memory_order_relaxed);

@@ -252,6 +252,9 @@ Sources:
    Pair/unpair preserves routes and recordings. Use reported stereo grouping,
    not guessed adjacency when repairing a different interface. Mono Pan/stereo
    Balance affect live input and future capture; unlink restores prior mono pans.
+   Trims, pans, pairs and the output mix are kept per audio interface. An
+   interface that opens or changes while running brings its own, or the
+   defaults; nothing carries over from the one before.
 9. Recording trim is capture gain, independent from analog preamp and live Mixer
    level. Lower software trim cannot repair clipped source audio. Hear live is
    Off/Auto/On; Auto follows armed/capturing tracks using that source. Input Mixer
@@ -550,15 +553,22 @@ Sources:
    Complete appliance backup separately reviews sessions, recordings, backing,
    presets and settings; Restore and restart explicitly replaces appliance data.
 9. Recall restores musical setup: audio/layers/history, timing, FX, routes,
-   input pair/trim, mix/performing state, instruments, expression ranges,
+   input pans, mix/performing state, instruments, expression ranges,
    musical MIDI assignments and prepared backing. It preserves current physical
    interface/format/latency, input/output aliases, CTRL hardware
-   type/calibration, real connections, global MIDI enable/sync settings, catalogues,
+   type/calibration, input trims and stereo pairs, real connections, global MIDI enable/sync settings, catalogues,
    performance recordings and appliance preferences. The pedal setup belongs to
    the console, not the session (SEG-197): a session carries no pedal map, so
    opening one keeps the console's FX pedal assignments, Custom actions and
    colours. A session saved with its own FX pedal map still opens; that map is
-   not applied. No held contacts or running gestures are restored: a load ends
+   not applied. Input trims and stereo pairs, a pair's Balance included, are the
+   console's too, kept per interface (SEG-204): opening a session or starting a
+   New session leaves them as they are, and those an older session saved are not
+   applied. Takes recorded from a pair play the same without it, and their inputs
+   then record as two mono ones. A take recorded from one side of what is now a
+   pair stays as it was, and so do its track's inputs until the track is cleared;
+   an empty track records both. The right input of a pair is heard as the left
+   one is. The monitors' level and pan come back with the session. No held contacts or running gestures are restored: a load ends
    every gesture in flight and forgets the last Custom action each pedal ran.
    Files retain stable identities across copies/references.
 10. Recovery opens from the pending Library transaction. Missing/damaged recorded
