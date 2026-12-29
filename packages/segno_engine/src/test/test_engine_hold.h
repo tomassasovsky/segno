@@ -11,7 +11,7 @@ typedef struct hold_ref {
   int32_t ch;
   int32_t len;
   int loop;
-  int emptied; /* the track was, since: only then may the loop be gone */
+  int cut; /* a Clear cut off an overdub since: only then may the loop go */
   uint32_t stamp;
   uint32_t rev; /* the track's, when it was copied */
   float* pcm[3]; /* the clean image, and the heard one's sides */
@@ -26,6 +26,13 @@ static int hold_settled(mem_pair* p, int32_t ch) {
          load_i32(&e->tracks[ch].lanes[0].a_len) > 0 &&
          e->commands_posted <= atomic_load_explicit(&e->a_commands_published,
                                                     memory_order_acquire);
+}
+
+/* Whether an overdub of the track is under way, or its layer on its way. */
+static int hold_moves(le_engine* e, int32_t ch) {
+  le_track* t = &e->tracks[ch];
+  return load_i32(&t->a_state) == LE_TRACK_OVERDUBBING ||
+         load_i32(&t->a_layer_in_flight) || load_i32(&t->a_pending);
 }
 
 /* The image as the engine has it now, whole. */
@@ -65,7 +72,7 @@ static int32_t hold_check(mem_pair* p, hold_ref* r) {
   const int32_t n = le_engine_hold_read(p->b, r->id, 0, heard, at, HOLD_BLOCK,
                                         buf, &stamp);
   if (n < 0) {
-    if (n == LE_ERR_NOT_FOUND && r->loop && !r->emptied) {
+    if (n == LE_ERR_NOT_FOUND && r->loop && !r->cut) {
       mem_fail(p, "a held loop is gone", r->ch, __LINE__);
     } else if (n != LE_ERR_NOT_FOUND && n != LE_ERR_NOT_READY) {
       mem_fail(p, "a held image cannot be read", r->ch, __LINE__);
@@ -104,11 +111,16 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
   atomic_store(&p.a->a_running, 1);
   atomic_store(&p.b->a_running, 1);
   hold_ref refs[HOLD_MAX] = {{0}};
+  /* A save reads one image after another: some are left alone for long. */
+  const uint32_t seldom = seed % 3u == 0 ? 12u : 1u;
   for (int i = 0; i < 120 && !p.failed; ++i) {
+    int moves[LE_MAX_TRACKS];
+    for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) moves[c] = hold_moves(p.b, c);
     mem_random_op(&p, heard);
     for (int k = 0; k < HOLD_MAX; ++k) {
-      if (le_effective_state(&p.b->tracks[refs[k].ch]) == LE_TRACK_EMPTY) {
-        refs[k].emptied = 1;
+      if (moves[refs[k].ch] && le_effective_state(&p.b->tracks[refs[k].ch]) ==
+                                   LE_TRACK_EMPTY) {
+        refs[k].cut = 1;
       }
     }
     mem_end_way_back(&p);
@@ -132,7 +144,7 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
       }
     }
     for (int k = 0; k < HOLD_MAX; ++k) {
-      if (refs[k].id == 0) continue;
+      if (refs[k].id == 0 || mem_rand(&p) % seldom != 0) continue;
       const int32_t n = hold_check(&p, &refs[k]);
       *reads += n > 0;
       *lost += n == LE_ERR_NOT_FOUND;
@@ -165,6 +177,37 @@ static void test_hold_random_presses(void) {
   }
   CHECK(reads > 1000);
   CHECK(lost > 0); /* steps that gave way */
+}
+
+/* A loop that is being saved is undone or cleared, and then Clear is pressed on
+ * the track, which is empty by then: its audio is still there, and is read. */
+static void test_hold_survives_a_clear_of_an_empty_track(void) {
+  printf("test_hold_survives_a_clear_of_an_empty_track\n");
+  int32_t (*const presses[])(le_engine*, int32_t) = {
+      le_engine_undo, le_engine_clear, le_engine_clear_undoable};
+  for (int first = 0; first < 3; ++first) {
+    for (int then = 1; then < 3; ++then) {
+      le_engine* e = mem_rig(1 << 30, 4 * MEM_LOOP, 0);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      mem_rig_run(e, .25f, MEM_LOOP, NULL);
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+      const int32_t id = le_engine_hold_image(e, 0, 0);
+      CHECK(id > 0);
+      CHECK(presses[first](e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 2048, NULL);
+      CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+      CHECK(presses[then](e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 2048, NULL);
+      float buf[HOLD_BLOCK];
+      uint32_t stamp = 0;
+      CHECK(le_engine_hold_read(e, id, 0, 0, 8192, HOLD_BLOCK, buf, &stamp) ==
+            HOLD_BLOCK);
+      CHECK(fabsf(buf[0] - .25f) < 1e-5f);
+      CHECK(le_engine_hold_release(e, id) == LE_OK);
+      mem_rig_close(e);
+    }
+  }
 }
 
 /* A Clear and a new take while the loop is being saved: the old one is read to
@@ -344,6 +387,7 @@ static void run_hold_tests(void) {
   test_hold_full_track_overdubs(0);
   test_hold_full_track_overdubs(1);
   test_hold_survives_clear_and_a_new_take();
+  test_hold_survives_a_clear_of_an_empty_track();
   test_hold_random_presses();
   le_test_mem_available_hook = test_mem_unknown;
 }

@@ -4580,12 +4580,16 @@ static inline uint32_t le_track_unfinished_key(le_track* t, uint32_t key) {
   return key;
 }
 
-/* The key of a take that has settled, or 0 while anything still writes it. */
+/* The key of a take that has settled, or 0 while anything still writes it. An
+ * EMPTY track keeps the take it was emptied of in its live slot, and nothing
+ * writes that one: however often Clear is pressed, it keeps the key by which it
+ * comes back and by which a save still reads it (engine_hold.h). */
 static inline uint32_t le_track_settled_key(le_track* t) {
   const int32_t st = load_i32(&t->a_state);
-  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
-      load_i32(&t->a_layer_in_flight) || t->seam_capture > 0 ||
-      t->xfade_capture > 0) {
+  if (st != LE_TRACK_EMPTY &&
+      ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+       load_i32(&t->a_layer_in_flight) || t->seam_capture > 0 ||
+       t->xfade_capture > 0)) {
     return 0u;
   }
   return atomic_load_explicit(&t->a_src_key, memory_order_acquire);
