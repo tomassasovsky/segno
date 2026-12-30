@@ -66,7 +66,15 @@ class LinkClock implements ConsoleClock {
   void start(void Function(ClientMessage message) ask) {
     _ask = ask;
     _sync = ClockSync();
+    _meter = LinkDelayMeter();
     _anchors = null;
+    measure();
+  }
+
+  /// The app is on the screen again. The delay starts over, because the time
+  /// that this device slept is not the link's.
+  void resumed() {
+    _meter = LinkDelayMeter();
     measure();
   }
 
@@ -76,10 +84,8 @@ class LinkClock implements ConsoleClock {
     _next?.cancel();
   }
 
-  /// Asks several times at once: the clock may be wrong. The delay starts over
-  /// too, because the time that this device slept is not the link's.
+  /// Asks several times at once: the clock may be wrong.
   void measure() {
-    _meter = LinkDelayMeter();
     _soon = _burst;
     _askNow();
   }

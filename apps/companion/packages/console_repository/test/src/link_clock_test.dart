@@ -124,6 +124,24 @@ void main() {
       });
     });
 
+    test('keeps the slow answer that made a command too late', () {
+      inFakeTime((rig) {
+        rig
+          ..link()
+          ..wait(1500);
+        rig.console.delay = 90;
+        rig.wait(1000);
+        rig.console.delay = 10;
+        unawaited(rig.app.send(const Stop()));
+        final before = asked(rig).length;
+        rig.console.answer(const CommandAnswer.refused(CommandReason.tooLate));
+        rig.wait(400);
+
+        expect(asked(rig), hasLength(before + 8));
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 90000));
+      });
+    });
+
     test('does not count the time that the app was away', () {
       inFakeTime((rig) {
         rig.link();
