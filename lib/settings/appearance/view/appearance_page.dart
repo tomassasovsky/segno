@@ -502,8 +502,7 @@ class _WideFirstRow extends StatelessWidget {
 }
 
 /// One Appearance setting: its title, an optional note under it, and its
-/// options side by side. The section with the encoder's focus wears the
-/// sky outline.
+/// options side by side.
 class AppearanceSection extends StatelessWidget {
   /// Creates an [AppearanceSection].
   const new({
