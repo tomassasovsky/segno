@@ -2073,6 +2073,7 @@ static void repitch(le_sampler* d, uint64_t serial, uint32_t origin, int32_t not
 /* Portamento's voice: a held or sustained one, the top note's if it has
  * one. */
 static le_smp_voice* legato_voice(le_sampler* d) {
+  if (vi(d, LE_SMP_GLIDE_MODE) != 2 || d->held_n == 0) return NULL;
   le_smp_voice* found = NULL;
   const int32_t top = d->held_note[d->held_n - 1];
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
@@ -2102,13 +2103,11 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, float v
     held_drop(d, origin);
   }
   const int32_t gmode = vi(d, LE_SMP_GLIDE_MODE);
-  if (gmode == 2 && d->held_n > 0) {
-    le_smp_voice* v = legato_voice(d);
-    if (v != NULL) {
-      repitch(d, v->serial, origin, note);
-      held_push(d, origin, note);
-      return 0;
-    }
+  le_smp_voice* legato = legato_voice(d);
+  if (legato != NULL) {
+    repitch(d, legato->serial, origin, note);
+    held_push(d, origin, note);
+    return 0;
   }
   const int32_t zones = zones_of(d, note, velocity);
   const int glide = gmode == 1 && d->held_n > 0;
@@ -2280,6 +2279,8 @@ int32_t le_sampler_fading(const le_sampler* d) {
 
 int32_t le_sampler_voices_added(const le_sampler* d, int32_t more, int32_t note, float velocity) {
   le_sampler* m = (le_sampler*)d;
+  /* Portamento: it takes the voice that is held, or that of a note before it */
+  if (vi(d, LE_SMP_GLIDE_MODE) == 2 && (more > 0 || legato_voice(m) != NULL)) return 0;
   const uint32_t rng = d->rng; /* choosing the zones may draw from it */
   const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
   const int32_t each = zones_of(m, note, velocity) * sides;
