@@ -19,6 +19,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:performance_repository/src/drive_take.dart';
 import 'package:performance_repository/src/engine_contract.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
+import 'package:performance_repository/src/listening_copies.dart';
 import 'package:performance_repository/src/models/arm_refusal.dart';
 import 'package:performance_repository/src/models/capture_readings.dart';
 import 'package:performance_repository/src/models/capture_summary.dart';
@@ -208,29 +209,55 @@ class PerformanceRepository {
   /// render again or ended, or it got or lost its DAW project. Nobody has to
   /// read the list on a timer.
   ///
-  /// The engine does not say when a render ends, so it is polled, and only
-  /// while someone listens.
+  /// The engine does not say when a render ends, so it is polled.
   Stream<void> get capturesChanged => _capturesChanged.stream;
 
-  late final StreamController<void> _capturesChanged =
-      StreamController<void>.broadcast(
-        onListen: () {
-          if (rendering) unawaited(_watchRender());
-        },
-      );
+  final StreamController<void> _capturesChanged =
+      StreamController<void>.broadcast();
 
   void _notifyCapturesChanged() {
     if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+    _listeningCopies.wake();
   }
+
+  late final ListeningCopies _listeningCopies = ListeningCopies(
+    engine: _engine,
+    takes: listCaptures,
+    folder: listeningDirName,
+    hasCopy: (take) => _listeningCopyOf(take.path, take.parts).isNotEmpty,
+    mayWork: () =>
+        _armedDir == null &&
+        !_armInFlight &&
+        _finalizesInFlight == 0 &&
+        renderProgress.done,
+    hasRoom: (path, bytes) {
+      final free = volumeSpace(path)?.freeBytes;
+      // A platform that cannot answer must not be read as "no space".
+      return free == null ||
+          free - bytes >= minimumFreeBytesToArm + lowDiskThresholdBytes;
+    },
+    onMade: () {
+      if (!_capturesChanged.isClosed) _capturesChanged.add(null);
+    },
+    onFailed: (take, why) =>
+        _warn(take.path, 'has no listening copy: ${why.name}'),
+    poll: _bootRecoveryPollInterval,
+  );
+
+  /// From now on, gives every finished take without a listening copy (SEG-350)
+  /// one, the newest first: the main output at the loudness of other songs,
+  /// which [listeningParts] then answers. The takes stay as they were played.
+  ///
+  /// It works while nothing is recorded, finalized or rendered, also while
+  /// loops play. An [arm] stops it and never waits for it, and it takes no
+  /// space that a new take needs. To call once, after [runBootRecovery].
+  void makeListeningCopies() => _listeningCopies.start();
 
   /// Tells [capturesChanged] once the render in the slot has ended, or has
   /// left the slot to another take's.
   Future<void> _watchRender() async {
     final dir = _renderDir;
-    while (!_disposed &&
-        _capturesChanged.hasListener &&
-        _renderDir == dir &&
-        rendering) {
+    while (!_disposed && _renderDir == dir && rendering) {
       await Future<void>.delayed(_bootRecoveryPollInterval);
     }
     _notifyCapturesChanged();
@@ -466,6 +493,7 @@ class PerformanceRepository {
     if (status == PerformanceCaptureStatus.armed) _lastTake = _armedDir;
     _status = status;
     if (!_statusController.isClosed) _statusController.add(status);
+    _listeningCopies.wake();
   }
 
   /// Sets the capture policy the next [arm] freezes for its take (accepted
@@ -529,6 +557,7 @@ class PerformanceRepository {
     final busy = armBusy;
     if (busy != null) return _refuseArm(PerformanceArmBusyRefusal(busy));
     _armInFlight = true;
+    _listeningCopies.interrupt();
     final finished = Completer<void>();
     _armFinished = finished;
     try {
@@ -543,6 +572,7 @@ class PerformanceRepository {
       _armInFlight = false;
       _armFinished = null;
       finished.complete();
+      _listeningCopies.wake();
     }
   }
 
@@ -1268,7 +1298,10 @@ class PerformanceRepository {
   /// discarded right after its finalize started one) is cancelled first, so
   /// the render slot is free and Capture is not refused for a take that no
   /// longer exists (#1638).
-  Future<void> discardUnfinalized(String directory) async {
+  Future<void> discardUnfinalized(String directory) =>
+      _withFreeFiles(directory, () => _discardNow(directory));
+
+  Future<void> _discardNow(String directory) async {
     if (_renderDir == directory && !renderProgress.done) {
       _engine.renderCancel();
     }
@@ -1788,6 +1821,10 @@ class PerformanceRepository {
     if (slug == null) {
       throw ArgumentError.value(to, 'to', 'not a valid capture name');
     }
+    return await _withFreeFiles(capture.path, () => _renameNow(capture, slug));
+  }
+
+  Future<CaptureSummary> _renameNow(CaptureSummary capture, String slug) async {
     final root = await _exportsRoot();
     final dir = capture.path;
     _checkFinishedAndIdle(root, dir);
@@ -2144,7 +2181,21 @@ class PerformanceRepository {
   /// and with [GuardRefused] when the guard table forbids a bundle write
   /// (a shutdown in flight). Refuses a path that is not a finished take
   /// in the exports root or its recovered area with [ArgumentError].
-  Future<void> deleteCapture(CaptureSummary capture) async {
+  Future<void> deleteCapture(CaptureSummary capture) =>
+      _withFreeFiles(capture.path, () => _deleteNow(capture));
+
+  /// Runs [change] on the take in [dir] once no listening copy is written
+  /// into it.
+  Future<T> _withFreeFiles<T>(String dir, Future<T> Function() change) async {
+    await _listeningCopies.hold(dir);
+    try {
+      return await change();
+    } finally {
+      _listeningCopies.release();
+    }
+  }
+
+  Future<void> _deleteNow(CaptureSummary capture) async {
     final root = await _exportsRoot();
     final dir = capture.path;
     _checkFinishedAndIdle(root, dir);
@@ -2592,6 +2643,7 @@ class PerformanceRepository {
       // Decremented only after renderBegin: the render poll takes over
       // [arm]'s refusal from here with no uncovered gap between the two.
       _finalizesInFlight--;
+      _listeningCopies.wake();
     }
   }
 
@@ -2674,6 +2726,7 @@ class PerformanceRepository {
   bool _beginRender(String dir) {
     if (!_engine.renderBegin(dir).isOk) return false;
     _renderDir = dir;
+    _listeningCopies.interrupt();
     unawaited(_watchRender());
     return true;
   }
@@ -3464,6 +3517,7 @@ class PerformanceRepository {
   /// engine lifecycle are responsible for disarming before disposal.
   void dispose() {
     _disposed = true;
+    _listeningCopies.dispose();
     unawaited(_statusController.close());
     unawaited(_armRefusals.close());
     unawaited(_capturesChanged.close());
