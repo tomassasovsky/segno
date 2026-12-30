@@ -35,6 +35,9 @@ enum TrackNoticeKind {
   /// A fresh capture refused twice (#1146).
   recordRefused,
 
+  /// A Record press with the memory full of loops (SEG-300).
+  memoryFull,
+
   /// An overdub on a reversed track.
   overdubRefused,
 
@@ -109,6 +112,9 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
       ),
       repository.recordRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.recordRefused, channel),
+      ),
+      repository.memoryRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.memoryFull, channel),
       ),
       repository.overdubRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.overdubRefused, channel),

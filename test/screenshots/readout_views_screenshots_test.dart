@@ -360,6 +360,21 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // The dots follow a finger, not only a view the readout was built on
+  // (SEG-340).
+  testWidgets('swiped_to_time', (tester) async {
+    await pump(tester, readout());
+    for (var i = 0; i < 2; i++) {
+      await tester.fling(
+        find.byKey(const Key('readout_views')),
+        const Offset(-200, 0),
+        1500,
+      );
+      await tester.pumpAndSettle();
+    }
+    await shoot(tester, 'swiped_to_time');
+  }, skip: !rendersScreenshots);
+
   testWidgets('setup', (tester) async {
     resetSegnoNavigatorForTest();
     final harness = DestinationHarness();

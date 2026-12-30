@@ -88,12 +88,13 @@ int le_heard_match(le_engine* e, int32_t ch, int32_t l, int32_t slot, int want,
 int le_heard_prepare_capture(le_engine* e, int32_t ch, uint32_t mask,
                              int zero);
 
-/* Whether le_heard_prepare_capture on [t] would REPLACE planes that exist
- * (dropping them is safe against a block still writing them: the table
- * entry goes NULL and the buffer is retired). le_capture_prep_touches_pcm's
- * share for the images (#1146). */
-int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
-                              int zero);
+/* Whether le_heard_prepare_capture on [t] would change a live slot's planes:
+ * replace them, drop them, or add them where there are none. A block that still
+ * uses the slot reads the two one after the other, so it could find one of them
+ * and not the other. le_capture_prep_touches_pcm's share for the images
+ * (#1146). */
+int le_heard_capture_changes(le_engine* e, int32_t ch, uint32_t mask,
+                             int zero);
 
 /* A shadow slot (an overdub's undo layer) for every active lane of [ch]:
  * an image where the lane's live slot holds one (or is being attached),
@@ -103,6 +104,12 @@ int le_heard_capture_replaces(le_engine* e, int32_t ch, uint32_t mask,
  * a standby (already faulted in). */
 uint32_t le_heard_match_shadow(le_engine* e, int32_t ch, int32_t slot,
                                uint32_t standby_mask);
+
+/* The layer in [slot] has come back from the callback. It was given its images
+ * as it was posted, and an Undo since can have made an image live that has none
+ * on a lane: the pass copied nothing there, so the lane's goes, or an Undo to
+ * the layer would play its silence. */
+void le_heard_filed(le_engine* e, int32_t ch, int32_t slot);
 
 /* Installs [pl] and [pr] (fresh mappings of [cap] frames, the clean slot's
  * size) as slot [slot]'s planes, freeing what it held: for a caller that
@@ -164,11 +171,13 @@ int le_lane_slot_buffers(const le_engine* e, int32_t ch, int32_t l,
  * callback, after le_engine_process queues the monitor jobs and before the
  * frame loop. Returns whether any lane holds an image this block (a heard
  * block: le_engine_process mixes it with mix_tracks_frame_heard). Each
- * heard lane's source change is logged at [frame] (LE_PLOG_HEARD_SOURCE). */
+ * heard lane's source change is logged at [frame] (LE_PLOG_HEARD_SOURCE).
+ * [frames] is the callback's length. */
 int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
                          le_fx_par* par, const float* in, int ch_in,
                          uint32_t excluded, const int* mon_has_fx,
-                         const int32_t* mon_fx_count, uint64_t frame);
+                         const int32_t* mon_fx_count, uint64_t frame,
+                         uint32_t frames);
 
 /* Whether track [t] may write its clean take in the coming block, as far as
  * the block's start can tell (le_heard_block_begin). */
@@ -184,9 +193,9 @@ void le_heard_tail_note_write(le_engine* e, int t, uint32_t clock,
  * capturing heard lane records, into its ring. */
 void le_heard_tail_post(le_engine* e, const le_fx_par* par, const float* in,
                         int ch_in, uint32_t excluded);
-/* Callback, at a heard block's start: a pass that stopped writing ends
- * (LE_EVT_HEARD_TAIL), and a published tail adds what is due. */
-void le_heard_tail_block(le_engine* e, int tc);
+/* Callback, at the start of a heard block of [frames]: a pass that stopped
+ * writing ends (LE_EVT_HEARD_TAIL), and a published tail adds what is due. */
+void le_heard_tail_block(le_engine* e, int tc, uint32_t frames);
 /* Control: an LE_EVT_HEARD_TAIL from the event ring. */
 void le_heard_tail_event(le_engine* e, const le_command* evt);
 /* Control, from le_engine_drain_events: maps the inputs' rings, publishes

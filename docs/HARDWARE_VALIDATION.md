@@ -6,7 +6,7 @@ software gate around these is already green (native tests, fuzzer, the appliance
 image build); this is the remaining physical bench work. Check items off as you
 confirm them.
 
-> Context: these were tracked across `docs/PROGRESS.md` ("On-hardware validations
+> Context: these were tracked across `docs/HISTORY.md` ("On-hardware validations
 > still open") and the pedal/LED memory. Collected here so there's one list.
 
 ## 1. Round-trip latency gate (Phase-1 acceptance: ≤ 10 ms)

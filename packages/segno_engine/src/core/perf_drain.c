@@ -1248,23 +1248,29 @@ static int le_pd_settle_held(le_perf_drain* d) {
 static int32_t le_pd_layer_fill(const le_pd_open_layer* w, float* chunk,
                                 int32_t* width) {
   const le_staged_layer* y = &w->entry;
-  const float* own[LE_HEARD_PLANES * LE_MAX_LANES];
+  le_own_view own[LE_HEARD_PLANES * LE_MAX_LANES];
   int32_t per = 0;
+  const float* made = y->own_rate ? y->own_made : NULL;
   for (int32_t l = 0; l < y->lane_count; ++l) {
-    if (!w->heard) {
-      if (y->own_rate) own[per] = y->own->pcm[l];
-      ++per;
-    } else if (y->heard_mask & (1u << l)) {
-      for (int p = 0; p < LE_HEARD_PLANES; ++p, ++per) {
-        if (y->own_rate) own[per] = le_own_plane(y->own, p, l);
+    const int32_t sides =
+        y->heard_mask & (1u << l) ? 1 + LE_HEARD_PLANES : 1;
+    for (int32_t s = 0; s < sides; ++s) {
+      if (w->heard == (s > 0)) {
+        if (y->own_rate) {
+          own[per] = (le_own_view){
+              y->own, s == 0 ? y->own->pcm[l] : le_own_plane(y->own, s - 1, l),
+              made, y->own_map};
+        }
+        ++per;
       }
+      if (made != NULL) made += y->frame_count;
     }
   }
   *width = per;
   int32_t n = LE_PD_LAYER_CHUNK_SAMPLES / per;
   if (n > y->frame_count - w->at) n = y->frame_count - w->at;
   if (y->own_rate) {
-    le_own_read(y->own, own, per, w->at, n, chunk, per);
+    le_own_read(own, per, w->at, n, chunk, per);
     return n;
   }
   int32_t k = 0;

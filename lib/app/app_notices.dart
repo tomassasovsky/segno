@@ -19,6 +19,7 @@ abstract final class AppNoticeId {
   static const recordStartSettings = 'recordStartSettings';
   static const recordingInputRequired = 'recordingInputRequired';
   static const recordRefused = 'recordRefused';
+  static const memoryFull = 'memoryFull';
   static const overdubRefused = 'overdubRefused';
   static const speedRecordRefused = 'speedRecordRefused';
   static const transposeRecordRefused = 'transposeRecordRefused';

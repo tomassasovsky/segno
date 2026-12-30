@@ -120,6 +120,34 @@ static inline int32_t le_lanes_active(const le_track* t) {
   return n;
 }
 
+/* Whether a posted lane-count change has yet to land. Control thread. */
+static inline int le_lane_growth_pending(const le_engine* e) {
+  return e->lane_growth_command >
+         atomic_load_explicit(&((le_engine*)e)->a_commands_published,
+                              memory_order_acquire);
+}
+
+/* The lanes of track [ch] whose buffers a slot needs before the track plays
+ * it: the active ones, or every one while a lane count is on its way, since one
+ * may be joining right now. Control thread. */
+static inline int32_t le_lanes_to_prepare(const le_engine* e, int32_t ch) {
+  return le_lane_growth_pending(e) ? LE_MAX_LANES
+                                   : le_lanes_active(&e->tracks[ch]);
+}
+
+/* The buffer an undo layer for a settled `len`-frame loop needs: the length
+ * rounded up to LE_LAYER_QUANTUM, capped at the recording cap — a 2 s loop's
+ * layer costs ~2 s of floats, not the cap. `len <= 0` (not settled — a pre-arm
+ * posted while the loop is still being recorded) can only be served by the full
+ * cap; le_handle_retired shrinks such a slot back to size once its pass retires
+ * and the real length is known. Control thread. */
+static inline int32_t le_layer_slot_frames(const le_engine* e, int32_t len) {
+  if (len <= 0) return e->max_loop_frames;
+  const int32_t want =
+      ((len + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
+  return want > e->max_loop_frames ? e->max_loop_frames : want;
+}
+
 /* FNV-1a fold of one 32-bit value, byte by byte in little-endian order so the
  * hash is endianness-independent. The primitive under every chain-fingerprint
  * fold (engine_snapshot.c's canonical le_fx_chain_fingerprint, the wet cache's
@@ -188,6 +216,32 @@ static inline le_hist_entry le_hist_kind_entry(int32_t kind, int32_t slot,
  * undo stack; le_publish_undo_depth calls it. The snapshot reads the top
  * entry's seq straight off the stack (le_track_snapshot.history_seq). */
 void le_stamp_history(le_track* t);
+
+/* Takes the [n] entries from [at] on out of [t]'s undo stack, and puts right
+ * how many Peels each Peel that is left has beneath it. Defined in
+ * engine_commands.c, like the next one. */
+void le_undo_remove(le_track* t, int32_t at, int32_t n);
+/* That second half alone, for a stack that comes with a Session. */
+void le_undo_settle_peels(le_track* t);
+
+/* What follows a change to a track's history that control makes on its own
+ * (engine_memory.c gives steps up). Defined in engine_commands.c. */
+
+/* Republishes the depths the host may read (a_undo_depth, a_peel_depth and
+ * a_clear_restore). */
+void le_publish_undo_depth(le_track* t);
+
+/* Lets go of the lanes of a track that holds no take and has none to come back
+ * (#595). */
+void le_track_drop_recoverable_if_dead(le_track* t);
+
+/* Ends every Bounce group that can no longer move whole (#1202). */
+void le_bounce_groups_settle(le_engine* engine);
+
+/* Why a [channel] with a loop takes no overdub: LE_ERR_REVERSED,
+ * LE_ERR_TRANSFORMED (Speed, Transpose, off its span), LE_ERR_CAPACITY (a loop
+ * recorded at another rate that got no buffers, SEG-288), or LE_OK. */
+int32_t le_overdub_refused(le_engine* engine, int32_t channel);
 
 /* How many LAYER entries Peel can still consume (#1164): those above the
  * highest entry that is neither LAYER nor PEEL (the whole stack when there is
@@ -547,6 +601,29 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
   le_audio_rev_bump_keyed(t, key); /* [R1] a_live now names other audio */
 }
 
+/* ---- when a pool slot may be freed (SEG-300, engine_memory.h) ----
+ *
+ * The callback reads a_live as it goes, so a slot that control has just taken
+ * from it can still be in use until the block that runs now ends. Control draws
+ * a ticket after it has taken the slot; le_block_over says whether a block that
+ * began after that has ended. Control thread. */
+static inline uint64_t le_block_ticket(le_engine* e) {
+  return atomic_fetch_add_explicit(&e->a_block_ticket, 1u,
+                                   memory_order_release) + 1u;
+}
+
+static inline int le_block_over(le_engine* e, uint64_t ticket) {
+  return atomic_load_explicit(&e->a_block_ticket_done, memory_order_acquire) >=
+         ticket;
+}
+
+/* Notes that the callback has just lost pool slot [slot] of [ch]: it played it
+ * and plays another one now, or it handed the slot back filled. */
+static inline void le_slot_released(le_engine* e, int32_t ch, int32_t slot) {
+  if (slot < 0 || slot >= LE_POOL_SLOTS) return;
+  e->slot_ticket[ch][slot] = le_block_ticket(e);
+}
+
 /* Publishes [slot] live with its staged image identity (#1143): `id` is the
  * perf.slot_image entry the callback will log when it first mixes the slot —
  * a nonzero staged id from le_stage_source_image, or 0 for a slot whose PCM
@@ -556,9 +633,12 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
  * can never be read for a slot that was published without one. */
 static inline void le_publish_live_image(le_engine* e, le_track* t, int32_t slot,
                                          uint32_t id, int reuse_key) {
+  const int32_t old = load_i32(&t->lanes[0].a_live);
   atomic_store_explicit(&e->perf.slot_image[t - e->tracks][slot], id,
                         memory_order_relaxed);
   le_track_publish_live(t, slot, reuse_key);
+  /* The block that runs now may still play the old one. */
+  if (old != slot) le_slot_released(e, (int32_t)(t - e->tracks), old);
 }
 
 /* Drops every staged image identity of [channel] (#1143). Called by every
@@ -649,8 +729,10 @@ int32_t le_resample_offline(const float* in, int32_t in_stride,
  * (engine_own_rate.c). */
 void le_resample_row(double r, int32_t half, double frac, float* row);
 #ifdef LE_NATIVE_TESTS
-/* Overrides the decoder's MemAvailable reading (bytes; -1 = unknown). */
+/* Overrides the MemAvailable reading (engine_memory.c; bytes, -1 = unknown). */
 extern int64_t (*le_test_mem_available_hook)(void);
+/* Called by le_engine_hold_read once a block is copied (SEG-300). */
+extern void (*le_test_hold_copied_hook)(le_engine* e);
 /* Overrides the decoder's I/O work budget (bytes read plus seeks) when
  * positive, so a test can prove the bound exists. */
 extern int64_t le_test_decode_budget;
@@ -791,6 +873,11 @@ static inline le_lane_spares* le_lane_spares_of(le_engine* e, const le_lane* ln)
   const size_t l = (size_t)(ln - e->tracks[t].lanes);
   return &e->spares[t][l];
 }
+
+/* A zeroed buffer as long as the longest take for lane [ln]: its zero spare
+ * when there is one, else a fresh mapping, of which no page is in memory yet.
+ * NULL on failure. Control thread. Defined in engine_commands.c. */
+float* le_lane_take_zeroed_cap(le_engine* e, le_lane* ln);
 
 /* Frees [buf], a pool buffer the callback may still name (it can be inside a
  * block that loaded it), once the next command this thread posts has

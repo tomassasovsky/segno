@@ -15,6 +15,7 @@ import 'package:instrument_repository/src/models/sound_library.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
+import 'package:instrument_repository/src/sample_warp.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
@@ -30,6 +31,14 @@ Future<Float32List?> _noWavetables(String name) async => null;
 typedef SampleReader = Future<LiveSample?> Function(String place);
 
 Future<LiveSample?> _noSamples(String place) async => null;
+
+/// A zone a sound plays, read: its settings in the engine's order, its
+/// sample, and how the sample follows the tempo.
+typedef _ReadZone = ({
+  List<double> settings,
+  LiveSample sample,
+  InstrumentSampleWarp? warp,
+});
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -324,6 +333,32 @@ class InstrumentRepository {
 
   /// The applied definitions.
   InstrumentsWorkingCopy get workingCopy => _state.workingCopy;
+
+  /// Has the keyboard play instrument [id]; the notes held on the one before
+  /// go on until they are let go. False when [id] is none of
+  /// [InstrumentsState.choices].
+  bool choose(String id) {
+    if (!_state.choices.any((i) => i.id == id)) return false;
+    _state = _state.copyWith(chosenId: () => id);
+    _reconcile();
+    return true;
+  }
+
+  /// Has the keyboard play the first instrument: a session was opened.
+  void chooseFirst() {
+    _state = _state.copyWith(chosenId: () => null);
+    _reconcile();
+  }
+
+  /// Has the keyboard play the instrument [step] places after the one it
+  /// plays, round from the last to the first. False with nothing to change
+  /// to.
+  bool chooseBy(int step) {
+    final choices = _state.choices;
+    if (choices.length < 2) return false;
+    final at = choices.indexOf(_state.chosen!);
+    return choose(choices[(at + step) % choices.length].id);
+  }
 
   /// Drives the engine from [next]. Returns [EngineResult.invalid] for a copy
   /// whose parameters are out of range (nothing changes); otherwise the copy
@@ -734,7 +769,11 @@ class InstrumentRepository {
       }
     }
     final attached = _attachPorts();
-    final compiled = compileRoutes(workingCopy, attached);
+    final compiled = compileRoutes(
+      workingCopy,
+      attached,
+      chosenId: _state.chosen?.id,
+    );
     if (_epoch != 0 && !_listEquals(compiled.routes, _publishedRoutes)) {
       if (_engine.setInstrumentRoutes(compiled.routes).isOk) {
         _publishedRoutes = compiled.routes;
@@ -1094,7 +1133,7 @@ class InstrumentRepository {
     final sentTo = _zonesSent[device]!;
     final missing = <String>{};
     final read = sound == null
-        ? const <(List<double>, LiveSample)>[]
+        ? const <_ReadZone>[]
         : await _readZones(sound, missing);
     // Other zones were asked for meanwhile, or the engine started over.
     if (_disposed || !identical(sentTo[slot], zones)) return;
@@ -1113,46 +1152,51 @@ class InstrumentRepository {
 
   /// The settings and sample of each zone [sound] plays, but for those this
   /// console does not hold, which [missing] is told.
-  Future<List<(List<double>, LiveSample)>> _readZones(
+  Future<List<_ReadZone>> _readZones(
     AbletonSound sound,
     Set<String> missing,
   ) async {
     final table = abletonDevices[sound.device];
-    final read = <(List<double>, LiveSample)>[];
+    final read = <_ReadZone>[];
     for (final zone in sound.zones) {
       final settings = table?.zoneValues(zone);
       if (settings == null) continue;
       final sample = await _sample(zone.place);
-      sample == null ? missing.add(zone.place) : read.add((settings, sample));
+      if (sample == null) {
+        missing.add(zone.place);
+        continue;
+      }
+      read.add((
+        settings: settings,
+        sample: sample,
+        warp: warpOf(zone, sample),
+      ));
     }
     return read;
   }
 
   /// The pads [read] plays, without a sample the engine does not take: it
   /// refuses all of them for one.
-  static List<PadSample> _padSamplesOf(List<(List<double>, LiveSample)> read) =>
-      [
-        for (final (settings, sample) in read)
-          if (PadSample(
-                pad: settings[0].toInt(),
-                // The Drum Sampler's own settings say which part it plays.
-                start: settings.length > 1 ? settings[1] : 0,
-                end: settings.length > 2 ? settings[2] : 0,
-                int16: sample.int16,
-                float32: sample.float32,
-                channels: sample.channels,
-                sampleRate: sample.sampleRate.round(),
-                markers: sample.markers,
-              )
-              case final pad when pad.isValid)
-            pad,
-      ];
+  static List<PadSample> _padSamplesOf(List<_ReadZone> read) => [
+    for (final (:settings, :sample, warp: _) in read)
+      if (PadSample(
+            pad: settings[0].toInt(),
+            // The Drum Sampler's own settings say which part it plays.
+            start: settings.length > 1 ? settings[1] : 0,
+            end: settings.length > 2 ? settings[2] : 0,
+            int16: sample.int16,
+            float32: sample.float32,
+            channels: sample.channels,
+            sampleRate: sample.sampleRate.round(),
+            markers: sample.markers,
+          )
+          case final pad when pad.isValid)
+        pad,
+  ];
 
   /// The zones [read] plays, as [_padSamplesOf].
-  static List<InstrumentSampleZone> _zoneSamplesOf(
-    List<(List<double>, LiveSample)> read,
-  ) => [
-    for (final (settings, sample) in read)
+  static List<InstrumentSampleZone> _zoneSamplesOf(List<_ReadZone> read) => [
+    for (final (:settings, :sample, :warp) in read)
       if (InstrumentSampleZone(
             settings: settings,
             int16: sample.int16,
@@ -1160,6 +1204,7 @@ class InstrumentRepository {
             channels: sample.channels,
             sampleRate: sample.sampleRate,
             markers: sample.markers,
+            warp: warp,
           )
           case final zone when zone.isValid)
         zone,
@@ -1205,7 +1250,7 @@ class InstrumentRepository {
   Future<RackLoad> _readPart(RackPart part, Set<String> missing) async {
     final sound = part.chain?.sound;
     final read = sound == null
-        ? const <(List<double>, LiveSample)>[]
+        ? const <_ReadZone>[]
         : await _readZones(sound, missing);
     final pads = _padDevices.contains(abletonDevices[sound?.device]?.engine);
     final tables = <Float32List>[];

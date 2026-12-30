@@ -144,6 +144,12 @@ static int timing_track_gate(le_engine* e, int channel, int gate) {
 
 static int g_failures = 0;
 
+/* What the suite is told about the machine's free memory: that it is not known.
+ * So how much a machine has never decides whether a step is given up
+ * (engine_memory.h). A test of that sets le_test_mem_available_hook, and sets
+ * it back to this. */
+static int64_t test_mem_unknown(void) { return -1; }
+
 #ifdef LE_NATIVE_TESTS
 static int g_process_after_clear_posted;
 static int g_process_record_image_staged;
@@ -11510,9 +11516,10 @@ static const char* perf_test_dir(void) {
   return dir;
 }
 
-/* The exports performance_repository makes of every settled track for the arm
- * and disarm snapshots, before le_perf_arm and le_perf_disarm. */
-static void export_settled_tracks_for_test(le_engine* e) {
+/* What performance_repository says of every settled track, whose loop it has
+ * written with the arm or disarm snapshot, before le_perf_arm and
+ * le_perf_disarm. */
+static void note_settled_tracks_for_test(le_engine* e) {
   if (e == NULL) return;
   for (int32_t c = 0; c < e->track_count; ++c) {
     le_track* t = &e->tracks[c];
@@ -11522,9 +11529,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
         load_i32(&t->a_layer_in_flight) || len <= 0) {
       continue;
     }
-    float* pcm = malloc((size_t)len * sizeof(float));
-    if (pcm != NULL) le_engine_export_track_lane(e, c, 0, pcm, len);
-    free(pcm);
+    CHECK(le_perf_note_loop(e, c, le_engine_track_audio_rev(e, c)) == LE_OK);
   }
 }
 
@@ -11533,7 +11538,7 @@ static void export_settled_tracks_for_test(le_engine* e) {
  * zero take id). The suite's captures predate the target struct (#1198); the
  * tests of the struct itself call le_perf_arm directly. */
 static int32_t perf_arm_dir(le_engine* e, const char* dir) {
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   le_perf_target target;
   memset(&target, 0, sizeof(target));
   target.capture_dir = dir;
@@ -15873,7 +15878,7 @@ static void test_perf_layer_persists_through_pool_eviction(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK); /* blocks: final flush + join */
 
   char sidecar_path[600];
@@ -15964,7 +15969,7 @@ static void test_perf_layer_persists_through_clear_during_dub(void) {
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -16228,7 +16233,7 @@ static void test_perf_layer_persists_burst_of_two_in_one_drain(void) {
   CHECK(atomic_load_explicit(&e->a_perf_layer_overruns, memory_order_relaxed) ==
         0u);
 
-  export_settled_tracks_for_test(e);
+  note_settled_tracks_for_test(e);
   CHECK(le_perf_disarm(e) == LE_OK);
 
   char sidecar_path[600];
@@ -21832,6 +21837,50 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   le_engine_destroy(e);
 }
 
+static void test_record_with_other_effects_waits_for_publication(void) {
+  printf("test_record_with_other_effects_waits_for_publication\n");
+  /* A take keeps its sound with effects in two planes, left and right (#1713).
+   * A press with another effects setting adds the two to the live slot, or
+   * drops them, one after the other, and a block that is running could find one
+   * and not the other. So the press waits for the block that empties the track,
+   * or that starts a take on it, as one that replaces them does. */
+  if (le_test_heard_force) return; /* no press changes them then */
+  for (int had = 0; had <= 1; ++had) {
+    for (int via = 0; via <= 2; ++via) { /* a Clear, an Undo, a first Record */
+      le_engine* e = le_engine_create();
+      CHECK(le_engine_configure(e, 48000, 1, 2, 4800) == LE_OK);
+      const le_record_image was = {.revision = 1, .lane_mask = 1,
+                                   .gain = {1.0f}, .heard_mask = (uint32_t)had};
+      const le_record_image other = {.revision = 2, .lane_mask = 1,
+                                     .gain = {1.0f}, .heard_mask = !had};
+      float out[2 * LOOP_N];
+      CHECK(le_engine_record_with_image(e, 0, &was) == LE_OK);
+      if (via < 2) {
+        process_const(e, .5f, LOOP_N, out);
+        CHECK(le_engine_record(e, 0) == LE_OK);
+        drain(e);
+        CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+        CHECK((via == 0 ? le_engine_clear(e, 0) : le_engine_undo(e, 0)) == LE_OK);
+      }
+      const int32_t live = load_i32(&e->tracks[0].lanes[0].a_live);
+      float *l = NULL, *r = NULL, *l2 = NULL, *r2 = NULL;
+      CHECK(le_heard_planes(e, 0, 0, live, &l, &r) == had);
+      const uint64_t posted = e->commands_posted;
+      CHECK(le_engine_record_with_image(e, 0, &other) == LE_ERR_NOT_READY);
+      CHECK(e->commands_posted == posted);
+      CHECK(le_heard_planes(e, 0, 0, live, &l2, &r2) == had);
+      CHECK(l2 == l && r2 == r);
+      drain(e); /* that block is over */
+      if (via < 2) CHECK(le_engine_record_with_image(e, 0, &other) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+      CHECK(le_heard_planes(e, 0, 0, load_i32(&e->tracks[0].lanes[0].a_live),
+                            &l, &r) == (via < 2 ? !had : had));
+      le_engine_destroy(e);
+    }
+  }
+}
+
 /* SEG-52: two empty tracks waiting on one count-in. The commit starts the
  * first, then the second start empties it again (close_active_capture) on the
  * same frame, with no command on that track to ticket. Record on it inside
@@ -27432,7 +27481,7 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
 
   /* Export both settled lanes for the disarm snapshot — bit-identical to
    * the engine's own buffers, exactly what performance_repository's real
-   * _captureSettledLanes does at disarm. Track 1's image is loop-position-
+   * _writeSettledLoops does at disarm. Track 1's image is loop-position-
    * indexed against the running master: [0, 0.3, 0.3, 0]. */
   float lane0[8] = {0};
   float lane1[8] = {0};
@@ -28383,7 +28432,7 @@ static void run_perf_render_golden_master_parity(int follow,
 
   /* Export the settled lane for the disarm-snapshot's pcmRef — bit-identical
    * to what the engine actually holds, exactly what performance_repository's
-   * real _captureSettledLanes does at disarm. */
+   * real _writeSettledLoops does at disarm. */
   float exported[8];
   const int32_t exported_n = le_engine_export_track_lane(e, 0, 0, exported, 8);
   CHECK(exported_n == loop_len);
@@ -39683,6 +39732,210 @@ static void test_whole_track_prints_after_a_part_loses_its_effect(void) {
   le_engine_destroy(e);
 }
 
+/* An edit that changes every part of a track at once withdraws the parts' old
+ * prints (SEG-312). Left published, they counted as ready: every tick started
+ * a job for the track's print, which took what the copies of the recordings
+ * had left of the tick's budget and was then refused, so the parts after the
+ * first never got their print. The parts are long enough for their copies to
+ * take several ticks, and a render lands between two ticks, which frees the
+ * first job slot for the track's job. */
+static void test_whole_track_prints_after_every_part_changes(void) {
+  printf("test_whole_track_prints_after_every_part_changes\n");
+  enum { PARTS = 4 };
+  const int32_t len = LE_CACHE_COPY_TICK_FRAMES + 100000;
+  float* take = (float*)malloc((size_t)len * sizeof(float));
+  for (int32_t i = 0; i < len; ++i) take[i] = 0.4f;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, len + 1000) == LE_OK);
+  CHECK(le_engine_set_lane_count(e, 0, PARTS) == LE_OK);
+  drain(e);
+  for (int l = 0; l < PARTS; ++l) {
+    CHECK(le_engine_import_track_lane(e, 0, l, take, len) == LE_OK);
+  }
+  CHECK(le_engine_commit_session(e, len, 0) == LE_OK);
+  free(take);
+  for (int l = 0; l < PARTS; ++l) {
+    CHECK(le_engine_set_lane_fx(e, 0, l, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, l, 1, 1) == LE_OK); /* Pre */
+  }
+  CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK); /* Pre */
+  drain(e);
+  for (int edit = 0; edit < 2; ++edit) {
+    if (edit == 1) {
+      for (int l = 0; l < PARTS; ++l) {
+        CHECK(le_engine_set_lane_volume(e, 0, l, 0.5f) == LE_OK);
+      }
+      drain(e);
+      le_lane_cache_info part;
+      for (int l = 0; l < PARTS; ++l) {
+        le_engine_get_lane_cache(e, 0, l, &part);
+        CHECK(part.entry_frames == 0); /* withdrawn */
+      }
+    }
+    le_lane_cache_info info;
+    le_engine_get_track_cache(e, 0, &info); /* the new keys, settling */
+    pump_frames(e, 0.0f, CACHE_SETTLE);
+    /* The worker runs at low priority, so on a busy machine the five prints
+     * can take many seconds. Only a failure waits the whole minute. */
+    for (int k = 0; k < 1200; ++k) {
+      le_engine_get_track_cache(e, 0, &info);
+      if (info.state == LE_CACHE_CACHED) break;
+      test_sleep_ms(50);
+    }
+    CHECK(info.state == LE_CACHE_CACHED);
+    CHECK(info.renders == edit + 1);
+    for (int l = 0; l < PARTS; ++l) {
+      CHECK(cache_renders(e, 0, l) == edit + 1);
+    }
+  }
+  le_engine_destroy(e);
+}
+
+/* A part whose only entry stands in for a plugin that could not be loaded
+ * (LE_FX_NONE) counts as a part without effects: the track's print is made
+ * from its recording, and plays however long ago that entry went on
+ * (SEG-312). [muted] keeps the part out of the sound, where it must not hold
+ * the print back either; [had_print] gives it an effect with a print first,
+ * which is withdrawn. */
+static void wt_check_placeholder_part(int muted, int had_print) {
+  static float out[2 * 64];
+  const float want = tanhf(tanhf(0.4f) + (muted ? 0.0f : 0.4f));
+  le_engine* e = wt_engine_two_parts(0.4f, LE_CACHE_DEFAULT_CAP_BYTES);
+  for (int l = 0; l < 2; ++l) {
+    if (l == 1 && !had_print) continue;
+    CHECK(le_engine_set_lane_fx(e, 0, l, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 0, l, 1, 1) == LE_OK); /* Pre */
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 0, 0.0f) == LE_OK);
+    CHECK(le_engine_set_lane_fx_param(e, 0, l, 0, 1, 1.0f) == LE_OK);
+  }
+  CHECK(le_engine_set_lane_mute(e, 0, 1, muted) == LE_OK);
+  drain(e);
+  for (int n = 0; n < 3 * WT_LOOP; n += 256) {
+    wt_tick(e);
+    wt_pump(e, 256, out);
+  }
+  le_lane_cache_info part;
+  le_engine_get_lane_cache(e, 0, 1, &part);
+  CHECK((part.state == LE_CACHE_CACHED) == had_print);
+  CHECK(le_engine_set_lane_fx(e, 0, 1, 0, LE_FX_NONE) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 0, 1, 1, 1) == LE_OK);
+  drain(e);
+  for (int n = 0; n < 3 * WT_LOOP; n += 256) { /* laps before the track's */
+    wt_tick(e);
+    wt_pump(e, 256, out);
+  }
+  CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK); /* Pre */
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 0, 0.0f) == LE_OK);
+  CHECK(le_engine_set_track_fx_param(e, 0, 0, 1, 1.0f) == LE_OK);
+  drain(e);
+  CHECK(wt_wait_engaged(e, out));
+  CHECK(fabsf(out[2 * 31] - want) < 1e-3f);
+  le_engine_destroy(e);
+}
+
+static void test_whole_track_prints_with_a_missing_plugin(void) {
+  printf("test_whole_track_prints_with_a_missing_plugin\n");
+  for (int muted = 0; muted < 2; ++muted) {
+    for (int had_print = 0; had_print < 2; ++had_print) {
+      wt_check_placeholder_part(muted, had_print);
+    }
+  }
+}
+
+/* A plugin that comes and goes before the chain it joined was printed: the
+ * chain without it is printed then, though its key is the one it had before
+ * the lane gave up (SEG-312). The same for the whole track's chain. The type
+ * is stored directly, as in test_cache_plugin_chain_excluded. */
+static void test_cache_plugin_removed_prints_again(void) {
+  printf("test_cache_plugin_removed_prints_again\n");
+  for (int track = 0; track < 2; ++track) {
+    le_engine* e = cache_engine(LE_CACHE_DEFAULT_CAP_BYTES);
+    cache_record_loop(e, CACHE_LOOP, 0.5f);
+    le_lane_cache_info info;
+    le_lane* ln = &e->tracks[0].lanes[0];
+    le_fx_bus* bus = &e->tracks[0].bus;
+    _Atomic int32_t* type = track ? bus->a_fx_type : ln->a_fx_type;
+    for (int step = 0; step < 3; ++step) {
+      const int count = step == 1 ? 2 : 1; /* step 1: the plugin is on */
+      if (step == 0) {
+        CHECK((track ? le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE)
+                     : le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE)) ==
+              LE_OK);
+      } else if (step == 1) {
+        store_i32(&type[1], LE_FX_PLUGIN);
+      }
+      CHECK((track ? le_engine_set_track_fx_count(e, 0, count, count)
+                   : le_engine_set_lane_fx_count(e, 0, 0, count, count)) ==
+            LE_OK);
+      pump_frames(e, 0.0f, 64);
+      if (track) {
+        le_engine_get_track_cache(e, 0, &info);
+      } else {
+        le_engine_get_lane_cache(e, 0, 0, &info);
+      }
+      CHECK((info.state == LE_CACHE_GAVE_UP) == (step == 1));
+      CHECK(info.renders == 0);
+    }
+    pump_frames(e, 0.0f, CACHE_SETTLE);
+    for (int k = 0; k < 3000 && info.state != LE_CACHE_CACHED; ++k) {
+      if (track) {
+        le_engine_get_track_cache(e, 0, &info);
+      } else {
+        le_engine_get_lane_cache(e, 0, 0, &info);
+      }
+      test_sleep_ms(1);
+    }
+    CHECK(info.state == LE_CACHE_CACHED);
+    le_engine_destroy(e);
+  }
+}
+
+/* An effect put back after its print was freed waits the settle window before
+ * it is rendered, as any edit does (SEG-312). The track's chain frees its
+ * print when it is emptied, a lane's keeps it until the memory is needed. */
+static void test_cache_returning_effect_settles(void) {
+  printf("test_cache_returning_effect_settles\n");
+  for (int track = 0; track < 2; ++track) {
+    le_engine* e = cache_engine(LE_CACHE_DEFAULT_CAP_BYTES);
+    cache_record_loop(e, CACHE_LOOP, 0.5f);
+    le_lane_cache_info info;
+    for (int step = 0; step < 3; ++step) {
+      const int count = step == 1 ? 0 : 1; /* on, off, on again */
+      if (step == 0) {
+        CHECK((track ? le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE)
+                     : le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE)) ==
+              LE_OK);
+      }
+      CHECK((track ? le_engine_set_track_fx_count(e, 0, count, count)
+                   : le_engine_set_lane_fx_count(e, 0, 0, count, count)) ==
+            LE_OK);
+      for (int wait = 0; wait < 2; ++wait) {
+        pump_frames(e, 0.0f, wait ? CACHE_SETTLE : 64);
+        for (int k = 0; k < 3000; ++k) {
+          if (track) {
+            le_engine_get_track_cache(e, 0, &info);
+          } else {
+            le_engine_get_lane_cache(e, 0, 0, &info);
+          }
+          if (!wait || count == 0 || info.state == LE_CACHE_CACHED) break;
+          test_sleep_ms(1);
+        }
+        CHECK(info.state == (wait && count ? LE_CACHE_CACHED : LE_CACHE_LIVE));
+      }
+      if (step == 1) {
+        CHECK(le_engine_set_fx_cache_cap(e, 1) == LE_OK);
+        CHECK(le_engine_fx_cache_used_bytes(e) == 0);
+        CHECK(le_engine_set_fx_cache_cap(e, LE_CACHE_DEFAULT_CAP_BYTES) ==
+              LE_OK);
+      }
+    }
+    CHECK(info.renders == 2);
+    le_engine_destroy(e);
+  }
+}
+
 /* The loop-top step a print makes when its chain went in part way through
  * a lap (#1620). Twins as in the parity sweep, but the loop is a 220 Hz sine
  * (a constant hides a modulated read), the chain (one slot of [type], at
@@ -40214,6 +40467,224 @@ static void test_cache_eviction_lru_and_recover(void) {
   CHECK(cache_wait_state(a, 0, 0, LE_CACHE_CACHED, 3000));
   CHECK(cache_wait_state(a, 1, 0, LE_CACHE_CACHED, 3000));
   le_engine_destroy(a);
+}
+
+/* Long enough for the settle window and the renders to fit in one lap: a
+ * print plays only when it is ready by the end of the lap its chain began
+ * in (le_run_matches_print). */
+#define CACHE_OVER_LOOP 48000
+#define CACHE_OVER_FLOAT (CACHE_OVER_LOOP * (int64_t)sizeof(float))
+
+/* An engine that plays a CACHE_OVER_LOOP loop on [parts] lanes of each of
+ * [tracks] tracks, without effects, and a cap of [cap] floats for each frame
+ * of the loop. A print holds 2; its job takes 3 for a lane, 4 for a track. */
+static le_engine* cache_over_engine(int tracks, int parts, int cap) {
+  float* take = (float*)malloc((size_t)CACHE_OVER_FLOAT);
+  for (int32_t i = 0; i < CACHE_OVER_LOOP; ++i) take[i] = 0.4f;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, CACHE_OVER_LOOP + 1000) == LE_OK);
+  CHECK(le_engine_set_fx_cache_cap(e, cap * CACHE_OVER_FLOAT) == LE_OK);
+  for (int t = 0; t < tracks; ++t) {
+    CHECK(le_engine_set_lane_count(e, t, parts) == LE_OK);
+    drain(e);
+    for (int l = 0; l < parts; ++l) {
+      CHECK(le_engine_import_track_lane(e, t, l, take, CACHE_OVER_LOOP) ==
+            LE_OK);
+    }
+  }
+  CHECK(le_engine_commit_session(e, CACHE_OVER_LOOP, 0) == LE_OK);
+  for (int t = 0; t < tracks; ++t) CHECK(le_engine_play(e, t) == LE_OK);
+  drain(e);
+  free(take);
+  return e;
+}
+
+static void cache_over_drive(le_engine* e, int t, int l) {
+  CHECK(le_engine_set_lane_fx(e, t, l, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, t, l, 1, 1) == LE_OK); /* Pre */
+}
+
+/* Whether a render is in progress on any track. A poll, like every read. */
+static int cache_over_rendering(le_engine* e) {
+  le_lane_cache_info info;
+  int busy = 0;
+  for (int t = 0; t < 2; ++t) {
+    for (int l = 0; l < LE_MAX_LANES; ++l) {
+      le_engine_get_lane_cache(e, t, l, &info);
+      busy |= info.state == LE_CACHE_RENDERING;
+    }
+    le_engine_get_track_cache(e, t, &info);
+    busy |= info.state == LE_CACHE_RENDERING;
+    le_engine_get_transpose_cache(e, t, &info);
+    busy |= info.state == LE_CACHE_RENDERING;
+  }
+  return busy;
+}
+
+/* Plays [laps] laps with a poll every 1024 frames, each after the renders in
+ * progress have landed, so the worker's speed does not matter. Counts the
+ * lanes of track 0 that play a print and the prints rendered for them. An
+ * engine that never stops rendering ends the wait after a minute. */
+static void cache_over_play(le_engine* e, int laps, int* playing,
+                            int* renders) {
+  int wait_ms = 60000;
+  for (int k = 0; k < laps * CACHE_OVER_LOOP; k += 1024) {
+    pump_frames(e, 0.0f, 1024);
+    while (cache_over_rendering(e) && wait_ms > 0) {
+      test_sleep_ms(1);
+      --wait_ms;
+    }
+  }
+  CHECK(wait_ms > 0);
+  *playing = *renders = 0;
+  for (int l = 0; l < LE_MAX_LANES; ++l) {
+    *playing += cache_engaged(e, 0, l);
+    *renders += cache_renders(e, 0, l);
+  }
+}
+
+/* A setup whose prints do not all fit settles: the ones that fit play and
+ * the rest stays live, with no more renders (SEG-313). A print that is no
+ * longer in use makes room for the part that had none. */
+static void test_cache_over_the_cap_settles(void) {
+  printf("test_cache_over_the_cap_settles\n");
+  /* The third job fits beside two prints, the fourth not beside three. */
+  le_engine* e = cache_over_engine(1, 4, 7);
+  for (int l = 0; l < 4; ++l) cache_over_drive(e, 0, l);
+  int playing, renders;
+  cache_over_play(e, 3, &playing, &renders);
+  for (int k = 0; k < 4; ++k) { /* and stays there, lap after lap */
+    CHECK(playing == 3 && renders == 3);
+    CHECK(cache_engaged(e, 0, 3) == 0);
+    cache_over_play(e, 1, &playing, &renders);
+  }
+  /* Part 1's print goes out of use with its chain. */
+  CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_CHORUS) == LE_OK);
+  drain(e);
+  cache_over_play(e, 2, &playing, &renders);
+  CHECK(playing >= 2 && renders == 4);
+  CHECK(cache_engaged(e, 0, 1) == 1 && cache_engaged(e, 0, 2) == 1);
+  CHECK(cache_wait_state(e, 0, 3, LE_CACHE_CACHED, 1));
+  le_engine_destroy(e);
+}
+
+/* A print that lands is in use from that tick on: a part that comes before
+ * it and was waiting for room does not take it (SEG-313). */
+static void test_cache_new_print_is_not_evicted(void) {
+  printf("test_cache_new_print_is_not_evicted\n");
+  /* One job fits, and none beside a print. */
+  le_engine* e = cache_over_engine(1, 2, 4);
+  cache_over_drive(e, 0, 1);
+  drain(e);
+  le_engine_drain_events(e); /* part 2 settles from here */
+  pump_frames(e, 0.0f, 1024);
+  cache_over_drive(e, 0, 0);
+  drain(e);
+  le_engine_drain_events(e); /* and part 1 from here */
+  pump_frames(e, 0.0f, CACHE_SETTLE - 1024);
+  le_engine_drain_events(e); /* part 2's job starts */
+  pump_frames(e, 0.0f, 2048);
+  test_sleep_ms(200); /* the worker is done; no poll has seen it yet */
+  for (int k = 0; k < 20; ++k) {
+    CHECK(cache_wait_state(e, 0, 1, LE_CACHE_CACHED, k == 0 ? 3000 : 1));
+    test_sleep_ms(5);
+  }
+  CHECK(cache_renders(e, 0, 0) == 0 && cache_renders(e, 0, 1) == 1);
+  le_engine_destroy(e);
+}
+
+/* The whole-track prints settle by the same rule: two tracks, and room for
+ * one print and no second job. */
+static void test_cache_track_prints_over_the_cap_settle(void) {
+  printf("test_cache_track_prints_over_the_cap_settle\n");
+  le_engine* e = cache_over_engine(2, 1, 5);
+  for (int t = 0; t < 2; ++t) {
+    CHECK(le_engine_set_track_fx(e, t, 0, LE_FX_DRIVE) == LE_OK);
+    CHECK(le_engine_set_track_fx_count(e, t, 1, 1) == LE_OK); /* Pre */
+  }
+  int playing, renders;
+  le_lane_cache_info info[2];
+  cache_over_play(e, 3, &playing, &renders);
+  for (int k = 0; k < 4; ++k) {
+    for (int t = 0; t < 2; ++t) le_engine_get_track_cache(e, t, &info[t]);
+    CHECK(info[0].renders == 1 && info[0].engaged == 1);
+    CHECK(info[1].renders == 0 && info[1].state == LE_CACHE_LIVE);
+    cache_over_play(e, 1, &playing, &renders);
+  }
+  /* An edit puts the first track's print out of use: the second, which was
+   * waiting, takes its room and keeps it. */
+  CHECK(le_engine_set_track_fx_enabled(e, 0, 0, 0) == LE_OK);
+  drain(e);
+  cache_over_play(e, 3, &playing, &renders);
+  for (int t = 0; t < 2; ++t) le_engine_get_track_cache(e, t, &info[t]);
+  CHECK(info[0].renders == 1 && info[0].state == LE_CACHE_LIVE);
+  CHECK(info[1].renders == 1 && info[1].state == LE_CACHE_CACHED);
+  le_engine_destroy(e);
+}
+
+/* A render that finds no free job slot evicts nothing (SEG-313). */
+static void test_cache_full_queue_evicts_nothing(void) {
+  printf("test_cache_full_queue_evicts_nothing\n");
+  enum { PARTS = 6 }; /* part 1's prints, and one job more than the 4 slots */
+  /* The two prints and four jobs fit; a fifth job does only without the
+   * print that is not in use. */
+  le_engine* e = cache_over_engine(1, PARTS, 17);
+  cache_over_drive(e, 0, 0);
+  int playing, renders;
+  cache_over_play(e, 1, &playing, &renders);
+  CHECK(le_engine_set_lane_fx_enabled(e, 0, 0, 0, 0) == LE_OK);
+  cache_over_play(e, 1, &playing, &renders);
+  CHECK(renders == 2);
+  CHECK(le_engine_fx_cache_used_bytes(e) == 4 * CACHE_OVER_FLOAT);
+  for (int l = 1; l < PARTS; ++l) cache_over_drive(e, 0, l);
+  drain(e);
+  le_engine_drain_events(e); /* the new keys, settling */
+  pump_frames(e, 0.0f, CACHE_SETTLE);
+  le_engine_drain_events(e); /* four jobs start, the fifth has no slot */
+  CHECK(le_engine_fx_cache_used_bytes(e) == (4 + 4 * 3) * CACHE_OVER_FLOAT);
+  le_engine_destroy(e);
+}
+
+/* A Transpose render changes the sound, so it takes the room of a print in
+ * use; the part whose print went plays live from then on (SEG-313). */
+static void test_cache_transpose_render_evicts_a_print_in_use(void) {
+  printf("test_cache_transpose_render_evicts_a_print_in_use\n");
+  le_engine* e = cache_over_engine(2, 1, 3); /* the Transpose job takes 2 */
+  cache_over_drive(e, 0, 0);
+  int playing, renders;
+  cache_over_play(e, 2, &playing, &renders);
+  CHECK(playing == 1 && renders == 1);
+  uint64_t id = 0;
+  CHECK(le_engine_install_transpose(e, 1, 3, &id) == LE_OK);
+  cache_over_play(e, 3, &playing, &renders);
+  le_lane_cache_info info;
+  le_engine_get_transpose_cache(e, 1, &info);
+  CHECK(info.state == LE_CACHE_CACHED && info.renders == 1);
+  CHECK(playing == 0 && renders == 1);
+  /* Back at its own pitch the track no longer needs that render, so the
+   * print may take its room. */
+  CHECK(le_engine_install_transpose(e, 1, 0, &id) == LE_OK);
+  cache_over_play(e, 2, &playing, &renders);
+  CHECK(renders == 2 && cache_wait_state(e, 0, 0, LE_CACHE_CACHED, 1));
+  le_engine_destroy(e);
+}
+
+/* A cleared track's prints go at once: none of them can play again. */
+static void test_cache_cleared_track_drops_its_prints(void) {
+  printf("test_cache_cleared_track_drops_its_prints\n");
+  le_engine* e = cache_over_engine(1, 1, 100);
+  cache_over_drive(e, 0, 0);
+  CHECK(le_engine_set_track_fx(e, 0, 0, LE_FX_DRIVE) == LE_OK);
+  CHECK(le_engine_set_track_fx_count(e, 0, 1, 1) == LE_OK); /* Pre */
+  int playing, renders;
+  cache_over_play(e, 2, &playing, &renders);
+  CHECK(le_engine_fx_cache_used_bytes(e) == 2 * 2 * CACHE_OVER_FLOAT);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  pump_frames(e, 0.0f, 4096);
+  le_engine_drain_events(e);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_EMPTY);
+  CHECK(le_engine_fx_cache_used_bytes(e) == 0);
+  le_engine_destroy(e);
 }
 
 /* Plugin-bearing chains are never cached: the offline render would pass the
@@ -42327,9 +42798,14 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_bounce_group.h"
+#include "test_engine_import_take.h"
+#include "test_engine_memory.h"
+#include "test_engine_hold.h"
 #include "test_engine_image_keys.h"
 #include "test_engine_clock.h"
 #include "test_engine_clock_send.h"
+#include "test_engine_take.h"
+#include "test_engine_memory_ask.h"
 #include "test_engine_take_extra.h"
 #include "test_engine_punch_out.h"
 #include "test_engine_repunch.h"
@@ -42367,6 +42843,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_drum_sampler.h"
 #include "test_engine_instrument_fx.h"
 #include "test_engine_rack.h"
+#include "test_engine_note_timed.h"
 #include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
@@ -42379,6 +42856,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_click_storm.h"
 #include "test_engine_beat_close.h"
 #include "test_engine_own_rate.h"
+#include "test_engine_own_memory.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42441,6 +42919,7 @@ static int shard_init(void) {
 
 int main(void) {
   if (shard_init() != 0) return 2;
+  le_test_mem_available_hook = test_mem_unknown;
   /* #1729: the whole suite with every track chain run as a job (a local
    * tool: run with SEGNO_TRK_JOBS_FORCE=1). */
   if (getenv("SEGNO_TRK_JOBS_FORCE")) {
@@ -42505,18 +42984,28 @@ int main(void) {
   SHARD(test_own_rate_plays_and_edits_as_jobs);
   SHARD(test_own_rate_capture);
   SHARD(test_own_rate_overdub_takes_a_slot);
+  SHARD(test_own_rate_overdubs);
+  SHARD(test_own_rate_overdubs_heard);
+  SHARD(test_own_rate_overdubs_as_jobs);
+  SHARD(test_own_rate_overdub_long_loop);
+  SHARD(test_own_rate_layer_counts_first);
+  SHARD(test_own_rate_overdub_without_marks);
+  SHARD(test_own_rate_overdub_effects_tail);
+  SHARD(test_own_rate_overdub_page_faults);
   SHARD(test_own_rate_lanes);
   SHARD(test_own_rate_lanes_during_an_import);
   SHARD(test_own_rate_overtaken_press);
   SHARD(test_own_rate_heard_attach);
   SHARD(test_own_rate_prints);
   SHARD(test_own_rate_pitch_step_during_a_print);
+  SHARD(test_own_rate_print_of_finished_prints);
   SHARD(test_own_rate_tempo);
   SHARD(test_own_rate_render_and_bounce);
   SHARD(test_own_rate_performance_capture);
   SHARD(test_own_rate_long_layer);
   SHARD(test_own_rate_closed_during_capture);
   SHARD(test_own_rate_random_presses);
+  SHARD(run_own_memory_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
@@ -42538,6 +43027,7 @@ int main(void) {
   SHARD(run_drum_sampler_tests);
   SHARD(run_instrument_fx_tests);
   SHARD(run_instrument_rack_tests);
+  SHARD(run_note_timed_tests);
   SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42714,6 +43204,14 @@ int main(void) {
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   SHARD(run_bounce_group_tests);
+  SHARD(run_import_take_tests);
+  SHARD(run_memory_tests);
+  SHARD(run_hold_tests);
+  SHARD(run_take_tests);
+  SHARD(test_take_first_one_meets_the_end);
+  SHARD(test_take_over_a_loop_meets_the_end);
+  SHARD(run_memory_ask_tests);
+  SHARD(test_memory_random_presses);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -42773,6 +43271,7 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_with_other_effects_waits_for_publication);
   SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
   SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
   SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
@@ -43670,6 +44169,10 @@ int main(void) {
   SHARD(test_cache_cached_matches_live_every_builtin);
   SHARD(test_whole_track_print_stays_live_on_a_short_loop);
   SHARD(test_whole_track_prints_after_a_part_loses_its_effect);
+  SHARD(test_whole_track_prints_after_every_part_changes);
+  SHARD(test_whole_track_prints_with_a_missing_plugin);
+  SHARD(test_cache_plugin_removed_prints_again);
+  SHARD(test_cache_returning_effect_settles);
   SHARD(test_cache_midlap_edit_steps);
   SHARD(test_cache_clock_lfo_prints_only_lap_locked);
   SHARD(test_cache_pitch_kinds_play_live);
@@ -43684,6 +44187,12 @@ int main(void) {
   SHARD(test_cache_invalidation_storm);
   SHARD(test_cache_settle_debounce_gates_render);
   SHARD(test_cache_eviction_lru_and_recover);
+  SHARD(test_cache_over_the_cap_settles);
+  SHARD(test_cache_new_print_is_not_evicted);
+  SHARD(test_cache_track_prints_over_the_cap_settle);
+  SHARD(test_cache_full_queue_evicts_nothing);
+  SHARD(test_cache_transpose_render_evicts_a_print_in_use);
+  SHARD(test_cache_cleared_track_drops_its_prints);
   SHARD(test_cache_plugin_chain_excluded);
   SHARD(test_cache_cap_zero_disables_engaged_lane);
   SHARD(test_cache_copy_refuses_queued_capture);

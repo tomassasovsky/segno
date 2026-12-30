@@ -676,7 +676,7 @@ void main() {
         final effect = BuiltInEffect(type: TrackEffectType.drive);
         expect(
           await repo.arm(
-            chains: PerformanceChains(
+            chains: () => PerformanceChains(
               laneChains: [
                 PerformanceLaneChain(
                   channel: 0,
@@ -934,7 +934,7 @@ void main() {
         final chain = BuiltInEffect(type: TrackEffectType.delay);
 
         await repo.arm(
-          chains: PerformanceChains(
+          chains: () => PerformanceChains(
             laneChains: [
               PerformanceLaneChain(
                 channel: 0,
@@ -1001,7 +1001,7 @@ void main() {
         );
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 0,
@@ -1085,7 +1085,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        names: const PerformanceNames(
+        names: () => const PerformanceNames(
           tracks: {0: ' Rhythm ', 1: '  '},
           inputs: {1: 'Vocal', 0: ''},
         ),
@@ -1116,7 +1116,7 @@ void main() {
         ..seedLane(1, 0, Float32List.fromList([1, 1]));
 
       await repo.arm(
-        chains: PerformanceChains(
+        chains: () => PerformanceChains(
           laneChains: [
             PerformanceLaneChain(
               channel: 1,
@@ -2007,6 +2007,103 @@ void main() {
         expect(loop(manifest.disarmSnapshot!.tracks), [0.75, 0.75]);
       },
     );
+
+    group('while the loops are written, SEG-300:', () {
+      late _PlayedEngine engine;
+      late PerformanceRepository repo;
+
+      setUp(() {
+        engine = _PlayedEngine();
+        repo = PerformanceRepository(
+          guards: GuardRegistry(),
+          engine: engine,
+          exportsRoot: () async => '${tempDir.path}/exports',
+          storageIo: fakeStorageIo,
+          bootId: () => '',
+        );
+      });
+
+      List<double> samplesOf(String dir, PerformanceTrackSnapshot track) =>
+          WavCodec.decodeFloat32(
+            File('$dir/${track.lanes.single.pcmFile}').readAsBytesSync(),
+          ).samples;
+
+      PerformanceArmSnapshot armOf(String dir) =>
+          PerformanceArmSnapshot.fromJson(
+            jsonDecode(File('$dir/arm-snapshot.json').readAsStringSync())
+                as Map<String, dynamic>,
+          );
+
+      test('a track that changes is written again before the take '
+          'starts', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1, 1, 1]))
+          ..seedLane(1, 0, Float32List.fromList([2, 2]))
+          ..onRead = () {
+            engine.seedLane(0, 0, Float32List.fromList([3, 3]));
+          };
+
+        await repo.arm();
+
+        final dir = repo.armedDirectory!;
+        final tracks = armOf(dir).tracks;
+        expect(samplesOf(dir, tracks[0]), [3, 3]);
+        expect(tracks[0].lanes.single.lengthFrames, 2);
+        expect(samplesOf(dir, tracks[1]), [2, 2]);
+        // The engine is told which contents the bundle has.
+        expect(engine.notedLoops, {
+          0: engine.trackAudioRev(0),
+          1: engine.trackAudioRev(1),
+        });
+        expect(engine.holdsLeft, 0);
+      });
+
+      test('the chains and names are those the capture starts with', () async {
+        var name = 'before';
+        var limiter = true;
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..onRead = () {
+            name = 'after';
+            limiter = false;
+          };
+
+        await repo.arm(
+          chains: () => PerformanceChains(limiterEnabled: limiter),
+          names: () => PerformanceNames(tracks: {0: name}),
+        );
+
+        final arm = armOf(repo.armedDirectory!);
+        expect(arm.tracks.single.name, 'after');
+        expect(arm.limiterEnabled, isFalse);
+      });
+
+      test('a track punched in is left to the capture', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..seedLane(1, 0, Float32List.fromList([2, 2]))
+          ..onRead = () => engine.markCapturing(0);
+
+        await repo.arm();
+
+        final tracks = armOf(repo.armedDirectory!).tracks;
+        expect(tracks[0].lanes.single.deferred, isTrue);
+        expect(tracks[1].lanes.single.deferred, isFalse);
+        expect(engine.notedLoops.keys, [1]);
+      });
+
+      test('a loop gone under the read is looked at again', () async {
+        engine
+          ..seedLane(0, 0, Float32List.fromList([1, 1]))
+          ..onRead = () => engine.goneHolds.add(1);
+
+        await repo.arm();
+
+        final dir = repo.armedDirectory!;
+        expect(samplesOf(dir, armOf(dir).tracks.single), [1, 1]);
+        expect(engine.holdsLeft, 0);
+      });
+    });
 
     test('defers a track whose last overdub is still being finished', () async {
       engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
@@ -4681,4 +4778,31 @@ class _SyncAlwaysFails extends FakeStorageIo {
   @override
   void syncDirectory(String path) =>
       throw FileSystemException('sync failed', path);
+}
+
+/// Calls [onRead] once, before the first block of a loop is read.
+class _PlayedEngine extends FakePerformanceEngine {
+  void Function()? onRead;
+
+  @override
+  HeldRead readHeldImage(
+    int hold,
+    int lane, {
+    bool heard = false,
+    int offset = 0,
+    Float32List? into,
+  }) {
+    if (into != null) {
+      final played = onRead;
+      onRead = null;
+      played?.call();
+    }
+    return super.readHeldImage(
+      hold,
+      lane,
+      heard: heard,
+      offset: offset,
+      into: into,
+    );
+  }
 }

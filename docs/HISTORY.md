@@ -1,14 +1,17 @@
-<!-- cspell:words heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
-# Segno — Progress & Roadmap
+<!-- cspell:words lfos heatsinks Omron lofi powf aubio BLEP BLAMP unnormalised Clob Sallen linearised transconductance unmodulated Bandpass Lowpass Metalic Wurli MKII Schroeder Fretless Balafon Glockenspiel Perc halvings Inharmonicity travelled Inharmonics atan Freq bilinearly penv mvol retrigger retriggers unsynced Quantizer autocorrelation tfz unmeasured retriggered isolations filt voicecut Unisono pul Geigerzaehler Bellatine Keystrike Numan uncentred dfit Grimer Tesseract Tesseract's auxenv fdrive fltkey keyscale lfofree minatt noteoff penvd rndpan Bassic Bitgrunge's Catchem Filther's Kaneda Werkstuecktraeger Whley Whley's filt nloop avel fleg unmodulated retunes Basscycle rvol mnoise lr spr ccg Clav restruck restrikes restrike prewarping prewarp Floot Halfstep Gametal Plucks Neurotimbre sqperc unstepped fenv scalings fmdrive oscvol unsmoothed relc colfm rand elwork sidebands rescaling lphp circ nornd Detuned Cardano baselined prewarped unnormalized wavenumbers nulled fmaf mt19937 Cytomic diodeshaper buffershaper sqrt glibc libm expf expm logf sinf cosf sincos sincosf tanf tanhf sinhf atanf cbrt acos sinh cosh tanh twiddles clang Ubuntu denormals opbass tess basscycle -->
+# Segno — what was built before 2026-12-30
 
 <!-- cspell:words hashlib manufacturability unassembled Axicom Mbps raucs multicore smarttune -->
 
-Living status doc for Segno, the live looping appliance (a Raspberry Pi 5
-console). It began as a Flutter desktop loopstation; the original plan is
+Work from before 2026-12-30, newest first, kept to look up why something is
+the way it is. Nothing is added here now. What is open is in the Jira project
+`SEG`; what changed later is in each pull request and its issue; how to build
+and test is in [`BUILDING.md`](BUILDING.md).
+
+Segno began as a Flutter desktop loopstation; the original plan is
 `docs/plan/2026-06-08-feat-flutter-desktop-loopstation-plan.md`. macOS and
 Windows were dropped as targets in #920, so desktop-era entries below are
 history.
-Update this as work lands so any session (human or agent) can resume cold.
 
 Repo: https://github.com/tomassasovsky/segno · branch `master`.
 Sibling repos (#1496): [segno-design](https://github.com/tomassasovsky/segno-design)
@@ -28,19 +31,17 @@ Penpot update they list as owed is dropped. Workflow: **Design source** in
 
 ---
 
-## Active threads
+## Threads open on 2026-12-30
 
-Issues with a live branch. Agents add a row when a thread starts, update it
-when its stage changes, and remove it in the PR that closes the issue or when
-the work is parked (rules in `AGENTS.md`). Stage and gate are copied from the
-Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the row.
+The last copy of the status table that this file held. Jira is current; this
+keeps the notes on what each thread had left.
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-295 | A companion app for phones and tablets (`docs/plan/2026-12-26-feat-companion-app-plan.md`): live control without bending down, words, songs, takes and an editor, over Wi-Fi to the real console. Direction and design approved 2026-12-26. Built as eight stacked draft PRs and one image change; the hardware checks are in the plan | build | needs-hardware | `feat/companion-*` |
 | SEG-306 | Quantize: a recorded loop's notes move onto the beat, per track, with a foot mode (`docs/plan/2026-12-26-feat-quantize-loops-plan.md`, approved 2026-12-26). p1, the sound: approved by ear and merged 2026-12-28 (#2375). p2, a take is corrected in the engine: merged 2026-12-28 (#2407). p5, the setting in the app and in sessions (schema 31): merged 2026-12-28 (#2410). p7, the setting on the Loop page and a track's page: merged 2026-12-29 (#2411). p6, the foot mode with its note marks, from the approved drawing (#2374): in review. p3, overdub passes, waits for SEG-300 Part 1; p4, saved audio, for p3 | build | needs-plan-approval | `feat/quantize-loops-p6` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
-| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. Next is the engine, in four stacked parts | build | needs-hardware | `feat/session-recorded-rate-p1` |
+| SEG-288 | Open a session recorded at another sample rate (`docs/plan/2026-12-25-feat-session-sample-rate-conversion-plan.md`). Its loops stay as recorded and are converted while they play, then play from a converted copy where there is room, so an Open needs no more memory, wait or message. The owner approved the plan on 2026-12-26, and the prototype met its cost limit on the console. The engine comes in four parts: p1 plays such a loop (merged), p2 overdubs it, p3 adds the copies and waits for SEG-300's Part 1, p4 covers Transpose and tempo. The save that was Part 4 is SEG-300's now | build | needs-hardware | `feat/session-recorded-rate-p2` |
 | SEG-246 | What the redesign left out. Solo on a track's board, a pedal's footswitch in its close-up, and Trails, which is one setting for the whole board and replaces Pre and Post per pedal: drawn and approved 2026-12-25, merged. Also merged: a footswitch for a whole track or input, which on a track also turns the effects its take brought. Left: the captions and shortcuts the owner has yet to decide on | plan | needs-plan-approval | `master` |
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 (#2178), p2 (#2179) and the unused code (#2420) merged. Left: the external pedals' detection in cubits, after #2124; the split of the Sound page, after SEG-246; the pedal pages' drafts | plan | needs-plan-approval | `master` |
@@ -51,7 +52,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
 | SEG-273 | The ring flickered: its two data wires, twisted together, disturbed each other. The wires are apart now; the console also speaks only while the ring is quiet, and the ring sends nothing during an update (console firmware 2.12, ring 1.4). Left: both boards updated, and some hours without a flicker | in-review | needs-hardware | `fix/ring-link-crosstalk` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
-| SEG-300 | Loops and Undo steps never fill the RAM (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`): today the kernel ends the app when they do. p1 one rule for free memory, which drops the oldest Undo steps; p2 a save that holds one recording at a time (moved from SEG-288); p3 a take ends where the memory ends. Plan approved 2026-12-26, p1 in build | build | agent-merges | `fix/loop-memory-limit-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -70,9 +70,27 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-319 | A faceplate with both screens and the LED ring screwed to it, so the screen towers leave the base (segno-hardware, stacked on its PR 30). Designed and checked in CAD; waits for the owner's approval, then a countersink test on an offcut and a test print of the ring parts | plan | needs-plan-approval | `feat/faceplate-screw-mounts` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Racks and Live's effects follow `docs/plan/2026-12-25-feat-ableton-racks-effects-plan.md`; R1, reading racks, merged (#2326). R2 and R3, an effect strip after each instrument with Saturator, Delay and Reverb, merged (#2327). R4, instrument racks of one instrument play in the app with their effects, and sessions keep a sound's samples, wavetables and effects (schema 29), merged (#2332). R5, the remaining effects: Channel EQ, Chorus-Ensemble, Phaser-Flanger and Limiter merged (#2336); EQ Eight, Utility, Compressor, Drum Buss, Echo, Redux, Glue Compressor and EQ Three on `feat/ableton-eq-eight-utility` (#2343); Hybrid Reverb on `feat/ableton-hybrid-reverb` (#2347), stacked on it; Overdrive, Pedal, the old Chorus, Auto Pan and Shifter on `feat/ableton-older-effects`, stacked on that. Both Auto Filters (#2351), Multiband Dynamics and Grain Delay (#2354), then drum racks and racks of several instruments on `feat/ableton-rack-chains`, stacked in that order (#2359). Live's Drum Sampler on `feat/ableton-drum-sampler` (#2365), stacked on that, Erosion, Dynamic Tube, Vinyl Distortion and Gate on `feat/ableton-erosion-tube` (#2367), and the older Flanger, Phaser and Redux with Filter Delay on `feat/ableton-older-flanger-phaser`, stacked in that order | build | needs-merge | `feat/ableton-older-flanger-phaser` |
 
 ---
+
+## December 2026 Loops and Undo steps never fill the memory (SEG-300)
+
+- On the console 1 GB always stays free (`LE_MEM_RESERVE_BYTES`). Loops and Undo
+  steps get the rest, about 6 GB. Without a limit they filled the RAM, and the
+  kernel ended the app with every unsaved loop.
+- `core/engine_memory.c` is the one rule. Whatever needs memory the size of a
+  loop asks there first. To make room, buffers that nothing uses go first, then
+  the oldest Undo steps of all tracks, then Redo steps. The loops that play are
+  never touched, and the audio thread does not ask, wait or allocate.
+- A take ends where the memory ends and plays on as a loop
+  (`core/engine_take.c`). A Record that finds no room at all says "The memory is
+  full. Clear a track to record more."
+- A save, and the start and end of a performance recording, read the loops in
+  blocks (`core/engine_hold.c`) and no longer copy them into the app.
+- `src/test/bench/bench_memory_full.sh` fills a small virtual machine. The 1 GB
+  comes from the console's own log
+  (`docs/plan/2026-12-26-fix-loop-memory-limit-plan.md`, "The check on the
+  console").
 
 ## December 2026 With a tempo set, a loop ends on the nearest beat (SEG-321)
 
@@ -723,6 +741,202 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Warped samples and layered zones match Live (SEG-109)
+
+- Simpler's warped samples are checked against Live's renders in 41 cases. 39
+  agree at -34 to -96 dB, most of them below -50. The other two loop
+  with a random pan, which no two renders share.
+- A warped note reads its sample in a line between frames, whatever
+  Interpolation is. A repeat ends at the marker Live's does, and a one-shot's
+  fade ends with the note.
+- Each zone a note plays takes a voice of the sampler's count, in Simpler and
+  Sampler. With one voice a note plays its first zone only, where all of them
+  sounded before. A one-shot has one voice.
+- When there are not voices for every waiting note, the oldest gives way.
+  It used to start late, once another note had ended.
+- Spectral Resonator plays each number of harmonics it is set to: 3 were 2, and
+  206 were 205. Set to follow notes, one at a time, it rings at its own pitch.
+  Settings that draw nothing at random agree with Live's renders at -95 dB or
+  better, until the sound has died away once: Live starts it again at random.
+
+## December 2026 Instruments and their effects run faster (SEG-109)
+
+- On the pedal, the 60 heaviest of Live's presets that play take 11 to 72% of
+  one core on average, 34% over all of them. Before, the highest took 119%.
+  The test plays overlapping chords of four notes, or a drum kit
+  twice every eighth note, in blocks of 64 frames, with the app running. In
+  all but one, 99 blocks of 100 are done within the time a block lasts; that
+  one, Frozen Rings Pad, needs 112%.
+- Wavetable and Drift take a third to a half of what they did, and Meld, EQ
+  Eight, Overdrive, Dynamic Tube and Echo less too. Their sound is the same
+  to the bit in all the presets that play. Several values are worked out at
+  once (`engine_fx_simd.h`), and what a voice's settings come to is worked out
+  when they move, not every frame.
+- An impulse response of ten seconds takes 5.7% of a core, not 13.7%. What is
+  more than 0.3 seconds in is applied in blocks of 8192 frames, spread as the
+  shorter ones are. This one rounds differently: -127 dB or better against
+  what it gave before.
+
+## December 2026 Spectral Resonator after an instrument (SEG-109)
+
+- An instrument's effects include Live's Spectral Resonator: up to 2048 sines a
+  side, tuned as the harmonics of a note, that ring where the sound is loud.
+  It has its decay and damping, shift and stretch, unison, and the Chorus,
+  Wander and Granular modulation.
+- It plays 1536 frames late at every sample rate, its dry sound with it, as
+  Live's does.
+- No note reaches it, so with its pitch set to MIDI it plays what Live's does
+  when no track is chosen there. A preset that rounds its harmonics to a scale
+  does not play.
+- Of the racks Live 12 Suite installs, 739 of the 810 instrument racks play, up
+  from 735.
+- Where Live draws its sines' phases at random, only the level and the spectrum
+  can agree with its renders.
+- On a Mac it takes about 0.2% of real time at its defaults.
+
+## December 2026 An effect's synced LFO follows the song (SEG-109)
+
+- After an instrument, a wave set to a note value stands where the song does:
+  the same bar place gives the same sound each time. This holds for Auto Pan,
+  both Auto Filters, Flanger, both Phasers, Shifter, Echo and Roar, and for the
+  intervals Spectral Time freezes at. Before, a wave kept the tempo and began
+  its cycle when the sound did.
+- It goes on through a loop that starts over, so a wave longer than the loop
+  is not cut short. It goes to the new place when the song jumps, and without a
+  song it counts on at the tempo. One that spins, or that Roar's matrix speeds
+  up, takes its place at a start or a jump and runs freely from there.
+- In a signature of eighths the tempo counts eighths. Instruments, racks and
+  their effects now take that as eighths. Before, they took it as quarters, and
+  their note values lasted half as long as they should.
+- With the tempo cleared, all of them keep the last one there was.
+- The effects' renders match Live's as before or better: a synced Flanger now
+  has no difference, from -57 dB.
+
+## December 2026 Vocoder, Resonators, Corpus and Beat Repeat (SEG-109)
+
+- An instrument's effects include four more of Live's: the Vocoder, with its
+  noise or the sound itself as the carrier; Resonators; Corpus, all seven of
+  its bodies; and Beat Repeat.
+- An effect may follow the song, not only its tempo. Beat Repeat starts at the
+  song's intervals, goes on through a loop that starts over, and without a
+  song counts on at the tempo by itself, where Live's waits for the transport.
+- Of the racks Live 12 Suite installs, 735 of the 810 instrument racks play, up
+  from 723, and 72 of the 90 drum racks, up from 71.
+- A preset does not play when its Vocoder follows another track or a pitch, or
+  its Resonators follow the song's scale. No note reaches Corpus, so its MIDI
+  pitch stays at the lowest and its MIDI gate shut.
+- Checked against Live's renders at 48 kHz. Corpus: -60 to -108 dB in the 23
+  cases without a free-running LFO, up to the first pause. Resonators: -81 to
+  -133 dB once run at the sample rate the test set was made at. Beat Repeat: no
+  difference up to the first pause, where Live waits for sound to return and
+  Segno plays on. The Vocoder: -114 dB or better without its noise, which is
+  random in Live.
+- The times on the pedal are above.
+
+## December 2026 Simpler plays warped samples at the song's tempo (SEG-109)
+
+- A warped sample follows the song's tempo, from its warp markers. Beats plays
+  it in segments, from one onset to the next or over a grid of beats, each at
+  the note's pitch, with its repeat (off, forward, back and forth) and its
+  envelope. Re-Pitch reads it at the tempo's speed, whatever the key.
+- The onsets are those the preset stores, or those in the analysis file kept
+  beside the sample. With neither, a segment lasts a quarter beat.
+- Tones, Texture, Complex and Complex Pro do not play, nor does a warped sample
+  played backward or one in Sampler, so such a preset does not either.
+- Of the 90 drum racks Live 12 Suite installs, 71 play, up from 60.
+- A session keeps the warp among the zone's settings, so its schema is
+  unchanged.
+
+## December 2026 Effects side by side after an instrument (SEG-109)
+
+- A rack plays when its sound goes through effect chains side by side, after its
+  instrument, in a return or within one another. They become returns of a rack,
+  which the engine already had, so its latency lines up and the session schema
+  is unchanged.
+- A rack of note effects with one chain plays in its place. Several side by
+  side do not play yet.
+- Of the racks Live 12 Suite installs, 723 of the 810 instrument racks play, up
+  from 714, and 60 of the 90 drum racks, up from 59.
+- Not yet checked against Live's renders.
+
+## December 2026 Spectral Time after an instrument (SEG-109)
+
+- An instrument's effects include Live's Spectral Time: its freezer, frozen by
+  hand, at each strike or at intervals, and its delay, which plays every band
+  of the sound late by a time of its own. Of the 810 instrument racks Live 12
+  Suite installs, 714 play, up from 701.
+- Checked against Live's renders at 48 kHz, 23 test sounds: 19 at -95 dB or
+  better, one at -88 dB, and three at -72 to -79 dB, where rounding slowly
+  turns the frozen bands.
+- It plays 13 to 107 ms behind the notes, by its Resolution, as Live's does;
+  a rack holds its other chains back to match. A preset can leave the dry sound
+  on time.
+- Intervals in note values start when the sound does, not at the song's place.
+- Once all it holds has long been quiet it waits and starts over with the next
+  sound, so a preset saved frozen holds the first note, not the silence before.
+- A rack's chain stays awake for as long as its effects can still repeat
+  something, 32 seconds with the longest of these delays, not ten.
+- One takes 32 MB, whatever its settings. On the Mac it takes
+  under 0.5% of a core.
+
+## December 2026 Roar after an instrument (SEG-109)
+
+- An instrument's effects include Live's Roar: its twelve curves and nine
+  filters, the six ways to route its stages, the feedback, the compressor, and
+  the two LFOs, the envelope and the noise that move 36 of its settings. Of the
+  810 instrument racks Live 12 Suite installs, 701 play, up from 685, and 59 of
+  its 90 drum racks, up from 57.
+- The most parameters an effect takes went from 96 to 240; Roar has 235.
+- Checked against Live's renders at 48 kHz, 64 test sounds: 47 at -80 dB or
+  better. Three more are once the LFOs start where Live's do: Live starts Roar
+  afresh after a silence, with its LFOs at the song's place, and here they run
+  on. Ten use random numbers, which differ on each run; their levels stay
+  within what those numbers change. In three, a feedback loop or a modulated
+  sample rate turns differences in rounding into an audible one. One, the bit
+  crusher, is at -61 dB: single samples round to the next step.
+- Not played: a Roar whose envelope follows another track, or whose feedback
+  follows the notes of one. No preset that Live installs does either.
+- Its times on the pedal are above.
+
+## December 2026 Racks play Live's Arpeggiator and Note Length (SEG-109)
+
+- A rack's chain also plays its notes through Live's Arpeggiator and Note
+  Length. Of the 810 instrument racks Live 12 Suite installs, 685 play, up from
+  665, and 57 of its 90 drum racks, up from 56.
+- Synced steps fall on the song's beats: the loop's, or before there is one the
+  count-in's, the first take's or the click's. In Free and Song mode, with the
+  transport stopped, or with none of those, the first key starts the beat.
+- Steps and note ends land on their own frame, not on the block's first.
+- Checked against Live's renders at 48 kHz, 50 test racks of one setting each:
+  46 at about -70 dB or better. The Arpeggiator's Random and Random Other pick
+  other keys than Live does. A free rate of 20 ms runs up to one frame a step
+  faster than Live. Live left out the first of the notes in one Note Length
+  test; the others there are at -70 dB.
+- Not played: an Arpeggiator with a groove, one that follows the set's scale, or
+  one that transposes in a scale other than major and minor.
+- The times on the pedal are above.
+
+## December 2026 Racks play Live's note effects (SEG-109)
+
+- A rack's chain plays its notes through Live's Velocity, Random, Pitch, Chord
+  and Scale before its instrument, and MPE Control gives a note the slide and
+  pressure it starts at. Of the 810 instrument racks Live 12 Suite installs,
+  665 play, up from 578, and 56 of its 90 drum racks, up from 50.
+- What comes out of the note effects is played by key. A key struck again while
+  it is held restarts its voice, and the first note to let go ends it. After
+  Scale, and Pitch in Fold and Limit, a key belongs to the last note only.
+- A velocity between two whole numbers stays as it is on its way to the
+  instrument. Analog, Collision, Electric and Tension drop the fraction, and
+  one between two chains' velocity ranges plays the lower chain.
+- Checked against Live's renders at 48 kHz with test racks of one setting each:
+  about -70 dB for every one that is not random. The exception is MPE Control
+  sending pressure to aftertouch, -23 dB on its first note.
+- Random picks other notes than Live does, from the same set.
+- Not played: a Chord with Strum, a Scale that follows
+  the set, chains side by side inside a MIDI rack, and other Max devices.
+- Sessions keep a chain's note effects (schema 32).
+- The times on the pedal are above.
+
 ## December 2026 The older Flanger, Phaser and Redux, and Filter Delay after an instrument (SEG-109)
 
 - Racks play Live's older Flanger, Phaser and Redux, and Filter Delay. Of the
@@ -744,7 +958,7 @@ rules follow the Looper X.
   Phaser is at another place.
 - Auto Pan, the older Auto Filter and Erosion share code with them and play the
   same to the bit as before.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Erosion, Dynamic Tube, Vinyl Distortion and Gate after an instrument (SEG-109)
 
@@ -760,7 +974,7 @@ rules follow the Looper X.
 - Live stops an effect while its input is silent. Here Erosion's sine goes on,
   so after a pause it is at another place in its turn.
 - A rack whose Gate listens to another track does not play.
-- They have not been timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 Live's Drum Sampler plays, with an editor (SEG-109)
 
@@ -775,7 +989,7 @@ rules follow the Looper X.
 - Slide as the modulation's source stays at rest: Segno sends no slide.
 - The editor has a Sample tab and a Filter tab. The effect shows the two
   settings of the type picked.
-- Not timed on the pedal.
+- The times on the pedal are above.
 
 ## December 2026 drum racks and racks of several instruments (SEG-109)
 
@@ -798,7 +1012,7 @@ rules follow the Looper X.
   loud.
 - Sessions keep a rack's chains and returns, and the samples of an effect's
   impulse response (schema 30).
-- A rack's sound has no editor. Large racks have not been timed on the pedal.
+- A rack's sound has no editor. The times on the pedal are above.
 
 ## December 2026 Multiband Dynamics and Grain Delay after an instrument (SEG-109)
 
@@ -812,8 +1026,8 @@ rules follow the Looper X.
   with it. Here they go on, so after a pause a grain starts at another moment.
 - A rack whose Multiband Dynamics listens to another track, or plays what it
   listens to, does not play.
-- They take 0.5% and 0.1% of one core of an M-series Mac. They have not been
-  timed on the pedal.
+- They take 0.5% and 0.1% of one core of an M-series Mac. The times
+  on the pedal are above.
 
 ## December 2026 both Auto Filters after an instrument (SEG-109)
 
@@ -826,11 +1040,10 @@ rules follow the Looper X.
   both go on, so a filter that moves stands somewhere else after a pause.
   Moving filters are checked against reference values instead: -84 dB or
   better, but for DFM presets, a comb preset (-61) and the random waves.
-- While synced, the LFO keeps the tempo but not the place in the song.
 - High quality, an external side chain and the older filter's legacy mode are
   not played, so a rack that uses one does not play.
 - The plain filters take up to 0.3% of one core of an M-series Mac, the
-  circuits up to 1.5%. They have not been timed on the pedal.
+  circuits up to 1.5%. The times on the pedal are above.
 
 ## December 2026 five more of Live's effects after an instrument (SEG-109)
 
@@ -848,7 +1061,7 @@ rules follow the Looper X.
 - Shifter's MIDI pitch mode is not played, so a rack that uses it does not
   play. None of Live's presets does.
 - Pedal takes up to 1.6% of one core of an M-series Mac, 5.6% oversampled;
-  the other four 0.3% or less. They have not been timed on the pedal.
+  the other four 0.3% or less. The times on the pedal are above.
 
 ## December 2026 Hybrid Reverb after an instrument (SEG-109)
 
@@ -865,7 +1078,7 @@ rules follow the Looper X.
   own motion is random, so two renders of Live differ too: there the levels
   agree within 1.5 dB in every octave, 2.6 in Prism.
 - It takes 1.3 to 2.6% of one core of an M-series Mac, 2.8 MB, and what the
-  response needs. It has not been timed on the pedal.
+  response needs. Its times on the pedal are above.
 
 ## December 2026 eight more of Live's effects after an instrument (SEG-109)
 
@@ -887,7 +1100,7 @@ rules follow the Looper X.
 - Three play late and Segno does not make up for it: Redux 64 frames (none
   in Eco), Glue Compressor 32 with oversampling, Compressor its look-ahead.
 - The heaviest, Echo with everything on, takes about 2.4% of one core of an
-  M-series Mac. They have not been timed on the pedal.
+  M-series Mac. The times on the pedal are above.
 
 ## December 2026 four more of Live's effects after an instrument (SEG-109)
 
@@ -900,8 +1113,6 @@ rules follow the Looper X.
   Live's; its two random waves differ in every render of Live's too.
 - Limiter plays 64 to 262 frames late, its look-ahead. Live makes up for that
   against other tracks; Segno does not.
-- A synced Phaser-Flanger follows the tempo, but starts its cycle when the
-  sound starts, not from the bar.
 
 ## December 2026 Live's instrument racks play (SEG-109)
 
@@ -950,8 +1161,8 @@ rules follow the Looper X.
   their targets, the Time target included.
 - The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
   Sampler adds the Selector and a Modulation tab listed by source.
-- A preset that slices or warps its sample, or has more than 128 zones,
-  does not play yet. A zone whose sample Internal does not hold is left
+- A preset that slices its sample, or has more than 128 zones, does not
+  play yet. A zone whose sample Internal does not hold is left
   out, and sent again once a scan copies that sample in.
 - Checked against Live's renders of 42 cases: most match to -60 dB or
   better. Those left are presets whose free-running LFO starts at a
@@ -3001,8 +3212,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 - CI, the app and every package build on Flutter 3.50.0 (Dart 3.14.0):
   `flutter_version: "3.50.x"`, `sdk: ^3.14.0`, `flutter: ^3.50.0`. Locally
-  the 3.50 SDK is `/Users/Tomas/development/flutter-3.50` until the shared
-  `/Users/Tomas/development/flutter` moves to it (How to build / test). The
+  the shared `/Users/Tomas/development/flutter` is on 3.50. The
   appliance's engine moves with them (`flutter-engine-version.inc`, below):
   the bundle's AOT snapshot loads only on its own engine.
 - Material comes from `package:material_ui` (the SDK's
@@ -5295,223 +5505,6 @@ The deeper grip, supported diffuser and open wire slots retain the accepted
 local artifacts and are excluded from this release. Physical fit, wear, pedal
 travel and diffuser bridge anchoring still require validation; #1074 stays
 `autonomy:blocked-verify`. The simulator is illustrative, with no device link.
-
-## How to build / test (environment gotchas — read first)
-
-- **Dart/Flutter tests:** the very_good_cli MCP `test` tool is broken in this
-  env (exit 69, machine-output parser vs Flutter 3.44). Use the Flutter 3.50
-  SDK: `/Users/Tomas/development/flutter-3.50/bin/flutter test`
-  (`/Users/Tomas/development/flutter` is still 3.47, which cannot resolve
-  `sdk: ^3.14.0`; once it moves to 3.50 this path goes back). Codex does not
-  install the former Claude hook that blocked bare CLI test commands.
-- **Screenshot suites** (`test/screenshots/`, tag `screenshots`): no goldens
-  are committed. They render only with `--update-goldens`, into
-  `test/screenshots/goldens/` (ignored), using the SDK's Roboto and every font
-  in the font manifest (`loadScreenshotFonts`, one call per suite), so they
-  render on Linux CI as well as on a Mac. CI's
-  `design` job uploads them as the `screenshots` artifact (a suite that fails
-  to render fails the job). The job also clones segno-design's `docs/design/`
-  (sparse, blobless) next to the checkout, at the commit in
-  `.github/segno-design.sha`; no check reads it at the moment. Compare the
-  PNGs against the approved artifact, when there is one.
-- **Scaffolding:** prefer the Very Good CLI templates for normal packages.
-  The Very Good MCP `create` tool only makes federated method-channel plugins.
-- **The engine is a code asset (#1783).** `segno_engine` is a plain package
-  with a build hook, not a Flutter FFI plugin. `packages/segno_engine/hook/build.dart`
-  runs CMake on `src/CMakeLists.txt` (the one description of the shipped
-  library) whenever Dart code that uses the package is built: `flutter run`,
-  `flutter build`, `flutter test` in the app or any package that depends on
-  it, and the appliance's `flutter assemble`. The bindings are `@Native`
-  externals (`tool/ffigen.dart`), so nothing opens the library, in any
-  isolate. Building needs CMake, clang (or Xcode's compiler) and, on Linux,
-  `libasound2-dev`. The hook sees only the environment variables
-  `hooks_runner` passes (PATH, HOME, TMPDIR, `CCACHE_*` and a few others):
-  `CC`, `CXX`, `CFLAGS` and `SEGNO_ENABLE_PLUGINS` do not reach CMake, so the
-  hook names the compiler and the plugin option itself. The build tree is
-  under `.dart_tool/hooks_runner/shared/segno_engine/build/`.
-  - **macOS:** plugin hosting on; Flutter bundles the library as
-    `segno_engine.framework`.
-  - **Appliance:** plugin hosting off, clang, `Release`; the manifest
-    (`flutter_assets/NativeAssetsManifest.json`) names the library
-    `libsegno_engine.so`, which the Flutter engine `dlopen`s through the
-    loader's path, so `segno-kiosk-launch` puts `/opt/segno/lib` on
-    `LD_LIBRARY_PATH` (ivi-homescreen's run path does not include it).
-- **Segno.vst3** (#1804), the effects as VST3 plugins for a DAW on the dev
-  Mac: `FLUTTER=/Users/Tomas/development/flutter-3.50/bin/flutter bash
-  packages/segno_engine/vst3/install.sh` runs `build.sh`, which renders the
-  editors' pedal faces (#1815, about a minute) and builds it (Release, into
-  `packages/segno_engine/build/vst3`), then installs it in
-  `~/Library/Audio/Plug-Ins/VST3`; `--test` also runs the null test and the
-  binding test against the installed bundle (`test/run_bundle_tests.sh`).
-  Its `CFBundleVersion` is the commit time of the checkout's HEAD, which
-  Segno Transfer compares with the copy it carries (#1829). After a change
-  to the pedal faces, `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  --update-goldens test/vst3_faces/vst3_faces_test.dart` rewrites the layout
-  the editors read. Live finds it on its next plugin scan (start, or
-  Settings > Plug-Ins > Rescan) under Plug-Ins > Segno. Signed ad hoc;
-  Segno Transfer's `build-app.sh` builds it the same way and ships it in
-  the app's `Contents/PlugIns`, to install on request (#1829).
-  `bash packages/segno_engine/vst3/test/run_null_test.sh` builds a separate
-  tree and runs the null test, as CI does on Linux (clang, CMake,
-  `libasound2-dev`).
-- **Native engine tests** (deterministic, no device — the real safety net since
-  the audio thread can't be runtime-tested here):
-  ```sh
-  bash packages/segno_engine/src/test/run_native_tests.sh
-  ```
-  Concurrent native configurations need separate `TMPDIR` directories: the
-  script uses fixed executable names there, so sharing a directory can make
-  builds overwrite another run's binaries.
-
-  The script self-locates (no preceding `cd` needed) and builds/runs the
-  engine core test suite and the MIDI test suite on every desktop OS
-  (`gcc`/`gnu11` by default, overridable via `CC`), plus macOS-only plugin
-  scan/slot native tests against the vendored VST3/CLAP SDKs. Each suite
-  prints "ALL PASSED"; the script exits non-zero on any compile or test
-  failure.
-
-  Since #1771 it compiles each engine TU once per flag set, in parallel and
-  through `ccache` when installed, then runs the test binaries side by side,
-  each in a `TMPDIR` of its own, and prints each one's output when all are
-  done (the failed ones last). `BUILD_JOBS` sets how many run at once (one
-  per CPU). The core suite runs as `SEGNO_CORE_SHARDS` processes (32, on
-  every machine, so every run splits it the same way): each takes every
-  n-th entry of `test_engine_core.c`'s
-  `main` (`SEGNO_TEST_TOTAL_SHARDS`, `SEGNO_TEST_SHARD_INDEX`), so every
-  entry there goes through `SHARD(...)` (the script refuses a bare call)
-  and every test must pass without the ones before it. The engine source
-  list for this script, the benches, the pitch oracle and the test library
-  is `ENGINE_SRC` in `src/test/engine_build.sh`. `NATIVE_TESTS_ONLY` takes
-  a comma-separated list of `races`, `core` and `rest`, and
-  `SEGNO_CORE_PART=k/n` a share of the core shards; CI's ASan job runs as
-  three such parts.
-
-  CI runs the same script in **two more configurations**, both of which must
-  stay green and both of which are worth running locally after touching the
-  engine:
-  ```sh
-  EXTRA_CFLAGS="-fsanitize=address -g" bash packages/segno_engine/src/test/run_native_tests.sh
-  EXTRA_CFLAGS="-DLE_CALLBACK_TELEMETRY=0" bash packages/segno_engine/src/test/run_native_tests.sh
-  ```
-  The second is the callback-telemetry gate (#722) — the escape hatch if the
-  instrument ever perturbs the appliance, so it has to *pass*, not merely
-  compile. Assertions that can only hold with the instrument compiled in are
-  wrapped in `CHECK_TIMING` in `test_engine_core.c`; everything else is asserted
-  in both builds.
-- **Effects matrix (#1547):** every effect kind at 44.1, 48 and 96 kHz and at
-  blocks of 32 to 512 frames, at every factory preset's settings: block
-  invariance (bit-exact), response and envelope against 48 kHz, aliasing and
-  blow-ups. The full run is a bench,
-  `bash packages/segno_engine/src/test/bench/bench_fx_matrix.sh` (about 2.5
-  minutes on an M4 Pro, `--kind NAME` for one kind, `--detail` for every
-  setting's figures); `run_native_tests.sh` runs its `--ci` subset, one
-  setting a kind. At 96 kHz the kinds' filter sections run their 48 kHz
-  designs on alternate samples (`le_rs_phases` in `engine_fx.c`), exact
-  below 24 kHz; at 44.1 kHz they take fitted corrections from
-  `src/core/engine_fx_eq_rate.inc` (the EQ, `tool/eq_rate_fit.py`) and
-  `src/core/engine_fx_rate.inc` (the rest, `tool/rate_fit.py`; one table
-  at a time with `python3 rate_fit.py SHAPE 44100`, numpy and scipy, a
-  few minutes each). The pitch kinds (Octaver, Dual Octaver, Whammy, Smart
-  Tune) instead run their kernel at 48 kHz at every rate, between two
-  Kaiser-windowed sinc resamplers (`fx_octaver_run`). The Transient
-  reads its level's true peak between samples and smooths its gain over
-  0.1 ms, which keeps its folds under -69 dB. What fails today is the
-  `k_known` list in `bench_fx_matrix.c` (the Dual Octaver's envelope and
-  12.8 kHz response at 96 kHz with Octave 2 up, #1884; the Overdrive's
-  alias at 44.1 kHz), each entry with a ceiling: a new failure, or a
-  listed one past its ceiling, fails the run, and in the full run so does a
-  listed one that now passes. The settings come from
-  `src/test/bench/fx_factory_settings.inc`, generated from the catalogue;
-  after a catalogue or module-build change, regenerate it with
-  `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  tool/generate_fx_factory_settings.dart` in `packages/looper_repository`
-  (its test fails until then).
-- **Effects against the reference engine (#1755):**
-  `bash packages/segno_engine/src/test/bench/bench_fx_equiv.sh` builds the
-  effects island twice, from the commit pinned in the script (`REF`) and
-  from the working tree, and runs every kind through both at every factory
-  setting, 44.1 to 96 kHz, 32 and 64 frames, tails included: bit-identical
-  but for the kinds in `k_reordered` (`bench_fx_equiv.c`), which must stay
-  under -120 dBFS. About 4 minutes on an M4 Pro; `--kind NAME`, `--detail`
-  (the first frame that differs), `--ci` (one setting a kind, which
-  `run_native_tests.sh` runs). `FX_EQUIV_OPT=-O3 CC=clang` checks the
-  appliance library's build. A change meant to alter a kind's sound moves
-  `REF` to the commit that makes it, in the same PR. Bit-identity depends on
-  each compiler forming the same fused multiply-adds: a loop of taps
-  rewritten in another shape can make clang split them (#1755), and GCC
-  fuses the other product of `b x - a y` in vector code (`LE_ROUNDED`,
-  `engine_fx_simd.h`).
-- **Regenerate FFI bindings** after touching `src/core/segno_engine_api.h`:
-  ```sh
-  cd packages/segno_engine
-  dart run tool/ffigen.dart
-  ```
-  The configuration is `tool/ffigen.dart` (ffigen's Dart API; its YAML format
-  is deprecated since ffigen 23). ffigen formats the file with the package's
-  own formatter settings, so a regen needs no `dart format` pass and its diff
-  is only what the header changed. Declarations come out sorted by name.
-- **FFI symbol parity — the skew a clean build will not catch.** The `@Native`
-  bindings resolve through `dlsym` at *first call*. A bundle
-  whose bindings name an entry point its `libsegno_engine.so` does not export
-  therefore compiles, packages, installs and launches — then throws
-  `Failed to lookup symbol '...'` on the device, on whatever path reaches it
-  first. That is not theoretical: the appliance threw 137 such exceptions on
-  2026-08-25, across six app starts, off a *periodic* timer -- so it repeated
-  for as long as each run lasted -- from a bundle whose halves came from
-  different trees. Compare the two lists against a built library with:
-  ```sh
-  packages/segno_engine/tool/check_ffi_symbols.sh <path-to-libsegno_engine.so>
-  ```
-  CI's `appliance-bundle` job and the release build run it against the bundle
-  they just built, and `build-arm64-bundle.sh` runs it before the bundle can be
-  deployed or staged for Yocto, so ordinary work should never see it fail. It is worth running by
-  hand after a regen if you are about to hand-stage a bundle. The check is
-  itself tested (`bash packages/segno_engine/tool/test/run_check_ffi_symbols_tests.sh`),
-  including that it **fails closed**: if ffigen's emitted call shape ever drifts
-  out from under the extractor, it aborts rather than quietly checking a subset.
-- **macOS app run/build:** flavor schemes required.
-  `flutter build macos --debug --flavor development -t lib/main_development.dart`
-  Run: `flutter run -d macos --flavor development -t lib/main_development.dart`
-- **Appliance bundle:** `deploy/rpi/build/build-arm64-bundle.sh` builds what
-  the console runs (`build/appliance/bundle`) in an arm64 container, on the
-  Flutter release the image's engine is (`FLUTTER_ENGINE_VERSION` in
-  `deploy/yocto/meta-segno/recipes-graphics/flutter-engine/flutter-engine-version.inc`).
-  There is no `linux/` and no Linux desktop build: the app is built with
-  `flutter assemble` and the engine with its own CMake project, and the
-  console runs it on ivi-homescreen (#1330). macOS is the dev host.
-- **Driving the Network page off the appliance:** Wi-Fi is a Linux-only
-  helper (`segno-wifi-ctl`), so on macOS every path past "no WiFi on this
-  build" is unreachable — including the ones with the most
-  behaviour in them. Add `--dart-define=SEGNO_FAKE_RADIOS=true` to swap in
-  an in-memory stack:
-  ```sh
-  flutter run -d macos --flavor development -t lib/main_development.dart \
-    --dart-define=SEGNO_FAKE_RADIOS=true
-  ```
-  The define is read inside `createWifiClient` **before** its platform test,
-  so every entry point picks it up with no app wiring change. The fake is
-  opinionated rather than empty — it exists to reach the states the mockups
-  draw, with deliberate delays so in-flight spinners and banners are visible.
-  Failure is reachable on purpose: `segno123` is the only passphrase that
-  joins. **Off by default**, so a shipped build can never
-  present invented networks as real ones; the factory tests assert the flag
-  from both sides, so the branch is covered by the ordinary CI run.
-- **Seeing what the pedal shows:** every change of the pedal's lights is a
-  `pedal frame:` line in the app's journal (`ssh root@<console> journalctl
-  -u segno.service | grep 'pedal frame'`): the mode, the ring colour and each
-  lit switch with its colour, at most 20 lines a second (#1957).
-- **Seeing what the console's screens draw:** `ssh root@<console>
-  segno-capture` prints one PNG path per screen under `/data/capture`; copy
-  them with `scp 'root@<console>:/data/capture/*.png' .`. It is Flutter's
-  rendered frame, not the HDMI scanout. Details in
-  [`docs/RUNNING_ON_RPI.md`](RUNNING_ON_RPI.md#screen-capture) (#1555).
-- **Appliance helper suites** (shell, no device): every
-  `deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_*_tests.sh`,
-  as the `appliance-shell-tests` CI job runs them. Bluetooth was retired (#1199): the
-  image ships no BlueZ, and the pairings an earlier image kept stay on
-  `/data/bluetooth` for a fallback to the previous slot.
-
----
 
 ## Architecture (VGV layered monorepo)
 

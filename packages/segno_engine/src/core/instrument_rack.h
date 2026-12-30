@@ -18,6 +18,8 @@
 #include <stdint.h>
 
 #include "instrument_devices.h"
+#include "instrument_fx.h"
+#include "instrument_note_timed.h"
 #include "segno_engine_api.h"
 
 #ifdef __cplusplus
@@ -40,6 +42,7 @@ typedef struct le_rack {
   uint64_t* clock;      /* the engine's count of note starts */
   int32_t voice_limit;
   float tempo;          /* 0: none yet */
+  le_note_time time;    /* where the note effects are in the song */
   /* the pedals, which a set taken later starts with */
   float expression[3];
   uint32_t sustain[LE_RACK_SUSTAIN_MAX];
@@ -58,6 +61,8 @@ int32_t le_rack_set_effects(le_rack* r, int32_t chain, const int32_t* effects, i
                             const float* values, const le_inst_fx_sound* sounds);
 /* The instance of `device` chain `chain` of the set being built plays, or
  * NULL: its samples and tables are handed to it as to a slot's. */
+int32_t le_rack_set_note_effects(le_rack* r, int32_t chain, const int32_t* effects,
+                                 int32_t count, const float* values);
 void* le_rack_chain_device(le_rack* r, int32_t chain, int32_t device);
 /* The audio thread takes the set at its next block; one with no chains plays
  * nothing. */
@@ -74,7 +79,7 @@ float le_rack_default(int32_t p);
 float le_rack_clamp(int32_t p, float v);
 int32_t le_rack_init(le_rack* r, int32_t sample_rate);
 void le_rack_set_values(le_rack* r, const float* values);
-int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, int32_t velocity, int chord);
+int32_t le_rack_note_on(le_rack* r, uint32_t origin, int32_t note, float velocity, int chord);
 void le_rack_note_off(le_rack* r, uint32_t origin);
 int32_t le_rack_sustain(le_rack* r, uint32_t origin, int on);
 void le_rack_expression(le_rack* r, int32_t kind, float value);
@@ -86,6 +91,8 @@ void le_rack_share_clock(le_rack* r, uint64_t* clock);
 uint64_t le_rack_oldest(const le_rack* r, int released);
 int32_t le_rack_fade_oldest(le_rack* r, int released);
 void le_rack_set_tempo(le_rack* r, float bpm);
+/* The song's beat at the next frame rendered, before each block. */
+void le_rack_set_beat(le_rack* r, const le_inst_beat* beat);
 void le_rack_render(le_rack* r, float* left, float* right, int32_t frames);
 int32_t le_rack_active(const le_rack* r);
 int32_t le_rack_fading(const le_rack* r);

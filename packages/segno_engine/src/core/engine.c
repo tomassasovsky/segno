@@ -47,7 +47,10 @@
 #include "engine_internal.h"
 #include "engine_miniaudio.h"
 #include "engine_platform.h"
+#include "engine_hold.h"     /* images a save reads (SEG-300) */
+#include "engine_memory.h"   /* what may be taken (SEG-300) */
 #include "engine_prefault.h" /* the background prefaulter (#900) */
+#include "engine_take.h"     /* how long a take can get (SEG-300) */
 #include "engine_workers.h" /* the effects workers (#1515) */
 #include "engine_private.h"
 #include "engine_clock_send.h" /* le_clock_send_create/_reset/_destroy */
@@ -123,6 +126,7 @@ int le_lane_ensure_slot(le_engine* e, le_lane* ln, int32_t slot,
 void le_free_audio_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
+  if (le_hold_take(e, buf)) return;
   le_rt_free(buf);
 }
 
@@ -167,6 +171,7 @@ void le_collect_retired(le_engine* e, int all) {
 void le_retire_buffer(le_engine* e, float* buf) {
   if (buf == NULL) return;
   le_prefault_forget(e, buf);
+  if (le_hold_take(e, buf)) return;
   if (e->retired_count == LE_RETIRED_MAX) le_collect_retired(e, 0);
   if (e->retired_count == LE_RETIRED_MAX) {
     /* Nothing published since the table filled (no callback is running):
@@ -546,6 +551,7 @@ static int le_engine_reset_material(le_engine* engine,
   le_backing_release(engine, 0);
   /* So was a preview (#1178). */
   le_audition_release(engine);
+  le_hold_drop_all(engine);
   le_own_free_all(engine); /* images at a rate of their own (SEG-288) */
   /* Follow tempo and the recorded tempo are material (#1179 Part 4a). */
   engine->follow_tempo = 0;
@@ -596,7 +602,7 @@ static int le_engine_reset_material(le_engine* engine,
     tr->follow_override = -1;
     store_i32(&tr->a_follow_override, -1);
     store_i32(&tr->a_loop_quantize, -1);
-    tr->quant_on = 0;
+    tr->take_altered = 0;
     tr->pitch_override = -1;
     store_i32(&tr->a_pitch_override, -1);
     store_i32(&tr->a_src_out, 0);
@@ -617,6 +623,9 @@ static int le_engine_reset_material(le_engine* engine,
     store_i32(&tr->a_settled_take_id, 0);
     tr->empty_len = 0;
     tr->clear_restore_slot = -1;
+    memset(engine->slot_ticket[t], 0, sizeof(engine->slot_ticket[t]));
+    engine->empty_ticket[t] = 0;
+    engine->empty_clean[t] = 0;
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       le_lane* ln = &tr->lanes[l];
       /* Free any buffers from a previous configuration. */
@@ -869,6 +878,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
   engine->in_channels = input_channels;
   engine->out_channels = output_channels;
   engine->max_loop_frames = max_loop_frames;
+  le_take_reset(engine);
   engine->fx_delay_frames = sample_rate; /* 1 s of delay line per slot */
 
   /* Backing player (#1200): a buffer queued in the ring dies with it below,
@@ -1624,10 +1634,16 @@ void le_engine_destroy(le_engine* engine) {
   le_heard_tail_free_all(engine); /* #1713 part 3: worker joined */
   le_bounce_abandon_all(engine); /* #1202: no callback will apply them */
   le_prefault_shutdown(engine); /* its jobs name the pool buffers below */
+  le_mem_publish(NULL);         /* its takes write no more (SEG-300) */
   le_analysis_destroy(engine->analysis); /* #1936: joins its worker */
   engine->analysis = NULL;
   le_chords_destroy(engine->chords); /* SEG-85: likewise */
   engine->chords = NULL;
+  le_hold_drop_all(engine);
+  free(engine->holds);
+  engine->holds = NULL;
+  engine->hold_cap = 0;
+  engine->hold_live = 0;
   le_own_free_all(engine); /* SEG-288; a staged layer keeps its image */
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */

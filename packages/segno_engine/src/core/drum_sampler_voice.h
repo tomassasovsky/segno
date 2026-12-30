@@ -95,6 +95,7 @@ typedef struct le_drum_sampler {
   float values[LE_DRUM_SAMPLER_PARAMS]; /* as set */
   float used[LE_DRUM_SAMPLER_PARAMS];   /* as played */
   float volume, pan[2];
+  float slide; /* 0..1 */
   int32_t sustain_n; /* always 0: the pedal holds nothing */
   uint32_t stolen;
   uint32_t noise[2];
@@ -111,7 +112,7 @@ float le_drum_sampler_clamp(int32_t param, float value);
 int32_t le_drum_sampler_init(le_drum_sampler* d, int32_t sample_rate);
 void le_drum_sampler_set_values(le_drum_sampler* d, const float* values);
 int32_t le_drum_sampler_note_on(le_drum_sampler* d, uint32_t origin, int32_t note,
-                                int32_t velocity, int chord);
+                                float velocity, int chord);
 void le_drum_sampler_note_off(le_drum_sampler* d, uint32_t origin);
 int32_t le_drum_sampler_sustain(le_drum_sampler* d, uint32_t origin, int on);
 void le_drum_sampler_expression(le_drum_sampler* d, int32_t kind, float value);
