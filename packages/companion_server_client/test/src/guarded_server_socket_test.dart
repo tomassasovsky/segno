@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:companion_server_client/src/guarded_server_socket.dart';
 import 'package:test/fake.dart';
@@ -12,9 +13,15 @@ class _FakeSocket extends Fake implements Socket {
   final String _host;
   bool isClosed = false;
 
+  /// The device reset it: the system knows no address, but the file is open.
+  bool isReset = false;
+
   @override
-  InternetAddress get remoteAddress =>
-      isClosed ? throw const SocketException.closed() : InternetAddress(_host);
+  InternetAddress get remoteAddress {
+    if (isClosed) throw const SocketException.closed();
+    if (isReset) throw const OSError('Invalid argument', 22);
+    return InternetAddress(_host);
+  }
 
   @override
   void destroy() => isClosed = true;
@@ -49,6 +56,16 @@ class _FakeServerSocket extends Stream<Socket> implements ServerSocket {
     return this;
   }
 }
+
+/// `SO_LINGER` of 0 s: closing the socket resets the connection.
+final _resetOnClose = RawSocketOption(
+  Platform.isMacOS ? 0xffff : 1,
+  Platform.isMacOS ? 0x80 : 13,
+  Int32List.fromList([1, 0]).buffer.asUint8List(),
+);
+
+/// How many files this process has open.
+int _openFiles() => Directory('/dev/fd').listSync(followLinks: false).length;
 
 void main() {
   group(GuardedServerSocket, () {
@@ -100,10 +117,67 @@ void main() {
     });
 
     test('ends a connection that was gone before it was seen', () {
-      under.arriving.add(_FakeSocket('10.0.0.9')..isClosed = true);
+      final closed = _FakeSocket('10.0.0.9')..isClosed = true;
+      final reset = _FakeSocket('10.0.0.9')..isReset = true;
+      under.arriving
+        ..add(closed)
+        ..add(reset);
 
       expect(admitted, isEmpty);
+      expect(reset.isClosed, isTrue);
+      expect(arrive('10.0.0.9', 1), hasLength(1));
     });
+
+    test('ends a connection that was reset later when it makes room', () {
+      final reset = arrive('10.0.0.9', kMaxConnectionsPerAddress).first
+        ..isReset = true;
+
+      expect(arrive('10.0.0.9', 2), hasLength(1));
+      expect(reset.isClosed, isTrue);
+    });
+
+    test('ends a connection that its listener cannot take, and goes on', () {
+      under = _FakeServerSocket();
+      var isBroken = true;
+      GuardedServerSocket(under).listen((_) {
+        if (isBroken) throw const OSError('Invalid argument', 22);
+      });
+      expect(arrive('10.0.0.9', 1), isEmpty);
+
+      isBroken = false;
+      expect(arrive('10.0.0.9', 1), hasLength(1));
+    });
+
+    test('leaves no file open of connections that devices reset', () async {
+      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final http = HttpServer.listenOn(GuardedServerSocket(socket));
+      addTearDown(() async {
+        await http.close(force: true);
+        await socket.close();
+      });
+      final before = _openFiles();
+      // They wait in the system until the server listens, so each one is reset
+      // before it is accepted.
+      for (var i = 0; i < 50; i++) {
+        final client = await Socket.connect(socket.address, socket.port);
+        client
+          ..done.ignore()
+          ..setRawOption(_resetOnClose)
+          ..destroy();
+      }
+
+      http.listen((request) => unawaited(request.response.close()));
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final request = await client.get('127.0.0.1', socket.port, '/');
+      expect((await request.close()).statusCode, HttpStatus.ok);
+      for (var tries = 0; _openFiles() > before + 2 && tries < 100; tries++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+
+      // The good connection may still have its two ends open.
+      expect(_openFiles(), lessThanOrEqualTo(before + 2));
+    }, testOn: 'mac-os || linux');
 
     test('is the socket under it', () async {
       expect((guarded.port, guarded.address), (7346, InternetAddress.anyIPv4));

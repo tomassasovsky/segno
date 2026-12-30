@@ -45,23 +45,27 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
     Function? onError,
     void Function()? onDone,
     bool? cancelOnError,
-  }) => _socket
-      .where(_admit)
-      .listen(
-        onData,
-        onError: onError,
-        onDone: onDone,
-        cancelOnError: cancelOnError,
-      );
+  }) => _socket.listen(
+    (socket) {
+      if (!_admit(socket)) return socket.destroy();
+      try {
+        onData?.call(socket);
+      } on Exception {
+        // The HTTP server sets an option first, which fails when the device
+        // has just reset the connection.
+        socket.destroy();
+      }
+    },
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
 
   bool _admit(Socket socket) {
     final address = _addressOf(socket);
-    if (address != null && !_isFull(address)) {
-      _open[socket] = address;
-      return true;
-    }
-    socket.destroy();
-    return false;
+    if (address == null || _isFull(address)) return false;
+    _open[socket] = address;
+    return true;
   }
 
   /// Whether there is no room for one more of [address]. Nothing says when a
@@ -69,7 +73,12 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
   /// room.
   bool _isFull(String address) {
     if (!_isOver(address)) return false;
-    _open.removeWhere((socket, _) => _addressOf(socket) == null);
+    _open.removeWhere((socket, _) {
+      if (_addressOf(socket) != null) return false;
+      // One that the device reset may still have its file open.
+      socket.destroy();
+      return true;
+    });
     return _isOver(address);
   }
 
@@ -85,11 +94,12 @@ class GuardedServerSocket extends Stream<Socket> implements ServerSocket {
         !_paired.contains(address) && strangers >= kMaxStrangerConnections;
   }
 
-  /// Where [socket] comes from, or null when it is closed.
+  /// Where [socket] comes from, or null when it is closed or was reset. The
+  /// first throws a [SocketException] and the second an [OSError].
   static String? _addressOf(Socket socket) {
     try {
       return socket.remoteAddress.address;
-    } on SocketException {
+    } on Exception {
       return null;
     }
   }
