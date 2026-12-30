@@ -187,7 +187,8 @@ elsewhere would, while four sounds were held:
 The thread's own time (`CLOCK_THREAD_CPUTIME_ID`) stops while another thread has
 the core, so such a period is not charged to the notes. Wall time depends on when
 the late periods fall. One reading takes 0.34 µs, about 5 µs a period in all for
-one instrument, and it is only read for an instrument with notes.
+one instrument, and it is only read for an instrument with notes or with effects,
+which go on without notes.
 
 ## How the cost is known
 
@@ -375,6 +376,8 @@ file, `instrument_budget.c`, called from `engine_instruments.c`.
    by the voices that sound or fade; the time of its effects; and in a period
    where a note starts, what that added. Each figure is the third largest of the
    last 16. Two odd periods change nothing, and a real rise counts after three.
+   With fewer than three measurements the cost is not known, so an odd period
+   right at the start fades nothing either.
    The devices that work in blocks of 1 ms do nothing in some periods, so an
    average or a minimum would be too low.
 2. **Segno's own patches** (piano, synth bass and the rest) are rendered together
@@ -391,22 +394,33 @@ file, `instrument_budget.c`, called from `engine_instruments.c`.
      the whole time for notes, and this note.
    - It starts anyway when no fade is running, or after 10 ms. So the line always
      moves, also when a string or a body rings on that nothing can fade.
-   - A sound not measured yet is charged 20 µs a voice. Its second note waits for
-     the first measurement, one or two periods.
+   - A sound whose cost is not known is charged 20 µs a voice, or the least one
+     took so far if that is less. Its second note waits for the third measurement,
+     at most 10 ms. Until then none of its waiting notes is dropped and nothing
+     fades for them: with 40 µs of room, the 20 µs would leave 2 notes of the first
+     chord of 8 on any sound, however light. The last note of such a chord starts
+     6.7 ms late with periods of 32 frames, 9.3 with 64, 10.7 with 128, 5.3 with
+     256 and 10.7 with 512 (calculated with the test clock, at 48 kHz).
    - **A release goes into the line only if its own key or pedal is still waiting
-     there.** Every other release is done at once. This matters because every
+     there,** or if a pedal press waits there and its key sounds: done at once, it
+     would overtake the pedal, which then would not hold the note. Every other
+     release is done at once. This matters because every
      controller message below 64 releases notes and the pedal for its controller
      (`le_instruments_midi_event`), so one turn of a knob would fill the line. A
      pedal press waits while anything is in the line, so it cannot overtake an
      earlier note-off. A short drum hit still sounds.
    - If the line holds more notes than can sound together, the oldest of them do
      not start. The newest win, as today.
-   - **The line cannot be full of releases:** each belongs to a press in it, so at
-     least half are presses. When it is full, the oldest press leaves together with
-     its release. No note can stick.
+   - **When the line is full,** the oldest note does not start, and what waited
+     behind it happens in its order up to the next note. Its release stays in the
+     line, because the same key can also hold a note that already sounds. No note
+     can stick.
+   - **Notes that do not fit even alone share one place,** whatever plays them: one
+     of them sounds at a time.
 5. **A mono sound takes the voice it already plays.** Its new note adds no voice,
    so nothing fades for it, and legato and glide stay as they are. Each device
-   gets one function that says how many voices its next note adds.
+   gets two functions: how many voices its next note adds, and how many play and
+   do not fade.
 6. **Which note goes first:** the order of today. The oldest that was let go or
    is held by the pedal, then the oldest that is held, over all instruments.
 7. **No click:** each device's own fade, as today. A fading voice is charged until
@@ -548,7 +562,7 @@ alone, because one not yet moved stays on the audio thread.
 
 | Part | What | Lines, about |
 |---|---|---|
-| 1. Engine | `instrument_budget.c`, the line, the room command, native tests. Until a room is set the count of 32 stays, so nothing changes for the player | 800 |
+| 1. Engine | `instrument_budget.c`, the line, the room command, native tests. Until a room is set the count of 32 stays, so nothing changes for the player | 1,700, in three pull requests: the devices (400), the budget (1,150), and the tests for the address and thread checkers (150) |
 | 2. App | The time set aside, sending the room, and everything in "What is removed", the count of 32 with it | 700, mostly removed |
 | 3. Wavetable starts | Unison voices that need the same wave copy it instead of building it again. The sound is the same to the bit | 100 |
 
@@ -567,8 +581,8 @@ does not matter:
 - A note dearer than the room, while another instrument holds a pad: the pad plays
   on, and only the note's own instrument gives notes up.
 - A knob turned from 127 to 0 while notes wait: nothing enters the line. A line full
-  of presses and their releases, then one more note: the oldest pair leaves, and no
-  note is stuck.
+  of presses and their releases, then one more note: the oldest note does not
+  start, its release stays, and no note is stuck.
 - The clock readings count: with a clock that costs time, fewer notes are kept.
 - 32 notes in one block: one starts for each 32 frames, the newest that fit are
   the ones that sound, and none waits more than 10 ms and its turn.
@@ -581,7 +595,10 @@ does not matter:
 - An arpeggiator in a rack in a small room keeps its timing.
 - A note-off that arrives while its note is in the line: the note sounds, then
   ends.
-- One period measured at 100 times its cost, then two: no note fades.
+- One period measured at 100 times its cost, then two: no note fades. The same for
+  the first measurements of a new sound, beside a pad.
+- A chord of 8 on a new sound, light or heavy, starts complete where it fits, with
+  periods of 32 to 512 frames.
 - A note dearer than the room still plays, alone.
 - A smaller room fades the oldest notes and leaves no step in the sound.
 - Changing the sound, clearing it, unplugging MIDI and replacing a rack with notes
