@@ -110,7 +110,7 @@ void main() {
       expect(served.sampleRate, made.sampleRate);
       expect([
         for (final file in served.files) file.name,
-      ], rig.performance.companionFiles(made));
+      ], rig.performance.companionFiles(made).map((file) => file.name));
       for (final file in served.files) {
         expect(file.bytes, File(file.path).lengthSync());
         expect(file.etag, matches(RegExp(r'^"\d+-\d+"$')));
@@ -129,6 +129,24 @@ void main() {
         const PeaksRefused(RouteReason.notFound),
       );
       expect(await rig.bridge.takeFiles('../sessions'), isNull);
+    });
+
+    test('serves the listening copy as the main recording', () async {
+      final made = await take();
+      final main = made.masterParts.single;
+      final copy = File('${made.path}/listening/${main.file}')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3]);
+      final again = await rig.performance.renameCapture(made, 'Rehearsal');
+      await listed(['Rehearsal']);
+
+      final served = (await rig.bridge.takeFiles(made.takeId))!.files
+          .firstWhere((file) => file.name == main.file);
+
+      expect(copy.existsSync(), isFalse);
+      expect(served.path, '${again.path}/listening/${main.file}');
+      expect(served.bytes, 3);
+      expect(served.frames, main.frames);
     });
 
     test('draws a take only while nothing plays or is recorded', () async {
