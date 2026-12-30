@@ -49,7 +49,7 @@ void main() {
       expect(now, isPositive);
       expect(app.clock.now, greaterThanOrEqualTo(now));
       expect(app.clock.epoch, isNull);
-      expect(app.clock.roundTrip, isNull);
+      expect(app.clock.delay, isNull);
       expect(app.clock.loop, isNull);
       expect(app.clock.track(0), isNull);
     });
@@ -64,7 +64,7 @@ void main() {
           1350,
           2350,
         ]);
-        expect(rig.app.clock.roundTrip, 10000);
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 10000));
       });
     });
 
@@ -77,6 +77,62 @@ void main() {
         rig.wait(400);
 
         expect(asked(rig), hasLength(before + 8));
+      });
+    });
+
+    test('has the usual delay and the slowest of the last half minute', () {
+      inFakeTime((rig) {
+        rig.link();
+        rig.console.delay = 90;
+        rig.wait(1000);
+        rig.console.delay = 10;
+        rig.wait(20000);
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 90000));
+
+        rig.wait(12000);
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 10000));
+      });
+    });
+
+    test('counts a question that waits for its answer', () {
+      inFakeTime((rig) {
+        rig
+          ..link()
+          ..wait(1500);
+        rig.console.delay = 60000;
+        rig.wait(2000);
+        final (:usual, :slowest) = rig.app.clock.delay!;
+        expect(usual, 10000);
+        expect(slowest, inInclusiveRange(1000000, 2000000));
+      });
+    });
+
+    test('has no delay without a link, and a new one starts over', () {
+      inFakeTime((rig) {
+        rig.console.delay = 90;
+        rig.link();
+        expect(rig.app.clock.delay?.slowest, 90000);
+        rig.network.consoles.clear();
+        rig.console.link.end();
+        rig.wait(100);
+        expect(rig.app.clock.delay, isNull);
+
+        rig.console.delay = 10;
+        rig.network.consoles[home] = rig.console;
+        rig.wait(20000);
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 10000));
+      });
+    });
+
+    test('does not count the time that the app was away', () {
+      inFakeTime((rig) {
+        rig.link();
+        rig.console.delay = 2000;
+        rig.wait(1500);
+        rig.console.delay = 10;
+        unawaited(rig.app.resumed());
+        rig.wait(400);
+        expect(rig.app.clock.delay, (usual: 10000, slowest: 10000));
       });
     });
 

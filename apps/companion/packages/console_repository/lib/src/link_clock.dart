@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
 import 'package:console_repository/src/console_clock.dart';
+import 'package:console_repository/src/link_delay.dart';
 
 /// Keeps the console's time beside this device's, and with it the loops.
 class LinkClock implements ConsoleClock {
@@ -18,6 +19,7 @@ class LinkClock implements ConsoleClock {
   final Map<int, Uint8List> _pictures = {};
 
   ClockSync _sync = ClockSync();
+  LinkDelayMeter _meter = LinkDelayMeter();
 
   /// What says a question to the console, while a link is there.
   void Function(ClientMessage message)? _ask;
@@ -40,7 +42,7 @@ class LinkClock implements ConsoleClock {
   ({String boot, int revision})? get epoch => _epoch;
 
   @override
-  int? get roundTrip => _sync.delayMicros;
+  LinkDelay? get delay => _ask == null ? null : _meter.delayAt(now);
 
   @override
   LoopAnchor? get loop => _here?.loop;
@@ -74,8 +76,10 @@ class LinkClock implements ConsoleClock {
     _next?.cancel();
   }
 
-  /// Asks several times at once: the clock may be wrong.
+  /// Asks several times at once: the clock may be wrong. The delay starts over
+  /// too, because the time that this device slept is not the link's.
   void measure() {
+    _meter = LinkDelayMeter();
     _soon = _burst;
     _askNow();
   }
@@ -84,14 +88,18 @@ class LinkClock implements ConsoleClock {
     _next?.cancel();
     final ask = _ask;
     if (ask == null) return;
-    ask(ClockAsk(now));
+    final at = now;
+    _meter.asked(at);
+    ask(ClockAsk(at));
     if (_soon > 0) _soon--;
     _next = Timer(_soon > 0 ? _burstPause : _pause, _askNow);
   }
 
   /// The console answered a question. [at] is when it was heard.
   void answered(ClockReply reply, {required int at}) {
-    _sync.add(t1: reply.t1, t2: reply.t2, t3: reply.t3, t4: at);
+    final ClockReply(:t1, :t2, :t3) = reply;
+    _sync.add(t1: t1, t2: t2, t3: t3, t4: at);
+    _meter.answered(t1, at: at, delay: (at - t1) - (t3 - t2));
     _place();
   }
 

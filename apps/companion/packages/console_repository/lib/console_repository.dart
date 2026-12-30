@@ -19,3 +19,4 @@ export 'src/console_clock.dart';
 export 'src/console_repository.dart';
 export 'src/console_state.dart';
 export 'src/control_hold.dart';
+export 'src/link_delay.dart' show LinkDelay;
