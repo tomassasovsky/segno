@@ -673,9 +673,9 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
 }
 
 int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {
-  return le_mem_ask(e, -1, bytes, keep, 0, LE_MEM_LAP) == LE_OK ||
-         (le_mem_free(e) >= bytes - LE_MEM_RESERVE_BYTES / 2 &&
-          le_mem_fits_later(e, bytes, keep));
+  const int fits = le_mem_ask(e, -1, bytes, keep, 0, LE_MEM_LAP) == LE_OK ||
+                   le_mem_fits_later(e, bytes, keep);
+  return fits && le_mem_free(e) >= bytes - LE_MEM_RESERVE_BYTES / 2;
 }
 
 int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes) {
