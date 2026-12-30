@@ -10,7 +10,11 @@ import 'package:segno_engine/testing.dart';
 /// Records interactions and returns scripted results/snapshots, so cubit and
 /// widget tests never touch the native audio device.
 class FakeAudioEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        CopiedHolds
     implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override

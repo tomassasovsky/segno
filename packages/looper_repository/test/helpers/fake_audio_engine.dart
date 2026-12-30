@@ -5,7 +5,11 @@ import 'package:segno_engine/testing.dart';
 
 /// A controllable in-memory [AudioEngine] for repository tests.
 class FakeAudioEngine
-    with SimulatedInstruments, SimulatedClockSync, CopiedHolds
+    with
+        SimulatedInstruments,
+        SimulatedClockSync,
+        SimulatedListeningCopy,
+        CopiedHolds
     implements AudioEngine {
   // The audition voice (#1178): inert here.
   @override
