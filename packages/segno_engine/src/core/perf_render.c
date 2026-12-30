@@ -70,6 +70,7 @@
 #include "engine_fx.h"       /* fx_apply_chain, le_fx_prepare, le_fx_entry_reset,
                               * le_fx_free_octaver — reused verbatim for the wet
                               * pass, not reimplemented */
+#include "engine_memory.h"  /* le_mem_wait: the images it reads (SEG-300) */
 #include "engine_private.h" /* le_engine, le_perf_capture, LE_MAX_TRACKS */
 #include "json_read.h"
 #include "segno_engine_api.h" /* le_command_code, le_command, LE_MAX_LANES */
@@ -181,6 +182,13 @@ struct le_perf_render {
  * only: a 44-byte header, format code 3 = IEEE float, fmt chunk size 16, no
  * extra chunks before `data` — see packages/wav_codec/lib/src/wav.dart. Not a
  * general WAV parser. ---- */
+/* Memory for [samples] of an image, old Undo steps given up for it when it is
+ * short (SEG-300). The render's own thread. */
+static float* le_pr_image_alloc(size_t samples) {
+  const size_t bytes = samples * sizeof(float);
+  return le_mem_wait((int64_t)bytes) ? (float*)malloc(bytes) : NULL;
+}
+
 /* The frame count of a WAV in the fixed format le_pr_read_wav_channel
  * reads, from its header alone; -1 when it does not read. */
 static int32_t le_pr_wav_frames(const char* path) {
@@ -225,7 +233,7 @@ static float* le_pr_read_wav_channel(const char* path, int32_t channel,
   }
   const int32_t total_samples = (int32_t)(data_bytes / sizeof(float));
   const int32_t frames = total_samples / channels;
-  float* mono = (float*)malloc((size_t)frames * sizeof(float));
+  float* mono = le_pr_image_alloc((size_t)frames);
   if (mono == NULL) {
     fclose(f);
     return NULL;
@@ -276,13 +284,15 @@ static float* le_pr_read_layer_lane(const char* path, int32_t frame_count,
     return NULL;
   }
   if (lane >= lane_count) {
-    return (float*)calloc((size_t)frame_count, sizeof(float));
+    float* silent = le_pr_image_alloc((size_t)frame_count);
+    if (silent != NULL) memset(silent, 0, (size_t)frame_count * sizeof(float));
+    return silent;
   }
   const size_t width = (size_t)lane_count + 2 * (size_t)heard_n;
   if ((size_t)frame_count > SIZE_MAX / (sizeof(float) * width)) return NULL;
   FILE* f = fopen(path, "rb");
   if (f == NULL) return NULL;
-  float* all = (float*)malloc((size_t)frame_count * width * sizeof(float));
+  float* all = le_pr_image_alloc((size_t)frame_count * width);
   if (all == NULL) {
     fclose(f);
     return NULL;
@@ -295,7 +305,7 @@ static float* le_pr_read_layer_lane(const char* path, int32_t frame_count,
     free(all);
     return NULL;
   }
-  float* mono = (float*)malloc((size_t)frame_count * sizeof(float));
+  float* mono = le_pr_image_alloc((size_t)frame_count);
   if (mono == NULL) {
     free(all);
     return NULL;
@@ -1307,7 +1317,7 @@ static int le_pr_apply_transpose(le_pr_track_build* b, uint64_t frame,
   b->next_src_len = 0;
   b->next_bridge = 0;
   if (st != 0 || out_len != last->image_len) {
-    rendered = (float*)malloc((size_t)out_len * sizeof(float));
+    rendered = le_pr_image_alloc((size_t)out_len);
     if (rendered == NULL ||
         le_stretch_render_loop(last->image, last->image_len,
                                out_len, sample_rate,

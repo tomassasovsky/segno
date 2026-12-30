@@ -575,14 +575,28 @@ static int le_ca_evictable(le_engine* e, int32_t kind, int t,
              len, st, &quant, want_out, 0);
 }
 
-/* LRU eviction until [needed] more bytes fit under [cap]: Pre prints first
- * (the live chain computes the same function), then source renders no
- * track is playing (E7). An evicted lane simply plays live and may re-render
- * later; eviction may take the print the audio thread is currently playing
- * (via the retract + quiesce dance — the audible result is the ordinary
- * same-buffer live fallback). Returns 1 when the budget fits. */
+/* The turn an entry has to go, lowest first, or 0 when it stays: prints the
+ * current setup does not use, then the ones it does, then source renders no
+ * track is playing (E7). A print's own render passes [keep_used] and leaves
+ * the prints in use alone: their schedulers would want them again at once,
+ * so a setup over the cap would evict and render for good (SEG-313). */
+static int le_ca_evict_turn(le_engine* e, int32_t kind, int t,
+                            const le_wet_entry* ent, int keep_used) {
+  if (!le_ca_evictable(e, kind, t, ent)) return 0;
+  if (kind == LE_CACHE_KIND_SOURCE) return 3;
+  if (!ent->in_use) return 1;
+  return keep_used ? 0 : 2;
+}
+
+/* Evicts until [needed] more bytes fit under [cap], by turn
+ * (le_ca_evict_turn) and least recently used within one. An evicted lane
+ * plays live, where its chain computes the same function; eviction may take
+ * the print the audio thread is currently playing (via the retract + quiesce
+ * dance — the audible result is the ordinary same-buffer live fallback).
+ * Returns 1 when the budget fits. */
 static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
-                                  int64_t cap, int64_t needed) {
+                                  int64_t cap, int64_t needed,
+                                  int keep_used) {
   /* The overwhelmingly common case — already under budget — pays one
    * comparison, not the 128-slot scans below (this runs on every tick). */
   if (c->used_bytes + needed <= cap) return 1;
@@ -597,7 +611,7 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
         const le_lane_cache* book = le_ca_book(c, kind, t, l);
         for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
           if (book->entries[i] != NULL &&
-              le_ca_evictable(e, kind, t, book->entries[i])) {
+              le_ca_evict_turn(e, kind, t, book->entries[i], keep_used)) {
             evictable += le_ca_entry_bytes(book->entries[i]);
           }
         }
@@ -609,19 +623,21 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
   if (needed > 0 && c->used_bytes - evictable + needed > cap) return 0;
   while (c->used_bytes + needed > cap) {
     int32_t bk = -1;
-    int bt = -1, bl = -1, bi = -1;
+    int bt = -1, bl = -1, bi = -1, first = 0;
     uint64_t best = 0;
     for (int32_t kind = LE_CACHE_KIND_LANE; kind <= LE_CACHE_KIND_SOURCE;
          ++kind) {
-      /* a print anywhere goes before any source render */
-      if (kind == LE_CACHE_KIND_SOURCE && bk >= 0) break;
       for (int t = 0; t < LE_MAX_TRACKS; ++t) {
         for (int l = 0; l < le_ca_lane_span(kind); ++l) {
           const le_lane_cache* book = le_ca_book(c, kind, t, l);
           for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
             le_wet_entry* ent = book->entries[i];
-            if (ent == NULL || !le_ca_evictable(e, kind, t, ent)) continue;
-            if (bk < 0 || ent->last_used < best) {
+            if (ent == NULL) continue;
+            const int turn = le_ca_evict_turn(e, kind, t, ent, keep_used);
+            if (turn == 0) continue;
+            if (bk < 0 || turn < first ||
+                (turn == first && ent->last_used < best)) {
+              first = turn;
               best = ent->last_used;
               bk = kind;
               bt = t;
@@ -636,6 +652,18 @@ static int le_cache_ensure_budget(le_engine* e, struct le_fx_cache* c,
     le_cache_drop_entry(e, c, bk, bt, bl, bi);
   }
   return 1;
+}
+
+/* A free job slot, or NULL. Looked for before room is made: a render that
+ * cannot start must not evict anything. */
+static le_cache_job* le_cache_free_job(struct le_fx_cache* c) {
+  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
+    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
+        LE_CACHE_JOB_EMPTY) {
+      return &c->jobs[j];
+    }
+  }
+  return NULL;
 }
 
 /* ---- publication (control thread, [B5] + [B2]) ---- */
@@ -686,6 +714,7 @@ static void le_cache_install_entry(le_engine* e, struct le_fx_cache* c,
   *ent = *key;
   ent->pcm = *pcm;
   ent->last_used = c->lru_clock;
+  ent->in_use = 1; /* its key was just found to be the current one */
   *pcm = NULL; /* ownership moved */
   lc->entries[slot] = ent;
   c->used_bytes += le_ca_entry_bytes(ent);
@@ -999,6 +1028,25 @@ static void le_cache_withdraw_lane(le_lane* ln) {
   }
 }
 
+/* Starts a print scheduler's pass over its slot: none of its prints is the
+ * one in use until the pass finds the one that matches the current key. */
+static void le_cache_unmark(le_lane_cache* lc) {
+  for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
+    if (lc->entries[i] != NULL) lc->entries[i]->in_use = 0;
+  }
+}
+
+/* Drops the prints of a cleared track: the clear moved the content revision,
+ * so none can match again, and a track without material is not always
+ * readable, which is where the scheduler would stop. */
+static void le_cache_drop_cleared(le_engine* e, struct le_fx_cache* c,
+                                  int32_t kind, int t, int l) {
+  if (load_i32(&e->tracks[t].a_state) != LE_TRACK_EMPTY) return;
+  for (int i = 0; i < LE_CACHE_ENTRIES_PER_LANE; ++i) {
+    le_cache_drop_entry(e, c, kind, t, l, i);
+  }
+}
+
 /* One lane's scheduler pass: derive the current key, drive the settle
  * debounce [B2][B3], publish a retained match, or enqueue a render when the
  * gates allow. Every "don't cache" outcome degrades to live — never blocks
@@ -1032,10 +1080,12 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   le_track* tr = &e->tracks[t];
   le_lane* ln = &tr->lanes[l];
   le_lane_cache* lc = &c->lanes[t][l];
+  le_cache_drop_cleared(e, c, LE_CACHE_KIND_LANE, t, l);
   if (!le_cache_source_readable(e, t)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
+  le_cache_unmark(lc);
   /* A lane playing its heard image (#1713) does not run its chain, so there
    * is nothing to print. A print already published stays for the moment the
    * lane goes back to its clean take. */
@@ -1162,6 +1212,7 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
     if (ent == NULL) continue;
     if (le_wet_entry_key_matches(ent, rev, fp, vol_bits, len)) {
       ent->last_used = c->lru_clock;
+      ent->in_use = 1;
       if (atomic_load_explicit(&ln->a_wet, memory_order_relaxed) != ent) {
         atomic_store_explicit(&ln->a_wet, ent, memory_order_release);
       }
@@ -1204,25 +1255,13 @@ static void le_cache_schedule_lane(le_engine* e, struct le_fx_cache* c,
   }
 
   /* Memory cap: the whole job footprint (mono enqueue copy + the stereo wet
-   * it will produce) is accounted up front; eviction makes room (LRU), and a
-   * budget that cannot fit degrades to live and retries later. */
+   * it will produce) is accounted up front. Prints not in use make room; one
+   * that still does not fit plays live and is tried again later. */
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_LANE, .len = len});
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
-    lc->state = LE_CACHE_LIVE;
-    return;
-  }
-
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-      break;
-    }
-  }
-  if (job == NULL) {
-    lc->state = LE_CACHE_LIVE; /* queue full; retry next tick */
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
+    lc->state = LE_CACHE_LIVE; /* queue full or no room; retry next tick */
     return;
   }
 
@@ -1289,10 +1328,12 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
   le_fx_bus* b = &tr->bus;
   le_lane_cache* lc = &c->tracks[t];
   lc->reason = LE_CACHE_REASON_NONE;
+  le_cache_drop_cleared(e, c, LE_CACHE_KIND_TRACK, t, 0);
   if (!le_cache_source_readable(e, t)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
+  le_cache_unmark(lc);
 
   const int32_t total = load_i32(&b->a_fx_count);
   int32_t count = load_i32(&b->a_fx_pre_count);
@@ -1401,6 +1442,7 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
     if (ent == NULL) continue;
     if (le_wet_entry_key_matches(ent, rev, fp, vol_bits, len)) {
       ent->last_used = c->lru_clock;
+      ent->in_use = 1;
       if (atomic_load_explicit(&tr->a_track_wet, memory_order_relaxed) != ent) {
         atomic_store_explicit(&tr->a_track_wet, ent, memory_order_release);
       }
@@ -1451,20 +1493,8 @@ static void le_cache_schedule_track(le_engine* e, struct le_fx_cache* c,
 
   const int64_t job_bytes = le_ca_job_bytes(
       &(le_cache_job){.kind = LE_CACHE_KIND_TRACK, .len = len});
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
-    lc->state = LE_CACHE_LIVE;
-    return;
-  }
-
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-      break;
-    }
-  }
-  if (job == NULL) {
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 1)) {
     lc->state = LE_CACHE_LIVE;
     return;
   }
@@ -1604,23 +1634,19 @@ static void le_cache_schedule_source(le_engine* e, struct le_fx_cache* c,
                                 .quant = quant,
                                 .nbuf = nbuf};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
-  if (!le_cache_ensure_budget(e, c, cap, job_bytes)) {
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL) {
+    lc->state = LE_CACHE_LIVE; /* queue full: retry next tick */
+    return;
+  }
+  if (!le_cache_ensure_budget(e, c, cap, job_bytes, 0)) {
     lc->state = LE_CACHE_GAVE_UP; /* re-armed by any key change */
     lc->reason = LE_CACHE_REASON_BUDGET;
     return;
   }
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS && job == NULL; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-    }
-  }
-  float* dry = job != NULL
-                   ? (float*)malloc((size_t)nbuf * (size_t)len * sizeof(float))
-                   : NULL;
+  float* dry = (float*)malloc((size_t)nbuf * (size_t)len * sizeof(float));
   if (dry == NULL) {
-    lc->state = LE_CACHE_LIVE; /* queue full or no memory: retry next tick */
+    lc->state = LE_CACHE_LIVE; /* no memory: retry next tick */
     return;
   }
   memset(job->src, 0, sizeof(job->src));
@@ -1669,14 +1695,8 @@ static void le_cache_schedule_notes(le_engine* e, struct le_fx_cache* c,
   const le_cache_job planned = {
       .kind = LE_CACHE_KIND_NOTES, .len = len, .nbuf = lanes};
   const int64_t job_bytes = le_ca_job_bytes(&planned);
-  le_cache_job* job = NULL;
-  for (int j = 0; j < LE_CACHE_JOB_SLOTS && job == NULL; ++j) {
-    if (atomic_load_explicit(&c->jobs[j].a_state, memory_order_acquire) ==
-        LE_CACHE_JOB_EMPTY) {
-      job = &c->jobs[j];
-    }
-  }
-  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes)) return;
+  le_cache_job* job = le_cache_free_job(c);
+  if (job == NULL || !le_cache_ensure_budget(e, c, cap, job_bytes, 0)) return;
   float* dry = (float*)malloc((size_t)job_bytes);
   if (dry == NULL) return;
   memset(job->src, 0, sizeof(job->src));
@@ -2549,7 +2569,7 @@ void le_cache_tick(le_engine* engine) {
    * (#1675) starts a tick sooner. */
   le_cache_copy_step(engine, c);
   /* The cap may have shrunk since entries were installed. */
-  (void)le_cache_ensure_budget(engine, c, cap, 0);
+  (void)le_cache_ensure_budget(engine, c, cap, 0, 0);
 }
 
 int32_t le_engine_read_loop_notes(le_engine* engine, int32_t channel,

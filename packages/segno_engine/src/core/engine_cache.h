@@ -76,8 +76,9 @@ void le_cache_shutdown(le_engine* engine);
 /* One control-thread scheduler pass: collects finished renders (publishing
  * only those whose key still matches [B5]), re-evaluates every lane's key
  * against the settle debounce [B2][B3], enqueues copy-at-enqueue render jobs
- * [R2], and enforces the memory cap via LRU eviction. Called from
- * le_engine_drain_events, i.e. on the UI's snapshot-poll cadence. */
+ * [R2], and enforces the memory cap by eviction, where a print's render never
+ * takes a print in use (SEG-313). Called from le_engine_drain_events, i.e. on
+ * the UI's snapshot-poll cadence. */
 void le_cache_tick(le_engine* engine);
 
 /* #595 (D3): immediately retracts and reclaims the cached entries of lanes
