@@ -108,7 +108,7 @@ typedef struct le_synth_voice {
   float gain[4];
   /* state-variable filter, coefficients per control block */
   float ic1, ic2, a1, a2, a3, k;
-  int32_t highpass;
+  int32_t highpass, bandpass; /* else it is a low-pass */
   /* envelope: attack (linear) -> decay (exponential) -> sustain; release
    * approaches -rel_floor exponentially and ends where it crosses zero */
   int32_t stage;
@@ -130,6 +130,10 @@ typedef struct le_synth_voice {
   float sweep_mul;
   int32_t sweep_left;
   uint32_t noise;
+  int32_t bursts_left;  /* a clap's strikes still to come */
+  int32_t burst_frames; /* the length of each */
+  int32_t tail_left;    /* the last strike's length and decay */
+  float tail_mul;
   /* fade slots only */
   float fade;
   float fade_step;
