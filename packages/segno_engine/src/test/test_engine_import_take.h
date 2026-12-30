@@ -195,6 +195,14 @@ static void test_import_refusals(void) {
   CHECK(it_track(e, 2).state == LE_TRACK_STOPPED);
   le_engine_destroy(e);
 
+  /* While a session opens, its first track is loaded and not committed. */
+  e = rr_engine();
+  float loaded[480] = {0};
+  CHECK(le_engine_import_track(e, 0, loaded, 480) == LE_OK);
+  CHECK(it_import(e, 2, 4800, 0, 0) == LE_ERR_NOT_READY);
+  CHECK(it_import(e, 2, IT_LEN, 0, 2) == LE_ERR_TRACKS_CHANGED);
+  le_engine_destroy(e);
+
   /* Longer than the longest loop. */
   e = le_engine_create();
   CHECK(le_engine_configure(e, RR_SR, 1, 2, 4800) == LE_OK);

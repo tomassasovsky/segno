@@ -8199,10 +8199,13 @@ static int32_t le_import_admit(le_engine* engine, int32_t ch, int32_t len,
     return LE_ERR_NOT_READY;
   }
   const int32_t loop = le_rig_effective_master_len(engine);
-  /* An undone import or Bounce took the loop along: its Redo needs none. */
+  /* An undone import or Bounce took the loop along: its Redo needs none. A
+   * session being opened has lengths on tracks that still read EMPTY. */
   int empty = loop <= 0;
   for (int32_t c = 0; c < engine->track_count; ++c) {
-    empty &= le_effective_state(&engine->tracks[c]) == LE_TRACK_EMPTY;
+    le_track* t = &engine->tracks[c];
+    empty &= le_effective_state(t) == LE_TRACK_EMPTY &&
+             load_i32(&t->lanes[0].a_len) == 0;
   }
   const int alone = empty || !le_grid_still_needed(engine, ch);
   if (bars > 0) {
