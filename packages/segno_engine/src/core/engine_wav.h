@@ -1,4 +1,4 @@
-/* engine_wav.h — the engine's one streaming float WAV writer (#1202, #1198).
+/* engine_wav.h — the engine's one streaming WAV writer (#1202, #1198).
  *
  * Layout (the recording/recovery plan's part format): RIFF/WAVE, a 16-byte
  * `fmt ` with tag 3 (IEEE float), 32 bits and block align 4 x channels, an
@@ -9,8 +9,11 @@
  * file sealed with no extra chunk is byte-identical to wav_codec's
  * encodeFloat32 output (packages/wav_codec/lib/src/wav.dart).
  *
+ * le_wav_open_pcm24 writes 24-bit PCM instead (tag 1, SEG-350), for a file
+ * that is listened to and not worked on.
+ *
  * Internal to the engine's own TUs (render recipe, performance renderer,
- * capture parts). */
+ * capture parts, the listening copy). */
 #ifndef SEGNO_ENGINE_WAV_H
 #define SEGNO_ENGINE_WAV_H
 
@@ -20,6 +23,7 @@
 typedef struct le_wav_writer {
   FILE* file;
   int32_t channels;
+  uint32_t sample_bytes; /* 4: float, 3: 24-bit PCM */
   uint32_t header_bytes; /* bytes before the first sample */
   uint64_t frames;       /* frames appended so far */
   int failed;            /* a write failed; seal reports it */
@@ -33,7 +37,12 @@ int le_wav_open(le_wav_writer* w, const char* path, int32_t sample_rate,
                 int32_t channels, const char* chunk_id, const void* chunk,
                 uint32_t chunk_bytes);
 
-/* Appends `frames` interleaved frames. Returns 1 while every write landed. */
+/* The same for a 24-bit PCM file, which has no extra chunk. */
+int le_wav_open_pcm24(le_wav_writer* w, const char* path, int32_t sample_rate,
+                      int32_t channels);
+
+/* Appends `frames` interleaved frames. Returns 1 while every write landed.
+ * A 24-bit file rounds each sample to the nearest step, without dither. */
 int le_wav_append(le_wav_writer* w, const float* samples, uint64_t frames);
 
 /* Credits `frames` more whole frames written to w->file by the caller's own
@@ -48,6 +57,9 @@ void le_wav_note_frames(le_wav_writer* w, uint64_t frames);
  * Returns 1 while every write landed; a failed flush marks the writer
  * failed, so le_wav_seal reports it too. */
 int le_wav_flush(le_wav_writer* w);
+
+/* le_wav_flush, and waits until those samples are on the disk. */
+int le_wav_sync(le_wav_writer* w);
 
 /* Patches the RIFF and data sizes, flushes, truncates the file to its header
  * plus data (a torn frame a short write left past the credited frames goes),
@@ -67,6 +79,18 @@ void le_wav_abandon(le_wav_writer* w);
  * but a sync failed (the file is in place; its entry may not survive a power
  * cut or a pulled drive), 0 when the rename failed (nothing was published). */
 int le_wav_publish(const char* part_path, const char* final_path);
+
+/* A sealed float WAV of this writer's, open at its first sample. */
+typedef struct le_wav_reader {
+  FILE* file;
+  int32_t sample_rate;
+  int32_t channels;
+  uint64_t frames;
+} le_wav_reader;
+
+/* Opens `path`; the caller closes r->file. Returns 1 on success, 0 when the
+ * file is not a float WAV or is shorter than its header says. */
+int le_wav_open_reader(le_wav_reader* r, const char* path);
 
 /* le_wav_patch_sizes, the repair of a part that was never sealed, is
  * exported: see segno_engine_api.h. */

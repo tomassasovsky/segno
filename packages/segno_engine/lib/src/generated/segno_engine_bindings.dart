@@ -4556,6 +4556,47 @@ external int le_perf_arm(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_perf_disarm(ffi.Pointer<le_engine> engine);
 
+/// Writes the listening copies of `files` (`count` names in `dir`, the parts of
+/// one main recording in order) into `dir`/listening, on a worker thread. They
+/// are written into `dir`/listening.part, which takes its name when all are
+/// complete and on the disk, so a listening folder is never half written. Any
+/// listening folder must have been removed first, or the work fails.
+/// Reads only those files and touches nothing of the running engine.
+/// Returns LE_OK once the thread runs, LE_ERR_INVALID for a bad argument, and
+/// LE_ERR_ALREADY_RUNNING until the last work, cancelled or not, is done.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Pointer<ffi.Char>>,
+    ffi.Int32,
+  )
+>()
+external int le_perf_loudness_begin(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Char> dir,
+  ffi.Pointer<ffi.Pointer<ffi.Char>> files,
+  int count,
+);
+
+/// Asks the worker to stop and returns at once; it stops within a block, or
+/// after the sync it is in. A no-op when it does not run.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
+external int le_perf_loudness_cancel(ffi.Pointer<le_engine> engine);
+
+/// `*done` (may be NULL) is 0 while the worker runs and 1 when it has stopped
+/// or never ran. Once done, returns how the last work ended: LE_OK when the
+/// copy is in place, LE_ERR_NOT_READY when it was cancelled, LE_ERR_INVALID
+/// when the recording could not be read, LE_ERR_DEVICE when the copy could not
+/// be written. Whatever was written is removed unless it is LE_OK.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Pointer<ffi.Int32>)
+>()
+external int le_perf_loudness_poll(
+  ffi.Pointer<le_engine> engine,
+  ffi.Pointer<ffi.Int32> done,
+);
+
 /// Says that the bundle has track `channel`'s loop as it was at content revision
 /// `rev` (le_engine_track_audio_rev, read before the loop was). Said right before
 /// le_perf_arm or le_perf_disarm for each loop written with its snapshot: any
@@ -5678,6 +5719,8 @@ const int LE_OPERATOR_ROUTE_SOURCES = 5;
 const double LE_PERF_ACTIVITY_DBFS = -40.0;
 
 const int LE_PERF_ALLOWANCE_BYTES = 1048576;
+
+const String LE_PERF_LISTENING_DIR = 'listening';
 
 const int LE_PERF_PART_BYTES = 2000000000;
 
