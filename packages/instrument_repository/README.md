@@ -40,16 +40,12 @@ void addPiano(AudioEngine engine, Stream<EngineSnapshot> snapshots) {
 
 - Persistence belongs to the caller: the app's instruments settings write the
   copy (`toJson` / `InstrumentsWorkingCopy.fromJson`) and then call `apply`.
-- Nothing the engine refuses is dropped. A slot, voice limit or routing table
+- Nothing the engine refuses is dropped. A slot or routing table
   the engine cannot take yet is sent again on the next snapshot, and the
   latest value wins. A note release the engine cannot take yet is retried
   the same way.
 - When the engine's synth epoch changes (a reset), auditions, drafts, held
-  notes and latches end, the voice limit returns to its default, and every
-  slot and the table are sent again.
-- While an instrument is sounding, a new late audio period lowers the voice
-  limit to three quarters (never below 8) and emits the new limit on
-  `polyphonyReductions`. `restoreVoiceLimit` puts it back.
+  notes and latches end, and every slot and the table are sent again.
 - The routing table compiler reports what the engine's table cannot hold as
   `RouteProblem`s in `state.problems` instead of dropping it silently.
 

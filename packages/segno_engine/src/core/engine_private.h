@@ -3294,7 +3294,6 @@ struct le_engine {
   _Atomic int32_t a_inst_patch[LE_MAX_INSTRUMENTS];
   _Atomic int32_t a_inst_voices[LE_MAX_INSTRUMENTS];
   _Atomic uint32_t a_inst_peak_bits[LE_MAX_INSTRUMENTS];
-  _Atomic int32_t a_voice_limit;
   _Atomic uint32_t a_voices_stolen;
   _Atomic uint32_t a_voices_stolen_hard;
   _Atomic uint32_t a_synth_epoch;

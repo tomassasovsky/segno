@@ -3217,9 +3217,8 @@ external int le_engine_set_monitor_while_recording(
 /// effects, `ns_per_frame` nanoseconds of the audio thread's time for each frame
 /// (SEG-341). The engine measures what they take and keeps as many as fit: when
 /// one more does not, the oldest fades and the new one starts a few milliseconds
-/// later. One note always plays. In force, it replaces the voice limit across
-/// instruments. 0, the default after configure, gives none: every note starts at
-/// once and the voice limit holds. Returns LE_OK, LE_ERR_INVALID (below 0) or
+/// later. One note always plays. 0, the default after configure, sets no limit:
+/// every note starts at once. Returns LE_OK, LE_ERR_INVALID (below 0) or
 /// LE_ERR_NOT_RUNNING.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_set_notes_room(
@@ -3878,16 +3877,6 @@ external int le_engine_set_tuner_input(
 external int le_engine_set_tuner_mute(
   ffi.Pointer<le_engine> engine,
   int input_mask,
-);
-
-/// Limits the sounding voices of all instruments together to `limit`
-/// (1..LE_INST_MAX_VOICES): lowering it fades the excess, the overload
-/// control. The default after configure is 32. Returns LE_OK, LE_ERR_INVALID
-/// or LE_ERR_NOT_RUNNING.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_voice_limit(
-  ffi.Pointer<le_engine> engine,
-  int limit,
 );
 
 /// The Rec-mode Stop's mute (#1773): the next mute of each of track
@@ -5408,8 +5397,6 @@ const int LE_INST_FX_VINYL = 29;
 const int LE_INST_FX_VOCODER = 37;
 
 const int LE_INST_MAX_REMAPS = 32;
-
-const int LE_INST_MAX_VOICES = 64;
 
 const int LE_INST_RELEASE_CAPACITY = 1024;
 
@@ -7164,9 +7151,6 @@ enum le_command_code {
   /// 4a-ii); 122-123 are held for #1179
   LE_CMD_SET_PITCH_MODE(121),
 
-  /// arg_i = sounding-voice limit
-  LE_CMD_SET_VOICE_LIMIT(96),
-
   /// arg_i = slot: fade its voices out
   LE_CMD_INSTRUMENT_RESET(97),
 
@@ -7283,7 +7267,6 @@ enum le_command_code {
     148 => LE_CMD_SET_LOOP_QUANTIZE,
     149 => LE_CMD_LOOP_QUANTIZE_BYPASS,
     121 => LE_CMD_SET_PITCH_MODE,
-    96 => LE_CMD_SET_VOICE_LIMIT,
     97 => LE_CMD_INSTRUMENT_RESET,
     98 => LE_CMD_SET_NOTES_ROOM,
     _ => throw ArgumentError('Unknown value for le_command_code: $value'),
@@ -15208,8 +15191,7 @@ final class le_snapshot extends ffi.Struct {
   /// instrument_patch[k]: the patch slot k plays (-1: none), as applied by the
   /// callback. instrument_voices[k]: its sounding voices (held or releasing,
   /// not fading). instrument_peaks[k]: the block peak of its bus.
-  /// voice_limit: the sounding-voice limit in force. voices_stolen /
-  /// voices_stolen_hard: voices taken for new notes with a fade / without
+  /// voices_stolen / voices_stolen_hard: voices taken for new notes with a fade / without
   /// one (no room). synth_epoch: bumped whenever the synth is re-initialised
   /// (configure, reopen); every voice and latch is gone after a change.
   /// instrument_events_refused: note-ons refused because the event ring was
@@ -15223,9 +15205,6 @@ final class le_snapshot extends ffi.Struct {
 
   @ffi.Array.multi([8])
   external ffi.Array<ffi.Float> instrument_peaks;
-
-  @ffi.Int32()
-  external int voice_limit;
 
   @ffi.Uint32()
   external int voices_stolen;

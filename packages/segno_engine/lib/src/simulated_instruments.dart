@@ -50,7 +50,6 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   final List<List<int>> _sustain = List.generate(kMaxInstruments, (_) => []);
   List<InstrumentRoute> _routes = const [];
   final Map<int, MidiCaptureHandle> _attached = {};
-  int _voiceLimit = 32;
   int _notesRoom = 0;
   int _stolen = 0;
   int _eventsRefused = 0;
@@ -93,7 +92,6 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     ],
     peaks: List.filled(kMaxInstruments, 0),
     monitorPeaks: List.filled(kMaxInstruments, 0),
-    voiceLimit: _voiceLimit,
     voicesStolen: _stolen,
     synthEpoch: _epoch,
     eventsRefused: _eventsRefused,
@@ -123,7 +121,6 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     }
     _voices.clear();
     _routes = const [];
-    _voiceLimit = 32;
     _notesRoom = 0;
     _stolen = 0;
     _eventsRefused = 0;
@@ -418,18 +415,6 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   }
 
   @override
-  EngineResult setVoiceLimit(int limit) {
-    instrumentCalls.add('setVoiceLimit');
-    if (limit < 1 || limit > kMaxVoiceLimit) return EngineResult.invalid;
-    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
-    _voiceLimit = limit;
-    while (_voices.length > limit) {
-      _voices.removeAt(_stealIndex(-1));
-    }
-    return EngineResult.ok;
-  }
-
-  @override
   EngineResult resetInstrument(int slot) {
     instrumentCalls.add('resetInstrument');
     if (!_validSlot(slot)) return EngineResult.invalid;
@@ -501,7 +486,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
         (v) => v.slot == slot && v.origin == origin && !v.sustained,
       );
     }
-    if (_voices.length >= _voiceLimit) {
+    if (_voices.length >= _patchVoices) {
       _voices.removeAt(_stealIndex(slot));
       _stolen++;
     }
@@ -514,6 +499,9 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
       ),
     );
   }
+
+  /// The voices the engine's patches have together.
+  static const int _patchVoices = 32;
 
   /// The notes a kit plays (GM kick, snare, clap and closed hat).
   static const Set<int> _drumNotes = {35, 36, 38, 39, 40, 42, 44};

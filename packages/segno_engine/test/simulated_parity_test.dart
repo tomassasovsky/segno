@@ -108,18 +108,25 @@ void main() {
     // a kit: only GM notes sound; a hit outlives the 0.25 s step, so
     // compare before its end on the engine as well
     both((e) => e.instrumentNoteOn(slot: 2, origin: 6, note: 37, velocity: 90));
-    // the voice limit steals, then lowering it trims
-    both(
-      (e) => e
-        ..setVoiceLimit(3)
-        ..instrumentChordOn(
+    // more notes than the patches have voices: the oldest go
+    both((e) {
+      for (var k = 0; k < 34; k++) {
+        e.instrumentNoteOn(
           slot: 1,
-          origin: 7,
-          notes: const [48, 52, 55, 59],
+          origin: 100 + k,
+          note: 40 + k,
           velocity: 90,
-        ),
+        );
+      }
+    });
+    both(
+      (e) => e.instrumentChordOn(
+        slot: 1,
+        origin: 7,
+        notes: const [48, 52, 55, 59],
+        velocity: 90,
+      ),
     );
-    both((e) => e.setVoiceLimit(2));
     // a patch change ends the slot
     both((e) => e.setInstrument(slot: 0, patch: keys));
     both((e) => e.instrumentRelease(7));

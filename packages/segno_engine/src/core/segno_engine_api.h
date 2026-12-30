@@ -633,7 +633,6 @@ typedef enum le_command_code {
 
   /* Instruments (#1197; the ledger assigns 96-111). Patch changes are not
    * commands: they ride the ordered note ring (le_engine_set_instrument). */
-  LE_CMD_SET_VOICE_LIMIT = 96, /* arg_i = sounding-voice limit */
   LE_CMD_INSTRUMENT_RESET = 97, /* arg_i = slot: fade its voices out */
   LE_CMD_SET_NOTES_ROOM = 98, /* arg_i = the notes' time, ns a frame */
 } le_command_code;
@@ -2011,8 +2010,7 @@ typedef struct le_snapshot {
    * instrument_patch[k]: the patch slot k plays (-1: none), as applied by the
    * callback. instrument_voices[k]: its sounding voices (held or releasing,
    * not fading). instrument_peaks[k]: the block peak of its bus.
-   * voice_limit: the sounding-voice limit in force. voices_stolen /
-   * voices_stolen_hard: voices taken for new notes with a fade / without
+   * voices_stolen / voices_stolen_hard: voices taken for new notes with a fade / without
    * one (no room). synth_epoch: bumped whenever the synth is re-initialised
    * (configure, reopen); every voice and latch is gone after a change.
    * instrument_events_refused: note-ons refused because the event ring was
@@ -2021,7 +2019,6 @@ typedef struct le_snapshot {
   int32_t instrument_patch[LE_MAX_INSTRUMENTS];
   int32_t instrument_voices[LE_MAX_INSTRUMENTS];
   float instrument_peaks[LE_MAX_INSTRUMENTS];
-  int32_t voice_limit;
   uint32_t voices_stolen;
   uint32_t voices_stolen_hard;
   uint32_t synth_epoch;
@@ -5819,22 +5816,12 @@ LE_EXPORT int32_t le_engine_set_instrument(le_engine* engine, int32_t slot,
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,
                                                  int32_t param, float value);
 
-/* The voice pool: the highest voice limit. */
-#define LE_INST_MAX_VOICES 64
-
-/* Limits the sounding voices of all instruments together to `limit`
- * (1..LE_INST_MAX_VOICES): lowering it fades the excess, the overload
- * control. The default after configure is 32. Returns LE_OK, LE_ERR_INVALID
- * or LE_ERR_NOT_RUNNING. */
-LE_EXPORT int32_t le_engine_set_voice_limit(le_engine* engine, int32_t limit);
-
 /* Gives the notes of all instruments together, with the instruments' own
  * effects, `ns_per_frame` nanoseconds of the audio thread's time for each frame
  * (SEG-341). The engine measures what they take and keeps as many as fit: when
  * one more does not, the oldest fades and the new one starts a few milliseconds
- * later. One note always plays. In force, it replaces the voice limit across
- * instruments. 0, the default after configure, gives none: every note starts at
- * once and the voice limit holds. Returns LE_OK, LE_ERR_INVALID (below 0) or
+ * later. One note always plays. 0, the default after configure, sets no limit:
+ * every note starts at once. Returns LE_OK, LE_ERR_INVALID (below 0) or
  * LE_ERR_NOT_RUNNING. */
 LE_EXPORT int32_t le_engine_set_notes_room(le_engine* engine, int32_t ns_per_frame);
 
