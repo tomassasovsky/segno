@@ -51,6 +51,12 @@ final class NotFound extends LinkException {
   const new() : super._('NotFound');
 }
 
+/// The file on the console is not the one it listed any more. List again.
+final class FileChanged extends LinkException {
+  /// Creates a [FileChanged].
+  const new() : super._('FileChanged');
+}
+
 /// The console records a take. Try again later.
 final class TakeRunning extends LinkException {
   /// Creates a [TakeRunning].
