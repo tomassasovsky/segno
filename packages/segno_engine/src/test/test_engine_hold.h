@@ -107,6 +107,7 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
                                   LE_LOOPER_MODE_BAND};
   const int heard = (seed & 1u) != 0;
   mem_pair p = mem_open(modes[seed % 5u], heard, seed);
+  if (seed / 10u % 2u) mem_open_session(&p, modes[seed % 5u]); /* SEG-288 */
   /* As with a device: what is on its way will arrive. */
   atomic_store(&p.a->a_running, 1);
   atomic_store(&p.b->a_running, 1);
@@ -279,16 +280,18 @@ static void test_hold_refuses_a_block_an_overdub_wrote_into(void) {
  * other; the loop is read to its end. */
 static void test_hold_full_track_overdubs(int with_image) {
   printf("test_hold_full_track_overdubs %d\n", with_image);
-  le_engine* e = mem_rig(INT64_C(1) << 40, 2 * MEM_LOOP, 0);
+  enum { LEN = 8192 }; /* over a second at this rate, as MEM_LOOP is at its own */
+  le_engine* e = mem_rig(INT64_C(1) << 40, 2 * LEN, 0);
+  CHECK(le_engine_configure(e, 8000, 1, 2, 2 * LEN) == LE_OK);
   le_track* t = &e->tracks[0];
   CHECK(le_engine_record(e, 0) == LE_OK);
-  mem_rig_run(e, .25f, MEM_LOOP, NULL);
+  mem_rig_run(e, .25f, LEN, NULL);
   CHECK(le_engine_record(e, 0) == LE_OK);
-  mem_rig_run(e, 0.0f, MEM_LOOP, NULL);
+  mem_rig_run(e, 0.0f, LEN, NULL);
   CHECK(le_engine_record(e, 0) == LE_OK);
-  mem_rig_run(e, .001f, (LE_POOL_SLOTS + 4) * MEM_LOOP, NULL);
+  mem_rig_run(e, .001f, (LE_POOL_SLOTS + 4) * LEN, NULL);
   CHECK(le_engine_record(e, 0) == LE_OK);
-  mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+  mem_rig_run(e, 0.0f, 2 * LEN, NULL);
   const int32_t steps = t->undo_count;
   CHECK(steps > LE_POOL_SLOTS - 6);
   uint32_t keys[LE_POOL_SLOTS];
@@ -306,9 +309,9 @@ static void test_hold_full_track_overdubs(int with_image) {
     } else {
       CHECK(le_engine_record(e, 0) == LE_OK);
     }
-    mem_rig_run(e, .001f, MEM_LOOP / 2, NULL);
+    mem_rig_run(e, .001f, LEN / 2, NULL);
     CHECK(le_engine_record(e, 0) == LE_OK);
-    mem_rig_run(e, 0.0f, 2 * MEM_LOOP, NULL);
+    mem_rig_run(e, 0.0f, 2 * LEN, NULL);
   }
   uint32_t now[LE_POOL_SLOTS];
   const int32_t left = le_engine_export_image_keys(e, 0, now, LE_POOL_SLOTS);

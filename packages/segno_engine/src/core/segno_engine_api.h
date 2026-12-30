@@ -3667,9 +3667,14 @@ LE_EXPORT int32_t le_backing_buffer_peaks(const le_backing_buffer* buffer,
 
 /* The longest whole file accepted, in seconds of source audio. */
 #define LE_BACKING_MAX_SECONDS 900
-/* What a decode must leave free (MemAvailable on Linux) for loops, capture
- * and the system: the appliance memory budget's floor (#1200 plan, M1). */
-#define LE_MEM_RESERVE_BYTES (512ll * 1024 * 1024)
+/* What always stays free (MemAvailable on Linux) for the system and the rest of
+ * the app. Whatever needs memory the size of a loop asks first (engine_memory.h,
+ * SEG-300), so this has to cover what everything else takes after the loops have
+ * filled the rest. On the console, the memory in use beside the app grew by up
+ * to 573 MB within one run of the app
+ * (docs/plan/2026-12-26-fix-loop-memory-limit-plan.md, "The check on the
+ * console"). */
+#define LE_MEM_RESERVE_BYTES (1024ll * 1024 * 1024)
 
 typedef struct le_backing_decode_info {
   int32_t source_rate;     /* the file's own rate */

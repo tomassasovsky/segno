@@ -551,6 +551,7 @@ static int le_engine_reset_material(le_engine* engine,
   le_backing_release(engine, 0);
   /* So was a preview (#1178). */
   le_audition_release(engine);
+  le_hold_drop_all(engine);
   le_own_free_all(engine); /* images at a rate of their own (SEG-288) */
   /* Follow tempo and the recorded tempo are material (#1179 Part 4a). */
   engine->follow_tempo = 0;
@@ -566,7 +567,6 @@ static int le_engine_reset_material(le_engine* engine,
   engine->retime_len = 0;
   engine->retime_frac = 0.0;
   store_i32(&engine->a_dormant_len, 0);
-  le_hold_drop_all(engine);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
     uint32_t* const maps = chunk_maps + (size_t)t * 4u * map_words;

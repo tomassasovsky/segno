@@ -42855,6 +42855,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_click_storm.h"
 #include "test_engine_beat_close.h"
 #include "test_engine_own_rate.h"
+#include "test_engine_own_memory.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42982,6 +42983,14 @@ int main(void) {
   SHARD(test_own_rate_plays_and_edits_as_jobs);
   SHARD(test_own_rate_capture);
   SHARD(test_own_rate_overdub_takes_a_slot);
+  SHARD(test_own_rate_overdubs);
+  SHARD(test_own_rate_overdubs_heard);
+  SHARD(test_own_rate_overdubs_as_jobs);
+  SHARD(test_own_rate_overdub_long_loop);
+  SHARD(test_own_rate_layer_counts_first);
+  SHARD(test_own_rate_overdub_without_marks);
+  SHARD(test_own_rate_overdub_effects_tail);
+  SHARD(test_own_rate_overdub_page_faults);
   SHARD(test_own_rate_lanes);
   SHARD(test_own_rate_lanes_during_an_import);
   SHARD(test_own_rate_overtaken_press);
@@ -42995,6 +43004,7 @@ int main(void) {
   SHARD(test_own_rate_long_layer);
   SHARD(test_own_rate_closed_during_capture);
   SHARD(test_own_rate_random_presses);
+  SHARD(run_own_memory_tests);
   if (getenv("SEGNO_FX_WORKERS_TESTS_ONLY")) return g_failures ? 1 : 0;
   if (getenv("SEGNO_FADE_STAGING_TESTS_ONLY")) {
     test_fade_restore_staging_and_manifest_capacity();
