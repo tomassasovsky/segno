@@ -8138,16 +8138,18 @@ void main() {
         tracks: [Track()],
       );
 
+      const recording = PerformanceRecorderArmed(
+        elapsed: Duration(minutes: 3, seconds: 42),
+        overrun: false,
+      );
+
       // The backing pill and the REC timer beside the centre: with a count-in
       // too, the instrument's button has no room.
       void fillBand() {
         whenListen(
           performanceRecorder,
           const Stream<PerformanceRecorderState>.empty(),
-          initialState: const PerformanceRecorderArmed(
-            elapsed: Duration(minutes: 3, seconds: 42),
-            overrun: false,
-          ),
+          initialState: recording,
         );
         backing = stageBacking(
           const BackingCubitState(
@@ -8281,12 +8283,20 @@ void main() {
         final states = StreamController<LooperState>();
         addTearDown(states.close);
         whenListen(bloc, states.stream, initialState: bloc.state);
+        final takes = StreamController<PerformanceRecorderState>();
+        addTearDown(takes.close);
+        whenListen(
+          performanceRecorder,
+          takes.stream,
+          initialState: const PerformanceRecorderIdle(),
+        );
         await pumpListening(tester);
         expect(key('stage_keyboard_button'), findsOneWidget);
         await report(
           tester,
           ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
         );
+        takes.add(recording);
         states.add(countIn);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
