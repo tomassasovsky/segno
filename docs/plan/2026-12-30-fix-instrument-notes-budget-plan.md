@@ -3,7 +3,7 @@ title: "fix: the notes of the instruments fit the time the console has"
 type: fix
 date: 2026-12-30
 issue: SEG-341
-status: waiting for the owner's approval
+status: approved by the owner on 2026-12-30, with 40 µs set aside
 ---
 
 <!-- cspell:words arpeggiators Chromatone CPUTIME Daysleeper Kontakt Korg KRONOS -->
@@ -35,13 +35,15 @@ notes of a light sound raised the late periods from 1 to 7 up to 21 to 33 in 5
 seconds. A late period is not always heard: the app had 24 in ten minutes, with no
 notes and no dropout, in today's fullest rig.
 
-**Recommended:** approve it with 40 µs set aside for notes.
+**Approved** by the owner on 2026-12-30, with 40 µs set aside for notes.
 
-### What only the owner can decide
+### What the owner decided
+
+The answer is the middle column.
 
 **How much room do large rigs give up, so that notes stay in time?**
 
-| | Nothing | **40 µs (recommended)** | 60 µs |
+| | Nothing | **40 µs (chosen)** | 60 µs |
 |---|---|---|---|
 | **Tracks that can have Ed's Rack, with it on:** | | | |
 | nothing else | 8, as today | **7** | 6 |
