@@ -1,3 +1,5 @@
+import 'dart:ui' show GestureSettings;
+
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +53,7 @@ void main() {
       ) async {
         await tester.pumpLook(
           Center(
-            child: TestDrag(log: log, label: 'Bass'),
+            child: TestDrag(log: log, label: 'Bass', isFinerBeside: true),
           ),
         );
         final finger = await tester.startGesture(tester.getCenter(control));
@@ -66,6 +68,21 @@ void main() {
         await finger.up();
 
         expect(log.value, closeTo(.65, .001));
+      });
+
+      testWidgets('stays under a finger far beside it, unless it turns finer '
+          'there', (tester) async {
+        await tester.pumpLook(
+          Center(
+            child: TestDrag(log: log, label: 'Bass'),
+          ),
+        );
+        final finger = await tester.startGesture(tester.getCenter(control));
+        await finger.moveBy(const Offset(0, -5));
+        await finger.moveBy(const Offset(200, -40));
+        await finger.up();
+
+        expect(log.value, closeTo(.7, .001));
       });
 
       testWidgets('is held from the touch on, and turned only by a drag', (
@@ -244,6 +261,55 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.drag(control, const Offset(0, 50));
 
+        expect(log.calls, ['start', .8, 'end']);
+      });
+
+      testWidgets('is not two flicks that scroll the page, nor two touches '
+          'that were cancelled', (tester) async {
+        // A device that scrolls from 8 on.
+        tester.view.gestureSettings = GestureSettings(
+          physicalTouchSlop: 8 * tester.view.devicePixelRatio,
+        );
+        addTearDown(tester.view.resetGestureSettings);
+        await tester.pumpLook(
+          ListView(
+            children: [
+              TestDrag(
+                log: log,
+                label: 'Pan',
+                axis: Axis.horizontal,
+                resetValue: .8,
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        );
+        Future<TestGesture> touch(int at) async {
+          final finger = await tester.createGesture();
+          await finger.down(
+            tester.getCenter(control),
+            timeStamp: Duration(milliseconds: at),
+          );
+          return finger;
+        }
+
+        for (final at in [0, 100]) {
+          final finger = await touch(at);
+          await finger.moveBy(const Offset(0, -12));
+          await finger.up();
+          await tester.pump();
+        }
+        expect(log.calls, isEmpty);
+
+        for (final at in [1000, 1100]) {
+          await (await touch(at)).cancel();
+        }
+        expect(log.calls, isEmpty);
+
+        // Two taps still are one.
+        for (final at in [2000, 2100]) {
+          await (await touch(at)).up();
+        }
         expect(log.calls, ['start', .8, 'end']);
       });
 

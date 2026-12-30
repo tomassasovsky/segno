@@ -381,6 +381,31 @@ void main() {
         expect(column.start + column.length, 13 * round);
       });
 
+      testWidgets('trims it as far as a finger that drifts far down', (
+        tester,
+      ) async {
+        await open(tester);
+        Future<int> trim(Offset drift) async {
+          final start = tester.getRect(
+            find.bySemanticsLabel(l10n.takesStartsAt),
+          );
+          final finger = await tester.startGesture(
+            start.centerLeft + const Offset(20, 0),
+          );
+          await finger.moveBy(const Offset(5, 0));
+          await finger.moveBy(const Offset(200, 0) + drift);
+          await finger.up();
+          await tester.pumpAndSettle();
+          return edits.saved.last.columns.single.start;
+        }
+
+        final straight = await trim(Offset.zero);
+        await tap(tester, find.bySemanticsLabel(l10n.undo));
+
+        expect(await trim(const Offset(0, 300)), straight);
+        expect(straight, greaterThan(0));
+      });
+
       testWidgets('keeps the line at its place while it is trimmed', (
         tester,
       ) async {

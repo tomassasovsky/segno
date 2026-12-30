@@ -167,8 +167,9 @@ class SliderMotion extends ChangeNotifier {
     }
     if (!identical(loop?.peaks, _loop?.peaks) || isLevel != _isLevel) {
       changed = true;
+      // A picture that takes the place of another one does not move it.
+      if (!isStill || _bars.isEmpty) _position = loop?.position() ?? 0;
       _bars = _barsOf(isLevel ? loop?.peaks : null, look.bars);
-      _position = loop?.position() ?? 0;
     }
     if (isStill && _light > 0) {
       changed = true;

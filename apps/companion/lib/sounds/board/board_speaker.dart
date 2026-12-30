@@ -126,6 +126,7 @@ class const _Level({
       onEnd: cubit.releaseLevel,
       resetValue: mixerTravelFor(1) / top,
       radius: context.spacing.tileCorner,
+      isFinerBeside: true,
       builder: (context, {required held}) => Column(
         children: [
           CustomPaint(

@@ -82,7 +82,9 @@ class const _TrackColumn({
           PanSlider(
             label: l10n.panOf(track.name),
             text: panText(l10n, track.pan),
-            color: context.colors.track(channel),
+            color: track.status == MixTrackStatus.muted
+                ? context.colors.muted
+                : context.colors.track(channel),
             loop: sound,
             textAt: (pan) => panText(l10n, pan),
             pan: track.pan,

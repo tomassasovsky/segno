@@ -103,6 +103,7 @@ class LevelFader extends StatelessWidget {
       resetValue: resetValue,
       radius: context.sliderLook.corner,
       lead: stands ? _leadOf(context, axis) : 0,
+      isFinerBeside: true,
       builder: (context, {required held}) => SliderLife(
         value: value,
         held: held,
