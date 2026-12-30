@@ -102,7 +102,7 @@ void le_budget_init(le_budget* b);
 /* Sets the room, LE_CMD_SET_NOTES_ROOM. With 0 the line empties at once. */
 void le_budget_set_room(le_engine* e, int32_t ns_per_frame);
 
-/* A note or pedal pressed on `slot`, or let go. Returns 1 when it went into
+/* With a room: a note or pedal pressed on `slot`, or let go. Returns 1 when it went into
  * the line; 0 when the caller is to apply it at once. */
 int le_budget_press(le_engine* e, int kind, int32_t slot, uint32_t origin, int32_t note,
                     int32_t velocity);

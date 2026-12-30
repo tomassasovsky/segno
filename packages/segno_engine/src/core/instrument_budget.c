@@ -269,7 +269,7 @@ int le_budget_press(le_engine* e, int kind, int32_t slot, uint32_t origin, int32
                     int32_t velocity) {
   const le_budget* b = e->inst_budget;
   /* a pedal waits behind what waits, so it cannot overtake a release */
-  if (b->room == 0 || (kind == LE_BUDGET_PEDAL && b->count == 0)) return 0;
+  if (kind == LE_BUDGET_PEDAL && b->count == 0) return 0;
   line_put(e, kind, slot, origin, note, velocity);
   return 1;
 }
