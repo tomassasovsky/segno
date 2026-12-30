@@ -141,7 +141,8 @@ class const _Consoles({required final ConnectState state})
                     connect.choose(ConsoleAddress(found.host, found.port)),
                   ),
           ),
-        if (state.found.isEmpty) ...[
+        // With a real one on, nothing is missing.
+        if (state.found.isEmpty && (!isOnline || state.isPretend)) ...[
           Semantics(
             liveRegion: true,
             child: Text(

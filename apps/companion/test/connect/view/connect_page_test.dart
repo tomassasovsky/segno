@@ -147,6 +147,44 @@ void main() {
       }, variant: TargetPlatformVariant.only(platform));
     }
 
+    group('that none was found', () {
+      final looking = find.textContaining('Looking for Segno');
+      final none = find.textContaining('No Segno found');
+
+      testWidgets('is not said while one is on, and is once it is off', (
+        tester,
+      ) async {
+        tester.useScreen(const Size(1194, 834));
+        console = TestConsole(isKnown: true);
+        await tester.pumpWholeApp(repositories: console.repositories);
+        await tester.tap(find.text('Segno is on'));
+        await tester.settle();
+        expect(looking, findsNothing);
+        await tester.pump(const Duration(seconds: 10));
+        expect(find.text('This device is connected to Segno.'), findsOneWidget);
+        expect(none, findsNothing);
+
+        console.link
+          ..endLink()
+          ..silent = true;
+        await tester.pump(const Duration(seconds: 6));
+        await tester.settle();
+        expect(none, findsOneWidget);
+        await console.close(tester);
+      });
+
+      testWidgets('is said beside the console the app plays itself', (
+        tester,
+      ) async {
+        final repositories = console.repositories;
+        await repositories.console.connect(ConsoleAddress.pretend);
+        await tester.pumpApp(const ConnectPage(), repositories: repositories);
+        await tester.pump(const Duration(seconds: 10));
+        expect(none, findsOneWidget);
+        await console.close(tester);
+      });
+    });
+
     testWidgets('tries the app without a console, and ends that', (
       tester,
     ) async {
