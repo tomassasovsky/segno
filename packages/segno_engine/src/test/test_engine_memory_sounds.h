@@ -204,10 +204,13 @@ static void test_sounds_and_the_newest_step(void) {
 }
 
 /* A track keeps the spare lap of its last overdub, and nothing takes that back.
- * So with the memory full an overdub goes without one. */
+ * So with the memory full of loops an overdub goes without one, and the room for
+ * the sounds is still there after it. Undo takes the last overdub away all the
+ * same. */
 static void test_sounds_and_the_spares_of_overdubs(void) {
   printf("test_sounds_and_the_spares_of_overdubs\n");
   enum { LOOPS = 4, LEN = MEM_LOOP };
+  static float before[LEN], after[LEN];
   le_test_mem_sounds = snd_strip_bytes(MEM_RATE) + LEN * 4;
   le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
   le_test_mem_available_hook = snd_avail;
@@ -218,6 +221,7 @@ static void test_sounds_and_the_spares_of_overdubs(void) {
     CHECK(le_engine_record(e, c) == LE_OK);
     mem_rig_run(e, 0.0f, 4096, NULL);
   }
+  CHECK(le_engine_export_track(e, LOOPS - 1, before, LEN) == LEN);
   snd_full_of_loops(e);
   for (int c = 0; c < LOOPS; ++c) {
     CHECK(le_engine_record(e, c) == LE_OK);
@@ -227,7 +231,12 @@ static void test_sounds_and_the_spares_of_overdubs(void) {
     CHECK(e->tracks[c].undo_count == 1);
   }
   CHECK(snd_fit(e) == 1);
-  CHECK(e->tracks[LOOPS - 1].undo_count == 1);
+  CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
+  CHECK(memcmp(before, after, sizeof(after)) != 0);
+  CHECK(le_engine_undo(e, LOOPS - 1) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
+  CHECK(memcmp(before, after, sizeof(after)) == 0);
   snd_close(e);
 }
 
