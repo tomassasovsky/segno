@@ -3211,8 +3211,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 - CI, the app and every package build on Flutter 3.50.0 (Dart 3.14.0):
   `flutter_version: "3.50.x"`, `sdk: ^3.14.0`, `flutter: ^3.50.0`. Locally
-  the 3.50 SDK is `/Users/Tomas/development/flutter-3.50` until the shared
-  `/Users/Tomas/development/flutter` moves to it (How to build / test). The
+  the shared `/Users/Tomas/development/flutter` is on 3.50. The
   appliance's engine moves with them (`flutter-engine-version.inc`, below):
   the bundle's AOT snapshot loads only on its own engine.
 - Material comes from `package:material_ui` (the SDK's
@@ -5508,12 +5507,14 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
 
 ## How to build / test (environment gotchas — read first)
 
-- **Dart/Flutter tests:** the very_good_cli MCP `test` tool is broken in this
-  env (exit 69, machine-output parser vs Flutter 3.44). Use the Flutter 3.50
-  SDK: `/Users/Tomas/development/flutter-3.50/bin/flutter test`
-  (`/Users/Tomas/development/flutter` is still 3.47, which cannot resolve
-  `sdk: ^3.14.0`; once it moves to 3.50 this path goes back). Codex does not
-  install the former Claude hook that blocked bare CLI test commands.
+- **Dart/Flutter tests:** in Claude Code, use the Very Good CLI MCP `test`
+  tool: the package's absolute path in `directory`, the files in `paths`, and
+  `tags` and `update_goldens` for the screenshot suites. The Very Good
+  plugin's hook refuses any shell command that contains `flutter test` or
+  `dart test`, by absolute path too. An agent without that plugin runs
+  `flutter test`. `flutter` on the PATH is `/Users/Tomas/development/flutter`,
+  which is on 3.50. After changing checkout, run `flutter pub get` and
+  `flutter gen-l10n` first, or the app's tests can fail to compile.
 - **Screenshot suites** (`test/screenshots/`, tag `screenshots`): no goldens
   are committed. They render only with `--update-goldens`, into
   `test/screenshots/goldens/` (ignored), using the SDK's Roboto and every font
@@ -5547,7 +5548,7 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
     loader's path, so `segno-kiosk-launch` puts `/opt/segno/lib` on
     `LD_LIBRARY_PATH` (ivi-homescreen's run path does not include it).
 - **Segno.vst3** (#1804), the effects as VST3 plugins for a DAW on the dev
-  Mac: `FLUTTER=/Users/Tomas/development/flutter-3.50/bin/flutter bash
+  Mac: `FLUTTER=/Users/Tomas/development/flutter/bin/flutter bash
   packages/segno_engine/vst3/install.sh` runs `build.sh`, which renders the
   editors' pedal faces (#1815, about a minute) and builds it (Release, into
   `packages/segno_engine/build/vst3`), then installs it in
@@ -5555,8 +5556,8 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   binding test against the installed bundle (`test/run_bundle_tests.sh`).
   Its `CFBundleVersion` is the commit time of the checkout's HEAD, which
   Segno Transfer compares with the copy it carries (#1829). After a change
-  to the pedal faces, `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  --update-goldens test/vst3_faces/vst3_faces_test.dart` rewrites the layout
+  to the pedal faces, `flutter test --update-goldens
+  test/vst3_faces/vst3_faces_test.dart` rewrites the layout
   the editors read. Live finds it on its next plugin scan (start, or
   Settings > Plug-Ins > Rescan) under Plug-Ins > Segno. Signed ad hoc;
   Segno Transfer's `build-app.sh` builds it the same way and ships it in
@@ -5633,9 +5634,8 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   listed one that now passes. The settings come from
   `src/test/bench/fx_factory_settings.inc`, generated from the catalogue;
   after a catalogue or module-build change, regenerate it with
-  `/Users/Tomas/development/flutter-3.50/bin/flutter test
-  tool/generate_fx_factory_settings.dart` in `packages/looper_repository`
-  (its test fails until then).
+  `flutter test tool/generate_fx_factory_settings.dart` in
+  `packages/looper_repository` (its test fails until then).
 - **Effects against the reference engine (#1755):**
   `bash packages/segno_engine/src/test/bench/bench_fx_equiv.sh` builds the
   effects island twice, from the commit pinned in the script (`REF`) and
