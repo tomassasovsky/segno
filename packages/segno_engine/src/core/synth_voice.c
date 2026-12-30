@@ -39,7 +39,7 @@
 #define LE_SYNTH_CLAP_GAP 0.011f /* three fit in the shortest hit, 0.104 s */
 #define LE_SYNTH_CLAP_DIP 0.08f
 #define LE_SYNTH_CLAP_Q 1.3f
-#define LE_SYNTH_CLAP_GAIN 2.6f
+#define LE_SYNTH_CLAP_GAIN 2.2f
 
 enum {
   LE_SYNTH_VOICE_FREE = 0,
@@ -258,7 +258,8 @@ static int voice_run(const le_synth* s, le_synth_voice* v, float* out,
       case STAGE_DECAY:
         v->env *= v->dec_mul;
         if (--v->dec_left <= 0 && v->bursts_left > 0) {
-          v->env = v->peak;
+          /* one that fades out falls on: a strike would bring it back */
+          if (v->state != LE_SYNTH_VOICE_FADING) v->env = v->peak;
           if (--v->bursts_left > 0) {
             v->dec_left = v->burst_frames;
           } else {

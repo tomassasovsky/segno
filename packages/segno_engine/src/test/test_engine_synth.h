@@ -606,6 +606,16 @@ static void test_synth_drum_clap_is_no_snare(void) {
     CHECK(syn_share_above(clap, N, 4000.0f) <
           0.25 * syn_share_above(snare, N, 4000.0f));
   }
+  /* one cut 2 ms before a strike fades out: the strike does not come */
+  le_synth_init(&g_syn_a, SYN_SR, 32, 1);
+  le_synth_set_instrument(&g_syn_a, 0, syn_patch("electronic-drums"));
+  float* cut[1] = {clap};
+  float* rest[1] = {clap + GAP - 96};
+  le_synth_note_on(&g_syn_a, 0, 1, 39, 127);
+  syn_render(&g_syn_a, cut, 1, GAP - 96, 64);
+  le_synth_note_on(&g_syn_a, 0, 1, 36, 1); /* the pad's origin again */
+  syn_render(&g_syn_a, rest, 1, 192, 64);
+  CHECK(syn_peak(clap + GAP, 96) < 0.05f);
   free(clap);
   free(snare);
 }
