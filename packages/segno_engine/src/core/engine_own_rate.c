@@ -852,6 +852,7 @@ int le_own_open(le_engine* e, int32_t ch, int32_t slot) {
   own->dry_heard = 0;
   own->chunks = le_dub_chunks(frames);
   own->map = map;
+  own->resident = 0; /* an earlier copy's buffers are gone */
   atomic_store_explicit(&own->a_unfilled, unfilled, memory_order_release);
   return 1;
 }

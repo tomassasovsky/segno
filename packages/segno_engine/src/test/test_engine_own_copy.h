@@ -265,6 +265,49 @@ static void test_own_copy_lane_joins(void) {
   copy_rig_close(e);
 }
 
+/* A loop whose copy went with an Undo gets new buffers with the Redo. Nothing is
+ * in memory there, so a Record press before the next copy faults them in. */
+static void test_own_copy_redone_without(void) {
+  printf("test_own_copy_redone_without\n");
+  le_engine* e = copy_rig(1, 1);
+  CHECK(copy_own(e)->resident);
+  const int32_t above = omem_live(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 2 * OMEM_LEN, NULL);
+  CHECK(le_own_alone(e, 0, above));
+  g_mem_budget = mem_held(e) + LE_OWN_COPY_GIVE_BYTES; /* no other is made */
+  mem_rig_run(e, 0.0f, OMEM_LEN, NULL);
+  CHECK(le_engine_redo(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 1024, NULL);
+  CHECK(omem_live(e) == above && le_own_unwritable(e, 0, above));
+  CHECK(!copy_own(e)->resident);
+  copy_rig_close(e);
+}
+
+/* The device is opened again, with the loops kept, while the buffers are being
+ * faulted in: the prefaulter forgets them, and the copy begins again. */
+static void test_own_copy_device_reopens(void) {
+  printf("test_own_copy_device_reopens\n");
+  static float was[OMEM_LEN], now[OMEM_LEN];
+  le_engine* e = omem_rig(LE_LOOPER_MODE_FREE, 0, 1);
+  omem_export(e, was);
+  le_test_own_copies = 1;
+  g_mem_budget = COPY_ROOM;
+  le_engine_drain_events(e);
+  CHECK(copy_own(e)->lent != 0u);
+  int32_t outcome = -1, dropped = -1;
+  CHECK(le_engine_reopen_configured(e, MEM_RATE, 1, 2, 4 * MEM_LOOP, &outcome,
+                                    &dropped) == LE_OK);
+  CHECK(outcome == LE_REOPEN_RETAINED && dropped == 0);
+  CHECK(le_own_copy_lent(e) == 0);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 3 * OMEM_LEN, NULL);
+  CHECK(copy_plays(e));
+  omem_export(e, now);
+  CHECK(memcmp(was, now, sizeof(was)) == 0);
+  copy_rig_close(e);
+}
+
 /* The memory of a discarded buffer is gone, on the kernel that gives it back,
  * and the buffer is there to be written again. */
 static void test_own_copy_discard(void) {
@@ -291,6 +334,8 @@ static void run_own_copy_tests(void) {
   test_own_copy_gives_way();
   test_own_copy_interrupted();
   test_own_copy_lane_joins();
+  test_own_copy_redone_without();
+  test_own_copy_device_reopens();
   test_own_copy_discard();
 }
 

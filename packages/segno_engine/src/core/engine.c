@@ -41,6 +41,7 @@
 #include "../host/plugin_slot.h" /* le_plugin_slot_destroy (teardown of slots) */
 #include "engine_fx.h" /* effects DSP island: chain runner, reset/free, latency */
 #include "engine_heard.h" /* the heard image (#1713) */
+#include "engine_own_copy.h" /* le_own_copy_stop */
 #include "engine_own_rate.h" /* images at a rate of their own (SEG-288) */
 #include "engine_live.h"  /* le_live_reset (SEG-125) */
 #include "engine_instruments.h" /* instrument synth lifecycle (#1197) */
@@ -471,6 +472,7 @@ static void le_engine_quiesce_workers(le_engine* engine) {
    * are about to lose their owner struct. Re-initialized by
    * le_engine_reset_runtime once the pools are settled. The prefaulter goes
    * first of all: its jobs name pool buffers and read track lengths. */
+  le_own_copy_stop(engine); /* it waits for some of them (SEG-288) */
   le_prefault_clear(engine);
   le_collect_retired(engine, 1); /* the device is closed: nothing reads them */
   le_fx_recipe_collect(engine, 1);

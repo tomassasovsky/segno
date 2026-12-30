@@ -58,6 +58,10 @@ int64_t le_own_copy_give(le_engine* e, int64_t bytes);
 /* The bytes the copies hold, which the kernel counts as used. */
 int64_t le_own_copy_lent(const le_engine* e);
 
+/* Lets go of the copy in the making; the next drain begins it again. Before the
+ * prefaulter drops its jobs (le_prefault_clear), which that waits for. */
+void le_own_copy_stop(le_engine* e);
+
 /* The slot lets go of [own], or of its buffers. */
 void le_own_copy_lost(le_engine* e, struct le_own_slot* own);
 

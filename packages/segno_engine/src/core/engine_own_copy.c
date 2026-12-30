@@ -241,6 +241,12 @@ static void le_copy_cancel(le_engine* e, struct le_own_copier* c) {
   pthread_mutex_unlock(&c->mu);
 }
 
+void le_own_copy_stop(le_engine* e) {
+  struct le_own_copier* c =
+      atomic_load_explicit(&e->own_copier, memory_order_relaxed);
+  if (c != NULL) le_copy_cancel(e, c);
+}
+
 /* ---- the slot ---- */
 
 /* Slot [slot]'s buffers and how long they are. Returns how many. */
