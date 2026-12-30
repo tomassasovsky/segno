@@ -434,8 +434,10 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
 }
 
 /* Whether the memory has room for `bytes` of a sound. The effects and racks that
- * were replaced go for it, then old Undo steps. */
+ * were replaced go for it, then old Undo steps, as they are after the overdub
+ * that has just ended. */
 static int sound_fits(le_engine* e, int64_t bytes) {
+  le_engine_drain_events(e);
   le_instruments_collect(e);
   return le_mem_ask_sound(e, bytes, le_take_step_bytes(e));
 }

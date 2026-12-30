@@ -120,13 +120,17 @@ int le_mem_wait(int64_t bytes, int64_t sounds) {
   return fits;
 }
 
+static int le_mem_opening(le_engine* e);
+
 /* Control's side: LE_ERR_NOT_READY leaves the request for the next drain. */
 static void le_mem_answer(le_engine* e) {
   const uint32_t id = atomic_load(&g_mem_request.asked);
   if (atomic_load(&g_mem_request.answered) == id) return;
-  const int32_t rc = le_mem_ask(e, -1, atomic_load(&g_mem_request.bytes),
-                                le_take_step_bytes(e),
-                                atomic_load(&g_mem_request.sounds), LE_MEM_LAP);
+  const int64_t bytes = atomic_load(&g_mem_request.bytes);
+  int32_t rc = le_mem_ask(e, -1, bytes, le_take_step_bytes(e),
+                          atomic_load(&g_mem_request.sounds), LE_MEM_LAP);
+  /* No step can go before an Open is done, which takes longer than the wait. */
+  if (le_mem_opening(e) && le_mem_free(e) >= bytes) rc = LE_OK;
   if (rc == LE_ERR_NOT_READY) return;
   atomic_store(&g_mem_request.fits, rc == LE_OK);
   atomic_store(&g_mem_request.answered, id);
@@ -650,16 +654,13 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
 }
 
 /* Whether [bytes] that do not fit yet, with [keep] beside them, will in a
- * moment. An Open, an edit of a track or an overdub under way gives something
- * back when it is done. Any other command on its way only holds up what could
- * go without it. */
+ * moment: with the steps and the left-over buffers that a command or an edit
+ * under way holds up. An Open lasts a moment itself, and what it gives back
+ * cannot be told before it is done. */
 static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
-  if (le_mem_opening(e) || le_mem_event_waits(e)) return 1;
+  if (le_mem_opening(e)) return 1;
   int64_t left = le_mem_free(e);
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (le_mem_track_busy(e, c) || load_i32(&e->tracks[c].a_layer_in_flight)) {
-      return 1;
-    }
     for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
       const int64_t gain = le_mem_left_over(e, c, s);
       if (gain > 0) left += gain;
@@ -668,6 +669,7 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
   le_mem_plan p;
   le_mem_plan_begin(e, &p);
   p.later = 1;
+  p.busy = 0;
   return le_mem_plan_fit(e, &p, -1, left, bytes, LE_MEM_LAP) &&
          le_mem_plan_fit(e, &p, -1, left, bytes + keep, LE_MEM_OVERDUB);
 }

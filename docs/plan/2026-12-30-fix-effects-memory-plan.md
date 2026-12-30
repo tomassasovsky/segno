@@ -196,7 +196,8 @@ effects, at 96 kHz. The last of those takes then ends a few seconds early.
 
 ## The part
 
-One pull request, in the engine only:
+One pull request, in the engine, and one line of behaviour in the app (after a
+refusal it does not hand over an effect without its impulse response again):
 
 - `instrument_fx.c`, `instrument_fx_hybrid.c`, `instrument_fx_convolver.c`: the
   size of a strip and of an impulse response before they are built.
@@ -231,16 +232,19 @@ minutes, and SEG-328 shortened the memory tests to stay under it.
   step. Otherwise each lap is a step of its own, as before.
 - **The newest Undo step is no room for a sound,** because it never goes for one.
   A long take that was cleared last could otherwise hold all of that room.
-- **During an overdub** a sound takes what is missing out of the app's 1 GB, as
-  it does during a Clear.
+- **During an overdub** a sound takes nothing out of the app's 1 GB. An overdub
+  can last for minutes, and older steps can go while it does.
 - **A sound takes only what will come back.** Every command on its way to the
   audio thread holds up dropping a step for a moment, also that of a fader. With
-  the memory full of loops alone, nothing comes back after it. So outside of the
-  moments named above, a sound takes from the app's 1 GB only when the steps and
-  the buffers that wait for a command are enough to give it back.
+  the memory full of loops alone, nothing comes back after it. So a sound takes
+  from the app's 1 GB only when the steps and the buffers that wait for a command
+  are enough to give it back. Only while a session opens is that not known.
 - **A slot whose new effects are refused plays without any.** It used to keep
   those of the sound before it, and their memory. Without them the next try
   often fits.
+- **An audio file that is loaded while a session opens** may use the 1 GB for
+  sounds. No step can go before the session is open, and the file would be
+  refused although it fits.
 - **Taking all effects off** never asks, so it always works.
 
 ## Limits that remain

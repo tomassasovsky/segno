@@ -358,47 +358,34 @@ static void test_sounds_and_files(void) {
   CHECK(le_mem_wait(32 * MEM_MB, 0));
   g_mem_budget += 4 * MEM_MB;
   CHECK(ask_decode(e, 1) == LE_OK);
+  /* While a session opens no step can go, so then it may too. */
+  const float pcm[256] = {.1f};
+  CHECK(le_engine_import_layer(e, 2, 0, 0, pcm, 256) == LE_OK);
+  g_mem_budget += le_test_mem_sounds - le_mem_free(e);
+  CHECK(ask_decode(e, 1) == LE_OK);
+  g_mem_budget -= le_mem_free(e);
+  CHECK(ask_decode(e, 1) == LE_ERR_CAPACITY);
   snd_close(e);
 }
 
-typedef enum {
-  SND_CLEARING,
-  SND_OPENING,
-  SND_DUBBING,
-  SND_DUBBED, /* and control has not heard that it ended */
-  SND_BUSY_CASES
-} snd_busy;
+typedef enum { SND_CLEARING, SND_OPENING, SND_BUSY_CASES } snd_busy;
 
-/* What cannot go right now, while a Clear, an Open or an overdub is under way,
- * does not refuse a sound: that comes out of the reserve, half of which stays.
- * The next one makes up for it. */
+/* What cannot go right now, while a Clear or an Open is under way, does not
+ * refuse a sound: that comes out of the reserve, half of which stays. The next
+ * one makes up for it. */
 static void test_sounds_while_no_step_can_go(void) {
   printf("test_sounds_while_no_step_can_go\n");
   for (int busy = 0; busy < SND_BUSY_CASES; ++busy) {
     for (int out = 0; out < 2; ++out) {
       const int more = busy == SND_CLEARING && !out;
-      le_engine* e = ask_rig(busy >= SND_DUBBING ? 0 : more ? SND_STEPS : 1);
+      le_engine* e = ask_rig(busy == SND_CLEARING ? SND_STEPS : 1);
       le_test_mem_available_hook = snd_avail;
-      if (busy >= SND_DUBBING) {
-        CHECK(le_engine_record(e, 1) == LE_OK);
-        mem_rig_run(e, .01f, 3 * ASK_LEN / 2, NULL);
-        CHECK(!le_mem_make_room(e, -1, 2 * MEM_PLENTY, LE_MEM_LAP));
-        mem_rig_run(e, .01f, 1024, NULL);
-        CHECK(load_i32(&e->tracks[1].a_layer_in_flight));
-      }
       ask_full(e);
       if (busy == SND_CLEARING) {
         CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
       } else if (busy == SND_OPENING) {
         const float pcm[256] = {.1f};
         CHECK(le_engine_import_layer(e, 2, 0, 0, pcm, 256) == LE_OK);
-      } else if (busy == SND_DUBBED) {
-        const float in[256] = {0};
-        float played[512];
-        CHECK(le_engine_record(e, 1) == LE_OK);
-        while (load_i32(&e->tracks[1].a_layer_in_flight)) {
-          le_engine_process(e, played, in, 256);
-        }
       }
       const int64_t strip = snd_strip_bytes(MEM_RATE);
       if (out) g_mem_budget -= LE_MEM_RESERVE_BYTES / 2 - strip / 2;
@@ -416,6 +403,44 @@ static void test_sounds_while_no_step_can_go(void) {
       }
       snd_close(e);
     }
+  }
+}
+
+/* An overdub can last for minutes, so the reserve lends a sound nothing for it.
+ * Older steps go as at any other time, and the newest stays. Once the overdub has
+ * ended it is the newest itself, also when control has not heard of it yet. */
+static void test_sounds_during_an_overdub(void) {
+  printf("test_sounds_during_an_overdub\n");
+  for (int k = 0; k < 6; ++k) {
+    const int steps = k / 2, ended = k % 2;
+    const int fits = steps + ended >= 2;
+    le_engine* e = ask_rig(steps);
+    le_test_mem_available_hook = snd_avail;
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    mem_rig_run(e, .01f, ASK_LEN / 2, NULL);
+    ask_full(e);
+    if (ended) {
+      const float in[256] = {0};
+      float played[512];
+      CHECK(le_engine_record(e, 0) == LE_OK);
+      while (load_i32(&e->tracks[0].a_layer_in_flight)) {
+        le_engine_process(e, played, in, 256);
+      }
+    }
+    CHECK(!load_i32(&e->tracks[0].a_layer_in_flight) == ended);
+    const int32_t rc = snd_small(e, 0);
+    if (rc != (fits ? LE_OK : LE_ERR_CAPACITY)) {
+      printf("  %d steps, ended %d: %d\n", steps, ended, rc);
+    }
+    CHECK(rc == (fits ? LE_OK : LE_ERR_CAPACITY));
+    CHECK(ended || e->steps_dropped == (uint64_t)fits);
+    CHECK(ended || le_mem_free(e) >= -MEM_MB / 16); /* an empty strip */
+    if (fits) { /* a step the callback had just let go of goes for the next */
+      mem_rig_run(e, 0.0f, 1024, NULL);
+      CHECK(snd_small(e, 1) == LE_OK);
+      CHECK(e->steps_dropped == 1 && le_mem_free(e) >= 0);
+    }
+    snd_close(e);
   }
 }
 
@@ -585,6 +610,7 @@ static void run_memory_sound_tests(void) {
   test_sounds_room_and_other_requests();
   test_sounds_and_files();
   test_sounds_while_no_step_can_go();
+  test_sounds_during_an_overdub();
   test_sounds_and_commands_on_their_way();
   test_sounds_replaced_effects_go();
   test_sounds_callback_allocates_nothing();

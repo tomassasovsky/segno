@@ -180,6 +180,13 @@ class InstrumentRepository {
     const [],
   );
 
+  /// The effects each slot plays none of, since the engine had no memory for
+  /// them; null when it took the last ones.
+  final _effectsRefused = List<List<AbletonEffect>?>.filled(
+    kMaxInstruments,
+    null,
+  );
+
   /// The devices whose pads play samples ([AudioEngine.setPadSamples]).
   static const Set<InstrumentDevice> _padDevices = {
     InstrumentDevice.impulse,
@@ -679,6 +686,7 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _effectsSent.fillRange(0, kMaxInstruments, const []);
+      _effectsRefused.fillRange(0, kMaxInstruments, null);
       for (final sent in _zonesSent.values) {
         sent.fillRange(0, kMaxInstruments, null);
       }
@@ -977,8 +985,10 @@ class InstrumentRepository {
       return;
     }
     // Reading a file takes a while. What the slot plays now does not wait
-    // for it in the effects of the sound before.
-    if (!effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
+    // for it in the effects of the sound before. After a refusal it plays none:
+    // these would then come and go with every try.
+    if (!_listEquals(effects, _effectsRefused[slot]) &&
+        !effects.every((e) => e.samples.every(_sampleCache.containsKey))) {
       _handEffects(slot, effects, values, const {});
     }
     unawaited(_sendEffectsPlaying(slot, effects, values));
@@ -1030,6 +1040,7 @@ class InstrumentRepository {
   ) {
     final result = _engine.setInstrumentEffects(slot: slot, effects: values);
     if (!result.isOk) _effectsSent[slot] = null;
+    _effectsRefused[slot] = result == le.EngineResult.capacity ? effects : null;
     _effectsMissing[slot]
       ..clear()
       ..addAll(missing);
