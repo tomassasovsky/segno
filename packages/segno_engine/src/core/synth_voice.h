@@ -203,6 +203,9 @@ int32_t le_synth_note_on_chord(le_synth* s, int32_t inst, uint32_t origin,
  * until the last contributor lets go. Drum hits ring to their end. */
 void le_synth_note_off(le_synth* s, uint32_t origin);
 
+/* The voices a note on `inst` adds: 0 for a key its drum kit has no sound on. */
+int32_t le_synth_voices_added(const le_synth* s, int32_t inst, int32_t note);
+
 /* The voices a note of `each` adds to the `playing` ones of a device that
  * plays `most` and gives a note over that the voices of another. */
 static inline int32_t le_voices_added(int32_t playing, int32_t each, int32_t most) {

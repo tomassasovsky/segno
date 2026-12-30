@@ -476,6 +476,18 @@ int32_t le_synth_note_on_chord(le_synth* s, int32_t inst, uint32_t origin,
   return note_on(s, inst, origin, note, velocity, 0);
 }
 
+/* Whether `note` sounds on patch `p`: a drum kit has no sound on some keys.
+ * `drum`: which, 0 for no kit. */
+static int patch_plays(const le_synth_patch* p, int32_t note, int32_t* drum) {
+  *drum = p != NULL && p->family == LE_SYNTH_DRUMS ? drum_kind(note) : 0;
+  return p != NULL && (p->family != LE_SYNTH_DRUMS || *drum != 0);
+}
+
+int32_t le_synth_voices_added(const le_synth* s, int32_t inst, int32_t note) {
+  int32_t drum;
+  return patch_plays(le_synth_patch_at(s->inst[inst].patch), note, &drum);
+}
+
 static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
                        int32_t note, int32_t velocity, int restrike) {
   if (s == NULL || inst < 0 || inst >= LE_SYNTH_MAX_INSTRUMENTS || note < 0 ||
@@ -484,9 +496,8 @@ static int32_t note_on(le_synth* s, int32_t inst, uint32_t origin,
   }
   const int32_t patch = s->inst[inst].patch;
   const le_synth_patch* p = le_synth_patch_at(patch);
-  if (p == NULL) return -1;
-  const int32_t drum = p->family == LE_SYNTH_DRUMS ? drum_kind(note) : 0;
-  if (p->family == LE_SYNTH_DRUMS && drum == 0) return -1;
+  int32_t drum;
+  if (!patch_plays(p, note, &drum)) return -1;
 
   /* A repeated strike from the same origin replaces its held voice (a
    * sustained one rings on: repeated strikes under sustain stay distinct). */

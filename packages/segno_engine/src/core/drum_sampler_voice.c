@@ -731,12 +731,15 @@ static void take_sample(le_drum_sampler* d) {
   if (le_pad_samples_take(&d->samples, old_used)) cut(d);
 }
 
+/* Without a sample a hit starts nothing. */
+static int has_sample(const le_drum_sampler* d) { return le_pad_samples_of(&d->samples, 0) != NULL; }
+
 int32_t le_drum_sampler_note_on(le_drum_sampler* d, uint32_t origin, int32_t note,
                                 float velocity, int chord) {
   if (d == NULL || note < 0 || note > 127 || !(velocity >= 1.0f && velocity <= 127.0f)) return -1;
   take_sample(d);
   if (!chord) le_drum_sampler_note_off(d, origin);
-  if (le_pad_samples_of(&d->samples, 0) == NULL) return 0;
+  if (!has_sample(d)) return 0;
   d->next = (le_drs_note){.origin = origin,
                           .serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial,
                           .key = note,
@@ -816,7 +819,7 @@ int32_t le_drum_sampler_fading(const le_drum_sampler* d) {
 int32_t le_drum_sampler_voices_added(const le_drum_sampler* d, int32_t more, int32_t note, float velocity) {
   (void)note;
   (void)velocity;
-  return le_voices_added(le_drum_sampler_active(d) + more, 1, 1);
+  return has_sample(d) ? le_voices_added(le_drum_sampler_active(d) + more, 1, 1) : 0;
 }
 
 int32_t le_drum_sampler_voices_kept(const le_drum_sampler* d) {

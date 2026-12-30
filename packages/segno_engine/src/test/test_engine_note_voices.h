@@ -8,6 +8,8 @@ typedef struct nvo_case {
   float value[2];
   int32_t each; /* the voices of its first note */
   int32_t second; /* those a second key adds */
+  int32_t key;    /* that key; 0: 64 */
+  int32_t bare;   /* no samples */
 } nvo_case;
 
 /* The bus's device, its slot 0 set up with the case's parameters. */
@@ -18,7 +20,7 @@ static void* nvo_device(le_engine* e, const nvo_case* c) {
   for (int32_t i = 0; i < 2; ++i) {
     if (c->param[i] >= 0) v[c->param[i]] = c->value[i];
   }
-  ins_device_samples(e, 0, c->device);
+  if (!c->bare) ins_device_samples(e, 0, c->device);
   CHECK(le_engine_set_instrument_device(e, 0, c->device, v) == LE_OK);
   ins_pump(e, 480, 32, NULL);
   return le_instruments_device(e, c->device, 0);
@@ -51,6 +53,15 @@ static void test_devices_say_what_a_note_adds(void) {
       {LE_INST_DEVICE_SAMPLER, {LE_SMP_VOICES, -1}, {7.0f}, 1, 1},
       {LE_INST_DEVICE_SAMPLER, {LE_SMP_VOICES, LE_SMP_SPREAD}, {7.0f, 50.0f}, 2, 2},
       {LE_INST_DEVICE_IMPULSE, {-1, -1}, {0.0f}, 1, 0}, /* no sample on the second key */
+      /* a hit that starts nothing: the pad muted, another soloed, its key held */
+      {LE_INST_DEVICE_IMPULSE, {LE_IMP_PAD_INDEX(0, LE_IMP_MUTE), -1}, {1.0f}, 0, 0},
+      {LE_INST_DEVICE_IMPULSE, {LE_IMP_PAD_INDEX(1, LE_IMP_SOLO), -1}, {1.0f}, 0, 0},
+      {LE_INST_DEVICE_IMPULSE, {-1, -1}, {0.0f}, 1, 0, 60},
+      {LE_INST_DEVICE_IMPULSE, {-1, -1}, {0.0f}, 0, 0, 0, 1},
+      {LE_INST_DEVICE_DRUM_SAMPLER, {-1, -1}, {0.0f}, 0, 0, 0, 1},
+      {LE_INST_DEVICE_SAMPLER, {-1, -1}, {0.0f}, 0, 0, 0, 1},
+      /* Portamento: the voice that is held goes to the new key */
+      {LE_INST_DEVICE_SAMPLER, {LE_SMP_VOICES, LE_SMP_GLIDE_MODE}, {7.0f, 2.0f}, 1, 0},
       {LE_INST_DEVICE_RACK, {-1, -1}, {0.0f}, 1, 1},
       {LE_INST_DEVICE_DRUM_SAMPLER, {-1, -1}, {0.0f}, 1, 0},
   };
@@ -59,16 +70,17 @@ static void test_devices_say_what_a_note_adds(void) {
     const le_inst_device* dv = le_inst_device_find(c->device);
     le_engine* e = ins_engine(INS_SR);
     void* d = nvo_device(e, c);
+    const int32_t key = c->key > 0 ? c->key : 64;
     const int before = g_failures;
     CHECK(dv->oldest(d, 0) == UINT64_MAX);
     CHECK(dv->voices_added(d, 0, 60, 100.0f) == c->each);
-    CHECK(dv->voices_added(d, c->each, 64, 100.0f) == c->second);
+    if (key != 60) CHECK(dv->voices_added(d, c->each, key, 100.0f) == c->second);
     dv->note_on(d, ins_origin(1), 60, 100.0f, 0);
     CHECK(dv->voices_kept(d) == c->each);
     ins_pump(e, 256, 32, NULL);
     CHECK(dv->voices_kept(d) == c->each);
-    CHECK(dv->voices_added(d, 0, 64, 100.0f) == c->second);
-    dv->note_on(d, ins_origin(2), 64, 100.0f, 0);
+    CHECK(dv->voices_added(d, 0, key, 100.0f) == c->second);
+    dv->note_on(d, ins_origin(2), key, 100.0f, 0);
     ins_pump(e, 256, 32, NULL);
     CHECK(dv->voices_kept(d) == c->each + c->second);
     /* what fades is no longer kept */
@@ -77,6 +89,25 @@ static void test_devices_say_what_a_note_adds(void) {
     if (g_failures > before) printf("  case %d, device %d\n", (int)i, (int)c->device);
     le_engine_destroy(e);
   }
+}
+
+/* Segno's own patches: a kit has no sound on some keys. */
+static void test_patches_say_what_a_note_adds(void) {
+  printf("test_patches_say_what_a_note_adds\n");
+  le_engine* e = ins_engine(INS_SR);
+  le_synth* s = e->synth;
+  for (int32_t patch = 0; patch < le_synth_patch_count(); ++patch) {
+    CHECK(le_synth_set_instrument(s, 0, patch) == 0);
+    for (int32_t note = 0; note < 128; ++note) {
+      const int32_t says = le_synth_voices_added(s, 0, note);
+      const int32_t before = le_synth_active(s, 0);
+      le_synth_note_on(s, 0, ins_origin((uint32_t)note), note, 100);
+      CHECK(le_synth_active(s, 0) - before == says);
+      le_synth_cut(s, 0);
+      ins_pump(e, 1024, 256, NULL);
+    }
+  }
+  le_engine_destroy(e);
 }
 
 /* A clock whose readings each take 5 ns, and a render what `frames` says. */
@@ -122,5 +153,6 @@ static void test_rack_times_its_voices(void) {
 
 static void run_note_voices_tests(void) {
   test_devices_say_what_a_note_adds();
+  test_patches_say_what_a_note_adds();
   test_rack_times_its_voices();
 }
