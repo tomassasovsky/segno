@@ -478,7 +478,9 @@ static void test_beside_the_callback(void) {
   CHECK(le_perf_loudness_begin(g_engine, dir, k_parts, 1) == LE_OK);
   while (!exists(dir, "listening.part/master-001.wav")) sleep_ms(1);
   CHECK(rename(dir, other) == 0);
-  CHECK(wait_done(g_engine) == LE_ERR_DEVICE);
+  /* it fails at what it opens next: the recording, or the copy's next file */
+  const int32_t renamed = wait_done(g_engine);
+  CHECK(renamed == LE_ERR_INVALID || renamed == LE_ERR_DEVICE);
   CHECK(!exists(dir, "") && !exists(other, "listening"));
   CHECK(rename(other, dir) == 0);
 
