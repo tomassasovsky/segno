@@ -34,6 +34,16 @@ enum { THREADS_ONLY = __has_feature(thread_sanitizer) };
 enum { THREADS_ONLY = 0 };
 #endif
 
+/* AddressSanitizer keeps memory of its own for the code it watches, tens of
+ * megabytes here, so what the process holds says nothing about the copy. */
+#if defined(__SANITIZE_ADDRESS__)
+enum { OWN_MEMORY_ONLY = 0 };
+#elif defined(__has_feature)
+enum { OWN_MEMORY_ONLY = !__has_feature(address_sanitizer) };
+#else
+enum { OWN_MEMORY_ONLY = 1 };
+#endif
+
 static int g_failures = 0;
 #define CHECK(c)                                                   \
   do {                                                             \
@@ -494,7 +504,7 @@ int main(void) {
     test_refusals_and_failures();
     test_a_part_that_was_never_sealed();
     test_a_part_cut_while_it_is_read();
-    test_memory_is_bounded();
+    if (OWN_MEMORY_ONLY) test_memory_is_bounded();
   }
   test_beside_the_callback();
   char clean[700];
