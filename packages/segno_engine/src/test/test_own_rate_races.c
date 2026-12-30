@@ -79,11 +79,12 @@ static void* audio_thread(void* arg) {
 }
 
 /* Waits until [cond], which may have to wait for the callback... */
-#define UNTIL(cond)                                     \
-  do {                                                  \
-    int tries = 0;                                      \
-    while (!(cond) && ++tries < 200000) sleep_us(100);  \
-    CHECK(tries < 200000);                              \
+#define UNTIL(cond) UNTIL_IN(200000, cond)
+#define UNTIL_IN(most, cond)                           \
+  do {                                                 \
+    int tries = 0;                                     \
+    while (!(cond) && ++tries < (most)) sleep_us(100); \
+    CHECK(tries < (most));                             \
   } while (0)
 /* ...and [call], until the engine takes it. */
 #define UNTIL_OK(call) UNTIL((call) == LE_OK)
@@ -147,6 +148,15 @@ static le_track_snapshot track_now(void) {
   return snap.tracks[0];
 }
 
+/* Whether the live image has the echoes of its last pass: the engine keeps the
+ * key it had without them (le_audio_rev_bump_finished). */
+static int echoes_added(void) {
+  le_track* t = &g_engine->tracks[0];
+  (void)track_now(); /* drains */
+  const uint32_t key = atomic_load(&t->a_src_key);
+  return le_track_unfinished_key(t, key) != key;
+}
+
 /* Passes over the live image, the last ones over what the first left, with a
  * heard image for a lane that has none in between. In some rounds the echoes of
  * the last are added to the lanes'. Taken back, the last one often while its
@@ -154,6 +164,13 @@ static le_track_snapshot track_now(void) {
 static void overdub(int round) {
   static float before[LANES][LEN], after[LEN];
   le_engine* e = g_engine;
+  const int echoes = round % 20 == 1;
+  if (echoes) {
+    /* They are added only while the loop plays at its own timing. Speed and
+     * Reverse have moved it off that; a Clear and its Undo put it back. */
+    UNTIL_OK(le_engine_clear_undoable(e, 0));
+    UNTIL_OK(le_engine_undo(e, 0));
+  }
   UNTIL(track_now().undo_depth == 1);
   for (int l = 0; l < LANES; ++l) {
     CHECK(le_engine_export_track_lane(e, 0, l, before[l], LEN) == LEN);
@@ -165,10 +182,11 @@ static void overdub(int round) {
     blocks_pass(2 + (round + pass) % 4);
     if (pass == 1) UNTIL_OK(le_engine_heard_attach(e, 0, LANES));
   }
-  if (round % 20 == 1) {
-    /* Added in as little as one block, so it is told by the revision. */
-    const uint32_t rev = atomic_load(&e->tracks[0].a_audio_rev);
-    UNTIL((track_now(), atomic_load(&e->tracks[0].a_audio_rev) != rev));
+  if (echoes) {
+    blocks_pass(20); /* the last pass has faded out */
+    /* The worker renders them first, at a low priority: with a sanitizer on a
+     * busy machine that took 16 s. */
+    UNTIL_IN(1000000, echoes_added());
     blocks_pass(10);
   }
   do {
