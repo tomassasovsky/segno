@@ -10,22 +10,22 @@ part 'connect_state.dart';
 
 /// Finds a console, pairs with it and links with it.
 class ConnectCubit extends Cubit<ConnectState> {
-  /// With [measures] it keeps saying how long the link takes.
-  new({required this._console, bool measures = false})
-    : super(ConnectState(console: _console.state)) {
+  /// Creates a [ConnectCubit].
+  new({required this._console})
+    : super(
+        ConnectState(console: _console.state, delay: _console.clock.delay),
+      ) {
     _states = _console.states.listen(_became);
     _found = _console.found.listen(_saw);
     _patience = Timer(
       _enoughLooking,
       () => emit(state._with(lookedLong: true)),
     );
-    if (measures) {
-      _measure();
-      _measuring = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => _measure(),
-      );
-    }
+    // As often as the console is asked.
+    _measuring = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => emit(state._with(delay: _delay)),
+    );
     if (_console.state case ConsoleState(
       refusal: ConsoleRefusal.forgotten || ConsoleRefusal.unreadable,
       :final console?,
@@ -41,7 +41,7 @@ class ConnectCubit extends Cubit<ConnectState> {
   late final StreamSubscription<void> _states;
   late final StreamSubscription<void> _found;
   late final Timer _patience;
-  Timer? _measuring;
+  late final Timer _measuring;
 
   /// The console that the player chose here.
   ConsoleAddress? _chosen;
@@ -165,9 +165,12 @@ class ConnectCubit extends Cubit<ConnectState> {
     ),
   );
 
+  LinkDelay? _delay() => _console.clock.delay;
+
   void _became(ConsoleState console) => emit(
     state._with(
       console: console,
+      delay: _delay,
       isDone:
           _chosen != null &&
           console.link == ConsoleLinkStatus.online &&
@@ -177,12 +180,10 @@ class ConnectCubit extends Cubit<ConnectState> {
 
   void _saw(List<FoundConsole> found) => emit(state._with(found: found));
 
-  void _measure() => emit(state._with(roundTrip: _console.clock.roundTrip));
-
   @override
   Future<void> close() async {
     _patience.cancel();
-    _measuring?.cancel();
+    _measuring.cancel();
     unawaited(_states.cancel());
     // The search ends when nobody listens. The system takes its time.
     unawaited(_found.cancel());

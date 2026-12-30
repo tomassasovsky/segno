@@ -5,22 +5,15 @@ import 'package:companion/connect/view/link_notice.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:console_repository/console_repository.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Finds a console and connects to it, on a card over the page.
-class const ConnectPage({
-  /// Whether it says how long the link takes, for the checks on the hardware.
-  final bool measures = appFlavor == 'development',
-  super.key,
-}) extends StatelessWidget {
+class const ConnectPage({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (context) => ConnectCubit(
-      console: context.read<ConsoleRepository>(),
-      measures: measures,
-    ),
+    create: (context) =>
+        ConnectCubit(console: context.read<ConsoleRepository>()),
     child: const ConnectView(),
   );
 }
