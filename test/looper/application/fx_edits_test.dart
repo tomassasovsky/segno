@@ -331,13 +331,14 @@ void main() {
     });
 
     test('fits on a rig that has no room for another one', () async {
-      final cost = fxEntryCostNs(pedal('a'));
-      while (looper.fxRoomNs >= cost) {
-        put([for (var i = 0; i <= chain().length; i++) pedal('$i')]);
-      }
+      BuiltInEffect heavy(String slot) =>
+          BuiltInEffect(type: TrackEffectType.roomVerb, slotId: slot);
+      final cost = fxEntryCostNs(heavy('0'));
+      put([]);
+      put([for (var i = 0; i < looper.fxRoomNs ~/ cost; i++) heavy('$i')]);
       expect(looper.fxRoomNs, lessThan(cost));
       expect(
-        (await edits.copyEntry(there, pedal('a'))).status,
+        (await edits.copyEntry(there, heavy('0'))).status,
         FxEditStatus.overBudget,
       );
       expect(
@@ -346,20 +347,15 @@ void main() {
       );
     });
 
-    test('can be changed and moved on at once', () async {
+    test('can be changed at once, and keeps that', () async {
       engine.hold();
       final carried = edits.carryEntry(track, 'a', there, at: 0);
       expect(edits.setPedalOn(other, 'a', on: false).status, applied);
       expect(edits.setParameter(other, 'a', 0, 0.25).status, applied);
-      final back = edits.carryEntry(there, 'a', track, at: 1);
-      await pumpEventQueue();
       engine.callback();
 
       expect((await carried).status, applied);
-      expect((await back).status, applied);
-      expect(slots(address), ['b', 'a']);
-      expect(slots(other), ['c']);
-      final moved = chain().last as BuiltInEffect;
+      final moved = chain(other).first as BuiltInEffect;
       expect(moved.enabled, isFalse);
       expect(moved.params.first, 0.25);
     });

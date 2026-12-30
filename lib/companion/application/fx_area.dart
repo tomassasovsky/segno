@@ -78,7 +78,7 @@ class FxArea extends BridgeArea {
   Future<CommandAnswer> setPedalOn(
     SetPedalOn command, {
     required String deviceId,
-  }) => _onSettledChain(
+  }) => _onChain(
     command.chain,
     slot: command.slot,
     (chain, _) async => _switched(
@@ -90,7 +90,7 @@ class FxArea extends BridgeArea {
 
   /// Turns a control of a pedal.
   Future<CommandAnswer> setKnob(SetKnob command) =>
-      _onSettledChain(command.chain, slot: command.slot, (chain, _) async {
+      _onChain(command.chain, slot: command.slot, (chain, _) async {
         final SetKnob(:slot, :index, :setting) = command;
         final entry = chain.entries.firstWhere((each) => each.slotId == slot);
         // Only the names of the controls are in a language.
@@ -295,24 +295,21 @@ class FxArea extends BridgeArea {
     });
   }
 
-  /// [_onChain], once the audio plays the chains as they were edited last.
-  /// Until then it takes no change to one pedal, such as a tap on one that was
-  /// just moved.
-  Future<CommandAnswer> _onSettledChain(
-    String text,
-    Future<CommandAnswer> Function(BoardChain chain, List<BoardCable> cables)
-    run, {
-    required String slot,
-  }) async {
-    if (!_looper.fxRecipesSettled) await _looper.settleFxRecipes();
-    return await _onChain(text, run, slot: slot);
-  }
-
   /// Runs [run] on the cables of the board of [spot], or says why not.
+  ///
+  /// The audio takes no other change to a chain before it plays the last one,
+  /// so a command that comes right after another waits its turn.
   Future<CommandAnswer> _onSpot(
     BoardPlace? spot,
     Future<CommandAnswer> Function(List<BoardCable> cables) run,
   ) async {
+    final session = _looper.sessionRevision;
+    while (!_looper.fxRecipesSettled) {
+      if (!(await _looper.settleFxRecipes()).isOk) break;
+    }
+    if (session != _looper.sessionRevision) {
+      return const CommandAnswer.refused(CommandReason.sessionBusy);
+    }
     // Asked here again: a sound may have been looked for since the bridge
     // did.
     if (_shutsDown()) {

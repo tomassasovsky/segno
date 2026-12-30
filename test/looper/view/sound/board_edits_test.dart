@@ -136,6 +136,38 @@ void main() {
     () => fx.restoreChain(home.address!, any(), after: any(named: 'after')),
   ).thenAnswer((_) async => FxEditResult(status));
 
+  test('a pedal moved to another chain goes back in one step', () async {
+    const there = FxDestination(
+      kind: FxDestinationKind.recordedTrack,
+      index: 1,
+    );
+    final pedal = BuiltInEffect(type: TrackEffectType.delay, slotId: 'a');
+    final changes = <FxChainChange>[
+      (address: home.address!, before: [pedal], after: const []),
+      (address: there.address!, before: const [], after: [pedal]),
+    ];
+    when(() => looper.state).thenReturn(const LooperState());
+    when(
+      () => fx.carryEntry(
+        home,
+        'a',
+        there,
+        at: 0,
+        placement: any(named: 'placement'),
+      ),
+    ).thenAnswer((_) async => (status: FxEditStatus.applied, changes: changes));
+    when(
+      () => fx.restoreChains(changes),
+    ).thenAnswer((_) async => (status: FxEditStatus.applied, changes: changes));
+
+    expect(await edits.move(home, 'a', (destination: there, at: 0)), isTrue);
+    await edits.undo();
+
+    verify(() => fx.restoreChains(changes)).called(1);
+    expect(edits.canUndo, isFalse);
+    expect(said, [FxEditStatus.applied, FxEditStatus.applied]);
+  });
+
   Future<void> remove() async {
     when(() => fx.removeEntry(home.address!, any())).thenAnswer(
       (_) async =>

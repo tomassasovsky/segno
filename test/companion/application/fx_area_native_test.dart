@@ -634,7 +634,7 @@ void main() {
         final echo = await rig.add('Echo', chain: 'loop:0:0');
         final before = rig.lit('track:0');
 
-        final moving = rig.run(
+        final moved = await rig.run(
           MovePedal(
             chain: 'loop:0:0',
             slot: echo.slot,
@@ -642,16 +642,6 @@ void main() {
             index: 1,
           ),
         );
-        // The player already taps it in its new place.
-        for (final on in [false, true]) {
-          expect(
-            await rig.run(
-              SetPedalOn(chain: 'track:0', slot: echo.slot, on: on),
-            ),
-            _isDone,
-          );
-        }
-        final moved = await moving;
         expect(moved, _isDone);
         expect(
           [
@@ -666,6 +656,45 @@ void main() {
         );
 
         await rig.undo(moved);
+        expect(rig.lit('track:0'), before);
+      });
+
+      test('that is changed, moved on and taken off before the console '
+          'answered', () async {
+        final rig = await twoInputs();
+        final slot = (await rig.add('Echo', chain: 'loop:0:0')).slot;
+        final before = rig.lit('track:0');
+        const loop = 'loop:0:0';
+        const track = 'track:0';
+        final setting = rig
+            .shown<KnobsInfo>(StateKeys.knobs(track), boards: {track})
+            .pedals[slot]!
+            .values[0]!
+            .setting;
+
+        final answers = await Future.wait([
+          for (final command in [
+            MovePedal(chain: loop, slot: slot, to: track, index: 1),
+            SetPedalOn(chain: track, slot: slot, on: false),
+            SetKnob(chain: track, slot: slot, index: 0, setting: .25),
+            MovePedal(chain: track, slot: slot, to: loop, index: 0),
+            RemovePedal(chain: loop, slot: slot),
+          ])
+            rig.run(command),
+        ]);
+
+        expect(
+          [for (final answer in answers) answer.status],
+          [for (final _ in answers) ResultStatus.ok],
+        );
+        await rig.undo(answers[4]);
+        await rig.undo(answers[3]);
+        // The app puts a knob back itself.
+        await rig.run(
+          SetKnob(chain: track, slot: slot, index: 0, setting: setting),
+        );
+        await rig.undo(answers[1]);
+        await rig.undo(answers[0]);
         expect(rig.lit('track:0'), before);
       });
     });
