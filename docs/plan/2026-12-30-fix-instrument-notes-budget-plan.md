@@ -396,7 +396,10 @@ file, `instrument_budget.c`, called from `engine_instruments.c`.
      moves, also when a string or a body rings on that nothing can fade.
    - A sound whose cost is not known is charged 20 µs a voice, or the least one
      took so far if that is less. Its second note waits for the third measurement,
-     at most 10 ms. Until then none of its waiting notes is dropped and nothing
+     at most 10 ms. Without even one measurement it waits at most 1,536 frames
+     (32 ms at 48 kHz), which is three periods of 512, the largest the app offers;
+     then it starts at the 20 µs. So a sound that is never measured cannot stop the
+     line. Until then none of its waiting notes is dropped and nothing
      fades for them: with 40 µs of room, the 20 µs would leave 2 notes of the first
      chord of 8 on any sound, however light. The last note of such a chord starts
      6.7 ms late with periods of 32 frames, 9.3 with 64, 10.7 with 128, 5.3 with
@@ -419,8 +422,10 @@ file, `instrument_budget.c`, called from `engine_instruments.c`.
      of them sounds at a time.
 5. **A mono sound takes the voice it already plays.** Its new note adds no voice,
    so nothing fades for it, and legato and glide stay as they are. Each device
-   gets two functions: how many voices its next note adds, and how many play and
-   do not fade.
+   gets two functions: how many voices its next note adds, and how many that
+   notes started play and do not fade. What runs on without a voice does not
+   count: Electric's output stage runs for 3 s after the sound is loaded, and the
+   body of a Tension string rings on. It takes 0 to 1.1 µs of 32 frames on a Mac.
 6. **Which note goes first:** the order of today. The oldest that was let go or
    is held by the pedal, then the oldest that is held, over all instruments.
 7. **No click:** each device's own fade, as today. A fading voice is charged until
@@ -589,6 +594,10 @@ does not matter:
 - The first note of a second instrument while the first holds notes; a note that
   waits while a string rings on; a line full of notes, then their note-offs. No
   note is stuck.
+- Every device after its sound is loaded: it counts no voice before its first
+  note, which starts at once.
+- A sound whose time always reads 0: its second note and another instrument's note
+  behind it start within 1,536 frames and their turn, with periods of 32 to 512.
 - Legato and glide on a mono sound in a small room: the same to the bit as with no
   limit.
 - Patches beside a device: both are counted, and the oldest goes first.
@@ -668,7 +677,8 @@ the instruments' state.
 - [ ] A late period with another cause leaves every held note playing.
 - [ ] At 48 kHz, a chord on each of the 38 sounds tested here, with Ed's Rack on four
       inputs and four tracks: no dropout. Those with a late period are written down.
-- [ ] No note starts more than 10 ms and its turn in the chord late.
+- [ ] No note starts more than 10 ms and its turn in the chord late, or 32 ms and its
+      turn on a sound that was never measured.
 - [ ] Ed's Rack on four inputs and four tracks still fits, with and without an
       instrument. On four inputs and five tracks it is refused.
 - [ ] A note too dear for the room fades no note of another instrument.

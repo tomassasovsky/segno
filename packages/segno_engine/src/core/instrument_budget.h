@@ -33,6 +33,12 @@ extern "C" {
 #define LE_BUDGET_START_FRAMES 32
 /* ...and none waits longer than this and its turn. */
 #define LE_BUDGET_WAIT_MS 10
+/* Or this, while nothing of its sound was measured yet: three blocks of the
+ * largest period the app offers. The first note starts in one, the devices that
+ * work in blocks of 1 ms may do nothing in the next, and the third has the
+ * figure. Past it the note starts at the guess below, so nothing that is never
+ * measured can stop the line. */
+#define LE_BUDGET_UNSEEN_FRAMES (3 * 512)
 /* The most a voice not known yet is taken to cost: 20 us in 32 frames. */
 #define LE_BUDGET_UNMEASURED_NS 625.0f
 

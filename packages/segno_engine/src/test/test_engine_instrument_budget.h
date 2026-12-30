@@ -185,6 +185,104 @@ static void test_budget_fades_the_oldest(void) {
   le_engine_destroy(b.e);
 }
 
+/* Every device gives way and is given way to by age, also where a note is two
+ * or more voices: over 8 pads, its note takes the oldest pads, as many as its
+ * voices; its own old note goes before a new pad. A MIDI note too. */
+static void test_budget_fades_every_device(void) {
+  printf("test_budget_fades_every_device\n");
+  static const struct { int32_t device, param; float value; } unison[3] = {
+      {LE_INST_DEVICE_DRIFT, LE_DRIFT_VOICE_MODE, 3.0f},
+      {LE_INST_DEVICE_ANALOG, LE_ANALOG_UNISON_ON, 1.0f},
+      {LE_INST_DEVICE_TENSION, LE_TENSION_UNISON_ON, 1.0f}};
+  for (int32_t c = 0; c < 2 * (LE_INST_DEVICE_COUNT + 3); ++c) {
+    const int32_t i = c / 2, u = i - LE_INST_DEVICE_COUNT, device_first = c % 2;
+    const int32_t id = u < 0 ? le_inst_devices[i].id : unison[u].device;
+    /* a rack's voices are its chains', which bud_rack counts */
+    if (id == LE_INST_DEVICE_RACK) continue;
+    bud b;
+    bud_begin(&b, 32);
+    ins_capture cap;
+    ins_attach(b.e, &cap, 0);
+    CHECK(le_engine_set_instrument(b.e, 0, syn_patch("pad"), NULL) == LE_OK);
+    b.patch = 1000.0f;
+    bud_device(&b, 1, id, 1000.0f);
+    if (u >= 0) CHECK(le_engine_set_instrument_device_param(b.e, 1, unison[u].param, unison[u].value) == LE_OK);
+    le_inst_routes routes;
+    memset(&routes, 0, sizeof(routes));
+    ins_route(&routes, 1, 0, 0);
+    CHECK(le_engine_set_instrument_routes(b.e, &routes) == LE_OK);
+    bud_room(&b, 8500);
+    const le_synth* s = b.e->synth;
+    const uint32_t key = 60; /* MIDI port 0, channel 1: its origin is the key */
+    CHECK(bud_kept(&b, 0) == 0); /* loaded, and no note played */
+    if (device_first) {
+      ins_send(&cap, 0x90, (int32_t)key, 100);
+      bud_run(&b, 30);
+    }
+    const int32_t before = device_first ? 8 - bud_kept(&b, 0) : 8;
+    for (int32_t k = 0; k < before; ++k) {
+      bud_on(&b, 0, 100 + (uint32_t)k, 40 + k);
+      bud_run(&b, 30);
+    }
+    CHECK(b.of[0].dv->held(b.of[0].d, key) == device_first && le_synth_active(s, 0) == before);
+    if (device_first) {
+      bud_on(&b, 0, 150, 70);
+    } else {
+      ins_send(&cap, 0x90, (int32_t)key, 100);
+    }
+    bud_run(&b, 60);
+    const int32_t n = bud_kept(&b, 0);
+    CHECK(device_first ? le_synth_has_origin(s, ins_origin(150)) : n >= 1);
+    CHECK(!device_first || b.of[0].dv->oldest(b.of[0].d, 0) == UINT64_MAX);
+    CHECK(device_first || b.of[0].dv->held(b.of[0].d, key));
+    CHECK(le_synth_active(s, 0) == (device_first ? before + 1 : 8 - n));
+    for (int32_t k = 0; k < before; ++k) {
+      CHECK(le_synth_has_origin(s, ins_origin(100 + (uint32_t)k)) == (device_first || k >= n));
+    }
+    le_engine_destroy(b.e);
+  }
+}
+
+/* What still runs without a note, as Electric's output does for 3 s after it is
+ * loaded, holds up no note. */
+static void test_budget_waits_for_no_idle_sound(void) {
+  printf("test_budget_waits_for_no_idle_sound\n");
+  bud b;
+  bud_begin(&b, 32);
+  bud_device(&b, 0, LE_INST_DEVICE_ELECTRIC, 500.0f);
+  bud_device(&b, 1, LE_INST_DEVICE_DRIFT, 500.0f);
+  bud_room(&b, 2000);
+  bud_run(&b, 100);
+  CHECK(b.of[0].dv->active(b.of[0].d) == 1 && bud_kept(&b, 0) == 0);
+  bud_on(&b, 0, 1, 60);
+  bud_on(&b, 1, 2, 60);
+  bud_run(&b, 4);
+  CHECK(bud_held(&b, 0, 1) && bud_held(&b, 1, 2));
+  le_engine_destroy(b.e);
+}
+
+/* A sound that is never measured (its time always reads 0) stops nothing: its
+ * second note, and another instrument's behind it, start within the limit. */
+static void test_budget_unmeasured_sound_stops_nothing(void) {
+  printf("test_budget_unmeasured_sound_stops_nothing\n");
+  for (int32_t frames = 32; frames <= 512; frames *= 2) {
+    bud b;
+    bud_begin(&b, frames);
+    bud_device(&b, 0, LE_INST_DEVICE_DRIFT, 0.0f);
+    bud_device(&b, 1, LE_INST_DEVICE_DRIFT, 500.0f);
+    bud_room(&b, 5000);
+    bud_on(&b, 0, 1, 50);
+    bud_on(&b, 0, 2, 55);
+    bud_on(&b, 1, 3, 60);
+    bud_run(&b, 1);
+    CHECK(bud_held(&b, 0, 1) && !bud_held(&b, 0, 2) && !bud_held(&b, 1, 3));
+    bud_run(&b, LE_BUDGET_UNSEEN_FRAMES / frames); /* and a turn */
+    CHECK(b.e->inst_budget->load[0].seen <= 0.0f);
+    CHECK(bud_held(&b, 0, 1) && bud_held(&b, 0, 2) && bud_held(&b, 1, 3) && bud_line_empty(&b));
+    le_engine_destroy(b.e);
+  }
+}
+
 /* A note that does not fit even alone plays, one at a time, and what the
  * others play stays. */
 static void test_budget_dear_note_spares_the_others(void) {
@@ -381,6 +479,9 @@ static void test_budget_leaves_mono_and_arps_alone(void) {
 static void run_instrument_budget_tests(void) {
   test_budget_notes_fit_the_room();
   test_budget_fades_the_oldest();
+  test_budget_fades_every_device();
+  test_budget_waits_for_no_idle_sound();
+  test_budget_unmeasured_sound_stops_nothing();
   test_budget_dear_note_spares_the_others();
   test_budget_two_odd_blocks_fade_nothing();
   test_budget_first_chord_is_complete();
