@@ -326,26 +326,6 @@ static void le_lane_prefault_slot(le_lane* ln, int slot, int32_t frames) {
   if (frames > 0) le_rt_prefault(ln->pool[slot], (size_t)frames * sizeof(float));
 }
 
-/* Whether a posted lane-count change has yet to land. */
-static int le_lane_growth_pending(le_engine* e) {
-  return e->lane_growth_command >
-         atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
-}
-
-/* Faults in image `slot` of every active lane before Undo, Redo or Peel makes
- * it live, where the next pass writes it. A lane that joined after the image
- * was made has no page there yet (SEG-96); the others are already in, and
- * cost next to nothing. A lane may be joining right now, so while a lane count
- * is on its way every lane that holds the image is covered. */
-static void le_prefault_image(le_engine* e, le_track* t, int32_t slot,
-                              int32_t len) {
-  const int32_t lanes =
-      le_lane_growth_pending(e) ? LE_MAX_LANES : le_lanes_active(t);
-  for (int32_t l = 0; l < lanes; ++l) {
-    le_lane_prefault_slot(&t->lanes[l], slot, len);
-  }
-}
-
 /* How far before the published playhead a write may land: a block of lag in
  * the published position, plus the latency compensation that writes a
  * capture where the player heard it (comp_pos). */
@@ -580,6 +560,45 @@ static void le_prefault_shadow(le_engine* e, int32_t channel, int slot,
   }
 }
 
+/* Readies image [slot] of [ch] for the track to play it next, where it is one
+ * at a rate of its own (SEG-288): gives it the buffers a pass writes. The loop
+ * plays without them, so the press that starts a pass asks for the memory and
+ * faults them in (le_prefault_punch_in). One that was admitted on another image
+ * and has not started yet has that done here, in the middle of an edit of [ch]:
+ * without the memory the callback drops it (le_own_unwritable). Returns 0 for
+ * any other image. */
+static int le_ready_own(le_engine* e, int32_t ch, int32_t slot) {
+  le_track* t = &e->tracks[ch];
+  if (le_own_needs(le_own_at(e, ch, slot)) == NULL) return 0;
+  /* Not the one the callback may be reading: it had them first. */
+  if (slot != load_i32(&t->lanes[0].a_live)) (void)le_own_open(e, ch, slot);
+  if (e->armed[ch] || load_i32(&t->a_pending) ||
+      load_i32(&t->a_pending_launch) || !le_commands_applied(e)) {
+    const int64_t bytes = le_own_unfilled_bytes(e, ch, slot);
+    if (bytes == 0 || le_mem_ask_copy(e, ch, bytes) == LE_OK) {
+      le_prefault_shadow(e, ch, slot, 1, 0, 0, 0);
+      le_own_filled(e, ch, slot);
+    }
+  }
+  return 1;
+}
+
+/* Faults in image `slot` of every active lane before Undo, Redo or Peel makes
+ * it live, where the next pass writes it. A lane that joined after the image
+ * was made has no page there yet (SEG-96); the others are already in, and
+ * cost next to nothing. A lane may be joining right now, so while a lane count
+ * is on its way every lane that holds the image is covered. */
+static void le_prefault_image(le_engine* e, le_track* t, int32_t slot,
+                              int32_t len) {
+  const int32_t ch = (int32_t)(t - e->tracks);
+  if (le_ready_own(e, ch, slot)) return;
+  const int32_t lanes = le_lanes_to_prepare(e, ch);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane_prefault_slot(&t->lanes[l], slot, len);
+  }
+  le_own_filled(e, ch, slot); /* one whose pieces are all made (SEG-288) */
+}
+
 /* Whether lane [l] of [ch] has all of its standbys for [want] frames already. */
 static int le_standby_kept(le_engine* e, int32_t ch, int32_t l, int32_t want) {
   const le_lane_spares* sp = &e->spares[ch][l];
@@ -764,6 +783,9 @@ static void le_release_removed_lanes(le_engine* e) {
 static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
                                int32_t frames, int standby) {
   const le_track* t = &e->tracks[ch];
+  /* Buffers it was given for an image at a rate of its own (SEG-288) that no
+   * pass has written: no memory is in them yet. */
+  const uint32_t unfilled = le_own_unfilled(le_own_at(e, ch, slot));
   int64_t bytes = 0;
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
     const le_lane* ln = &t->lanes[l];
@@ -774,16 +796,19 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
                           clean; /* 0 for a take without effects */
     const int there = slot >= 0 && ln->pool[slot] != NULL &&
                       ln->pool_cap[slot] >= frames;
-    if (!there && !(standby && sp->standby != NULL &&
-                    sp->standby_cap >= frames &&
-                    atomic_load_explicit(&sp->a_standby_ready,
-                                         memory_order_acquire))) {
+    if (there ? (unfilled >> l) & 1u
+              : !(standby && sp->standby != NULL && sp->standby_cap >= frames &&
+                  atomic_load_explicit(&sp->a_standby_ready,
+                                       memory_order_acquire))) {
       bytes += clean;
     }
-    if (!(there && le_heard_has(e, ch, l, slot)) &&
-        !(standby && h->standby[0] != NULL && h->standby_cap == frames &&
-          atomic_load_explicit(&h->a_standby_ready[0], memory_order_acquire) &&
-          atomic_load_explicit(&h->a_standby_ready[1], memory_order_acquire))) {
+    if (there && le_heard_has(e, ch, l, slot)
+            ? (unfilled >> (LE_MAX_LANES + l)) & 1u
+            : !(standby && h->standby[0] != NULL && h->standby_cap == frames &&
+                atomic_load_explicit(&h->a_standby_ready[0],
+                                     memory_order_acquire) &&
+                atomic_load_explicit(&h->a_standby_ready[1],
+                                     memory_order_acquire))) {
       bytes += heard;
     }
   }
@@ -794,21 +819,27 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
  * them if they do not (SEG-300). [redo_count] is how much of the Redo stack
  * still holds its slots. With [immediate] the first of them is the one a new
  * overdub starts on: it takes the standbys, and alone it may cost the newest
- * step. Call it before a slot is chosen: making room may free the very buffer
+ * step. The first overdub over an image at a rate of its own (SEG-288) also
+ * fills the loop's own buffers, which counts with them; [n] is 0 where that is
+ * all. Call it before a slot is chosen: making room may free the very buffer
  * the next slot holds, so then it asks for all of it. */
 static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
                           int redo_count, int immediate) {
   le_track* t = &e->tracks[ch];
+  const int64_t loop =
+      le_own_unfilled_bytes(e, ch, load_i32(&t->lanes[0].a_live));
   int evict;
-  const int slot = track_select_slot(e, ch, t->undo_count, redo_count,
-                                     t->outstanding_count, &evict);
-  if (slot < 0) return 1; /* no slot to be had: the caller finds that out */
-  const int64_t whole = le_shadow_bytes(e, ch, -1, frames, 0);
-  const int64_t need =
-      le_shadow_bytes(e, ch, slot, frames, immediate) + (n - 1) * whole;
+  const int slot = n > 0 ? track_select_slot(e, ch, t->undo_count, redo_count,
+                                             t->outstanding_count, &evict)
+                         : -1;
+  if (slot < 0) n = 0; /* no slot to be had: the caller finds that out */
+  const int64_t whole = n > 0 ? le_shadow_bytes(e, ch, -1, frames, 0) : 0;
+  const int64_t first =
+      n > 0 ? le_shadow_bytes(e, ch, slot, frames, immediate) : 0;
+  const int64_t need = loop + first + (n > 1 ? (n - 1) * whole : 0);
   return need == 0 || le_mem_free(e) >= need ||
-         le_mem_make_room(e, ch, n * whole,
-                          immediate && n == 1 ? LE_MEM_OVERDUB : LE_MEM_LAP);
+         le_mem_make_room(e, ch, loop + n * whole,
+                          immediate && n <= 1 ? LE_MEM_OVERDUB : LE_MEM_LAP);
 }
 
 /* Tops the track's posted shadow slots up to `target` (control thread):
@@ -860,7 +891,7 @@ static void le_post_dub_shadows(le_engine* engine, int32_t channel,
         ok = 0; /* OOM: do not post a torn slot */
       }
     }
-    if (!ok) return;
+    if (!ok || !le_own_shadow(engine, channel, slot, want)) return;
     /* The layer's heard image (#1713), where the take has one. */
     const uint32_t heard_standby =
         le_heard_match_shadow(engine, channel, slot, standby_mask);
@@ -1384,6 +1415,15 @@ static int le_stage_copy_lanes(le_engine* engine, int32_t channel,
                                int32_t slot, le_staged_layer* entry) {
   const le_track* t = &engine->tracks[channel];
   const int32_t frame_count = entry->frame_count;
+  int32_t buffers = 0;
+  for (int32_t l = 0; l < entry->lane_count; ++l) {
+    buffers += le_heard_has(engine, channel, l, slot) ? 1 + LE_HEARD_PLANES : 1;
+  }
+  if (le_mem_ask_copy(engine, channel,
+                      (int64_t)frame_count * buffers *
+                          (int64_t)sizeof(float)) != LE_OK) {
+    return 0;
+  }
   for (int32_t l = 0; l < entry->lane_count; ++l) {
     const float* src = t->lanes[l].pool[slot];
     if (src == NULL || t->lanes[l].pool_cap[slot] < frame_count) {
@@ -1417,6 +1457,54 @@ static int le_stage_copy_lanes(le_engine* engine, int32_t channel,
   return 1;
 }
 
+/* The same of a slot that is read from an image at a rate of its own
+ * (SEG-288), all of it or the pieces its buffers miss: the image, and a copy of
+ * the buffers where they hold any. */
+static int le_stage_own(le_engine* engine, int32_t channel, int32_t slot,
+                        le_staged_layer* entry) {
+  const struct le_own_slot* own = le_own_at(engine, channel, slot);
+  struct le_own_image* img = le_own_image_of(own);
+  const int32_t frame_count = entry->frame_count;
+  if (img->len < frame_count) return 0;
+  entry->own_rate = 1;
+  entry->own = le_own_retain(img);
+  int32_t sides = 0;
+  for (int32_t l = 0; l < entry->lane_count; ++l) {
+    const int heard = le_slot_heard(engine, channel, l, slot);
+    if (heard) entry->heard_mask |= 1u << l;
+    sides += heard ? 1 + LE_HEARD_PLANES : 1;
+  }
+  if (own->map == NULL ||
+      atomic_load_explicit(&((struct le_own_slot*)own)->a_made,
+                           memory_order_acquire) == 0) {
+    return 1;
+  }
+  const size_t bytes =
+      (size_t)sides * (size_t)frame_count * sizeof(float);
+  if (le_mem_ask_copy(engine, channel, (int64_t)bytes) != LE_OK) return 0;
+  const int32_t chunks = le_dub_chunks(frame_count);
+  entry->own_map = (_Atomic uint8_t*)malloc((size_t)chunks);
+  entry->own_made = (float*)malloc(bytes);
+  if (entry->own_map == NULL || entry->own_made == NULL) return 0;
+  /* The marks first: what they name was there before them. */
+  for (int32_t c = 0; c < chunks; ++c) {
+    atomic_init(&entry->own_map[c],
+                atomic_load_explicit(&own->map[c], memory_order_acquire));
+  }
+  float* to = entry->own_made;
+  for (int32_t l = 0; l < entry->lane_count; ++l) {
+    float* buf[1 + LE_HEARD_PLANES];
+    const int have = le_lane_slot_buffers(engine, channel, l, slot, buf);
+    if (have != (entry->heard_mask & (1u << l) ? 1 + LE_HEARD_PLANES : 1)) {
+      return 0;
+    }
+    for (int b = 0; b < have; ++b, to += frame_count) {
+      memcpy(to, buf[b], (size_t)frame_count * sizeof(float));
+    }
+  }
+  return 1;
+}
+
 /* Retired-layer persistence (part 5, D-LAYER): copies a retiring layer's PCM
  * into a fresh heap buffer per active lane and hands it to the drain thread
  * via layer_staging_ring — BEFORE any pool-reclaim path (eviction, clear,
@@ -1444,7 +1532,8 @@ static int le_stage_copy_lanes(le_engine* engine, int32_t channel,
  * thread boundary. Neither is in scope here.
  *
  * An image at a rate of its own (SEG-288) never changes, so it is not copied:
- * the entry holds a reference, and the drain converts it as it writes.
+ * the entry holds a reference, and the drain converts it as it writes
+ * (le_stage_own).
  *
  * Returns 1 once the copy is in the staging ring, 0 when nothing was staged
  * (no capture, nothing recorded, or a refusal — which is also counted). */
@@ -1473,28 +1562,9 @@ static int le_stage_layer(le_engine* engine, int32_t channel, int32_t kind,
   entry.generation = generation;
   entry.frame = frame;
 
-  struct le_own_image* own = le_own_at(engine, channel, slot);
-  int copied;
-  if (own != NULL) {
-    copied = own->len >= frame_count;
-    if (copied) {
-      entry.own_rate = 1;
-      entry.own = le_own_retain(own);
-      for (int32_t l = 0; l < lane_count; ++l) {
-        if (le_own_heard(own, l)) entry.heard_mask |= 1u << l;
-      }
-    }
-  } else {
-    int32_t buffers = 0;
-    for (int32_t l = 0; l < lane_count; ++l) {
-      buffers += le_heard_has(engine, channel, l, slot) ? 1 + LE_HEARD_PLANES
-                                                        : 1;
-    }
-    copied = le_mem_ask_copy(engine, channel,
-                             (int64_t)frame_count * buffers *
-                                 (int64_t)sizeof(float)) == LE_OK &&
-             le_stage_copy_lanes(engine, channel, slot, &entry);
-  }
+  const int copied = le_own_needs(le_own_at(engine, channel, slot)) != NULL
+                         ? le_stage_own(engine, channel, slot, &entry)
+                         : le_stage_copy_lanes(engine, channel, slot, &entry);
   if (!copied) {
     le_staged_layer_free(&entry);
     atomic_fetch_add_explicit(&engine->a_perf_layer_overruns, 1u,
@@ -1614,6 +1684,12 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
   const int32_t ch = evt->evt.channel;
   if (ch < 0 || ch >= engine->track_count) return;
   le_track* t = &engine->tracks[ch];
+  const int frozen_predecessor = t->clear_restore_pending &&
+      t->dub_generation == t->clear_restore_generation &&
+      evt->evt.generation + 1u == t->clear_restore_generation;
+  const int current =
+      evt->evt.generation == t->dub_generation || frozen_predecessor;
+  if (current) le_heard_filed(engine, ch, evt->evt.slot);
   /* A pass that retired outside the capture is no part of it: its slot and
    * generation could match a later retire's. */
   if (evt->evt.frame != LE_RETIRE_UNLOGGED) {
@@ -1621,13 +1697,9 @@ static void le_handle_retired(le_engine* engine, const le_command* evt,
                    evt->evt.frames, 0, evt->evt.frame);
   }
   le_slot_released(engine, ch, evt->evt.slot); /* SEG-300 */
+  if (current) le_own_filed(engine, ch, evt->evt.slot); /* SEG-288 */
   le_hold_moved(engine, ch, evt->evt.slot);
-  const int frozen_predecessor = t->clear_restore_pending &&
-      t->dub_generation == t->clear_restore_generation &&
-      evt->evt.generation + 1u == t->clear_restore_generation;
-  if (evt->evt.generation != t->dub_generation && !frozen_predecessor) {
-    return; /* no current Clear owns this retired era */
-  }
+  if (!current) return; /* no current Clear owns this retired era */
   for (int k = 0; k < t->outstanding_count; ++k) {
     if (t->outstanding_slots[k] == evt->evt.slot) {
       t->outstanding_slots[k] = t->outstanding_slots[--t->outstanding_count];
@@ -1858,6 +1930,9 @@ void le_engine_drain_events(le_engine* engine) {
     if (t->dub_punch_out_posted &&
         load_i32(&t->a_state) != LE_TRACK_OVERDUBBING) {
       t->dub_punch_out_posted = 0;
+    }
+    if (!le_heard_attach_pending(engine, ch)) {
+      le_own_settle(engine, ch); /* SEG-288 */
     }
     const int in_flight =
         atomic_load_explicit(&t->a_layer_in_flight, memory_order_acquire);
@@ -2264,13 +2339,22 @@ static int32_t le_punch_in_shadows(le_engine* e, le_track* t) {
              : LE_DUB_SHADOWS;
 }
 
-/* Faults in, for a punch-in now, the shadows it finds posted: one posted for a
- * Sync or Band take that needed none (le_capture_may_overdub), of which only
- * the part that take reached is, or the spare of a dub session whose last
- * layer is still on its way out, which was meant for a loop from then. */
-static void le_prefault_posted_shadows(le_engine* e, int32_t channel) {
+/* Faults in, for a punch-in now, what it writes that is there already. The
+ * shadows it finds posted: one posted for a Sync or Band take that needed none
+ * (le_capture_may_overdub), of which only the part that take reached is, or the
+ * spare of a dub session whose last layer is still on its way out, which was
+ * meant for a loop from then. And the live slot of a take at a rate of its own
+ * (SEG-288), which was played from its image so far (le_ready_own): the memory
+ * for it was asked for (le_admit_punch_in). */
+static void le_prefault_punch_in(le_engine* e, int32_t channel) {
   le_track* t = &e->tracks[channel];
   if (t->clear_restore_pending) return;
+  const int32_t live = load_i32(&t->lanes[0].a_live);
+  const struct le_own_slot* own = le_own_at(e, channel, live);
+  if (le_own_needs(own) != NULL || le_own_unfilled(own) != 0u) {
+    le_prefault_shadow(e, channel, live, 1, 0, 0, 0);
+    le_own_filled(e, channel, live);
+  }
   for (int k = 0; k < t->outstanding_count; ++k) {
     le_prefault_shadow(e, channel, t->outstanding_slots[k], 1, 0, 0, 0);
   }
@@ -2300,7 +2384,7 @@ static void le_begin_punch_in(le_engine* engine, int32_t channel, int defer_shad
   le_clear_redo(t);
   t->queued_undo = 0;
   if (!defer_shadows) {
-    le_prefault_posted_shadows(engine, channel);
+    le_prefault_punch_in(engine, channel);
     le_post_dub_shadows(engine, channel, le_punch_in_shadows(engine, t));
   }
 }
@@ -2341,9 +2425,8 @@ static int le_prepare_image_capture(le_engine* e, int32_t channel,
           !(n == 0 && t->held[slot] != 0)) /* a save still reads it */
         continue;
       /* The live slot gets the lane's zero spare (an untouched mapping
-       * made on an earlier drain), so the press maps nothing for it. It has
-       * no buffer at all where a take at a rate of its own (SEG-288) is or
-       * was: see le_prepare_live_buffers. */
+       * made on an earlier drain), so the press maps nothing for it. It may
+       * have no buffer at all: see le_prepare_live_buffers. */
       allocated[n][l] =
           n == 0 ? le_lane_take_zeroed_cap(e, &t->lanes[l])
                  : (float*)le_rt_alloc((size_t)e->max_loop_frames * sizeof(float));
@@ -2376,10 +2459,11 @@ refused:
 
 /* Before a fresh capture on EMPTY [channel]: a zeroed buffer of the whole cap
  * for every active lane whose live slot has none, marked in *zeroed, so that
- * no lane's take is lost. A slot that holds a take at a rate of its own
- * (SEG-288) has none on any lane, nor does one that held it until its lanes
- * were removed (le_release_removed_lanes). The image goes. All or nothing: 0
- * when the memory cannot be had, with the take still in place for its Redo. */
+ * no lane's take is lost. That is a slot that is, or was, an image at a rate of
+ * its own alone (SEG-288): an import into the track was never finished, or the
+ * memory for the slot's buffers could not be had (le_own_open). The image goes.
+ * All or nothing: 0 when the memory cannot be had, with the take still in place
+ * for its Redo. */
 static int le_prepare_live_buffers(le_engine* e, int32_t channel,
                                    uint32_t* zeroed) {
   le_track* t = &e->tracks[channel];
@@ -2425,9 +2509,15 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   const int going = t->outstanding_count > 0 &&
                     atomic_load_explicit(&t->a_layer_in_flight,
                                          memory_order_acquire);
-  while (missing > 0 && !le_shadow_room(e, channel, want, missing, 0,
-                                        t->outstanding_count == going)) {
-    if (--missing + t->outstanding_count <= going) return LE_ERR_CAPACITY;
+  /* The loop itself must be writable too, whatever steps it has already. */
+  const int fills =
+      le_own_unwritable(e, channel, load_i32(&t->lanes[0].a_live));
+  while ((missing > 0 || fills) &&
+         !le_shadow_room(e, channel, want, missing, 0,
+                         missing == 0 || t->outstanding_count == going)) {
+    if (missing == 0 || --missing + t->outstanding_count <= going) {
+      return LE_ERR_CAPACITY;
+    }
   }
   /* 1: a step has it, 2: it cannot be had, 3: only a save still reads it
    * (track_select_slot has the order). */
@@ -2474,7 +2564,7 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
   }
   le_clear_redo(t);
   t->queued_undo = 0;
-  le_prefault_posted_shadows(e, channel);
+  le_prefault_punch_in(e, channel);
   for (int n = 0; n < missing; ++n) {
     const int slot = slots[n];
     for (int i = 0; i < t->undo_count; ++i) {
@@ -2501,6 +2591,9 @@ static int32_t le_prepare_image_punch_in(le_engine* e, int32_t channel) {
       ln->pool[slot] = allocated[n][l];
       ln->pool_cap[slot] = want;
     }
+    /* Without the few bytes this takes the slot is not posted, and the pass
+     * runs without it, as in le_post_dub_shadows. */
+    if (!le_own_shadow(e, channel, slot, want)) continue;
     /* The layer's heard image (#1713), where the take has one. */
     const uint32_t heard_standby =
         le_heard_match_shadow(e, channel, slot, standby_mask);
@@ -2521,6 +2614,20 @@ refused:
   for (int n = 0; n < LE_DUB_SHADOWS; ++n)
     for (int l = 0; l < lanes; ++l) le_rt_free(allocated[n][l]);
   return LE_ERR_CAPACITY;
+}
+
+/* Whether an overdub of [channel]'s loop has the memory it cannot do without,
+ * before anything is changed: a press with [image] its first step, any press the
+ * buffers of a loop that has been played from an image at a rate of its own so
+ * far (SEG-288). LE_ERR_CAPACITY when it does not. */
+static int32_t le_admit_punch_in(le_engine* e, int32_t channel,
+                                 const le_record_image* image) {
+  if (image) return le_prepare_image_punch_in(e, channel);
+  const int32_t live = load_i32(&e->tracks[channel].lanes[0].a_live);
+  return !le_own_unwritable(e, channel, live) ||
+                 le_shadow_room(e, channel, 0, 0, 0, 1)
+             ? LE_OK
+             : LE_ERR_CAPACITY;
 }
 
 static int le_mix_float(float value, float min, float max) {
@@ -2616,7 +2723,9 @@ static int le_lane_join_slot(le_engine* e, int32_t ch, int32_t l,
     ln->pool_cap[slot] = 0;
   }
   (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
-  return le_lane_ensure_slot(e, ln, slot, frames) != LE_SLOT_FAILED;
+  if (le_lane_ensure_slot(e, ln, slot, frames) == LE_SLOT_FAILED) return 0;
+  le_own_joined(e, ch, slot, l); /* SEG-288 */
+  return 1;
 }
 
 /* A lane that joins a track partway through its history was silent in every
@@ -2636,6 +2745,7 @@ static int le_lane_join_history(le_engine* e, int32_t ch, int32_t l) {
     /* The next pass writes it, on a press that posts no other. */
     le_lane_prefault_slot(&e->tracks[ch].lanes[l], slot,
                           load_i32(&t->lanes[0].a_len));
+    le_own_filled(e, ch, slot);
   }
   return 1;
 }
@@ -2703,13 +2813,10 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
           store_i32(&ln->a_live, load_i32(&t->lanes[0].a_live));
         const int live = load_i32(&ln->a_live);
         if (!le_lane_join_history(e, ch, l)) return LE_ERR_INVALID;
-        /* A take kept at a rate of its own (SEG-288) holds what every lane
-         * had in it, silence for this one; a take over it makes the lanes'
-         * buffers itself. */
-        if (le_own_at(e, ch, live) != NULL) {
-          if (!load_i32(&ln->a_recoverable)) le_own_detach(e, ch, live, l);
-          continue;
-        }
+        /* An image at a rate of its own with no buffers (SEG-288) holds what
+         * every lane had in it, silence for this one; a take over it makes the
+         * lanes' buffers itself. */
+        if (le_own_alone(e, ch, live)) continue;
         const int got = le_lane_ensure_slot(e, ln, live, e->max_loop_frames);
         if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;
         /* Only a REUSED slot can hold an old take; a FRESH one reads zeros
@@ -3032,11 +3139,10 @@ int32_t le_overdub_refused(le_engine* engine, int32_t channel) {
   if (span_clock > 0 && span_clock != load_i32(&engine->a_master_len)) {
     return LE_ERR_TRANSFORMED;
   }
-  /* A take kept at a rate of its own (SEG-288): a pass writes the live slot's
-   * buffers, and it has none. The callback drops a press that an Undo to such a
-   * take overtakes. */
-  if (le_own_at(engine, channel, load_i32(&t->lanes[0].a_live)) != NULL) {
-    return LE_ERR_TRANSFORMED;
+  /* An image at a rate of its own that got no buffers to write (SEG-288): they
+   * could not be had as it became the live one (le_ready_own). */
+  if (le_own_alone(engine, channel, load_i32(&t->lanes[0].a_live))) {
+    return LE_ERR_CAPACITY;
   }
   return LE_OK;
 }
@@ -3361,8 +3467,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
        * cancels it, ticketed like every other arm cancel. */
       return le_cancel_arm(engine, channel);
     }
-    if (image && st == LE_TRACK_STOPPED && len > 0) {
-      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
+    if (st == LE_TRACK_STOPPED && len > 0) {
+      const int32_t prepared = le_admit_punch_in(engine, channel, image);
       if (prepared != LE_OK) return prepared;
     }
     engine->armed[channel] = 1;
@@ -3456,9 +3562,8 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       engine->armed[channel] = 0;
       return le_push(engine, LE_CMD_DISARM, channel, 0.0f);
     }
-    if (image && (st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) &&
-        len > 0) {
-      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
+    if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) && len > 0) {
+      const int32_t prepared = le_admit_punch_in(engine, channel, image);
       if (prepared != LE_OK) return prepared;
     }
     /* Arm: do the one-time prep an immediate record would, then defer. */
@@ -3495,12 +3600,9 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
     if (has_master) le_prepare_new_capture(engine, t, zeroed_live);
   }
   if ((st == LE_TRACK_PLAYING || st == LE_TRACK_STOPPED) && len > 0) {
-    if (image) {
-      const int32_t prepared = le_prepare_image_punch_in(engine, channel);
-      if (prepared != LE_OK) return prepared;
-    } else {
-      le_begin_punch_in(engine, channel, 0);
-    }
+    const int32_t prepared = le_admit_punch_in(engine, channel, image);
+    if (prepared != LE_OK) return prepared;
+    if (!image) le_begin_punch_in(engine, channel, 0);
   }
   /* A deliberate press re-opens the punch-out latch: whatever an undo posted
    * before it, THIS command is the one the user means, and the next undo on
@@ -8190,12 +8292,6 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   for (int32_t l = le_lanes_active(t); rc == LE_OK && prev_len > 0 &&
                                        l < lanes_after; ++l) {
     le_lane* ln = &t->lanes[l];
-    if (le_own_at(engine, ch, live0) != NULL) {
-      /* An image at a rate of its own (SEG-288) is silent there already: a
-       * lane it has audio on never leaves its track (le_mix_valid). */
-      le_own_detach(engine, ch, live0, l);
-      continue;
-    }
     const int32_t frames = le_layer_slot_frames(engine, prev_len);
     if (!le_lane_ensure_slot(engine, ln, live0, frames)) {
       rc = LE_ERR_CAPACITY;

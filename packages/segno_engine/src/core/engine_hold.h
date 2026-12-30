@@ -11,8 +11,10 @@
  *   - an overdub moves the image from the live slot to its layer, and the hold
  *     follows the key there (le_hold_moved).
  *
- * An image kept at the rate it was recorded at (SEG-288, engine_own_rate.h)
- * never changes, so a hold keeps a reference to it and needs none of this.
+ * Of a loop recorded at another rate (SEG-288, engine_own_rate.h) the slot's
+ * buffers hold only the pieces that were written since, or none, and its marks
+ * say which. A hold reads both where they are, and when the slot lets go of the
+ * marks it gets them with the image behind them (le_hold_take_own).
  *
  * A held step still gives way when memory runs short, or when a track has no
  * other slot left for a new layer; its hold is then lost. An
@@ -48,15 +50,23 @@ struct le_hold {
   int lost;
   float* buf[LE_MAX_LANES][LE_HOLD_BUFFERS];
   uint8_t own[LE_MAX_LANES]; /* bit per buffer that is the hold's now */
-  struct le_own_image* image; /* instead of buffers: a reference, or NULL */
+  struct le_own_slot* marks; /* what the slot had of an image at a rate of its
+                              * own (SEG-288), once that is the hold's */
 };
 
 /* Offers a buffer that is about to be freed or retired to the hold that reads
  * it. Returns 1 when the hold has it now: the caller lets go of it. */
 int le_hold_take(le_engine* e, float* buf);
 
+/* Offers [own], what [slot] of [ch] has of an image at a rate of its own and is
+ * about to let go of, to the hold that reads the slot, before its buffers.
+ * Returns 1 when the hold has it now. */
+int le_hold_take_own(le_engine* e, int32_t ch, int32_t slot,
+                     struct le_own_slot* own);
+
 /* The callback filed the layer in [slot] of [ch]: a held image may be there
- * now. Before anything else can take the slot. */
+ * now. Before anything else can take the slot, and once the slot has the buffers
+ * it keeps (le_own_filed). */
 void le_hold_moved(le_engine* e, int32_t ch, int32_t slot);
 
 /* Whether [slot] of [ch] holds an image that must stay until it is read. */

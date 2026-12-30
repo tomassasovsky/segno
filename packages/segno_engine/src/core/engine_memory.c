@@ -230,19 +230,40 @@ static int le_mem_named(le_track* t, int32_t slot, int32_t undo, int32_t redo) {
 
 /* ---- freeing ---- */
 
-/* What pool slot [slot] of [ch] gives back when it is freed. A buffer as long
- * as the longest take is only filled as far as its own take went: [len]. */
+/* What the buffers of pool slot [slot] of [ch] give back when it is freed. One
+ * as long as the longest take is only filled as far as its own take went: [len].
+ * One that a loop at a rate of its own was given to be overdubbed (SEG-288) is
+ * not filled at all before that. */
 static int64_t le_mem_slot_bytes(le_engine* e, int32_t ch, int32_t slot,
                                  int32_t len) {
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
   int64_t frames = 0;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     float* bufs[1 + LE_HEARD_PLANES];
-    const int n = le_lane_slot_buffers(e, ch, l, slot, bufs);
-    if (n == 0) continue;
+    const int n = le_lane_slot_buffers(e, ch, l, slot, bufs) -
+                  le_own_unfilled_buffers(own, l);
+    if (n <= 0) continue;
     const int32_t cap = e->tracks[ch].lanes[l].pool_cap[slot];
     frames += (int64_t)n * (cap < e->max_loop_frames || cap < len ? cap : len);
   }
-  return frames * (int64_t)sizeof(float) + le_own_bytes(e, ch, slot);
+  return frames * (int64_t)sizeof(float);
+}
+
+/* What the image at a rate of its own (SEG-288) that pool slot [slot] of [ch]
+ * has gives back with it: all of it with the last slot that has it, since a loop
+ * and its steps share one. [plan] is the plan that drops the slot, after those
+ * it dropped already, 0 for a slot that goes now. */
+static int64_t le_mem_image_bytes(le_engine* e, int32_t ch, int32_t slot,
+                                  uint32_t plan) {
+  const struct le_own_slot* own = le_own_at(e, ch, slot);
+  struct le_own_image* img = own != NULL ? le_own_image_of(own) : NULL;
+  if (img == NULL) return 0;
+  if (plan == 0 || img->mem_plan != plan) img->mem_refs = 0;
+  img->mem_plan = plan;
+  return ++img->mem_refs ==
+                 atomic_load_explicit(&img->refs, memory_order_acquire)
+             ? le_own_bytes(img)
+             : 0;
 }
 
 /* Forgets what is known about the content of pool slot [slot]: the number is
@@ -323,7 +344,8 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
           le_hold_keeps(e, c, s) || !le_block_over(e, e->slot_ticket[c][s])) {
         continue;
       }
-      left += le_mem_slot_bytes(e, c, s, load_i32(&t->lanes[0].a_len));
+      left += le_mem_slot_bytes(e, c, s, load_i32(&t->lanes[0].a_len)) +
+              le_mem_image_bytes(e, c, s, 0);
       le_mem_free_slot(e, c, s);
       freed = 1;
     }
@@ -338,6 +360,7 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
 /* ---- the plan ---- */
 
 typedef struct le_mem_plan {
+  uint32_t id;                   /* never 0 */
   int32_t undo[LE_MAX_TRACKS];   /* steps to drop from the bottom of Undo */
   int32_t redo[LE_MAX_TRACKS];   /* and from the far end of Redo */
   int32_t opened[LE_MAX_TRACKS]; /* Undo steps that came with a session */
@@ -349,7 +372,8 @@ typedef struct le_mem_plan {
 } le_mem_plan;
 
 static void le_mem_plan_begin(le_engine* e, le_mem_plan* p) {
-  *p = (le_mem_plan){0};
+  if (++e->mem_plans == 0) e->mem_plans = 1;
+  *p = (le_mem_plan){.id = e->mem_plans};
   for (int32_t c = 0; c < e->track_count; ++c) {
     const le_track* t = &e->tracks[c];
     if (le_mem_track_busy(e, c)) {
@@ -422,7 +446,8 @@ static int64_t le_mem_gain(le_engine* e, const le_mem_plan* p, int32_t ch,
   if (len <= 0) len = load_i32(&t->lanes[0].a_len);
   if (len <= 0) len = t->empty_len;
   if (len <= 0 && t->undo_count > 0) len = t->undo_stack[t->undo_count - 1].len;
-  return le_mem_slot_bytes(e, ch, h->slot, len);
+  return le_mem_slot_bytes(e, ch, h->slot, len) +
+         le_mem_image_bytes(e, ch, h->slot, p->id);
 }
 
 /* Moves [ch]'s share of the plan to [undo] and [redo] steps, with every Redo

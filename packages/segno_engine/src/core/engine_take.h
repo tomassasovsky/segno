@@ -37,22 +37,10 @@ static inline int32_t le_take_cap(le_engine* e, int32_t ch) {
   return load_i32(&e->a_take_cap[ch]);
 }
 
-/* The buffer an undo layer for a settled `len`-frame loop needs: the length
- * rounded up to LE_LAYER_QUANTUM, capped at the recording cap — a 2 s loop's
- * layer costs ~2 s of floats, not the cap. `len <= 0` (not settled — a pre-arm
- * posted while the loop is still being recorded) can only be served by the full
- * cap; le_handle_retired shrinks such a slot back to size once its pass retires
- * and the real length is known. */
-static inline int32_t le_layer_slot_frames(const le_engine* engine, int32_t len) {
-  if (len <= 0) return engine->max_loop_frames;
-  const int32_t want =
-      ((len + LE_LAYER_QUANTUM - 1) / LE_LAYER_QUANTUM) * LE_LAYER_QUANTUM;
-  return want > engine->max_loop_frames ? engine->max_loop_frames : want;
-}
-
-/* The bytes of one Undo step of the largest loop. Whatever asks for memory
- * leaves as much, free or in steps that can go, so that the next overdub can
- * always be undone. */
+/* The bytes of one Undo step of the largest loop, and of that loop's own
+ * buffers where it is still played from an image at a rate of its own (SEG-288).
+ * Whatever asks for memory leaves as much, free or in steps that can go, so that
+ * the next overdub can always be undone. */
 int64_t le_take_step_bytes(le_engine* e);
 
 /* Makes room for [bytes] that no take and no edit writes (a sound's samples, an

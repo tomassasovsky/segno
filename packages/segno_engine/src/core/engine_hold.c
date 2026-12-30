@@ -52,8 +52,8 @@ static int le_hold_find(le_engine* e, struct le_hold* h) {
 static void le_hold_lose_one(le_engine* e, struct le_hold* h) {
   le_hold_place(e, h, -1);
   h->lost = 1;
-  le_own_release(h->image);
-  h->image = NULL;
+  le_own_retire(e, h->marks);
+  h->marks = NULL;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const uint8_t own = h->own[l];
     h->own[l] = 0;
@@ -79,6 +79,24 @@ int le_hold_take(le_engine* e, float* buf) {
         return 1;
       }
     }
+  }
+  return 0;
+}
+
+int le_hold_take_own(le_engine* e, int32_t ch, int32_t slot,
+                     struct le_own_slot* own) {
+  if (e->hold_live == 0 || own == NULL || e->tracks[ch].held[slot] == 0) {
+    return 0;
+  }
+  for (int32_t i = 0; i < e->hold_cap; ++i) {
+    struct le_hold* h = &e->holds[i];
+    if (h->id == 0 || h->lost || h->ch != ch || h->slot != slot ||
+        h->marks != NULL || !le_hold_is_at(&e->tracks[ch], h, slot)) {
+      continue;
+    }
+    le_hold_place(e, h, slot); /* an Undo can have given it buffers since */
+    h->marks = own;
+    return 1;
   }
   return 0;
 }
@@ -116,7 +134,7 @@ int le_hold_give_up(le_engine* e) {
   for (int32_t i = 0; e->hold_live > 0 && i < e->hold_cap; ++i) {
     struct le_hold* h = &e->holds[i];
     if (h->id == 0 || h->lost || h->loop) continue;
-    int own = h->image != NULL && le_own_at(e, h->ch, h->slot) != h->image;
+    int own = h->marks != NULL;
     for (int32_t l = 0; l < LE_MAX_LANES; ++l) own |= h->own[l];
     if (!own) continue;
     le_hold_lose_one(e, h);
@@ -199,8 +217,6 @@ int32_t le_engine_hold_image(le_engine* engine, int32_t channel,
   }
   if (h->slot < 0) return le_hold_changed(engine);
   h->loop = h->slot == load_i32(&t->lanes[0].a_live);
-  h->image = le_own_at(engine, channel, h->slot);
-  if (h->image != NULL) le_own_retain(h->image);
   h->id = ++engine->hold_next;
   h->refs = 1;
   engine->hold_live++;
@@ -221,25 +237,6 @@ static int le_hold_in_motion(le_engine* e, int32_t ch) {
              atomic_load_explicit(&e->evt_ring.head, memory_order_relaxed);
 }
 
-/* le_engine_hold_read of an image at a rate of its own: at the device's rate,
- * as le_slot_read gives it. */
-static int32_t le_hold_read_image(const struct le_hold* h, int32_t lane,
-                                  int32_t heard, int32_t offset,
-                                  int32_t frames, float* out,
-                                  uint32_t* stamp) {
-  if (offset >= h->len || (heard && !le_own_heard(h->image, lane))) return 0;
-  *stamp = h->stamp;
-  if (frames == 0) return h->len; /* the size query */
-  const int32_t n = frames < h->len - offset ? frames : h->len - offset;
-  const float* pcm[LE_HEARD_PLANES] = {h->image->pcm[lane]};
-  for (int p = 0; heard && p < LE_HEARD_PLANES; ++p) {
-    pcm[p] = le_own_plane(h->image, p, lane);
-  }
-  const int32_t count = heard ? LE_HEARD_PLANES : 1;
-  le_own_read(h->image, pcm, count, offset, n, out, count);
-  return n;
-}
-
 int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
                             int32_t heard, int32_t offset, int32_t frames,
                             float* out, uint32_t* stamp) {
@@ -250,13 +247,11 @@ int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
   struct le_hold* h = le_hold_of(engine, hold);
   if (h == NULL) return LE_ERR_INVALID;
   if (h->lost) return LE_ERR_NOT_FOUND;
-  if (h->image != NULL) {
-    return le_hold_read_image(h, lane, heard, offset, frames, out, stamp);
-  }
   le_track* t = &engine->tracks[h->ch];
   if (heard && (h->own[lane] & 1u) && h->buf[lane][1] == NULL) return 0;
   const uint8_t want = heard ? 6u : 1u;
-  const int own = (h->own[lane] & want) == want;
+  const int own = (h->own[lane] & want) == want ||
+                  (h->marks != NULL && h->marks->map == NULL);
   const uint32_t rev = le_engine_track_audio_rev(engine, h->ch);
   if (!own && !le_hold_find(engine, h)) {
     if (le_hold_in_motion(engine, h->ch)) return LE_ERR_NOT_READY;
@@ -266,11 +261,29 @@ int32_t le_engine_hold_read(le_engine* engine, int32_t hold, int32_t lane,
   if (offset >= h->len) return 0;
   const int32_t n = frames < h->len - offset ? frames : h->len - offset;
   float* const* buf = h->buf[lane];
-  if (buf[heard ? 1 : 0] == NULL) return 0;
-  if (!own && t->lanes[lane].pool_cap[h->slot] < h->len) return LE_ERR_INVALID;
+  const struct le_own_slot* marks =
+      h->marks != NULL || own ? h->marks
+                              : le_own_at(engine, h->ch, h->slot);
+  const int alone = marks != NULL && marks->map == NULL;
+  if (alone ? heard && !le_own_heard(marks, lane)
+            : buf[heard ? 1 : 0] == NULL) {
+    return 0;
+  }
+  if (!own && le_slot_frames(engine, h->ch, lane, h->slot) < h->len) {
+    return LE_ERR_INVALID;
+  }
   *stamp = h->stamp;
   if (frames == 0) return h->len; /* the size query */
-  if (heard) {
+  const struct le_own_image* img = le_own_needs(marks);
+  if (img != NULL) { /* what the buffers lack of it comes from the image */
+    const int32_t count = heard ? LE_HEARD_PLANES : 1;
+    le_own_view v[LE_HEARD_PLANES];
+    for (int p = 0; p < count; ++p) {
+      v[p] = le_own_look(marks, img, lane, heard ? p : LE_SLOT_CLEAN,
+                         alone ? NULL : buf[heard ? 1 + p : 0]);
+    }
+    le_own_read(v, count, offset, n, out, count);
+  } else if (heard) {
     for (int32_t f = 0; f < n; ++f) {
       out[2 * f] = buf[1][offset + f];
       out[2 * f + 1] = buf[2][offset + f];

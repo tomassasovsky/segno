@@ -107,6 +107,7 @@ static void hold_random_presses(uint32_t seed, int64_t* reads, int64_t* lost) {
                                   LE_LOOPER_MODE_BAND};
   const int heard = (seed & 1u) != 0;
   mem_pair p = mem_open(modes[seed % 5u], heard, seed);
+  if (seed / 10u % 2u) mem_open_session(&p, modes[seed % 5u]); /* SEG-288 */
   /* As with a device: what is on its way will arrive. */
   atomic_store(&p.a->a_running, 1);
   atomic_store(&p.b->a_running, 1);

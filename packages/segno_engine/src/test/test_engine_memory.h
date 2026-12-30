@@ -17,7 +17,9 @@
 #include "engine_memory.h"
 #include "engine_prefault.h"
 
-#define MEM_SEEDS 15 /* each mode three times, once with effects */
+/* Each mode three times, once with effects, and all of that once more in a
+ * session recorded at another rate (SEG-288). */
+#define MEM_SEEDS 30
 #define MEM_CAP 50000 /* the longest take of the pairs: a layer is shorter */
 #define MEM_MB ((int64_t)1 << 20)
 /* The loop of the long overdubs, as long as its layers. At MEM_RATE that is
@@ -38,6 +40,29 @@ static int32_t mem_filled(const float* buf, int32_t cap) {
   return cap;
 }
 
+/* What the images at a rate of their own hold (SEG-288), each once however many
+ * steps have it, less the buffers a loop was given that nobody filled: those
+ * count with the lanes' buffers. */
+static int64_t mem_own_held(le_engine* e) {
+  int64_t bytes = 0;
+  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
+    const struct le_own_image* seen[LE_POOL_SLOTS];
+    int32_t n = 0;
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      const struct le_own_slot* own = le_own_at(e, c, s);
+      if (own == NULL) continue;
+      bytes -= le_own_unfilled_bytes(e, c, s);
+      const struct le_own_image* img = le_own_image_of(own);
+      int32_t k = 0;
+      while (k < n && seen[k] != img) ++k;
+      if (img == NULL || k < n) continue;
+      seen[n++] = img;
+      bytes += le_own_bytes(img);
+    }
+  }
+  return bytes;
+}
+
 /* The bytes [e]'s loops and steps have in memory: every buffer of a layer in
  * whole, and of a take, which has room for the longest one, what it filled. */
 static int64_t mem_held(le_engine* e) {
@@ -56,11 +81,7 @@ static int64_t mem_held(le_engine* e) {
       }
     }
   }
-  int64_t own = 0; /* the ones kept at a rate of their own (SEG-288) */
-  for (int32_t c = 0; c < LE_MAX_TRACKS; ++c) {
-    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) own += le_own_bytes(e, c, s);
-  }
-  return frames * (int64_t)sizeof(float) + own;
+  return frames * (int64_t)sizeof(float) + mem_own_held(e);
 }
 
 /* What the kernel would say if [g_mem_rig]'s loops had [g_mem_budget] bytes to
@@ -150,6 +171,49 @@ static mem_pair mem_open(int32_t mode, int heard, uint32_t seed) {
   return p;
 }
 
+/* Both open a session recorded at another rate: two tracks with steps either
+ * side of their loops, every image kept as it was recorded (SEG-288). */
+static void mem_open_session(mem_pair* p, int32_t mode) {
+  enum { FRAMES = 3000 };
+  static float pcm[LE_MAX_LANES][FRAMES], heard[LE_MAX_LANES][2 * FRAMES];
+  static const int32_t rates[] = {44100, 96000, 32000, 48000};
+  const int32_t len = 700 + (int32_t)(mem_rand(p) % 1800u);
+  for (int32_t ch = 0; ch < 2; ++ch) {
+    const int32_t undo = (int32_t)(mem_rand(p) % 5u);
+    const int32_t redo = (int32_t)(mem_rand(p) % 3u);
+    le_own_source src = {
+        .lanes = 1 + (int32_t)(mem_rand(p) % 2u),
+        .frames = 700 + (int32_t)(mem_rand(p) % (FRAMES - 700)),
+        .rate = rates[mem_rand(p) % 4u],
+        .len = len};
+    if (src.rate == p->a->sample_rate) src.rate = 44100;
+    for (int32_t i = 0; i <= undo + redo; ++i) {
+      for (int32_t l = 0; l < src.lanes; ++l) {
+        for (int32_t f = 0; f < src.frames; ++f) {
+          pcm[l][f] = ((float)(mem_rand(p) & 0xffffu) / 65535.0f - .5f) * .2f;
+          heard[l][2 * f] = .5f * pcm[l][f];
+          heard[l][2 * f + 1] = -pcm[l][f];
+        }
+        src.pcm[l] = pcm[l];
+        src.heard[l] = p->heard ? heard[l] : NULL;
+      }
+      CHECK(le_engine_import_own(p->a, ch, i, &src) == LE_OK);
+      CHECK(le_engine_import_own(p->b, ch, i, &src) == LE_OK);
+    }
+    CHECK(finalize_layer_history(p->a, ch, undo, redo, len) == LE_OK);
+    CHECK(finalize_layer_history(p->b, ch, undo, redo, len) == LE_OK);
+  }
+  const int one_clock = mode == LE_LOOPER_MODE_MULTI ||
+                        mode == LE_LOOPER_MODE_SYNC || mode == LE_LOOPER_MODE_BAND;
+  for (int i = 0; i < 2; ++i) {
+    le_engine* e = i == 0 ? p->a : p->b;
+    CHECK(le_engine_commit_session(e, one_clock ? len : 0, 0) == LE_OK);
+    drain(e);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    drain(e);
+  }
+}
+
 static void mem_close(mem_pair* p) {
   le_engine_destroy(p->a);
   le_engine_destroy(p->b);
@@ -222,9 +286,28 @@ static const le_hist_entry* mem_side(const le_track* t, int redo, int* count) {
   return redo ? t->redo_stack : t->undo_stack;
 }
 
+/* The same where one of them is read from an image at a rate of its own
+ * (SEG-288). */
+static int mem_same_own(mem_pair* p, int32_t ch, int32_t sa, int32_t sb,
+                        int32_t n) {
+  static float x[MEM_CAP], y[MEM_CAP];
+  for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
+    for (int plane = LE_SLOT_CLEAN; plane <= LE_SLOT_HEARD_R; ++plane) {
+      const int a = le_slot_read(p->a, ch, l, sa, plane, 0, n, x, 1);
+      const int b = le_slot_read(p->b, ch, l, sb, plane, 0, n, y, 1);
+      if (a != b) return 0;
+      if (a && memcmp(x, y, sizeof(float) * (size_t)n) != 0) return 0;
+    }
+  }
+  return 1;
+}
+
 /* Whether [n] frames of the two slots hold the same, on every lane of [ch]. */
 static int mem_same_image(mem_pair* p, int32_t ch, int32_t sa, int32_t sb,
                           int32_t n) {
+  if (le_own_at(p->a, ch, sa) != NULL || le_own_at(p->b, ch, sb) != NULL) {
+    return mem_same_own(p, ch, sa, sb, n);
+  }
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     const le_lane* la = &p->a->tracks[ch].lanes[l];
     const le_lane* lb = &p->b->tracks[ch].lanes[l];
@@ -305,7 +388,7 @@ static void mem_check_slots(mem_pair* p, le_engine* e, int32_t ch) {
     const le_hist_entry* s = mem_side(t, side, &n);
     for (int i = 0; i < n; ++i) {
       if (s[i].slot < 0) continue;
-      if (t->lanes[0].pool[s[i].slot] == NULL) {
+      if (le_slot_frames(e, ch, 0, s[i].slot) == 0) {
         mem_fail(p, "a step has no buffer", ch, __LINE__);
       }
       if (s[i].kind == LE_HIST_CLEAR) continue;
@@ -315,7 +398,7 @@ static void mem_check_slots(mem_pair* p, le_engine* e, int32_t ch) {
       seen[s[i].slot] = 1;
     }
   }
-  if (t->lanes[0].pool[load_i32(&t->lanes[0].a_live)] == NULL) {
+  if (le_slot_frames(e, ch, 0, load_i32(&t->lanes[0].a_live)) == 0) {
     mem_fail(p, "the loop has no buffer", ch, __LINE__);
   }
 }
@@ -1583,7 +1666,11 @@ static uint64_t mem_random_presses(uint32_t seed) {
       LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_BAND};
   const int heard = seed % 3u == 2u;
   mem_pair p = mem_open(modes[seed % 5u], heard, seed + 100u);
-  mem_take(&p, 0, 1024);
+  if (seed / 15u % 2u) {
+    mem_open_session(&p, modes[seed % 5u]);
+  } else {
+    mem_take(&p, 0, 1024);
+  }
   for (int i = 0; i < 260 && !p.failed; ++i) {
     mem_random_op(&p, heard);
     mem_end_way_back(&p);
@@ -1869,7 +1956,8 @@ static void test_memory_steps_at_their_own_rate(void) {
   const le_track* t = &e->tracks[0];
   CHECK(t->undo_count == IMAGES - 1);
   CHECK(le_engine_export_track(e, 0, was, LEN) == LEN);
-  const int64_t one = le_own_bytes(e, 0, t->undo_stack[0].slot);
+  const int64_t one =
+      le_own_bytes(le_own_image_of(le_own_at(e, 0, t->undo_stack[0].slot)));
   CHECK(one > FRAMES * (int64_t)sizeof(float));
   for (int i = IMAGES - 2; i > 0; --i) { /* the newest step stays */
     const int64_t before = mem_held(e);
