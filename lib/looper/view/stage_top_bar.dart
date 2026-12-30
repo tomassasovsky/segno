@@ -53,7 +53,7 @@ import 'package:segno/theme/theme.dart';
 ///
 /// Each element subscribes to its own slice, so a session rename rebuilds the
 /// name and a tempo change the tempo.
-class StageTopBar extends StatelessWidget {
+class StageTopBar extends StatefulWidget {
   /// Creates a [StageTopBar].
   const new({super.key});
 
@@ -86,6 +86,15 @@ class StageTopBar extends StatelessWidget {
   static const double _gap = 24;
 
   @override
+  State<StageTopBar> createState() => _StageTopBarState();
+}
+
+class _StageTopBarState extends State<StageTopBar> {
+  final _KeyboardFit _keyboard = _KeyboardFit();
+
+  bool _namesInstrument() => _keyboard.fits;
+
+  @override
   Widget build(BuildContext context) {
     final locked = context.select<StageLockCubit, bool>(
       (cubit) => cubit.state.locked,
@@ -93,11 +102,14 @@ class StageTopBar extends StatelessWidget {
     final reason = StageModeReason.of(context);
     return Container(
       key: const Key('stage_top_bar'),
-      height: height,
+      height: StageTopBar.height,
       decoration: BoxDecoration(
         color: context.stagePalette.band,
         border: Border(
-          bottom: BorderSide(color: context.stagePalette.bandRule, width: rule),
+          bottom: BorderSide(
+            color: context.stagePalette.bandRule,
+            width: StageTopBar.rule,
+          ),
         ),
       ),
       // The backing panel hangs from the band: its pill and the menu's
@@ -107,7 +119,9 @@ class StageTopBar extends StatelessWidget {
         child: StageNoticeBand(
           child: StageBackingPanelHost(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: bandInset),
+              padding: const EdgeInsets.symmetric(
+                horizontal: StageTopBar.bandInset,
+              ),
               child: BlocProvider(
                 create: (context) => KeyboardInstrumentCubit(
                   instruments: context.read<InstrumentRepository?>(),
@@ -117,7 +131,12 @@ class StageTopBar extends StatelessWidget {
                     locked: locked,
                     reason: reason,
                     message:
-                        reason != null || StageNoticeMessage.shows(context),
+                        reason != null ||
+                        StageNoticeMessage.shows(
+                          context,
+                          namesInstrument: _namesInstrument,
+                        ),
+                    keyboard: _keyboard,
                     backing: StageBackingPill.roomOf(context),
                   ),
                 ),
@@ -128,6 +147,13 @@ class StageTopBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Whether the band has room for the keyboard's button, as it was last laid
+/// out with no message up. A message makes the readouts beside it shorter, so
+/// its own time does not count: the answer holds until it has gone.
+class _KeyboardFit {
+  bool fits = false;
 }
 
 /// Menu and Lock (`Top band: icon Lock`). Nothing beside them moves
@@ -611,6 +637,7 @@ class _BandRow extends StatefulWidget {
     required this.locked,
     required this.message,
     required this.backing,
+    required this.keyboard,
     this.reason,
   });
 
@@ -624,6 +651,9 @@ class _BandRow extends StatefulWidget {
 
   /// The room the backing pill takes; null with none.
   final StageBackingRoom? backing;
+
+  /// Where the layout says whether the keyboard's button has room.
+  final _KeyboardFit keyboard;
 
   @override
   State<_BandRow> createState() => _BandRowState();
@@ -689,6 +719,7 @@ class _BandRowState extends State<_BandRow>
       keyboard: context.select<KeyboardInstrumentCubit, bool>(
         (cubit) => cubit.state.chosen != null,
       ),
+      keyboardFit: widget.keyboard,
     ),
     children: [
       LayoutId(
@@ -781,6 +812,7 @@ class _BandRowState extends State<_BandRow>
                 child: AbsorbPointer(
                   absorbing: widget.locked,
                   child: StageNoticeMessage(
+                    namesInstrument: () => widget.keyboard.fits,
                     standing: switch (widget.reason) {
                       final reason? => StageModeReason(
                         reason,
@@ -878,6 +910,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
     required this.pillShort,
     required this.nameLine,
     required this.keyboard,
+    required this.keyboardFit,
   }) : super(relayout: pillShort);
 
   /// The height of the name's words. Its button is higher and is centred on
@@ -896,6 +929,9 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   /// Whether there is an instrument for the keyboard's button to name.
   final bool keyboard;
+
+  /// Told whether that button has room, while no message is up.
+  final _KeyboardFit keyboardFit;
 
   /// The least room the keyboard's button shows in: its icon and the start
   /// of a name.
@@ -1022,12 +1058,11 @@ class _BandLayout extends MultiChildLayoutDelegate {
       0,
       math.min(centre - nameRight - _clear, trailingLeft - _clear - centre),
     );
+    final fits = keyboard && 2 * half >= keyboardRoom;
+    if (pillShort.value == 0) keyboardFit.fits = fits;
     final button = layoutChild(
       _Band.keyboard,
-      BoxConstraints(
-        maxWidth: keyboard && 2 * half >= keyboardRoom ? 2 * half : 0,
-        maxHeight: size.height,
-      ),
+      BoxConstraints(maxWidth: fits ? 2 * half : 0, maxHeight: size.height),
     );
     positionChild(
       _Band.keyboard,

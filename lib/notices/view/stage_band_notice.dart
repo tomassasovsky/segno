@@ -120,34 +120,61 @@ Set<String> saidByEditPanel(BuildContext context) {
 /// motion it only fades.
 class StageNoticeMessage extends StatelessWidget {
   /// Creates a [StageNoticeMessage].
-  const new({this.standing, super.key});
+  const new({this.namesInstrument, this.standing, super.key});
+
+  /// Whether the band names the instrument the keyboard plays while its
+  /// centre says nothing; null for a band that never does.
+  final bool Function()? namesInstrument;
 
   /// What the band's centre says while no message shows, with a key of its
   /// own; null for nothing.
   final Widget? standing;
 
-  /// The passing messages the band says itself: which instrument the
-  /// keyboard plays, on its button on the centre (SEG-346).
-  static const Set<String> _saidByBand = {AppNoticeId.externalInstrument};
+  /// The newest passing message, or null when that is a change of instrument
+  /// and the band names the new one in its place (SEG-346): when [named] says
+  /// it can, and no must-act message holds the centre.
+  static ({int? channel, ShownNotice shown})? _passing(
+    NoticesState state, {
+    required bool Function(int channel) cards,
+    required Set<String> said,
+    required bool Function() named,
+  }) {
+    final newest = state.passing(onCard: cards);
+    final saidByBand =
+        newest?.shown.notice.id == AppNoticeId.externalInstrument &&
+        state.bannerExcept(said) == null &&
+        named();
+    return saidByBand ? null : newest;
+  }
 
-  /// Whether the band has a message to show.
-  static bool shows(BuildContext context) {
+  /// Whether the band has a message to show; for a band with nothing
+  /// [standing] on its centre.
+  static bool shows(
+    BuildContext context, {
+    required bool Function() namesInstrument,
+  }) {
     final cards = stageTrackCards(context);
     final said = saidByEditPanel(context);
     return context.selectNotices<bool>(
       (state) =>
           state.bannerExcept(said) != null ||
-          state.passing(onCard: cards, leaves: _saidByBand) != null,
+          _passing(state, cards: cards, said: said, named: namesInstrument) !=
+              null,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final cards = stageTrackCards(context);
-    final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
-      (state) => state.passing(onCard: cards, leaves: _saidByBand),
-    );
     final said = saidByEditPanel(context);
+    final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
+      (state) => _passing(
+        state,
+        cards: cards,
+        said: said,
+        named: () => standing == null && (namesInstrument?.call() ?? false),
+      ),
+    );
     final banner = context.selectNotices<ShownNotice?>(
       (state) => state.bannerExcept(said),
     );

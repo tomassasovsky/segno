@@ -8065,26 +8065,20 @@ void main() {
       expect(key('stage_keyboard_panel'), findsNothing);
     });
 
-    for (final (command, first, name, place) in [
-      (ControlCommand.instrumentNext, 'Bass', 'Lead', '2 of 3 · Next: Pads'),
-      (
-        ControlCommand.instrumentPrevious,
-        'Lead',
-        'Bass',
-        '1 of 3 · Next: Lead',
-      ),
-    ]) {
-      testWidgets('is on the band straight after an external press of '
-          '${command.name}, in place of what a control said before', (
-        tester,
-      ) async {
+    group('after an external press', () {
+      late StreamController<ExternalFeedback> feedback;
+
+      setUp(() {
         instruments = stageMenuInstruments([
           played('Bass', 0),
           played('Lead', 1),
           played('Pads', 2),
-        ])..choose(first);
-        await pump(tester);
-        final feedback = StreamController<ExternalFeedback>();
+        ]);
+      });
+
+      // Listens in the test's own zone, so that a pump delivers the feedback.
+      Future<void> pumpListening(WidgetTester tester) async {
+        feedback = StreamController<ExternalFeedback>();
         final said = ExternalFeedbackNotices(
           feedback: feedback.stream,
           notices: notices,
@@ -8096,38 +8090,165 @@ void main() {
           await said.close();
           await feedback.close();
         });
-        double shown() => tester
-            .widget<Opacity>(
-              find
-                  .ancestor(
-                    of: key('stage_keyboard_button'),
-                    matching: find.byType(Opacity),
-                  )
-                  .first,
-            )
-            .opacity;
+        await pump(tester);
+      }
 
-        feedback.add(ExternalFeedback(values: {const MasterGainTarget(): 0.5}));
+      Future<void> report(WidgetTester tester, ExternalFeedback event) async {
+        feedback.add(event);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect(key('notice_bar_text'), findsOneWidget);
-        expect(shown(), 0);
+      }
 
-        instruments.choose(name);
-        feedback.add(
+      Future<void> press(
+        WidgetTester tester, {
+        ControlCommand command = ControlCommand.instrumentNext,
+        String chooses = 'Lead',
+      }) {
+        instruments.choose(chooses);
+        return report(
+          tester,
           ExternalFeedback(
             actions: [ExternalActionResult(CommandAction(command), const [])],
           ),
         );
+      }
+
+      double shown(WidgetTester tester) => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: key('stage_keyboard_button'),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+
+      for (final (command, first, name, place) in [
+        (ControlCommand.instrumentNext, 'Bass', 'Lead', '2 of 3 · Next: Pads'),
+        (
+          ControlCommand.instrumentPrevious,
+          'Lead',
+          'Bass',
+          '1 of 3 · Next: Lead',
+        ),
+      ]) {
+        testWidgets('of ${command.name} is on the band at once, in place of '
+            'what a control said before', (tester) async {
+          instruments.choose(first);
+          await pumpListening(tester);
+          await report(
+            tester,
+            ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
+          );
+          expect(key('notice_bar_text'), findsOneWidget);
+          expect(shown(tester), 0);
+
+          await press(tester, command: command, chooses: name);
+          expect(key('notice_bar_text'), findsNothing);
+          expect(shown(tester), 1);
+          expect(text(tester, 'stage_keyboard_name'), name);
+          expect(text(tester, 'stage_keyboard_place'), place);
+          await tester.pump(const Duration(seconds: 5));
+        });
+      }
+
+      testWidgets("is on the band at once, in place of a track's older "
+          'message', (tester) async {
+        await pumpListening(tester);
+        notices.showOnTrack(
+          5,
+          const Notice(id: 'said', tone: NoticeTone.warning, title: _said),
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        expect(shown(tester), 0);
+
+        await press(tester);
         expect(key('notice_bar_text'), findsNothing);
-        expect(shown(), 1);
-        expect(text(tester, 'stage_keyboard_name'), name);
-        expect(text(tester, 'stage_keyboard_place'), place);
+        expect(shown(tester), 1);
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      testWidgets('gives way to the words while a must-act message covers its '
+          'name', (tester) async {
+        await pumpListening(tester);
+        notices.raise(
+          const Notice(id: 'lost', tone: NoticeTone.critical, title: _said),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        await press(tester);
+        expect(find.text('Next instrument'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        notices.clear('lost');
+        await tester.pump(const Duration(seconds: 1));
+      });
+
+      testWidgets("gives way to the words while a foot mode's reason covers "
+          'its name', (tester) async {
+        seed(
+          const LooperState(
+            transport: TransportState(looperMode: LooperMode.free),
+            tracks: [Track()],
+          ),
+        );
+        await pumpListening(tester);
+        control.setMode(InteractionMode.quantize);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(shown(tester), 0);
+
+        await press(tester);
+        expect(find.text('Next instrument'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
-    }
+
+      testWidgets('gives way to the words where the band has no room for its '
+          'name', (tester) async {
+        backing = stageBacking(
+          const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Backing'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 42 * 48000,
+                frames: 190 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        whenListen(
+          performanceRecorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: const PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3, seconds: 42),
+            overrun: false,
+          ),
+        );
+        seed(
+          const LooperState(
+            transport: TransportState(
+              tempoBpm: 120,
+              tempoSource: TempoSource.manual,
+              countingIn: true,
+              countInBeatsLeft: 3,
+            ),
+            tracks: [Track()],
+          ),
+        );
+        await pumpListening(tester);
+        expect(key('stage_keyboard_button'), findsNothing);
+
+        await press(tester);
+        expect(find.text('Next instrument'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Next instrument'), findsNothing);
+      });
+    });
 
     testWidgets('a message leaves the open panel its keys', (tester) async {
       instruments = stageMenuInstruments([

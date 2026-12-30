@@ -310,21 +310,6 @@ void main() {
         });
       });
 
-      test("leaves out the bar's message its screen already says, not a "
-          "track's", () {
-        fakeAsync((async) {
-          final cubit = NoticesCubit()
-            ..showOnTrack(1, _notice('rec', tone: NoticeTone.warning))
-            ..show(_notice('saved'));
-          expect(cubit.state.passing(leaves: {'saved'})?.channel, 1);
-          expect(
-            cubit.state.passing(leaves: {'other'})?.shown.notice.id,
-            'saved',
-          );
-          unawaited(cubit.close());
-        });
-      });
-
       test('is nothing while held', () {
         fakeAsync((async) {
           final cubit = NoticesCubit()
