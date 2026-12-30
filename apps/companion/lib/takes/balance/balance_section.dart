@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion/takes/balance/track_faders.dart';
 import 'package:companion/takes/cubit/balance_cubit.dart';
+import 'package:companion/takes/cubit/listening_cubit.dart';
+import 'package:companion/takes/cubit/takes_cubit.dart';
 import 'package:companion/takes/view/take_notes.dart';
 import 'package:companion_ui/companion_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,6 +13,9 @@ import 'package:takes_repository/takes_repository.dart';
 
 /// A fader for each track of a take, or what is needed to have them.
 class const BalanceSection({
+  /// The take whose tracks they are.
+  required final Take listened,
+
   /// Gets the tracks. Null when they are here or cannot come.
   required final VoidCallback? onDownload,
   super.key,
@@ -19,6 +26,10 @@ class const BalanceSection({
     final scale = context.scale;
     final state = context.watch<BalanceCubit>().state;
     final take = state.take;
+    final isPlaying = context.select<ListeningCubit, bool>(
+      (cubit) => cubit.state.isPlaying,
+    );
+    final listening = context.read<ListeningCubit>();
     final hasFaders = take != null && take.tracks.isNotEmpty;
     if (!hasFaders && !state.isUnreadable && onDownload == null) {
       return const SizedBox.shrink();
@@ -38,6 +49,17 @@ class const BalanceSection({
         else if (hasFaders)
           TrackFaders(
             edit: take,
+            sounds: [
+              // A take that does not play has no place to show.
+              if (isPlaying)
+                for (final picture in state.pictures ?? const <Uint8List>[])
+                  LoopSound(
+                    peaks: picture,
+                    position: () => listened.placeOf(listening.state.position),
+                    isPlaying: true,
+                    repeats: false,
+                  ),
+            ],
             gains: [
               for (var track = 0; track < take.tracks.length; track++)
                 state.gainOf(track),

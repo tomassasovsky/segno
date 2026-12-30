@@ -18,7 +18,14 @@ class CompanionType extends ThemeExtension<CompanionType> {
       field = _style(scale(19), FontWeight.w500),
       stepped = _number(scale(17), FontWeight.w600),
       value = _number(scale(16), FontWeight.w600),
-      level = _number(scale(16), FontWeight.w700);
+      level = _number(scale(16), FontWeight.w700),
+      sliderName = _style(scale(16), FontWeight.w600),
+      sliderValue = _number(scale(17), FontWeight.w700),
+      faderValue = _number(
+        scale(23),
+        FontWeight.w700,
+      ).copyWith(letterSpacing: scale(-.23)),
+      panValue = _number(scale(15), FontWeight.w700);
 
   static TextStyle _style(
     double size,
@@ -72,11 +79,23 @@ class CompanionType extends ThemeExtension<CompanionType> {
   /// The number of a stepper and of a knob.
   final TextStyle stepped;
 
-  /// The value of a slider.
+  /// A number beside a text.
   final TextStyle value;
 
-  /// The level inside a fader.
+  /// A number that stands out.
   final TextStyle level;
+
+  /// The name of a slider.
+  final TextStyle sliderName;
+
+  /// The value of a slider.
+  final TextStyle sliderValue;
+
+  /// The level over a fader.
+  final TextStyle faderValue;
+
+  /// The place over a small pan.
+  final TextStyle panValue;
 
   // One look: only the scale differs, and that makes a new set.
   @override

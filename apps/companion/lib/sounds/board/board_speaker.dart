@@ -26,10 +26,7 @@ class SpeakerSizes {
     double line(TextStyle style) =>
         (text.scale(style.fontSize!) * style.height!).ceilToDouble();
     final value = line(type.stepped) + 2;
-    final pan = math.max(
-      context.scale(46),
-      line(type.small) + context.scale(24),
-    );
+    final pan = PanSlider.heightOf(context);
     final records = tracks == 0
         ? 0.0
         : RecordsTo.heightFor(tracks, caption: line(type.caption));
@@ -81,7 +78,10 @@ class const BoardSpeaker({
         height: sizes.cabinetHeight + sizes.value,
         child: _Level(sizes: sizes, color: color),
       ),
-      SizedBox(height: sizes.pan, child: const _Pan()),
+      SizedBox(
+        height: sizes.pan,
+        child: _Pan(color: color),
+      ),
       if (sizes.records > 0)
         SizedBox(
           height: sizes.records,
@@ -126,6 +126,7 @@ class const _Level({
       onEnd: cubit.releaseLevel,
       resetValue: mixerTravelFor(1) / top,
       radius: context.spacing.tileCorner,
+      isFinerBeside: true,
       builder: (context, {required held}) => Column(
         children: [
           CustomPaint(
@@ -157,7 +158,7 @@ class const _Level({
   }
 }
 
-class const _Pan() extends StatelessWidget {
+class const _Pan({required final Color color}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -168,6 +169,8 @@ class const _Pan() extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: PanSlider(
+        color: color,
+        alignment: Alignment.center,
         label: l10n.panOf(name ?? ''),
         text: panText(l10n, pan ?? 0),
         pan: pan ?? 0,

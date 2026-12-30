@@ -13,7 +13,6 @@ class CompanionSpacing extends ThemeExtension<CompanionSpacing> {
       dockCorner = scale(20),
       dialogCorner = scale(22),
       tileCorner = scale(12),
-      faderCorner = scale(9),
       squareCorner = scale(8),
       pill = scale(30);
 
@@ -40,9 +39,6 @@ class CompanionSpacing extends ThemeExtension<CompanionSpacing> {
 
   /// The corner of a tile, a row and a track's column.
   final double tileCorner;
-
-  /// The corner of a fader.
-  final double faderCorner;
 
   /// The corner of a square of a grid.
   final double squareCorner;

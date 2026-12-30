@@ -23,7 +23,7 @@ void main() {
 
     Future<void> tap(WidgetTester tester, Finder finder) async {
       await tester.tap(finder);
-      await tester.pumpAndSettle();
+      await tester.settle();
     }
 
     Future<void> open(
@@ -130,22 +130,27 @@ void main() {
       await open(tester);
       await tap(tester, find.text(l10n.play));
       edits.heardAt(0.25);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
 
-      expect(fader(tester, 'Guitar').playhead!.value, .25);
+      final guitar = fader(tester, 'Guitar').loop!;
+      expect((guitar.isPlaying, guitar.position()), (true, .25));
       // It comes in later, and is drawn all the same.
-      expect(fader(tester, 'Drums').playhead!.value, isNull);
-      expect(fader(tester, 'Drums').peaks!.any((peak) => peak > 0), isTrue);
+      final drums = fader(tester, 'Drums').loop!;
+      expect(drums.isPlaying, isFalse);
+      expect(drums.peaks.any((peak) => peak > 0), isTrue);
 
       edits.heardAt(1.5);
-      await tester.pumpAndSettle();
-      expect(fader(tester, 'Drums').playhead!.value, .5);
+      await tester.pump();
+      await tester.pump();
+      final playing = fader(tester, 'Drums').loop!;
+      expect((playing.isPlaying, playing.position()), (true, .5));
 
       await tap(tester, find.text(l10n.stop));
-      expect(fader(tester, 'Drums').playhead!.value, isNull);
+      expect(fader(tester, 'Drums').loop!.isPlaying, isFalse);
     });
 
-    testWidgets('lights nothing without motion', (tester) async {
+    testWidgets('moves nothing without motion', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
       addTearDown(
@@ -154,9 +159,10 @@ void main() {
       await open(tester);
       await tap(tester, find.text(l10n.play));
       edits.heardAt(0.25);
-      await tester.pumpAndSettle();
+      await tester.settle();
 
-      expect(fader(tester, 'Guitar').playhead!.value, isNull);
+      expect(fader(tester, 'Guitar').loop!.isPlaying, isTrue);
+      expect(tester.hasRunningAnimations, isFalse);
     });
 
     testWidgets('goes to a part, and plays from there when it plays', (
@@ -188,7 +194,7 @@ void main() {
 
       await tap(tester, find.text(l10n.play));
       edits.heardAt(39.5);
-      await tester.pumpAndSettle();
+      await tester.settle();
       expect(tester.getRect(part('P40')).left, inInclusiveRange(0, 390));
     });
 

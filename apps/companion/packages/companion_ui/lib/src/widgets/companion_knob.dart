@@ -73,6 +73,7 @@ class CompanionKnob extends StatelessWidget {
       onEnd: onEnd,
       resetValue: resetValue,
       radius: context.spacing.tileCorner,
+      isFinerBeside: true,
       builder: (context, {required held}) => Padding(
         padding: EdgeInsets.symmetric(vertical: scale(4)),
         child: Column(
