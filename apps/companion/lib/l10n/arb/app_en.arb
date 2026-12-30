@@ -340,12 +340,15 @@
     "@connectOffTextUnknown": {
         "description": "The console that was chosen is off and has not said its name yet"
     },
-    "connectRoundTrip": "There and back: {ms} ms",
-    "@connectRoundTrip": {
-        "description": "How long a message to the console takes. Only in the development app",
+    "connectDelay": "Delay there and back: {usual} ms, slowest {slowest} ms",
+    "@connectDelay": {
+        "description": "How long a message to the console and back takes: usually, and the longest in the last half minute. In milliseconds",
         "placeholders": {
-            "ms": {
-                "type": "String"
+            "usual": {
+                "type": "int"
+            },
+            "slowest": {
+                "type": "int"
             }
         }
     },

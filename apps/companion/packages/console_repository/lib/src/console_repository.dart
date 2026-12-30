@@ -280,7 +280,7 @@ class ConsoleRepository {
   /// The app is on the screen again: the link and the clock may be old.
   Future<void> resumed() async {
     if (_link != null) {
-      _clock.measure();
+      _clock.resumed();
     } else if (_target != null) {
       _failures = 0;
       unawaited(_connect());
