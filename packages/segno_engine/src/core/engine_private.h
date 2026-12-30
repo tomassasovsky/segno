@@ -4021,8 +4021,11 @@ struct le_engine {
   uint32_t snap_rec_seen;
   /* Control: per track, the snapped closes whose Undo is settled, and those
    * of them whose first Undo returns the take as pressed (published as
-   * le_track_snapshot.take_snaps and take_snap_undos; never reset). */
+   * le_track_snapshot.take_snaps and take_snap_undos; never reset), then the
+   * same two as the host last read them. A count it has not read is taken back
+   * when the loop it is about, or its Undo entry, goes first. */
   uint32_t take_snaps[LE_MAX_TRACKS], take_snap_undos[LE_MAX_TRACKS];
+  uint32_t take_snaps_read[LE_MAX_TRACKS], take_snap_undos_read[LE_MAX_TRACKS];
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the
    * current loop bucket and publish when the playhead crosses into the next. */

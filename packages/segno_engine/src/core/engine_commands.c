@@ -2893,6 +2893,10 @@ static void le_finish_clear(le_engine* engine, int32_t channel, int freeze,
   t->dub_generation++;
   le_mark_empty_cmd(engine, t);
   t->clear_cmd_ack = t->state_cmds_posted;
+  /* A trim this Clear's own drains settled is not told: its loop is gone
+   * (SEG-226). */
+  engine->take_snaps[channel] = engine->take_snaps_read[channel];
+  engine->take_snap_undos[channel] = engine->take_snap_undos_read[channel];
   /* Coherent snapshot before the audio thread applies — except for a frozen
    * capture, whose published length is what handle_clear reports back for
    * the restore point (the state it publishes is still the capture's until
@@ -5123,6 +5127,7 @@ static void le_take_snap_prune(le_engine* e) {
       (void)le_heard_match(e, c, l, top->slot, 0, LE_HEARD_FREE);
     }
     t->undo_count--;
+    e->take_snap_undos[c] = e->take_snap_undos_read[c]; /* not told of yet */
     le_publish_undo_depth(t);
   }
 }

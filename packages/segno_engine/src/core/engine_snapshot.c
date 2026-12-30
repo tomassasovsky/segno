@@ -169,8 +169,10 @@ static void le_fill_track_snapshot(le_engine* engine, int32_t ch,
   out->transpose_effective_st = load_i32(&tr->a_transpose_eff);
   out->length_history_refusals = atomic_load_explicit(
       &tr->a_length_history_refusals, memory_order_relaxed); /* #1168 */
-  out->take_snaps = engine->take_snaps[tr - engine->tracks]; /* SEG-226 */
-  out->take_snap_undos = engine->take_snap_undos[tr - engine->tracks];
+  /* SEG-226: the host reads these here. */
+  out->take_snaps = engine->take_snaps_read[ch] = engine->take_snaps[ch];
+  out->take_snap_undos = engine->take_snap_undos_read[ch] =
+      engine->take_snap_undos[ch];
   /* Timing fields are filled below from one coherent callback tuple. */
   /* The caller fills timing from one coherent family tuple. */
   out->overdub_feedback_override = load_f32(&tr->a_overdub_fb_bits);

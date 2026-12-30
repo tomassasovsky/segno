@@ -7627,13 +7627,19 @@ static void test_take_snap_undo_second_track(void) {
   le_engine_destroy(e);
 }
 
-/* SEG-226: what a player does before control has settled the close decides
+/* SEG-226: what a player does before the host has read of the close decides
  * what is counted. A cleared take counts nothing: no loop is left to say it
- * about. Another track started keeps the count, with no Undo of the press. */
+ * about. Another track started keeps the count, with no Undo of the press.
+ * So it is, too, when the close was ready to settle as the press came: the
+ * press drains the events first, and that settles it. */
 static void test_take_snap_moved_on(void) {
   printf("test_take_snap_moved_on\n");
+  enum { CLEAR, CLEAR_UNDOABLE, OTHER_TRACK, ACTIONS };
   const int sr = 48000;
-  for (int other = 0; other < 2; ++other) {
+  for (int k = 0; k < 2 * ACTIONS; ++k) {
+    const int action = k % ACTIONS;
+    const int ready = k >= ACTIONS;
+    const int other = action == OTHER_TRACK;
     le_engine* e = tg_make_engine_cap(sr, sr * 20);
     le_engine_set_take_snap(e, 1);
     int len = 0;
@@ -7644,18 +7650,40 @@ static void test_take_snap_moved_on(void) {
     le_engine_record(e, 0);
     ana_feed(e, x + press, sr / 100 + 64);
     CHECK(load_i32(&e->a_master_len) == 8 * sr / 2);
+    if (ready) {
+      /* Both workers are done with the take, and no event is drained. */
+      float zero[64] = {0}, out[128];
+      int done = 0;
+      for (int i = 0; i < 5000 && !done; ++i) {
+        done = !load_i32(&e->a_tempo_settling) &&
+               atomic_load_explicit(&e->tracks[0].a_cache_source_readable,
+                                    memory_order_acquire);
+        if (!done) {
+          le_engine_process(e, out, zero, 64);
+          ana_sleep_us(1000);
+        }
+      }
+      CHECK(done);
+    }
     CHECK(e->take_snaps[0] == 0u);
     if (other) {
       CHECK(le_engine_record(e, 1) == LE_OK);
-    } else {
+    } else if (action == CLEAR) {
       CHECK(le_engine_clear(e, 0) == LE_OK);
+    } else {
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
     }
+    float zero[64] = {0}, out[128];
+    le_engine_process(e, out, zero, 64); /* the press lands */
     snap_settle(e);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
+    printf("  action %d, %s: %u counted, %u with an Undo\n", action,
+           ready ? "ready" : "not ready", s.tracks[0].take_snaps,
+           s.tracks[0].take_snap_undos);
     CHECK(s.tracks[0].take_snaps == (other ? 1u : 0u));
     CHECK(s.tracks[0].take_snap_undos == 0u);
-    if (other) CHECK(e->tracks[0].undo_count == 0);
+    if (action != CLEAR_UNDOABLE) CHECK(e->tracks[0].undo_count == 0);
     free(x);
     le_engine_destroy(e);
   }
