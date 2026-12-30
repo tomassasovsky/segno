@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/connect/connect.dart';
@@ -962,6 +963,51 @@ void main() {
         await tester.pump();
         expect(takes.calls.last, 'pause');
         expect(find.text('0:45 of 2:00'), findsOneWidget);
+        await close(tester);
+      });
+
+      testWidgets('moves the faders with the edit while it plays', (
+        tester,
+      ) async {
+        await open(tester);
+        LoopSound? sound() => drums(tester).loop;
+        expect(sound(), isNull);
+
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        edits.heardAt(4.5);
+        await tester.pump();
+        await tester.pump();
+        final playing = sound()!;
+        expect(playing.isPlaying, isTrue);
+        expect(playing.repeats, isFalse);
+        // 45 s of the 120 s that are left.
+        expect(playing.position(), closeTo(.375, .001));
+        // The loops of the edit: the drums begin with it, as the ten seconds
+        // before them are cut, and rest in the ninth.
+        int loudestIn(int loop) {
+          final length = playing.peaks.length / 12;
+          return playing.peaks
+              .sublist(
+                (loop * length).ceil() + 1,
+                ((loop + 1) * length).floor() - 1,
+              )
+              .reduce(math.max);
+        }
+
+        expect(loudestIn(0), greaterThan(0));
+        expect(loudestIn(8), 0);
+        expect(loudestIn(9), greaterThan(0));
+
+        // A finger on a fader changes nothing about where the bars are.
+        await tester.drag(find.byType(LevelFader).first, const Offset(0, 60));
+        await tester.pump();
+        expect(sound()!.peaks, same(playing.peaks));
+
+        await tester.tap(button('Stop'));
+        await tester.pump();
+        await tester.pump();
+        expect(sound(), isNull);
         await close(tester);
       });
 

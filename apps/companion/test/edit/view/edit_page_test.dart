@@ -83,6 +83,21 @@ void main() {
       );
     });
 
+    testWidgets('takes the colour of the volume of a muted track away', (
+      tester,
+    ) async {
+      edits.edit = drawnEdit().mixTrack(bass, muted: true);
+      await open(tester);
+      Color? color() =>
+          tester.widget<LevelSlider>(find.byType(LevelSlider)).color;
+      final muted = tester.element(find.byType(EditPage)).colors.muted;
+
+      await tap(tester, square('Drums', 'Verse 1', 1));
+      expect(color(), isNot(muted));
+      await tap(tester, square('Bass', 'Verse 1', 1));
+      expect(color(), muted);
+    });
+
     testWidgets('makes one step of a drag of the volume', (tester) async {
       await open(tester);
       await tap(tester, square('Drums', 'Verse 1', 1));
