@@ -17,9 +17,9 @@ class const ConnectState({
   final bool isBusy = false,
   final ConnectTrouble? trouble,
 
-  /// How long a message to the console and back takes, in µs. Only when it was
-  /// asked for.
-  final int? roundTrip,
+  /// How long a message to the console and back takes, or null while nobody
+  /// knows.
+  final LinkDelay? delay,
 
   /// Whether the console that the player chose is online.
   final bool isDone = false,
@@ -44,7 +44,7 @@ class const ConnectState({
     ConsoleState? console,
     List<FoundConsole>? found,
     bool? lookedLong,
-    int? roundTrip,
+    LinkDelay? Function()? delay,
     bool? isDone,
   }) => ConnectState(
     console: console ?? this.console,
@@ -53,7 +53,7 @@ class const ConnectState({
     pairing: pairing,
     isBusy: isBusy,
     trouble: trouble,
-    roundTrip: roundTrip ?? this.roundTrip,
+    delay: delay == null ? this.delay : delay(),
     isDone: isDone ?? this.isDone,
   );
 
@@ -69,7 +69,7 @@ class const ConnectState({
     pairing: pairing,
     isBusy: isBusy,
     trouble: trouble,
-    roundTrip: roundTrip,
+    delay: delay,
   );
 
   @override
@@ -80,7 +80,7 @@ class const ConnectState({
     pairing,
     isBusy,
     trouble,
-    roundTrip,
+    delay,
     isDone,
   ];
 }
