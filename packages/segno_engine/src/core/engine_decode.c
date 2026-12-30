@@ -764,7 +764,9 @@ int32_t le_backing_decode_file(const char* path, int32_t sample_rate,
   const int64_t out_estimate = size * (int64_t)sample_rate / s.rate + 1;
   int64_t peak = size * ch + 2 * out_estimate;
   if (k > 0 && size * ch + size / 2 + 1 > peak) peak = size * ch + size / 2 + 1;
-  if (!le_mem_wait(peak * (int64_t)sizeof(float))) {
+  /* A whole file is there to stay; a part of one is a preview, soon gone. */
+  if (!le_mem_wait(peak * (int64_t)sizeof(float),
+                   whole ? LE_MEM_FOR_SOUNDS : 0)) {
     rc = LE_ERR_CAPACITY;
     goto done;
   }

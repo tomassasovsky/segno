@@ -819,10 +819,13 @@ static int64_t le_shadow_bytes(le_engine* e, int32_t ch, int32_t slot,
  * them if they do not (SEG-300). [redo_count] is how much of the Redo stack
  * still holds its slots. With [immediate] the first of them is the one a new
  * overdub starts on: it takes the standbys, and alone it may cost the newest
- * step. The first overdub over an image at a rate of its own (SEG-288) also
- * fills the loop's own buffers, which counts with them; [n] is 0 where that is
- * all. Call it before a slot is chosen: making room may free the very buffer
- * the next slot holds, so then it asks for all of it. */
+ * step. Any other is a spare. The track keeps its last spare when the overdub is
+ * over, and nothing takes it back, so a spare leaves the room for sounds, also
+ * one whose slot has a buffer already (SEG-330). The first overdub over an image
+ * at a rate of its own (SEG-288) also fills the loop's own buffers, which counts
+ * with them; [n] is 0 where that is all. Call it before a slot is chosen: making
+ * room may free the very buffer the next slot holds, so then it asks for all of
+ * it. */
 static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
                           int redo_count, int immediate) {
   le_track* t = &e->tracks[ch];
@@ -837,9 +840,13 @@ static int le_shadow_room(le_engine* e, int32_t ch, int32_t frames, int n,
   const int64_t first =
       n > 0 ? le_shadow_bytes(e, ch, slot, frames, immediate) : 0;
   const int64_t need = loop + first + (n > 1 ? (n - 1) * whole : 0);
-  return need == 0 || le_mem_free(e) >= need ||
-         le_mem_make_room(e, ch, loop + n * whole,
-                          immediate && n <= 1 ? LE_MEM_OVERDUB : LE_MEM_LAP);
+  if (immediate && n <= 1) {
+    return need == 0 || le_mem_free(e) >= need ||
+           le_mem_make_room(e, ch, loop + whole, LE_MEM_OVERDUB);
+  }
+  return le_mem_free(e) >= need + LE_MEM_FOR_SOUNDS ||
+         le_mem_ask(e, ch, loop + n * whole, 0, LE_MEM_FOR_SOUNDS,
+                    LE_MEM_LAP) == LE_OK;
 }
 
 /* Tops the track's posted shadow slots up to `target` (control thread):

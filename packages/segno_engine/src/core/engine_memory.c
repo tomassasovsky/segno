@@ -30,6 +30,7 @@
 
 #ifdef LE_NATIVE_TESTS
 int64_t (*le_test_mem_available_hook)(void) = NULL;
+int64_t le_test_mem_sounds = 0;
 #endif
 
 int64_t le_mem_available(void) {
@@ -57,11 +58,13 @@ int64_t le_mem_available(void) {
 
 /* ---- a thread that is not control asks ---- */
 
-/* One request at a time. The thread that holds [taken] writes [bytes], then
- * [asked]; control answers with [answered], the same number, after [fits]. */
+/* One request at a time. The thread that holds [taken] writes [bytes] and
+ * [sounds], then [asked]; control answers with [answered], the same number,
+ * after [fits]. */
 static struct {
   atomic_int taken;
   _Atomic int64_t bytes;
+  _Atomic int64_t sounds;
   _Atomic uint32_t asked;
   _Atomic uint32_t answered;
   atomic_int fits;
@@ -88,8 +91,8 @@ static int le_mem_allows(int64_t bytes) {
   return avail < 0 || avail - promised - bytes >= LE_MEM_RESERVE_BYTES;
 }
 
-int le_mem_wait(int64_t bytes) {
-  if (le_mem_allows(bytes)) return 1;
+int le_mem_wait(int64_t bytes, int64_t sounds) {
+  if (le_mem_allows(bytes + sounds)) return 1;
   int mine = 0;
   int fits = 0;
   uint32_t id = 0;
@@ -100,6 +103,7 @@ int le_mem_wait(int64_t bytes) {
       if (mine) {
         id = atomic_load(&g_mem_request.asked) + 1;
         atomic_store(&g_mem_request.bytes, bytes);
+        atomic_store(&g_mem_request.sounds, sounds);
         atomic_store(&g_mem_request.asked, id);
       }
     } else if (atomic_load(&g_mem_request.answered) == id) {
@@ -121,7 +125,8 @@ static void le_mem_answer(le_engine* e) {
   const uint32_t id = atomic_load(&g_mem_request.asked);
   if (atomic_load(&g_mem_request.answered) == id) return;
   const int32_t rc = le_mem_ask(e, -1, atomic_load(&g_mem_request.bytes),
-                                le_take_step_bytes(e), LE_MEM_LAP);
+                                le_take_step_bytes(e),
+                                atomic_load(&g_mem_request.sounds), LE_MEM_LAP);
   if (rc == LE_ERR_NOT_READY) return;
   atomic_store(&g_mem_request.fits, rc == LE_OK);
   atomic_store(&g_mem_request.answered, id);
@@ -551,6 +556,15 @@ static int le_mem_plan_next(le_engine* e, le_mem_plan* p, int32_t ch,
          (who == LE_MEM_OVERDUB && le_mem_plan_undo(e, p, 1));
 }
 
+/* Plans steps until [bytes] fit beside the [left] that is free. Returns whether
+ * they do. */
+static int le_mem_plan_fit(le_engine* e, le_mem_plan* p, int32_t ch,
+                           int64_t left, int64_t bytes, le_mem_who who) {
+  while (left + p->bytes < bytes && le_mem_plan_next(e, p, ch, who)) {
+  }
+  return left + p->bytes >= bytes;
+}
+
 static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     const int32_t undo = p->undo[c];
@@ -590,31 +604,31 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
   if (left >= bytes) return 1;
   le_mem_plan p;
   le_mem_plan_begin(e, &p);
-  while (left + p.bytes < bytes && le_mem_plan_next(e, &p, ch, who)) {
-  }
-  const int fits = left + p.bytes >= bytes;
+  const int fits = le_mem_plan_fit(e, &p, ch, left, bytes, who);
   if (fits || who == LE_MEM_LOOK) le_mem_carry_out(e, &p);
   return fits;
 }
 
 int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
-                   le_mem_who who) {
+                   int64_t sounds, le_mem_who who) {
+  const int64_t whole = bytes + keep + sounds;
   int64_t left = le_mem_free(e);
-  if (left == INT64_MAX || left >= bytes + keep) return LE_OK;
+  if (left == INT64_MAX || left >= whole) return LE_OK;
   if (le_mem_opening(e)) return LE_ERR_NOT_READY;
   const int quiet = le_mem_quiet(e);
-  left = le_mem_sweep(e, bytes + keep, left);
-  if (left >= bytes + keep) return LE_OK;
+  left = le_mem_sweep(e, whole, left);
+  if (left >= whole) return LE_OK;
   le_mem_plan p;
   le_mem_plan_begin(e, &p);
-  while (left + p.bytes < bytes && le_mem_plan_next(e, &p, ch, who)) {
-  }
-  /* What is left of the steps counts for [keep]: it goes when it is needed. */
+  int fits = le_mem_plan_fit(e, &p, ch, left, bytes, who);
+  /* What is left of the steps counts for the rest: it goes when it is needed.
+   * The newest never goes for a sound, so who may take it does so now. */
   le_mem_plan all = p;
-  while (left + p.bytes >= bytes && left + all.bytes < bytes + keep &&
-         le_mem_plan_next(e, &all, ch, LE_MEM_OVERDUB)) {
+  if (fits && !le_mem_plan_fit(e, &all, ch, left, bytes + sounds, LE_MEM_LAP)) {
+    fits = le_mem_plan_fit(e, &all, ch, left, bytes + sounds, who);
+    p = all;
   }
-  if (left + p.bytes < bytes || left + all.bytes < bytes + keep) {
+  if (!fits || !le_mem_plan_fit(e, &all, ch, left, whole, LE_MEM_OVERDUB)) {
     return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
   }
   le_mem_carry_out(e, &p);
@@ -623,7 +637,7 @@ int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
 
 int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes) {
   e->mem_copying = ch + 1;
-  const int32_t rc = le_mem_ask(e, ch, bytes, 0, LE_MEM_LAP);
+  const int32_t rc = le_mem_ask(e, ch, bytes, 0, 0, LE_MEM_LAP);
   e->mem_copying = 0;
   return rc;
 }

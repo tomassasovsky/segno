@@ -92,27 +92,50 @@ static void take_spectra(le_fx_convolver* c, const le_rfft_plan* plan, const flo
   }
 }
 
-le_fx_convolver* le_fx_convolver_new(const float* h, int32_t frames, int32_t channels) {
-  if (h == NULL || frames < 1 || (channels != 1 && channels != 2 && channels != 4)) return NULL;
-  pthread_once(&g_plans, make_plans);
-  const int32_t shorts = partitions(CV_SHORT, min_i(frames, 2 * kStage[0].block), CV_SHORT);
+/* What a response takes. */
+typedef struct cv_layout {
+  int32_t shorts;           /* partitions of a short block */
+  int32_t count[CV_STAGES]; /* and of each stage's */
+  size_t head;              /* the bytes before its floats */
+  size_t moving;            /* the floats the input changes */
+  size_t bytes;             /* all of it */
+} cv_layout;
+
+/* 0 for a shape that is none. */
+static int lay_out(int32_t frames, int32_t channels, cv_layout* y) {
+  if (frames < 1 || (channels != 1 && channels != 2 && channels != 4)) return 0;
   const size_t ch = (size_t)channels;
-  const size_t s = (size_t)shorts * CV_SHORT_BINS;
-  size_t fixed = ch * (CV_SHORT + 2 * s), moving = 2 * (2 * CV_SHORT + 2 * s);
-  int32_t count[CV_STAGES];
+  y->shorts = partitions(CV_SHORT, min_i(frames, 2 * kStage[0].block), CV_SHORT);
+  const size_t s = (size_t)y->shorts * CV_SHORT_BINS;
+  size_t fixed = ch * (CV_SHORT + 2 * s);
+  y->moving = 2 * (2 * CV_SHORT + 2 * s);
   for (int k = 0; k < CV_STAGES; ++k) {
     const int32_t block = kStage[k].block;
     const int32_t to = k + 1 < CV_STAGES ? min_i(frames, 2 * kStage[k + 1].block) : frames;
-    count[k] = partitions(2 * block, to, block);
-    if (count[k] == 0) continue;
-    const size_t bins = (size_t)block + 1, l = (size_t)count[k] * bins;
+    y->count[k] = partitions(2 * block, to, block);
+    if (y->count[k] == 0) continue;
+    const size_t bins = (size_t)block + 1, l = (size_t)y->count[k] * bins;
     fixed += ch * 2 * l;
-    moving += 2 * (3 * (size_t)block + 2 * l + 2 * bins + 2 * (size_t)block);
+    y->moving += 2 * (3 * (size_t)block + 2 * l + 2 * bins + 2 * (size_t)block);
   }
-  const size_t head = (sizeof(le_fx_convolver) + 63u) & ~(size_t)63u;
-  le_fx_convolver* c =
-      (le_fx_convolver*)le_rt_alloc_prefaulted(head + (fixed + moving) * sizeof(float));
+  y->head = (sizeof(le_fx_convolver) + 63u) & ~(size_t)63u;
+  y->bytes = y->head + (fixed + y->moving) * sizeof(float);
+  return 1;
+}
+
+size_t le_fx_convolver_bytes(int32_t frames, int32_t channels) {
+  cv_layout y;
+  return lay_out(frames, channels, &y) ? y.bytes : 0;
+}
+
+le_fx_convolver* le_fx_convolver_new(const float* h, int32_t frames, int32_t channels) {
+  cv_layout y;
+  if (h == NULL || !lay_out(frames, channels, &y)) return NULL;
+  pthread_once(&g_plans, make_plans);
+  le_fx_convolver* c = (le_fx_convolver*)le_rt_alloc_prefaulted(y.bytes);
   if (c == NULL) return NULL;
+  const int32_t shorts = y.shorts;
+  const size_t ch = (size_t)channels, s = (size_t)shorts * CV_SHORT_BINS;
   c->channels = channels;
   c->shorts = shorts;
   if (channels == 4) {
@@ -123,19 +146,19 @@ le_fx_convolver* le_fx_convolver_new(const float* h, int32_t frames, int32_t cha
     c->path[1] = (cv_path){1, 1, channels - 1};
     c->paths = 2;
   }
-  float* at = (float*)((char*)c + head);
+  float* at = (float*)((char*)c + y.head);
 #define CV_TAKE(n) (at += (n), at - (n))
   c->head = CV_TAKE(ch * CV_SHORT);
   c->short_re = CV_TAKE(ch * s);
   c->short_im = CV_TAKE(ch * s);
   for (int k = 0; k < CV_STAGES; ++k) {
-    const size_t l = (size_t)count[k] * (size_t)(kStage[k].block + 1);
-    c->stage[k].count = count[k];
+    const size_t l = (size_t)y.count[k] * (size_t)(kStage[k].block + 1);
+    c->stage[k].count = y.count[k];
     c->stage[k].re = CV_TAKE(ch * l);
     c->stage[k].im = CV_TAKE(ch * l);
   }
   c->state = at;
-  c->state_floats = (int64_t)moving;
+  c->state_floats = (int64_t)y.moving;
   for (int side = 0; side < 2; ++side) {
     c->recent[side] = CV_TAKE(2 * CV_SHORT);
     c->in_re[side] = CV_TAKE(s);
