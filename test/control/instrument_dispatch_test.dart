@@ -112,6 +112,26 @@ void main() {
       expect(control.cubit.state.assignedActionFailure, 1);
     });
 
+    test('Previous instrument goes back among three', () async {
+      const usb = MidiNoteInput(enabled: true, deviceId: 'usb');
+      await rig.settings.add(soundId: 'pad', name: 'Pad');
+      await rig.settings.add(soundId: 'keys', name: 'Third');
+      for (final instrument in [...rig.settings.confirmed.instruments]) {
+        await rig.settings.setMidiInput(instrument.id, usb);
+      }
+      expect(rig.instruments.state.choices, hasLength(3));
+      await custom(
+        const ControlGesturePair(
+          press: CommandAction(ControlCommand.instrumentPrevious),
+        ),
+      );
+
+      await foot(down: true);
+      await foot(down: false);
+
+      expect(rig.instruments.state.chosen?.name, 'Third');
+    });
+
     test('While held sounds the chord until the foot lifts', () async {
       await custom(
         ControlGesturePair(press: note(InstrumentHold.held, [60, 64, 67])),

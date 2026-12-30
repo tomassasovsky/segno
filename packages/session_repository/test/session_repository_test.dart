@@ -268,7 +268,7 @@ void main() {
               sound: SessionPatchSound(soundId: 'pad', params: params),
               midi: SessionMidiInput(
                 enabled: true,
-                layer: false,
+                layer: true,
                 low: 0,
                 high: 127,
                 remaps: remaps,
@@ -291,6 +291,7 @@ void main() {
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionPatchSound;
     expect(sound.params, [10, 20, 30]);
+    expect(saved.midi.layer, isTrue);
     expect(saved.midi.remaps.single.notes, [60, 64]);
     expect(saved.keys.mappings.single.notes, [36]);
     expect(saved.buttonNotes, [60, 67]);
