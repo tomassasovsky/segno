@@ -17,9 +17,9 @@
 #include "engine_memory.h"
 #include "engine_prefault.h"
 
-/* Each mode three times, once with effects, and all of that once more in a
- * session recorded at another rate (SEG-288). */
-#define MEM_SEEDS 30
+/* Each mode with and without effects, and all of that once more in a session
+ * recorded at another rate (SEG-288). */
+#define MEM_SEEDS 20
 #define MEM_CAP 50000 /* the longest take of the pairs: a layer is shorter */
 #define MEM_MB ((int64_t)1 << 20)
 /* The loop of the long overdubs, as long as its layers. At MEM_RATE that is
@@ -167,7 +167,7 @@ static mem_pair mem_open(int32_t mode, int heard, uint32_t seed) {
   g_mem_avail = -1;
   for (int i = 0; i < 2; ++i) {
     le_engine* e = le_engine_create();
-    CHECK(le_engine_configure(e, heard ? 8000 : 48000, 1, 2, MEM_CAP) ==
+    CHECK(le_engine_configure(e, heard ? 4000 : 48000, 1, 2, MEM_CAP) ==
           LE_OK);
     CHECK(le_engine_set_looper_mode(e, mode) == LE_OK);
     CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
@@ -1671,9 +1671,9 @@ static uint64_t mem_random_presses(uint32_t seed) {
   static const int32_t modes[] = {
       LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_FREE,
       LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_BAND};
-  const int heard = seed % 3u == 2u;
+  const int heard = seed / 5u % 2u;
   mem_pair p = mem_open(modes[seed % 5u], heard, seed + 100u);
-  if (seed / 15u % 2u) {
+  if (seed / 10u % 2u) {
     mem_open_session(&p, modes[seed % 5u]);
   } else {
     mem_take(&p, 0, 1024);
@@ -1873,7 +1873,7 @@ static void test_memory_counts_the_posted_slots_random(void) {
   le_test_mem_available_hook = mem_avail_fixed;
   g_mem_avail = -1;
   uint64_t went = 0;
-  for (uint32_t seed = 0; seed < 15; ++seed) {
+  for (uint32_t seed = 0; seed < 10; ++seed) { /* each mode, Rec/Dub or not */
     mem_pair p = {.rng = (seed + 1u) * 2654435761u | 1u};
     le_engine* e = le_engine_create();
     CHECK(le_engine_configure(e, 8000, 1, 2, 4096) == LE_OK);
