@@ -680,6 +680,11 @@ static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
 }
 
 int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {
+  /* The copies hold more than the reserve can lend until they are gone. The last
+   * line would refuse it, but only after steps had gone for it. */
+  if (le_own_copy_lent(e) > LE_MEM_RESERVE_BYTES / 2 && le_mem_free(e) < bytes) {
+    return 0;
+  }
   const int fits = le_mem_ask(e, -1, bytes, keep, 0, LE_MEM_LAP) == LE_OK ||
                    le_mem_fits_later(e, bytes, keep);
   /* it is written at once, and a converted copy takes a few blocks to go */
