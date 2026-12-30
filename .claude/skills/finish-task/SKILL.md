@@ -61,6 +61,8 @@ a second time, on the new commits. Two rounds is the most; report what remains.
    task. Look at each removed line you did not mean to remove, and find who
    added it with `git log -S'<line>' origin/master`. If another PR added it,
    put it back. A merge once undid three finished changes this way.
+   `python3 tool/check_merge_undo.py` names the merges a branch undoes. CI runs
+   it as `merge-undo`. If you mean to undo one, the PR body says `Undoes #N`.
 3. Follow "Who merges" in `docs/TRACKING.md`. Merge one PR at a time.
 4. Update the issue: Done, or Needs me with what to try on the console.
 5. Leave the worktree in place. Archiving the session cleans it up.

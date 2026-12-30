@@ -57,9 +57,9 @@ brainstorm → plan → plan-review → build → in-review (PR: CI + code-revie
 
 | Stage label        | Advanced by                    | Proof artifact                     |
 |--------------------|--------------------------------|------------------------------------|
-| `stage-brainstorm` | `brainstorm` skill             | `docs/brainstorm/*.md` committed   |
+| `stage-brainstorm` | `vgv-wingspan:brainstorm`      | `docs/brainstorm/*.md` committed   |
 | `stage-plan`       | brainstorm lands               | `docs/plan/*.md` committed         |
-| `stage-plan-review`| `plan-technical-review` skill  | review notes / approval            |
+| `stage-plan-review`| `vgv-wingspan:refine-approach` | review notes / approval            |
 | `stage-build`      | branch pushed / first commit   | branch + commits                   |
 | `stage-in-review`  | PR opened naming `SEG-N`       | PR + `gh pr checks`                |
 | (Done)             | PR merges                      | the agent moves the issue to Done (`needs-hardware`: to Needs me) |
