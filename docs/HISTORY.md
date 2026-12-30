@@ -45,7 +45,7 @@ keeps the notes on what each thread had left.
 | SEG-248 | The Sound page is a pedalboard (`docs/plan/2026-12-22-feat-sound-pedalboard-plan.md`). Prototype approved 2026-12-22. p1 the chain edits (merged); p2 the board, tracks with several inputs included (merged); p4 the items SEG-246 lists | plan | needs-plan-approval | `master` |
 | SEG-250 | Architecture follow-ups of the redesign. p1 (#2178), p2 (#2179) and the unused code (#2420) merged. Left: the external pedals' detection in cubits, after #2124; the split of the Sound page, after SEG-246; the pedal pages' drafts | plan | needs-plan-approval | `master` |
 | SEG-251 | Smooth animations on the console: still artwork drawn once, the driver and the display program no longer wait on writes nobody reads, the saved refresh rate applied from startup, the Sound page's pictures made ahead and kept, and the instrument presets read once instead of at every start. p2: a page opens and closes as one picture, and the kernel's display driver no longer holds the main screen's pictures for the readout's refresh. p3: Sound's opening frame draws less, and its pedals stand in the picture its page comes in as. p4: a pedal opening close up leaves the bottom row alone, and its sharp picture is taken a strip a frame. p5: Dart clears its memory after a movement and not during it, and a pedal's close-up is prepared unseen while the board is at rest. p6: the GPU driver no longer waits or has memory zeroed in the first pictures of a movement (merged; its first run on the console and the measurement are left) | in-review | agent-merges | `master` |
-| SEG-226 | Auto loop detection: a free first take stopped late or early is trimmed to the loop the player played (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). The engine is merged (#2127, #2128). The app side is built (#2173): the setting on Setup › Loop and the message on the track. It also follows a repeating pattern with no even beat, since the first try on the console. Left: the owner tries that, more real first takes recorded on the console, and the processor time measured there | in-review | needs-hardware | `feat/auto-loop-detection` |
+| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
 | SEG-115 | LED ceilings. The pills merged (#2406, console firmware 2.18); the ring peaks at 255 without the v2 cap (#1999, ring firmware 1.5), tried on the console with its 16 AWG trunk and approved. Left: the one-hour heat check on J3, the pill connectors and the ring cup | in-review | needs-hardware | `claude/led-ceilings-SEG-115` |
 | SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Tried on the console and approved, curve kept. Left: the carrier's pull request, and a full image so the console keeps it | in-review | needs-hardware | `feat/veml7700-light-sensor` |
 | SEG-270 | Startup lights: a dim white wave on the pedals and a comet on the ring until the app is up (console firmware 2.11, ring 1.3), and the startup picture stays until then. Motion approved. Left: a try on the console | in-review | needs-hardware | `feat/startup-lights` |
@@ -72,45 +72,6 @@ keeps the notes on what each thread had left.
 
 ---
 
-## December 2026 Auto loop detection trims a first take to its beat (SEG-226)
-
-- A free first take in Multi, Sync or Band now ends on the beat nearest its
-  closing press, however late or early the press is. A take with no clear beat
-  or pattern keeps its press.
-- **Patterns:** a take that repeats with no even beat, or with a beat that does
-  not fit it (syncopated strumming), ends where its pattern does. A press
-  within 35 ms of that point stands. Loops up to 60 s.
-- **Pressing long after the last note:** the loop ends where its pattern does,
-  with the silence dropped. Notes played past the end are dropped only when
-  the pattern is very clear (`LE_ANALYSIS_PAT_FAR_SCORE`); otherwise the
-  nearest beat decides.
-- **Setting:** Setup › Loop, Auto loop detection, on by default. It belongs to
-  the device, not the session (`looper.auto_loop_detection`). It is dimmed
-  while First loop length is Set, where the recording stops by itself.
-- **Notice:** "Loop trimmed to the beat" on the track, or in the band when the
-  track is on the other bank. "Undo keeps your press" shows only when the
-  engine filed the Undo entry (`take_snap_undos` beside `take_snaps`). A close
-  into an overdub, or another track started first, has none. Both counters rise once the entry is settled, so
-  the notice comes a moment after the close.
-- **Undo:** the first Undo returns the take as pressed, with its tempo. The
-  second empties the track.
-- In the Meters view a track's message takes the meter only. The bar segments
-  and the bars and layers line stay up, for every track message (owner,
-  2026-12-22). A brief pedal value sits in the meter too, not over that line.
-- In the Rings view the ring stays whole, with its count, and the message sits
-  in the room under it, for every track message (owner, 2026-12-23). A message
-  whose words fill that room shows without its mark. A window too small to
-  leave the room gives the message the whole area.
-- The Each track block shares its row with Auto loop detection. The row grows
-  with the Large text size, where a track button's second line wraps.
-- A passing message's time line in the band sits on the band's bottom edge. It
-  was drawn against the words.
-- `packages/segno_engine/src/test/bench/take_snap_replay.c` replays recorded
-  takes through the grid and reports how far each press landed from the beat.
-  Record those takes with Auto loop detection Off: with it on, the capture
-  logs the trimmed length, not the press.
-
----
 ## December 2026 Loops and Undo steps never fill the memory (SEG-300)
 
 - On the console 1 GB always stays free (`LE_MEM_RESERVE_BYTES`). Loops and Undo
