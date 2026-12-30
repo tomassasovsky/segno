@@ -24,6 +24,7 @@ const _online = ConsoleState(
 void main() {
   group(ConnectCubit, () {
     late _MockConsole console;
+    late _MockClock clock;
     late StreamController<ConsoleState> states;
     late StreamController<List<FoundConsole>> found;
 
@@ -31,6 +32,8 @@ void main() {
 
     setUp(() {
       console = _MockConsole();
+      clock = _MockClock();
+      when(() => console.clock).thenReturn(clock);
       states = StreamController();
       found = StreamController();
       when(() => console.state).thenReturn(const ConsoleState());
@@ -237,21 +240,21 @@ void main() {
       await connect.close();
     });
 
-    testWidgets('says how long the link takes only when asked', (tester) async {
-      final clock = _MockClock();
-      when(() => console.clock).thenReturn(clock);
-      when(() => clock.roundTrip).thenReturn(9000);
-      when(() => console.states).thenAnswer((_) => const Stream.empty());
-      when(() => console.found).thenAnswer((_) => const Stream.empty());
-      final silent = build();
-      final connect = ConnectCubit(console: console, measures: true);
-      expect(connect.state.roundTrip, 9000);
-      when(() => clock.roundTrip).thenReturn(4000);
+    testWidgets('says every second how long the link takes, and no longer '
+        'when nobody knows', (tester) async {
+      when(() => clock.delay).thenReturn((usual: 9000, slowest: 12000));
+      final connect = build();
+      expect(connect.state.delay, (usual: 9000, slowest: 12000));
+
+      when(() => clock.delay).thenReturn((usual: 9000, slowest: 80000));
       await tester.pump(const Duration(seconds: 1));
-      expect(connect.state.roundTrip, 4000);
-      expect(silent.state.roundTrip, isNull);
+      expect(connect.state.delay, (usual: 9000, slowest: 80000));
+
+      when(() => clock.delay).thenReturn(null);
+      states.add(const ConsoleState(link: ConsoleLinkStatus.lost));
+      await tester.pump();
+      expect(connect.state.delay, isNull);
       await connect.close();
-      await silent.close();
     });
   });
 }

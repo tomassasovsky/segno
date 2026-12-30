@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:companion_protocol/companion_protocol.dart';
+import 'package:console_repository/src/link_delay.dart';
 
 /// Where the loops are, on this device's own time, and their pictures: what a
 /// playhead draws in each frame without asking anyone.
@@ -16,9 +17,9 @@ abstract interface class ConsoleClock {
   /// Null before the first link.
   ({String boot, int revision})? get epoch;
 
-  /// How long a message to the console and back takes, in µs: the shortest of
-  /// the last few. Null before the first one.
-  int? get roundTrip;
+  /// How long a message to the console and back takes now. Null while there is
+  /// no link, and before the first answer on it.
+  LinkDelay? get delay;
 
   /// Where the shared loop is, with [LoopAnchor.at] on the time of [now]. Null
   /// without one.
@@ -31,6 +32,6 @@ abstract interface class ConsoleClock {
   /// to 255. Null while the console has sent none.
   Uint8List? picture(int channel);
 
-  /// Says when something other than [now] and [roundTrip] changed.
+  /// Says when something other than [now] and [delay] changed.
   Stream<void> get changes;
 }

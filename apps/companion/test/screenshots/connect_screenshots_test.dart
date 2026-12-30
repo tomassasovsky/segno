@@ -1,10 +1,13 @@
 @Tags(['screenshots'])
 library;
 
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:companion/app/app.dart';
 import 'package:companion/app/app_tab.dart';
 import 'package:companion/app/font_licenses.dart';
+import 'package:companion/app/router/routes.dart';
 import 'package:companion/connect/connect.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/playing/playing.dart';
@@ -174,8 +177,12 @@ void main() {
     'on',
     console: () =>
         TestConsole(isKnown: true, tab: AppTab.words)..discovery.there = _found,
-    sizes: const [Size(1194, 834)],
-    act: (tester, _) => tester.tap(find.text('Segno is on')),
+    // A phone has no such words, but the way there from the song.
+    act: (tester, _) async => unawaited(
+      const ConnectRoute().push<void>(
+        tester.element(find.byType(Navigator).last),
+      ),
+    ),
   );
   shows('looking', console: TestConsole.new, act: (tester, _) => _open(tester));
   shows(

@@ -1,6 +1,9 @@
 import 'package:companion/app/app_tab.dart';
+import 'package:companion/app/router/routes.dart';
 import 'package:companion/connect/connect.dart';
+import 'package:companion/connect/cubit/connect_cubit.dart';
 import 'package:companion/connect/view/link_off_page.dart';
+import 'package:companion/l10n/l10n.dart';
 import 'package:companion/mix/mix.dart';
 import 'package:companion/songs/songs.dart';
 import 'package:console_link_client/console_link_client.dart'
@@ -8,6 +11,7 @@ import 'package:console_link_client/console_link_client.dart'
 import 'package:console_repository/console_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -235,18 +239,56 @@ void main() {
       await console.close(tester);
     });
 
-    testWidgets('says how long the link takes when it measures', (
-      tester,
-    ) async {
-      final repositories = console.repositories;
-      await repositories.console.connect(ConsoleAddress.pretend);
-      await tester.pumpApp(
-        const ConnectPage(measures: true),
-        repositories: repositories,
-      );
-      await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('There and back'), findsOneWidget);
-      await console.close(tester);
+    group('the delay', () {
+      final line = find.textContaining('Delay there and back');
+
+      Future<void> openSheet(WidgetTester tester) async {
+        tester.useScreen(const Size(1194, 834));
+        console = TestConsole(isKnown: true);
+        await tester.pumpWholeApp(repositories: console.repositories);
+        await tester.tap(find.text('Segno is on'));
+        await tester.settle();
+      }
+
+      testWidgets('shows in whole milliseconds while the console is on', (
+        tester,
+      ) async {
+        await openSheet(tester);
+        final context = tester.element(find.byType(ConnectView));
+        final delay = context.read<ConnectCubit>().state.delay!;
+        expect(
+          tester.widget<Text>(line).data,
+          context.l10n.connectDelay(
+            (delay.usual / 1000).round(),
+            (delay.slowest / 1000).round(),
+          ),
+        );
+        await console.close(tester);
+      });
+
+      testWidgets('is not there once the console is off', (tester) async {
+        await openSheet(tester);
+        expect(line, findsOneWidget);
+        console.link
+          ..endLink()
+          ..silent = true;
+        await tester.pump(const Duration(seconds: 6));
+        await tester.settle();
+        expect(find.byType(ConnectView), findsOneWidget);
+        expect(line, findsNothing);
+        await console.close(tester);
+      });
+
+      testWidgets('is not that of the console the app plays itself', (
+        tester,
+      ) async {
+        final repositories = console.repositories;
+        await repositories.console.connect(ConsoleAddress.pretend);
+        await tester.pumpApp(const ConnectPage(), repositories: repositories);
+        await tester.pump(const Duration(seconds: 2));
+        expect(line, findsNothing);
+        await console.close(tester);
+      });
     });
 
     group('in the real fonts', () {
@@ -274,6 +316,21 @@ void main() {
           await tester.tap(find.text('segno'));
           await tester.settle();
           expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+          await tester.enterText(field, '123456');
+          await tester.settle(after: const Duration(seconds: 1));
+
+          const ConnectRoute()
+              .push<void>(tester.element(find.byType(MixPage)))
+              .ignore();
+          await tester.settle();
+          expect(
+            find.textContaining('Retardo de ida y vuelta'),
+            findsOneWidget,
+          );
+          expect(
+            clippedTexts(tester, within: find.byType(ConnectView)),
+            isEmpty,
+          );
           await console.close(tester);
         },
       );
