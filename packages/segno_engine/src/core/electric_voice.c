@@ -1340,3 +1340,17 @@ int32_t le_electric_fading(const le_electric* d) {
   for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) n += d->voices[i].rec.active && d->voices[i].cut_left > 0;
   return n;
 }
+
+int32_t le_electric_voices_added(const le_electric* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  return le_voices_added(le_electric_voices_kept(d) + more, 1, voice_count(d));
+}
+
+int32_t le_electric_voices_kept(const le_electric* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_ELECTRIC_VOICE_SLOTS; ++i) n += d->voices[i].rec.active && d->voices[i].cut_left == 0;
+  for (int32_t i = 0; i < d->queue_n; ++i) n += d->queue[i].kind == 1;
+  if (n > LE_ELECTRIC_VOICE_SLOTS) n = LE_ELECTRIC_VOICE_SLOTS;
+  return n > 0 || le_electric_fading(d) > 0 ? n : le_electric_active(d);
+}

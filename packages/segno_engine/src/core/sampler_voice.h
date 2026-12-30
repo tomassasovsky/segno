@@ -279,6 +279,9 @@ void le_sampler_set_tempo(le_sampler* d, float bpm);
 void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames);
 int32_t le_sampler_active(const le_sampler* d);
 int32_t le_sampler_fading(const le_sampler* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_sampler_voices_added(const le_sampler* d, int32_t more, int32_t note, float velocity);
+int32_t le_sampler_voices_kept(const le_sampler* d);
 
 #ifdef __cplusplus
 }

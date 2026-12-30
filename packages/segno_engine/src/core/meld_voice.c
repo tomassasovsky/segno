@@ -2516,6 +2516,17 @@ int32_t le_meld_fading(const le_meld* d) {
   return n;
 }
 
+int32_t le_meld_voices_added(const le_meld* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  const int32_t copies = copies_per_note(d);
+  return le_voices_added(le_meld_active(d) + more, copies, voice_count(d) * copies);
+}
+
+int32_t le_meld_voices_kept(const le_meld* d) {
+  return le_meld_active(d);
+}
+
 void le_meld_set_voice_limit(le_meld* d, int32_t limit) {
   if (d == NULL || limit < 1) return;
   const int32_t most = LE_MELD_VOICE_SLOTS * LE_MELD_COPIES;

@@ -56,7 +56,4 @@ class ClockSync {
   /// What to add to this device's time for the console's, or null before the
   /// first exchange. A small change slides in, so a playhead does not jump.
   int? get offsetMicros => _offset;
-
-  /// The delay of the exchange [offsetMicros] comes from.
-  int? get delayMicros => _best?.delay;
 }
