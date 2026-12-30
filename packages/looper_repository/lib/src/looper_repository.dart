@@ -1731,6 +1731,10 @@ class LooperRepository {
   /// Reports each track whose engine count of free first takes that closed
   /// on their own beat rose since the last snapshot (SEG-226). The first
   /// read is the baseline, and a lower count (a new engine) only resets it.
+  ///
+  /// Any other snapshot may have settled the count since the last poll, so
+  /// this one says what is still true: nothing about a track cleared since,
+  /// and no Undo that another track's take has dropped.
   void _noticeTakeSnaps(EngineSnapshot snapshot) {
     for (var ch = 0; ch < snapshot.tracks.length; ch++) {
       final track = snapshot.tracks[ch];
@@ -1741,10 +1745,12 @@ class LooperRepository {
       );
       if (seen != null &&
           track.takeSnaps > seen.snaps &&
+          track.lengthFrames > 0 &&
           !_takeSnaps.isClosed) {
         _takeSnaps.add((
           channel: ch,
-          undoKeepsPress: track.takeSnapUndos > seen.undos,
+          undoKeepsPress:
+              track.takeSnapUndos > seen.undos && track.undoDepth > 0,
         ));
       }
     }

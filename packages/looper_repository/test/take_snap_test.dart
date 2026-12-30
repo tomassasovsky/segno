@@ -14,23 +14,27 @@ void main() {
   late StreamController<void> ticks;
   late LooperRepository repository;
 
-  void publish(List<int> counts, {int undos = 0}) =>
-      engine.nextSnapshot = engine.nextSnapshot.copyWith(
-        tracks: [
-          for (final count in counts)
-            TrackSnapshot(
-              state: le.TrackState.playing,
-              volume: 1,
-              muted: false,
-              lengthFrames: 48000,
-              undoDepth: 1,
-              rms: 0,
-              peak: 0,
-              takeSnaps: count,
-              takeSnapUndos: undos,
-            ),
-        ],
-      );
+  void publish(
+    List<int> counts, {
+    int undos = 0,
+    int length = 48000,
+    int undoDepth = 1,
+  }) => engine.nextSnapshot = engine.nextSnapshot.copyWith(
+    tracks: [
+      for (final count in counts)
+        TrackSnapshot(
+          state: le.TrackState.playing,
+          volume: 1,
+          muted: false,
+          lengthFrames: length,
+          undoDepth: undoDepth,
+          rms: 0,
+          peak: 0,
+          takeSnaps: count,
+          takeSnapUndos: undos,
+        ),
+    ],
+  );
 
   Future<void> poll() async {
     ticks.add(null);
@@ -96,5 +100,37 @@ void main() {
       (channel: 0, undoKeepsPress: true),
       (channel: 0, undoKeepsPress: false),
     ]);
+  });
+
+  // The engine settles a trim in whichever snapshot comes first, and the
+  // repository takes them outside its poll too (before a Record, say).
+  test('says nothing of a loop cleared before the poll, nor later', () async {
+    final reported = <TakeSnap>[];
+    final sub = repository.takeSnaps.listen(reported.add);
+    addTearDown(sub.cancel);
+    final state = repository.looperState.listen((_) {});
+    addTearDown(state.cancel);
+    publish([0]);
+    expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+    await poll();
+    publish([1], undos: 1, length: 0, undoDepth: 0);
+    await poll();
+    publish([1], undos: 1);
+    await poll();
+    expect(reported, isEmpty);
+  });
+
+  test('promises no Undo that is gone before the poll', () async {
+    final reported = <TakeSnap>[];
+    final sub = repository.takeSnaps.listen(reported.add);
+    addTearDown(sub.cancel);
+    final state = repository.looperState.listen((_) {});
+    addTearDown(state.cancel);
+    publish([0]);
+    expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+    await poll();
+    publish([1], undos: 1, undoDepth: 0);
+    await poll();
+    expect(reported, [(channel: 0, undoKeepsPress: false)]);
   });
 }
