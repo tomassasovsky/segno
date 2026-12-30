@@ -3138,7 +3138,7 @@ class LooperRepository {
     final next = _project(snapshot);
     _rememberLooperMode(next, snapshot.looperMode.toRepo);
     // Before the return: a tail that ends makes room and changes no state.
-    _fitThrough();
+    _fitThrough(settled: fxRecipesSettled);
     // Settlement also reaches persistence when the visible state is unchanged.
     if (next == _last && !receiptsSettled) {
       _publishPlayhead(snapshot);
@@ -3918,6 +3918,8 @@ class LooperRepository {
       // So is what a track's effects heard on its inputs need (SEG-125): a
       // (re)start reset it. [_admitRig] sends the settings themselves.
       _throughSent.clear();
+      // And the time the notes have (SEG-341).
+      _notesRoomSent = null;
       if (_armedTrack != null) _engine.setArmedTrack(_armedTrack);
       // R2 (#1515): what the rig cannot run comes up held off, before any
       // chain is replayed.
@@ -9371,14 +9373,16 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(_allTracksEffects[index], enabled);
+    final chain = List<TrackEffect>.of(_allTracksEffects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(replaced: {const FxAddress(stage: FxStage.allTracks): chain});
       final result = _engine.setAllTracksFxEnabled(
         index: index,
         enabled: next.effectiveEnabled,
       );
       if (!result.isOk) return result.toRepo;
     }
-    _allTracksEffects = List<TrackEffect>.of(_allTracksEffects)..[index] = next;
+    _allTracksEffects = chain;
     return EngineResult.ok;
   }
 
@@ -9484,7 +9488,13 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {
+          FxAddress(stage: FxStage.loop, index: channel, lane: lane): chain,
+        },
+      );
       final result = _engine.setLaneFxEnabled(
         channel: channel,
         lane: lane,
@@ -9493,8 +9503,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = next;
+    _laneEffects[(channel, lane)] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9593,7 +9602,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.input, index: input): chain},
+      );
       final result = _onPlayers(
         input,
         (player) => _engine.setMonitorInputFxEnabled(
@@ -9604,7 +9617,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result;
     }
-    _monitorEffects[input] = List<TrackEffect>.of(effects)..[index] = next;
+    _monitorEffects[input] = chain;
     _monitorChanged(input);
     return EngineResult.ok;
   }
@@ -9620,7 +9633,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.track, index: channel): chain},
+      );
       final result = _engine.setTrackFxEnabled(
         channel: channel,
         index: index,
@@ -9628,7 +9645,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _trackEffects[channel] = List<TrackEffect>.of(effects)..[index] = next;
+    _trackEffects[channel] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9644,7 +9661,11 @@ class LooperRepository {
       return EngineResult.invalid;
     }
     final next = _withEnabled(effects[index], enabled);
+    final chain = List<TrackEffect>.of(effects)..[index] = next;
     if (_intendRunning) {
+      _fitNotes(
+        replaced: {FxAddress(stage: FxStage.output, index: bus): chain},
+      );
       final result = _engine.setOutputFxEnabled(
         bus: bus,
         index: index,
@@ -9652,7 +9673,7 @@ class LooperRepository {
       );
       if (!result.isOk) return result.toRepo;
     }
-    _outputEffects[bus] = List<TrackEffect>.of(effects)..[index] = next;
+    _outputEffects[bus] = chain;
     _reproject();
     return EngineResult.ok;
   }
@@ -9686,6 +9707,7 @@ class LooperRepository {
     final next = fxWithRackEnabled(current, rackId, enabled: enabled);
     if (next == null) return EngineResult.invalid;
     if (_intendRunning) {
+      _fitNotes(replaced: {address: next});
       final written = <int>[];
       for (var i = 0; i < next.length; i++) {
         final on = next[i].effectiveEnabled;
@@ -11369,8 +11391,10 @@ class LooperRepository {
   /// stays held when switched off). The hold itself is released by
   /// [_fxReleaseAfter], once the engine took the switch.
   EngineResult? _fxReleaseFor(FxAddress address, {required bool enabled}) {
-    if (!enabled || !_fxHeld.contains(address)) return null;
-    return fxHeldChainFits(address) ? null : EngineResult.capacity;
+    if (!enabled) return null;
+    if (!fxHeldChainFits(address)) return EngineResult.capacity;
+    _fitNotes(switches: {address: true}, held: {..._fxHeld}..remove(address));
+    return null;
   }
 
   /// Releases the hold on the chain at [address] after a switch on landed.
@@ -11653,16 +11677,50 @@ class LooperRepository {
         fxBudgetNs(rate, period: period);
   }
 
-  /// Works out again which tracks' [monitorThrough] the budget has room for,
-  /// and tells the engine what changed.
+  /// The time the engine was last told the notes have, in nanoseconds per
+  /// frame, since it started (SEG-341).
+  int? _notesRoomSent;
+
+  /// Gives the notes of the instruments the time the effects leave
+  /// ([notesRoomNs]). It runs before an effect reaches the engine, with the
+  /// edit in [replaced], [switches] and [held] as [_fxLoadAt] takes them, so
+  /// the notes give way first. More time waits for the poll, which passes
+  /// [settled] once the engine has every chain: until then an effect that
+  /// leaves still runs.
+  void _fitNotes({
+    Map<FxAddress, List<TrackEffect>> replaced = const {},
+    Map<FxAddress, bool> switches = const {},
+    Set<FxAddress>? held,
+    bool settled = false,
+  }) {
+    if (!_intendRunning) return;
+    final rate = _fxRate;
+    final period = _fxPeriod;
+    final load = _fxLoadAt(
+      rate,
+      period,
+      replaced: replaced,
+      switches: switches,
+      held: held,
+    );
+    final room = notesRoomNs(load, sampleRate: rate, period: period);
+    final sent = _notesRoomSent;
+    if (sent != null && (settled ? room == sent : room >= sent)) return;
+    // Refused, it is sent again from the poll.
+    if (_engine.setNotesRoom(room).isOk) _notesRoomSent = room;
+  }
+
+  /// Works out again which tracks' [monitorThrough] the budget has room for
+  /// and the time the notes have ([_fitNotes]), and tells the engine what
+  /// changed.
   /// [replaced] and [switches] are the edit on its way in, as [_fxLoadAt]
   /// takes them.
   void _fitThrough({
     Map<FxAddress, List<TrackEffect>> replaced = const {},
     Map<FxAddress, bool> switches = const {},
+    bool settled = false,
   }) {
     if (!_intendRunning || _fxRestoring) return;
-    if (_monitorThrough.isEmpty && _throughSent.isEmpty) return;
     final held = {
       for (final channel in _monitorThrough.keys)
         if (!_throughFits(channel, replaced: replaced, switches: switches))
@@ -11671,6 +11729,7 @@ class LooperRepository {
     _throughHeld
       ..clear()
       ..addAll(held);
+    _fitNotes(replaced: replaced, switches: switches, settled: settled);
     for (final channel in {..._throughSent.keys, ..._monitorThrough.keys}) {
       final mode = _throughHeld.contains(channel)
           ? MonitorThrough.off

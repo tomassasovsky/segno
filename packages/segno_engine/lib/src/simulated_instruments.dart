@@ -51,6 +51,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   List<InstrumentRoute> _routes = const [];
   final Map<int, MidiCaptureHandle> _attached = {};
   int _voiceLimit = 32;
+  int _notesRoom = 0;
   int _stolen = 0;
   int _eventsRefused = 0;
   int _sustainRefused = 0;
@@ -78,6 +79,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   /// The capture attached to each port.
   Map<int, MidiCaptureHandle> get simulatedAttached =>
       Map.unmodifiable(_attached);
+
+  /// The time the notes were given, in nanoseconds a frame: 0 for no limit. The
+  /// simulation measures no time, so it holds no note to it.
+  int get simulatedNotesRoom => _notesRoom;
 
   /// What the snapshot reports for the instruments.
   InstrumentsSnapshot get simulatedInstrumentsSnapshot => InstrumentsSnapshot(
@@ -119,6 +124,7 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     _voices.clear();
     _routes = const [];
     _voiceLimit = 32;
+    _notesRoom = 0;
     _stolen = 0;
     _eventsRefused = 0;
     _sustainRefused = 0;
@@ -399,6 +405,15 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
     if (_device[slot] == null) return EngineResult.noInstrument;
     _deviceValues[slot] = List.unmodifiable(values);
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setNotesRoom(int nsPerFrame) {
+    instrumentCalls.add('setNotesRoom');
+    if (nsPerFrame < 0) return EngineResult.invalid;
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    _notesRoom = nsPerFrame;
     return EngineResult.ok;
   }
 

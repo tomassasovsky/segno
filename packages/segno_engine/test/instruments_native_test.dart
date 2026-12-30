@@ -100,6 +100,8 @@ void main() {
       EngineResult.ok,
     );
     expect(engine.setVoiceLimit(16), EngineResult.ok);
+    expect(engine.setNotesRoom(-1), EngineResult.invalid);
+    expect(engine.setNotesRoom(1250), EngineResult.ok);
     expect(
       engine.instrumentNoteOn(slot: 0, origin: 1, note: 60, velocity: 100),
       EngineResult.ok,

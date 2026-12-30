@@ -284,7 +284,8 @@ than what is set aside for them.
 - The looper repository works the time out where it works out the effects' load. It
   gives the engine one number, in nanoseconds a frame, at start and whenever it
   changes, and **before** an effect that makes it smaller, so the notes give way
-  first.
+  first. More time is given only once the engine no longer runs the effect that
+  left, at the next look at the engine (every 16 ms).
 
 **The ways that were compared,** with the effects at the limit each one allows.
 Calculated.

@@ -3855,6 +3855,12 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setNotesRoom(int nsPerFrame) {
+    _checkAlive();
+    return EngineResult.fromCode(le_engine_set_notes_room(_engine, nsPerFrame));
+  }
+
+  @override
   EngineResult resetInstrument(int slot) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_reset_instrument(_engine, slot));

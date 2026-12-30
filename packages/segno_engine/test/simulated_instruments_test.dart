@@ -24,6 +24,7 @@ void main() {
     final fresh = MockAudioEngine();
     expect(fresh.setInstrument(slot: 0, patch: pad), EngineResult.notRunning);
     expect(fresh.setVoiceLimit(8), EngineResult.notRunning);
+    expect(fresh.setNotesRoom(1250), EngineResult.notRunning);
     expect(fresh.setInstrumentRoutes(const []), EngineResult.notRunning);
     // Attaching does not need a configured engine.
     expect(
@@ -729,6 +730,17 @@ void main() {
     expect(engine.simulatedVoices.map((v) => v.note), [64]);
     expect(engine.setVoiceLimit(0), EngineResult.invalid);
     expect(engine.setVoiceLimit(kMaxVoiceLimit + 1), EngineResult.invalid);
+  });
+
+  test('keeps the time the notes were given until a reconfigure', () {
+    expect(engine.simulatedNotesRoom, 0);
+    expect(engine.setNotesRoom(1250), EngineResult.ok);
+    expect(engine.setNotesRoom(-1), EngineResult.invalid);
+    expect(engine.simulatedNotesRoom, 1250);
+    engine
+      ..stop()
+      ..start(engine.defaultConfig);
+    expect(engine.simulatedNotesRoom, 0);
   });
 
   test('a patch change and a reset end the slot, a reconfigure everything', () {
