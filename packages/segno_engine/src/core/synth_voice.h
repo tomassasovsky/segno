@@ -203,6 +203,13 @@ int32_t le_synth_note_on_chord(le_synth* s, int32_t inst, uint32_t origin,
  * until the last contributor lets go. Drum hits ring to their end. */
 void le_synth_note_off(le_synth* s, uint32_t origin);
 
+/* The voices a note of `each` adds to the `playing` ones of a device that
+ * plays `most` and gives a note over that the voices of another. */
+static inline int32_t le_voices_added(int32_t playing, int32_t each, int32_t most) {
+  if (playing >= most) return 0;
+  return each < most - playing ? each : most - playing;
+}
+
 /* Adds (on) or removes (off) sustain contributor `origin` on `inst`. Drums
  * ignore sustain. Removing the last contributor releases every sustained
  * voice. Returns 0, or -1 when the table is full (counted) or the arguments

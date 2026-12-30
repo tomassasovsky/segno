@@ -290,6 +290,9 @@ float le_operator_shaper_curve(int32_t type, float x);
 
 int32_t le_operator_active(const le_operator* d);
 int32_t le_operator_fading(const le_operator* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_operator_voices_added(const le_operator* d, int32_t more, int32_t note, float velocity);
+int32_t le_operator_voices_kept(const le_operator* d);
 
 #ifdef __cplusplus
 }

@@ -213,6 +213,9 @@ void le_wavetable_set_tempo(le_wavetable* d, float bpm);
 void le_wavetable_render(le_wavetable* d, float* left, float* right, int32_t frames);
 int32_t le_wavetable_active(const le_wavetable* d);
 int32_t le_wavetable_fading(const le_wavetable* d);
+/* instrument_devices.h: the voices `note` adds, and those that play on. */
+int32_t le_wavetable_voices_added(const le_wavetable* d, int32_t more, int32_t note, float velocity);
+int32_t le_wavetable_voices_kept(const le_wavetable* d);
 
 #ifdef __cplusplus
 }

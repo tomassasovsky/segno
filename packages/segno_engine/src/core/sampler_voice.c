@@ -2278,6 +2278,19 @@ int32_t le_sampler_fading(const le_sampler* d) {
   return n;
 }
 
+int32_t le_sampler_voices_added(const le_sampler* d, int32_t more, int32_t note, float velocity) {
+  le_sampler* m = (le_sampler*)d;
+  const uint32_t rng = d->rng; /* choosing the zones may draw from it */
+  const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
+  const int32_t each = zones_of(m, note, velocity) * sides;
+  m->rng = rng;
+  return le_voices_added(le_sampler_active(d) + more, each, voice_count(d) * sides);
+}
+
+int32_t le_sampler_voices_kept(const le_sampler* d) {
+  return le_sampler_active(d);
+}
+
 int32_t le_sampler_fade_oldest(le_sampler* d, int released) {
   const uint64_t old = le_sampler_oldest(d, released);
   if (old == UINT64_MAX) return 0;

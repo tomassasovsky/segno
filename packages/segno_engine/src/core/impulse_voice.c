@@ -927,6 +927,19 @@ int32_t le_impulse_fading(const le_impulse* d) {
   return n;
 }
 
+int32_t le_impulse_voices_added(const le_impulse* d, int32_t more, int32_t note, float velocity) {
+  (void)more;
+  (void)velocity;
+  for (int32_t p = 0; p < LE_IMP_PADS; ++p) {
+    if (kPadKeys[p] == note) return le_pad_samples_of(&d->samples, p) != NULL;
+  }
+  return 0;
+}
+
+int32_t le_impulse_voices_kept(const le_impulse* d) {
+  return le_impulse_active(d);
+}
+
 int32_t le_impulse_fade_oldest(le_impulse* d, int released) {
   const uint64_t old = le_impulse_oldest(d, released);
   if (old == UINT64_MAX) return 0;

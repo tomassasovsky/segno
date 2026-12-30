@@ -813,6 +813,16 @@ int32_t le_drum_sampler_fading(const le_drum_sampler* d) {
   return d != NULL && d->v.note.on && d->v.env.stage == ENV_CUT;
 }
 
+int32_t le_drum_sampler_voices_added(const le_drum_sampler* d, int32_t more, int32_t note, float velocity) {
+  (void)note;
+  (void)velocity;
+  return le_voices_added(le_drum_sampler_active(d) + more, 1, 1);
+}
+
+int32_t le_drum_sampler_voices_kept(const le_drum_sampler* d) {
+  return le_drum_sampler_active(d);
+}
+
 int32_t le_drum_sampler_fade_oldest(le_drum_sampler* d, int released) {
   if (le_drum_sampler_oldest(d, released) == UINT64_MAX) return 0;
   le_drum_sampler_cut(d);
