@@ -640,8 +640,7 @@ jobs:
   # four vCPUs (two cores, two threads each) run at about half speed each,
   # so on one runner the suite took 14 minutes however it was spread. Each
   # part builds only what it runs; three take a third of the core suite's 32
-  # shards each, the last of them also the race binaries, and the fourth the
-  # rest.
+  # shards each, and the fourth the race binaries and the rest.
   native-tests-asan:
     name: native-tests-asan (${{ matrix.part }})
     needs: changes
@@ -658,11 +657,11 @@ jobs:
           - part: core 2 of 3
             only: core
             core_part: 1/3
-          - part: core 3 of 3, races
-            only: core,races
+          - part: core 3 of 3
+            only: core
             core_part: 2/3
-          - part: the rest
-            only: rest
+          - part: races and the rest
+            only: races,rest
             core_part: 0/1
     steps:
       - uses: actions/checkout@v7
