@@ -348,31 +348,49 @@ static void test_sounds_replaced_effects_go(void) {
  * the convolver and the shaped sound it is made from. */
 static void test_sounds_ask_for_what_they_take(void) {
   printf("test_sounds_ask_for_what_they_take\n");
+  static const int32_t rates[] = {44100, 48000, 96000};
   int effects = 0;
   for (int32_t id = 0; id < 256; ++id) {
-    if (le_inst_fx_find(id) == NULL) continue;
-    ++effects;
-    le_fx_strip* s = NULL;
-    CHECK(le_fx_strip_new(48000, &id, 1, NULL, NULL, &s) == LE_OK);
-    CHECK((int64_t)le_rt_size(s) == le_fx_strip_bytes(48000, &id, 1, NULL, NULL));
-    le_fx_strip_free(s);
-  }
-  CHECK(effects > 30);
-  static const int32_t frames[] = {1, 64, 500, 5000, 100000};
-  const int64_t plain = le_fx_strip_bytes(48000, &kSndHybrid, 1, NULL, NULL);
-  for (int k = 0; k < 5; ++k) {
-    for (int32_t ch = 1; ch <= 4; ch *= 2) {
-      le_fx_convolver* c = le_fx_convolver_new(kSndWave, frames[k], ch);
-      CHECK(c != NULL && le_rt_size(c) == le_fx_convolver_bytes(frames[k], ch));
-      const le_inst_fx_sound ir = {kSndWave, frames[k], ch, 48000};
-      CHECK(le_fx_strip_bytes(48000, &kSndHybrid, 1, NULL, &ir) ==
-            plain + (int64_t)le_rt_size(c) + (int64_t)frames[k] * ch * 4);
-      le_rt_free(c);
+    for (int r = 0; r < 3 && le_inst_fx_find(id) != NULL; ++r) {
+      effects += r == 0;
+      le_fx_strip* s = NULL;
+      CHECK(le_fx_strip_new(rates[r], &id, 1, NULL, NULL, &s) == LE_OK);
+      CHECK((int64_t)le_rt_size(s) ==
+            le_fx_strip_bytes(rates[r], &id, 1, NULL, NULL));
+      le_fx_strip_free(s);
     }
   }
+  CHECK(effects > 30);
   const int32_t none = 255;
   CHECK(le_fx_strip_bytes(48000, &none, 1, NULL, NULL) == 0);
   CHECK(le_fx_strip_bytes(48000, NULL, 1, NULL, NULL) == 0);
+#if defined(LE_TEST_HAS_ALLOC_INTERPOSER)
+  static const int32_t frames[] = {1, 500, 100000};
+  static const float shapes[][4] = {{0, 0, 20, 1}, {1, .1f, .5f, 5}, {1, 0, 20, .2f}};
+  float v[LE_IFX_HYBRID_PARAMS];
+  for (int32_t p = 0; p < LE_IFX_HYBRID_PARAMS; ++p) {
+    v[p] = le_inst_fx_find(kSndHybrid)->def(p);
+  }
+  for (int k = 0; k < 3 * 3 * 3 * 3; ++k) {
+    const int32_t rate = rates[k % 3], ch = 1 << k / 3 % 3;
+    const le_inst_fx_sound ir = {kSndWave, frames[k / 9 % 3], ch, 48000};
+    memcpy(&v[LE_IFX_HYBRID_IR_SHAPED], shapes[k / 27], sizeof(shapes[0]));
+    le_fx_strip* s = NULL;
+    atomic_store(&g_test_alloc_count, 0);
+    atomic_store(&g_test_alloc_largest, 0);
+    tl_count_allocations = 1;
+    CHECK(le_fx_strip_new(rate, &kSndHybrid, 1, v, &ir, &s) == LE_OK);
+    tl_count_allocations = 0;
+    CHECK(atomic_load(&g_test_alloc_count) == 1);
+    const size_t shaped = atomic_load(&g_test_alloc_largest);
+    le_fx_convolver* c =
+        le_fx_convolver_new(kSndWave, (int32_t)(shaped / sizeof(float)) / ch, ch);
+    CHECK((int64_t)(le_rt_size(s) + le_rt_size(c) + shaped) ==
+          le_fx_strip_bytes(rate, &kSndHybrid, 1, v, &ir));
+    le_rt_free(c);
+    le_fx_strip_free(s);
+  }
+#endif
 }
 
 /* Sounds come and steps go while the callback allocates nothing. */

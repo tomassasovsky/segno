@@ -1135,8 +1135,9 @@ static void mem_rig_run(le_engine* e, float level, int frames, int64_t* peak) {
   for (; frames > 0; frames -= 256) {
     le_engine_process(e, out, in, (uint32_t)(frames < 256 ? frames : 256));
     le_engine_drain_events(e);
+    if (peak == NULL) continue;
     const int64_t held = mem_held(e) - le_prefault_unfilled_bytes(e);
-    if (peak != NULL && held > *peak) *peak = held;
+    if (held > *peak) *peak = held;
   }
 }
 
