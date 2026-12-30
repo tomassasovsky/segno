@@ -45,7 +45,8 @@ final takes = await performance.listCaptures();
 - A take can have a listening copy in `listening/`: the main output at the
   loudness of other songs (SEG-350). `listeningParts` gives what is heard,
   exported and shared; `CaptureSummary.masterParts` is the take as it was
-  played, which the DAW package uses.
+  played, which the DAW package uses. After `makeListeningCopies`, each take
+  without a copy gets one while nothing is recorded, finalized or rendered.
 - `arm` and both disarm calls are idempotent. `disarm` (the toggle gesture)
   ignores a second press inside `disarmGuardWindow`; programmatic callers,
   such as a session load, use `disarmAndFinalize`.

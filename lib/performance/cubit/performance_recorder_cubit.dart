@@ -254,6 +254,7 @@ class PerformanceRecorderCubit({
       // permanently-disabled record button must not be the second casualty.
       _clearRecoveringWhenRenderSettles(_performance.unrecoveredTakes.length);
       _salvaging = false;
+      _performance.makeListeningCopies();
       unawaited(_recoverDriveTakes());
     }
   }
