@@ -222,6 +222,19 @@ Tests (native, with the free memory set by the test):
 They share one set of loops and steps. CI's sanitizer jobs have a limit of 30
 minutes, and SEG-328 shortened the memory tests to stay under it.
 
+## What was built differently
+
+- **The spare lap of an overdub leaves the 1 GB for sounds too.** During an
+  overdub the engine keeps a buffer ready for the next lap. The track keeps it
+  afterwards, and nothing can take it back yet (SEG-343). So when the loops alone
+  fill the memory, an overdub goes without one, and all of its laps are one Undo
+  step. Otherwise each lap is a step of its own, as before.
+- **The newest Undo step is no room for a sound,** because it never goes for one.
+  A long take that was cleared last could otherwise hold all of that room.
+- **During an overdub** a sound takes what is missing out of the app's 1 GB, as
+  it does during a Clear.
+- **Taking all effects off** never asks, so it always works.
+
 ## Limits that remain
 
 - With the memory full of loops alone, more than 1 GB of new sounds is refused.
@@ -234,10 +247,10 @@ minutes, and SEG-328 shortened the memory tests to stay under it.
 
 ## Acceptance criteria
 
-- [ ] With little memory free, the effects of an instrument and the chains of a
+- [x] With little memory free, the effects of an instrument and the chains of a
       rack drop the oldest Undo steps, and the loops that play stay whole.
-- [ ] With the memory full of loops alone, the eight heaviest presets still get
+- [x] With the memory full of loops alone, the eight heaviest presets still get
       their effects.
-- [ ] The last overdub can always be undone.
-- [ ] The audio thread never waits, locks, allocates or frees.
-- [ ] No new message, setting or choice.
+- [x] The last overdub can always be undone.
+- [x] The audio thread never waits, locks, allocates or frees.
+- [x] No new message, setting or choice.

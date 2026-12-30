@@ -439,13 +439,11 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
  * records next gives it back. */
 static int sound_fits(le_engine* e, int64_t bytes) {
   le_instruments_collect(e); /* what sounds replaced goes before any step */
-  const int32_t rc = le_take_room(e, bytes);
-  if (rc == LE_OK) return 1;
-  int later = rc == LE_ERR_NOT_READY;
+  int fits = le_take_room(e, bytes) != LE_ERR_CAPACITY;
   for (int32_t c = 0; c < e->track_count; ++c) {
-    later |= load_i32(&e->tracks[c].a_layer_in_flight);
+    fits |= load_i32(&e->tracks[c].a_layer_in_flight);
   }
-  return later && le_mem_free(e) + LE_MEM_RESERVE_BYTES / 2 >= bytes;
+  return fits && le_mem_free(e) >= bytes - LE_MEM_RESERVE_BYTES / 2;
 }
 
 /* Whether it has room for a strip of these effects. None at all always fit, and
