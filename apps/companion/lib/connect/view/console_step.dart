@@ -111,6 +111,10 @@ class const _Consoles({required final ConnectState state})
     final connect = context.read<ConnectCubit>();
     final ConnectState(:console, :chosen, :isBusy, :strangers) = state;
     final isOnline = console.link == ConsoleLinkStatus.online;
+    // A real one that says nothing for a moment is still there.
+    final hasReal =
+        !state.isPretend &&
+        (isOnline || console.link == ConsoleLinkStatus.quiet);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: context.spacing.gap,
@@ -141,8 +145,7 @@ class const _Consoles({required final ConnectState state})
                     connect.choose(ConsoleAddress(found.host, found.port)),
                   ),
           ),
-        // With a real one on, nothing is missing.
-        if (state.found.isEmpty && (!isOnline || state.isPretend)) ...[
+        if (state.found.isEmpty && !hasReal) ...[
           Semantics(
             liveRegion: true,
             child: Text(

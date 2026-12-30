@@ -164,9 +164,12 @@ void main() {
         expect(find.text('This device is connected to Segno.'), findsOneWidget);
         expect(none, findsNothing);
 
-        console.link
-          ..endLink()
-          ..silent = true;
+        console.link.silent = true;
+        await tester.pump(const Duration(seconds: 3));
+        expect(console.repository.state.link, ConsoleLinkStatus.quiet);
+        expect(none, findsNothing);
+
+        console.link.endLink();
         await tester.pump(const Duration(seconds: 6));
         await tester.settle();
         expect(none, findsOneWidget);
