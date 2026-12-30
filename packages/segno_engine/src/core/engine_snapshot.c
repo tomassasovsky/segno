@@ -538,7 +538,6 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
     out->instrument_voices[k] = load_i32(&engine->a_inst_voices[k]);
     out->instrument_peaks[k] = load_f32(&engine->a_inst_peak_bits[k]);
   }
-  out->voice_limit = load_i32(&engine->a_voice_limit);
   out->voices_stolen =
       atomic_load_explicit(&engine->a_voices_stolen, memory_order_relaxed);
   out->voices_stolen_hard =

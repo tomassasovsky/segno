@@ -535,32 +535,6 @@ static void test_analog_voice_limit(void) {
   CHECK(g_analog.voices[0].held == 1 && g_analog.voices[0].note == 67);
 }
 
-/* The review's case: a pad and Analog (Unison 2) over the limit, the
- * oldest Analog note fades and the newer one keeps sounding. */
-static void test_engine_analog_budget(void) {
-  printf("test_engine_analog_budget\n");
-  le_engine* e = ins_engine(INS_SR);
-  le_synth* s = (le_synth*)e->synth;
-  CHECK(le_engine_set_voice_limit(e, 6) == LE_OK);
-  CHECK(le_engine_set_instrument(e, 0, syn_patch("pad"), NULL) == LE_OK);
-  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_ANALOG, NULL) == LE_OK);
-  CHECK(le_engine_set_instrument_device_param(e, 1, LE_ANALOG_UNISON_ON, 1.0f) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_engine_instrument_note_on(e, 1, 10, 48, 100) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_engine_instrument_note_on(e, 1, 11, 55, 100) == LE_OK);
-  drift_run(e, 64, 64, 1, NULL, NULL);
-  CHECK(le_analog_active(eng_analog(e, 1)) == 4);
-  for (int32_t k = 0; k < 3; ++k) {
-    CHECK(le_engine_instrument_note_on(e, 0, 20 + (uint32_t)k, 60 + k, 100) == LE_OK);
-  }
-  drift_run(e, 960, 64, 1, NULL, NULL);
-  CHECK(le_synth_active(s, 0) == 3);
-  CHECK(le_analog_active(eng_analog(e, 1)) == 2 && le_analog_fading(eng_analog(e, 1)) == 0);
-  CHECK(le_analog_held(eng_analog(e, 1), ins_origin(11)));
-  le_engine_destroy(e);
-}
-
 /* A cut fades: what was rendered ahead and 3 more blocks play ramped down
  * to 0 after it, sample for sample the device's sound times the ramp, and
  * nothing of it plays again at the next note. */
@@ -920,7 +894,6 @@ static void run_analog_tests(void) {
   test_engine_analog_params_and_switching();
   test_engine_analog_midi();
   test_engine_analog_idle_expression();
-  test_engine_analog_budget();
   test_engine_analog_switch_fades();
   test_engine_analog_second_load();
 }

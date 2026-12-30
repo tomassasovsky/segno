@@ -2177,8 +2177,6 @@
     "instrumentsReasonNoController": "Sin controlador asignado",
     "instrumentsReasonDisconnected": "{device} desconectado",
     "instrumentsRetry": "Reintentar",
-    "instrumentsPolyphonyReduced": "Voces limitadas a {count} para mantener el audio estable",
-    "instrumentsRestore": "Restaurar",
     "instrumentsPlayedBy": "Tocado por",
     "instrumentsMidiInput": "Entrada MIDI",
     "instrumentsMidiChannel": "Canal {channel}",

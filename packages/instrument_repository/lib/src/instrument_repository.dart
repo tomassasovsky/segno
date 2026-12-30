@@ -67,16 +67,11 @@ const _SlotImage _silent = (
 /// dropped: a patch change or table the engine cannot take yet is retried on
 /// the next snapshot, latest wins. The engine's synth epoch is the one reset
 /// trigger: when it moves, auditions, drafts, held notes, latches and owed
-/// releases end, the voice limit returns to its default, and every slot,
-/// the limit and the table are sent again.
+/// releases end, and every slot and the table are sent again.
 ///
 /// A device's sound (SEG-109) is sent whole when it is loaded: the device
 /// with every parameter, from the preset its values came from. A later edit
 /// of the same sound sends only the parameters that changed.
-///
-/// The overload policy (plan D2): while any instrument sounds, a new late
-/// period in the callback telemetry lowers the voice limit to three
-/// quarters (never below 8) and reports it on [polyphonyReductions].
 ///
 /// MIDI devices (plan D8): each device an instrument with MIDI enabled names
 /// is attached to an engine input port while its capture is open, the same
@@ -87,21 +82,16 @@ const _SlotImage _silent = (
 class InstrumentRepository {
   /// Creates an [InstrumentRepository] over [engine], observing [snapshots]
   /// (the caller's engine poll) and the MIDI captures open in [midiCaptures].
-  /// [defaultVoiceLimit] is the limit a fresh session and every engine reset
-  /// start from.
   new({
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
     required OpenMidiCaptures midiCaptures,
     WavetableReader wavetables = _noWavetables,
     SampleReader samples = _noSamples,
-    int defaultVoiceLimit = 32,
   }) : _engine = engine,
        _readWavetable = wavetables,
        _readSample = samples,
-       _captures = midiCaptures,
-       _defaultLimit = defaultVoiceLimit {
-    _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
+       _captures = midiCaptures {
     notes = NoteDispatcher(
       engine: engine,
       instruments: () => [
@@ -116,31 +106,20 @@ class InstrumentRepository {
     _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
   }
 
-  /// The lowest limit the overload policy goes to.
-  static const int minimumVoiceLimit = 8;
-
   final AudioEngine _engine;
   final WavetableReader _readWavetable;
   final SampleReader _readSample;
   final OpenMidiCaptures _captures;
-  final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
   late final StreamSubscription<void> _captureChanges;
   final _states = StreamController<InstrumentsState>.broadcast();
-  final _reductions = StreamController<int>.broadcast();
   final _monitorPeaks = StreamController<List<double>>.broadcast();
   final _holdChanges = StreamController<void>.broadcast();
   List<double> _lastMonitorPeaks = const [];
-  late InstrumentsState _state;
-  bool _limitSent = false;
-  int? _lastLate;
+  InstrumentsState _state = const InstrumentsState();
 
   /// Plays the notes Dart owns: computer keys, touch keys, action tokens.
   late final NoteDispatcher notes;
-
-  /// Each voice limit the overload policy lowered to, for the toast
-  /// "Polyphony reduced to N to keep audio running".
-  Stream<int> get polyphonyReductions => _reductions.stream;
 
   /// Fires when what controls hold through [notes] changes, whoever ended
   /// it: the control, a removed instrument, Cut all sound or a new synth
@@ -569,17 +548,6 @@ class InstrumentRepository {
     _runtime(drafts: {..._state.drafts}..remove(id));
   }
 
-  /// Returns the voice limit to its default after the overload policy
-  /// lowered it.
-  void restoreVoiceLimit() {
-    _state = _state.copyWith(
-      voiceLimit: _defaultLimit,
-      voiceLimitReduced: false,
-    );
-    _limitSent = false;
-    _reconcile();
-  }
-
   /// Stops observing snapshots and captures, and detaches every port this
   /// attached.
   Future<void> dispose() async {
@@ -590,7 +558,6 @@ class InstrumentRepository {
     _attached.clear();
     await _subscription.cancel();
     await _states.close();
-    await _reductions.close();
     await _monitorPeaks.close();
     await _holdChanges.close();
   }
@@ -699,15 +666,11 @@ class InstrumentRepository {
         places.clear();
       }
       _publishedRoutes = null;
-      _limitSent = false;
-      _lastLate = null;
       notes.reset();
       _state = _state.copyWith(
         auditions: const {},
         drafts: const {},
         deviceDrafts: const {},
-        voiceLimit: _defaultLimit,
-        voiceLimitReduced: false,
       );
     }
     // Cut all sound ended every voice, so no control holds one on.
@@ -726,28 +689,8 @@ class InstrumentRepository {
       _lastMonitorPeaks = instruments.monitorPeaks;
       _monitorPeaks.add(instruments.monitorPeaks);
     }
-    _watchOverload(instruments.totalVoices > 0);
     notes.retry();
     _reconcile();
-  }
-
-  void _watchOverload(bool sounding) {
-    if (!sounding) {
-      _lastLate = null; // late periods with nothing sounding do not count
-      return;
-    }
-    final late = _engine.callbackTelemetry().session.latePeriods;
-    final before = _lastLate;
-    _lastLate = late;
-    if (before == null || late <= before) return;
-    final limit = _state.voiceLimit;
-    final lowered = limit * 3 ~/ 4 < minimumVoiceLimit
-        ? minimumVoiceLimit
-        : limit * 3 ~/ 4;
-    if (lowered >= limit) return;
-    _state = _state.copyWith(voiceLimit: lowered, voiceLimitReduced: true);
-    _limitSent = false;
-    _reductions.add(lowered);
   }
 
   /// Sends every slot and the table that differ from what the engine was
@@ -758,9 +701,6 @@ class InstrumentRepository {
     if (_newAudition case (:final slot, sound: _)
         when workingCopy.bySlot(slot) != null) {
       _newAudition = null;
-    }
-    if (_epoch != 0 && !_limitSent) {
-      _limitSent = _engine.setVoiceLimit(_state.voiceLimit).isOk;
     }
     if (_epoch != 0) {
       for (var slot = 0; slot < kMaxInstruments; slot++) {

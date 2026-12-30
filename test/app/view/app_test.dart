@@ -870,12 +870,14 @@ void main() {
         sessionsRoot: () async =>
             '${Directory.systemTemp.path}/segno-app-test-no-sessions',
       );
+      final exports = Directory.systemTemp.createTempSync('segno-app-exports-');
+      addTearDown(() => exports.deleteSync(recursive: true));
       performanceRepository = PerformanceRepository(
         bootId: () => '',
         storageIo: le.NativeStorageIo.new,
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
-        exportsRoot: () async => '.',
+        exportsRoot: () async => exports.path,
       );
       // No MIDI backend by default; the MIDI-specific test below wires its own.
       midiDeviceRepository = MidiDeviceRepository(

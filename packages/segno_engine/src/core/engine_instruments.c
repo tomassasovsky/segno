@@ -58,10 +58,6 @@ enum {
   LE_INST_SET_DEVICE = 7,    /* note = device (LE_INST_DEVICE_*), SEG-109 */
 };
 
-/* The public pool bound is the synth's. */
-_Static_assert(LE_INST_MAX_VOICES == LE_SYNTH_MAX_VOICES,
-               "LE_INST_MAX_VOICES is the synth pool");
-
 /* MIDI origins: tag bit clear, port (3 bits), channel (4), kind (1: note 0,
  * controller 1), number (7). Control origins set the tag bit. */
 #define LE_INST_PORT_MASK (LE_INST_CONTROL_ORIGIN | (7u << 24))
@@ -77,7 +73,8 @@ static uint32_t midi_origin(int32_t port, int32_t ch, int32_t kind,
 /* The callback applies at most this many note events per block; the rest
  * wait one block, in order. */
 #define LE_INST_EVENTS_PER_BLOCK 512
-#define LE_INST_DEFAULT_VOICE_LIMIT 32
+/* The voices each device has at most, and Segno's own patches together. */
+#define LE_INST_VOICES 32
 
 /* ---- the event rings ---- */
 
@@ -153,6 +150,7 @@ int le_instruments_create(le_engine* e) {
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
       le_inst_devices[i].init(dev_at(e, i, k), 48000); /* configure re-initialises them */
+      le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_VOICES);
       le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
     }
   }
@@ -167,7 +165,6 @@ int le_instruments_create(le_engine* e) {
     store_i32(&e->a_inst_patch[k], -1);
     store_i32(&e->a_inst_param_patch[k], -1);
   }
-  store_i32(&e->a_voice_limit, LE_INST_DEFAULT_VOICE_LIMIT);
   return 1;
 }
 
@@ -201,7 +198,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   if (e->synth == NULL) return;
   le_synth* s = (le_synth*)e->synth;
   le_synth_init(s, sample_rate, LE_SYNTH_MAX_VOICES, LE_INST_SYNTH_SEED);
-  le_synth_set_voice_limit(s, LE_INST_DEFAULT_VOICE_LIMIT);
+  le_synth_set_voice_limit(s, LE_INST_VOICES);
   le_budget_init(e);
   e->inst_clock = 0;
   le_synth_share_clock(s, &e->inst_clock);
@@ -222,16 +219,15 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
     store_f32(&e->a_inst_peak_bits[k], 0.0f);
     /* A device instance no slot was given since its last init at this rate
      * is still what that init left: only a slot playing it reaches its
-     * state (notes, parameters, render, the voice budget), and a cut on it
-     * writes what is already there. The voice limit, which
-     * LE_CMD_SET_VOICE_LIMIT sets on every instance, is restored on each. */
+     * state (notes, parameters, render, the notes' budget), and a cut on it
+     * writes what is already there. */
     for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
       if (e->inst_dev_used[k][i] || sample_rate != e->inst_dev_rate) {
         le_inst_devices[i].init(dev_at(e, i, k), sample_rate);
+        le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_VOICES);
         le_inst_devices[i].share_clock(dev_at(e, i, k), &e->inst_clock);
         e->inst_dev_used[k][i] = 0;
       }
-      le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
     }
     e->inst_device[k] = LE_INST_DEVICE_NONE;
     e->inst_device_slots &= ~(1u << k);
@@ -245,7 +241,6 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
     store_i32(&e->a_inst_device[k], LE_INST_DEVICE_NONE);
   }
   e->inst_dev_rate = sample_rate;
-  store_i32(&e->a_voice_limit, LE_INST_DEFAULT_VOICE_LIMIT);
   atomic_store_explicit(&e->a_voices_stolen, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_voices_stolen_hard, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_inst_events_refused, 0u, memory_order_relaxed);
@@ -637,13 +632,6 @@ LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot
   return LE_OK;
 }
 
-LE_EXPORT int32_t le_engine_set_voice_limit(le_engine* engine, int32_t limit) {
-  if (engine == NULL || limit < 1 || limit > LE_SYNTH_MAX_VOICES) {
-    return LE_ERR_INVALID;
-  }
-  return le_push(engine, LE_CMD_SET_VOICE_LIMIT, limit, 0.0f);
-}
-
 LE_EXPORT int32_t le_engine_set_notes_room(le_engine* engine, int32_t ns_per_frame) {
   if (engine == NULL || ns_per_frame < 0) return LE_ERR_INVALID;
   return le_push(engine, LE_CMD_SET_NOTES_ROOM, ns_per_frame, 0.0f);
@@ -977,18 +965,6 @@ void le_instruments_apply_command(le_engine* e, const le_command* cmd) {
   le_synth* s = (le_synth*)e->synth;
   if (s == NULL) return;
   switch (cmd->code) {
-    case LE_CMD_SET_VOICE_LIMIT:
-      if (le_synth_set_voice_limit(s, cmd->arg_i) == 0) {
-        /* a device slot sizes its pool to it; the limit on every
-         * instrument together is enforce_voice_budget's */
-        for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-          for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-            le_inst_devices[i].set_voice_limit(dev_at(e, i, k), cmd->arg_i);
-          }
-        }
-        store_i32(&e->a_voice_limit, cmd->arg_i);
-      }
-      break;
     case LE_CMD_SET_NOTES_ROOM:
       le_budget_set_room(e, cmd->arg_i);
       break;
@@ -1367,70 +1343,6 @@ void le_instruments_block(le_engine* e, uint32_t frames) {
   le_instruments_render(e, frames);
 }
 
-/* The voice limit bounds every instrument together (le_engine_set_voice_
- * limit): while the total of sounding voices (patch voices and every
- * device's) is over, one of them fades, whichever instrument plays it,
- * chosen as the synth's own stealing chooses: the oldest released or
- * sustained voice, and the oldest held voice only when none of those is
- * left. Every instrument numbers its voice starts from one counter
- * (inst_clock), so their ages compare. A fade may end more than one voice
- * (a device's whole note, or all of a device that fades as a cut), so each
- * counts what it removed. Once a block, after all of the block's notes (the
- * rings and MIDI), so the newest notes sound. */
-static void enforce_voice_budget(le_engine* e, le_synth* s) {
-  int32_t synth_active = le_synth_active(s, -1);
-  int32_t total = synth_active;
-  int32_t active[LE_MAX_INSTRUMENTS][LE_INST_DEVICE_COUNT];
-  /* an instance counts while it holds a voice the budget can fade: not
-   * one only fading (a device may count a voice as active until its fade
-   * ends), ringing out or waiting for its next block */
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-    for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-      const void* d = dev_at(e, i, k);
-      active[k][i] = e->inst_dev_used[k][i] && le_inst_devices[i].oldest(d, 0) != UINT64_MAX
-                         ? le_inst_devices[i].active(d)
-                         : 0;
-      total += active[k][i];
-    }
-  }
-  for (int released = 1; released >= 0; --released) {
-    while (total > s->voice_limit) {
-      /* the oldest of the class across the synth and every device instance;
-       * -1: the synth */
-      uint64_t oldest = UINT64_MAX;
-      int from_k = -1, from_i = -1;
-      if (synth_active > 0) oldest = le_synth_oldest(s, released);
-      for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
-        for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
-          if (active[k][i] == 0) continue;
-          const uint64_t start = le_inst_devices[i].oldest(dev_at(e, i, k), released);
-          if (start < oldest) {
-            oldest = start;
-            from_k = k;
-            from_i = i;
-          }
-        }
-      }
-      if (oldest == UINT64_MAX) break; /* none of this class sounds */
-      if (from_k < 0) {
-        if (!le_synth_fade_oldest(s, released)) return;
-        synth_active--;
-        total--;
-        continue;
-      }
-      /* what the device reports faded, at least what its count fell by */
-      void* d = dev_at(e, from_i, from_k);
-      int32_t faded = le_inst_devices[from_i].fade_oldest(d, released);
-      if (faded == 0) return;
-      const int32_t fell = active[from_k][from_i] - le_inst_devices[from_i].active(d);
-      if (fell > faded) faded = fell;
-      if (faded > active[from_k][from_i]) faded = active[from_k][from_i];
-      active[from_k][from_i] -= faded;
-      total -= faded;
-    }
-  }
-}
-
 /* Which slots a sustain contributor holds, for the snapshot: the slot's
  * device's own table, else the synth's (a kit never takes one). */
 static void publish_sustain(le_engine* e, const le_synth* s) {
@@ -1500,11 +1412,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   e->inst_bus_live = s != NULL && frames <= LE_INST_BUS_FRAMES;
   if (s == NULL) return;
   /* after the rings and the MIDI drain, so a MIDI note counts this block */
-  if (e->inst_notes_timed) {
-    le_budget_begin(e, frames);
-  } else {
-    enforce_voice_budget(e, s);
-  }
+  if (e->inst_notes_timed) le_budget_begin(e, frames);
   publish_sustain(e, s);
   if (frames == 0) return;
   /* A slot with a device loaded renders every block, silent or not, so the

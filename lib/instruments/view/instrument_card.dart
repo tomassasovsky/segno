@@ -76,8 +76,6 @@ class SoundBlock extends StatelessWidget {
                 _FeedbackLine(instrument: instrument),
               ],
             ),
-            if (state.runtime.voiceLimitReduced)
-              _PolyphonyLine(limit: state.runtime.voiceLimit),
             Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -288,36 +286,6 @@ class _FeedbackLine extends StatelessWidget {
             onTap: context.read<InstrumentsCubit>().retryAudio,
           ),
         ],
-      ],
-    );
-  }
-}
-
-/// The voice limit the engine was lowered to, with Restore.
-class _PolyphonyLine extends StatelessWidget {
-  const new({required this.limit});
-
-  final int limit;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Row(
-      spacing: 16,
-      children: [
-        Flexible(
-          child: BoardText(
-            l10n.instrumentsPolyphonyReduced(limit),
-            size: 19,
-            color: context.surface.warning,
-            maxLines: 2,
-          ),
-        ),
-        _QuietAction(
-          key: const Key('instruments_restore_voices'),
-          label: l10n.instrumentsRestore,
-          onTap: context.read<InstrumentsCubit>().restoreVoiceLimit,
-        ),
       ],
     );
   }

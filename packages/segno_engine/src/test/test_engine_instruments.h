@@ -1,6 +1,6 @@
 /* Instrument slots in the engine (#1197 Part 2a): the synth inside
  * le_engine_process, the ordered note rings with the reserved release lane,
- * Cut, the voice limit, the synth epoch. Literal PCM through
+ * Cut, the synth epoch. Literal PCM through
  * le_engine_process against offline le_synth renders. Included from
  * test_engine_core.c after test_engine_synth.h (which defines g_syn_a/b and
  * syn_patch); SEGNO_INSTRUMENT_TESTS_ONLY=1 runs only these. */
@@ -76,7 +76,6 @@ static void test_instrument_bus_matches_offline_render(void) {
     CHECK(snap.instrument_patch[1] == -1);
     CHECK(snap.instrument_voices[0] == 2);
     CHECK(snap.instrument_peaks[0] > 0.0f);
-    CHECK(snap.voice_limit == 32);
     le_engine_destroy(e);
   }
   free(ref);
@@ -147,7 +146,7 @@ static void test_instrument_rings_order_and_release_lane(void) {
   le_engine_get_snapshot(e, &snap);
   CHECK(snap.instrument_events_refused == 53);
   ins_run(e, 64, 64, 0, NULL);
-  CHECK(le_synth_active(s, -1) == 32); /* the voice limit holds the rest */
+  CHECK(le_synth_active(s, -1) == 32); /* all the voices the patches have */
   CHECK(!le_synth_has_origin(s, ins_origin(1001))); /* stolen or released, never held */
   ins_run(e, 38400 + 128, 64, 0, NULL);
   le_engine_get_snapshot(e, &snap);
@@ -167,8 +166,8 @@ static void test_instrument_rings_order_and_release_lane(void) {
   le_engine_destroy(e);
 }
 
-static void test_instrument_cut_limit_and_isolation(void) {
-  printf("test_instrument_cut_limit_and_isolation\n");
+static void test_instrument_cut_and_isolation(void) {
+  printf("test_instrument_cut_and_isolation\n");
   le_engine* e = ins_engine(INS_SR);
   le_synth* s = (le_synth*)e->synth;
   CHECK(le_engine_set_instrument(e, 0, syn_patch("organ"), NULL) == LE_OK);
@@ -176,16 +175,9 @@ static void test_instrument_cut_limit_and_isolation(void) {
   for (uint32_t o = 1; o <= 16; ++o) le_engine_instrument_note_on(e, 0, o, 48 + (int32_t)o, 100);
   le_engine_instrument_note_on(e, 1, 100, 40, 100);
   ins_run(e, 960, 64, 0, NULL);
-  /* the voice limit fades the excess oldest-first */
-  CHECK(le_engine_set_voice_limit(e, 8) == LE_OK);
-  CHECK(le_engine_set_voice_limit(e, 0) == LE_ERR_INVALID);
-  CHECK(le_engine_set_voice_limit(e, 65) == LE_ERR_INVALID);
-  ins_run(e, 64, 64, 0, NULL);
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
-  CHECK(snap.voice_limit == 8);
-  CHECK(snap.instrument_voices[0] + snap.instrument_voices[1] == 8);
-  CHECK(snap.instrument_voices[1] == 1); /* the oldest are slot 0's */
+  CHECK(snap.instrument_voices[0] == 16 && snap.instrument_voices[1] == 1);
   /* Cut all sound: every bus exactly zero 144 frames into the next block */
   CHECK(le_engine_cut_sound(e) == LE_OK);
   float b0[256], b1[256];
@@ -326,7 +318,6 @@ static void test_instrument_configure_epoch_and_fallback(void) {
   le_engine_get_snapshot(e, &snap);
   CHECK(snap.synth_epoch == epoch + 1);
   CHECK(snap.instrument_patch[0] == -1);
-  CHECK(snap.voice_limit == 32);
   CHECK(snap.instrument_fallback_blocks == 0);
   CHECK(le_synth_active((le_synth*)e->synth, -1) == 0);
   CHECK(((le_synth*)e->synth)->sample_rate == 44100);
@@ -1606,7 +1597,7 @@ static void run_instrument_tests(void) {
   test_instrument_bus_matches_offline_render();
   test_instrument_params_reach_first_note();
   test_instrument_rings_order_and_release_lane();
-  test_instrument_cut_limit_and_isolation();
+  test_instrument_cut_and_isolation();
   test_instrument_patch_change_isolated();
   test_instrument_refusals();
   test_instrument_reset_slot();
