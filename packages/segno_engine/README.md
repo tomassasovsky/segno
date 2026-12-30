@@ -152,8 +152,9 @@ bash packages/segno_engine/src/test/run_native_tests.sh
 The script builds and runs the engine and MIDI suites, the race tests and a
 decoder fuzz driver with the host toolchain, and on macOS also the plugin
 scan and slot tests. It needs no audio device. Each suite prints
-"ALL PASSED". Its source list mirrors `src/CMakeLists.txt`; keep the two in
-sync when adding a file. CI also runs it with
+"ALL PASSED". It compiles with `-O1`; `EXTRA_CFLAGS=-O0` turns that off. Its
+source list mirrors `src/CMakeLists.txt`; keep the two in sync when adding a
+file. CI also runs it with
 `EXTRA_CFLAGS="-fsanitize=address -g"` and with
 `EXTRA_CFLAGS="-DLE_CALLBACK_TELEMETRY=0"`.
 

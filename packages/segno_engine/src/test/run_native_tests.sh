@@ -41,7 +41,13 @@ EXTRA_CFLAGS="${EXTRA_CFLAGS:-}"
 # (clock_gettime / CLOCK_MONOTONIC; strict c11 also triggers ALSA's struct
 # timespec redefinition). Include path mirrors src/CMakeLists.txt: every src
 # subdir holding headers, so the sources' flat `#include "x.h"` resolves.
-STD="-std=gnu11 -I src/core -I src/midi -I src/miniaudio"
+# -O1 (SEG-331): unoptimised, the core suite takes about three times the
+# processor time, and on a slow runner CI's jobs reached their 30-minute
+# limit. EXTRA_CFLAGS comes after it, so -O0 there wins.
+# -U_FORTIFY_SOURCE: Ubuntu's GCC turns fortify on whenever it optimises, and
+# GCC's sanitizers do not see its checked copies (__memcpy_chk): a race or an
+# overrun in a memcpy could go unreported.
+STD="-std=gnu11 -O1 -U_FORTIFY_SOURCE -I src/core -I src/midi -I src/miniaudio"
 
 # The C++ runtime joins ENGINE_LIBS for the one C++ engine TU (src/stretch/
 # le_stretch.cpp, the Signalsmith Stretch shim, #1179).

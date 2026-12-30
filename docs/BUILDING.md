@@ -101,6 +101,14 @@ is in `AGENTS.md`, "Verify loop".
   `SEGNO_CORE_PART=k/n` a share of the core shards; CI's ASan job runs as
   three such parts.
 
+  It compiles with `-O1` (SEG-331): without it, the core suite takes about
+  three times the processor time. `EXTRA_CFLAGS` comes after it, so `-O0`
+  there turns it off. That helps while working on one test, because
+  `test_engine_core.c` then compiles in 3 s instead of 21 s on a Mac, and in
+  a debugger. On a Mac it also gives the exact line in an AddressSanitizer
+  report, where `-O1` gives the caller's line for a function the compiler
+  inlined.
+
   CI runs the same script in **two more configurations**, both of which must
   stay green and both of which are worth running locally after touching the
   engine:

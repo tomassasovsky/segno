@@ -658,14 +658,14 @@ jobs:
       - name: Build + run native engine/MIDI tests
         run: bash packages/segno_engine/src/test/run_native_tests.sh
 
-  # What native-tests does not need to wait for, beside it: a slow runner
-  # takes 24 minutes for the engine suites alone, and one job with both
-  # reached the 30-minute limit with every test passed (SEG-342). The benches'
-  # smoke runs, Segno.vst3, and the pedal-link contract test, via
-  # firmware/test/run_tests.sh — the single definition of that gate (also
-  # the local verify loop): the console board firmware's pedal_link.c
-  # decodes and re-encodes the golden frames packages/pedal_repository
-  # generates from the Dart codec, so drift between the two fails the job.
+  # What native-tests does not need to wait for, beside it: on a slow runner
+  # one job with both reached the 30-minute limit with every test passed
+  # (SEG-342). The benches' smoke runs, Segno.vst3, and the pedal-link
+  # contract test, via firmware/test/run_tests.sh — the single definition of
+  # that gate (also the local verify loop): the console board firmware's
+  # pedal_link.c decodes and re-encodes the golden frames
+  # packages/pedal_repository generates from the Dart codec, so drift between
+  # the two fails the job.
   native-benches:
     needs: changes
     if: needs.changes.outputs.native == 'true' || needs.changes.outputs.pedal_link == 'true'
