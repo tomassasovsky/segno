@@ -866,6 +866,12 @@ jobs:
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run update-ctl reboot and poweroff tests (ash)
         run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
+      - name: Run SSH access tests (bash)
+        run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_ssh_access_tests.sh
+      - name: Run SSH access tests (dash)
+        run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_ssh_access_tests.sh
+      - name: Run SSH access tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_ssh_access_tests.sh
       - name: Run log-persistence tests
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_log_persist_tests.sh
       - name: Run kernel cmdline tests

@@ -1,0 +1,3 @@
+# No password logins, for any account (SEG-304): only the computers whose keys
+# are in /data/ssh/authorized_keys get in (segno-ssh-persist).
+DROPBEAR_EXTRA_ARGS="-s"

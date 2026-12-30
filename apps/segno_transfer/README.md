@@ -113,6 +113,10 @@ the appliance. It serves complete WAVs and the take's own `project.als`, and
 only from inside the take's folder. The Mac reads the set itself (gzipped XML)
 to decide which files to fetch.
 
+The appliance lets in only approved computers and takes no password. Approve
+this Mac once, as `deploy/yocto/README.md` says under "Who gets in over SSH";
+until then the app says the appliance rejected the connection.
+
 The host must already be trusted by SSH. For a new Mac/appliance pairing, first
 connect using SSH to verify its identity and unlock the key if necessary.
 Password entry and first-time pairing are not provided by this version.

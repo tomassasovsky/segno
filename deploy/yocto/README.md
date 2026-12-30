@@ -175,6 +175,58 @@ the old name go stale (`ssh-keygen -R raspberrypi5`), but the dropbear host
 keys live on `/data` and do not move — expect a re-learn under the new name,
 never a key-change warning. IP-keyed entries are untouched.
 
+## Who gets in over SSH
+
+Only approved computers, with their SSH keys (SEG-304). No account has a
+password, and dropbear refuses password logins for all of them, so a computer
+that is not approved gets `Permission denied (publickey)` and is never asked
+for one. Root's password is locked, which also closes the login prompts on the
+debug UART (`ttyAMA10`) and on `tty1` with a USB keyboard. The DIN MIDI port
+(`ttyAMA0`) has no prompt at all.
+
+The list is `/data/ssh/authorized_keys`, one public key per line. It is on
+`/data`, so an update does not touch it. `segno-ssh-persist` links root's
+`~/.ssh` there at every boot and sets the owner and modes dropbear insists on
+(root, `0700`, `0600`). A change counts from the next connection.
+
+**Approve a computer** in one of two ways. Once is enough.
+
+- **With a USB drive.** Copy the computer's public key to the top of a drive as
+  `segno-approved-computers.txt`, then plug the drive into the console:
+
+  ```bash
+  cp ~/.ssh/id_ed25519.pub /Volumes/<drive>/segno-approved-computers.txt
+  ```
+
+  A computer without that file makes a key with `ssh-keygen -t ed25519` first.
+  The file takes one key per line and may hold several. Use only the `.pub`
+  file. The console shows nothing; `ssh root@segno.local` works a few seconds
+  later, and `journalctl -t segno-usb-ctl` names what was approved. Delete the
+  file from the drive afterwards.
+- **From a computer that is already approved:**
+
+  ```bash
+  ssh root@segno.local 'cat >> /data/ssh/authorized_keys' < new-computer.pub
+  ```
+
+**Remove a computer** by deleting its line from `/data/ssh/authorized_keys`
+from an approved one. A USB drive only adds.
+
+What to expect:
+
+| Situation | What happens |
+|-----------|--------------|
+| A fresh console | Nobody is approved, so SSH refuses everybody until a USB drive approves the first computer |
+| An update, with approved computers | They keep getting in |
+| An update from a build that took the empty password, with nobody approved | SSH refuses everybody. The app and updates from Settings work as before. A USB drive approves a computer |
+| Every approved computer is lost | A USB drive approves a new one. Then remove the lost ones |
+| A fallback to a build from before this change | That build takes the empty password again, until an update replaces it |
+
+Whoever can plug a drive into the console can approve a computer, and the
+console does not ask. This is how Home Assistant OS does it (an
+`authorized_keys` file on a USB drive). Do not plug in a drive from somebody
+you do not trust.
+
 ## After a crash or a freeze
 
 The unit recovers from a hang by itself and leaves a record on `/data`
@@ -233,7 +285,8 @@ kernel. The unit is back about a minute later, with a new directory under
 ## Iterating
 
 App-only changes don't need a reflash. Build the bundle, copy its three parts
-over the running unit's `/opt/segno`, and restart the app. The unit has no
+over the running unit's `/opt/segno`, and restart the app. This needs an
+approved computer ("Who gets in over SSH"). The unit has no
 `rsync` or sftp server (dropbear), so copy with `scp -O` or `ssh ... cat`:
 
 ```bash

@@ -118,7 +118,10 @@ segno_mask_networkd() {
 }
 ROOTFS_POSTPROCESS_COMMAND += "segno_mask_networkd; "
 
-# Spike convenience: root login (empty password) + SSH for bring-up debugging.
-# walnascar dropped the `debug-tweaks` umbrella feature, so name its parts. Drop
-# all of this for anything resembling production.
-IMAGE_FEATURES:append = " allow-empty-password allow-root-login empty-root-password post-install-logging ssh-server-dropbear"
+# No account has a password, and root's is locked (SEG-304): without poky's
+# empty-root-password feature the rootfs gets `root:*:`. That closes every login
+# prompt too, the one on the debug UART (ttyAMA10) and the one a USB keyboard
+# reaches on tty1. SSH takes keys only (recipes-core/dropbear). Do not add
+# allow-empty-password, empty-root-password or serial-autologin-root back: each
+# one lets anybody in. segno-bundle/test/run_ssh_access_tests.sh checks it.
+IMAGE_FEATURES:append = " post-install-logging"

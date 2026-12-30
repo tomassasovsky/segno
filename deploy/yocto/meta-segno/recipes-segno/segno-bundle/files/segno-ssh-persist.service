@@ -1,5 +1,5 @@
 [Unit]
-Description=Segno: Dropbear host keys on /data (stable across OTA)
+Description=Segno: SSH host keys and approved computers on /data (survive OTA)
 DefaultDependencies=no
 Requires=data.mount
 After=data.mount
