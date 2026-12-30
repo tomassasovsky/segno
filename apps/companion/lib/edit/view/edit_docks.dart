@@ -8,6 +8,7 @@ import 'package:companion/edit/grid/trim.dart';
 import 'package:companion/edit/part/part_dock.dart';
 import 'package:companion/edit/square/square_dock.dart';
 import 'package:companion/edit/track/track_dock.dart';
+import 'package:companion/edit/track/track_sound.dart';
 import 'package:companion/edit/view/edit_dock.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -122,20 +123,25 @@ class const _BalanceFader({
       spacing: scale(4),
       children: [
         SizedBox(
-          height: scale(wide ? 120 : 48),
-          child: LevelFader(
-            axis: wide ? Axis.vertical : Axis.horizontal,
-            label: l10n.levelOf(name),
-            text: levelText(l10n, level),
-            textAt: (value) => levelText(l10n, mixerGainAt(value)),
-            value: mixerTravelFor(level),
-            color: trackColor(context, edit, track),
-            muted: !isHeard(edit, track),
-            resetValue: mixerTravelFor(1),
-            onChanged: (value) => cubit.turn(
-              (edit) => edit.mixTrack(track, level: mixerGainAt(value)),
+          height: wide ? scale(150) : LevelFader.lyingHeightOf(context),
+          child: TrackSound(
+            track: track,
+            builder: (context, sound) => LevelFader(
+              axis: wide ? Axis.vertical : Axis.horizontal,
+              label: l10n.levelOf(name),
+              text: levelText(l10n, level),
+              number: levelNumber(l10n, level),
+              loop: sound,
+              textAt: (value) => levelText(l10n, mixerGainAt(value)),
+              value: mixerTravelFor(level),
+              color: trackColor(context, edit, track),
+              muted: !isHeard(edit, track),
+              resetValue: mixerTravelFor(1),
+              onChanged: (value) => cubit.turn(
+                (edit) => edit.mixTrack(track, level: mixerGainAt(value)),
+              ),
+              onEnd: cubit.release,
             ),
-            onEnd: cubit.release,
           ),
         ),
         ExcludeSemantics(

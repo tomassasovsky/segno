@@ -232,6 +232,7 @@ class _TakeDetailViewState extends State<TakeDetailView> {
             padding: side.add(EdgeInsets.only(top: scale(14), bottom: 26)),
             child: edit == null
                 ? BalanceSection(
+                    listened: take,
                     onDownload:
                         take.here == TakeFiles.everyTrack || !take.canHaveTracks
                         ? null

@@ -1,9 +1,12 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:companion/common/level_text.dart';
 import 'package:companion/edit/cubit/edit_cubit.dart';
+import 'package:companion/edit/cubit/playhead_cubit.dart';
 import 'package:companion/edit/edit_text.dart';
+import 'package:companion/edit/grid/edit_wave.dart';
 import 'package:companion/edit/grid/track_rows.dart';
 import 'package:companion/edit/square/square_wave.dart';
+import 'package:companion/edit/track/track_sound.dart';
 import 'package:companion/edit/view/edit_dock.dart';
 import 'package:companion/l10n/l10n.dart';
 import 'package:companion_ui/companion_ui.dart';
@@ -93,7 +96,6 @@ class const _Controls({
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final scale = context.scale;
-    final cubit = context.read<EditCubit>();
     final EditReady(:edit, :scope) = ready;
     final square = pick.square;
     final cell = edit.columns[square.column].cells[square.track];
@@ -101,19 +103,7 @@ class const _Controls({
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: scale(10),
       children: [
-        if (cell.on)
-          LevelSlider(
-            label: l10n.editVolume,
-            text: levelText(l10n, cell.gain),
-            textAt: (value) => levelText(l10n, mixerGainAt(value)),
-            value: mixerTravelFor(cell.gain),
-            color: trackColor(context, edit, square.track),
-            resetValue: mixerTravelFor(1),
-            onChanged: (value) => cubit.turn(
-              (edit) => edit.setGain(square, scope, mixerGainAt(value)),
-            ),
-            onEnd: cubit.release,
-          ),
+        if (cell.on) _Volume(ready: ready, square: square),
         if (pick.bar case final bar?)
           _BarButtons(edit: edit, square: square, scope: scope, bar: bar)
         else
@@ -124,6 +114,47 @@ class const _Controls({
             style: context.type.small.copyWith(color: context.colors.sub),
           ),
       ],
+    );
+  }
+}
+
+/// How loud the square is, with what is heard of it.
+class const _Volume({
+  required final EditReady ready,
+  required final EditSquare square,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<EditCubit>();
+    final EditReady(:edit, :scope) = ready;
+    final (:column, :track) = square;
+    final cell = edit.columns[column].cells[track];
+    final picture = ready.pictureOf(square);
+    final isThere = context.select<PlayheadCubit, bool>(
+      (playhead) => playhead.state.floor() == column,
+    );
+    return WaveSound(
+      // The slider itself says how loud it is.
+      wave: picture == null
+          ? null
+          : EditWave.of(edit, square, picture).atFullLevel,
+      column: column,
+      isPlaying: ready.isPlaying && isThere && isHeard(edit, track),
+      builder: (context, sound) => LevelSlider(
+        label: l10n.editVolume,
+        text: levelText(l10n, cell.gain),
+        textAt: (value) => levelText(l10n, mixerGainAt(value)),
+        value: mixerTravelFor(cell.gain),
+        color: trackColor(context, edit, track),
+        loop: sound,
+        isLevel: true,
+        resetValue: mixerTravelFor(1),
+        onChanged: (value) => cubit.turn(
+          (edit) => edit.setGain(square, scope, mixerGainAt(value)),
+        ),
+        onEnd: cubit.release,
+      ),
     );
   }
 }

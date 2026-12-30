@@ -695,6 +695,35 @@ void main() {
         await close(tester);
       });
 
+      testWidgets('moves with the take only while it plays', (tester) async {
+        takes.keep([
+          localTake(
+            'a',
+            files: TakeFiles.everyTrack,
+            trim: const TakeStretch(from: 48000 * 13, to: 48000 * 130),
+          ),
+        ]);
+        await pumpPage(tester);
+        LoopSound? sound() =>
+            tester.widget<LevelFader>(find.byType(LevelFader).first).loop;
+        expect(sound(), isNull);
+
+        await tester.tap(button('Listen'));
+        await tester.pump();
+        takes.hear(const Duration(seconds: 52));
+        await tester.pump();
+        await tester.pump();
+        // The trim begins 13 s into the 130 s of the take.
+        expect(sound()!.position(), closeTo(.5, .001));
+        expect(sound()!.repeats, isFalse);
+
+        takes.hear(null);
+        await tester.pump();
+        await tester.pump();
+        expect(sound(), isNull);
+        await close(tester);
+      });
+
       testWidgets('a double tap puts one track back', (tester) async {
         takes.keep([
           localTake(

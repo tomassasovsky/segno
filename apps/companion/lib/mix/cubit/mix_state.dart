@@ -42,9 +42,6 @@ class const MixTrack({
   /// Where the fader is, 0 to 1, as on the console.
   double get travel => mixerTravelFor(gain);
 
-  /// Whether its loop is heard moving.
-  bool get isMoving => !isSilent && (loop?.running ?? false);
-
   /// Whether the player can mute it, or bring it in. A mute would end what it
   /// records.
   bool get canToggle => switch (status) {

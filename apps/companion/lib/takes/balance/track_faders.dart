@@ -19,6 +19,9 @@ class const TrackFaders({
   /// Makes the track at `track` as loud as `gain` says.
   required final void Function(int track, double gain) onChanged,
 
+  /// What is heard of each track. Empty while nothing is.
+  final List<LoopSound> sounds = const [],
+
   /// The finger is lifted.
   final VoidCallback? onEnd,
   super.key,
@@ -33,6 +36,7 @@ class const TrackFaders({
           edit: edit,
           track: track,
           gain: gains[track],
+          sound: sounds.elementAtOrNull(track),
           axis: context.isWide ? Axis.vertical : Axis.horizontal,
           onChanged: (gain) => onChanged(track, gain),
           onEnd: onEnd,
@@ -113,7 +117,10 @@ class const _LyingFader({
         child: _Name(name),
       ),
       Expanded(
-        child: SizedBox(height: math.max(44, context.scale(50)), child: fader),
+        child: SizedBox(
+          height: LevelFader.lyingHeightOf(context),
+          child: fader,
+        ),
       ),
     ],
   );
@@ -136,6 +143,7 @@ class const _Fader({
   required final TakeEdit edit,
   required final int track,
   required final double gain,
+  required final LoopSound? sound,
   required final Axis axis,
   required final ValueChanged<double> onChanged,
   required final VoidCallback? onEnd,
@@ -147,10 +155,12 @@ class const _Fader({
       axis: axis,
       label: l10n.levelOf(edit.tracks[track].name),
       text: levelText(l10n, gain),
+      number: levelNumber(l10n, gain),
       textAt: (value) => levelText(l10n, mixerGainAt(value)),
       value: mixerTravelFor(gain),
       color: trackColor(context, edit, track),
       muted: !isHeard(edit, track),
+      loop: sound,
       resetValue: _asPlayed,
       onChanged: (value) =>
           // On the way back through the decibels 1 is not quite 1 any more.
