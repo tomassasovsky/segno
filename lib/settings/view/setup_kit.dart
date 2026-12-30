@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/explain.dart';
 import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
@@ -371,7 +372,8 @@ class SetupFocusable extends StatefulWidget {
   /// The control.
   final Widget child;
 
-  /// What Enter, Space or a tap does; null leaves the stop out of focus.
+  /// What the encoder's press, Enter, Space or a tap does; null leaves the
+  /// stop out of focus.
   final VoidCallback? onActivate;
 
   /// Whether this stop takes focus when its page opens.
@@ -412,30 +414,43 @@ class _SetupFocusableState extends State<SetupFocusable>
   @override
   Widget build(BuildContext context) {
     final activate = widget.onActivate;
-    return Focus(
-      focusNode: widget.focusNode,
-      canRequestFocus: activate != null,
-      skipTraversal: activate == null,
-      autofocus: widget.autofocus,
-      onKeyEvent: (_, event) {
-        if (activate == null || event is! KeyDownEvent) {
-          return KeyEventResult.ignored;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter ||
-            event.logicalKey == LogicalKeyboardKey.space) {
-          activate();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+    return Actions(
+      actions: {
+        // The encoder's press.
+        if (activate != null)
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              activate();
+              return null;
+            },
+          ),
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: activate == null ? null : (_) => _down(),
-        onTapUp: activate == null ? null : (_) => _up(),
-        onTapCancel: activate == null ? null : _up,
-        onTap: activate,
-        child: FadeTransition(opacity: _opacity, child: widget.child),
+      child: Focus(
+        focusNode: widget.focusNode,
+        canRequestFocus: activate != null,
+        skipTraversal: activate == null,
+        autofocus: widget.autofocus,
+        onKeyEvent: (_, event) {
+          if (activate == null ||
+              event is KeyUpEvent ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.numpadEnter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          // A held key activates once. Its repeats stop here, or the app's
+          // shortcuts would send them on as presses.
+          if (event is KeyDownEvent) activate();
+          return KeyEventResult.handled;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: activate == null ? null : (_) => _down(),
+          onTapUp: activate == null ? null : (_) => _up(),
+          onTapCancel: activate == null ? null : _up,
+          onTap: activate,
+          child: FadeTransition(opacity: _opacity, child: widget.child),
+        ),
       ),
     );
   }
@@ -1601,7 +1616,9 @@ class SetupTag extends StatelessWidget {
 /// A Setup slider: a 56 high track filled to [value] with a white line at
 /// the edge, the value's words beside it, and the ends' names under it.
 ///
-/// Drag or tap sets it; the encoder's left and right step it by [step].
+/// Drag or tap sets it, and the arrow keys step it by [step]. The encoder's
+/// press takes hold of it: turns step it until another press, or the focus
+/// leaving, ends the change there.
 /// A drag that never ends, because the gesture was cancelled or the slider
 /// went away under the finger, tells [onChangeCancel] instead of
 /// [onChangeEnd], so a caller can drop the value it was previewing.
@@ -1688,12 +1705,65 @@ class _SetupSliderState extends State<SetupSlider> {
   /// in pixels.
   ({double at, double width}) _dragStart = (at: 0, width: 1);
 
+  /// Where the encoder has it, from the press that took hold of it to the one
+  /// that lets go; null while it does not hold it. Turns can come faster than
+  /// the new [SetupSlider.value] does.
+  double? _held;
+
+  /// Whether a turn moved it since the encoder took hold.
+  bool _turned = false;
+
+  bool get _enabled => widget.onChanged != null || widget.onDragBy != null;
+
+  void _onPress() {
+    if (_held != null) return _letGo();
+    if (_enabled) _held = widget.value;
+  }
+
+  void _onTurn(int delta) {
+    final held = _held;
+    if (held == null || !_enabled) return;
+    if (widget.onStep case final onStep?) {
+      for (var step = 0; step < delta.abs(); step++) {
+        onStep(delta.sign);
+      }
+      return;
+    }
+    _turned = true;
+    final to = (held + delta * widget.step).clamp(0.0, 1.0);
+    _held = to;
+    widget.onChanged?.call(to);
+  }
+
+  /// Ends the encoder's change where it is.
+  void _letGo() {
+    final held = _held;
+    final turned = _turned;
+    _drop();
+    if (held == null || !turned) return;
+    // Turned off under the hand otherwise.
+    _enabled ? widget.onChangeEnd?.call(held) : widget.onChangeCancel?.call();
+  }
+
+  /// The finger, the keyboard or something else sets it now.
+  void _drop() {
+    _held = null;
+    _turned = false;
+  }
+
+  @override
+  void didUpdateWidget(SetupSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Set elsewhere before the first turn: the turns start from there.
+    if (_held != null && !_turned) _held = widget.value;
+  }
+
   @override
   void dispose() {
     final cancel = widget.onChangeCancel;
     // Told after the frame, since the tree is being taken down now and the
     // caller may change state others are listening to.
-    if (_dragging && cancel != null) scheduleMicrotask(cancel);
+    if ((_dragging || _turned) && cancel != null) scheduleMicrotask(cancel);
     super.dispose();
   }
 
@@ -1705,14 +1775,19 @@ class _SetupSliderState extends State<SetupSlider> {
     final labelOf = widget.labelOf;
     final onChanged = widget.onChanged;
     final onDragBy = widget.onDragBy;
-    final enabled = onChanged != null || onDragBy != null;
+    final enabled = _enabled;
     // A readout ends no change either.
     final onChangeEnd = enabled ? widget.onChangeEnd : null;
-    void set(double to) => onChanged?.call(to.clamp(0, 1));
+    void set(double to) {
+      _drop();
+      onChanged?.call(to.clamp(0, 1));
+    }
+
     final low = widget.low;
     final high = widget.high;
     final stepped = enabled ? labelOf : null;
     void step(int by) {
+      _drop();
       final onStep = widget.onStep;
       if (onStep != null) {
         if (enabled) onStep(by);
@@ -1762,71 +1837,96 @@ class _SetupSliderState extends State<SetupSlider> {
           Row(
             children: [
               Expanded(
-                child: Focus(
-                  canRequestFocus: enabled,
-                  skipTraversal: !enabled,
-                  onKeyEvent: (_, event) {
-                    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-                      return KeyEventResult.ignored;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      step(-1);
-                      return KeyEventResult.handled;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      step(1);
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
+                child: Actions(
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        _onPress();
+                        return null;
+                      },
+                    ),
+                    EncoderTurnIntent: EncoderDraftAction(
+                      isDrafting: () => _held != null,
+                      onTurn: _onTurn,
+                    ),
                   },
-                  // Measured at the gesture, not in a LayoutBuilder, so a
-                  // block can size itself to the slider's intrinsic height.
-                  child: Builder(
-                    builder: (context) {
-                      double at(Offset local) => local.dx / context.size!.width;
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onDoubleTap: enabled ? onDoubleTap : null,
-                        onTapUp: onDragBy == null
-                            ? (details) {
-                                set(at(details.localPosition));
-                                onChangeEnd?.call(
-                                  at(details.localPosition).clamp(0, 1),
-                                );
-                              }
-                            : null,
-                        onHorizontalDragStart: (details) {
-                          _dragging = true;
-                          _dragStart = (
-                            at: details.localPosition.dx,
-                            width: context.size!.width,
-                          );
-                          if (onDragBy == null) {
-                            set(at(details.localPosition));
-                          }
-                        },
-                        onHorizontalDragUpdate: (details) => onDragBy == null
-                            ? set(at(details.localPosition))
-                            : onDragBy(
-                                (details.localPosition.dx - _dragStart.at) /
-                                    _dragStart.width,
-                              ),
-                        onHorizontalDragEnd: (_) {
-                          _dragging = false;
-                          if (!enabled) {
-                            // Turned off under the finger.
-                            widget.onChangeCancel?.call();
-                          } else {
-                            onChangeEnd?.call(widget.value.clamp(0, 1));
-                          }
-                        },
-                        onHorizontalDragCancel: () {
-                          _dragging = false;
-                          widget.onChangeCancel?.call();
-                        },
-                        child: SetupSliderTrack(value: value),
-                      );
+                  child: Focus(
+                    canRequestFocus: enabled,
+                    skipTraversal: !enabled,
+                    onFocusChange: (focused) {
+                      if (!focused) _letGo();
                     },
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                        step(-1);
+                        return KeyEventResult.handled;
+                      }
+                      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                        step(1);
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    // Measured at the gesture, not in a LayoutBuilder, so a
+                    // block can size itself to the slider's intrinsic height.
+                    child: Builder(
+                      builder: (context) {
+                        double at(Offset local) =>
+                            local.dx / context.size!.width;
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: !enabled || onDoubleTap == null
+                              ? null
+                              : () {
+                                  _drop();
+                                  onDoubleTap();
+                                },
+                          onTapUp: onDragBy == null
+                              ? (details) {
+                                  set(at(details.localPosition));
+                                  onChangeEnd?.call(
+                                    at(details.localPosition).clamp(0, 1),
+                                  );
+                                }
+                              : null,
+                          onHorizontalDragStart: (details) {
+                            _drop();
+                            _dragging = true;
+                            _dragStart = (
+                              at: details.localPosition.dx,
+                              width: context.size!.width,
+                            );
+                            if (onDragBy == null) {
+                              set(at(details.localPosition));
+                            }
+                          },
+                          onHorizontalDragUpdate: (details) => onDragBy == null
+                              ? set(at(details.localPosition))
+                              : onDragBy(
+                                  (details.localPosition.dx - _dragStart.at) /
+                                      _dragStart.width,
+                                ),
+                          onHorizontalDragEnd: (_) {
+                            _dragging = false;
+                            if (!enabled) {
+                              // Turned off under the finger.
+                              widget.onChangeCancel?.call();
+                            } else {
+                              onChangeEnd?.call(widget.value.clamp(0, 1));
+                            }
+                          },
+                          onHorizontalDragCancel: () {
+                            _drop();
+                            _dragging = false;
+                            widget.onChangeCancel?.call();
+                          },
+                          child: SetupSliderTrack(value: value),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),

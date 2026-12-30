@@ -322,6 +322,15 @@ class _OutputBlockState extends State<_OutputBlock> {
                   if (!_valid(drawn, (now) => now.level == base)) return;
                   bloc.add(LooperOutputLevelChanged(_bus, level: v));
                 },
+                // The slider may report it after this block closed.
+                onChangeCancel: () {
+                  if (!mounted) return;
+                  setState(() {
+                    _dragLevel = null;
+                    _levelBase = null;
+                    _levelCancelled = false;
+                  });
+                },
                 onDoubleTap: () {
                   setState(() {
                     _dragLevel = null;
@@ -369,6 +378,15 @@ class _OutputBlockState extends State<_OutputBlock> {
                     bloc.add(
                       LooperOutputBalanceChanged(_bus, balance: v * 2 - 1),
                     );
+                  },
+                  // The slider may report it after this block closed.
+                  onChangeCancel: () {
+                    if (!mounted) return;
+                    setState(() {
+                      _dragBalance = null;
+                      _balanceBase = null;
+                      _balanceCancelled = false;
+                    });
                   },
                   onDoubleTap: () {
                     setState(() {

@@ -160,6 +160,22 @@ void main() {
       expect(focused(SetupDestination.pedals), isTrue);
     });
 
+    testWidgets('a press of the encoder opens the tile it is on', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      // Back from Loop to the first tile.
+      FocusManager.instance.primaryFocus!.previousFocus();
+      await tester.pump();
+      Actions.maybeInvoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const ActivateIntent(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHomePage), findsNothing);
+      expect(find.byType(AppearancePage), findsOneWidget);
+    });
+
     testWidgets('the band has no Power; the hint ends at the right edge', (
       tester,
     ) async {
