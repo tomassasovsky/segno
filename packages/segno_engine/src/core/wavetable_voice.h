@@ -214,6 +214,11 @@ void le_wavetable_render(le_wavetable* d, float* left, float* right, int32_t fra
 int32_t le_wavetable_active(const le_wavetable* d);
 int32_t le_wavetable_fading(const le_wavetable* d);
 
+#ifdef LE_NATIVE_TESTS
+extern int le_wavetable_test_no_copy;        /* 1: every voice builds its own wave */
+extern _Atomic int le_wavetable_test_copies; /* waves copied from a sibling */
+#endif
+
 #ifdef __cplusplus
 }
 #endif
