@@ -1085,16 +1085,17 @@ class SessionCubit({
     required bool savedLoops,
   }) {
     final song = _Song(id: id, setlist: setlist, empty: !savedLoops);
-    if (id == state.currentSessionId) {
-      // A session opened as no song is one with its loops.
-      if ((_openedSong?.empty ?? false) == song.empty) {
-        // Its loops go to the folder of the setlist it is played from now.
-        _song = song;
-        return _run(
-          subject: id,
-          () async => const _ActionResult(SessionOutcome.loaded),
-        );
-      }
+    // Only a session open as a song already stays as it is. One opened as no
+    // song opens again, which saves its edits first: once it is a song, its
+    // session changes only by a Save.
+    if (_openedSong case final open?
+        when open.id == id && open.empty == song.empty) {
+      // Its loops go to the folder of the setlist it is played from now.
+      _song = song;
+      return _run(
+        subject: id,
+        () async => const _ActionResult(SessionOutcome.loaded),
+      );
     }
     return _open(id, song: song);
   }

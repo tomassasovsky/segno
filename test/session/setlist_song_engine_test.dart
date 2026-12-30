@@ -412,6 +412,36 @@ void main() {
       expect((await summaryOf(azizam)).trackCount, 2);
     });
 
+    test('the open session with an edited route opens again as a song with its '
+        'saved loops, and the route is saved', () async {
+      await session.open(azizam);
+      expect(
+        looper.setLaneOutput(channel: 0, lane: 0, mask: 1),
+        EngineResult.ok,
+      );
+      engine.pump();
+
+      await open(azizam, savedLoops: true);
+      await open(sapphire);
+      await session.open(azizam);
+
+      expect(looper.state.tracks.first.lanes.first.outputMask, 1);
+      expect(await apart(), isEmpty);
+    });
+
+    test('the open session, cleared and edited, opens again as a song with the '
+        'loops it was saved with', () async {
+      await session.open(azizam);
+      expect(looper.clear(), EngineResult.ok);
+      engine.pump();
+      await until(empty);
+
+      await open(azizam, savedLoops: true);
+
+      expect(session.state.currentSessionId, azizam);
+      expect(looper.state.tracks.first.hasContent, isTrue);
+    });
+
     test('a session opened from the Library after a set is saved to '
         'itself', () async {
       await open(sapphire);
