@@ -98,7 +98,7 @@ render show it. New designs are drawn in artifacts. Penpot is retired
   says `Closes SEG-N` in its body; stacked part PRs that leave work behind say
   `Refs SEG-N`. Do not write `Closes SEG-N` when another open PR already
   closes it. Jira does not close the issue on merge: whoever merges moves it
-  to Done.
+  to Done, or to Needs me when it is `needs-hardware`.
 - Keep the **Active threads** table in `docs/PROGRESS.md` current in your
   branch: add a row when a thread starts, update it when its stage changes,
   and remove it in the PR that closes the issue (or when the work is parked).
@@ -110,16 +110,16 @@ render show it. New designs are drawn in artifacts. Penpot is retired
 ## Verify loop
 
 Run the full suites once, before pushing. While iterating, run only the tests
-for the code you touched (`flutter test <paths>`), and leave the rest to CI,
+for the code you touched (the test tool's `paths`), and leave the rest to CI,
 which runs everything on every push. Do not rerun the full Flutter suite after
 each small fix.
 
 Run these before calling a change done:
 
-- Dart/Flutter tests: run `flutter test` through the absolute path in
-  `docs/PROGRESS.md` "How to build / test". Bare `flutter test` and
-  `dart test` are hook-blocked, and the very_good MCP test tool is broken
-  here.
+- Dart/Flutter tests: use the Very Good CLI MCP `test` tool, with the
+  package's absolute path in `directory` and the files in `paths`. A plugin
+  hook refuses any shell command that contains `flutter test` or `dart test`,
+  by absolute path too.
 - Native engine tests: `bash packages/segno_engine/src/test/run_native_tests.sh`
 - Pedal link contract test, required when anything under `firmware/` or
   `packages/pedal_repository` changes: `bash firmware/test/run_tests.sh`.
@@ -131,9 +131,9 @@ Run these before calling a change done:
   part of `firmware/test/run_tests.sh`.
 - `dart analyze` must be clean.
 - UI changes: delete `test/screenshots/goldens/` (ignored, so no stale PNG
-  survives), render the screenshot suites with
-  `flutter test --tags screenshots --update-goldens test/screenshots` (same
-  absolute `flutter` path), and look at the new PNGs, against the
+  survives), render the screenshot suites with the same `test` tool
+  (`paths: ["test/screenshots"]`, `tags: "screenshots"`,
+  `update_goldens: true`), and look at the new PNGs, against the
   approved artifact when there is one. CI renders them too and uploads the `screenshots` artifact.
 - `bloc lint .` must be clean. It finds no files in a checkout under a folder
   whose name starts with a dot, such as `.claude/worktrees/`: there, leave it
