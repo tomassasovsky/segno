@@ -206,6 +206,21 @@ static int is_note(const le_budget_event* ev) {
   return ev->kind == LE_BUDGET_NOTE || ev->kind == LE_BUDGET_CHORD_NOTE;
 }
 
+static uint32_t key_of(uint32_t origin) { return (origin * 2654435761u) >> 22; }
+
+/* An event comes into the line (`by` 1), or leaves it (-1). */
+static void count_event(le_budget* b, const le_budget_event* ev, int by) {
+  if (!is_note(ev) && ev->kind != LE_BUDGET_PEDAL) return;
+  b->waiting[key_of(ev->origin)] = (uint16_t)(b->waiting[key_of(ev->origin)] + by);
+  if (ev->kind == LE_BUDGET_PEDAL) b->pedals += by;
+}
+
+/* What waits will not happen. */
+static void drop(le_budget* b, le_budget_event* ev) {
+  count_event(b, ev, -1);
+  ev->kind = LE_BUDGET_NONE;
+}
+
 /* The start of a note of load `l` must fit beside what plays, unless the note
  * is one that does not fit even alone. */
 static void reserve_start(block* k, const le_budget_load* l) {
@@ -216,6 +231,7 @@ static void reserve_start(block* k, const le_budget_load* l) {
 static void take(le_engine* e) {
   le_budget* b = e->inst_budget;
   const le_budget_event ev = *line_at(b, 0);
+  count_event(b, &ev, -1);
   b->head = (b->head + 1) % LE_BUDGET_LINE;
   b->count--;
   switch (ev.kind) {
@@ -237,7 +253,7 @@ static void line_put(le_engine* e, int kind, int32_t slot, uint32_t origin, int3
    * order up to the next note. So its release is never lost: it still ends
    * the notes its key plays. */
   if (b->count == LE_BUDGET_LINE) {
-    if (is_note(line_at(b, 0))) line_at(b, 0)->kind = LE_BUDGET_NONE;
+    if (is_note(line_at(b, 0))) drop(b, line_at(b, 0));
     while (b->count > 0 && !is_note(line_at(b, 0))) take(e);
   }
   *line_at(b, b->count++) = (le_budget_event){.origin = origin,
@@ -246,6 +262,7 @@ static void line_put(le_engine* e, int kind, int32_t slot, uint32_t origin, int3
                                               .note = (uint8_t)note,
                                               .velocity = (uint8_t)velocity,
                                               .slot = (int8_t)slot};
+  count_event(b, line_at(b, b->count - 1), 1);
 }
 
 int le_budget_press(le_engine* e, int kind, int32_t slot, uint32_t origin, int32_t note,
@@ -262,28 +279,27 @@ int le_budget_press(le_engine* e, int kind, int32_t slot, uint32_t origin, int32
  * releases, and one turn of a knob would fill the line. */
 int le_budget_release(le_engine* e, int kind, int32_t slot, uint32_t origin) {
   le_budget* b = e->inst_budget;
-  int waits = 0, pedal = 0;
-  for (int32_t i = 0; i < b->count && !waits; ++i) {
+  int waits = 0;
+  /* from the newest, as a key is let go soon after it was pressed */
+  for (int32_t i = b->waiting[key_of(origin)] > 0 ? b->count - 1 : -1; i >= 0 && !waits; --i) {
     const le_budget_event* ev = line_at(b, i);
-    pedal |= ev->kind == LE_BUDGET_PEDAL;
     waits = ev->origin == origin &&
             (kind == LE_BUDGET_NOTE_OFF ? is_note(ev) : ev->kind == LE_BUDGET_PEDAL);
   }
-  if (!waits && kind == LE_BUDGET_NOTE_OFF && pedal) waits = le_inst_held(e, -1, origin);
+  if (!waits && kind == LE_BUDGET_NOTE_OFF && b->pedals > 0) waits = le_inst_held(e, -1, origin);
   if (waits) line_put(e, kind, slot, origin, 0, 0);
   return waits;
 }
 
 int le_budget_held(const le_engine* e, int32_t slot, uint32_t origin) {
   le_budget* b = e->inst_budget;
-  int held = 0;
-  for (int32_t i = 0; i < b->count; ++i) {
+  for (int32_t i = b->waiting[key_of(origin)] > 0 ? b->count - 1 : -1; i >= 0; --i) {
     const le_budget_event* ev = line_at(b, i);
     if (ev->origin != origin) continue;
-    if (is_note(ev) && (slot < 0 || ev->slot == slot)) held = 1;
-    if (ev->kind == LE_BUDGET_NOTE_OFF) held = 0;
+    if (ev->kind == LE_BUDGET_NOTE_OFF) return 0;
+    if (is_note(ev) && (slot < 0 || ev->slot == slot)) return 1;
   }
-  return held;
+  return 0;
 }
 
 void le_budget_forget(le_engine* e, int32_t slot, uint32_t mask, uint32_t value) {
@@ -291,7 +307,7 @@ void le_budget_forget(le_engine* e, int32_t slot, uint32_t mask, uint32_t value)
   for (int32_t i = 0; i < b->count; ++i) {
     le_budget_event* ev = line_at(b, i);
     if (!is_note(ev) && ev->kind != LE_BUDGET_PEDAL) continue;
-    if ((slot < 0 || ev->slot == slot) && (ev->origin & mask) == value) ev->kind = LE_BUDGET_NONE;
+    if ((slot < 0 || ev->slot == slot) && (ev->origin & mask) == value) drop(b, ev);
   }
 }
 
@@ -321,7 +337,7 @@ static float thin_line(le_engine* e, const block* k) {
     const float cost = (float)n * voice_ns(&b->load[load]) * k->frames;
     const int alone = too_dear(k, &b->load[load], n);
     if (alone ? dear > 0 : ns > 0.0f && ns + cost + k->effects + k->start > k->room) {
-      ev->kind = LE_BUDGET_NONE;
+      drop(b, ev);
       continue;
     }
     if (alone) dear = 1;

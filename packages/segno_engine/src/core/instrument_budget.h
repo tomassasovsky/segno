@@ -27,6 +27,7 @@ extern "C" {
 #endif
 
 #define LE_BUDGET_LINE 512
+#define LE_BUDGET_KEYS 1024
 #define LE_BUDGET_WINDOW 16
 /* One note leaves the line for each this many frames... */
 #define LE_BUDGET_START_FRAMES 32
@@ -85,6 +86,10 @@ typedef struct le_budget {
   le_budget_load load[LE_BUDGET_LOADS];
   le_budget_event line[LE_BUDGET_LINE]; /* a ring */
   int32_t head, count;
+  /* The presses in the line, by a hash of their origin, and the pedals
+   * among them. Most messages end nothing that waits, and learn it here. */
+  uint16_t waiting[LE_BUDGET_KEYS];
+  int32_t pedals;
   le_voice_timer timer;
   uint64_t opened; /* when the instrument being timed began */
 } le_budget;
