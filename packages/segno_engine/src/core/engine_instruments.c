@@ -860,10 +860,15 @@ void le_inst_note_on(le_engine* e, int32_t k, uint32_t origin, int32_t note,
   }
 }
 
-/* A note to slot k: at once, or through the line of instrument_budget.h. */
+/* Whether a note, a pedal or a release may wait in the line of
+ * instrument_budget.h: most messages are asked no more than this. */
+static int line_open(const le_engine* e) { return e->inst_budget->room > 0; }
+
+/* A note to slot k: at once, or through the line. */
 static void slot_note_on(le_engine* e, int32_t k, uint32_t origin, int32_t note,
                          int32_t velocity, int chord) {
-  if (!le_budget_press(e, chord ? LE_BUDGET_CHORD_NOTE : LE_BUDGET_NOTE, k, origin,
+  if (!line_open(e) ||
+      !le_budget_press(e, chord ? LE_BUDGET_CHORD_NOTE : LE_BUDGET_NOTE, k, origin,
                        note, velocity)) {
     le_inst_note_on(e, k, origin, note, velocity, chord);
   }
@@ -880,32 +885,38 @@ void le_inst_note_off(le_engine* e, uint32_t origin) {
 }
 
 static void all_note_off(le_engine* e, uint32_t origin) {
-  if (!le_budget_release(e, LE_BUDGET_NOTE_OFF, -1, origin)) le_inst_note_off(e, origin);
+  if (!line_open(e) || !le_budget_release(e, LE_BUDGET_NOTE_OFF, -1, origin)) {
+    le_inst_note_off(e, origin);
+  }
 }
 
 /* A pedal on slot k; let go, k -1 is every slot. */
 void le_inst_pedal(le_engine* e, int32_t k, uint32_t origin, int on) {
   le_synth* s = (le_synth*)e->synth;
-  for (int32_t j = k < 0 ? 0 : k; j < (k < 0 ? LE_MAX_INSTRUMENTS : k + 1); ++j) {
-    void* d = NULL;
-    const le_inst_device* dv = slot_device(e, j, &d);
-    int refused;
-    if (dv == NULL) {
-      refused = le_synth_sustain(s, j, origin, on);
-    } else {
-      refused = dv->sustain(d, origin, on);
-      if (refused && on) s->sustain_refused++; /* one count for every instrument */
+  void* d = NULL;
+  if (k < 0) {
+    le_synth_sustain_off(s, origin); /* passes over slots no pedal holds */
+    for (int j = 0; (e->inst_device_slots >> j) != 0u; ++j) {
+      const le_inst_device* dv = slot_device(e, j, &d);
+      if (dv != NULL) dv->sustain(d, origin, 0);
     }
-    if (refused && on) {
-      atomic_store_explicit(&e->a_inst_sustain_refused, s->sustain_refused,
-                            memory_order_relaxed);
-    }
+    return;
   }
+  const le_inst_device* dv = slot_device(e, k, &d);
+  if (dv == NULL) {
+    if (le_synth_sustain(s, k, origin, on) == 0) return;
+  } else {
+    if (dv->sustain(d, origin, on) == 0) return;
+    s->sustain_refused++; /* one count for every instrument */
+  }
+  atomic_store_explicit(&e->a_inst_sustain_refused, s->sustain_refused,
+                        memory_order_relaxed);
 }
 
 static void slot_sustain(le_engine* e, int32_t k, uint32_t origin, int on) {
-  const int waits = on ? le_budget_press(e, LE_BUDGET_PEDAL, k, origin, 0, 0)
-                       : le_budget_release(e, LE_BUDGET_PEDAL_OFF, k, origin);
+  const int waits = line_open(e) &&
+                    (on ? le_budget_press(e, LE_BUDGET_PEDAL, k, origin, 0, 0)
+                        : le_budget_release(e, LE_BUDGET_PEDAL_OFF, k, origin));
   if (!waits) le_inst_pedal(e, k, origin, on);
 }
 
@@ -947,7 +958,7 @@ int le_inst_held(le_engine* e, int32_t k, uint32_t origin) {
 
 /* The same, or waits to sound. */
 static int slot_held(le_engine* e, int32_t k, uint32_t origin) {
-  return le_budget_held(e, k, origin) || le_inst_held(e, k, origin);
+  return (line_open(e) && le_budget_held(e, k, origin)) || le_inst_held(e, k, origin);
 }
 
 /* Every device instance of slot k stops (its voices fade). */
