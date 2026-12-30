@@ -43,9 +43,9 @@ static inline int32_t le_take_cap(le_engine* e, int32_t ch) {
  * the next overdub can always be undone. */
 int64_t le_take_step_bytes(le_engine* e);
 
-/* Makes room for [bytes] that no take and no edit writes (a sound of an
- * instrument, a render). The last edit can still be undone. LE_OK,
- * LE_ERR_NOT_READY or LE_ERR_CAPACITY, as le_mem_ask. */
+/* Makes room for [bytes] that no take and no edit writes (a render). The last
+ * edit can still be undone. LE_OK, LE_ERR_NOT_READY or LE_ERR_CAPACITY, as
+ * le_mem_ask. */
 int32_t le_take_room(le_engine* e, int64_t bytes);
 
 /* Makes room for an edit of [ch] that writes [bytes] and leaves it a loop of

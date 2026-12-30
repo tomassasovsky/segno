@@ -8528,8 +8528,8 @@ typedef struct le_inst_fx_sound {
  * the effects before. Reset by configure, as the slot's instrument is.
  * Allocates, so never from the audio thread; from one thread at a time.
  * Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
- * value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
- * or LE_ERR_NOT_RUNNING before configure. */
+ * value: nothing changed), LE_ERR_CAPACITY (out of memory: the slot has none
+ * then) or LE_ERR_NOT_RUNNING before configure. */
 LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t slot,
                                                    const int32_t* effects, int32_t count,
                                                    const float* values,

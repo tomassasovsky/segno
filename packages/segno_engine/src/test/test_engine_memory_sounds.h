@@ -29,6 +29,12 @@ static int32_t snd_effects(le_engine* e, int32_t slot) {
   return le_engine_set_instrument_effects(e, slot, &kSndGrain, 1, NULL, NULL);
 }
 
+/* A smaller sound: less than a step. */
+static int32_t snd_small(le_engine* e, int32_t slot) {
+  const int32_t phaser = LE_INST_FX_PHASER;
+  return le_engine_set_instrument_effects(e, slot, &phaser, 1, NULL, NULL);
+}
+
 /* How many slots get their effects before one is refused. */
 static int snd_fit(le_engine* e) {
   int n = 0;
@@ -196,6 +202,9 @@ static void test_sounds_and_the_newest_step(void) {
   g_mem_budget += 1000;
   CHECK(le_mem_ask(e, -1, 1000, step, 0, LE_MEM_LAP) == LE_OK);
   CHECK(le_mem_ask(e, -1, 1000, 0, step, LE_MEM_LAP) == LE_ERR_CAPACITY);
+  CHECK(le_engine_set_track_volume(e, 0, .5f) == LE_OK);
+  CHECK(!le_mem_ask_sound(e, 2000, 1000)); /* nor while a command waits */
+  mem_rig_run(e, 0.0f, 1024, NULL);
   CHECK(le_mem_ask(e, -1, 1000, step, step, LE_MEM_OVERDUB) == LE_ERR_CAPACITY);
   CHECK(e->tracks[1].undo_count == 1);
   CHECK(le_mem_ask(e, -1, 1000, 0, step, LE_MEM_OVERDUB) == LE_OK);
@@ -203,41 +212,114 @@ static void test_sounds_and_the_newest_step(void) {
   mem_rig_close(e);
 }
 
+/* So a take ends before the sounds' room although a longer one was cleared last,
+ * and Undo still brings that one back. An edit that has too little without it
+ * takes it, rather than leave it in the sounds' room. */
+static void test_sounds_and_a_cleared_take(void) {
+  printf("test_sounds_and_a_cleared_take\n");
+  le_engine* e = snd_take_rig(7.5);
+  const int64_t strip = snd_strip_bytes(TAKE_RATE);
+  for (int c = 0; c < 2; ++c) { /* a short loop that plays on, and that take */
+    CHECK(le_engine_record(e, c) == LE_OK);
+    take_run(e, 0, c ? (int)(7.9 * (double)strip / 4) : TAKE_RATE, -1);
+    CHECK(le_engine_record(e, c) == LE_OK);
+    take_run(e, -1, 2 * TAKE_RATE, -1);
+  }
+  CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
+  take_run(e, -1, 2 * TAKE_RATE, -1);
+  mem_fill(e);
+  g_mem_budget += le_test_mem_sounds + 26 * strip / 5 - le_mem_free(e);
+  const int32_t len = snd_take(e, 2);
+  /* what is kept ready for an overdub, 64 MB at most, is not left out */
+  g_mem_budget += (int64_t)e->spares[2][0].standby_cap * 4;
+  CHECK(snd_fit(e) == 7);
+  CHECK(e->tracks[1].undo_count == 1);
+
+  uint64_t request;
+  g_mem_budget += (int64_t)len * 4 + 1000 - le_mem_free(e);
+  CHECK(le_engine_edit_length(e, 2, LE_LENGTH_FIRST_HALF, &request) == LE_OK);
+  CHECK(e->tracks[1].undo_count == 0);
+  snd_close(e);
+}
+
+/* [n] overdubs of [frames] on [ch] that are undone, and one that stays. It ends
+ * their Redo, so nothing uses the buffers they were given any more. Each starts
+ * early in the loop, and ends in it when it is short. */
+static void snd_overdub(le_engine* e, int32_t ch, int n, int frames) {
+  for (int k = 0; k <= n; ++k) {
+    for (int u = 0; k == n && u < n; ++u) {
+      CHECK(le_engine_undo(e, ch) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+    }
+    while (load_i32(&e->tracks[ch].a_play_pos) > MEM_LOOP / 2) {
+      mem_rig_run(e, 0.0f, 256, NULL);
+    }
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    mem_rig_run(e, .01f, frames, NULL);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    mem_rig_run(e, 0.0f, frames, NULL);
+  }
+  CHECK(e->tracks[ch].undo_count == 1 && e->tracks[ch].redo_count == 0);
+}
+
+/* As ask_rig(1) with nothing free, and buffers that no step uses any more. */
+static le_engine* snd_left_over(void) {
+  le_engine* e = ask_rig(0);
+  snd_overdub(e, 1, 6, ASK_DUB);
+  le_test_mem_available_hook = snd_avail;
+  mem_fill(e);
+  g_mem_budget -= le_mem_free(e); /* nothing is free */
+  return e;
+}
+
+/* A loop that gets longer gives up what it needs itself. The room for sounds
+ * may stay full of old steps until a sound needs it, and buffers that no step
+ * uses are room before any step is. */
+static void test_sounds_room_may_hold_old_steps(void) {
+  printf("test_sounds_room_may_hold_old_steps\n");
+  for (int left_over = 0; left_over < 2; ++left_over) {
+    le_engine* e = left_over ? snd_left_over() : ask_rig(6);
+    if (!left_over) ask_full(e);
+    le_test_mem_sounds = 3 * (int64_t)ASK_LEN * 4;
+    CHECK(ask_do(e, ASK_DOUBLE, 0) == LE_OK);
+    CHECK(e->steps_dropped == (left_over ? 0 : 2));
+    snd_close(e);
+  }
+}
+
 /* A track keeps the spare lap of its last overdub, and nothing takes that back.
  * So with the memory full of loops an overdub goes without one, and the room for
- * the sounds is still there after it. Undo takes the last overdub away all the
- * same. */
+ * the sounds is still there after it. A buffer that overdubs before it left over
+ * is no spare then either. Undo takes the last overdub away all the same. */
 static void test_sounds_and_the_spares_of_overdubs(void) {
   printf("test_sounds_and_the_spares_of_overdubs\n");
   enum { LOOPS = 4, LEN = MEM_LOOP };
   static float before[LEN], after[LEN];
-  le_test_mem_sounds = snd_strip_bytes(MEM_RATE) + LEN * 4;
-  le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
-  le_test_mem_available_hook = snd_avail;
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
-  for (int c = 0; c < LOOPS; ++c) {
-    CHECK(le_engine_record(e, c) == LE_OK);
-    mem_rig_run(e, .1f, LEN, NULL);
-    CHECK(le_engine_record(e, c) == LE_OK);
-    mem_rig_run(e, 0.0f, 4096, NULL);
+  for (int undone = 0; undone <= 2; undone += 2) {
+    le_test_mem_sounds = snd_strip_bytes(MEM_RATE) + LEN * 4;
+    le_engine* e = mem_rig(MEM_PLENTY, 4 * LEN, 0);
+    le_test_mem_available_hook = snd_avail;
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    for (int c = 0; c < LOOPS; ++c) {
+      CHECK(le_engine_record(e, c) == LE_OK);
+      mem_rig_run(e, .1f, LEN, NULL);
+      CHECK(le_engine_record(e, c) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+    }
+    CHECK(le_engine_export_track(e, LOOPS - 1, before, LEN) == LEN);
+    snd_full_of_loops(e);
+    for (int c = 0; c < LOOPS; ++c) {
+      snd_overdub(e, c, undone, undone ? ASK_DUB : LEN);
+    }
+    CHECK(snd_fit(e) == 1);
+    CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
+    CHECK(memcmp(before, after, sizeof(after)) != 0);
+    CHECK(le_engine_undo(e, LOOPS - 1) == LE_OK);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
+    CHECK(memcmp(before, after, sizeof(after)) == 0);
+    snd_close(e);
   }
-  CHECK(le_engine_export_track(e, LOOPS - 1, before, LEN) == LEN);
-  snd_full_of_loops(e);
-  for (int c = 0; c < LOOPS; ++c) {
-    CHECK(le_engine_record(e, c) == LE_OK);
-    mem_rig_run(e, .01f, LEN, NULL);
-    CHECK(le_engine_record(e, c) == LE_OK);
-    mem_rig_run(e, 0.0f, LEN, NULL);
-    CHECK(e->tracks[c].undo_count == 1);
-  }
-  CHECK(snd_fit(e) == 1);
-  CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
-  CHECK(memcmp(before, after, sizeof(after)) != 0);
-  CHECK(le_engine_undo(e, LOOPS - 1) == LE_OK);
-  mem_rig_run(e, 0.0f, 1024, NULL);
-  CHECK(le_engine_export_track(e, LOOPS - 1, after, LEN) == LEN);
-  CHECK(memcmp(before, after, sizeof(after)) == 0);
-  snd_close(e);
 }
 
 /* With the memory full of loops alone, what makes a loop larger is refused as a
@@ -279,7 +361,13 @@ static void test_sounds_and_files(void) {
   snd_close(e);
 }
 
-typedef enum { SND_CLEARING, SND_OPENING, SND_DUBBING, SND_BUSY_CASES } snd_busy;
+typedef enum {
+  SND_CLEARING,
+  SND_OPENING,
+  SND_DUBBING,
+  SND_DUBBED, /* and control has not heard that it ended */
+  SND_BUSY_CASES
+} snd_busy;
 
 /* What cannot go right now, while a Clear, an Open or an overdub is under way,
  * does not refuse a sound: that comes out of the reserve, half of which stays.
@@ -289,9 +377,9 @@ static void test_sounds_while_no_step_can_go(void) {
   for (int busy = 0; busy < SND_BUSY_CASES; ++busy) {
     for (int out = 0; out < 2; ++out) {
       const int more = busy == SND_CLEARING && !out;
-      le_engine* e = ask_rig(busy == SND_DUBBING ? 0 : more ? SND_STEPS : 1);
+      le_engine* e = ask_rig(busy >= SND_DUBBING ? 0 : more ? SND_STEPS : 1);
       le_test_mem_available_hook = snd_avail;
-      if (busy == SND_DUBBING) {
+      if (busy >= SND_DUBBING) {
         CHECK(le_engine_record(e, 1) == LE_OK);
         mem_rig_run(e, .01f, 3 * ASK_LEN / 2, NULL);
         CHECK(!le_mem_make_room(e, -1, 2 * MEM_PLENTY, LE_MEM_LAP));
@@ -304,6 +392,13 @@ static void test_sounds_while_no_step_can_go(void) {
       } else if (busy == SND_OPENING) {
         const float pcm[256] = {.1f};
         CHECK(le_engine_import_layer(e, 2, 0, 0, pcm, 256) == LE_OK);
+      } else if (busy == SND_DUBBED) {
+        const float in[256] = {0};
+        float played[512];
+        CHECK(le_engine_record(e, 1) == LE_OK);
+        while (load_i32(&e->tracks[1].a_layer_in_flight)) {
+          le_engine_process(e, played, in, 256);
+        }
       }
       const int64_t strip = snd_strip_bytes(MEM_RATE);
       if (out) g_mem_budget -= LE_MEM_RESERVE_BYTES / 2 - strip / 2;
@@ -316,9 +411,7 @@ static void test_sounds_while_no_step_can_go(void) {
       if (more) {
         CHECK(le_mem_free(e) < 0);
         mem_rig_run(e, 0.0f, 2048, NULL);
-        const int32_t phaser = LE_INST_FX_PHASER;
-        CHECK(le_engine_set_instrument_effects(e, 1, &phaser, 1, NULL, NULL) ==
-              LE_OK);
+        CHECK(snd_small(e, 1) == LE_OK);
         CHECK(e->steps_dropped > 0 && le_mem_free(e) >= 0);
       }
       snd_close(e);
@@ -326,8 +419,40 @@ static void test_sounds_while_no_step_can_go(void) {
   }
 }
 
+/* A command on its way holds up what else could go: buffers that no step uses,
+ * and the step of a cleared loop. The reserve lends a sound that much. But most
+ * commands move a fader, and with nothing to give back a sound is refused as it
+ * is without one. */
+static void test_sounds_and_commands_on_their_way(void) {
+  printf("test_sounds_and_commands_on_their_way\n");
+  for (int cleared = 0; cleared < 2; ++cleared) {
+    le_engine* e = cleared ? ask_rig(0) : snd_left_over();
+    if (cleared) {
+      CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+      mem_rig_run(e, 0.0f, 4096, NULL);
+      snd_overdub(e, 1, 0, ASK_DUB); /* the newest step, which stays */
+      ask_full(e);
+      le_test_mem_available_hook = snd_avail;
+    }
+    CHECK(le_engine_set_track_volume(e, 1, .5f) == LE_OK);
+    CHECK(snd_small(e, 0) == LE_OK);
+    CHECK(le_mem_free(e) < 0 && e->steps_dropped == 0);
+    mem_rig_run(e, 0.0f, 1024, NULL);
+    CHECK(snd_small(e, 1) == LE_OK);
+    CHECK(le_mem_free(e) >= 0 && e->steps_dropped == (uint64_t)cleared);
+
+    CHECK(!le_mem_make_room(e, -1, 2 * MEM_PLENTY, LE_MEM_LAP));
+    g_mem_budget -= le_mem_free(e); /* and now the loops alone */
+    CHECK(le_engine_set_track_volume(e, 1, .6f) == LE_OK);
+    CHECK(snd_small(e, 2) == LE_ERR_CAPACITY);
+    snd_close(e);
+  }
+}
+
 /* The effects a slot is through with are given back before others are asked for,
- * and with the next poll in any case. Taking effects off always works. */
+ * and with the next poll in any case, also two at once. While they play, others
+ * may not fit beside them: then the slot plays without any, and they do the next
+ * time. Taking effects off always works. */
 static void test_sounds_replaced_effects_go(void) {
   printf("test_sounds_replaced_effects_go\n");
   le_engine* e = ask_rig(0);
@@ -338,15 +463,36 @@ static void test_sounds_replaced_effects_go(void) {
     CHECK(snd_effects(e, 0) == LE_OK);
     mem_rig_run(e, 0.0f, 8192, NULL); /* the ones before fade out */
   }
-  CHECK(atomic_load(&e->inst_fx[0].retired) != NULL);
+  g_mem_budget += snd_strip_bytes(MEM_RATE);
+  le_fx_strip* old[2] = {e->inst_fx[0].current, NULL};
+  CHECK(snd_effects(e, 0) == LE_OK);
+  old[1] = e->inst_fx[0].current;
+  mem_rig_run(e, 0.0f, 32, NULL); /* the first is fading out */
+  CHECK(snd_effects(e, 0) == LE_OK);
+  mem_rig_run(e, 0.0f, 8192, NULL);
+  CHECK(atomic_load(&e->inst_fx[0].retired) == old[1]);
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
   CHECK(atomic_load(&e->inst_fx[0].retired) == NULL);
+#if !LE_RT_ALLOC_USES_HEAP
+  for (int k = 0; k < 2; ++k) {
+    size_t pages;
+    CHECK(meld_resident(old[k], 1, &pages) != pages);
+  }
+#endif
+
+  /* room for one, and for the empty strip in between */
+  g_mem_budget -= 2 * snd_strip_bytes(MEM_RATE) - 1000;
+  CHECK(snd_effects(e, 0) == LE_ERR_CAPACITY);
+  mem_rig_run(e, 0.0f, 8192, NULL);
+  CHECK(!le_fx_slot_live(&e->inst_fx[0]));
+  CHECK(snd_effects(e, 0) == LE_OK);
 
   const le_inst_chain c = ins_chain(-1, LE_INST_DEVICE_DRIFT);
+  g_mem_budget += MEM_PLENTY;
   CHECK(le_engine_begin_instrument_rack(e, 2) == LE_OK);
   CHECK(le_engine_add_rack_chain(e, 2, &c, NULL) == 0);
-  g_mem_budget -= LE_MEM_RESERVE_BYTES;
+  g_mem_budget -= MEM_PLENTY + LE_MEM_RESERVE_BYTES;
   CHECK(snd_effects(e, 0) == LE_ERR_CAPACITY);
   CHECK(le_engine_set_instrument_effects(e, 0, NULL, 0, NULL, NULL) == LE_OK);
   CHECK(le_engine_set_rack_chain_effects(e, 2, 0, NULL, 0, NULL, NULL) == LE_OK);
@@ -433,10 +579,13 @@ static void run_memory_sound_tests(void) {
   test_sounds_give_up_the_oldest_steps();
   test_sounds_have_their_room();
   test_sounds_and_the_newest_step();
+  test_sounds_and_a_cleared_take();
+  test_sounds_room_may_hold_old_steps();
   test_sounds_and_the_spares_of_overdubs();
   test_sounds_room_and_other_requests();
   test_sounds_and_files();
   test_sounds_while_no_step_can_go();
+  test_sounds_and_commands_on_their_way();
   test_sounds_replaced_effects_go();
   test_sounds_callback_allocates_nothing();
 }

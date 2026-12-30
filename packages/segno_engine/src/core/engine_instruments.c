@@ -37,7 +37,7 @@
 #include <string.h>
 
 #include "engine_core.h"
-#include "engine_memory.h" /* le_mem_free */
+#include "engine_memory.h" /* le_mem_ask_sound */
 #include "engine_take.h"
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
@@ -433,17 +433,11 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
   return LE_OK;
 }
 
-/* Whether the memory has room for `bytes` of a sound. Old Undo steps go for it.
- * What cannot go right now, while an Undo, a Clear, an Open or an overdub is
- * under way, comes out of the reserve, half of which stays. Whatever asks or
- * records next gives it back. */
+/* Whether the memory has room for `bytes` of a sound. The effects and racks that
+ * were replaced go for it, then old Undo steps. */
 static int sound_fits(le_engine* e, int64_t bytes) {
-  le_instruments_collect(e); /* what sounds replaced goes before any step */
-  int fits = le_take_room(e, bytes) != LE_ERR_CAPACITY;
-  for (int32_t c = 0; c < e->track_count; ++c) {
-    fits |= load_i32(&e->tracks[c].a_layer_in_flight);
-  }
-  return fits && le_mem_free(e) >= bytes - LE_MEM_RESERVE_BYTES / 2;
+  le_instruments_collect(e);
+  return le_mem_ask_sound(e, bytes, le_take_step_bytes(e));
 }
 
 /* Whether it has room for a strip of these effects. None at all always fit, and
@@ -461,9 +455,16 @@ LE_EXPORT int32_t le_engine_set_instrument_effects(le_engine* engine, int32_t sl
                                                    const le_inst_fx_sound* sounds) {
   if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return LE_ERR_INVALID;
   if (!configured(engine)) return LE_ERR_NOT_RUNNING;
-  if (!effects_fit(engine, effects, count, values, sounds)) return LE_ERR_CAPACITY;
-  return le_fx_slot_set(&engine->inst_fx[slot], engine->inst_dev_rate, effects, count, values,
-                        sounds);
+  le_fx_slot* s = &engine->inst_fx[slot];
+  int32_t result = LE_ERR_CAPACITY;
+  if (effects_fit(engine, effects, count, values, sounds)) {
+    result = le_fx_slot_set(s, engine->inst_dev_rate, effects, count, values, sounds);
+  }
+  /* the slot plays on without any, not through those of the sound before */
+  if (result == LE_ERR_CAPACITY) {
+    (void)le_fx_slot_set(s, engine->inst_dev_rate, NULL, 0, NULL, NULL);
+  }
+  return result;
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_effect_params(le_engine* engine, int32_t slot,

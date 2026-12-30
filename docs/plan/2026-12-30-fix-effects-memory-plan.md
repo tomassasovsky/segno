@@ -233,12 +233,28 @@ minutes, and SEG-328 shortened the memory tests to stay under it.
   A long take that was cleared last could otherwise hold all of that room.
 - **During an overdub** a sound takes what is missing out of the app's 1 GB, as
   it does during a Clear.
+- **A sound takes only what will come back.** Every command on its way to the
+  audio thread holds up dropping a step for a moment, also that of a fader. With
+  the memory full of loops alone, nothing comes back after it. So outside of the
+  moments named above, a sound takes from the app's 1 GB only when the steps and
+  the buffers that wait for a command are enough to give it back.
+- **A slot whose new effects are refused plays without any.** It used to keep
+  those of the sound before it, and their memory. Without them the next try
+  often fits.
 - **Taking all effects off** never asks, so it always works.
 
 ## Limits that remain
 
 - With the memory full of loops alone, more than 1 GB of new sounds is refused.
-  The slot then stays silent, as it does for a refused sample today.
+  The slot then stays silent, as it does for a refused sample today, or plays
+  without its effects.
+- **A sound asks piece by piece:** each sample, each chain and its effects, and
+  the slot's effects. When a later piece is refused, the Undo steps that went for
+  the ones before it are gone. That is so for the samples today.
+- **The app sends a refused sound again** with every snapshot, 60 times a second,
+  and copies its samples each time. It does that today. It is SEG-345.
+- The buffers that are kept ready for the next overdub, 64 MB at most, may lie in
+  the 1 GB for sounds.
 - **Samples take far more than they should.** Every zone of a sampled preset holds
   a copy of its whole file. Eight of the presets need 1 to 3.9 GB for files of 24
   to 62 MB. They ask for it, so the app is safe, but they cost most of the Undo

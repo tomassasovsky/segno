@@ -98,6 +98,11 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who);
 int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
                    int64_t sounds, le_mem_who who);
 
+/* The same for a sound of an instrument, on no track. What would make it fit and
+ * cannot go yet comes out of the reserve, half of which stays: whatever asks or
+ * records next gives that back. Returns whether the bytes fit. */
+int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep);
+
 /* The same for a copy that is made in the middle of an edit of [ch] and is soon
  * gone again (what a performance recording keeps): nothing on [ch] goes, nor
  * the step that Undo or Redo reaches next on any track. */

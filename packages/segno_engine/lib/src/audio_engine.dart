@@ -2142,7 +2142,7 @@ abstract interface class InstrumentHost {
   /// [EngineResult.invalid] for more than [kInstrumentEffectsMax] effects, a
   /// wrong count of values, a NaN or a sound the effect cannot take (nothing
   /// changed);
-  /// [EngineResult.capacity] when memory runs out;
+  /// [EngineResult.capacity] when memory runs out (the slot then has none);
   /// [EngineResult.notRunning] before the engine is configured.
   EngineResult setInstrumentEffects({
     required int slot,
