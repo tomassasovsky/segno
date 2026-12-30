@@ -81,6 +81,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
+import '../../helpers/text_fit.dart';
 import 'foot_alignment.dart';
 
 class _MockTempoSettings extends Mock implements TempoSettings;
@@ -8068,6 +8069,9 @@ void main() {
     group('after an external press', () {
       late StreamController<ExternalFeedback> feedback;
 
+      // Whether the name fits is measured, so in the faces the console uses.
+      setUpAll(loadBundledFonts);
+
       setUp(() {
         instruments = stageMenuInstruments([
           played('Bass', 0),
@@ -8124,14 +8128,27 @@ void main() {
           )
           .opacity;
 
-      const recording = PerformanceRecorderArmed(
-        elapsed: Duration(minutes: 3, seconds: 42),
-        overrun: false,
+      const countIn = LooperState(
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          countingIn: true,
+          countInBeatsLeft: 3,
+        ),
+        tracks: [Track()],
       );
 
-      // The backing pill beside the centre: with the REC timer too, the
-      // instrument's button has no room.
-      void showBacking() {
+      // The backing pill and the REC timer beside the centre: with a count-in
+      // too, the instrument's button has no room.
+      void fillBand() {
+        whenListen(
+          performanceRecorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: const PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3, seconds: 42),
+            overrun: false,
+          ),
+        );
         backing = stageBacking(
           const BackingCubitState(
             backing: BackingState(
@@ -8245,12 +8262,8 @@ void main() {
 
       testWidgets('gives way to the words where the band has no room for its '
           'name', (tester) async {
-        showBacking();
-        whenListen(
-          performanceRecorder,
-          const Stream<PerformanceRecorderState>.empty(),
-          initialState: recording,
-        );
+        fillBand();
+        seed(countIn);
         await pumpListening(tester);
         expect(key('stage_keyboard_button'), findsNothing);
 
@@ -8263,21 +8276,18 @@ void main() {
 
       testWidgets('gives way to the words where the band filled up during an '
           'earlier message', (tester) async {
-        showBacking();
-        final states = StreamController<PerformanceRecorderState>();
+        fillBand();
+        seed(const LooperState(tracks: [Track()]));
+        final states = StreamController<LooperState>();
         addTearDown(states.close);
-        whenListen(
-          performanceRecorder,
-          states.stream,
-          initialState: const PerformanceRecorderIdle(),
-        );
+        whenListen(bloc, states.stream, initialState: bloc.state);
         await pumpListening(tester);
         expect(key('stage_keyboard_button'), findsOneWidget);
         await report(
           tester,
           ExternalFeedback(values: {const MasterGainTarget(): 0.5}),
         );
-        states.add(recording);
+        states.add(countIn);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
 
