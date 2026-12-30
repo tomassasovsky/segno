@@ -43,7 +43,7 @@ they change when the board's columns change.
 
 Agents pick work from the active sprint first. An issue goes to **Needs me**
 the moment its gate is reached: the plan is committed (`needs-plan-approval`),
-the PR is ready to merge (`needs-merge`), or the build is green and waits for a
+the screen is ready for the owner to look at (`needs-merge`), or the build is green and waits for a
 check on the console (`needs-hardware`).
 
 ## The pipeline (agent stages)
@@ -83,16 +83,20 @@ Decide it with three questions, in order:
    (device-gated: "green in CI" ≠ "works"). Park until on-hardware.
 2. **Does it need a judgment the owner owns?** Direction/product/architecture/
    licensing → `needs-plan-approval` (stop after the plan; the owner approves
-   direction). Taste on the *result* (UX/visual) → `needs-merge`.
-3. **Reversible + narrow blast radius?** No (irreversible/outward/wide) →
-   `needs-merge`. Yes → `agent-merges`.
+   direction).
+3. **Does it show the owner a screen they have not approved?** A new or changed
+   screen that the owner has neither approved as an artifact nor seen built →
+   `needs-merge`. Anything else → `agent-merges`.
 
 | Label                  | Agent does                              | Owner touches it        |
 |------------------------|-----------------------------------------|-------------------------|
 | `agent-merges`         | brainstorm → build → green → **merge**   | never (audit after)     |
-| `needs-merge`          | build → green → stop                     | merges                  |
-| `needs-plan-approval`  | brainstorm → plan → stop                 | approves direction      |
-| `needs-hardware`       | build → green in CI, but can't prove it  | validates on hardware   |
+| `needs-merge`          | build → green → show it → **merge** on the owner's yes | looks at the screen |
+| `needs-plan-approval`  | brainstorm → plan → stop; once approved, build → green → **merge** | approves direction |
+| `needs-hardware`       | build → green → **merge**; the issue stays open | validates on hardware |
+
+An issue labelled `needs-merge` that has no screen for the owner to look at is
+relabelled `agent-merges`.
 
 Areas are labels too: `area-console`, `area-engine`, `area-fx`, `area-pedal`,
 `area-appliance`, `area-enclosure`, `area-design`, `area-session`,
@@ -149,18 +153,20 @@ How the review runs:
 - After running `/code-review` on a PR: set `review:clean` when no correctness
   findings remain (or leave `pending` and report them). List the cleanup
   findings under "Follow-ups" in the PR body. If `ci:green` too, add
-  `ready-to-merge`, and move the issue to Needs me unless it is
-  `agent-merges`.
+  `ready-to-merge` and merge it ("Who merges" below). For `needs-merge`, move
+  the issue to Needs me and wait for the owner's yes first.
 - Finished a part of an Epic? Move that Task to Done.
 - Merged? Move the issue to Done and comment the merge
-  commit on it.
+  commit on it. A `needs-hardware` issue goes to Needs me instead, until it is
+  checked on the console.
 
-## Auto-merge (ON)
+## Who merges
 
-Agents **merge `agent-merges` PRs** with `gh pr merge --squash` the moment they
-reach `ready-to-merge` (CI green AND no correctness findings from
-`/code-review`), then move the issue to Done. No owner click for that class.
-Everything else still ends on the owner's merge — those labels *mean* "the
-owner owns this call" (taste, blast radius, direction).
+The agent merges, with `gh pr merge --squash`, once the PR is
+`ready-to-merge` (CI green on its head commit and no correctness findings from
+`/code-review`). It then says so in one line. The owner does not merge.
 
-To pause auto-merge on a specific issue, relabel it `needs-merge`.
+One kind of PR waits first: `needs-merge`, a screen the owner has not approved.
+Show it to them, and merge on their yes.
+
+To hold any other PR, the owner says so.
