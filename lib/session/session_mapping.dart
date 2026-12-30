@@ -217,6 +217,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
             },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
+              layer: i.midi.layer,
               deviceId: i.midi.deviceId,
               channel: i.midi.channel,
               low: i.midi.low,
@@ -270,6 +271,7 @@ InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
             },
             midi: MidiNoteInput(
               enabled: i.midi.enabled,
+              layer: i.midi.layer,
               deviceId: i.midi.deviceId,
               channel: i.midi.channel,
               low: i.midi.low,

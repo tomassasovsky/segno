@@ -27,6 +27,7 @@ void main() {
         instrument('none', 2, const MidiNoteInput(enabled: true)),
       ]),
       const {'kb': 0},
+      chosenId: 'off',
     );
     expect(result.routes, hasLength(kMaxInstruments));
     expect(result.routes, everyElement(InstrumentRoute.disabled));
@@ -44,13 +45,19 @@ void main() {
         instrument(
           'drums',
           3,
-          const MidiNoteInput(enabled: true, deviceId: 'kb', channel: 10),
+          const MidiNoteInput(
+            enabled: true,
+            layer: true,
+            deviceId: 'kb',
+            channel: 10,
+          ),
         ),
         instrument(
           'bass',
           5,
           const MidiNoteInput(
             enabled: true,
+            layer: true,
             deviceId: 'pads',
             low: 24,
             high: 47,
@@ -58,6 +65,7 @@ void main() {
         ),
       ]),
       const {'kb': 2, 'pads': 6},
+      chosenId: 'keys',
     );
     expect(
       result.routes[0],
@@ -72,6 +80,24 @@ void main() {
       const InstrumentRoute(midiEnabled: true, port: 6, low: 24, high: 47),
     );
     expect(result.routes[1], InstrumentRoute.disabled);
+  });
+
+  test('only the chosen instrument and the layers play; the others rest', () {
+    const input = MidiNoteInput(enabled: true, deviceId: 'kb');
+    final routes = compileRoutes(
+      copyOf([
+        instrument('bass', 0, input),
+        instrument('lead', 1, input),
+        instrument('pads', 2, input.copyWith(layer: true)),
+        instrument('off', 3, const MidiNoteInput(deviceId: 'kb')),
+      ]),
+      const {'kb': 0},
+      chosenId: 'lead',
+    ).routes;
+    expect(
+      [for (final r in routes.take(4)) (r.midiEnabled, r.resting)],
+      [(true, true), (true, false), (true, false), (false, false)],
+    );
   });
 
   test('carries remaps on the device port', () {
@@ -100,6 +126,7 @@ void main() {
         ),
       ]),
       const {'kb': 4},
+      chosenId: 'pads',
     );
     expect(result.routes[0].remaps, const [
       InstrumentRemap(
@@ -140,6 +167,7 @@ void main() {
         ),
       ]),
       const {'kb': 0},
+      chosenId: 'big',
     );
     expect(result.routes[0].remaps, hasLength(kMaxInstrumentRemaps));
     expect(result.routes[0].remaps.first.notes, hasLength(kMaxRemapNotes));
@@ -159,6 +187,7 @@ void main() {
         ),
       ]),
       const {'kb': 0},
+      chosenId: 'bad',
     );
     expect(result.routes[2], InstrumentRoute.disabled);
     expect(result.problems, const [

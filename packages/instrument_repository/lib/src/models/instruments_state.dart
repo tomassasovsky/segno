@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/src/models/instrument.dart';
 import 'package:instrument_repository/src/models/sound.dart';
 import 'package:instrument_repository/src/models/working_copy.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
@@ -9,6 +10,7 @@ class InstrumentsState extends Equatable {
   /// Creates an [InstrumentsState].
   const new({
     this.workingCopy = const InstrumentsWorkingCopy(),
+    this.chosenId,
     this.unavailable = const {},
     this.voices = const {},
     this.auditions = const {},
@@ -24,6 +26,33 @@ class InstrumentsState extends Equatable {
 
   /// The definitions the engine is driven from.
   final InstrumentsWorkingCopy workingCopy;
+
+  /// The instrument last chosen for the keyboard, or null for none yet; it
+  /// may be gone since. [chosen] is the one that plays.
+  final String? chosenId;
+
+  /// The instruments the keyboard changes between, in slot order: those a
+  /// MIDI device plays that are not a layer.
+  List<Instrument> get choices => [
+    for (final i in workingCopy.instruments)
+      if (i.midi.enabled && !i.midi.layer) i,
+  ];
+
+  /// The instruments a MIDI device always plays, in slot order.
+  List<Instrument> get layers => [
+    for (final i in workingCopy.instruments)
+      if (i.midi.enabled && i.midi.layer) i,
+  ];
+
+  /// The one of [choices] the keyboard plays: the one last chosen, or the
+  /// first when that is none of them. Null when there are none.
+  Instrument? get chosen {
+    final among = choices;
+    for (final i in among) {
+      if (i.id == chosenId) return i;
+    }
+    return among.firstOrNull;
+  }
 
   /// Instruments whose sound this build does not define: the slot is silent
   /// and the definition, routes and mappings are kept.
@@ -70,6 +99,7 @@ class InstrumentsState extends Equatable {
   /// This state with the named fields replaced.
   InstrumentsState copyWith({
     InstrumentsWorkingCopy? workingCopy,
+    String? Function()? chosenId,
     Set<String>? unavailable,
     Map<String, int>? voices,
     Map<String, Sound>? auditions,
@@ -83,6 +113,7 @@ class InstrumentsState extends Equatable {
     Set<String>? sustained,
   }) => InstrumentsState(
     workingCopy: workingCopy ?? this.workingCopy,
+    chosenId: chosenId != null ? chosenId() : this.chosenId,
     unavailable: unavailable ?? this.unavailable,
     voices: voices ?? this.voices,
     auditions: auditions ?? this.auditions,
@@ -99,6 +130,7 @@ class InstrumentsState extends Equatable {
   @override
   List<Object?> get props => [
     workingCopy,
+    chosenId,
     unavailable,
     voices,
     auditions,

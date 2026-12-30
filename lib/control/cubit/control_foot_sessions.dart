@@ -153,8 +153,18 @@ extension _FootSessionsControl on ControlCubit {
     emit(state.copyWith(footSessions: state.footSessions.previewing(id)));
   }
 
-  /// Asks the session layer to open [id] and waits for the catalogue to
-  /// say how it went ([_onSessionCatalogue]).
+  /// Asks for the next song of the set, or the one before. False while no set
+  /// is played, or while takes are locked.
+  bool _stepSong({required bool next}) {
+    if (state.sessionCatalogue.setlist == null || _takeLocked()) return false;
+    _sessions.setlistCommand(
+      next ? const NextSongCommand() : const PreviousSongCommand(),
+    );
+    return true;
+  }
+
+  /// Asks the session layer to open [id], as a song while a set is played, and
+  /// waits for the catalogue to say how it went ([_onSessionCatalogue]).
   void _openSessionFromFace(String id) {
     emit(
       state.copyWith(
@@ -164,7 +174,11 @@ extension _FootSessionsControl on ControlCubit {
         ),
       ),
     );
-    _sessions.command(OpenSessionCommand(id));
+    if (state.sessionCatalogue.setlist == null) {
+      _sessions.command(OpenSessionCommand(id));
+    } else {
+      _sessions.setlistCommand(GoToSongCommand(id));
+    }
   }
 
   /// Starts the left-to-right fill of [button]'s LEDs for its pending Hold

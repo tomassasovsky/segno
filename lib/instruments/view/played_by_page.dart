@@ -142,6 +142,7 @@ class _MidiInputBlock extends StatelessWidget {
             high: midi.high,
             onTap: () => edit(ControllerKind.midi),
           ),
+          _LayerRow(layer: midi.layer),
           BoardLinkRow(
             key: const Key('instruments_remapping'),
             label: l10n.instrumentsNoteAndPadRemapping,
@@ -178,6 +179,58 @@ class _MidiInputBlock extends StatelessWidget {
                 ),
               ],
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Whether the instrument is a layer: always played, or only while it is the
+/// one the keyboard plays.
+class _LayerRow extends StatelessWidget {
+  const new({required this.layer});
+
+  final bool layer;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final rule = BorderSide(color: context.stagePalette.bandRule, width: 2);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        border: Border(top: rule, bottom: rule),
+      ),
+      child: Row(
+        spacing: 24,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                BoardText(
+                  l10n.instrumentsLayer,
+                  size: 25,
+                  weight: FontWeight.w700,
+                ),
+                BoardText(
+                  layer ? l10n.instrumentsLayerOn : l10n.instrumentsLayerOff,
+                  key: const Key('instruments_layer_help'),
+                  size: 20,
+                  color: context.stagePalette.muted,
+                ),
+              ],
+            ),
+          ),
+          BoardToggle(
+            key: const Key('instruments_layer_toggle'),
+            on: layer,
+            semanticLabel: l10n.instrumentsLayer,
+            onTap: () => unawaited(
+              context.read<InstrumentsCubit>().setLayer(layer: !layer),
+            ),
+          ),
         ],
       ),
     );

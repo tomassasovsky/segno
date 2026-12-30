@@ -151,6 +151,21 @@ void main() {
       ]);
     });
 
+    test('the songs of a set are a group of their own (SEG-309)', () {
+      expect(controlActionsIn(ControlActionGroup.setlist), const [
+        CommandAction(ControlCommand.songNext),
+        CommandAction(ControlCommand.songPrevious),
+      ]);
+      expect(
+        ControlAction.tryParse('song:next'),
+        const CommandAction(ControlCommand.songNext),
+      );
+      expect(
+        ControlAction.tryParse('song:previous'),
+        const CommandAction(ControlCommand.songPrevious),
+      );
+    });
+
     test('the Sessions face is a mode a control can be assigned (#1910)', () {
       const sessions = ModeAction(InteractionMode.sessions);
       expect(sessions.key, 'mode:sessions');

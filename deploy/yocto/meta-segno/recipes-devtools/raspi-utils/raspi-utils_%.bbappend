@@ -10,5 +10,10 @@
 # target too. It's a standalone C
 # program (mailbox ioctl, no extra DEPENDS) with its own install() rule, exactly
 # parallel to pinctrl/dtmerge.
-OECMAKE_TARGET_COMPILE:append = " vcmailbox/all"
-OECMAKE_TARGET_INSTALL:append = " vcmailbox/install"
+#
+# vcgencmd is the same again: segno-eeprom-check reads the board's bootloader
+# settings with it (SEG-25). Its install rule also ships a bash completion,
+# which has to be in FILES or do_package fails on an unshipped file.
+OECMAKE_TARGET_COMPILE:append = " vcmailbox/all vcgencmd/all"
+OECMAKE_TARGET_INSTALL:append = " vcmailbox/install vcgencmd/install"
+FILES:${PN}:append = " ${datadir}/bash-completion/completions/vcgencmd"
