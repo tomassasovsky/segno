@@ -655,6 +655,8 @@ static void le_forget_derived_tempo(le_engine* e) {
     if (e->tracks[t].pending_record) return;
   }
   e->cleared_bpm = load_f32(&e->a_tempo_bpm_bits);
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  e->cleared_free = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG;
   store_f32(&e->a_tempo_bpm_bits, 0.0f);
   store_i32(&e->a_tempo_source, LE_TEMPO_SOURCE_NONE);
   le_time_all(e);
@@ -3084,7 +3086,9 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
     t->free_iteration = 0;
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
-    le_cleared_tempo_return(e); /* an import's bars set one here (SEG-225) */
+    /* An import's bars set a tempo here (SEG-225). One that went with a shared
+     * loop stays gone: that loop does not come back. */
+    if (e->cleared_free) le_cleared_tempo_return(e);
     return;
   }
   /* A surviving sibling keeps the grid. Otherwise the take sets it. */

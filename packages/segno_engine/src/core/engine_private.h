@@ -3569,6 +3569,8 @@ struct le_engine {
    * Clear Undo that brings its takes back; 0 when there is none. Audio
    * thread only. */
   float cleared_bpm;
+  int32_t cleared_free; /* cleared_bpm went in Free or Song, where only a tempo
+                         * cleared there comes back with a take (SEG-225) */
   int32_t rec_master_len;
   _Atomic int32_t a_rec_master_len; /* published for the snapshot */
   int32_t retime_len;
