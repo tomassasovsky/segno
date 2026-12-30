@@ -96,6 +96,13 @@ static void bud_rack(bud* b, int32_t slot, int32_t n, int drum, int arp, float n
   CHECK(le_engine_set_instrument_device(b->e, slot, LE_INST_DEVICE_RACK, NULL) == LE_OK);
 }
 
+/* Nothing waits, and nothing is counted as waiting. */
+static int bud_line_empty(const bud* b) {
+  static const uint16_t none[LE_BUDGET_KEYS];
+  const le_budget* l = b->e->inst_budget;
+  return l->count == 0 && l->pedals == 0 && memcmp(l->waiting, none, sizeof(none)) == 0;
+}
+
 static void bud_room(bud* b, int32_t room) {
   CHECK(le_engine_set_notes_room(b->e, room) == LE_OK);
   bud_run(b, 4);
@@ -274,7 +281,7 @@ static void test_budget_many_notes_at_once(void) {
     }
     kept[dear_clock] = bud_kept(&b, 0);
     for (uint32_t k = 1; k <= 32; ++k) CHECK(bud_held(&b, 0, k) == ((int32_t)k > 32 - kept[dear_clock]));
-    CHECK(b.e->inst_budget->count == 0);
+    CHECK(bud_line_empty(&b));
     le_engine_destroy(b.e);
   }
   CHECK(kept[0] == 4 && kept[1] > 0 && kept[1] < 4);
@@ -306,7 +313,7 @@ static void test_budget_full_line_sticks_nothing(void) {
     CHECK(b.e->inst_budget->count == waiting && waiting > 0);
     bud_run(&b, LE_BUDGET_LINE); /* each in its turn */
     for (uint32_t i = 0; i < n; ++i) CHECK(!bud_held(&b, 0, i));
-    CHECK(b.e->inst_budget->count == 0);
+    CHECK(bud_line_empty(&b));
     le_engine_destroy(b.e);
   }
 }
@@ -328,7 +335,7 @@ static void test_budget_release_waits_for_its_note(void) {
     bud_run(&b, 1);
     CHECK(b.e->inst_clock == before + 1 && b.e->inst_budget->count == 4);
     bud_run(&b, 3000);
-    CHECK(b.e->inst_clock == before + 3 && b.e->inst_budget->count == 0);
+    CHECK(b.e->inst_clock == before + 3 && bud_line_empty(&b));
     CHECK(!bud_held(&b, 0, 3) && bud_held(&b, 0, 2));
     if (!strings) CHECK(bud_kept(&b, 0) == (bud_held(&b, 0, 1) != 0) + 1);
     le_engine_destroy(b.e);
