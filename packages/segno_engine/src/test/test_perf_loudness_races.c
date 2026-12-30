@@ -306,6 +306,45 @@ static void test_refusals_and_failures(void) {
   le_engine_destroy(e);
 }
 
+/* Sets the sizes a part states, as before it is sealed. */
+static void unseal(const char* dir, const char* name) {
+  char path[900];
+  snprintf(path, sizeof(path), "%s/%s", dir, name);
+  FILE* f = fopen(path, "r+b");
+  unsigned char h[256];
+  const size_t n = fread(h, 1, sizeof(h), f);
+  size_t at = 12;
+  while (at + 8 <= n && memcmp(h + at, "data", 4) != 0) at += 8 + u32(h + at + 4);
+  CHECK(at + 8 <= n);
+  const unsigned char zero[4] = {0};
+  fseek(f, (long)at + 4, SEEK_SET);
+  CHECK(fwrite(zero, 1, 4, f) == 4);
+  CHECK(fclose(f) == 0);
+}
+
+/* A part that was never sealed says it is empty with its audio behind it. A
+ * copy of it would be silent for good. One that is empty is a part. */
+static void test_a_part_that_was_never_sealed(void) {
+  const char* dir = take_dir("unsealed");
+  sound s = music(SR, 2);
+  write_part(dir, k_parts[0], &s, 0, SR);
+  write_part(dir, k_parts[1], &s, 0, SR);
+  unseal(dir, k_parts[1]);
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_loudness_begin(e, dir, k_parts, 2) == LE_OK);
+  CHECK(wait_done(e) == LE_ERR_INVALID);
+  CHECK(!exists(dir, "listening") && !exists(dir, "listening.part"));
+  write_part(dir, k_parts[1], &s, 0, 0);
+  CHECK(le_perf_loudness_begin(e, dir, k_parts, 2) == LE_OK);
+  CHECK(wait_done(e) == LE_OK);
+  sound copy = sound_new(SR, 2);
+  CHECK(read_copy(dir, k_parts[0], &copy, 0) == SR);
+  CHECK(read_copy(dir, k_parts[1], &copy, SR) == 0);
+  free(copy.x);
+  free(s.x);
+  le_engine_destroy(e);
+}
+
 /* The memory the process holds, -1 where it cannot be read. */
 static int64_t memory_now(void) {
 #if defined(__APPLE__)
@@ -339,6 +378,28 @@ static const char* long_take(const char* name, int seconds) {
   CHECK(le_wav_seal(&w, 0));
   free(s.x);
   return dir;
+}
+
+/* A recording that cannot be read to its end is not a full disk. */
+static void test_a_part_cut_while_it_is_read(void) {
+  const char* dir = long_take("cut", 180);
+  char copy[900], part[900];
+  struct stat st;
+  snprintf(copy, sizeof(copy), "%s/listening.part/%s", dir, k_parts[0]);
+  snprintf(part, sizeof(part), "%s/%s", dir, k_parts[0]);
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_loudness_begin(e, dir, k_parts, 1) == LE_OK);
+  /* Audio in the copy: the part is open, and its size was looked at. */
+  int copying = 0;
+  for (int i = 0; i < 120000 && !copying; ++i) {
+    copying = stat(copy, &st) == 0 && st.st_size > 44;
+    if (!copying) sleep_ms(1);
+  }
+  CHECK(copying);
+  CHECK(truncate(part, 1000) == 0);
+  CHECK(wait_done(e) == LE_ERR_INVALID);
+  CHECK(!exists(dir, "listening") && !exists(dir, "listening.part"));
+  le_engine_destroy(e);
 }
 
 /* A take of three minutes needs the memory one of five seconds does. */
@@ -431,6 +492,8 @@ int main(void) {
   if (!THREADS_ONLY) {
     test_the_copy();
     test_refusals_and_failures();
+    test_a_part_that_was_never_sealed();
+    test_a_part_cut_while_it_is_read();
     test_memory_is_bounded();
   }
   test_beside_the_callback();

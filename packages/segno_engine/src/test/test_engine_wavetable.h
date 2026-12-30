@@ -159,10 +159,90 @@ static void test_engine_wavetable_slot_matches_offline(void) {
   }
 }
 
+/* One setting of test_wavetable_shared_waves. */
+typedef struct wt_share_case {
+  int32_t rate, unison, voices, effect, moving;
+} wt_share_case;
+
+enum { WT_SHARE_N = 9600, WT_SHARE_BLOCK = 32 };
+
+/* Plays both oscillators through what makes a voice build a wave: notes that
+ * overlap, one of them gliding, Position moved by hand and by an LFO, unison
+ * voices taken away and given back, and another wavetable. Returns how many
+ * waves the first block copied. */
+static int wavetable_share_render(le_wavetable* d, const wt_share_case* c, float* l, float* r) {
+  CHECK(le_wavetable_init(d, c->rate) == 0);
+  wt_fixture_frames();
+  CHECK(le_wavetable_prepare_table(d, 0, g_wt_frames, 2) == 0);
+  CHECK(le_wavetable_prepare_table(d, 1, NULL, 0) == 0);
+  wavetable_set(d, LE_WT_OSC2 + LE_WT_OSC_ON, 1.0f);
+  wavetable_set(d, LE_WT_OSC2 + LE_WT_OSC_DETUNE, 0.13f);
+  wavetable_set(d, LE_WT_OSC1 + LE_WT_OSC_POSITION, 0.35f);
+  wavetable_set(d, LE_WT_OSC2 + LE_WT_OSC_POSITION, 0.6f);
+  for (int32_t o = LE_WT_OSC1; o <= LE_WT_OSC2; o += LE_WT_OSC2 - LE_WT_OSC1) {
+    wavetable_set(d, o + LE_WT_OSC_EFFECT_MODE, (float)c->effect);
+    wavetable_set(d, o + LE_WT_OSC_EFFECT1, 0.4f);
+    wavetable_set(d, o + LE_WT_OSC_EFFECT2, 0.3f);
+  }
+  wavetable_set(d, LE_WT_UNISON_MODE, (float)c->unison);
+  wavetable_set(d, LE_WT_UNISON_VOICES, (float)c->voices);
+  wavetable_set(d, LE_WT_UNISON_AMOUNT, 0.5f);
+  if (c->moving) {
+    wavetable_set(d, LE_WT_LFO1 + LE_WT_LFO_RATE, 6.0f);
+    wavetable_set(d, LE_WT_MOD_INDEX(1, 3), 0.4f); /* LFO 1 to oscillator 1's position */
+  }
+  const int before = le_wavetable_test_copies;
+  int first = 0;
+  for (int32_t b = 0; b * WT_SHARE_BLOCK < WT_SHARE_N; ++b) {
+    switch (b) {
+      case 0: CHECK(le_wavetable_note_on(d, 1, 45, 100, 0) == 0); break;
+      case 40: CHECK(le_wavetable_note_on(d, 2, 45, 60, 0) == 0); break;
+      case 60: wavetable_set(d, LE_WT_OSC2 + LE_WT_OSC_POSITION, 0.2f); break;
+      case 100: wavetable_set(d, LE_WT_UNISON_VOICES, 2.0f); break;
+      case 110: wavetable_set(d, LE_WT_OSC2 + LE_WT_OSC_POSITION, 0.9f); break;
+      case 130: wavetable_set(d, LE_WT_UNISON_VOICES, (float)c->voices); break;
+      case 150: wavetable_set(d, LE_WT_GLIDE, 0.05f); break;
+      case 151: CHECK(le_wavetable_note_on(d, 3, 93, 100, 0) == 0); break;
+      case 200: le_wavetable_note_off(d, 1); break;
+      case 230: CHECK(le_wavetable_prepare_table(d, 1, g_wt_frames, 2) == 0); break;
+      default: break;
+    }
+    le_wavetable_render(d, l + b * WT_SHARE_BLOCK, r + b * WT_SHARE_BLOCK, WT_SHARE_BLOCK);
+    if (b == 0) first = le_wavetable_test_copies - before;
+  }
+  return first;
+}
+
+/* Unison voices copy the wave a sibling has built, and the output is, to the
+ * bit, the one of every voice building its own. */
+static void test_wavetable_shared_waves(void) {
+  printf("test_wavetable_shared_waves\n");
+  static float ref_l[WT_SHARE_N], ref_r[WT_SHARE_N], l[WT_SHARE_N], r[WT_SHARE_N];
+  /* unison off, Classic, and Position Spread, where the first voice's wave is its own */
+  static const int32_t unison[5][2] = {{0, 2}, {1, 2}, {1, 8}, {5, 2}, {5, 8}};
+  for (int i = 0; i < 2 * 5 * 4 * 2; ++i) {
+    const int32_t* u = unison[i / 8 % 5];
+    const wt_share_case c = {i / 40 ? 96000 : 48000, u[0], u[1], i / 2 % 4, i % 2};
+    le_wavetable_test_no_copy = 1;
+    CHECK(wavetable_share_render(&g_wavetable, &c, ref_l, ref_r) == 0);
+    le_wavetable_test_no_copy = 0;
+    const int copied = wavetable_share_render(&g_wavetable, &c, l, r);
+    CHECK(copied == 2 * (u[0] == 0 ? 0 : u[0] == 5 ? u[1] - 2 : u[1] - 1));
+    const int same = memcmp(ref_l, l, sizeof(l)) == 0 && memcmp(ref_r, r, sizeof(r)) == 0;
+    if (!same) {
+      printf("  %d Hz, unison mode %d with %d voices, effect %d, moving %d: differs\n", c.rate,
+             c.unison, c.voices, c.effect, c.moving);
+    }
+    CHECK(same);
+    CHECK(opr_peak(ref_l, WT_SHARE_N) > 0.01);
+  }
+}
+
 static void run_wavetable_tests(void) {
   test_wavetable_plays();
   test_wavetable_no_table();
   test_wavetable_extremes();
   test_wavetable_voices();
+  test_wavetable_shared_waves();
   test_engine_wavetable_slot_matches_offline();
 }

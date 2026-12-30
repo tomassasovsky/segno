@@ -142,7 +142,7 @@ static int32_t pl_pass(le_pl_work* k, le_loud_meter* meter,
         result = LE_ERR_NOT_READY;
       } else if (fread(k->in, sizeof(float) * (size_t)k->channels, (size_t)n,
                        r.file) != (size_t)n) {
-        result = LE_ERR_DEVICE;
+        result = LE_ERR_INVALID;
       } else if (meter != NULL) {
         le_loud_meter_push(meter, k->in, n);
       } else {
