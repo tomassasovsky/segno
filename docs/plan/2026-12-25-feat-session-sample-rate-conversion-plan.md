@@ -153,10 +153,10 @@ converts it whole, with the same filter, into a free buffer.
   makes an original live. Undo layers get none: they do not play, and they are
   most of a large session.
 - Copies follow SEG-300's rule for free memory (`engine_memory.c`). A copy is
-  made only while 512 MB would stay free (`LE_MEM_RESERVE_BYTES`), and no Undo
+  made only while 1 GB would stay free (`LE_MEM_RESERVE_BYTES`), and no Undo
   step goes for it. When something else needs the room, copies are dropped first
   and their loops play through the filter again. They are not made again before
-  1 GB is free.
+  1.5 GB is free.
 
 ### Everything else that reads a loop
 
