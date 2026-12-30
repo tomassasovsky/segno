@@ -154,6 +154,7 @@ static void test_own_copy_gives_way(void) {
     CHECK(le_own_copy_lent(e) == 0 && mem_held(e) == alone);
     CHECK(le_own_unwritable(e, 0, omem_live(e)));
     CHECK(load_i32(&copy_own(e)->a_made) == 0);
+    CHECK(!copy_own(e)->resident); /* so the next press faults them in */
     omem_export(e, now);
     CHECK(memcmp(was, now, sizeof(was)) == 0);
   }
