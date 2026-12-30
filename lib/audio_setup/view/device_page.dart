@@ -13,8 +13,8 @@ import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
 import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -215,8 +215,9 @@ class _Pair extends StatelessWidget {
 }
 
 /// The interface: its picture, name and channel counts, whether it is there,
-/// and Change interface. A device that could not be opened, or an apply the
-/// interface turned down, is said under the title.
+/// and Change interface. A device that could not be opened, an apply the
+/// interface turned down, or a USB port it should not use, is said under the
+/// title.
 class _InterfaceBlock extends StatelessWidget {
   const new();
 
@@ -226,6 +227,7 @@ class _InterfaceBlock extends StatelessWidget {
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
+      l10n,
       state,
       playbackId: shown.playbackDeviceId,
       captureId: shown.captureDeviceId,
@@ -256,17 +258,27 @@ class _InterfaceBlock extends StatelessWidget {
             : l10n.systemDefault);
     final inputs = current?.inputChannels ?? status.inputChannels;
     final outputs = current?.outputChannels ?? status.outputChannels;
-    final outcome = _outcome(l10n, state);
+    final outcome =
+        _outcome(context.setupPalette, l10n, state) ??
+        (drafted || state.sharedPortDevice.isEmpty
+            ? null
+            : (
+                text: l10n.sharedPortTitle(state.sharedPortDevice),
+                color: context.setupPalette.amber,
+              ));
     return SetupBlock(
       title: l10n.setupIoInterface,
       help: outcome?.text,
-      helpColor: outcome?.color ?? SetupPalette.muted,
+      helpColor: outcome?.color ?? context.setupPalette.muted,
       children: [
         Row(
           children: [
             CustomPaint(
               size: const Size(150, 64),
-              painter: _InterfaceArt(lit: present),
+              painter: _InterfaceArt(
+                lit: present,
+                setupPalette: context.setupPalette,
+              ),
             ),
             const SizedBox(width: 22),
             Expanded(
@@ -278,10 +290,10 @@ class _InterfaceBlock extends StatelessWidget {
                     key: const Key('device_name'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w700,
-                      color: SetupPalette.ink,
+                      color: context.setupPalette.ink,
                       height: 1.2,
                     ),
                   ),
@@ -289,9 +301,9 @@ class _InterfaceBlock extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       l10n.setupIoChannels(inputs, outputs),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
-                        color: SetupPalette.muted,
+                        color: context.setupPalette.muted,
                         height: 1.2,
                       ),
                     ),
@@ -321,6 +333,7 @@ class _InterfaceBlock extends StatelessWidget {
   /// that would not open, settings it turned down, or an apply that waited
   /// on something else. A rate or buffer of its own is said in its block.
   static ({String text, Color color})? _outcome(
+    SetupPalette setupPalette,
     AppLocalizations l10n,
     AudioSetupState state,
   ) {
@@ -336,13 +349,13 @@ class _InterfaceBlock extends StatelessWidget {
             : refusal.settingsRefused
             ? l10n.audioSettingsRefused
             : l10n.operationBusy(refusal.busyKind ?? 'other'),
-        color: SetupPalette.amber,
+        color: setupPalette.amber,
       );
     }
     if (state.error case AudioSetupError.openDeviceFailed) {
       return (
         text: l10n.failedToOpenDevice(state.errorDetail ?? ''),
-        color: SetupPalette.red,
+        color: setupPalette.red,
       );
     }
     if (state.phase != ConfigPhase.settled &&
@@ -359,7 +372,7 @@ class _InterfaceBlock extends StatelessWidget {
             state.actualBuffer,
           ),
         ),
-        color: SetupPalette.amber,
+        color: setupPalette.amber,
       );
     }
     return null;
@@ -380,7 +393,9 @@ class _InterfaceBlock extends StatelessWidget {
 /// The board's interface picture: a box with two jacks and a level of four
 /// bars, three of them green while the interface is there.
 class _InterfaceArt extends CustomPainter {
-  const new({required this.lit});
+  const new({required this.lit, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final bool lit;
 
@@ -389,18 +404,18 @@ class _InterfaceArt extends CustomPainter {
     final edge = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = SetupPalette.trackFill;
+      ..color = setupPalette.trackFill;
     final box = RRect.fromRectAndRadius(
       const Rect.fromLTWH(2, 2, 146, 60),
       const Radius.circular(8),
     );
     canvas
-      ..drawRRect(box, Paint()..color = SetupPalette.track)
+      ..drawRRect(box, Paint()..color = setupPalette.track)
       ..drawRRect(box, edge);
     final jack = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
-      ..color = SetupPalette.knobOff;
+      ..color = setupPalette.knobOff;
     canvas
       ..drawCircle(const Offset(28, 32), 13, jack)
       ..drawCircle(const Offset(62, 32), 13, jack);
@@ -412,13 +427,14 @@ class _InterfaceArt extends CustomPainter {
           const Radius.circular(2),
         ),
         Paint()
-          ..color = lit && i < 3 ? SetupPalette.green : SetupPalette.trackFill,
+          ..color = lit && i < 3 ? setupPalette.green : setupPalette.trackFill,
       );
     }
   }
 
   @override
-  bool shouldRepaint(_InterfaceArt oldDelegate) => oldDelegate.lit != lit;
+  bool shouldRepaint(_InterfaceArt oldDelegate) =>
+      oldDelegate.lit != lit || oldDelegate.setupPalette != setupPalette;
 }
 
 /// Sample rate: three choices, locked while a track holds material.
@@ -440,7 +456,7 @@ class _RateBlock extends StatelessWidget {
             l10n.audioEffectsOverBudgetRate(
               l10n.sampleRateKhzLabel(overBudget),
             ),
-            SetupPalette.amber,
+            context.setupPalette.amber,
           )
         : refused
         ? (
@@ -449,13 +465,14 @@ class _RateBlock extends StatelessWidget {
               l10n.sampleRateKhzLabel(state.requestedRate),
               l10n.sampleRateKhzLabel(state.actualRate),
             ),
-            SetupPalette.amber,
+            context.setupPalette.amber,
           )
         : locked
-        ? (l10n.audioRateLocked, SetupPalette.muted)
-        : (l10n.setupIoRateHelp, SetupPalette.muted);
+        ? (l10n.audioRateLocked, context.setupPalette.muted)
+        : (l10n.setupIoRateHelp, context.setupPalette.muted);
     return SetupBlock(
       title: l10n.deviceSampleRate,
+      explain: l10n.explainSampleRate,
       help: help,
       helpColor: color,
       children: [
@@ -559,7 +576,7 @@ class _DelayBlock extends StatelessWidget {
         Text(
           '$note ${l10n.setupIoDropouts(status.xrunCount)}',
           key: const Key('device_latency_note'),
-          style: SetupText.help,
+          style: SetupText.help(context),
         ),
       ],
     );
@@ -580,10 +597,10 @@ class _DelayFigure extends StatelessWidget {
     if (measuring || milliseconds == null) {
       return Text(
         measuring ? l10n.measuringEllipsis : l10n.notMeasured,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 30,
           fontWeight: FontWeight.w700,
-          color: SetupPalette.ink,
+          color: context.setupPalette.ink,
           height: 1.2,
         ),
       );
@@ -595,19 +612,19 @@ class _DelayFigure extends StatelessWidget {
         children: [
           TextSpan(
             text: milliseconds.toStringAsFixed(1),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 64,
               fontWeight: FontWeight.w700,
-              color: SetupPalette.ink,
+              color: context.setupPalette.ink,
               height: 1,
             ),
           ),
           const WidgetSpan(child: SizedBox(width: 8)),
           TextSpan(
             text: l10n.setupIoDelayUnit,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 22,
-              color: SetupPalette.muted,
+              color: context.setupPalette.muted,
               height: 1.2,
             ),
           ),
@@ -636,7 +653,10 @@ class _BufferBlock extends StatelessWidget {
         state.phase != ConfigPhase.settled &&
         state.requestedBuffer != state.actualBuffer;
     final (help, color) = overBudget != null
-        ? (l10n.audioEffectsOverBudgetBuffer(overBudget), SetupPalette.amber)
+        ? (
+            l10n.audioEffectsOverBudgetBuffer(overBudget),
+            context.setupPalette.amber,
+          )
         : refused
         ? (
             l10n.setupIoRefusedBuffer(
@@ -644,9 +664,9 @@ class _BufferBlock extends StatelessWidget {
               state.requestedBuffer,
               state.actualBuffer,
             ),
-            SetupPalette.amber,
+            context.setupPalette.amber,
           )
-        : (l10n.setupIoBufferHelp, SetupPalette.muted);
+        : (l10n.setupIoBufferHelp, context.setupPalette.muted);
     return SetupBlock(
       title: l10n.deviceBufferSize,
       help: help,
@@ -702,6 +722,7 @@ class _ClickBlock extends StatelessWidget {
             semanticLabel: l10n.clickVolumeLabel,
             onChanged: (value) =>
                 unawaited(cubit.setClickVolume(value * kMaxClickGain)),
+            onDoubleTap: () => unawaited(cubit.setClickVolume(1)),
           ),
         ),
       ],
@@ -763,10 +784,14 @@ class _SignalBlock extends StatelessWidget {
       return outputs > 0 &&
           List.generate(outputs, looper.isOutputEnabled).every((on) => !on);
     });
+    // Sound needs the factory effects; pressing its row reads them again.
+    final effectsFailed = context.select<FxCatalogueCubit, bool>(
+      (cubit) => cubit.state.status == FxCatalogueStatus.failed,
+    );
     return SetupBlock(
       title: l10n.setupIoSignal,
       help: silent ? l10n.audioNoOutputsBanner : null,
-      helpColor: SetupPalette.red,
+      helpColor: context.setupPalette.red,
       gap: 0,
       children: [
         SetupLinkRow(
@@ -778,8 +803,10 @@ class _SignalBlock extends StatelessWidget {
         SetupLinkRow(
           key: const Key('audio_routing_row'),
           label: l10n.setupIoRouting,
-          sub: l10n.setupIoRoutingSub,
-          onTap: () => unawaited(openSound(tab: StageEditTab.mix)),
+          sub: effectsFailed
+              ? l10n.fxCatalogueFailedRow
+              : l10n.setupIoRoutingSub,
+          onTap: () => unawaited(openSound()),
         ),
         SetupLinkRow(
           key: const Key('io_output_setup'),
@@ -809,7 +836,8 @@ class _ApplyBar extends StatelessWidget {
           child: Text(
             l10n.setupIoApplyNote,
             maxLines: 2,
-            style: SetupText.help.copyWith(color: SetupPalette.amber),
+            style: SetupText.help(context)
+                .copyWith(color: context.setupPalette.amber),
           ),
         ),
         const SizedBox(width: 20),

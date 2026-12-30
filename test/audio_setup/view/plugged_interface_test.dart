@@ -80,4 +80,61 @@ void main() {
       );
     });
   });
+
+  group('pluggedCaptureId', () {
+    const outputOnly = (
+      name: 'Output box',
+      playbackDeviceId: 'hw:2',
+      captureDeviceId: '',
+    );
+    final devices = [_out('hw:2', 'Output box')];
+
+    test("takes the box's own input", () {
+      expect(
+        pluggedCaptureId((
+          name: 'Babyface Pro',
+          playbackDeviceId: 'hw:3',
+          captureDeviceId: 'hw:3c',
+        ), const AudioSetupState(captureDeviceId: 'hw:1c')),
+        'hw:3c',
+      );
+    });
+
+    test('a box with no input keeps the one in use while audio runs', () {
+      expect(
+        pluggedCaptureId(
+          outputOnly,
+          AudioSetupState(
+            status: AudioSetupStatus.running,
+            captureDeviceId: 'hw:1c',
+            devices: devices,
+          ),
+        ),
+        'hw:1c',
+      );
+    });
+
+    test('and keeps one that is there while audio does not run', () {
+      expect(
+        pluggedCaptureId(
+          outputOnly,
+          AudioSetupState(
+            captureDeviceId: 'hw:1c',
+            devices: [...devices, _in('hw:1c', 'Scarlett 2i2')],
+          ),
+        ),
+        'hw:1c',
+      );
+    });
+
+    test('but not one that is absent (SEG-315)', () {
+      expect(
+        pluggedCaptureId(
+          outputOnly,
+          AudioSetupState(captureDeviceId: 'hw:1c', devices: devices),
+        ),
+        '',
+      );
+    });
+  });
 }

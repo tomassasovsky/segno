@@ -23,6 +23,7 @@ import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../helpers/link_streams.dart';
 import '../helpers/screenshot_fonts.dart';
 import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
@@ -89,7 +90,7 @@ void main() {
       factsClient: _BoardFactsClient(),
       looperState: const LooperState(
         transport: TransportState(
-          tempoBpm: 84,
+          tempoBpm: 128.47,
           tempoSource: TempoSource.external,
         ),
         status: EngineStatus(
@@ -114,7 +115,7 @@ void main() {
         currentVersion: Version.parse('2.4.0'),
       ),
     );
-    link.hello(firmwareMajor: 2, firmwareMinor: 7);
+    link.hello(firmwareMajor: 2, firmwareMinor: 10);
     await tester.pump();
     for (var i = 0; i < 12; i++) {
       await harness.presets.save(name: 'Sound $i', entries: const []);
@@ -125,6 +126,25 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/settings_home.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // The Setup home of a console online by cable alone (SEG-78).
+  testWidgets('home_wired', (tester) async {
+    final harness = DestinationHarness();
+    harness.wifi.reply = const WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: false,
+      wired: WiredStatus(connected: true, ip: '192.168.1.50'),
+    );
+    await harness.pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_wired.png'),
     );
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
@@ -174,6 +194,18 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // Inputs and outputs when the factory effects could not be read: the
+  // Routing row says so.
+  testWidgets('device_effects_failed', (tester) async {
+    await DestinationHarness().pump(tester, effectsFailed: true);
+    unawaited(openDeviceSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_device_effects_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // The stage while the readout's visible area is found on the readout.
   testWidgets('displays_calibrate_readout', (tester) async {
     final harness = DestinationHarness()
@@ -190,6 +222,114 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The readout's touch calibration, as its taps leave it: taps that do not
+  // line up, a missed test target with Keep still off, the three hit, and a
+  // Keep that cannot be stored.
+  testWidgets('displays_calibrate_readout_messages', (tester) async {
+    final link = _LinkedReadout();
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true)
+      ..link = link;
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.readout),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Iterable<TouchPoint> points) async {
+      for (final point in points) {
+        link.taps.add(point);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_readout_$name.png'),
+    );
+
+    link.answers.add(true);
+    await tester.pumpAndSettle();
+    await tap([for (var i = 0; i < 5; i++) (x: 0.1 * i, y: 0.1 * i)]);
+    await shot('fit_failed');
+    await tap(TouchCalibrationPage.captureTargets);
+    await tap([(x: 0.95, y: 0.05)]);
+    await shot('missed');
+    await tap(TouchCalibrationPage.testTargets);
+    await shot('tested');
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
+  // The stage's own: the same two messages in the middle of its targets.
+  testWidgets('displays_calibrate_stage_messages', (tester) async {
+    final harness = DestinationHarness()
+      ..touch = (FakeTouchCalibrationClient()..failWrite = true);
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.main),
+    );
+    await tester.pumpAndSettle();
+    Future<void> shot(String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_stage_$name.png'),
+    );
+
+    await tester.tap(find.byKey(const Key('visible_area_next')));
+    await tester.pumpAndSettle();
+    for (var i = 1; i <= 4; i++) {
+      await tester.tapAt(Offset(96.0 * i, 54.0 * i));
+      await tester.pumpAndSettle();
+    }
+    await shot('fit_failed');
+    for (var i = 0; i < 4; i++) {
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+    await tester.pumpAndSettle();
+    await shot('failed');
+  }, skip: !rendersScreenshots);
+
+  // Displays after a calibration that was kept, then one that timed out.
+  for (final large in const [false, true]) {
+    final suffix = large ? '_large' : '';
+    testWidgets('displays_calibrated$suffix', (tester) async {
+      final harness = DestinationHarness()
+        ..touch = FakeTouchCalibrationClient();
+      await harness.pump(tester, largeText: large);
+      unawaited(openDisplaySettings());
+      await tester.pumpAndSettle();
+      for (final name in const ['kept', 'timed_out']) {
+        await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('visible_area_next')));
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 4; i++) {
+          await tester.tapAt(
+            tester.getCenter(find.byKey(const Key('touch_calibration_target'))),
+          );
+          await tester.pumpAndSettle();
+        }
+        if (name == 'kept') {
+          await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+        } else {
+          await tester.pump(const Duration(seconds: 30));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_calibration_$name$suffix.png',
+          ),
+        );
+      }
+    }, skip: !rendersScreenshots);
+  }
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {
@@ -197,10 +337,10 @@ void main() {
     final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -213,6 +353,40 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
+
+  // Displays on the console, whose Stage block has no Keyboard shortcuts:
+  // touch calibration on offer, unavailable, and with the readout unplugged.
+  for (final (name, locale, large) in const [
+    ('en', Locale('en'), false),
+    ('es', Locale('es'), false),
+    ('en_large', Locale('en'), true),
+    ('es_large', Locale('es'), true),
+  ]) {
+    for (final touch in const ['offered', 'unavailable', 'unplugged']) {
+      testWidgets('displays_console_${touch}_$name', (tester) async {
+        final harness = DestinationHarness();
+        if (touch != 'unavailable') {
+          harness.touch = FakeTouchCalibrationClient();
+        }
+        if (touch == 'unplugged') harness.outputs.status['HDMI-A-2'] = false;
+        await harness.pump(
+          tester,
+          isConsole: true,
+          locale: locale,
+          largeText: large,
+        );
+        unawaited(openDisplaySettings());
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/settings_displays_console_${touch}_$name.png',
+          ),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
 
   // Displays when the readout's window did not open: the failure in red
   // under Readout, with Try again beside the switch.
@@ -229,16 +403,16 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  // Console LEDs with a sensor reading 1024 of 4095, in Automatic.
+  // Console LEDs with a sensor seeing 23 lux, in Automatic.
   testWidgets('console_leds_sensor', (tester) async {
     final link = FakePedalLink();
     final harness = DestinationHarness();
     await harness.pump(tester, pedalLink: link);
     link
-      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..hello(firmwareMajor: 2, firmwareMinor: 10)
       ..emit(
         const AmbientLightMessage(
-          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 136),
         ),
       );
     await tester.pump();
@@ -270,7 +444,13 @@ class _BoardFactsClient extends FakeConsoleFactsClient {
   );
 }
 
-class _LinkedReadout extends NoopMainScreenLink {
+class _LinkedReadout extends NoopMainScreenLink with LinkStreams {
   @override
   Future<bool> showCalibrationArea(PanelInsets area) async => true;
+
+  @override
+  Future<bool> showCalibrationTarget(
+    TouchPoint? target, {
+    String label = '',
+  }) async => true;
 }

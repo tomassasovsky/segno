@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -36,7 +37,9 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 /// style: the readout window's switch in the Readout block's head, the UI
 /// refresh rate and Keyboard shortcuts as rows in the Stage block (contrast
 /// is in Appearance), the light sensor's page from the Console lights head,
-/// and one Calibrate row per screen in Touch.
+/// and one Calibrate row per screen in Touch. The console has no keyboard,
+/// so it does not list the shortcuts; `?` on one plugged into it still
+/// opens them.
 ///
 /// Presence is read while the page is open, so a screen unplugged in front
 /// of the player says so in its block's head.
@@ -171,7 +174,9 @@ class _ReadoutBlock extends StatelessWidget {
       help: waveform.openFailed
           ? l10n.waveformWindowFailedBanner
           : l10n.setupDisplaysReadoutHelp,
-      helpColor: waveform.openFailed ? SetupPalette.red : SetupPalette.muted,
+      helpColor: waveform.openFailed
+          ? context.setupPalette.red
+          : context.setupPalette.muted,
       headRight: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -234,6 +239,7 @@ class _StageBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final refreshHz = context.watch<RefreshRateCubit>().state;
+    final shortcuts = !context.read<ApplianceHost>().isConsole;
     final unplugged = context.select<DisplayPresenceCubit, bool>(
       (cubit) => cubit.state.contains(DisplayRole.main),
     );
@@ -259,6 +265,7 @@ class _StageBlock extends StatelessWidget {
           children: [
             _SettingRow(
               label: l10n.systemRefreshRateTitle,
+              last: !shortcuts,
               trailing: SizedBox(
                 width: 480,
                 child: SetupChoice<int>(
@@ -272,12 +279,13 @@ class _StageBlock extends StatelessWidget {
                 ),
               ),
             ),
-            SetupLinkRow(
-              key: const Key('displays_shortcuts'),
-              label: l10n.a11yShortcutsHelp,
-              last: true,
-              onTap: () => unawaited(showShortcutsHelp(context)),
-            ),
+            if (shortcuts)
+              SetupLinkRow(
+                key: const Key('displays_shortcuts'),
+                label: l10n.a11yShortcutsHelp,
+                last: true,
+                onTap: () => unawaited(showShortcutsHelp(context)),
+              ),
           ],
         ),
         const DisplayBrightnessSlider(role: DisplayRole.main),
@@ -328,9 +336,9 @@ class _ScreenFrame extends StatelessWidget {
     padding: const EdgeInsets.all(8),
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: SetupPalette.ground,
+      color: context.setupPalette.ground,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: SetupPalette.knobOff, width: 4),
+      border: Border.all(color: context.setupPalette.knobOff, width: 4),
     ),
     child: child,
   );
@@ -356,16 +364,20 @@ class _ReadoutPicture extends StatelessWidget {
             track,
             maxLines: 1,
             softWrap: false,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: SetupPalette.ink,
+              color: context.setupPalette.ink,
               height: 1.2,
             ),
           ),
         ),
         const SizedBox(height: 6),
-        const Expanded(child: CustomPaint(painter: _WavePainter())),
+        Expanded(
+          child: CustomPaint(
+            painter: _WavePainter(setupPalette: context.setupPalette),
+          ),
+        ),
       ],
     ),
   );
@@ -374,7 +386,9 @@ class _ReadoutPicture extends StatelessWidget {
 /// The readout picture's 38 green bars, 60 high, centred in the room, and
 /// the white playhead at 40 %.
 class _WavePainter extends CustomPainter {
-  const new();
+  const new({required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   /// Each bar's half height, in the board's 228 by 60 box.
   static const List<double> _bars = [
@@ -386,7 +400,7 @@ class _WavePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final sx = size.width / 228;
     final top = (size.height - 60) / 2;
-    final bar = Paint()..color = SetupPalette.green;
+    final bar = Paint()..color = setupPalette.green;
     for (final (i, half) in _bars.indexed) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -398,12 +412,13 @@ class _WavePainter extends CustomPainter {
     }
     canvas.drawRect(
       Rect.fromLTWH(size.width * 0.4, 0, 3, size.height),
-      Paint()..color = SetupPalette.ink,
+      Paint()..color = setupPalette.ink,
     );
   }
 
   @override
-  bool shouldRepaint(_WavePainter oldDelegate) => false;
+  bool shouldRepaint(_WavePainter oldDelegate) =>
+      oldDelegate.setupPalette != setupPalette;
 }
 
 /// The board's `stage_mini`: the tempo over four track columns with their
@@ -412,11 +427,11 @@ class _StagePicture extends StatelessWidget {
   const new();
 
   /// Each column's colour and its two meters' heights.
-  static const List<(Color, double, double)> _columns = [
-    (SetupPalette.green, 0.6, 0.9),
-    (SetupPalette.amber, 0.9, 0.6),
-    (SetupPalette.green, 0.6, 0.9),
-    (SetupPalette.trackFill, 0.9, 0.6),
+  static List<(Color, double, double)> _columns(BuildContext context) => [
+    (context.setupPalette.green, 0.6, 0.9),
+    (context.setupPalette.amber, 0.9, 0.6),
+    (context.setupPalette.green, 0.6, 0.9),
+    (context.setupPalette.trackFill, 0.9, 0.6),
   ];
 
   @override
@@ -429,8 +444,8 @@ class _StagePicture extends StatelessWidget {
         children: [
           SizedBox(
             height: constraints.maxHeight * 0.16,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
@@ -438,7 +453,7 @@ class _StagePicture extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
+                    color: context.setupPalette.ink,
                     height: 1.2,
                   ),
                 ),
@@ -450,8 +465,9 @@ class _StagePicture extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (i, (colour, first, second))
-                    in _columns.indexed) ...[
+                for (final (i, (colour, first, second)) in _columns(
+                  context,
+                ).indexed) ...[
                   if (i > 0) const SizedBox(width: 6),
                   Expanded(
                     child: _StageColumn(
@@ -482,7 +498,7 @@ class _StageColumn extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(6),
     decoration: BoxDecoration(
-      color: SetupPalette.option,
+      color: context.setupPalette.option,
       borderRadius: BorderRadius.circular(6),
     ),
     child: LayoutBuilder(
@@ -508,22 +524,28 @@ class _StageColumn extends StatelessWidget {
 }
 
 /// A setting the board does not draw, as a row in its block: the name, and
-/// the control at the far end, at least 76 high with a rule under it.
+/// the control at the far end, at least 76 high with a rule under it unless
+/// it is the [last].
 class _SettingRow extends StatelessWidget {
-  const new({required this.label, required this.trailing});
+  const new({required this.label, required this.trailing, required this.last});
 
   final String label;
   final Widget trailing;
+  final bool last;
 
   @override
   Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 76 + 2),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: SetupPalette.rule, width: 2)),
-    ),
+    constraints: BoxConstraints(minHeight: 76 + (last ? 0 : 2)),
+    decoration: last
+        ? null
+        : BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: context.setupPalette.rule, width: 2),
+            ),
+          ),
     child: Row(
       children: [
-        Expanded(child: Text(label, style: SetupText.rowLabel)),
+        Expanded(child: Text(label, style: SetupText.rowLabel(context))),
         const SizedBox(width: 14),
         trailing,
       ],
@@ -569,10 +591,10 @@ class DisplayBrightnessSlider extends StatelessWidget {
       children: [
         Text(
           l10n.trayBrightnessLabel,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 21,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             height: 1.2,
           ),
         ),
@@ -712,7 +734,6 @@ class _LightsBlock extends StatelessWidget {
       null when state.holding => l10n.consoleLedsNoteHolding,
       null => l10n.consoleLedsNoteNotReported,
       PedalLightSensor.none => l10n.consoleLedsNoteNoSensor,
-      PedalLightSensor.aboveRange => l10n.consoleLedsNoteAboveRange,
       PedalLightSensor.reading =>
         automatic
             ? l10n.consoleLedsNoteAutomatic
@@ -722,9 +743,6 @@ class _LightsBlock extends StatelessWidget {
       key: const Key('displays_block_lights'),
       title: l10n.consoleLedsTitle,
       help: help,
-      helpColor: state.light?.sensor == PedalLightSensor.aboveRange
-          ? SetupPalette.amber
-          : SetupPalette.muted,
       headRight: _SensorLink(
         label: l10n.consoleLedsSensorPanel,
         onTap: () => Navigator.push(context, ConsoleLedsPage.route()),
@@ -799,68 +817,108 @@ class _SensorLink extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    excludeSemantics: true,
-    child: SetupFocusable(
-      key: const Key('displays_console_leds'),
-      onActivate: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: SetupText.rowValue),
-          const SizedBox(width: 8),
-          const SetupGlyphIcon(
-            SetupGlyph.chevron,
-            size: 26,
-            stroke: 2.6,
-            color: SetupPalette.dim,
+  Widget build(BuildContext context) {
+    final title = SetupText.blockTitle(context);
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: SetupFocusable(
+        key: const Key('displays_console_leds'),
+        onActivate: onTap,
+        // As tall as the title's line, so the link is level with it.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.textScalerOf(context)
+                .scale(title.fontSize! * title.height!)
+                .roundToDouble(),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: SetupText.rowValue(context)),
+              const SizedBox(width: 8),
+              SetupGlyphIcon(
+                SetupGlyph.chevron,
+                size: 26,
+                stroke: 2.6,
+                color: context.setupPalette.dim,
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Touch calibration, one row per screen. A screen that is unplugged, or a
-/// console that cannot calibrate, shows its row faded and without a way in.
-class _TouchBlock extends StatelessWidget {
+/// console that cannot calibrate, shows its row faded, with the reason in
+/// place of its line, and without a way in.
+///
+/// How the last calibration ended stands under its row's name, until another
+/// starts or the page closes.
+class _TouchBlock extends StatefulWidget {
   const new();
+
+  @override
+  State<_TouchBlock> createState() => _TouchBlockState();
+}
+
+class _TouchBlockState extends State<_TouchBlock> {
+  ({TouchScreen screen, TouchCalibrationResult result})? _last;
+
+  Future<void> _calibrate(TouchScreen screen) async {
+    setState(() => _last = null);
+    final result = await Navigator.push(
+      context,
+      TouchCalibrationPage.route(screen),
+    );
+    if (!mounted || result == null) return;
+    setState(() => _last = (screen: screen, result: result));
+  }
+
+  String _sub(AppLocalizations l10n, TouchScreen screen) => switch (_last) {
+    (screen: final last, :final result) when last == screen => switch (result) {
+      .kept => l10n.setupDisplaysCalibrationKept,
+      .timedOut => l10n.setupDisplaysCalibrationTimedOut,
+    },
+    _ => l10n.setupDisplaysCalibrateHelp,
+  };
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final unplugged = context.watch<DisplayPresenceCubit>().state;
-    final supported = context.watch<TouchCalibrationSupportCubit>().state;
+    final support = context.watch<TouchCalibrationSupportCubit>().state;
+    String? off(DisplayRole role) => unplugged.contains(role)
+        ? l10n.displaysNotConnected
+        : switch (support) {
+            .checking || .supported => null,
+            .unsupported || .failed => l10n.setupDisplaysCalibrateUnavailable,
+          };
     VoidCallback? calibrate(DisplayRole role, TouchScreen screen) =>
-        supported && !unplugged.contains(role)
-        ? () => Navigator.push(context, TouchCalibrationPage.route(screen))
+        support == TouchCalibrationSupport.supported && off(role) == null
+        ? () => unawaited(_calibrate(screen))
         : null;
-    final readout = calibrate(DisplayRole.track, TouchScreen.readout);
-    final stage = calibrate(DisplayRole.main, TouchScreen.main);
     return SetupBlock(
       title: l10n.setupDisplaysTouch,
       gap: 0,
       children: [
-        Opacity(
-          opacity: readout == null ? 0.4 : 1,
-          child: SetupLinkRow(
-            key: const Key('displays_calibrate_track'),
-            label: l10n.setupDisplaysCalibrateReadout,
-            sub: l10n.setupDisplaysCalibrateHelp,
-            onTap: readout,
-          ),
+        SetupLinkRow(
+          key: const Key('displays_calibrate_track'),
+          label: l10n.setupDisplaysCalibrateReadout,
+          sub: _sub(l10n, TouchScreen.readout),
+          off: off(DisplayRole.track),
+          onTap: calibrate(DisplayRole.track, TouchScreen.readout),
         ),
-        Opacity(
-          opacity: stage == null ? 0.4 : 1,
-          child: SetupLinkRow(
-            key: const Key('displays_calibrate_main'),
-            label: l10n.setupDisplaysCalibrateStage,
-            sub: l10n.setupDisplaysCalibrateHelp,
-            last: true,
-            onTap: stage,
-          ),
+        SetupLinkRow(
+          key: const Key('displays_calibrate_main'),
+          label: l10n.setupDisplaysCalibrateStage,
+          sub: _sub(l10n, TouchScreen.main),
+          off: off(DisplayRole.main),
+          last: true,
+          onTap: calibrate(DisplayRole.main, TouchScreen.main),
         ),
       ],
     );

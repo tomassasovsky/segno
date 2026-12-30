@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/explain.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
@@ -30,14 +31,16 @@ class EditChoice {
   final VoidCallback? onTap;
 }
 
-/// A titled group of choices in the Mix and routing tab (SEG-240,
-/// `SoundMapInput`): the title with a quiet line beside it, then the cells.
+/// A titled group of choices in the Mix and routing tab (SEG-240): the title
+/// with a quiet line beside it, then the cells.
 class EditChoiceSection extends StatelessWidget {
   /// Creates an [EditChoiceSection].
   const new({
     required this.title,
     required this.choices,
     required this.columns,
+    this.explain,
+    this.onExplain,
     this.hint,
     this.rows = 1,
     super.key,
@@ -45,6 +48,12 @@ class EditChoiceSection extends StatelessWidget {
 
   /// What the choices decide.
   final String title;
+
+  /// What the setting does, behind a `?` after the title, or null for none.
+  final String? explain;
+
+  /// Told when the bubble behind the `?` opens and when it closes.
+  final ValueChanged<bool>? onExplain;
 
   /// How to choose, or why nothing can be chosen now.
   final String? hint;
@@ -59,44 +68,51 @@ class EditChoiceSection extends StatelessWidget {
   final int rows;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 10,
-    children: [
-      SizedBox(
-        height: 29,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          spacing: 14,
-          children: [
-            AppText(
-              title,
-              maxLines: 1,
-              style: const TextStyle(
-                color: StagePalette.ink,
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (hint case final hint?)
-              Flexible(
-                child: AppText(
-                  hint,
+  Widget build(BuildContext context) => Explained(
+    title: title,
+    text: explain,
+    onOpen: onExplain,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        SizedBox(
+          height: 29,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 14,
+            children: [
+              ExplainMark(
+                title: AppText(
+                  title,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
-                    fontSize: 20,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-          ],
+              if (hint case final hint?)
+                Flexible(
+                  child: AppText(
+                    hint,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
+                      fontSize: 20,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-      EditChoiceGrid(choices: choices, columns: columns, rows: rows),
-    ],
+        EditChoiceGrid(choices: choices, columns: columns, rows: rows),
+      ],
+    ),
   );
 }
 
@@ -110,6 +126,7 @@ class EditChoiceGrid extends StatelessWidget {
     required this.choices,
     required this.columns,
     required this.rows,
+    this.controller,
     super.key,
   });
 
@@ -122,6 +139,9 @@ class EditChoiceGrid extends StatelessWidget {
   /// The most rows.
   final int rows;
 
+  /// Scrolls the cells when they do not all fit.
+  final ScrollController? controller;
+
   /// A cell's height.
   static const double cellHeight = 76;
 
@@ -129,13 +149,13 @@ class EditChoiceGrid extends StatelessWidget {
   static const double gap = 10;
 
   /// The least width a cell's word and tick take.
-  static const double _leastWidth = 190;
+  static const double leastWidth = 190;
 
   /// How many go across and down in [width].
   ({int across, int down}) _fit(double width) {
     for (var down = 1; down <= rows; down++) {
       final across = math.max(columns, (choices.length / down).ceil());
-      if ((width - (across - 1) * gap) / across >= _leastWidth) {
+      if ((width - (across - 1) * gap) / across >= leastWidth) {
         return (across: across, down: down);
       }
     }
@@ -150,12 +170,13 @@ class EditChoiceGrid extends StatelessWidget {
     builder: (context, constraints) {
       final room = constraints.maxWidth;
       final (:across, :down) = _fit(room);
-      final width = math.max((room - (across - 1) * gap) / across, _leastWidth);
+      final width = math.max((room - (across - 1) * gap) / across, leastWidth);
       final height = down * (cellHeight + gap) - gap;
       return SizedBox(
         height: height,
         child: ScrollEdgeFade(
           child: SingleChildScrollView(
+            controller: controller,
             scrollDirection: Axis.horizontal,
             child: SizedBox(
               width: across * (width + gap) - gap,
@@ -204,10 +225,12 @@ class _ChoiceCell extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: on ? StagePalette.ink : StagePalette.clear,
+            color: on ? context.stagePalette.ink : context.stagePalette.clear,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: on ? StagePalette.ink : StagePalette.sheetEdge,
+              color: on
+                  ? context.stagePalette.ink
+                  : context.stagePalette.sheetEdge,
               width: 2,
             ),
           ),
@@ -218,7 +241,9 @@ class _ChoiceCell extends StatelessWidget {
                 child: FitText(
                   choice.label,
                   style: TextStyle(
-                    color: on ? StagePalette.band : StagePalette.soft,
+                    color: on
+                        ? context.stagePalette.band
+                        : context.stagePalette.soft,
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
                   ),
@@ -228,9 +253,9 @@ class _ChoiceCell extends StatelessWidget {
                 duration: change,
                 curve: Curves.easeOut,
                 opacity: on ? 1 : 0,
-                child: const StageGlyphView(
+                child: StageGlyphView(
                   glyph: StageGlyph.tick,
-                  color: StagePalette.band,
+                  color: context.stagePalette.band,
                   size: 24,
                   stroke: 3,
                 ),

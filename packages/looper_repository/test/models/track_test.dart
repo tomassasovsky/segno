@@ -47,6 +47,15 @@ void main() {
       );
     });
 
+    test('canUndo: a take, a first take being recorded, a layer or a cleared '
+        'take, and nothing on an empty track', () {
+      const take = Track(state: TrackState.playing, lengthFrames: 48000);
+      expect(take.canUndo, isTrue);
+      expect(const Track(state: TrackState.recording).canUndo, isTrue);
+      expect(const Track(clearRestore: true).canUndo, isTrue);
+      expect(const Track().canUndo, isFalse);
+    });
+
     test('canPeel needs a layer above the original and a settled track', () {
       const playing = Track(
         state: TrackState.playing,
@@ -283,7 +292,7 @@ void main() {
       expect(ArmTrigger.fromCode(0), ArmTrigger.grid);
       expect(ArmTrigger.fromCode(1), ArmTrigger.sound);
       expect(ArmTrigger.fromCode(3), ArmTrigger.handoff);
-      expect(ArmTrigger.fromCode(2), isNull);
+      expect(ArmTrigger.fromCode(2), ArmTrigger.clock);
       expect(ArmTrigger.fromCode(-1), isNull);
       expect(ArmTrigger.fromCode(7), isNull);
     });

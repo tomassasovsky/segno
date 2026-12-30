@@ -73,18 +73,21 @@ class SetupSheetPage extends StatelessWidget {
         ),
         child: DecoratedBox(
           key: const Key('setup_sheet'),
-          decoration: const BoxDecoration(
-            color: SetupPalette.ground,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          decoration: BoxDecoration(
+            color: context.setupPalette.ground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
             border: Border(
-              top: BorderSide(color: SetupPalette.sheetEdge, width: 2),
-              left: BorderSide(color: SetupPalette.sheetEdge, width: 2),
-              right: BorderSide(color: SetupPalette.sheetEdge, width: 2),
+              top: BorderSide(color: context.setupPalette.sheetEdge, width: 2),
+              left: BorderSide(color: context.setupPalette.sheetEdge, width: 2),
+              right: BorderSide(
+                color: context.setupPalette.sheetEdge,
+                width: 2,
+              ),
             ),
             boxShadow: [
               BoxShadow(
-                color: SetupPalette.sheetShadow,
-                offset: Offset(0, -20),
+                color: context.setupPalette.sheetShadow,
+                offset: const Offset(0, -20),
                 blurRadius: 60,
               ),
             ],
@@ -100,7 +103,7 @@ class SetupSheetPage extends StatelessWidget {
                       width: 120,
                       height: 8,
                       decoration: BoxDecoration(
-                        color: SetupPalette.line,
+                        color: context.setupPalette.line,
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),

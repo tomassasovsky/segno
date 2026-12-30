@@ -54,6 +54,7 @@ class InputMeter extends StatelessWidget {
       painter: _InputMeterPainter(
         level: clipping ? 1 : inputMeterPositionOfDb(_dbOf(level)),
         clipping: clipping,
+        setupPalette: context.setupPalette,
       ),
     ),
   );
@@ -73,7 +74,13 @@ double inputMeterPositionOfDb(double db) {
 }
 
 class _InputMeterPainter extends CustomPainter {
-  const new({required this.level, required this.clipping});
+  const new({
+    required this.level,
+    required this.clipping,
+    required this.setupPalette,
+  });
+
+  final SetupPalette setupPalette;
 
   final double level;
   final bool clipping;
@@ -87,21 +94,21 @@ class _InputMeterPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRRect(track)
-      ..drawRRect(track, Paint()..color = SetupPalette.track);
+      ..drawRRect(track, Paint()..color = setupPalette.track);
     final low = inputMeterPositionOfDb(kInputGainTargetDb.low) * size.width;
     final high = inputMeterPositionOfDb(kInputGainTargetDb.high) * size.width;
     canvas
       ..drawRect(
         Rect.fromLTRB(low, 0, high, size.height),
-        Paint()..color = SetupPalette.meterBand,
+        Paint()..color = setupPalette.meterBand,
       )
       ..drawRect(
         Rect.fromLTWH(low, 0, 2, size.height),
-        Paint()..color = SetupPalette.meterBandEdge,
+        Paint()..color = setupPalette.meterBandEdge,
       )
       ..drawRect(
         Rect.fromLTWH(high - 2, 0, 2, size.height),
-        Paint()..color = SetupPalette.meterBandEdge,
+        Paint()..color = setupPalette.meterBandEdge,
       );
     final width = level.clamp(0.0, 1.0) * size.width;
     if (width > 0) {
@@ -112,10 +119,10 @@ class _InputMeterPainter extends CustomPainter {
         ),
         Paint()
           ..color = clipping
-              ? SetupPalette.red
+              ? setupPalette.red
               : width <= high
-              ? SetupPalette.green
-              : SetupPalette.amber,
+              ? setupPalette.green
+              : setupPalette.amber,
       );
     }
     canvas.restore();
@@ -123,5 +130,7 @@ class _InputMeterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_InputMeterPainter oldDelegate) =>
-      oldDelegate.level != level || oldDelegate.clipping != clipping;
+      oldDelegate.level != level ||
+      oldDelegate.clipping != clipping ||
+      oldDelegate.setupPalette != setupPalette;
 }

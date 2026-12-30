@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/interface_inputs_cubit.dart';
+import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/audio_setup/view/input_meter.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/level_labels.dart';
@@ -116,14 +117,9 @@ class _InputDetailState extends State<InputDetail> {
           expectedLifetime: lifetime,
           onResult: (value) => result = value,
         );
-        return switch (result) {
-          AliasRenameResult.applied => null,
-          AliasRenameResult.refused => l10n.routingNameChangedDevice,
-          AliasRenameResult.storageFailed => l10n.routingNameSaveFailed,
-          AliasRenameResult.recoveryRequired =>
-            l10n.routingNameRecoveryRequired,
-          null => l10n.routingNameSaveFailed,
-        };
+        return l10n.aliasRenameProblem(
+          result ?? AliasRenameResult.storageFailed,
+        );
       },
     );
   }
@@ -438,7 +434,9 @@ class _TrimBlock extends StatelessWidget {
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontSize: 20,
-                    color: clipping ? SetupPalette.red : SetupPalette.muted,
+                    color: clipping
+                        ? context.setupPalette.red
+                        : context.setupPalette.muted,
                     height: 1.2,
                   ),
                 ),
@@ -449,8 +447,10 @@ class _TrimBlock extends StatelessWidget {
         Text(
           clipping ? l10n.routingClipNote : l10n.routingGainNote,
           key: const Key('routing_gain_note'),
-          style: SetupText.help.copyWith(
-            color: clipping ? SetupPalette.red : SetupPalette.muted,
+          style: SetupText.help(context).copyWith(
+            color: clipping
+                ? context.setupPalette.red
+                : context.setupPalette.muted,
           ),
         ),
       ],
@@ -512,9 +512,17 @@ class _InterfaceBlock extends StatelessWidget {
     final phantomSwitch = switches.phantomSwitch;
     return SetupBlock(
       title: l10n.routingInterface,
+      explain: controls && (level != null || pad != null || air != null)
+          ? [
+              if (level != null) l10n.explainInst,
+              if (pad != null) l10n.explainPad,
+              if (air != null) l10n.explainAir,
+            ].join(' ')
+          : null,
       help: locked && controls ? l10n.routingLockedInterface : null,
       children: [
-        if (note != null) Text(note, key: noteKey, style: SetupText.help),
+        if (note != null)
+          Text(note, key: noteKey, style: SetupText.help(context)),
         if (state.loaded && inputs.status == InterfaceInputsStatus.setupMode)
           Align(
             alignment: Alignment.centerLeft,
@@ -625,7 +633,7 @@ class _SwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(child: Text(label, style: SetupText.rowLabel)),
+      Expanded(child: Text(label, style: SetupText.rowLabel(context))),
       child,
     ],
   );

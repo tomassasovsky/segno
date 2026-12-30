@@ -74,6 +74,20 @@ void main() {
     );
   });
 
+  test('MonitorThrough names are the persisted ones', () {
+    expect(
+      [for (final v in MonitorThrough.values) v.name],
+      ['off', 'armed', 'recording'],
+    );
+  });
+
+  test('SpeedFactor names are the persisted ones', () {
+    expect(
+      [for (final v in SpeedFactor.values) v.name],
+      ['half', 'normal', 'twice', 'fourfold', 'eightfold'],
+    );
+  });
+
   test('HistoryKind names are the persisted ones', () {
     expect(
       [for (final v in HistoryKind.values) v.name],

@@ -131,6 +131,21 @@ static void le_fx_monitor_job(le_engine* e, int32_t c) {
   }
   while (tev < p->tev_n) t->tempo = p->tev[tev++];
   atomic_store_explicit(&t->a_frame, p->clock + p->n, memory_order_relaxed);
+  atomic_store_explicit(&e->a_mon_done[c], 1u, memory_order_release);
+}
+
+/* Waits for the chains of the inputs track [t] carries live (SEG-125). It
+ * cannot lock up: jobs are claimed in order and every input's comes before
+ * every track's, so each one is done or running on another thread. A spin, no
+ * syscall, like the join. */
+static void le_fx_wait_inputs(le_engine* e, int32_t t) {
+  const uint64_t in = e->trk_job[t].live_in & e->trk_job_mon_mask;
+  for (int c = 0; c < LE_MAX_MONITORED_INPUTS && (in >> c) != 0u; ++c) {
+    if (!((in >> c) & 1u)) continue;
+    while (!atomic_load_explicit(&e->a_mon_done[c], memory_order_acquire)) {
+      le_fx_cpu_relax();
+    }
+  }
 }
 
 #ifdef LE_NATIVE_TESTS
@@ -144,7 +159,12 @@ static inline void le_fx_job(le_engine* e, uint32_t k) {
   if ((int32_t)k < mon_n) {
     le_fx_monitor_job(e, e->fx_par.job_mon[k]);
   } else {
-    le_trk_job_run(e, e->trk_job_t[(int32_t)k - mon_n], e->fx_par.n);
+    const int32_t t = e->trk_job_t[(int32_t)k - mon_n];
+    if (e->trk_job[t].live_in != 0u) {
+      le_trk_job_lanes(e, t); /* what needs no input, before the wait */
+      le_fx_wait_inputs(e, t);
+    }
+    le_trk_job_run(e, t, e->fx_par.n);
   }
 }
 

@@ -185,9 +185,8 @@ final class OwnedValueSnapshots implements OwnedValueReadout {
         recordTimingSnapshot!.effectiveTiming(target.address),
       ),
       FadeValueTarget(:final channel) => target.fromDomain(
-        channel == null
-            ? fadeDurations!.defaultMs
-            : fadeDurations!.effectiveMs(channel),
+        fadeDurations!.valueOf(channel),
+        fadeDurations!.unit,
       ),
       BackingLevelTarget() => target.fromDomain(backingMix!.level),
       BackingPanTarget() => target.fromDomain(backingMix!.pan),

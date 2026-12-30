@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
+import 'package:segno/looper/view/stage_glyphs.dart';
+import 'package:segno/looper/view/stage_top_bar.dart' show StageTopBar;
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_body.dart';
@@ -58,11 +61,14 @@ class StageNoticeBand extends StatelessWidget {
               opacity: critical ? 1 : 0,
               duration: critical ? stageNoticeIn : stageNoticeOut,
               curve: Curves.easeOut,
-              child: const DecoratedBox(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: StagePalette.criticalTint,
+                  color: context.stagePalette.criticalTint,
                   border: Border(
-                    bottom: BorderSide(color: StagePalette.record, width: 3),
+                    bottom: BorderSide(
+                      color: context.stagePalette.record,
+                      width: 3,
+                    ),
                   ),
                 ),
               ),
@@ -73,6 +79,21 @@ class StageNoticeBand extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The must-act messages the edit panel over the stage says itself: that
+/// effects are off, while it is open on the one chain that is.
+///
+/// For the bars the panel opens under: the stage's band and Speed's top bar.
+Set<String> saidByEditPanel(BuildContext context) {
+  final edits = context.select<StageEditCubit, StageEditState>(
+    (cubit) => cubit.state,
+  );
+  final said = context.select<LooperBloc, bool>((bloc) {
+    final held = bloc.state.fxHoldNotice;
+    return held.isNotEmpty && held.every(edits.showsEffects);
+  });
+  return said ? const {AppNoticeId.fxHeld} : const {};
 }
 
 /// The band's message (SEG-230, `Stage notices`), the session name's size
@@ -99,13 +120,20 @@ class StageNoticeBand extends StatelessWidget {
 /// motion it only fades.
 class StageNoticeMessage extends StatelessWidget {
   /// Creates a [StageNoticeMessage].
-  const new({super.key});
+  const new({this.standing, super.key});
+
+  /// What the band's centre says while no message shows, with a key of its
+  /// own; null for nothing.
+  final Widget? standing;
 
   /// Whether the band has a message to show.
   static bool shows(BuildContext context) {
     final cards = stageTrackCards(context);
+    final said = saidByEditPanel(context);
     return context.selectNotices<bool>(
-      (state) => state.banner != null || state.passing(onCard: cards) != null,
+      (state) =>
+          state.bannerExcept(said) != null ||
+          state.passing(onCard: cards) != null,
     );
   }
 
@@ -115,7 +143,10 @@ class StageNoticeMessage extends StatelessWidget {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
       (state) => state.passing(onCard: cards),
     );
-    final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
+    final said = saidByEditPanel(context);
+    final banner = context.selectNotices<ShownNotice?>(
+      (state) => state.bannerExcept(said),
+    );
     // A column that says its track's own message shows no value under it,
     // so the band says that track's value instead. One bit per channel.
     final speaking = context.selectNotices<int>(
@@ -141,12 +172,16 @@ class StageNoticeMessage extends StatelessWidget {
         onCard: valuesOn,
       );
     } else {
-      message = const SizedBox.shrink(key: ValueKey('notice_none'));
+      message = standing ?? const SizedBox.shrink(key: ValueKey('notice_none'));
     }
     return _MessageMotion(
       child: KeyedSubtree(
         key: message.key,
-        child: Center(child: message),
+        // As high as the band, so the line is drawn on the band's edge and
+        // not under the words (SEG-274).
+        child: Center(
+          child: SizedBox(height: double.infinity, child: message),
+        ),
       ),
     );
   }
@@ -269,7 +304,7 @@ class _MessageMotionState extends State<_MessageMotion>
 /// each message is said in one place.
 bool Function(int channel) stageTrackCards(BuildContext context) {
   final columns = context.select<ControlCubit, bool>(
-    (cubit) => !footModeOnStage(cubit.state.mode),
+    (cubit) => cubit.state.mode.isPlateState,
   );
   final bank = context.select<ControlCubit, int>(
     (cubit) => cubit.state.activeBank,
@@ -282,7 +317,10 @@ bool Function(int channel) stageTrackCards(BuildContext context) {
     for (final track in looper.tracks) {
       final channel = track.channel;
       if (channel ~/ ControlState.tracksPerBank != bank) continue;
-      final cue = track.pending || looper.songWaitingSection == channel;
+      final cue =
+          track.pending ||
+          track.wait != null ||
+          looper.songWaitingSection == channel;
       if (cue) continue;
       mask |= 1 << channel;
     }
@@ -315,6 +353,9 @@ class _BandMessage extends StatelessWidget {
   /// The brief line's width (`Stage notices / Brief`).
   static const double briefLine = 160;
 
+  /// Where the line sits: on the band's bottom edge, over the band's rule.
+  static const double _edge = -StageTopBar.rule;
+
   @override
   Widget build(BuildContext context) {
     final notice = shown.notice;
@@ -337,7 +378,7 @@ class _BandMessage extends StatelessWidget {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: _edge,
             height: 3,
             child: OverflowBox(
               minWidth: 0,
@@ -352,20 +393,22 @@ class _BandMessage extends StatelessWidget {
     if (notice.brief) {
       return Stack(
         alignment: Alignment.center,
+        clipBehavior: Clip.none,
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: briefLine),
             child: Center(widthFactor: 1, child: row),
           ),
-          Positioned(bottom: 0, width: briefLine, height: 3, child: line),
+          Positioned(bottom: _edge, width: briefLine, height: 3, child: line),
         ],
       );
     }
     return Stack(
       alignment: Alignment.center,
+      clipBehavior: Clip.none,
       children: [
         row,
-        Positioned(left: 0, right: 0, bottom: 0, height: 3, child: line),
+        Positioned(left: 0, right: 0, bottom: _edge, height: 3, child: line),
       ],
     );
   }
@@ -383,14 +426,14 @@ class _MessageRow extends StatelessWidget {
   final int? channel;
   final String? Function(AppLocalizations l10n) body;
 
-  static const TextStyle _title = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _title(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 30,
     fontWeight: FontWeight.w600,
   );
 
-  static const TextStyle _rest = TextStyle(
-    color: StagePalette.muted,
+  static TextStyle _rest(BuildContext context) => TextStyle(
+    color: context.stagePalette.muted,
     fontSize: 30,
     fontWeight: FontWeight.w400,
   );
@@ -445,14 +488,16 @@ class _MessageRow extends StatelessWidget {
                 child: NoticeSentence(
                   key: const Key('notice_bar_text'),
                   title: notice.title(l10n),
-                  titleStyle: _title,
+                  titleStyle: _title(context),
                   body: body,
-                  bodyStyle: _rest,
+                  shortBody: notice.shortBody?.call(l10n),
+                  bodyStyle: _rest(context),
                   bodyMinWidth: notice.brief && body != null
-                      ? noticeValueSlotWidth(context, _rest)
+                      ? noticeValueSlotWidth(context, _rest(context))
                       : null,
                   source: trackName,
-                  sourceStyle: _rest.copyWith(fontWeight: FontWeight.w600),
+                  sourceStyle: _rest(context)
+                      .copyWith(fontWeight: FontWeight.w600),
                   // One line when it fits; otherwise two at 24, which the
                   // band's 112 holds, cut short only past them (owner,
                   // SEG-230).
@@ -461,7 +506,7 @@ class _MessageRow extends StatelessWidget {
                   wrappedFontSize: 24,
                 ),
               ),
-              if (secondary != null)
+              if (secondary != null && !secondary.closes)
                 _ActionButton(
                   action: secondary,
                   tone: notice.tone,
@@ -469,6 +514,12 @@ class _MessageRow extends StatelessWidget {
                 ),
               if (action != null)
                 _ActionButton(action: action, tone: notice.tone),
+              if (secondary != null && secondary.closes)
+                _ActionButton(
+                  action: secondary,
+                  tone: notice.tone,
+                  quiet: true,
+                ),
             ],
           ),
         );
@@ -478,7 +529,8 @@ class _MessageRow extends StatelessWidget {
 }
 
 /// A message's one action: 56 high, a 2 px edge, red-edged on a critical
-/// message. A way to put the message off is its word alone, in grey.
+/// message. A way to put the message off is its word alone, in grey, or a
+/// close cross.
 class _ActionButton extends StatefulWidget {
   const new({required this.action, required this.tone, this.quiet = false});
 
@@ -486,11 +538,13 @@ class _ActionButton extends StatefulWidget {
   final NoticeTone tone;
   final bool quiet;
 
-  static const TextStyle _label = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _label(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 22,
     fontWeight: FontWeight.w600,
   );
+
+  static const double _height = 56;
 
   /// The board's 22 each side of the word, inside the 2 px edge.
   static const double _padding = 22;
@@ -498,8 +552,8 @@ class _ActionButton extends StatefulWidget {
   /// How long a press takes to ease back (brief rule 10).
   static const Duration _release = Duration(milliseconds: 150);
 
-  static const TextStyle _filledLabel = TextStyle(
-    color: StagePalette.band,
+  static TextStyle _filledLabel(BuildContext context) => TextStyle(
+    color: context.stagePalette.band,
     fontSize: 24,
     fontWeight: FontWeight.w800,
   );
@@ -507,16 +561,22 @@ class _ActionButton extends StatefulWidget {
   /// The white button's 28 each side of the word.
   static const double _filledPadding = 28;
 
-  static TextStyle _labelOf(NoticeAction action) =>
-      action.filled ? _filledLabel : _label;
+  static TextStyle _labelOf(BuildContext context, NoticeAction action) =>
+      action.filled ? _filledLabel(context) : _label(context);
 
   static double _paddingOf(NoticeAction action) =>
       action.filled ? _filledPadding : _padding;
 
   /// How wide [action]'s button is drawn.
   static double widthOf(BuildContext context, NoticeAction action) =>
-      2 * _paddingOf(action) +
-      noticeTextWidth(context, action.label(context.l10n), _labelOf(action));
+      action.closes
+      ? _height
+      : 2 * _paddingOf(action) +
+            noticeTextWidth(
+              context,
+              action.label(context.l10n),
+              _labelOf(context, action),
+            );
 
   @override
   State<_ActionButton> createState() => _ActionButtonState();
@@ -539,10 +599,10 @@ class _ActionButtonState extends State<_ActionButton> {
     final edge = widget.quiet || action.filled
         ? null
         : _pressed
-        ? StagePalette.edgePressed
+        ? context.stagePalette.edgePressed
         : widget.tone == NoticeTone.critical
-        ? StagePalette.criticalEdge
-        : StagePalette.noticeEdge;
+        ? context.stagePalette.criticalEdge
+        : context.stagePalette.noticeEdge;
     return Listener(
       onPointerDown: (_) => _press(true),
       onPointerUp: (_) => _press(false),
@@ -558,29 +618,39 @@ class _ActionButtonState extends State<_ActionButton> {
         child: AnimatedContainer(
           duration: _pressed ? Duration.zero : _ActionButton._release,
           curve: Curves.easeOut,
-          height: 56,
-          padding: EdgeInsets.symmetric(
-            horizontal: _ActionButton._paddingOf(action) - 2,
-          ),
+          height: _ActionButton._height,
+          width: action.closes ? _ActionButton._height : null,
+          padding: action.closes
+              ? null
+              : EdgeInsets.symmetric(
+                  horizontal: _ActionButton._paddingOf(action) - 2,
+                ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: action.filled
-                ? StagePalette.ink.withValues(alpha: _pressed ? 0.8 : 1)
+                ? context.stagePalette.ink.withValues(alpha: _pressed ? 0.8 : 1)
                 : _pressed
-                ? StagePalette.buttonPressed
-                : StagePalette.buttonPressed.withValues(alpha: 0),
+                ? context.stagePalette.buttonPressed
+                : context.stagePalette.buttonPressed.withValues(alpha: 0),
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: edge ?? StagePalette.noticeEdge.withValues(alpha: 0),
+              color:
+                  edge ?? context.stagePalette.noticeEdge.withValues(alpha: 0),
               width: 2,
             ),
           ),
-          child: AppText(
-            label,
-            maxLines: 1,
-            style: _ActionButton._labelOf(action)
-                .copyWith(color: widget.quiet ? StagePalette.muted : null),
-          ),
+          child: action.closes
+              ? StageGlyphView(
+                  glyph: StageGlyph.close,
+                  color: context.stagePalette.muted,
+                )
+              : AppText(
+                  label,
+                  maxLines: 1,
+                  style: _ActionButton._labelOf(context, action).copyWith(
+                    color: widget.quiet ? context.stagePalette.muted : null,
+                  ),
+                ),
         ),
       ),
     );
@@ -604,8 +674,8 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     key: const Key('notice_bar_progress'),
     width: _full,
-    decoration: const BoxDecoration(
-      color: StagePalette.noticeEdge,
+    decoration: BoxDecoration(
+      color: context.stagePalette.noticeEdge,
       borderRadius: _round,
     ),
     alignment: Alignment.centerLeft,
@@ -614,8 +684,8 @@ class _Progress extends StatelessWidget {
       duration: stageNoticeIn,
       curve: Curves.easeOut,
       width: _full * progress.clamp(0, 1),
-      decoration: const BoxDecoration(
-        color: StagePalette.ink,
+      decoration: BoxDecoration(
+        color: context.stagePalette.ink,
         borderRadius: _round,
       ),
     ),
@@ -637,10 +707,10 @@ class _TimeLeft extends StatelessWidget {
         key: const Key('notice_bar_time_left'),
         widthFactor: left,
         heightFactor: 1,
-        child: const DecoratedBox(
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            color: StagePalette.muted,
-            borderRadius: BorderRadius.all(Radius.circular(2)),
+            color: context.stagePalette.muted,
+            borderRadius: const BorderRadius.all(Radius.circular(2)),
           ),
         ),
       ),

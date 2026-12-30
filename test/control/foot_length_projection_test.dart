@@ -6,6 +6,8 @@ import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
+import '../helpers/pedal_lights.dart';
+
 LooperState _state(List<Track> overrides) => LooperState(
   transport: const TransportState(
     deviceRunning: true,
@@ -88,8 +90,8 @@ void main() {
     );
   });
 
-  test('the wire frame carries the custom mode; the edit pedals light only '
-      'for an accepted contact', () {
+  test('the wire frame carries the custom mode; the pedals that edit the '
+      'selected track light', () {
     final looper = _state(const [
       Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
     ]);
@@ -99,24 +101,23 @@ void main() {
     );
     final frame = projectFrame(looper, overlay);
     expect(frame.mode, PedalMode.custom);
-    final mask = frame.activeButtonMask;
+    final mask = frame.onMask;
     expect(mask & (1 << PedalButton.track2.index), isNonZero);
     expect(mask & (1 << PedalButton.track1.index), 0);
-    // Rec/Play does not report the transport here, nor Clear a clear fade.
-    for (final button in [
-      PedalButton.recPlay,
-      PedalButton.undo,
-      PedalButton.clear,
-    ]) {
+    expect(mask & (1 << PedalButton.clear.index), isNonZero);
+    // Rec/Play does not report the transport here, and Undo does what it does
+    // in Tracks.
+    for (final button in [PedalButton.recPlay, PedalButton.undo]) {
       expect(mask & (1 << button.index), 0, reason: button.name);
     }
-    expect(
-      projectFrame(looper, overlay, clearFadeActive: true).activeButtonMask &
-          (1 << PedalButton.clear.index),
-      0,
-    );
+    final divide = projectFrame(
+      looper,
+      overlay.copyWith(mode: InteractionMode.divide),
+    ).onMask;
+    expect(divide & (1 << PedalButton.undo.index), isNonZero);
+    expect(divide & (1 << PedalButton.clear.index), isNonZero);
     final pressed = projectFrame(looper, overlay, pressed: {PedalButton.undo});
-    expect(pressed.activeButtonMask & (1 << PedalButton.undo.index), isNonZero);
+    expect(pressed.onMask & (1 << PedalButton.undo.index), isNonZero);
   });
 
   test('the projection reads content, busy, length and bars per track', () {

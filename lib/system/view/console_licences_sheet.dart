@@ -119,7 +119,7 @@ class _ConsoleLicencesSheetState extends State<_ConsoleLicencesSheet> {
             packages == null
                 ? l10n.licencesReading
                 : l10n.aboutNoticesCount(packages.length),
-            style: _muted,
+            style: _muted(context),
           ),
           SizedBox(
             height: _listHeight,
@@ -152,11 +152,8 @@ class _ConsoleLicencesSheetState extends State<_ConsoleLicencesSheet> {
 }
 
 /// The sheet's quiet text: the counts and the licences.
-const TextStyle _muted = TextStyle(
-  color: StagePalette.muted,
-  fontSize: 22,
-  height: 1.4,
-);
+TextStyle _muted(BuildContext context) =>
+    TextStyle(color: context.stagePalette.muted, fontSize: 22, height: 1.4);
 
 /// One package of the licence list: its row, and the drawer of its licences
 /// that opens under it.
@@ -201,12 +198,14 @@ class _LicenceRow extends StatelessWidget {
               curve: Curves.easeOut,
               height: SheetOptionRow.height,
               decoration: BoxDecoration(
-                color: pressed ? StagePalette.rowPressed : StagePalette.clear,
+                color: pressed
+                    ? context.stagePalette.rowPressed
+                    : context.stagePalette.clear,
                 border: last && !open
                     ? null
-                    : const Border(
+                    : Border(
                         bottom: BorderSide(
-                          color: StagePalette.divider,
+                          color: context.stagePalette.divider,
                           width: 2,
                         ),
                       ),
@@ -219,17 +218,17 @@ class _LicenceRow extends StatelessWidget {
                       package.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: SheetOptionRow.labelStyle,
+                      style: SheetOptionRow.labelStyle(context),
                     ),
                   ),
-                  AppText(count, style: _muted),
+                  AppText(count, style: _muted(context)),
                   AnimatedRotation(
                     turns: open ? 0.25 : 0,
                     duration: duration,
                     curve: Curves.easeOut,
-                    child: const BoardGlyphView(
+                    child: BoardGlyphView(
                       glyph: BoardGlyph.chevron,
-                      color: StagePalette.faintText,
+                      color: context.stagePalette.faintText,
                       size: 26,
                       stroke: 2.6,
                     ),
@@ -275,10 +274,10 @@ class _LicenceText extends StatelessWidget {
       children: [
         for (final (index, licence) in licences.indexed) ...[
           if (index > 0)
-            const Divider(
+            Divider(
               height: 40,
               thickness: 2,
-              color: StagePalette.divider,
+              color: context.stagePalette.divider,
             ),
           for (final paragraph in licence)
             Padding(
@@ -288,7 +287,7 @@ class _LicenceText extends StatelessWidget {
                 textAlign: paragraph.indent == LicenseParagraph.centeredIndent
                     ? TextAlign.center
                     : TextAlign.left,
-                style: _muted,
+                style: _muted(context),
               ),
             ),
         ],

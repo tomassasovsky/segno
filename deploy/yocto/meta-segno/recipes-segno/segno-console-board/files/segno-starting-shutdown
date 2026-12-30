@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run by systemd-shutdown at the very end, with what follows as its argument.
+# Before a restart the console board gets STARTING, so its lights say so for
+# the whole of it; a shutdown leaves it dark after the app's goodbye.
+[ "$1" = reboot ] && exec /usr/bin/segno-link-starting
+exit 0

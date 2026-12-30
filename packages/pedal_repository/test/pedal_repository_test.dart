@@ -373,6 +373,59 @@ void main() {
       );
     });
 
+    test('resume undoes the mark with the newest frame published under it, '
+        'and frames flow again', () async {
+      link.hello();
+      await pumpEventQueue();
+      final before = PedalStateFrame.blank().copyWith(activeBank: 1);
+      final during = before.copyWith(globalColor: GlobalColor.green);
+      repo
+        ..setLedLevel(90)
+        ..pushState(before)
+        ..goodbye()
+        ..pushState(during)
+        ..setLedLevel(60)
+        ..setDimmed(dimmed: true);
+      expect(link.lastFrame?.isGoodbye, isTrue);
+      link.sent.clear();
+
+      repo.resume();
+      expect(link.sent, [
+        const LedLevelMessage(60),
+        StateMessage(during.copyWith(dimmed: true)),
+      ]);
+      expect(repo.lastFrame, during.copyWith(dimmed: true));
+
+      repo.pushState(before);
+      expect(link.lastFrame, before.copyWith(dimmed: true));
+    });
+
+    test('resume shows the frame from before the goodbye when none came '
+        'since, and a later goodbye holds again', () async {
+      link.hello();
+      await pumpEventQueue();
+      final frame = PedalStateFrame.blank().copyWith(activeBank: 1);
+      repo
+        ..pushState(frame)
+        ..goodbye()
+        ..resume();
+      expect(link.lastFrame, frame);
+
+      repo
+        ..goodbye()
+        ..pushState(frame);
+      expect(link.lastFrame?.isGoodbye, isTrue);
+    });
+
+    test('resume does nothing without a goodbye', () async {
+      link.hello();
+      await pumpEventQueue();
+      repo
+        ..pushState(PedalStateFrame.blank().copyWith(activeBank: 1))
+        ..resume();
+      expect(link.sent, hasLength(1));
+    });
+
     test(
       'a hello connects the link and records the firmware version',
       () async {

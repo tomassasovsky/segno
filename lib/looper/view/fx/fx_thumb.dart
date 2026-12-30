@@ -4,8 +4,8 @@ import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
-/// An effect's or a rack's small picture beside its name (SEG-240,
-/// `SoundMap`): its pedal, grey and dark while it is [off].
+/// An effect's or a rack's small picture beside its name (SEG-240): its pedal,
+/// grey and dark while it is [off].
 ///
 /// What has no picture (a plugin, an effect the catalogue does not draw)
 /// gets a plain dark pedal with three faders on it, the same size.
@@ -65,14 +65,14 @@ class _PlainPedal extends StatelessWidget {
       width: height * 0.6,
       height: height * 0.9,
       decoration: BoxDecoration(
-        color: StagePalette.meterTrack,
+        color: context.stagePalette.meterTrack,
         borderRadius: BorderRadius.circular(height * 0.07),
-        border: Border.all(color: StagePalette.numberEdge, width: 2),
+        border: Border.all(color: context.stagePalette.numberEdge, width: 2),
       ),
       child: Center(
         child: StageGlyphView(
           glyph: StageGlyph.sound,
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
           size: height * 0.32,
         ),
       ),

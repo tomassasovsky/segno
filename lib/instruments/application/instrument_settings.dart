@@ -172,13 +172,7 @@ class InstrumentSettings {
         id: _mintId(),
         name: unique,
         // The copy plays under its own name.
-        sound: AbletonSound(
-          device: sound.device,
-          presetName: unique,
-          values: sound.values,
-          wavetables: sound.wavetables,
-          zones: sound.zones,
-        ),
+        sound: sound.named(unique),
       ),
     ]);
     try {

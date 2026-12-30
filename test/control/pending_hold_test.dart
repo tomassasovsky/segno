@@ -27,7 +27,7 @@ import '../helpers/test_log.dart';
 /// The Pending Hold cue's state (#1229 Part 1): which pedals have a hold
 /// armed and not yet settled, published by the one gesture interpreter.
 class _Rig {
-  new({int longPressMs = 300}) {
+  new({int longPressMs = 500}) {
     engine.nextSnapshot = engine.nextSnapshot.copyWith(
       tracks: [
         for (var channel = 0; channel < 8; channel++)
@@ -158,7 +158,24 @@ void main() {
   test('the loaded threshold is published', () async {
     final rig = await enter(InteractionMode.fade);
     addTearDown(rig.close);
-    expect(rig.control.state.holdThreshold, const Duration(milliseconds: 300));
+    expect(rig.control.state.holdThreshold, const Duration(milliseconds: 500));
+  });
+
+  test('a chosen Hold time is saved, and the next hold fires at it '
+      '(SEG-173)', () async {
+    final rig = await enter(InteractionMode.fade);
+    addTearDown(rig.close);
+    await rig.control.setHoldTime(PedalHoldTime.medium);
+    expect(await rig.settings.loadPedalHoldTime(), PedalHoldTime.medium);
+    expect(rig.control.state.holdThreshold, const Duration(milliseconds: 800));
+
+    rig.press(PedalButton.track1);
+    await _pump(const Duration(milliseconds: 600));
+    expect(rig.pending, {PedalButton.track1}, reason: '0.5 s is over');
+    await _pump(const Duration(milliseconds: 260));
+    expect(rig.pending, isEmpty);
+    expect(rig.control.state.firedHold, PedalButton.track1);
+    rig.release(PedalButton.track1);
   });
 
   test('a release before the threshold ends the pending hold', () async {
@@ -180,7 +197,7 @@ void main() {
     rig.press(PedalButton.track2);
     expect(rig.pending, {PedalButton.track2});
 
-    await _pump(const Duration(milliseconds: 360));
+    await _pump(const Duration(milliseconds: 560));
     expect(rig.pending, isEmpty);
     // A Fade track hold selects that track's time.
     expect(rig.control.state.footFade.timeChannel, 1);
@@ -204,7 +221,7 @@ void main() {
     expect(rig.control.state.holdFirings, 0);
 
     rig.press(PedalButton.track2);
-    await _pump(const Duration(milliseconds: 360));
+    await _pump(const Duration(milliseconds: 560));
     expect(rig.control.state.firedHold, PedalButton.track2);
     expect(rig.control.state.holdFirings, 1);
     // The face sees the cue end before it learns the hold fired.
@@ -236,7 +253,7 @@ void main() {
     rig.control.setMode(InteractionMode.record);
     expect(rig.pending, isEmpty);
     // Nothing fires later from the cancelled gesture.
-    await _pump(const Duration(milliseconds: 360));
+    await _pump(const Duration(milliseconds: 560));
     expect(rig.pending, isEmpty);
     expect(rig.control.state.footFade.timeChannel, isNull);
   });
@@ -246,7 +263,7 @@ void main() {
     addTearDown(rig.close);
     rig.press(PedalButton.undo);
     expect(rig.pending, {PedalButton.undo});
-    await _pump(const Duration(milliseconds: 360));
+    await _pump(const Duration(milliseconds: 560));
     expect(rig.pending, isEmpty);
     rig.release(PedalButton.undo);
   });

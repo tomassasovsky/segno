@@ -53,6 +53,10 @@ enum FootLengthRefusal {
   /// tempo than the take's.
   incompatible,
 
+  /// The only loop is an odd number of beats, so it has no half in whole
+  /// beats.
+  oddBeats,
+
   /// The doubled loop would not fit in the loop memory.
   capacity,
 
@@ -267,10 +271,26 @@ class FootLengthProjection extends Equatable {
   /// The selected track.
   FootLengthTrack get selected => tracks[cursor];
 
-  /// Whether the visible bank holds any recording.
-  bool get bankHasContent =>
-      [for (var slot = 0; slot < 4; slot++) trackAt(slot)]
-          .any((track) => track.hasContent);
+  /// Whether a press or a hold of [button] does something now: what the
+  /// screen's card reads. Rec/Play and Stop do their looper jobs here.
+  bool usable(PedalButton button, InteractionMode mode) =>
+      switch (rolesFor(mode)[button]!) {
+        FootLengthPedal(
+          press: FootLengthAction.undo,
+          hold: FootLengthAction.redo,
+        ) =>
+          selected.canUndo || selected.canRedo,
+        // A busy recorded track still takes the press, which is refused with
+        // its reason; the Undo hold needs only a layer.
+        FootLengthPedal(
+          press: FootLengthAction.firstHalf,
+          hold: FootLengthAction.undo,
+        ) =>
+          selected.hasContent || selected.canUndo,
+        FootLengthPedal(:final press) when editOf(press) != null =>
+          selected.hasContent,
+        _ => true,
+      };
 
   @override
   List<Object?> get props => [bank, cursor, tracks];

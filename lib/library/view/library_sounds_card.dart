@@ -138,9 +138,9 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
       key: const Key('library_sounds'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: LibraryPalette.well,
+        color: context.libraryPalette.well,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: StagePalette.bandRule, width: 2),
+        border: Border.all(color: context.stagePalette.bandRule, width: 2),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -158,8 +158,8 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
                   key: const Key('library_sounds_heading'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -168,8 +168,8 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
               ),
               AppText(
                 l10n.libraryMySoundsNote,
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 20,
                   height: 1.2,
                 ),
@@ -184,7 +184,9 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
                   line,
                   key: const Key('library_sounds_line'),
                   style: TextStyle(
-                    color: failed ? LibraryPalette.failure : StagePalette.muted,
+                    color: failed
+                        ? context.libraryPalette.failure
+                        : context.stagePalette.muted,
                     fontSize: 22,
                     height: 1.3,
                   ),
@@ -288,9 +290,8 @@ class LibrarySoundsClashSheet extends StatelessWidget {
                     child: AppText(
                       l10n.librarySoundsClashMore(names.length - listed.length),
                       key: const Key('library_sounds_clash_more'),
-                      style: SheetNameRow.style.copyWith(
-                        color: StagePalette.muted,
-                      ),
+                      style: SheetNameRow.style(context)
+                          .copyWith(color: context.stagePalette.muted),
                     ),
                   ),
               ],
@@ -304,8 +305,8 @@ class LibrarySoundsClashSheet extends StatelessWidget {
             child: AppText(
               line,
               key: const Key('library_sounds_clash_line'),
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 24,
                 height: 1.4,
               ),

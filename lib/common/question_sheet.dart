@@ -98,13 +98,13 @@ class QuestionSheet extends StatelessWidget {
           AppText(
             body,
             style: name == null
-                ? const TextStyle(
-                    color: StagePalette.ink,
+                ? TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 28,
                     height: 1.4,
                   )
-                : const TextStyle(
-                    color: StagePalette.muted,
+                : TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 24,
                     height: 1.4,
                   ),
@@ -123,8 +123,8 @@ class SheetNameRow extends StatelessWidget {
   final String name;
 
   /// The name's look.
-  static const TextStyle style = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle style(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 26,
     fontWeight: FontWeight.w700,
     height: 1.2,
@@ -134,19 +134,19 @@ class SheetNameRow extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     spacing: 14,
     children: [
-      const DecoratedBox(
+      DecoratedBox(
         decoration: BoxDecoration(
-          color: StagePalette.muted,
+          color: context.stagePalette.muted,
           shape: BoxShape.circle,
         ),
-        child: SizedBox.square(dimension: 10),
+        child: const SizedBox.square(dimension: 10),
       ),
       Expanded(
         child: AppText(
           name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: style,
+          style: style(context),
         ),
       ),
     ],

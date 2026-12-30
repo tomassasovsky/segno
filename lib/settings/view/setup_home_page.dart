@@ -11,7 +11,9 @@ import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -30,8 +32,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// five, each its picture, its name and what it is set to now. A tile opens
 /// its page, whose back comes here with the tile still focused.
 ///
-/// Owns the [WifiCubit] the Network tile reads, which reads the radio once
-/// when the home opens and follows nothing after.
+/// Owns the [WifiCubit] the Network tile reads, which reads the radio when
+/// the home opens and when the Network page closes.
 class SetupHomePage extends StatelessWidget {
   /// Creates a [SetupHomePage].
   const new({super.key});
@@ -84,9 +86,9 @@ class _SetupHomeViewState extends State<_SetupHomeView> {
         l10n.setupHint,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 22,
-          color: SetupPalette.dim,
+          color: context.setupPalette.dim,
           height: 1.2,
         ),
       ),
@@ -142,6 +144,13 @@ class SetupTile extends StatefulWidget {
 class _SetupTileState extends State<SetupTile> {
   bool _focused = false;
 
+  /// Opens the page. The network can be another one when it closes.
+  Future<void> _open(Future<void> Function() open) async {
+    await open();
+    if (!mounted || widget.destination != SetupDestination.network) return;
+    await context.read<WifiCubit>().load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final destination = widget.destination;
@@ -159,14 +168,14 @@ class _SetupTileState extends State<SetupTile> {
           onFocusChange: (focused) => setState(() => _focused = focused),
           child: SetupFocusable(
             autofocus: widget.autofocus && open != null,
-            onActivate: open == null ? null : () => unawaited(open()),
+            onActivate: open == null ? null : () => unawaited(_open(open)),
             child: SetupCard(
               focused: _focused,
-              edge: SetupPalette.tileEdge,
-              ground: const LinearGradient(
+              edge: context.setupPalette.tileEdge,
+              ground: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: SetupPalette.tileGround,
+                colors: context.setupPalette.tileGround,
               ),
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
               child: Column(
@@ -193,10 +202,10 @@ class _SetupTileState extends State<SetupTile> {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w700,
-                      color: SetupPalette.ink,
+                      color: context.setupPalette.ink,
                       height: 1.1,
                     ),
                   ),
@@ -205,9 +214,9 @@ class _SetupTileState extends State<SetupTile> {
                     summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 21,
-                      color: SetupPalette.muted,
+                      color: context.setupPalette.muted,
                       // The board's normal line height: 25 px.
                       height: 25 / 21,
                     ),
@@ -284,7 +293,9 @@ String _summary(BuildContext context, SetupDestination destination) {
       );
     case SetupDestination.midi:
       final source = context.select<LooperBloc, TempoSource>(
-        (bloc) => bloc.state.transport.tempoSource,
+        (bloc) => clockOwnsTempo(bloc.state)
+            ? TempoSource.external
+            : bloc.state.transport.tempoSource,
       );
       return switch (source) {
         TempoSource.external => l10n.setupTempoFromClock,
@@ -299,16 +310,18 @@ String _summary(BuildContext context, SetupDestination destination) {
       );
       return l10n.setupBrightnessSummary((level * 100).round());
     case SetupDestination.network:
-      final (settled, failed, ssid) = context
-          .select<WifiCubit, (bool, bool, String)>(
+      final (settled, failed, ssid, wired) = context
+          .select<WifiCubit, (bool, bool, String, bool)>(
             (cubit) => (
               cubit.state.settled,
               cubit.state.errorMessage != null,
               cubit.state.status.connected ? cubit.state.status.ssid : '',
+              cubit.state.status.wired?.connected ?? false,
             ),
           );
       if (!settled) return failed ? l10n.setupNotAvailable : l10n.setupChecking;
-      return ssid.isEmpty ? l10n.setupNotConnected : ssid;
+      if (ssid.isNotEmpty) return ssid;
+      return wired ? l10n.networkWiredLabel : l10n.setupNotConnected;
     case SetupDestination.storage:
       final (storage, reading) = context
           .select<ConsoleFactsCubit, (StorageUsage?, bool)>(
@@ -384,7 +397,7 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
             ? bloc.state.transport.tempoBpm
             : null,
       );
-      return [if (clock != null) l10n.setupBpmIn(clock.round())];
+      return [if (clock != null) l10n.setupBpmIn(tempoFigure(clock))];
     case SetupDestination.displays:
       final level = context.select<DisplayBrightnessCubit, double>(
         (cubit) => cubit.state.levelOf(DisplayRole.main),

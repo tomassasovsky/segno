@@ -8,14 +8,19 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/loop_settings_feedback_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
+import 'package:segno/looper/cubit/timing_track_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/tempo_lock.dart';
+import 'package:segno/looper/model/tempo_step.dart';
 import 'package:segno/looper/view/loop_settings/loop_block_layout.dart';
 import 'package:segno/looper/view/loop_settings/loop_mode_block.dart';
 import 'package:segno/looper/view/loop_settings/loop_playback_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_tempo_blocks.dart';
+import 'package:segno/looper/view/loop_settings/loop_timing_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_track_names.dart';
+import 'package:segno/looper/view/loop_settings/loop_transport_blocks.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -27,7 +32,7 @@ enum LoopSettingsTab {
   /// The current mode's card.
   mode,
 
-  /// Tap tempo.
+  /// Tap tempo, or the current mode's card while the tempo is locked.
   tempo,
 
   /// How takes start and end (the page's first stop).
@@ -41,8 +46,8 @@ enum LoopSettingsTab {
 /// the top and three rows of three under it. The settings the board does not
 /// draw follow it in the same blocks, a scroll down: the tempo slider, ÷2,
 /// ×2 and Clear tempo, the record timings shorter than a bar, Follow tempo
-/// and Pitch, and Each track, which opens one track's own settings on this
-/// route.
+/// and Pitch, Quantize, and Each track, which opens one track's own settings
+/// on this route.
 ///
 /// Every choice applies as it is made; nothing waits for a Save. A mode
 /// that cannot switch at once asks in the Loop mode sheet.
@@ -58,6 +63,9 @@ class LoopSettingsPage extends StatefulWidget {
 }
 
 class _LoopSettingsPageState extends State<LoopSettingsPage> {
+  /// The tempo steps, shared by the blocks that change the tempo.
+  final _tempoSteps = TempoSteps();
+
   /// Kept so [dispose] can drop a held switch after `context` is unsafe.
   late final RecordOptionsCubit _record = context.read<RecordOptionsCubit>();
 
@@ -139,10 +147,19 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
     final title = track == null
         ? l10n.setupLoopTitle
         : trackDisplayNames(context, count)[track];
-    return BlocProvider(
-      create: (context) => LoopSettingsFeedbackCubit(
-        repository: context.read<LooperRepository>(),
-      ),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) => LoopSettingsFeedbackCubit(
+            repository: context.read<LooperRepository>(),
+          ),
+        ),
+        BlocProvider(
+          create: (context) =>
+              TimingTrackCubit(repository: context.read<LooperRepository>())
+                ..measure(context.read<LooperBloc>().state),
+        ),
+      ],
       child: MultiBlocListener(
         listeners: [
           BlocListener<LoopSettingsFeedbackCubit, LoopSettingsFeedback>(
@@ -165,8 +182,30 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
           BlocListener<LooperBloc, LooperState>(
             listenWhen: (before, after) =>
                 loopModeGateSignature(before) != loopModeGateSignature(after),
-            listener: (context, _) =>
-                context.read<RecordOptionsCubit>().measureLooperModes(),
+            listener: (context, state) {
+              context.read<RecordOptionsCubit>().measureLooperModes();
+              context.read<TimingTrackCubit>().measure(state);
+            },
+          ),
+          // The gate also reads queued while a command waits for the audio
+          // thread, which no part of the signature shows when it lands.
+          BlocListener<LooperBloc, LooperState>(
+            listener: (context, state) {
+              final timing = context.read<TimingTrackCubit>();
+              if (timing.state.gates.containsValue(LooperModeGate.queued)) {
+                timing.measure(state);
+              }
+            },
+          ),
+          BlocListener<TimingTrackCubit, TimingTrackState>(
+            listenWhen: (before, after) => before.refused != after.refused,
+            listener: (context, _) => context.read<NoticesCubit>().show(
+              Notice(
+                id: AppNoticeId.loopSettings,
+                tone: NoticeTone.warning,
+                title: (l10n) => l10n.loopSettingsRefused,
+              ),
+            ),
           ),
           BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
             listenWhen: (before, after) =>
@@ -182,6 +221,7 @@ class _LoopSettingsPageState extends State<LoopSettingsPage> {
             body: track == null
                 ? _LoopBoard(
                     initial: widget.initial,
+                    tempoSteps: _tempoSteps,
                     lastBars: _lastBars,
                     onTrack: (track) => setState(() => _track = track),
                   )
@@ -210,7 +250,8 @@ class _LockLine extends StatelessWidget {
       key: const Key('loop_recording_locked'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: SetupText.rowValue.copyWith(color: SetupPalette.amber),
+      style: SetupText.rowValue(context)
+          .copyWith(color: context.setupPalette.amber),
     );
   }
 }
@@ -220,100 +261,168 @@ class _LockLine extends StatelessWidget {
 class _LoopBoard extends StatelessWidget {
   const new({
     required this.initial,
+    required this.tempoSteps,
     required this.lastBars,
     required this.onTrack,
   });
 
   final LoopSettingsTab initial;
+  final TempoSteps tempoSteps;
   final Map<int?, int> lastBars;
   final ValueChanged<int> onTrack;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The board: Loop mode, then three rows of three sharing the
-          // screen's height.
-          SizedBox(
-            height: constraints.maxHeight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LoopModeBlock(autofocus: initial == LoopSettingsTab.mode),
-                const SizedBox(height: kLoopBlockGap),
-                Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(
-                        child: LoopTempoBlock(
-                          autofocus: initial == LoopSettingsTab.tempo,
+  Widget build(BuildContext context) {
+    final followsTiming = context.select<LooperBloc, bool>(
+      (bloc) => offersTimingSource(bloc.state.transport),
+    );
+    final band = context.select<LooperBloc, bool>(
+      (bloc) => bloc.state.transport.looperMode == LooperMode.band,
+    );
+    // Tap tempo takes no focus while the tempo is locked: the encoder starts
+    // on the loop mode above it.
+    final locked = context.select<LooperBloc, bool>(
+      (bloc) => tempoLocked(bloc.state),
+    );
+    final onTempo = initial == LoopSettingsTab.tempo && !locked;
+    final onMode =
+        initial == LoopSettingsTab.mode ||
+        (initial == LoopSettingsTab.tempo && locked);
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // The board: Loop mode, then three rows of three sharing the
+            // screen's height.
+            SizedBox(
+              height: constraints.maxHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LoopModeBlock(autofocus: onMode),
+                  const SizedBox(height: kLoopBlockGap),
+                  Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(
+                          child: LoopTempoBlock(
+                            steps: tempoSteps,
+                            autofocus: onTempo,
+                          ),
                         ),
-                      ),
-                      const LoopBlockSpan(child: LoopClickBlock()),
-                      const LoopBlockSpan(child: LoopCountInBlock()),
-                    ],
+                        const LoopBlockSpan(child: LoopClickBlock()),
+                        const LoopBlockSpan(child: LoopCountInBlock()),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: kLoopBlockGap),
-                const Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(child: LoopTakesBlock()),
-                      LoopBlockSpan(child: LoopStartsBlock()),
-                      LoopBlockSpan(child: LoopSecondPressBlock()),
-                    ],
+                  const SizedBox(height: kLoopBlockGap),
+                  const Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(child: LoopTakesBlock()),
+                        LoopBlockSpan(child: LoopStartsBlock()),
+                        LoopBlockSpan(child: LoopSecondPressBlock()),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: kLoopBlockGap),
-                Expanded(
-                  child: LoopBlockRow(
-                    children: [
-                      LoopBlockSpan(child: LoopLengthBlock(lastBars: lastBars)),
-                      const LoopBlockSpan(child: LoopPlaysBlock()),
-                      const LoopBlockSpan(child: LoopLayersBlock()),
-                    ],
+                  const SizedBox(height: kLoopBlockGap),
+                  Expanded(
+                    child: LoopBlockRow(
+                      children: [
+                        LoopBlockSpan(
+                          child: LoopLengthBlock(lastBars: lastBars),
+                        ),
+                        const LoopBlockSpan(child: LoopPlaysBlock()),
+                        const LoopBlockSpan(child: LoopLayersBlock()),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+            ),
+            // What the board does not draw, in the same blocks.
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(child: LoopTrackStartBlock()),
+                  LoopBlockSpan(child: LoopTrackStopBlock()),
+                  LoopBlockSpan(child: LoopStopInTracksBlock()),
+                ],
+              ),
+            ),
+            if (band) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopRhythmTracksBlock()),
+                  ],
                 ),
-              ],
+              ),
+            ],
+            if (followsTiming) ...[
+              const SizedBox(height: kLoopBlockGap),
+              const SizedBox(
+                height: kLoopBlockRowHeight,
+                child: LoopBlockRow(
+                  children: [
+                    LoopBlockSpan(span: 3, child: LoopTimingSourceBlock()),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: kLoopBlockGap),
+            SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(
+                    span: 2,
+                    child: LoopTempoMoveBlock(steps: tempoSteps),
+                  ),
+                  LoopBlockSpan(child: LoopTempoToolsBlock(steps: tempoSteps)),
+                ],
+              ),
             ),
-          ),
-          // What the board does not draw, in the same blocks.
-          const SizedBox(height: kLoopBlockGap),
-          const SizedBox(
-            height: kLoopBlockRowHeight,
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(span: 2, child: LoopTempoMoveBlock()),
-                LoopBlockSpan(child: LoopTempoToolsBlock()),
-              ],
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(child: LoopTakesNoteBlock()),
+                  LoopBlockSpan(child: LoopFollowBlock()),
+                  LoopBlockSpan(child: LoopPitchBlock()),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: kLoopBlockGap),
-          const SizedBox(
-            height: kLoopBlockRowHeight,
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(child: LoopTakesNoteBlock()),
-                LoopBlockSpan(child: LoopFollowBlock()),
-                LoopBlockSpan(child: LoopPitchBlock()),
-              ],
+            const SizedBox(height: kLoopBlockGap),
+            const SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [LoopBlockSpan(span: 3, child: LoopQuantizeBlock())],
+              ),
             ),
-          ),
-          const SizedBox(height: kLoopBlockGap),
-          SizedBox(
-            height: kLoopBlockRowHeight,
-            child: LoopBlockRow(
-              children: [
-                LoopBlockSpan(span: 3, child: LoopTracksBlock(onOpen: onTrack)),
-              ],
+            const SizedBox(height: kLoopBlockGap),
+            SizedBox(
+              height: kLoopBlockRowHeight,
+              child: LoopBlockRow(
+                children: [
+                  LoopBlockSpan(
+                    span: 3,
+                    child: LoopTracksBlock(onOpen: onTrack),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// One track's own settings: the scoped blocks, each saying whether it is
@@ -361,8 +470,17 @@ class _TrackBoard extends StatelessWidget {
         child: LoopBlockRow(
           children: [
             LoopBlockSpan(child: LoopPitchBlock(track: track)),
+            LoopBlockSpan(span: 2, child: LoopQuantizeBlock(track: track)),
+          ],
+        ),
+      ),
+      const SizedBox(height: kLoopBlockGap),
+      SizedBox(
+        height: 160,
+        child: LoopBlockRow(
+          children: [
             LoopBlockSpan(
-              span: 2,
+              span: 3,
               child: LoopTrackPickBlock(track: track, onTrack: onTrack),
             ),
           ],

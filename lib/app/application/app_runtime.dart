@@ -30,10 +30,12 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/application/track_transport_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
+import 'package:segno/session/application/session_track_names.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -64,6 +66,7 @@ class AppRuntime {
     required GuardRegistry guards,
     InstrumentRepository? instruments,
   }) : _looper = repository {
+    _settings = settings;
     fxPersistence = FxChainPersistence(looper: repository);
     mixPersistence = SettingsMixPersistence(settings);
     tempo = TempoSettings(
@@ -94,6 +97,7 @@ class AppRuntime {
       settings: settings,
     );
     tuner = TunerSettings(settings: settings);
+    transport = TrackTransportSettings(settings: settings);
     backingSettings = BackingSettings(
       log: AppLog.sink,
       repository: repository,
@@ -134,11 +138,16 @@ class AppRuntime {
         for (final track in repository.state.tracks) {
           repository.stopTrack(channel: track.channel);
         }
+        // The click ends with the tracks. These play on their own, and the
+        // stems of a recording can take minutes from here.
+        backingPlayer.stop();
+        sessions.stopAudition();
       },
       flush: prepareShutdown,
       storage: storage,
       guards: guards,
       pedalGoodbye: pedal.goodbye,
+      pedalResume: pedal.resume,
       powerOff: updates.powerOff,
       reboot: updates.reboot,
       // RAUC's own state, asked again before the goodbye face (#1498).
@@ -153,6 +162,7 @@ class AppRuntime {
     looper = LooperBloc(
       repository: repository,
       settings: settings,
+      transport: transport,
       mixSettings: mix,
       fxPersistence: fxPersistence,
       takeLocked: () => takeLocked,
@@ -177,28 +187,55 @@ class AppRuntime {
         instruments: this.instruments,
       ),
       fadeSettings: fade,
+      loopQuantize: playback.loopQuantizeOwner,
       tunerSettings: tuner,
+      transport: transport,
       pedal: pedal,
       performance: performance,
       controller: controllers,
       midiDevices: midiDevices,
       instruments: instruments,
+      backing: backingPlayer,
+      backingSettings: backingSettings,
+      tempo: tempo,
       takeLocked: () => takeLocked,
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
       // The session commands a control can be assigned, the Sessions face,
       // each session load and the release of held momentaries.
       sessions: sessions.controls,
-      // A pedal or MIDI arm records the same rig and names as the toolbar's.
-      currentChains: currentChains,
-      currentNames: currentNames,
     );
-    // Loaded on its own, as the widget tree used to: a name that cannot be
-    // read must not hold up the session baseline in [start].
+    // Loaded on its own. The session baseline in [start] waits for the names;
+    // ones that cannot be read leave it without one.
     tracks = TracksCubit(settings: settings);
     unawaited(tracks.load());
     // Created with the runtime, so it listens before the engine reports the
     // boot device (the names key off the open device).
     inputs = InputsCubit(settings: settings, repository: repository);
+    sessionSettings = SessionSettingsCoordinator(
+      looper: repository,
+      mix: mix,
+      fx: fxPersistence,
+      owners: owners,
+      tempo: tempo,
+      playback: playback,
+      record: record,
+      timing: timing,
+      fade: fade,
+      backing: SessionBackingPort(
+        player: backingPlayer,
+        settings: backingSettings,
+      ),
+      instruments: this.instruments,
+      trackNames: SessionTrackNamesPort(
+        settle: tracks.settle,
+        holdRenames: tracks.holdRenames,
+        current: () => tracks.state.given,
+        loadConsole: () =>
+            settings.loadConsoleTrackNames(tracks.state.names.length),
+        install: tracks.install,
+        save: tracks.save,
+      ),
+    );
     session = SessionCubit(
       log: AppLog.sink,
       repository: sessions,
@@ -208,41 +245,14 @@ class AppRuntime {
       mixSettings: mix,
       mixPersistence: mixPersistence,
       fxPersistence: fxPersistence,
-      captureSettings: SessionSettingsCoordinator(
-        looper: repository,
-        mix: mix,
-        fx: fxPersistence,
-        owners: owners,
-        tempo: tempo,
-        playback: playback,
-        record: record,
-        timing: timing,
-        fade: fade,
-        backing: SessionBackingPort(
-          player: backingPlayer,
-          settings: backingSettings,
-        ),
-        instruments: this.instruments,
-      ),
+      captureSettings: sessionSettings,
       controls: sessions.controls,
-      renameTracks: (names) async {
-        // Every name is tried, so one failed write does not leave the rest
-        // unwritten; the first failure is reported.
-        (Object, StackTrace)? failure;
-        for (final MapEntry(key: channel, value: name) in names.entries) {
-          try {
-            await tracks.rename(channel, name);
-          } on Object catch (error, stack) {
-            failure ??= (error, stack);
-          }
-        }
-        if (failure case (final error, final stack)) {
-          Error.throwWithStackTrace(error, stack);
-        }
-      },
       guards: guards,
     );
-    backingView = BackingCubit(player: backingPlayer);
+    backingView = BackingCubit(
+      player: backingPlayer,
+      sessionBlocked: () => fxPersistence.sessionTransitionActive,
+    );
     backingMixView = BackingMixCubit(settings: backingSettings);
   }
 
@@ -265,6 +275,9 @@ class AppRuntime {
   /// The tuner's appliance preferences, read by the reading and the foot
   /// Tuner.
   late final TunerSettings tuner;
+
+  /// How tracks start and stop, read by every control that does either.
+  late final TrackTransportSettings transport;
 
   /// The backing mix and click pan owners, and the player's one owner
   /// (#1200), with the cubit that presents it.
@@ -293,20 +306,22 @@ class AppRuntime {
   late final ControlCubit control;
   late final SessionCubit session;
 
-  /// The track names and stage view. Owned here rather than by the widget
-  /// tree because a New session template writes track names (#1513).
+  /// The player's settings as a session keeps them.
+  late final SessionSettingsCoordinator sessionSettings;
+
+  /// The track names. Owned here rather than by the widget tree because a
+  /// session saves and brings them (SEG-252).
   late final TracksCubit tracks;
 
   /// What the player calls each hardware input. Owned here, beside [tracks],
   /// because a take's arm records both (#1799).
   late final InputsCubit inputs;
 
-  /// The rig's effect chains, as a take's arm records them: one source for
-  /// the toolbar's arm and the pedal's (#375).
+  /// The rig's effect chains, as a take's arm records them (#375).
   PerformanceChains currentChains() => performanceChainsFromLooper(_looper);
 
   /// What the player calls each track and input, as a take's arm records
-  /// them: one source for the toolbar's arm and the pedal's (#1799).
+  /// them (#1799).
   PerformanceNames currentNames() =>
       performanceNames(tracks: tracks.state.names, inputs: inputs.state.names);
   late final PowerCubit power;
@@ -315,6 +330,7 @@ class AppRuntime {
   late final StorageCubit storage;
 
   final LooperRepository _looper;
+  late final SettingsRepository _settings;
   bool _closing = false;
   Future<void>? _startFuture;
   Future<void>? _closeFuture;
@@ -339,6 +355,7 @@ class AppRuntime {
       timing.load(),
       fade.load(),
       tuner.load(),
+      transport.load(),
       backingSettings.load(),
       backingPlayer.start(),
       ?instruments?.load(),
@@ -377,6 +394,21 @@ class AppRuntime {
     if (!mixResult.isOk) throw MixSettingsRecoveryException(mixResult);
     if (await owners.flush() case final failure?) {
       throw StateError('${failure.key.name} was not confirmed');
+    }
+    await _writeSettings();
+  }
+
+  /// How long the end of the app waits for the drive to take the settings. A
+  /// write takes a fraction of it; a full or dead drive takes none.
+  static const Duration settingsWriteLimit = Duration(seconds: 2);
+
+  /// Puts the last changes on the drive. One that does not take them never
+  /// keeps Segno on.
+  Future<void> _writeSettings() async {
+    try {
+      await _settings.flush().timeout(settingsWriteLimit);
+    } on Exception catch (error) {
+      AppLog.warn('shutdown: the last settings were not saved: $error');
     }
   }
 
@@ -417,6 +449,7 @@ class AppRuntime {
       backingSettings.close,
       fade.close,
       tuner.close,
+      transport.close,
       ?instruments?.close,
       timing.close,
       record.close,
@@ -424,6 +457,7 @@ class AppRuntime {
       tempo.close,
       mix.close,
       fxPersistence.close,
+      _writeSettings,
     ]) {
       try {
         await dispose();

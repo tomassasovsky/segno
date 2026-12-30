@@ -11,6 +11,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/notice_log.dart';
 
@@ -38,6 +39,7 @@ void main() {
         notices: notices,
         trackNames: () => const ['Drums'],
         rig: () => const ControlRig(),
+        fadeUnit: () => FadeUnit.loops,
       );
       body(clock, feedback, notices, log);
       unawaited(presenter.close());

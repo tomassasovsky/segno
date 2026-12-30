@@ -5,6 +5,7 @@ import 'package:segno/common/on_screen_keyboard/on_screen_keyboard.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/tempo_entry.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Asks for an exact tempo on the console's numeric keypad (#1653): BPM in
@@ -12,8 +13,7 @@ import 'package:segno/theme/theme.dart';
 /// it was cancelled or nothing was typed.
 ///
 /// The same sheet as `showConsoleRenameSheet`, with the keypad layout of
-/// the console's one keyboard built in: the app-wide keyboard host is driven
-/// by field focus, and this sheet holds no field.
+/// the console's keyboard built in.
 Future<double?> showTempoEntrySheet(
   BuildContext context, {
   required double current,
@@ -101,11 +101,11 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
     final l10n = context.l10n;
     final (min, max) = kTempoRange;
     final range = l10n.loopTempoEntryRange(
-      min.toStringAsFixed(2),
-      max.toStringAsFixed(2),
+      tempoFigure(min, exact: true),
+      tempoFigure(max, exact: true),
     );
     final now = widget.current > 0
-        ? l10n.loopTempoEntryNow(widget.current.toStringAsFixed(2))
+        ? l10n.loopTempoEntryNow(tempoFigure(widget.current, exact: true))
         : l10n.loopTempoUnset;
     return Focus(
       autofocus: true,
@@ -130,11 +130,13 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
         // says why in its place.
         note: _rejected
             ? l10n.loopTempoEntryOutOfRange(
-                min.toStringAsFixed(2),
-                max.toStringAsFixed(2),
+                tempoFigure(min, exact: true),
+                tempoFigure(max, exact: true),
               )
             : '$now · $range',
-        noteColor: _rejected ? SetupPalette.red : SetupPalette.faint,
+        noteColor: _rejected
+            ? context.setupPalette.red
+            : context.setupPalette.faint,
         noteKey: _rejected ? const Key('tempo_entry_error') : null,
         keys: OnScreenKeyboard(
           layout: OnScreenKeyboardLayout.numeric,

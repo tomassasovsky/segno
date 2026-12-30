@@ -32,9 +32,9 @@ class NoticeGlyph extends StatelessWidget {
     if (mark == null) return const SizedBox.shrink();
     // The brief board draws its pedal grey, like the neutral marks.
     final color = switch (notice.tone) {
-      _ when notice.brief => StagePalette.muted,
-      NoticeTone.success || NoticeTone.warning => StagePalette.ink,
-      NoticeTone.neutral || NoticeTone.critical => StagePalette.muted,
+      _ when notice.brief => context.stagePalette.muted,
+      NoticeTone.success || NoticeTone.warning => context.stagePalette.ink,
+      NoticeTone.neutral || NoticeTone.critical => context.stagePalette.muted,
     };
     return switch (mark) {
       final StageGlyph glyph => StageGlyphView(
@@ -79,12 +79,12 @@ class NoticeDot extends StatelessWidget {
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
-    key: Key('notice_bar_dot'),
+  Widget build(BuildContext context) => DecoratedBox(
+    key: const Key('notice_bar_dot'),
     decoration: BoxDecoration(
-      color: StagePalette.record,
+      color: context.stagePalette.record,
       shape: BoxShape.circle,
     ),
-    child: SizedBox.square(dimension: 14),
+    child: const SizedBox.square(dimension: 14),
   );
 }

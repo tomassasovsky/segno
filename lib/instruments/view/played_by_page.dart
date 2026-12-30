@@ -50,7 +50,7 @@ class PlayedByPage extends StatelessWidget {
           .firstOrNull,
     );
     return Material(
-      color: StagePalette.band,
+      color: context.stagePalette.band,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -201,14 +201,14 @@ class _NoteRange extends StatelessWidget {
         TextSpan(text: '$label '),
         TextSpan(
           text: noteName(note),
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontWeight: FontWeight.w700,
           ),
         ),
       ],
     );
-    const style = TextStyle(color: StagePalette.muted, fontSize: 20);
+    final style = TextStyle(color: context.stagePalette.muted, fontSize: 20);
     return BoardTappable(
       key: const Key('instruments_note_range'),
       semanticLabel:
@@ -275,7 +275,7 @@ class _ControlsBlock extends StatelessWidget {
                   l10n.instrumentsNoAssignments,
                   key: const Key('instruments_no_assignments'),
                   size: 22,
-                  color: StagePalette.muted,
+                  color: context.stagePalette.muted,
                 ),
               ),
             ),
@@ -341,9 +341,9 @@ class _AssignmentRow extends StatelessWidget {
         curve: Curves.easeOut,
         constraints: const BoxConstraints(minHeight: 76),
         decoration: BoxDecoration(
-          color: pressed ? StagePalette.buttonPressed : null,
-          border: const Border(
-            bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+          color: pressed ? context.stagePalette.buttonPressed : null,
+          border: Border(
+            bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
           ),
         ),
         child: Row(
@@ -373,13 +373,13 @@ class _AssignmentRow extends StatelessWidget {
               child: BoardText(
                 assignment.does,
                 size: 23,
-                color: StagePalette.buttonInk,
+                color: context.stagePalette.buttonInk,
                 maxLines: 2,
               ),
             ),
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
               size: 26,
               stroke: 2.6,
             ),

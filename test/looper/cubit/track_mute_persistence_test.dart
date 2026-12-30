@@ -23,9 +23,15 @@ class _MuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) => lane == refuseLane
       ? le.EngineResult.invalid
-      : super.setLaneMute(muted: muted, channel: channel, lane: lane);
+      : super.setLaneMute(
+          muted: muted,
+          channel: channel,
+          lane: lane,
+          byStop: byStop,
+        );
 }
 
 class _MuteStore extends FakeKeyValueStore {
@@ -100,11 +106,13 @@ class _RecordedMuteEngine extends FakeAudioEngine {
     required bool muted,
     int channel = 0,
     int lane = 0,
+    bool byStop = false,
   }) {
     final result = super.setLaneMute(
       muted: muted,
       channel: channel,
       lane: lane,
+      byStop: byStop,
     );
     if (channel == 0 && lane == 0 && result.isOk) _publishMute(muted);
     return result;
@@ -195,7 +203,7 @@ void main() {
       return bloc;
     }
 
-    test('mute after failed startup preserves unrestored lane FX', () async {
+    test('mute after failed startup keeps the saved lane FX', () async {
       repository.stopEngine();
       engine.startResult = le.EngineResult.invalid;
       final encoded = encodeFxChain(
@@ -223,7 +231,8 @@ void main() {
         mixSettings: mix,
       );
       expect(boot.started, isFalse);
-      expect(repository.laneEffects(0, 0), isEmpty);
+      // Staged for the interface that opens later.
+      expect(repository.laneEffects(0, 0).single.slotId, 'saved-drive');
       expect(mute(muted: true), EngineResult.ok);
       await fx.flush();
       expect(await settings.loadLaneMute(0, 0), isTrue);

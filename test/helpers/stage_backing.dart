@@ -25,7 +25,10 @@ BackingCubit stageBacking([
 
 /// A [BackingMixCubit] holding [state] and never changing.
 BackingMixCubit stageBackingMix([
-  BackingMixState state = const BackingMixState(mixReady: true),
+  BackingMixState state = const BackingMixState(
+    mixReady: true,
+    clickPanReady: true,
+  ),
 ]) {
   final cubit = _MockBackingMixCubit();
   whenListen(cubit, const Stream<BackingMixState>.empty(), initialState: state);

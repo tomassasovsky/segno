@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/audio_setup/view/level_labels.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -181,13 +182,9 @@ class _OutputBlockState extends State<_OutputBlock> {
           expectedLifetime: lifetime,
           onResult: (value) => result = value,
         );
-        return switch (result) {
-          AliasRenameResult.applied => null,
-          AliasRenameResult.refused => l10n.routingNameChangedDevice,
-          AliasRenameResult.recoveryRequired =>
-            l10n.routingNameRecoveryRequired,
-          AliasRenameResult.storageFailed || null => l10n.routingNameSaveFailed,
-        };
+        return l10n.aliasRenameProblem(
+          result ?? AliasRenameResult.storageFailed,
+        );
       },
     );
   }
@@ -214,10 +211,10 @@ class _OutputBlockState extends State<_OutputBlock> {
     }
     final level = _dragLevel ?? bus.level;
     final balance = _dragBalance ?? bus.balance;
-    const label = TextStyle(
+    final label = TextStyle(
       fontSize: 22,
       fontWeight: FontWeight.w700,
-      color: SetupPalette.ink,
+      color: context.setupPalette.ink,
       height: 1.2,
     );
     return SetupBlock(
@@ -239,9 +236,9 @@ class _OutputBlockState extends State<_OutputBlock> {
             children: [
               Text(
                 l10n.setupOutputsMute,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
-                  color: SetupPalette.muted,
+                  color: context.setupPalette.muted,
                   height: 1.2,
                 ),
               ),
@@ -289,9 +286,9 @@ class _OutputBlockState extends State<_OutputBlock> {
                   ? l10n.routingOutputMonoNote
                   : l10n.setupOutputsStereoNote,
               key: Key('output_format_note_$_bus'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 19,
-                color: SetupPalette.muted,
+                color: context.setupPalette.muted,
                 height: 1.2,
               ),
             ),

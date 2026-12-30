@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/theme/app_theme.dart';
 
 void main() {
   group('SetupFocusable pressed feedback', () {
     Future<void> pump(WidgetTester tester, {VoidCallback? onTap}) =>
         tester.pumpWidget(
           MaterialApp(
+            theme: AppTheme.neon,
             home: Scaffold(
               body: Center(
                 child: SetupButton(
@@ -92,6 +94,7 @@ void main() {
     setUp(() => calls = []);
 
     Widget slider({Key? key}) => MaterialApp(
+      theme: AppTheme.neon,
       home: Scaffold(
         body: Center(
           child: SizedBox(
@@ -139,6 +142,44 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
       await tester.pump();
       expect(calls, isEmpty);
+    });
+
+    testWidgets('with onDragBy a tap does nothing and a drag tells its '
+        'distance, whatever the label does', (tester) async {
+      final shares = <double>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.neon,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 600,
+                child: StatefulBuilder(
+                  builder: (context, setState) => SetupSlider(
+                    value: 0.5,
+                    label: shares.isEmpty ? '1' : 'a much longer label',
+                    onChanged: null,
+                    onDragBy: (share) => setState(() => shares.add(share)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final box = tester.getRect(find.byType(SetupSliderTrack));
+      final near = Offset(box.left + 20, box.center.dy);
+      await tester.tapAt(near);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(shares, isEmpty);
+
+      final finger = await tester.startGesture(near);
+      await finger.moveBy(Offset(box.width / 10, 0));
+      await tester.pump();
+      await finger.moveBy(Offset(box.width / 10, 0));
+      await tester.pump();
+      expect(shares.last, closeTo(0.2, 1e-9));
+      await finger.up();
     });
   });
 }

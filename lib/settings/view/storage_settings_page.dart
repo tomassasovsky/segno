@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
@@ -26,15 +25,12 @@ import 'package:storage_repository/storage_repository.dart';
 /// app started. The free figure is the capacity read's alone, so the page
 /// never shows two free figures from two reads.
 ///
-/// **Deleting captures asks first**, and the figures afterwards come from a
-/// re-read. A build that cannot read the disk says so instead of drawing
-/// zeroes as facts.
+/// Nothing on this page deletes audio: that is done in the Library, which it
+/// opens. A build that cannot read the disk says so instead of drawing zeroes
+/// as facts.
 class StorageSettingsPage extends StatefulWidget {
   /// Creates a [StorageSettingsPage].
   const new({super.key});
-
-  /// How old a capture has to be for Free up space to delete it.
-  static const int retentionDays = 30;
 
   @override
   State<StorageSettingsPage> createState() => _StorageSettingsPageState();
@@ -100,18 +96,12 @@ String _roundGigabytes(AppLocalizations l10n, int bytes) {
 }
 
 /// A muted 20 px line: a block's sentence.
-const TextStyle _sentence = TextStyle(
-  fontSize: 20,
-  color: SetupPalette.muted,
-  height: 1.2,
-);
+TextStyle _sentence(BuildContext context) =>
+    TextStyle(fontSize: 20, color: context.setupPalette.muted, height: 1.2);
 
 /// An amber 20 px line: a warning under what it is about.
-const TextStyle _warning = TextStyle(
-  fontSize: 20,
-  color: SetupPalette.amber,
-  height: 1.2,
-);
+TextStyle _warning(BuildContext context) =>
+    TextStyle(fontSize: 20, color: context.setupPalette.amber, height: 1.2);
 
 /// Internal storage: the free figure, the recording estimate, the bar of
 /// what is on the disk and its legend.
@@ -147,26 +137,26 @@ class _InternalBlock extends StatelessWidget {
         (
           l10n.storageSessionsTitle,
           usage.sessionBytes,
-          SetupPalette.storageSessions,
+          context.setupPalette.storageSessions,
         ),
         (
           l10n.storageCapturesTitle,
           usage.captureBytes,
-          SetupPalette.storageCaptures,
+          context.setupPalette.storageCaptures,
         ),
         (
           l10n.setupStoragePlugins,
           usage.pluginBytes,
-          SetupPalette.storagePlugins,
+          context.setupPalette.storagePlugins,
         ),
         (
           l10n.storageSystemTitle,
           usage.systemBytes,
-          SetupPalette.storageSystem,
+          context.setupPalette.storageSystem,
         ),
       ] else if (total != null && free != null)
         // No breakdown: what is used, in one unnamed part.
-        ('', total - free, SetupPalette.trackFill),
+        ('', total - free, context.setupPalette.trackFill),
     ];
 
     return SetupBlock(
@@ -182,10 +172,10 @@ class _InternalBlock extends StatelessWidget {
               Text(
                 _roundGigabytes(l10n, free),
                 key: const Key('storage_internal_free'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 64,
                   fontWeight: FontWeight.w700,
-                  color: SetupPalette.ink,
+                  color: context.setupPalette.ink,
                   height: 1,
                 ),
               ),
@@ -203,9 +193,9 @@ class _InternalBlock extends StatelessWidget {
                         l10n.setupStorageHours(time.inHours),
                   ].join(' '),
                   key: const Key('storage_recording_time'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 24,
-                    color: SetupPalette.muted,
+                    color: context.setupPalette.muted,
                     height: 1.2,
                   ),
                 ),
@@ -217,9 +207,9 @@ class _InternalBlock extends StatelessWidget {
             // Nothing while the read is in flight.
             facts.settled ? l10n.storageCapacityUnavailable : '',
             key: const Key('storage_internal_unavailable'),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 24,
-              color: SetupPalette.muted,
+              color: context.setupPalette.muted,
               height: 1.2,
             ),
           ),
@@ -252,7 +242,7 @@ class _InternalBlock extends StatelessWidget {
           Text(
             l10n.storageLowInternal,
             key: const Key('storage_low_space_banner'),
-            style: _warning,
+            style: _warning(context),
           ),
       ],
     );
@@ -275,19 +265,23 @@ class _StorageBar extends StatelessWidget {
     borderRadius: BorderRadius.circular(12),
     child: SizedBox(
       height: 48,
-      child: CustomPaint(painter: _StorageBarPainter(parts)),
+      child: CustomPaint(
+        painter: _StorageBarPainter(parts, setupPalette: context.setupPalette),
+      ),
     ),
   );
 }
 
 class _StorageBarPainter extends CustomPainter {
-  new(this.parts);
+  new(this.parts, {required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final List<_BarPart> parts;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = SetupPalette.track);
+    canvas.drawRect(Offset.zero & size, Paint()..color = setupPalette.track);
     var x = 0.0;
     for (final (i, part) in parts.indexed) {
       if (i > 0) x += 3;
@@ -307,7 +301,8 @@ class _StorageBarPainter extends CustomPainter {
   bool shouldRepaint(_StorageBarPainter oldDelegate) =>
       oldDelegate.parts.length != parts.length ||
       [for (final (i, part) in parts.indexed) part != oldDelegate.parts[i]]
-          .any((changed) => changed);
+          .any((changed) => changed) ||
+      oldDelegate.setupPalette != setupPalette;
 }
 
 /// One legend entry: a 16 px swatch (an outline for free), the name, and the
@@ -332,26 +327,26 @@ class _LegendItem extends StatelessWidget {
           color: colour,
           borderRadius: BorderRadius.circular(4),
           border: colour == null
-              ? Border.all(color: SetupPalette.line, width: 2)
+              ? Border.all(color: context.setupPalette.line, width: 2)
               : null,
         ),
       ),
       const SizedBox(width: 10),
       Text(
         name,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 21,
-          color: SetupPalette.ink,
+          color: context.setupPalette.ink,
           height: 1.2,
         ),
       ),
       const SizedBox(width: 10),
       Text(
         value,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 21,
           fontWeight: FontWeight.w700,
-          color: SetupPalette.muted,
+          color: context.setupPalette.muted,
           height: 1.2,
         ),
       ),
@@ -422,9 +417,12 @@ class _NoDrive extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.setupStorageNoDrive, style: SetupText.blockTitle),
+              Text(
+                l10n.setupStorageNoDrive,
+                style: SetupText.blockTitle(context),
+              ),
               const SizedBox(height: 6),
-              Text(l10n.setupStorageNoDriveBody, style: _sentence),
+              Text(l10n.setupStorageNoDriveBody, style: _sentence(context)),
             ],
           ),
         ),
@@ -444,12 +442,19 @@ class _Stick extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 90,
     height: 150,
-    child: CustomPaint(painter: _StickPainter(dashed: dashed)),
+    child: CustomPaint(
+      painter: _StickPainter(
+        dashed: dashed,
+        setupPalette: context.setupPalette,
+      ),
+    ),
   );
 }
 
 class _StickPainter extends CustomPainter {
-  const new({required this.dashed});
+  const new({required this.dashed, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final bool dashed;
 
@@ -458,7 +463,7 @@ class _StickPainter extends CustomPainter {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
-      ..color = dashed ? SetupPalette.line : SetupPalette.dim;
+      ..color = dashed ? setupPalette.line : setupPalette.dim;
     for (final rect in [
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(26, 4, 38, 36),
@@ -484,7 +489,8 @@ class _StickPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_StickPainter oldDelegate) => oldDelegate.dashed != dashed;
+  bool shouldRepaint(_StickPainter oldDelegate) =>
+      oldDelegate.dashed != dashed || oldDelegate.setupPalette != setupPalette;
 }
 
 /// One drive: the stick, what it is or what is happening to it, its space
@@ -552,24 +558,7 @@ class _Drive extends StatelessWidget {
       ),
       RemovableVolumeStatus.mountFailed => (label, l10n.storageUsbMountFailed),
     };
-    final warning = switch (generation) {
-      _ when state.ejectFailed == generation => (
-        const Key('storage_eject_failed'),
-        switch (state.ejectBlockedBy) {
-          final kind? => l10n.operationBusy(kind.name),
-          null => l10n.storageEjectFailed,
-        },
-      ),
-      _ when state.ejectStuck == generation => (
-        const Key('storage_eject_stuck'),
-        l10n.storageEjectStuck,
-      ),
-      _
-          when state.ejectTaken &&
-              volume.status == RemovableVolumeStatus.ejecting =>
-        (const Key('storage_eject_underway'), l10n.storageEjectUnderway),
-      _ => null,
-    };
+    final warning = ejectWarning(l10n, state, volume);
     // Eject is unavailable while something writes to the drive; the title
     // names the work.
     final action = switch (volume.status) {
@@ -592,12 +581,12 @@ class _Drive extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: SetupText.blockTitle),
+              Text(title, style: SetupText.blockTitle(context)),
               const SizedBox(height: 6),
-              Text(line, style: _sentence),
+              Text(line, style: _sentence(context)),
               if (warning case (final key, final words)) ...[
                 const SizedBox(height: 6),
-                Text(words, key: key, style: _warning),
+                Text(words, key: key, style: _warning(context)),
               ],
               // Eject turns into Cancel and back as one button.
               if (action case (final label, final onTap)) ...[
@@ -618,6 +607,7 @@ class _Drive extends StatelessWidget {
   static String _readWords(AppLocalizations l10n, ReadPurpose purpose) =>
       switch (purpose) {
         ReadPurpose.presetScan => l10n.storagePurposePresetScan,
+        ReadPurpose.audioCopy => l10n.storagePurposeAudioCopy,
       };
 
   static String _purposeWords(AppLocalizations l10n, WritePurpose purpose) =>
@@ -627,6 +617,7 @@ class _Drive extends StatelessWidget {
         WritePurpose.export => l10n.storagePurposeExport,
         WritePurpose.backup => l10n.storagePurposeBackup,
         WritePurpose.update => l10n.storagePurposeUpdate,
+        WritePurpose.restore => l10n.storagePurposeRestore,
       };
 }
 
@@ -675,10 +666,10 @@ class _SaveTo extends StatelessWidget {
       children: [
         Text(
           l10n.setupStorageSaveTo,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 21,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.ink,
+            color: context.setupPalette.ink,
             height: 1.2,
           ),
         ),
@@ -710,32 +701,24 @@ class _SaveTo extends StatelessWidget {
         ),
         for (final refusal in refusals) ...[
           const SizedBox(height: 8),
-          Text(refusal, style: SetupText.help),
+          Text(refusal, style: SetupText.help(context)),
         ],
       ],
     );
   }
 }
 
-/// Free up space: what captures take, the button that deletes the old ones,
-/// and the way to the Library for sessions.
+/// Free up space: what captures are and take, and the way to the Library,
+/// where sessions and recordings are deleted.
 class _FreeUpBlock extends StatelessWidget {
   const new();
 
-  Future<void> _deleteCaptures(BuildContext context) async {
-    final l10n = context.l10n;
-    final cubit = context.read<ConsoleFactsCubit>();
-    final confirmed = await showConfirmSheet(
-      context,
-      title: l10n.storageDeleteCapturesTitle,
-      body: l10n.storageDeleteCapturesConfirmBody(
-        StorageSettingsPage.retentionDays,
-      ),
-      confirmLabel: l10n.storageDeleteCapturesConfirm,
-      destructive: true,
-    );
-    if (!confirmed) return;
-    await cubit.deleteCapturesOlderThan(StorageSettingsPage.retentionDays);
+  /// Opens the Library, and reads the disk again after it: what was deleted
+  /// there changes the figures here.
+  Future<void> _openLibrary(BuildContext context) async {
+    final facts = context.read<ConsoleFactsCubit>();
+    await openLibrary();
+    if (!facts.isClosed) await facts.load();
   }
 
   @override
@@ -746,6 +729,9 @@ class _FreeUpBlock extends StatelessWidget {
     return SetupBlock(
       key: const Key('storage_free_up'),
       title: l10n.setupStorageFreeUp,
+      // The gap a block's help has, so the sentence shares a line with the USB
+      // block's.
+      gap: 4,
       children: [
         Text(
           // Nothing claimed while the read is in flight: an answer that has
@@ -758,34 +744,15 @@ class _FreeUpBlock extends StatelessWidget {
               ? l10n.storageUnknown
               : l10n.setupStorageCapturesPlain,
           key: const Key('storage_captures_sentence'),
-          style: _sentence,
+          style: _sentence(context),
         ),
-        Row(
-          children: [
-            SetupButton(
-              key: const Key('storage_delete_captures'),
-              label: l10n.setupStorageDeleteCaptures(
-                StorageSettingsPage.retentionDays,
-              ),
-              onTap: state.hasStorage && !state.busy
-                  ? () => unawaited(_deleteCaptures(context))
-                  : null,
-            ),
-          ],
-        ),
-        // A refused write says so beside its button, and the figures stay.
-        if (state.actionFailed)
-          Text(
-            l10n.storageActionFailed,
-            key: const Key('storage_action_failed'),
-            style: _warning,
-          ),
+        const SizedBox(height: 6),
         SetupLinkRow(
           key: const Key('storage_open_library'),
           label: l10n.storageSessionsTitle,
           sub: l10n.setupStorageSessionsSub,
           last: true,
-          onTap: () => unawaited(openLibrary()),
+          onTap: () => unawaited(_openLibrary(context)),
         ),
       ],
     );

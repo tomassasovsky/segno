@@ -119,7 +119,7 @@ class _StartupCoverState extends State<StartupCover> {
         // Taps wait for the stage, as on any other start screen.
         child: AbsorbPointer(
           child: ColoredBox(
-            color: SystemPalette.ground,
+            color: context.systemPalette.ground,
             // Drawn over the app, outside its routes: the Material gives
             // it the theme's text style in place of the app's error style.
             child: Material(
@@ -130,10 +130,10 @@ class _StartupCoverState extends State<StartupCover> {
                     mainAxisSize: MainAxisSize.min,
                     spacing: 56,
                     children: [
-                      const AppText(
+                      AppText(
                         'segno',
                         style: TextStyle(
-                          color: StagePalette.ink,
+                          color: context.stagePalette.ink,
                           fontSize: 120,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -3,

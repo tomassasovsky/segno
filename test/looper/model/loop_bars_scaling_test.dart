@@ -11,6 +11,7 @@ void main() {
       int bars = 4,
       LooperMode mode = LooperMode.multi,
       TrackState trackState = TrackState.playing,
+      ClockStatus clock = const ClockStatus(),
     }) => LooperState(
       recordedTempoBpm: recorded,
       transport: TransportState(
@@ -19,6 +20,7 @@ void main() {
         tempoSource: source,
         loopBars: bars,
         looperMode: mode,
+        clock: clock,
       ),
       tracks: [Track(state: trackState, lengthFrames: 96000)],
     );
@@ -36,10 +38,16 @@ void main() {
       expect(loopBarsScaling(state(bpm: 50, recorded: 50)).halve, isFalse);
     });
 
-    test('nothing applies to a set tempo, a retimed loop, Free or Song, or '
-        'a take in flight', () {
+    test('nothing applies to a set tempo, a MIDI clock, a retimed loop, '
+        'Free or Song, or a take in flight', () {
       const none = (halve: false, double: false);
       expect(loopBarsScaling(state(source: TempoSource.manual)), none);
+      expect(
+        loopBarsScaling(
+          state(clock: const ClockStatus(state: ClockState.waiting)),
+        ),
+        none,
+      );
       expect(loopBarsScaling(state(recorded: 100)), none);
       expect(loopBarsScaling(state(mode: LooperMode.free)), none);
       expect(loopBarsScaling(state(mode: LooperMode.song)), none);

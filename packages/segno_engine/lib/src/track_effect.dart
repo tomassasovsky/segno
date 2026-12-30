@@ -538,7 +538,10 @@ enum TrackEffectType {
   /// The Looper X Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices
   /// sung with the input, in a key or on a chord. It follows the sung note,
   /// which the Looper X stops doing shortly after the effect loads.
-  harmonizer(35, 'Harmonizer');
+  harmonizer(35, 'Harmonizer'),
+
+  /// A plain level, -12 to 12 dB (SEG-285).
+  volume(36, 'Volume');
 
   new(this.code, this.label);
 
@@ -1640,6 +1643,15 @@ enum TrackEffectType {
         atMin: 0,
         atMax: 100,
         defaultValue: 1,
+      ),
+    ],
+    TrackEffectType.volume => const [
+      FxParamInfo(
+        key: 'volume',
+        unit: FxParamUnit.db,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
       ),
     ],
     // The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges

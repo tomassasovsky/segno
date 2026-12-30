@@ -22,11 +22,13 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
+import 'package:segno/app/cubit/low_power_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/foot_session_catalogue.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
+import 'package:segno/app/output_fault_notice.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
 import 'package:segno/app/view/offscreen_pass_warmup.dart';
@@ -47,7 +49,7 @@ import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
-import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
+import 'package:segno/common/motion_first.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
@@ -57,13 +59,17 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/cubit/library_backing_cubit.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/track_transport_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/view/sound/sound_warm_up.dart';
+import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -76,6 +82,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/take_running.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
 import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
@@ -120,7 +128,9 @@ class App extends StatefulWidget {
     this.instrumentRepository,
     this.abletonLibrary,
     this.audioRecoveryConfig,
+    this.savedAudioConfig,
     this.appliance = false,
+    this.cardSharesTouchController,
     super.key,
   });
 
@@ -162,6 +172,10 @@ class App extends StatefulWidget {
   /// Settings shows Power only there.
   final bool appliance;
 
+  /// Whether a sound card is on the USB controller the touch screens use,
+  /// which makes its port the wrong one (SEG-302). Null off the console.
+  final bool Function(int card)? cardSharesTouchController;
+
   /// The app's one guard table (accepted behaviour 6.12), shared with the
   /// session and performance repositories it was built with. Required: an
   /// owner checking a private table would refuse nothing.
@@ -186,6 +200,11 @@ class App extends StatefulWidget {
   /// [AudioRecoveryCubit] so the engine auto-starts when that device reappears.
   /// `null` (the default) when the engine started or there is no pinned device.
   final EngineConfig? audioRecoveryConfig;
+
+  /// The audio config saved at the start, handed to the [AudioSetupCubit],
+  /// whose page shows it while nothing has opened. `null` (the default) when
+  /// none is saved.
+  final StoredAudioConfig? savedAudioConfig;
 
   /// The shared settings repository (persists latency calibration + config).
   final SettingsRepository settings;
@@ -239,6 +258,7 @@ class _AppState extends State<App> {
   late final ExternalFeedbackNotices _externalFeedback;
   late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
+  late final TrackTransportCubit _transportView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
 
@@ -288,6 +308,7 @@ class _AppState extends State<App> {
       notices: _notices,
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
+      fadeUnit: () => _runtime.fade.live.unit,
     );
     // A backup to USB, in the band for as long as it copies (SEG-230).
     _backupNotices = BackupNotices(
@@ -295,6 +316,7 @@ class _AppState extends State<App> {
       notices: _notices,
     );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
+    _transportView = TrackTransportCubit(settings: _runtime.transport);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
@@ -304,6 +326,17 @@ class _AppState extends State<App> {
         AppLog.error('settings startup failed', error: error, stack: stack);
       }),
     );
+  }
+
+  /// Loads the MIDI clock settings after the saved tempo: the engine refuses
+  /// a tempo once another device sets it.
+  Future<void> _loadMidiSync(MidiSyncCubit cubit) async {
+    try {
+      await _runtime.tempo.load();
+    } on Object catch (_) {
+      // The runtime's start reports it.
+    }
+    await cubit.load();
   }
 
   @override
@@ -333,6 +366,7 @@ class _AppState extends State<App> {
       _stageEdit.close(),
       _recordView.close(),
       _playbackView.close(),
+      _transportView.close(),
       _tempoView.close(),
       closed,
     ]);
@@ -378,8 +412,23 @@ class _AppState extends State<App> {
             action: retryAction(AppNoticeId.mixSettings, recovery.retryMix),
           ),
         );
-      case MixRefused(:final notSaved, :final recoveryRequired):
+      case MixRefused(
+        :final notSaved,
+        :final recoveryRequired,
+        :final overBudget,
+      ):
         if (!recoveryRequired) _notices.clear(AppNoticeId.mixSettings);
+        // Said as an effect that does not fit is.
+        if (overBudget) {
+          _notices.show(
+            Notice(
+              id: AppNoticeId.fx,
+              tone: NoticeTone.warning,
+              title: (l10n) => l10n.fxNoRoomForSetting,
+            ),
+          );
+          return;
+        }
         _notices.show(
           Notice(
             id: AppNoticeId.mixSettings,
@@ -457,6 +506,11 @@ class _AppState extends State<App> {
       recovery: (l10n) => l10n.pitchModeSettingsRecoveryTitle,
       refused: (l10n) => l10n.pitchModeSettingsRefusedTitle,
     ),
+    OwnedSetting.loopQuantize => (
+      id: AppNoticeId.loopQuantizeSettings,
+      recovery: (l10n) => l10n.loopQuantizeSettingsRecoveryTitle,
+      refused: (l10n) => l10n.loopQuantizeSettingsRefusedTitle,
+    ),
     OwnedSetting.instruments => (
       id: AppNoticeId.instrumentsSettings,
       recovery: (l10n) => l10n.instrumentsSettingsRecoveryTitle,
@@ -468,18 +522,32 @@ class _AppState extends State<App> {
     switch (notice) {
       case null:
         return;
+      case OutputFaultNotice():
+        return; // said below the providers, which hold the outputs' names
       case RecoveryRefusedNotice(:final refusal):
         _showRecoveryRefusal(refusal);
+      case TapTempoRefusedNotice(:final result):
+        _notices.show(
+          Notice(
+            id: AppNoticeId.tempoRefused,
+            tone: NoticeTone.warning,
+            title: tempoRefusalReason(result),
+          ),
+        );
       case TrackLooperNotice(:final kind, :final channel):
         switch (kind) {
           case TrackNoticeKind.inputRequired:
             _showRecordingInputRequired(channel);
           case TrackNoticeKind.recordRefused:
             _showTrackRefused(channel, _recordRefused);
+          case TrackNoticeKind.memoryFull:
+            _showTrackRefused(channel, _memoryFull);
           case TrackNoticeKind.overdubRefused:
             _showTrackRefused(channel, _overdubRefused);
           case TrackNoticeKind.speedRecordRefused:
             _showTrackRefused(channel, _speedRecordRefused);
+          case TrackNoticeKind.transposeRecordRefused:
+            _showTrackRefused(channel, _transposeRecordRefused);
           case TrackNoticeKind.fxTakePrinted:
             _showTrackRefused(channel, _fxTakePrinted);
           case TrackNoticeKind.lengthHistoryRefused:
@@ -492,19 +560,43 @@ class _AppState extends State<App> {
   /// telling the player what to change first.
   void _showRecoveryRefusal(RecoveryRefusal refusal) {
     if (!mounted) return;
-    final pending = refusal.result == EngineResult.notReady;
+    final (title, body) = switch ((refusal.result, refusal.action)) {
+      (EngineResult.notReady, _) => (
+        (AppLocalizations l10n) => l10n.recoveryWaitTitle,
+        (AppLocalizations l10n) => l10n.recoveryWaitBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceUndoBody,
+      ),
+      (EngineResult.tracksChanged, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceRedoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeUndoBody,
+      ),
+      (EngineResult.modeMismatch, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryModeTitle,
+        (AppLocalizations l10n) => l10n.recoveryModeRedoBody,
+      ),
+      // Only a Bounce's reports another refusal.
+      (_, RecoveryAction.undo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedUndoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+      (_, RecoveryAction.redo) => (
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedRedoTitle,
+        (AppLocalizations l10n) => l10n.recoveryBounceFailedBody,
+      ),
+    };
     _notices.show(
       Notice(
         id: AppNoticeId.recoveryRefused,
         tone: NoticeTone.warning,
-        title: (l10n) =>
-            pending ? l10n.recoveryWaitTitle : l10n.recoveryModeTitle,
-        body: (l10n) => pending
-            ? l10n.recoveryWaitBody
-            : switch (refusal.action) {
-                RecoveryAction.undo => l10n.recoveryModeUndoBody,
-                RecoveryAction.redo => l10n.recoveryModeRedoBody,
-              },
+        title: title,
+        body: body,
       ),
     );
   }
@@ -539,6 +631,14 @@ class _AppState extends State<App> {
     body: (l10n) => l10n.recordRefusedBody,
   );
 
+  static final Notice _memoryFull = Notice(
+    id: AppNoticeId.memoryFull,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeRecRefused,
+    title: (l10n) => l10n.recordRefusedTitle,
+    body: (l10n) => l10n.recordMemoryFullBody,
+  );
+
   static final Notice _overdubRefused = Notice(
     id: AppNoticeId.overdubRefused,
     tone: NoticeTone.warning,
@@ -551,6 +651,13 @@ class _AppState extends State<App> {
     tone: NoticeTone.warning,
     overline: (l10n) => l10n.noticeRecRefused,
     title: (l10n) => l10n.speedRecordRefused,
+  );
+
+  static final Notice _transposeRecordRefused = Notice(
+    id: AppNoticeId.transposeRecordRefused,
+    tone: NoticeTone.warning,
+    overline: (l10n) => l10n.noticeOverdubRefused,
+    title: (l10n) => l10n.transposeRecordRefused,
   );
 
   static final Notice _fxTakePrinted = Notice(
@@ -581,6 +688,7 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.settings),
         RepositoryProvider.value(value: _runtime.mix),
         RepositoryProvider.value(value: _runtime.fxPersistence),
+        RepositoryProvider.value(value: _runtime.sessionSettings),
         RepositoryProvider.value(value: _runtime.tempo),
         RepositoryProvider.value(value: widget.sessionRepository),
         RepositoryProvider.value(value: widget.performanceRepository),
@@ -627,6 +735,16 @@ class _AppState extends State<App> {
               unawaited(cubit.load());
               return cubit;
             },
+          ),
+          // Beside UpdateCubit, so a copy from a USB drive goes on when the
+          // player leaves its page, as a download does.
+          BlocProvider(
+            create: (context) => UsbUpdateCubit(
+              storage: context.read<StorageRepository>(),
+              updates: context.read<UpdateRepository>(),
+              guards: context.read<GuardRegistry>(),
+              takeRunning: TakeRunning(context.read<LooperRepository>()).call,
+            ),
           ),
           // Each panel's brightness: DDC/CI on a panel that answers it (LG
           // TVs often do not), else a software dim over its window — the
@@ -676,8 +794,17 @@ class _AppState extends State<App> {
           // Remote and console controls are interpreted by ControlCubit.
           BlocProvider<NoticesCubit>.value(value: _notices),
           BlocProvider<LooperBloc>.value(value: _runtime.looper),
+          BlocProvider<LooperNoticesCubit>.value(value: _runtime.looperNotices),
           BlocProvider<SessionCubit>.value(value: _runtime.session),
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
+          // The Library's Use as backing, which goes on when it closes.
+          BlocProvider(
+            create: (context) => LibraryBackingCubit(
+              player: _runtime.backingPlayer,
+              sessions: context.read<SessionRepository>(),
+              guards: context.read<GuardRegistry>(),
+            ),
+          ),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
           // The edit panel over the stage (SEG-233): opened from the stage,
@@ -791,6 +918,9 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider(
+            // Not lazy: only the Displays page reads this cubit, but the saved
+            // rate paces the meters and playheads from startup.
+            lazy: false,
             create: (context) {
               final cubit = RefreshRateCubit(
                 repository: context.read<LooperRepository>(),
@@ -813,6 +943,7 @@ class _AppState extends State<App> {
           BlocProvider<FadeDurationsCubit>.value(value: _fadeView),
           BlocProvider<TempoCubit>.value(value: _tempoView),
           BlocProvider<PlaybackOptionsCubit>.value(value: _playbackView),
+          BlocProvider<TrackTransportCubit>.value(value: _transportView),
           BlocProvider(
             // Not lazy: the monitor graph page is the only widget that reads
             // this cubit, but the saved per-input monitors must be applied to
@@ -842,8 +973,10 @@ class _AppState extends State<App> {
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               settings: context.read<SettingsRepository>(),
+              savedConfig: widget.savedAudioConfig,
               guards: widget.guards,
               backing: widget.backingRepository,
+              cardSharesTouchController: widget.cardSharesTouchController,
             ),
           ),
           // Eager (not lazy): the MIDI-setup cubit performs the launch
@@ -856,6 +989,21 @@ class _AppState extends State<App> {
             create: (context) => MidiSetupCubit(
               repository: context.read<MidiDeviceRepository>(),
             ),
+          ),
+          // The MIDI clock, sent and followed from launch.
+          BlocProvider(
+            lazy: false,
+            create: (context) {
+              final cubit = MidiSyncCubit(
+                settings: context.read<SettingsRepository>(),
+                looper: context.read<LooperRepository>(),
+                devices: context.read<MidiDeviceRepository>(),
+                instruments: widget.instrumentRepository,
+                log: AppLog.sink,
+              );
+              unawaited(_loadMidiSync(cubit));
+              return cubit;
+            },
           ),
           BlocProvider<PowerCubit>.value(value: _runtime.power),
           BlocProvider<ControlCubit>.value(value: _runtime.control),
@@ -964,6 +1112,10 @@ class _AppState extends State<App> {
               facts: context.read<ConsoleFactsRepository>(),
             ),
           ),
+          BlocProvider(
+            create: (context) =>
+                LowPowerCubit(facts: context.read<ConsoleFactsRepository>()),
+          ),
         ],
         child: const _AppView(),
       ),
@@ -986,8 +1138,19 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
-  /// The weak-charger message is said once per boot.
-  bool _weakChargerShown = false;
+  /// Dismissing the low-power message holds until the supply recovers.
+  bool _lowPowerDismissed = false;
+
+  /// A build landed staged and the player has not been told yet.
+  bool _updateReadyWaiting = false;
+
+  /// Whether a USB update's failure still has to be said.
+  bool _usbUpdateFailedWaiting = false;
+
+  /// What the charger offered, in watts, in the last contract judged: not one
+  /// whose message low power or the Power screen held back, or low power cut
+  /// short, so that is said later.
+  double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
   /// hotplug paths report it seconds apart. Within this window of each
@@ -1052,6 +1215,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
+    segnoRouteStack.removeListener(_sayWaiting);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1059,6 +1223,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    segnoRouteStack.addListener(_sayWaiting);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1216,10 +1381,7 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             audio.editDevice(
               playbackDeviceId: plugged.playbackDeviceId,
-              // A box with no input of its own keeps the input in use.
-              captureDeviceId: plugged.captureDeviceId.isEmpty
-                  ? audio.state.captureDeviceId
-                  : plugged.captureDeviceId,
+              captureDeviceId: pluggedCaptureId(plugged, audio.state),
             );
             unawaited(openDeviceSettings());
           },
@@ -1431,6 +1593,61 @@ class _AppViewState extends State<_AppView> {
     }
   }
 
+  /// What the MIDI clock and its settings have to say (#1228).
+  void _showMidiSync(MidiSyncNotice? notice) {
+    if (notice == null) return;
+    final bpm = notice.bpm ?? 0;
+    _notices.show(switch (notice.kind) {
+      MidiSyncNoticeKind.saveFailed => Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSaveFailedTitle,
+        body: (l10n) => l10n.midiSyncSaveFailedBody,
+      ),
+      MidiSyncNoticeKind.settingsUnreadable => Notice(
+        id: AppNoticeId.midiSyncSettings,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncUnreadableTitle,
+        body: (l10n) => l10n.midiSyncUnreadableBody,
+      ),
+      MidiSyncNoticeKind.sourceLocked => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceLockedBody,
+      ),
+      MidiSyncNoticeKind.sourceRefused => Notice(
+        id: AppNoticeId.midiSyncSource,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiSyncSourceKeptTitle,
+        body: (l10n) => l10n.midiSyncSourceRefusedBody,
+      ),
+      MidiSyncNoticeKind.sessionTempoSkipped => Notice(
+        id: AppNoticeId.midiSyncSessionTempo,
+        title: (l10n) => l10n.midiSyncSessionTempoTitle,
+        body: (l10n) => l10n.midiSyncSessionTempoBody(tempoFigure(bpm)),
+      ),
+      MidiSyncNoticeKind.clockLost => Notice(
+        id: AppNoticeId.midiClockLost,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiClockLostTitle,
+        body: (l10n) => switch (notice.loss) {
+          ClockLossEffect.takeEnded => l10n.midiClockLostEnded,
+          ClockLossEffect.startCancelled => l10n.midiClockLostCancelled,
+          ClockLossEffect.playCancelled => l10n.midiClockLostNotPlayed,
+          ClockLossEffect.loopsStopped => l10n.midiClockLostStopped,
+          ClockLossEffect.loopsPlay || null => l10n.midiClockLostPlaying,
+        },
+      ),
+      MidiSyncNoticeKind.trackDetached => Notice(
+        id: AppNoticeId.midiClockDetached,
+        tone: NoticeTone.warning,
+        title: (l10n) => l10n.midiClockDetachedTitle,
+        body: (l10n) => l10n.midiClockDetachedBody,
+      ),
+    });
+  }
+
   /// Takes the loss warning down once every device it was for is back;
   /// another device's return leaves it up.
   void _clearMidiLost(String device) {
@@ -1467,18 +1684,63 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             _powerCycleDismissed = true;
             _notices.clear(AppNoticeId.powerCycle);
+            _showLowPower();
           },
         ),
       ),
     );
   }
 
+  /// The Pi measures too little voltage, which has made the recordings' disk
+  /// reset (SEG-102). It blocks nothing, and clears itself once the supply
+  /// recovers.
+  ///
+  /// One message for one cause: while the power-cycle message stands, that
+  /// names the exact fix and this waits behind it; the weak charger's passing
+  /// message gives way to this one, which is measured, not judged by watts,
+  /// and is said once the voltage recovers if the charger is still weak.
+  void _showLowPower() {
+    final low = context.read<LowPowerCubit>().state;
+    if (!low) _lowPowerDismissed = false;
+    if (low && _notices.state.message?.notice.id == AppNoticeId.weakCharger) {
+      _chargerWatts = null;
+      _notices.clear(AppNoticeId.weakCharger);
+    }
+    final supply = context.read<PedalCubit>().state.powerSupply;
+    final cycleSaysIt =
+        (supply?.needsPowerCycle ?? false) && !_powerCycleDismissed;
+    if (!low || _lowPowerDismissed || cycleSaysIt) {
+      _notices.clear(AppNoticeId.lowPower);
+      return;
+    }
+    _notices.raise(
+      lowPowerNotice(
+        onDismiss: () {
+          _lowPowerDismissed = true;
+          _notices.clear(AppNoticeId.lowPower);
+        },
+      ),
+    );
+  }
+
   /// The charger itself offers too little for the console at full load.
-  /// Said once per boot and never in the way: the console runs, and may
-  /// only brown out at full brightness.
+  /// Said at boot, and again each time the offer drops while the console
+  /// runs: a charger shared with other devices lowers it when they take more
+  /// (SEG-38). A weak supply that holds steady is said once, also when the
+  /// board's link or the contract goes and comes back. Never in the way: the
+  /// console runs, and may only brown out at full brightness.
   void _showWeakCharger(PedalPowerSupply? supply) {
-    if (supply == null || _weakChargerShown || !chargerIsWeak(supply)) return;
-    _weakChargerShown = true;
+    if (supply == null || !supply.contracted) return;
+    final before = _chargerWatts;
+    final dropped = before == null || supply.offeredWatts < before;
+    final due = chargerIsWeak(supply) && dropped;
+    // Not said now, so not recorded: it is judged again once the voltage
+    // recovers and once the Power screen, which drops passing messages, goes.
+    if (due && (context.read<LowPowerCubit>().state || _notices.state.held)) {
+      return;
+    }
+    _chargerWatts = supply.offeredWatts;
+    if (!due) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
@@ -1493,10 +1755,14 @@ class _AppViewState extends State<_AppView> {
   /// A newer build is available: said for a while at startup with Update…,
   /// which opens the Updates page, and Not now, which puts this version off
   /// until a newer one. The page keeps the offer; nothing here needs a
-  /// touch. Not said while Updates is already open.
+  /// touch. Not said while Updates is already open, nor once the build is
+  /// staged: [_sayUpdateReady] says that.
   void _showUpdate(BuildContext context, UpdateState state) {
     final manifest = state.available;
-    if (!state.shouldNotify || manifest == null || isSegnoUpdatesSettingsOpen) {
+    if (!state.shouldNotify ||
+        manifest == null ||
+        state.phase == UpdatePhase.staged ||
+        isSegnoUpdatesSettingsOpen) {
       _notices.clear(AppNoticeId.update);
       return;
     }
@@ -1521,6 +1787,92 @@ class _AppViewState extends State<_AppView> {
           id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
+        ),
+      ),
+    );
+  }
+
+  /// A build is staged and waits for Install and restart: said to a player
+  /// who left Updates, with Open Updates, which lands on that button. It is
+  /// said once, so it waits while something covers the message bar, and
+  /// opening Updates settles it. Dismiss puts this version off, as Not now
+  /// does.
+  void _sayUpdateReady() {
+    if (isSegnoUpdatesSettingsOpen) {
+      _updateReadyWaiting = false;
+      _notices.clear(AppNoticeId.updateReady);
+    }
+    if (!_updateReadyWaiting) return;
+    final updates = context.read<UpdateCubit>();
+    final manifest = updates.state.available;
+    if (manifest == null || stagedUpdateVersion(updates.state) == null) {
+      _updateReadyWaiting = false;
+      return;
+    }
+    if (segnoRouteStack.coversMessageBar) return;
+    // Behind another explanation it would come up later, whatever covers the
+    // bar by then.
+    if (_notices.state.message?.notice.explains ?? false) return;
+    _updateReadyWaiting = false;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.updateReady,
+        // Said once, so another message or the Power screen only delays it.
+        explains: true,
+        icon: NoticeIcon.download,
+        title: (l10n) => l10n.updateReadyTitle('${manifest.version}'),
+        action: NoticeAction(
+          id: AppNoticeId.updateReadyOpen,
+          label: (l10n) => l10n.updateReadyOpen,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(openUpdateSettings());
+          },
+        ),
+        secondary: NoticeAction(
+          id: AppNoticeId.updateReadyDismiss,
+          label: (l10n) => l10n.updatesPageDismiss,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(updates.dismiss(manifest.version));
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Says what waited for the message bar.
+  void _sayWaiting() {
+    _sayUsbUpdateFailed();
+    _sayUpdateReady();
+  }
+
+  /// A USB update failed after the player left it: said once, with Install
+  /// from USB, which has the reason. It waits as [_sayUpdateReady] does, and
+  /// opening Updates or Install from USB, which both show it, settles it.
+  void _sayUsbUpdateFailed() {
+    if (isSegnoUpdatesSettingsOpen || isSegnoUsbUpdateOpen) {
+      _usbUpdateFailedWaiting = false;
+      _notices.clear(AppNoticeId.usbUpdateFailed);
+    }
+    if (!_usbUpdateFailedWaiting) return;
+    if (segnoRouteStack.coversMessageBar) return;
+    if (_notices.state.message?.notice.explains ?? false) return;
+    _usbUpdateFailedWaiting = false;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.usbUpdateFailed,
+        tone: NoticeTone.warning,
+        explains: true,
+        icon: NoticeIcon.usb,
+        title: (l10n) => l10n.usbUpdateFailedTitle,
+        action: NoticeAction(
+          id: AppNoticeId.usbUpdateFailedOpen,
+          label: (l10n) => l10n.setupInstallFromUsb,
+          onPressed: () {
+            _notices.clear(AppNoticeId.usbUpdateFailed);
+            unawaited(openUsbUpdate());
+          },
         ),
       ),
     );
@@ -1563,6 +1915,21 @@ class _AppViewState extends State<_AppView> {
         title: (l10n) =>
             l10n.saveToFellBack(label.isEmpty ? l10n.storageUsbUnnamed : label),
         body: (l10n) => l10n.saveToFellBackBody,
+      ),
+    );
+  }
+
+  /// The outputs' names the damaged signal warning last used.
+  Map<int, String> _outputFaultNames = const {};
+
+  /// Says that outputs met a damaged signal, by the names they have now.
+  void _showOutputFault(OutputFaultNotice notice) {
+    _outputFaultNames = context.read<OutputsCubit>().state.names;
+    _notices.show(
+      outputFaultNotice(
+        notice.outputs,
+        names: _outputFaultNames,
+        channels: context.read<LooperRepository>().state.status.outputChannels,
       ),
     );
   }
@@ -1616,6 +1983,7 @@ class _AppViewState extends State<_AppView> {
         : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
+      navigatorObservers: [segnoRouteStack],
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
       theme: painted(
@@ -1626,39 +1994,34 @@ class _AppViewState extends State<_AppView> {
       highContrastTheme: painted(AppTheme.highContrast),
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: const LooperPage(),
+      home: context.read<ApplianceHost>().isConsole
+          ? const MotionFirst(child: SoundWarmUp(child: LooperPage()))
+          : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
-        // Console only: the appliance has no input method (ivi-homescreen
-        // brings no text-input panel and the image ships no IME), so without
-        // this every TextField on it is dead — including the Wi-Fi password
-        // field. Inside the brightness wrapper so the keys dim with
-        // everything else.
         // Desktop builds play instruments from the computer keyboard, on
         // every route (#1197 D9).
         final typed = EncoderNavigation(
           child: ComputerKeysHost(
-            child: OnScreenKeyboardHost(
-              child: AppTextDefaults(
-                // Setup › Appearance › Motion › Reduced: every animation
-                // that honours the platform's reduce-motion flag stills.
-                // Text size › Large grows the small text only.
-                // Always one MediaQuery, so a change of Motion or Text size
-                // keeps the Navigator's focus scope below it.
-                child: MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    disableAnimations:
-                        MediaQuery.disableAnimationsOf(context) ||
-                        appearance.motion == StageMotion.reduced,
-                    textScaler: switch (appearance.textSize) {
-                      StageTextSize.normal => MediaQuery.textScalerOf(context),
-                      StageTextSize.large => SmallTextScaler(
-                        base: MediaQuery.textScalerOf(context),
-                      ),
-                    },
-                  ),
-                  child: child ?? const SizedBox.shrink(),
+            child: AppTextDefaults(
+              // Setup › Appearance › Motion › Reduced: every animation
+              // that honours the platform's reduce-motion flag stills.
+              // Text size › Large grows the small text only.
+              // Always one MediaQuery, so a change of Motion or Text size
+              // keeps the Navigator's focus scope below it.
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  disableAnimations:
+                      MediaQuery.disableAnimationsOf(context) ||
+                      appearance.motion == StageMotion.reduced,
+                  textScaler: switch (appearance.textSize) {
+                    StageTextSize.normal => MediaQuery.textScalerOf(context),
+                    StageTextSize.large => SmallTextScaler(
+                      base: MediaQuery.textScalerOf(context),
+                    ),
+                  },
                 ),
+                child: child ?? const SizedBox.shrink(),
               ),
             ),
           ),
@@ -1752,11 +2115,10 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
           },
         ),
-        // In FX mode the readout words each track pedal by its chain.
+        // The readout names tracks, inputs and instruments as the rig has them
+        // now, and says what a pedal would switch. Its controller leaves out a
+        // context that reads the same.
         BlocListener<LooperBloc, LooperState>(
-          listenWhen: (previous, current) =>
-              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
-              !sameTrackChains(previous, current),
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
@@ -1764,6 +2126,19 @@ class _AppViewState extends State<_AppView> {
         ),
         BlocListener<NoticesCubit, NoticesState>(
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        // A Bank hold or an assigned Record performance starts and stops a
+        // take as the recorder's own button does; a cubit never calls a
+        // cubit, so the app hands each request over (SEG-147).
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (previous, current) =>
+              previous.performanceToggleRequest !=
+              current.performanceToggleRequest,
+          listener: (context, state) =>
+              context.read<ControlCubit>().answerPerformanceToggle(
+                state.performanceToggleRequest,
+                context.read<PerformanceRecorderCubit>().toggleArm(),
+              ),
         ),
         BlocListener<ControlCubit, ControlState>(
           listenWhen: (previous, current) =>
@@ -1792,9 +2167,35 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<LooperNoticesCubit, LooperNotice?>(
+          listener: (_, notice) {
+            if (notice is OutputFaultNotice) _showOutputFault(notice);
+          },
+        ),
+        // Another device's outputs are not the ones that met the faults.
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.device != current.device,
+          listener: (context, _) {
+            context.read<LooperNoticesCubit>().endOutputFaultRuns();
+            _notices.clear(AppNoticeId.outputFault);
+          },
+        ),
         BlocListener<OutputsCubit, OutputsState>(
           listenWhen: (previous, current) => previous.names != current.names,
-          listener: (_, _) => _updateDisplayContext(),
+          listener: (context, outputs) {
+            _updateDisplayContext();
+            // The names load after the device opens: a warning up by then
+            // is said again with them. They are empty until they load.
+            if (outputs.names.isEmpty ||
+                mapEquals(outputs.names, _outputFaultNames)) {
+              return;
+            }
+            final notice = context.read<LooperNoticesCubit>().state;
+            if (notice is OutputFaultNotice &&
+                _notices.state.message?.notice.id == AppNoticeId.outputFault) {
+              _showOutputFault(notice);
+            }
+          },
         ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),
@@ -1813,6 +2214,9 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               previous.areaOf(DisplayRole.track) !=
               current.areaOf(DisplayRole.track),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<HighContrastCubit, bool>(
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<WaveformWindowCubit, WaveformWindowState>(
@@ -1860,6 +2264,10 @@ class _AppViewState extends State<_AppView> {
                   current.connection.connectivityDeviceId,
           listener: (_, state) => _showMidiConnectivity(state),
         ),
+        BlocListener<MidiSyncCubit, MidiSyncState>(
+          listenWhen: (previous, current) => previous.notice != current.notice,
+          listener: (_, state) => _showMidiSync(state.notice),
+        ),
         BlocListener<AudioRecoveryCubit, AudioRecoveryState>(
           listenWhen: (previous, current) => previous.status != current.status,
           // The stage's strip says it, not a toast (#1270 Part 5).
@@ -1882,6 +2290,15 @@ class _AppViewState extends State<_AppView> {
           listener: (_, state) {
             _showPowerCycle(state.powerSupply);
             _showWeakCharger(state.powerSupply);
+            _showLowPower();
+          },
+        ),
+        BlocListener<LowPowerCubit, bool>(
+          listener: (context, low) {
+            _showLowPower();
+            if (!low) {
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply);
+            }
           },
         ),
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
@@ -1918,6 +2335,40 @@ class _AppViewState extends State<_AppView> {
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) =>
+              previous.message != null && current.message == null,
+          listener: (_, _) => _sayWaiting(),
+        ),
+        BlocListener<NoticesCubit, NoticesState>(
+          listenWhen: (previous, current) => previous.held && !current.held,
+          listener: (context, _) =>
+              _showWeakCharger(context.read<PedalCubit>().state.powerSupply),
+        ),
+        // A build that lands staged is said. One an earlier run staged, which
+        // the check finds, is said unless its version was put off.
+        BlocListener<UpdateCubit, UpdateState>(
+          listenWhen: (previous, current) =>
+              stagedUpdateVersion(previous) != stagedUpdateVersion(current) &&
+              (previous.phase != UpdatePhase.checking ||
+                  current.shouldNotify ||
+                  stagedUpdateVersion(current) == null),
+          listener: (_, _) {
+            _notices.clear(AppNoticeId.updateReady);
+            _updateReadyWaiting = true;
+            _sayUpdateReady();
+          },
+        ),
+        BlocListener<UsbUpdateCubit, UsbUpdateState>(
+          listenWhen: (previous, current) =>
+              (previous.phase == UsbUpdatePhase.failed) !=
+              (current.phase == UsbUpdatePhase.failed),
+          listener: (_, state) {
+            _notices.clear(AppNoticeId.usbUpdateFailed);
+            _usbUpdateFailedWaiting = state.phase == UsbUpdatePhase.failed;
+            _sayUsbUpdateFailed();
+          },
+        ),
       ],
       child: StandingNotices(child: rooted),
     );
@@ -1935,6 +2386,9 @@ WaveformDisplayContext _readoutDisplayContext(
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
+  final inputNames = context.read<InputsCubit>().state.names;
+  String inputName(int input) =>
+      l10n.inputName(inputNames, input, sources: looper.liveSources);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -1961,6 +2415,7 @@ WaveformDisplayContext _readoutDisplayContext(
     visibleArea: context.read<VisibleAreaCubit>().state.areaOf(
       DisplayRole.track,
     ),
+    highContrast: context.read<HighContrastCubit>().state,
     names: tracks.names,
     defaultNames: [
       for (var channel = 0; channel < tracks.names.length; channel++)
@@ -1980,19 +2435,17 @@ WaveformDisplayContext _readoutDisplayContext(
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,
+      selected: selectedTrackOf(looper, control.cursor),
       pedalSetup: control.pedalSetup,
       mixer: control.footMixer,
       mixerInput: (slot) =>
           switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
             null => null,
-            final channel => l10n.inputName(
-              context.read<InputsCubit>().state.names,
-              channel,
-              sources: looper.liveSources,
-            ),
+            final channel => inputName(channel),
           },
+      inputName: inputName,
     ),
-    inputNames: context.read<InputsCubit>().state.names,
+    inputNames: inputNames,
     outputNames: context.read<OutputsCubit>().state.names,
   );
 }

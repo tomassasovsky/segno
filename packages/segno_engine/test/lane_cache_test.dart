@@ -41,4 +41,13 @@ void main() {
       expect(states[(0, 0)], LaneCacheState.live);
     });
   });
+
+  group('MockAudioEngine.transposeCacheState', () {
+    test('reports live until seeded, for exactly its own track', () {
+      final engine = MockAudioEngine()
+        ..seededTransposeCacheStates[1] = LaneCacheState.gaveUp;
+      expect(engine.transposeCacheState(channel: 0), LaneCacheState.live);
+      expect(engine.transposeCacheState(channel: 1), LaneCacheState.gaveUp);
+    });
+  });
 }

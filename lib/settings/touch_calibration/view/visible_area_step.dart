@@ -127,7 +127,11 @@ class VisibleAreaStep extends StatelessWidget {
             Positioned.fill(
               child: CustomPaint(
                 key: const Key('visible_area_line'),
-                painter: VisibleAreaLinePainter(area),
+                painter: VisibleAreaLinePainter(
+                  area,
+                  systemPalette: context.systemPalette,
+                  stagePalette: context.stagePalette,
+                ),
               ),
             ),
             Positioned(
@@ -186,7 +190,7 @@ class VisibleAreaStep extends StatelessWidget {
                     key: const Key('visible_area_question'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: StagePalette.ink,
+                      color: context.stagePalette.ink,
                       fontSize: m.title,
                       height: 1.21,
                       fontWeight: FontWeight.w700,
@@ -199,7 +203,7 @@ class VisibleAreaStep extends StatelessWidget {
                     l10n.visibleAreaHelp,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: StagePalette.muted,
+                      color: context.stagePalette.muted,
                       fontSize: m.help,
                       height: 1.4,
                     ),
@@ -412,15 +416,20 @@ class _ArrowButtonState extends State<_ArrowButton> {
           height: m.arrow,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: pressed ? StagePalette.buttonPressed : SystemPalette.choice,
+            color: pressed
+                ? context.stagePalette.buttonPressed
+                : context.systemPalette.choice,
             borderRadius: BorderRadius.circular(m.arrowRadius),
-            border: Border.all(color: StagePalette.edgePressed, width: 2),
+            border: Border.all(
+              color: context.stagePalette.edgePressed,
+              width: 2,
+            ),
           ),
           child: RotatedBox(
             quarterTurns: widget.direction.index,
             child: CustomPaint(
               size: Size.square(m.glyph),
-              painter: const _ArrowPainter(),
+              painter: _ArrowPainter(stagePalette: context.stagePalette),
             ),
           ),
         ),
@@ -432,7 +441,9 @@ class _ArrowButtonState extends State<_ArrowButton> {
 /// The board's arrow, pointing up: `M12 19V5M5.5 11.5L12 5l6.5 6.5` in 24
 /// units, 2.6 thick.
 class _ArrowPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -446,7 +457,7 @@ class _ArrowPainter extends CustomPainter {
           ..lineTo(12, 5)
           ..lineTo(18.5, 11.5),
         Paint()
-          ..color = StagePalette.ink
+          ..color = stagePalette.ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.6
           ..strokeCap = StrokeCap.round
@@ -455,14 +466,23 @@ class _ArrowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ArrowPainter oldDelegate) => false;
+  bool shouldRepaint(_ArrowPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// The white line, 4 px just inside [area], with the outside hatched: 6 px
 /// stripes every 14 along the 45° the board draws them at.
 class VisibleAreaLinePainter extends CustomPainter {
   /// Creates a [VisibleAreaLinePainter].
-  const new(this.area);
+  const new(
+    this.area, {
+    required this.systemPalette,
+    required this.stagePalette,
+  });
+
+  final SystemPalette systemPalette;
+
+  final StagePalette stagePalette;
 
   /// Where the line is, in the painter's own pixels.
   final VisibleArea area;
@@ -488,21 +508,23 @@ class VisibleAreaLinePainter extends CustomPainter {
           ..shader = ui.Gradient.linear(
             Offset(0, size.height),
             Offset(across, size.height - across),
-            const [
-              SystemPalette.line,
-              SystemPalette.line,
-              SystemPalette.ground,
-              SystemPalette.ground,
+            [
+              systemPalette.line,
+              systemPalette.line,
+              systemPalette.ground,
+              systemPalette.ground,
             ],
             const [0, stop, stop, 1],
             TileMode.repeated,
           ),
       )
-      ..drawRect(inside, Paint()..color = StagePalette.ink)
-      ..drawRect(inside.deflate(_line), Paint()..color = SystemPalette.ground);
+      ..drawRect(inside, Paint()..color = stagePalette.ink)
+      ..drawRect(inside.deflate(_line), Paint()..color = systemPalette.ground);
   }
 
   @override
   bool shouldRepaint(VisibleAreaLinePainter oldDelegate) =>
-      oldDelegate.area != area;
+      oldDelegate.area != area ||
+      oldDelegate.systemPalette != systemPalette ||
+      oldDelegate.stagePalette != stagePalette;
 }

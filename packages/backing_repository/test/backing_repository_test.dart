@@ -111,6 +111,26 @@ void main() {
     expect(failures, isEmpty);
   });
 
+  test('a load no longer wanted when it has decoded is freed, and the old '
+      'file plays on', () async {
+    final a = await asset('a.wav');
+    final b = await asset('b.wav');
+    await repo.load(a.digest, play: true);
+    final gate = Completer<void>();
+    decoder.beforeDecode = () => gate.future;
+    var wanted = true;
+    final pending = repo.load(b.digest, play: true, stillWanted: () => wanted);
+    await Future<void>.delayed(Duration.zero);
+    wanted = false;
+    gate.complete();
+    expect(await pending, isFalse);
+    expect(repo.state.loaded, a.digest);
+    expect(repo.state.loading, isNull);
+    expect(repo.state.transport, BackingTransport.playing);
+    expect(decoder.mock.live, 1);
+    expect(failures, isEmpty);
+  });
+
   test('a later load supersedes an earlier one still decoding', () async {
     final a = await asset('a.wav');
     final b = await asset('b.wav');
@@ -251,9 +271,8 @@ void main() {
   test('transport, seek, mix and clear reach the engine', () async {
     final a = await asset('a.wav', frames: 48000);
     await repo.load(a.digest);
-    repo
-      ..seek(const Duration(milliseconds: 500))
-      ..play();
+    repo.seek(const Duration(milliseconds: 500));
+    await repo.play();
     expect(repo.state.position, 24000);
     expect(repo.state.positionTime, const Duration(milliseconds: 500));
     repo.pause();
@@ -319,6 +338,53 @@ void main() {
     expect(repo.state.loaded, a.digest);
   });
 
+  void restart(int rate) => inner
+    ..stop()
+    ..start(EngineConfig(sampleRate: rate, outputChannels: 2));
+
+  test('a restart while another file decodes loads that file, not the one '
+      'before it', () async {
+    final a = await asset('a.wav');
+    final b = await asset('b.wav');
+    await repo.load(a.digest);
+    final gate = Completer<void>();
+    decoder.beforeDecode = () => gate.future;
+    final pending = repo.load(b.digest);
+    await pumpEventQueue();
+    restart(96000);
+    repo.refresh();
+    await pumpEventQueue();
+    expect(repo.state.loading, b.digest);
+    gate.complete();
+    expect(await pending, isTrue);
+    await pumpEventQueue();
+    expect(repo.state.loaded, b.digest);
+    expect(repo.state.frames, 600);
+    expect(decoder.mock.live, 1);
+    expect(failures, isEmpty);
+  });
+
+  test(
+    'a restart before the engine took the new file reloads that one',
+    () async {
+      final a = await asset('a.wav');
+      final b = await asset('b.wav');
+      await repo.load(a.digest);
+      engine
+        ..late = true
+        ..nextBlock();
+      expect(await repo.load(b.digest), isTrue);
+      expect(repo.state.loaded, a.digest);
+      restart(96000);
+      engine
+        ..late = false
+        ..nextBlock();
+      repo.refresh();
+      await pumpEventQueue();
+      expect(repo.state.loaded, b.digest);
+    },
+  );
+
   test('a restart while stopped says nothing', () async {
     final a = await asset('a.wav');
     await repo.load(a.digest);
@@ -369,6 +435,55 @@ void main() {
     expect(repo.state.position, 1000);
     repo.stop();
     inner.advanceBacking(10);
+    expect(repo.state.position, 0);
+  });
+
+  test('a command the engine applies in its next block is followed, playing '
+      'or not', () async {
+    final a = await asset('a.wav', frames: 48000);
+    engine
+      ..late = true
+      ..nextBlock();
+    await repo.load(a.digest, play: true);
+    expect(repo.state.playing, isFalse);
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect((repo.state.loaded, repo.state.playing), (a.digest, true));
+    repo.pause();
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(repo.state.transport, BackingTransport.paused);
+    repo.seek(const Duration(milliseconds: 500));
+    engine.nextBlock();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(repo.state.position, 24000);
+  });
+
+  test('two jumps in one block add up, and a third counts from where they '
+      'landed', () async {
+    final a = await asset('a.wav', frames: 480000);
+    await repo.load(a.digest);
+    engine
+      ..late = true
+      ..nextBlock();
+    const jump = Duration(seconds: 2);
+    repo
+      ..seekBy(jump)
+      ..seekBy(jump);
+    // It shows where the seek lands before the engine has applied it.
+    expect(repo.state.position, 4 * 48000);
+    engine.nextBlock();
+    repo.refresh();
+    expect(repo.state.position, 4 * 48000);
+    repo.seekBy(-jump);
+    engine.nextBlock();
+    repo.refresh();
+    expect(repo.state.position, 2 * 48000);
+    repo
+      ..seekBy(-jump)
+      ..seekBy(-jump);
+    engine.nextBlock();
+    repo.refresh();
     expect(repo.state.position, 0);
   });
 

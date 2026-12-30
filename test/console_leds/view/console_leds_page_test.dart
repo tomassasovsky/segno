@@ -8,7 +8,6 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
-import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../settings/view/destination_harness.dart';
@@ -116,7 +115,7 @@ void main() {
   });
 
   testWidgets('a sensor: Follow room light with its offset, the live '
-      'reading, and calibration', (tester) async {
+      'light on the sensor page', (tester) async {
     await openDisplays(
       tester,
       light: const PedalAmbientLight(
@@ -137,23 +136,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       rowValue(tester, 'console_leds_reading'),
-      strings.consoleLedsReadingValue(1024),
+      strings.consoleLedsReadingValue(64),
     );
     // The live reading moves the page.
     link.emit(
       const AmbientLightMessage(
-        PedalAmbientLight(sensor: PedalLightSensor.reading, level: 20),
+        PedalAmbientLight(sensor: PedalLightSensor.reading, level: 72),
       ),
     );
     await tester.pumpAndSettle();
     expect(
       rowValue(tester, 'console_leds_reading'),
-      strings.consoleLedsReadingValue(2),
+      strings.consoleLedsReadingValue(1.4),
     );
-    await tester.tap(find.byKey(const Key('console_leds_set_dark')));
-    await tester.pumpAndSettle();
-    expect(harness.leds.state.settings.darkReading, 20);
-    expect((await harness.settings.loadConsoleLeds()).darkReading, 20);
     await silence(tester);
   });
 
@@ -178,34 +173,6 @@ void main() {
     slider().onChangeEnd!(0.5);
     await tester.pumpAndSettle();
     expect((await harness.settings.loadConsoleLeds()).brightness, 0.6);
-    await silence(tester);
-  });
-
-  testWidgets('a sensor at the top of its range asks for a smaller resistor', (
-    tester,
-  ) async {
-    await openDisplays(
-      tester,
-      light: const PedalAmbientLight(
-        sensor: PedalLightSensor.aboveRange,
-        level: 188,
-      ),
-    );
-    final strings = l10n(tester);
-    expect(helpSays(tester, strings.consoleLedsNoteAboveRange), isTrue);
-    expect(
-      tester
-          .widget<SetupBlock>(find.byKey(const Key('displays_block_lights')))
-          .helpColor,
-      SetupPalette.amber,
-    );
-    await tester.tap(find.byKey(const Key('displays_console_leds')));
-    await tester.pumpAndSettle();
-    expect(
-      rowValue(tester, 'console_leds_sensor_state'),
-      strings.consoleLedsSensorAboveRange,
-    );
-    expect(ConsoleLedSettings.defaultBrightReading, lessThan(188));
     await silence(tester);
   });
 }

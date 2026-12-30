@@ -80,7 +80,7 @@ void main() {
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, SystemPalette.ground);
+        expect(box.color, SystemPalette.standard.ground);
       });
 
       testWidgets('starts with every step ahead', (tester) async {
@@ -203,7 +203,7 @@ void main() {
         final box = tester.widget<ColoredBox>(
           find.byKey(const Key('power_goodbye')),
         );
-        expect(box.color, SystemPalette.ground);
+        expect(box.color, SystemPalette.standard.ground);
         expect(find.byKey(const Key('power_restarting')), findsNothing);
         expect(find.byType(Text), findsNothing);
       });
@@ -215,8 +215,9 @@ void main() {
       for (final state in const [
         PowerState(),
         PowerState(phase: PowerPhase.options),
-        PowerState(phase: PowerPhase.saveAs, action: PowerAction.shutDown),
+        PowerState(phase: PowerPhase.confirmDiscard),
         PowerState(phase: PowerPhase.saveFailed, action: PowerAction.restart),
+        PowerState(phase: PowerPhase.resetFailed, action: PowerAction.restart),
         PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),
       ]) {
         await tester.pumpApp(PowerGoodbye(state: state));
@@ -316,17 +317,18 @@ void main() {
     ReadoutGoodbye of(PowerState state, {bool installsUpdate = false}) =>
         readoutGoodbyeOf(state, installsUpdate: installsUpdate);
 
-    test('the track display stays through the panel, Save As, a refusal '
+    test('the track display stays through the panel, a refusal '
         'and a fast save (#1553)', () {
       for (final state in [
         const PowerState(),
         const PowerState(phase: PowerPhase.options),
+        const PowerState(phase: PowerPhase.confirmDiscard),
         const PowerState(
-          phase: PowerPhase.saveAs,
+          phase: PowerPhase.saveFailed,
           action: PowerAction.shutDown,
         ),
         const PowerState(
-          phase: PowerPhase.saveFailed,
+          phase: PowerPhase.resetFailed,
           action: PowerAction.shutDown,
         ),
         const PowerState(phase: PowerPhase.refuse, refusal: PowerRefusal.take),

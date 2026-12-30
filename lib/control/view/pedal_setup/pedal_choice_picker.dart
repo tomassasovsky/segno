@@ -14,13 +14,21 @@ import 'package:segno/l10n/l10n.dart';
 /// One offered choice.
 class PedalChoice<T> {
   /// Creates a [PedalChoice].
-  const new({required this.value, required this.label, required this.id});
+  const new({
+    required this.value,
+    required this.label,
+    required this.id,
+    this.detail,
+  });
 
   /// What choosing this resolves to.
   final T value;
 
   /// What the button says.
   final String label;
+
+  /// The short line under it, for a name that does not explain itself.
+  final String? detail;
 
   /// The widget-key fragment for this choice, so a test can aim at a row
   /// without depending on its localized label.
@@ -157,6 +165,7 @@ class _PedalChoicePickerState<T> extends State<_PedalChoicePicker<T>> {
                 itemBuilder: (context, i) => BoardOption(
                   key: Key('pedal_choice_${choices[i].id}'),
                   label: choices[i].label,
+                  sub: choices[i].detail,
                   selected: choices[i].value == widget.current,
                   minHeight: _rowHeight,
                   onTap: () =>
@@ -207,6 +216,7 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
                 value: action,
                 id: action.key,
                 label: controlActionLabel(l10n, trackNames, action),
+                detail: controlActionDetail(l10n, action),
               ),
           ],
         ),
@@ -225,6 +235,7 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
                   action,
                   instruments: rig.instrumentNames,
                 ),
+                detail: controlActionDetail(l10n, action),
               ),
           ],
         ),

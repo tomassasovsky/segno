@@ -130,7 +130,7 @@ class TrackViewPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final looper = Theme.of(context).extension<LooperTheme>()!;
-    final colour = trackStateColour(looper, track.state);
+    final colour = trackStateColour(context.stagePalette, looper, track.state);
     final gradient = looper.stageMeterGradient(track.state);
     return TrackColumnFrame(
       state: track.state,
@@ -157,7 +157,7 @@ class TrackViewPreview extends StatelessWidget {
                       count: track.bars,
                       progress: track.progress,
                       colour: colour,
-                      ground: StagePalette.segment,
+                      ground: context.stagePalette.segment,
                     ),
                     TrackCountRow(
                       channel: track.channel,
@@ -170,7 +170,7 @@ class TrackViewPreview extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: ColoredBox(
-                          color: StagePalette.well,
+                          color: context.stagePalette.well,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -193,7 +193,7 @@ class TrackViewPreview extends StatelessWidget {
                 TrackView.waves => ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: ColoredBox(
-                    color: StagePalette.well,
+                    color: context.stagePalette.well,
                     child: CustomPaint(
                       size: Size.infinite,
                       painter: TrackWavePainter(
@@ -203,6 +203,7 @@ class TrackViewPreview extends StatelessWidget {
                         upto: 1,
                         bars: track.bars.toDouble(),
                         head: track.progress,
+                        stagePalette: context.stagePalette,
                       ),
                     ),
                   ),
@@ -219,6 +220,7 @@ class TrackViewPreview extends StatelessWidget {
                           ticks: track.bars,
                           empty: false,
                           stopped: false,
+                          stagePalette: context.stagePalette,
                         ),
                       ),
                       SizedBox.square(

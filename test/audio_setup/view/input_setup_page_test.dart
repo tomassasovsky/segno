@@ -19,6 +19,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/standard_palettes.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -153,6 +154,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
               extensions: const [
+                ...standardPalettes,
                 SurfaceTheme.dark,
                 SpacingTheme.standard,
                 NoticeTheme.standard,
@@ -539,6 +541,28 @@ void main() {
       expect(key('routing_interface_level'), findsNothing);
       expect(key('routing_interface_phantom'), findsNothing);
       expect(key('routing_interface_no_switches'), findsOneWidget);
+    });
+
+    testWidgets('the ? explains only the switches the input has (SEG-290)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await open(tester, 1);
+      final l10n = await english();
+      final mark = find.byKey(Key('explain_${l10n.routingInterface}'));
+      await tester.ensureVisible(mark);
+      await tester.pumpAndSettle();
+      await tester.tap(mark);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.explainPad), findsOneWidget);
+      expect(find.textContaining(l10n.explainAir), findsOneWidget);
+      await tester.tap(find.byKey(const Key('explain_scrim')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(key('setup_leading'));
+      await tester.pumpAndSettle();
+      await open(tester, 2);
+      expect(mark, findsNothing);
     });
 
     testWidgets('a shared 48 V switch names both inputs', (tester) async {

@@ -106,7 +106,9 @@ to Needs me rather than pushing through.
 
 A PR is only mergeable when **both** are green. Two PR labels on GitHub track it:
 
-- `ci:red` → `ci:green` — from `gh pr checks`.
+- `ci:red` → `ci:green` — from `gh pr checks`. The Mac check (`mac-app`) runs on
+  a pull request only when it changes Segno Transfer or Segno.vst3, and on
+  master after a merge. Whoever merges looks at that run and fixes a failure.
 - `review:pending` → `review:clean` — after the `/code-review` skill runs and
   reports **no correctness findings**.
 

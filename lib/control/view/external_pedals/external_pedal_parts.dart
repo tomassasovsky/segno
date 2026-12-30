@@ -13,6 +13,7 @@ import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -118,12 +119,7 @@ double? expressionPosition(
 /// larger and 800 on the setup sheets.
 class BoardCapsTag extends StatelessWidget {
   /// Creates a [BoardCapsTag].
-  const new(
-    this.text, {
-    this.size = 16,
-    this.color = PedalBoardPalette.faint,
-    super.key,
-  });
+  const new(this.text, {this.size = 16, this.color, super.key});
 
   /// The words.
   final String text;
@@ -131,15 +127,15 @@ class BoardCapsTag extends StatelessWidget {
   /// The size.
   final double size;
 
-  /// The colour.
-  final Color color;
+  /// The colour, or null for the usual one.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => BoardText(
     text,
     size: size,
     weight: size > 16 ? FontWeight.w800 : FontWeight.w700,
-    color: color,
+    color: color ?? context.pedalBoardPalette.faint,
     spacing: size > 16 ? 1.4 : 1.2,
   );
 }
@@ -198,16 +194,18 @@ class SwitchActionRow extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            PedalBoardPalette.pictureMiddle.withValues(alpha: selected ? 1 : 0),
-            PedalBoardPalette.pictureMiddle.withValues(alpha: 0),
+            context.pedalBoardPalette.pictureMiddle.withValues(
+              alpha: selected ? 1 : 0,
+            ),
+            context.pedalBoardPalette.pictureMiddle.withValues(alpha: 0),
           ],
         ),
         border: ruled
             ? Border(
                 bottom: BorderSide(
                   color: sheet
-                      ? PedalBoardPalette.sheetRule
-                      : StagePalette.bandRule,
+                      ? context.pedalBoardPalette.sheetRule
+                      : context.stagePalette.bandRule,
                   width: 2,
                 ),
               )
@@ -215,20 +213,24 @@ class SwitchActionRow extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // The dot stands under the tiles' words, inside the row's wash.
+          if (pressed != null) const SizedBox(width: 16),
           if (pressed case final pressed?)
             Padding(
               padding: const EdgeInsets.only(right: 18),
               child: AnimatedContainer(
                 key: Key('${id}_dot'),
                 duration: boardPressEase(pressed),
-                width: 12,
-                height: 12,
+                width: 14,
+                height: 14,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: pressed ? StagePalette.ink : PedalBoardPalette.dotOff,
+                  color: pressed
+                      ? context.stagePalette.ink
+                      : context.pedalBoardPalette.dotOff,
                   boxShadow: [
                     BoxShadow(
-                      color: StagePalette.ink.withValues(
+                      color: context.stagePalette.ink.withValues(
                         alpha: pressed ? 1 : 0,
                       ),
                       blurRadius: 10,
@@ -298,8 +300,8 @@ class _GestureCell extends StatelessWidget {
         padding: const EdgeInsets.only(left: 8),
         decoration: BoxDecoration(
           color: pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.buttonPressed.withValues(alpha: 0),
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -316,16 +318,16 @@ class _GestureCell extends StatelessWidget {
                     size: sheet ? 30 : 24,
                     weight: FontWeight.w700,
                     color: action == null
-                        ? PedalBoardPalette.faint
-                        : StagePalette.ink,
+                        ? context.pedalBoardPalette.faint
+                        : context.stagePalette.ink,
                   ),
                 ],
               ),
             ),
             if (chevron)
-              const BoardGlyphView(
+              BoardGlyphView(
                 glyph: BoardGlyph.chevron,
-                color: StagePalette.dim,
+                color: context.stagePalette.dim,
                 size: 26,
               ),
           ],
@@ -336,10 +338,33 @@ class _GestureCell extends StatelessWidget {
 }
 
 /// The colour of an expression value's dot and range.
-Color expressionValueColor(ControlValueTarget target) => switch (target) {
-  FxParamTarget() => PedalBoardPalette.fxValue,
-  _ => PedalBoardPalette.mixValue,
+Color expressionValueColor(
+  PedalBoardPalette pedalBoardPalette,
+  ControlValueTarget target,
+) => switch (target) {
+  FxParamTarget() => pedalBoardPalette.fxValue,
+  _ => pedalBoardPalette.mixValue,
 };
+
+/// The dot before a control's name, with the space around it: where a
+/// switch's own dot and name stand, so the rows of a jack share both edges.
+class ControlDot extends StatelessWidget {
+  /// Creates a [ControlDot].
+  const new({required this.color, super.key});
+
+  /// The control's colour.
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 18),
+    child: Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    ),
+  );
+}
 
 /// One value an expression pedal moves, as the jacks board draws it: dot,
 /// name, heel, the range over the control's whole span, toe, where the
@@ -351,6 +376,7 @@ class ExpressionValueRow extends StatelessWidget {
     required this.mapping,
     required this.calibration,
     required this.onTap,
+    required this.onChooseAnother,
     this.ruled = true,
     super.key,
   });
@@ -370,17 +396,31 @@ class ExpressionValueRow extends StatelessWidget {
   /// Opens the value.
   final VoidCallback onTap;
 
+  /// Moves another value over the same range, once this one's effect was
+  /// removed.
+  final VoidCallback onChooseAnother;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final labels = PedalControlLabels.watch(context, PedalSweep(mapping));
     final target = mapping.target;
-    final colour = expressionValueColor(target);
+    if (labels.effectRemoved) {
+      return RemovedEffectRow(
+        id: 'ext_value_${target.canonicalString()}',
+        place: labels.destination,
+        ruled: ruled,
+        onTap: onTap,
+        onChooseAnother: onChooseAnother,
+      );
+    }
+    final colour = expressionValueColor(context.pedalBoardPalette, target);
     final top = target.mappingTop;
     final position = context.select<PedalCubit, double?>(
       (cubit) => expressionPosition(cubit.state, jack, calibration),
     );
     final now = position == null ? null : mapping.valueAt(position);
+    final fadeUnit = watchFadeUnit(context);
     return BoardTappable(
       key: Key('ext_value_${target.canonicalString()}'),
       semanticLabel: labels.full,
@@ -391,22 +431,20 @@ class ExpressionValueRow extends StatelessWidget {
         height: ruled ? 94 : 92,
         decoration: BoxDecoration(
           color: pressed
-              ? StagePalette.buttonPressed
-              : StagePalette.buttonPressed.withValues(alpha: 0),
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.buttonPressed.withValues(alpha: 0),
           border: ruled
-              ? const Border(
-                  bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+              ? Border(
+                  bottom: BorderSide(
+                    color: context.stagePalette.bandRule,
+                    width: 2,
+                  ),
                 )
               : null,
         ),
         child: Row(
           children: [
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(color: colour, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 18),
+            ControlDot(color: colour),
             SizedBox(
               width: 218,
               child: BoardText(
@@ -414,17 +452,24 @@ class ExpressionValueRow extends StatelessWidget {
                 size: 24,
                 weight: FontWeight.w700,
                 maxLines: 2,
-                color: labels.available ? StagePalette.ink : StagePalette.muted,
+                color: labels.available
+                    ? context.stagePalette.ink
+                    : context.stagePalette.muted,
               ),
             ),
             const SizedBox(width: 12),
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.heel),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.heel,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
-                color: PedalBoardPalette.faint,
+                color: context.pedalBoardPalette.faint,
                 align: TextAlign.end,
               ),
             ),
@@ -438,6 +483,7 @@ class ExpressionValueRow extends StatelessWidget {
                     toe: mapping.toe / top,
                     now: now == null ? null : now / top,
                     colour: colour,
+                    pedalBoardPalette: context.pedalBoardPalette,
                   ),
                 ),
               ),
@@ -446,10 +492,15 @@ class ExpressionValueRow extends StatelessWidget {
             SizedBox(
               width: 72,
               child: BoardText(
-                controlValueReadout(l10n, target, mapping.toe),
+                controlValueReadout(
+                  l10n,
+                  target,
+                  mapping.toe,
+                  fadeUnit: fadeUnit,
+                ),
                 size: 16,
                 weight: FontWeight.w700,
-                color: PedalBoardPalette.faint,
+                color: context.pedalBoardPalette.faint,
               ),
             ),
             SizedBox(
@@ -457,7 +508,12 @@ class ExpressionValueRow extends StatelessWidget {
               child: BoardText(
                 now == null
                     ? l10n.extNoReading
-                    : controlValueReadout(l10n, target, now),
+                    : controlValueReadout(
+                        l10n,
+                        target,
+                        now,
+                        fadeUnit: fadeUnit,
+                      ),
                 key: Key('ext_value_now_${target.canonicalString()}'),
                 size: 26,
                 weight: FontWeight.w700,
@@ -467,13 +523,130 @@ class ExpressionValueRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 18),
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
               size: 26,
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The row of a control whose effect was removed: where the effect was, that
+/// it is gone, and "Choose another". The rest of the row opens the control.
+class RemovedEffectRow extends StatelessWidget {
+  /// Creates a [RemovedEffectRow].
+  const new({
+    required this.id,
+    required this.place,
+    required this.onTap,
+    required this.onChooseAnother,
+    this.ruled = true,
+    super.key,
+  });
+
+  /// The row's key; its button's is this with `_choose` after it.
+  final String id;
+
+  /// Where the effect was.
+  final String place;
+
+  /// Whether a line runs under the row.
+  final bool ruled;
+
+  /// Opens the control.
+  final VoidCallback onTap;
+
+  /// Chooses something else in its place.
+  final VoidCallback onChooseAnother;
+
+  /// The row's height without its rule: the button clear of both edges.
+  static const double height = 92;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      height: height + (ruled ? 2 : 0),
+      decoration: ruled
+          ? BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: context.stagePalette.bandRule,
+                  width: 2,
+                ),
+              ),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: BoardTappable(
+              key: Key(id),
+              semanticLabel: '$place, ${l10n.bindingEffectRemoved}',
+              onTap: onTap,
+              builder: (context, pressed) => AnimatedContainer(
+                duration: boardPressEase(pressed),
+                curve: Curves.easeOut,
+                height: height,
+                color: pressed
+                    ? context.stagePalette.buttonPressed
+                    : context.stagePalette.buttonPressed.withValues(alpha: 0),
+                child: Row(
+                  children: [
+                    // Grey: there is nothing to move.
+                    ControlDot(color: context.pedalBoardPalette.faint),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 3,
+                        children: [
+                          BoardText(place, size: 23, weight: FontWeight.w700),
+                          BoardText(
+                            l10n.bindingEffectRemoved,
+                            size: 18,
+                            color: context.stagePalette.amber,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          BoardButton(
+            key: Key('${id}_choose'),
+            label: l10n.bindingChooseAnother,
+            anchor: AlignmentDirectional.centerEnd,
+            onTap: onChooseAnother,
+          ),
+          // The row's own way in, past the button.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: SizedBox(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 18),
+                child: Center(
+                  child: BoardGlyphView(
+                    glyph: BoardGlyph.chevron,
+                    color: context.stagePalette.dim,
+                    size: 26,
+                    stroke: 2.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -485,7 +658,10 @@ class _RangePainter extends CustomPainter {
     required this.toe,
     required this.now,
     required this.colour,
+    required this.pedalBoardPalette,
   });
+
+  final PedalBoardPalette pedalBoardPalette;
 
   final double heel;
   final double toe;
@@ -502,7 +678,7 @@ class _RangePainter extends CustomPainter {
       mid + 6,
       const Radius.circular(6),
     );
-    canvas.drawRRect(track, Paint()..color = PedalBoardPalette.rangeGround);
+    canvas.drawRRect(track, Paint()..color = pedalBoardPalette.rangeGround);
     final from = heel.clamp(0.0, 1.0) * size.width;
     final to = toe.clamp(0.0, 1.0) * size.width;
     canvas.drawRRect(
@@ -543,7 +719,8 @@ class _RangePainter extends CustomPainter {
       oldDelegate.heel != heel ||
       oldDelegate.toe != toe ||
       oldDelegate.now != now ||
-      oldDelegate.colour != colour;
+      oldDelegate.colour != colour ||
+      oldDelegate.pedalBoardPalette != pedalBoardPalette;
 }
 
 /// A setup popup: the sheet fades and grows from 96 % over 160 ms, and
@@ -556,7 +733,7 @@ class BoardSheetRoute<T> extends PopupRoute<T> {
   final WidgetBuilder builder;
 
   @override
-  Color? get barrierColor => StagePalette.scrim;
+  Color? get barrierColor => navigator!.context.stagePalette.scrim;
 
   @override
   bool get barrierDismissible => false;
@@ -676,14 +853,17 @@ class BoardSetupSheet extends StatelessWidget {
         width: 1080,
         height: height,
         decoration: BoxDecoration(
-          color: PedalBoardPalette.sheet,
+          color: context.pedalBoardPalette.sheet,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: PedalBoardPalette.sheetEdge, width: 2),
-          boxShadow: const [
+          border: Border.all(
+            color: context.pedalBoardPalette.sheetEdge,
+            width: 2,
+          ),
+          boxShadow: [
             BoxShadow(
-              color: PedalBoardPalette.chooserShadow,
+              color: context.pedalBoardPalette.chooserShadow,
               blurRadius: 80,
-              offset: Offset(0, 30),
+              offset: const Offset(0, 30),
             ),
           ],
         ),
@@ -713,7 +893,7 @@ class BoardSetupSheet extends StatelessWidget {
                           BoardText(
                             subtitle,
                             size: 26,
-                            color: StagePalette.muted,
+                            color: context.stagePalette.muted,
                             maxLines: 2,
                           ),
                         ],
@@ -733,7 +913,7 @@ class BoardSetupSheet extends StatelessWidget {
                           context.l10n.extCancel,
                           size: 24,
                           weight: FontWeight.w600,
-                          color: StagePalette.muted,
+                          color: context.stagePalette.muted,
                         ),
                       ),
                     ),

@@ -5,6 +5,7 @@ import 'package:segno/control/binding/midi_mapping_draft.dart';
 import 'package:segno/control/view/midi_controls/midi_destination.dart';
 import 'package:segno/control/view/midi_controls/midi_incoming_panel.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -18,6 +19,7 @@ class MidiChangesPanel extends StatelessWidget {
     required this.draft,
     required this.position,
     required this.onOpen,
+    required this.onChooseAnother,
     required this.onAdd,
     required this.onBehavior,
     super.key,
@@ -34,6 +36,10 @@ class MidiChangesPanel extends StatelessWidget {
 
   /// Opens one of [destinations].
   final ValueChanged<String> onOpen;
+
+  /// Chooses something else for one of [destinations] whose effect was
+  /// removed.
+  final ValueChanged<String> onChooseAnother;
 
   /// Starts choosing something to drive.
   final VoidCallback onAdd;
@@ -70,7 +76,7 @@ class MidiChangesPanel extends StatelessWidget {
           Text(
             l10n.midiControlsEmpty,
             key: const Key('midi_controls_empty'),
-            style: SetupText.rowValue,
+            style: SetupText.rowValue(context),
           )
         else
           Flexible(
@@ -84,14 +90,16 @@ class MidiChangesPanel extends StatelessWidget {
                     for (final (i, destination) in destinations.indexed) ...[
                       if (i > 0) ...[
                         const SizedBox(height: 16),
-                        const ColoredBox(
-                          color: SetupPalette.rule,
-                          child: SizedBox(height: 2),
+                        ColoredBox(
+                          color: context.setupPalette.rule,
+                          child: const SizedBox(height: 2),
                         ),
                       ],
                       _DestinationRow(
                         destination: destination,
                         onTap: () => onOpen(destination.control.key),
+                        onChooseAnother: () =>
+                            onChooseAnother(destination.control.key),
                       ),
                       if (destination.control case final MidiParameterControl c)
                         Padding(
@@ -164,18 +172,23 @@ class _MarkerClip extends CustomClipper<Rect> {
 
 /// The colour of a destination's dot and range: a mix value's blue, an
 /// effect's violet, white for an action.
-Color _colorOf(MidiDestination destination) =>
+Color _colorOf(SetupPalette setupPalette, MidiDestination destination) =>
     destination.control is MidiActionControl
-    ? SetupPalette.ink
+    ? setupPalette.ink
     : destination.activation || destination.target is FxParamTarget
-    ? SetupPalette.fxValue
-    : SetupPalette.mixValue;
+    ? setupPalette.fxValue
+    : setupPalette.mixValue;
 
 class _DestinationRow extends StatelessWidget {
-  const new({required this.destination, required this.onTap});
+  const new({
+    required this.destination,
+    required this.onTap,
+    required this.onChooseAnother,
+  });
 
   final MidiDestination destination;
   final VoidCallback onTap;
+  final VoidCallback onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -190,74 +203,121 @@ class _DestinationRow extends StatelessWidget {
     };
     final warning =
         destination.conflict ??
-        (available || label == l10n.midiMissingControl
+        (destination.effectRemoved
+            ? l10n.bindingEffectRemoved
+            : available || label == l10n.midiMissingControl
             ? null
             : l10n.midiMissingControl);
     final sub = warning ?? destination.disabledReason;
-    return Semantics(
-      button: true,
-      label: [label, ?edge, ?sub].join(', '),
-      excludeSemantics: true,
-      child: SetupFocusable(
-        key: Key('midi_control_${control.key}'),
-        onActivate: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 76),
-          child: Row(
-            children: [
-              Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: available
-                      ? _colorOf(destination)
-                      : SetupPalette.knobOff,
-                  shape: BoxShape.circle,
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: [label, ?edge, ?sub].join(', '),
+            excludeSemantics: true,
+            child: SetupFocusable(
+              key: Key('midi_control_${control.key}'),
+              onActivate: onTap,
+              child: ConstrainedBox(
+                // Taller around the button, so it stays clear of the rule.
+                constraints: BoxConstraints(
+                  minHeight: destination.effectRemoved ? 92 : 76,
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: available
-                          ? SetupText.rowLabel
-                          : SetupText.rowLabel.copyWith(
-                              color: SetupPalette.muted,
-                            ),
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: available
+                            ? _colorOf(context.setupPalette, destination)
+                            : context.setupPalette.knobOff,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                    if (sub != null) ...[
-                      const SizedBox(height: 3),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: available
+                                ? SetupText.rowLabel(context)
+                                : SetupText.rowLabel(
+                                    context,
+                                  ).copyWith(color: context.setupPalette.muted),
+                          ),
+                          if (sub != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              sub,
+                              style: SetupText.rowSub(context).copyWith(
+                                color: warning == null
+                                    ? null
+                                    : context.setupPalette.amber,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (edge != null) ...[
+                      const SizedBox(width: 14),
                       Text(
-                        sub,
-                        style: SetupText.rowSub.copyWith(
-                          color: warning == null ? null : SetupPalette.amber,
-                        ),
+                        edge,
+                        maxLines: 1,
+                        style: SetupText.rowValue(context),
+                      ),
+                    ],
+                    if (!destination.effectRemoved) ...[
+                      const SizedBox(width: 14),
+                      SetupGlyphIcon(
+                        SetupGlyph.chevron,
+                        size: 26,
+                        stroke: 2.6,
+                        color: context.setupPalette.dim,
                       ),
                     ],
                   ],
                 ),
               ),
-              if (edge != null) ...[
-                const SizedBox(width: 14),
-                Text(edge, maxLines: 1, style: SetupText.rowValue),
-              ],
-              const SizedBox(width: 14),
-              const SetupGlyphIcon(
-                SetupGlyph.chevron,
-                size: 26,
-                stroke: 2.6,
-                color: SetupPalette.dim,
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        if (destination.effectRemoved) ...[
+          const SizedBox(width: 18),
+          SetupButton(
+            key: Key('midi_control_choose_${control.key}'),
+            label: l10n.bindingChooseAnother,
+            onTap: onChooseAnother,
+          ),
+          // The row's own way in, past the button.
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: onTap,
+            child: SizedBox(
+              height: 92,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: Center(
+                  child: SetupGlyphIcon(
+                    SetupGlyph.chevron,
+                    size: 26,
+                    stroke: 2.6,
+                    color: context.setupPalette.dim,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -283,23 +343,32 @@ class _RangeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final top = destination.top;
+    final fadeUnit = watchFadeUnit(context);
     final from = captions.low == null ? 0.0 : low / top;
     final to = high / top;
     final along = this.along;
     final color = destination.available
-        ? _colorOf(destination)
-        : SetupPalette.knobOff;
+        ? _colorOf(context.setupPalette, destination)
+        : context.setupPalette.knobOff;
     return Row(
       children: [
         if (captions.low case final caption?) ...[
-          _End(caption: caption, value: destination.readout(l10n, low)),
+          _End(
+            caption: caption,
+            value: destination.readout(l10n, low, fadeUnit: fadeUnit),
+          ),
           const SizedBox(width: 16),
         ],
         Expanded(
           child: along == null
               ? CustomPaint(
                   size: const Size.fromHeight(20),
-                  painter: _RangePainter(from: from, to: to, color: color),
+                  painter: _RangePainter(
+                    from: from,
+                    to: to,
+                    color: color,
+                    setupPalette: context.setupPalette,
+                  ),
                 )
               : MidiEasedPosition(
                   position: from + (to - from) * along,
@@ -310,12 +379,16 @@ class _RangeRow extends StatelessWidget {
                       to: to,
                       now: now,
                       color: color,
+                      setupPalette: context.setupPalette,
                     ),
                   ),
                 ),
         ),
         const SizedBox(width: 16),
-        _End(caption: captions.high, value: destination.readout(l10n, high)),
+        _End(
+          caption: captions.high,
+          value: destination.readout(l10n, high, fadeUnit: fadeUnit),
+        ),
       ],
     );
   }
@@ -336,10 +409,10 @@ class _End extends StatelessWidget {
       child: Text(
         '${caption.toUpperCase()} $value',
         maxLines: 1,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w700,
-          color: SetupPalette.caption,
+          color: context.setupPalette.caption,
           height: 1.2,
         ),
       ),
@@ -352,8 +425,11 @@ class _RangePainter extends CustomPainter {
     required this.from,
     required this.to,
     required this.color,
+    required this.setupPalette,
     this.now,
   });
+
+  final SetupPalette setupPalette;
 
   final double from;
   final double to;
@@ -371,7 +447,7 @@ class _RangePainter extends CustomPainter {
       const Radius.circular(6),
     );
     canvas
-      ..drawRRect(bar(0, 1), Paint()..color = SetupPalette.artFaint)
+      ..drawRRect(bar(0, 1), Paint()..color = setupPalette.artFaint)
       ..drawRRect(
         bar(from, to),
         Paint()..color = color.withValues(alpha: 0.45),
@@ -401,7 +477,8 @@ class _RangePainter extends CustomPainter {
       oldDelegate.from != from ||
       oldDelegate.to != to ||
       oldDelegate.now != now ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.setupPalette != setupPalette;
 }
 
 /// "+ Add another value", as the ExternalExprSet board writes it.
@@ -425,10 +502,10 @@ class _AddRow extends StatelessWidget {
         child: Text(
           label,
           maxLines: 1,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 26,
             fontWeight: FontWeight.w700,
-            color: SetupPalette.buttonText,
+            color: context.setupPalette.buttonText,
             height: 1.2,
           ),
         ),

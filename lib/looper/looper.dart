@@ -13,6 +13,7 @@ export 'cubit/record_options_cubit.dart';
 export 'cubit/record_timing_cubit.dart';
 export 'cubit/refresh_rate_cubit.dart';
 export 'cubit/tempo_cubit.dart';
+export 'cubit/timing_track_cubit.dart';
 export 'cubit/tracks_cubit.dart';
 export 'model/interaction_mode.dart';
 export 'view/looper_page.dart';

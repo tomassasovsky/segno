@@ -11,7 +11,7 @@ class DashedOutline extends StatelessWidget {
   /// Creates a [DashedOutline].
   const new({
     required this.child,
-    this.color = StagePalette.dashed,
+    this.color,
     this.radius = 8,
     this.width = 2,
     super.key,
@@ -20,8 +20,8 @@ class DashedOutline extends StatelessWidget {
   /// What sits inside.
   final Widget child;
 
-  /// The dashes' colour.
-  final Color color;
+  /// The dashes' colour, or null for the usual one.
+  final Color? color;
 
   /// The corner radius.
   final double radius;
@@ -31,7 +31,11 @@ class DashedOutline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _DashPainter(color: color, radius: radius, width: width),
+    painter: _DashPainter(
+      color: color ?? context.stagePalette.dashed,
+      radius: radius,
+      width: width,
+    ),
     child: child,
   );
 }
@@ -115,7 +119,7 @@ class StageSegmented<T> extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
-      color: StagePalette.well,
+      color: context.stagePalette.well,
       borderRadius: BorderRadius.circular(11),
     ),
     child: Row(
@@ -137,14 +141,18 @@ class StageSegmented<T> extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: padding),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: option == value ? StagePalette.ink : StagePalette.clear,
+                color: option == value
+                    ? context.stagePalette.ink
+                    : context.stagePalette.clear,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: AppText(
                 word,
                 maxLines: 1,
                 style: TextStyle(
-                  color: option == value ? StagePalette.band : StagePalette.dim,
+                  color: option == value
+                      ? context.stagePalette.band
+                      : context.stagePalette.dim,
                   fontSize: fontSize,
                   fontWeight: FontWeight.w800,
                   height: 1,

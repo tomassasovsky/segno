@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -96,17 +99,6 @@ void main() {
       );
     });
 
-    test(
-      'delete asks the source for captures older than the given days',
-      () async {
-        final client = _FixedClient();
-        final removed = await ConsoleFactsRepository(client: client)
-            .deleteCapturesOlderThan(30);
-        expect(removed, 4);
-        expect(client.removedDays, 30);
-      },
-    );
-
     test('retired Bluetooth pairings come from the source', () async {
       final client = _FixedClient(pairings: 3);
       expect(
@@ -115,15 +107,94 @@ void main() {
       );
     });
   });
+
+  group('lowPower', () {
+    late StreamController<bool> alarm;
+    late List<bool> said;
+    late List<String> log;
+
+    /// Runs [body] on fake time, over an alarm the repository follows.
+    void follow(void Function(FakeAsync time) body) => fakeAsync((time) {
+      alarm = StreamController<bool>(sync: true);
+      said = [];
+      log = [];
+      final sub = ConsoleFactsRepository(
+        client: _FixedClient(alarm: alarm.stream),
+        log: log.add,
+      ).lowPower().listen(said.add);
+      time.flushMicrotasks();
+      body(time);
+      unawaited(sub.cancel());
+      time.flushMicrotasks();
+      expect(time.pendingTimers, isEmpty);
+    });
+
+    test('one spike says nothing, and is logged', () {
+      follow((time) {
+        alarm.add(true);
+        // The longest one spike can read low.
+        time.elapse(const Duration(seconds: 5));
+        alarm.add(false);
+        time.elapse(const Duration(minutes: 5));
+        expect(said, isEmpty);
+        expect(log, ['power: under-voltage', 'power: voltage normal']);
+      });
+    });
+
+    test('a supply that stays low is said after the hold', () {
+      follow((time) {
+        alarm.add(true);
+        time.elapse(const Duration(seconds: 5));
+        expect(said, isEmpty);
+        time.elapse(const Duration(seconds: 1));
+        expect(said, [true]);
+      });
+    });
+
+    test('a supply that keeps dipping is said once, until it has been normal '
+        'for a while', () {
+      follow((time) {
+        for (var dip = 0; dip < 10; dip++) {
+          alarm.add(true);
+          time.elapse(const Duration(seconds: 2));
+          alarm.add(false);
+          time.elapse(const Duration(seconds: 20));
+        }
+        expect(said, [true]);
+        expect(log, hasLength(20));
+        time.elapse(const Duration(seconds: 9));
+        expect(said, [true]);
+        time.elapse(const Duration(seconds: 1));
+        expect(said, [true, false]);
+      });
+    });
+
+    test('spikes far apart say nothing', () {
+      follow((time) {
+        for (var dip = 0; dip < 5; dip++) {
+          alarm.add(true);
+          time.elapse(const Duration(seconds: 2));
+          alarm.add(false);
+          time.elapse(const Duration(seconds: 31));
+        }
+        expect(said, isEmpty);
+      });
+    });
+  });
 }
 
 class _FixedClient implements ConsoleFactsClient {
-  new({this.disk, this.identity, this.pairings = 0});
+  new({
+    this.disk,
+    this.identity,
+    this.pairings = 0,
+    this.alarm = const Stream.empty(),
+  });
 
   final StorageReading? disk;
   final ConsoleFactsReading? identity;
   final int pairings;
-  int? removedDays;
+  final Stream<bool> alarm;
 
   @override
   bool get isSupported => true;
@@ -135,11 +206,8 @@ class _FixedClient implements ConsoleFactsClient {
   Future<ConsoleFactsReading> facts() async => identity ?? unknownFacts;
 
   @override
-  Future<int> removeCaptures(int days) async {
-    removedDays = days;
-    return 4;
-  }
+  Future<int> retiredBluetoothPairings() async => pairings;
 
   @override
-  Future<int> retiredBluetoothPairings() async => pairings;
+  Stream<bool> undervoltage() => alarm;
 }

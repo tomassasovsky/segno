@@ -4,6 +4,8 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/drum_sampler_schema.dart';
+import 'package:ableton_preset/src/hybrid_responses.dart';
 import 'package:ableton_preset/src/impulse_schema.dart';
 import 'package:ableton_preset/src/live_samples.dart';
 import 'package:ableton_preset/src/live_wavetables.dart';
@@ -32,7 +34,8 @@ final class LibraryEntry {
   /// The folders between the library's root and the file, outermost first.
   final List<String> folderPath;
 
-  /// The preset as read; null when the file could not be read.
+  /// The preset as read; null when the file could not be read. A rack is
+  /// only named: its [AbletonPreset.rack] is null.
   final AbletonPreset? preset;
 
   /// Why the file could not be read; null when [preset] was read.
@@ -70,6 +73,10 @@ final class PresetLibrary {
     'found.000',
   };
 
+  /// Whether the file named [name] is a preset.
+  static bool isPreset(String name) =>
+      const {'.adv', '.adg'}.contains(p.extension(name).toLowerCase());
+
   /// Walks [root] and reads every `.adv` and `.adg` under it, each file
   /// once. With [wavetablesInto], each of Live's wavetables found on the
   /// way ([LiveWavetables.nameOf]) is copied there ([LiveWavetables.keep]).
@@ -95,6 +102,11 @@ final class PresetLibrary {
   /// go of the folder's volume early; with [samplesInto], once the samples
   /// are copied.
   ///
+  /// A rack is only named ([AbletonPreset.rack] is null), unless [keepsRack]
+  /// says yes to what it holds: a library's racks hold over a million
+  /// values. It is asked where the batch is decoded, so it must be able to
+  /// go to another isolate.
+  ///
   /// [runElsewhere] runs a batch's decoding; a new isolate unless a test
   /// gives another.
   static Future<PresetLibrary> scan(
@@ -104,6 +116,7 @@ final class PresetLibrary {
     void Function()? filesRead,
     LiveWavetables? wavetablesInto,
     LiveSamples? samplesInto,
+    bool Function(AbletonPreset rack)? keepsRack,
     @visibleForTesting DecodeRunner runElsewhere = _onNewIsolate,
   }) async {
     var asked = false;
@@ -113,6 +126,7 @@ final class PresetLibrary {
       stopRequested,
       runElsewhere,
       wavetablesInto,
+      keepsRack,
     );
     await walk.folder(root, const []);
     if (samplesInto == null) {
@@ -169,12 +183,14 @@ final class _Walk {
     this._stopRequested,
     this._runElsewhere,
     this._wavetablesInto,
+    this._keepsRack,
   );
 
   final bool Function() _stopped;
   final Future<void>? _stopRequested;
   final DecodeRunner _runElsewhere;
   final LiveWavetables? _wavetablesInto;
+  final bool Function(AbletonPreset rack)? _keepsRack;
   final entries = <LibraryEntry>[];
 
   /// The folders of the walk that hold a `Samples` folder, in walk order.
@@ -219,14 +235,13 @@ final class _Walk {
         // Shared by every entry in that folder, so no one can change it.
         await folder(child, List.unmodifiable([...folders, base]));
       } else if (child is File) {
-        final extension = p.extension(base).toLowerCase();
         if (_wavetablesInto case final into?
             when LiveWavetables.nameOf(base) != null) {
           _check();
           await into.keep(child);
           continue;
         }
-        if (extension != '.adv' && extension != '.adg') continue;
+        if (!PresetLibrary.isPreset(base)) continue;
         await _file(child, folders);
       }
     }
@@ -259,13 +274,17 @@ final class _Walk {
   Future<void> keepSamples(Directory root, LiveSamples into) async {
     final places = <String>{
       for (final entry in entries)
-        for (final part
-            in entry.preset?.sampleParts ?? const <Map<String, StoredValue>>[])
-          ?part[samplerZonePlace]?.raw,
-      for (final entry in entries)
         if (entry.preset case final preset?)
-          for (final slot in impulseSamples(preset))
-            ?slot[samplerZonePlace]?.raw,
+          for (final device in _devicesOf(preset)) ...[
+            for (final part in device.sampleParts) ?part[samplerZonePlace]?.raw,
+            for (final slot in [
+              ...impulseSamples(device),
+              ...drumSamplerSamples(device),
+            ])
+              ?slot[samplerZonePlace]?.raw,
+            for (final place in hybridResponsePlaces)
+              ?device.values[place]?.raw,
+          ],
     };
     final libraries = [
       ..._libraries,
@@ -289,7 +308,7 @@ final class _Walk {
     final batch = List.of(_pending);
     _pending.clear();
     _pendingBytes = 0;
-    final decoded = _decodeElsewhere(batch, _runElsewhere);
+    final decoded = _decodeElsewhere(batch, _runElsewhere, _keepsRack);
     final stop = _stopRequested;
     // A stop does not wait for the batch: its result is dropped.
     entries.addAll(
@@ -311,20 +330,46 @@ final class _Walk {
 Future<List<LibraryEntry>> _decodeElsewhere(
   List<_Read> batch,
   DecodeRunner run,
-) => run(() => [for (final read in batch) _decode(read)]);
+  bool Function(AbletonPreset rack)? keepsRack,
+) => run(() => [for (final read in batch) _decode(read, keepsRack)]);
 
-LibraryEntry _decode(_Read read) {
+/// [preset], or every device of a rack, racks inside it included.
+Iterable<AbletonPreset> _devicesOf(AbletonPreset preset) sync* {
+  final rack = preset.rack;
+  if (rack == null) {
+    yield preset;
+    return;
+  }
+  for (final chain in [...rack.chains, ...rack.returns]) {
+    for (final device in chain.devices) {
+      yield* _devicesOf(device);
+    }
+  }
+}
+
+LibraryEntry _decode(_Read read, bool Function(AbletonPreset rack)? keepsRack) {
   if (read.bytes case final bytes?) {
     try {
+      final preset = AbletonPresetReader.decode(
+        bytes,
+        name: read.name,
+        folderPath: read.folders,
+        rackContents: keepsRack != null,
+      );
       return LibraryEntry(
         path: read.path,
         name: read.name,
         folderPath: read.folders,
-        preset: AbletonPresetReader.decode(
-          bytes,
-          name: read.name,
-          folderPath: read.folders,
-        ),
+        preset: preset.rack == null || (keepsRack?.call(preset) ?? false)
+            ? preset
+            : AbletonPreset(
+                device: preset.device,
+                kind: preset.kind,
+                name: preset.name,
+                folderPath: preset.folderPath,
+                values: preset.values,
+                unread: preset.unread,
+              ),
       );
     } on AbletonPresetException catch (error) {
       return LibraryEntry(

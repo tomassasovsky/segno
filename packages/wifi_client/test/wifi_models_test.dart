@@ -56,5 +56,25 @@ void main() {
       expect(status.autoConnect, {'The Studio': true, 'Cafe': false});
       expect(status.lastSsid, 'The Studio');
     });
+
+    test('parses the wired connection, and none without a cable', () {
+      const base = {'supported': true, 'enabled': false, 'connected': false};
+      expect(WifiStatus.fromJson(base).wired, isNull);
+      expect(WifiStatus.fromJson(const {...base, 'wired': null}).wired, isNull);
+      expect(
+        WifiStatus.fromJson(const {
+          ...base,
+          'wired': {'connected': true, 'connecting': false, 'ip': '10.0.0.9'},
+        }).wired,
+        const WiredStatus(connected: true, ip: '10.0.0.9'),
+      );
+      expect(
+        WifiStatus.fromJson(const {
+          ...base,
+          'wired': {'connected': false, 'connecting': true, 'ip': ''},
+        }).wired,
+        const WiredStatus(connected: false, connecting: true),
+      );
+    });
   });
 }

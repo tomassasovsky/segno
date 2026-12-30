@@ -232,13 +232,16 @@ class _FxAddSheetState extends State<FxAddSheet> {
             key: const Key('fx_add_sheet'),
             padding: const EdgeInsets.fromLTRB(42, 34, 42, 30),
             decoration: BoxDecoration(
-              color: StagePalette.panel,
+              color: context.stagePalette.panel,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: StagePalette.sheetEdge, width: 2),
-              boxShadow: const [
+              border: Border.all(
+                color: context.stagePalette.sheetEdge,
+                width: 2,
+              ),
+              boxShadow: [
                 BoxShadow(
-                  color: StagePalette.panelShadow,
-                  offset: Offset(0, 30),
+                  color: context.stagePalette.panelShadow,
+                  offset: const Offset(0, 30),
                   blurRadius: 80,
                 ),
               ],
@@ -256,8 +259,8 @@ class _FxAddSheetState extends State<FxAddSheet> {
                         l10n.fxAddTo(rackName ?? target),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 44,
                           fontWeight: FontWeight.w800,
                         ),
@@ -265,8 +268,8 @@ class _FxAddSheetState extends State<FxAddSheet> {
                     ),
                     AppText(
                       l10n.fxAddHint,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 24,
                       ),
                     ),
@@ -302,10 +305,10 @@ class _FxAddSheetState extends State<FxAddSheet> {
                               onTap: () =>
                                   setState(() => _shelf = const _Singles()),
                             ),
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(14, 6, 14, 10),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
                               child: Divider(
-                                color: StagePalette.listEdge,
+                                color: context.stagePalette.listEdge,
                                 thickness: 2,
                                 height: 2,
                               ),
@@ -380,8 +383,8 @@ class _FxAddSheetState extends State<FxAddSheet> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const Divider(
-                  color: StagePalette.listEdge,
+                Divider(
+                  color: context.stagePalette.listEdge,
                   thickness: 2,
                   height: 2,
                 ),
@@ -510,7 +513,7 @@ class _ShelfRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.fromLTRB(10, 0, 18, 0),
       decoration: BoxDecoration(
-        color: selected ? StagePalette.ink : StagePalette.clear,
+        color: selected ? context.stagePalette.ink : context.stagePalette.clear,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -532,7 +535,9 @@ class _ShelfRow extends StatelessWidget {
             child: FitText(
               name,
               style: TextStyle(
-                color: selected ? StagePalette.band : StagePalette.ink,
+                color: selected
+                    ? context.stagePalette.band
+                    : context.stagePalette.ink,
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
               ),
@@ -541,7 +546,9 @@ class _ShelfRow extends StatelessWidget {
           AppText(
             '$count',
             style: TextStyle(
-              color: selected ? StagePalette.band : StagePalette.dim,
+              color: selected
+                  ? context.stagePalette.band
+                  : context.stagePalette.dim,
               fontSize: 22,
               fontWeight: FontWeight.w700,
             ),
@@ -639,7 +646,7 @@ class _SoundGrid extends StatelessWidget {
         padding: const EdgeInsets.only(top: 18),
         child: AppText(
           empty!,
-          style: const TextStyle(color: StagePalette.muted, fontSize: 24),
+          style: TextStyle(color: context.stagePalette.muted, fontSize: 24),
         ),
       );
     }
@@ -737,10 +744,14 @@ class _SoundRow extends StatelessWidget {
       curve: Curves.easeOut,
       padding: EdgeInsets.fromLTRB(16, 0, onMore == null ? 22 : 14, 0),
       decoration: BoxDecoration(
-        color: chosen ? StagePalette.skyGround : StagePalette.surface,
+        color: chosen
+            ? context.stagePalette.skyGround
+            : context.stagePalette.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: chosen ? StagePalette.sky : StagePalette.listEdge,
+          color: chosen
+              ? context.stagePalette.sky
+              : context.stagePalette.listEdge,
           width: 2,
         ),
       ),
@@ -758,7 +769,9 @@ class _SoundRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: off ? StagePalette.faintText : StagePalette.ink,
+                    color: off
+                        ? context.stagePalette.faintText
+                        : context.stagePalette.ink,
                     fontSize: onMore == null ? 28 : 26,
                     fontWeight: FontWeight.w800,
                   ),
@@ -768,7 +781,9 @@ class _SoundRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: off ? StagePalette.faintText : StagePalette.dim,
+                    color: off
+                        ? context.stagePalette.faintText
+                        : context.stagePalette.dim,
                     fontSize: onMore == null ? 20 : 19,
                   ),
                 ),
@@ -806,7 +821,7 @@ class _PlayingBars extends StatelessWidget {
           width: 5,
           height: h,
           decoration: BoxDecoration(
-            color: StagePalette.sky,
+            color: context.stagePalette.sky,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -862,8 +877,8 @@ class _SingleColumns extends StatelessWidget {
                       padding: EdgeInsets.only(top: i == 0 ? 0 : 26, bottom: 8),
                       child: AppText(
                         kind.label(l10n).toUpperCase(),
-                        style: const TextStyle(
-                          color: StagePalette.faintText,
+                        style: TextStyle(
+                          color: context.stagePalette.faintText,
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.6,
@@ -952,10 +967,14 @@ class _SingleChip extends StatelessWidget {
         height: 68,
         padding: const EdgeInsets.fromLTRB(14, 0, 18, 0),
         decoration: BoxDecoration(
-          color: chosen ? StagePalette.skyGround : StagePalette.clear,
+          color: chosen
+              ? context.stagePalette.skyGround
+              : context.stagePalette.clear,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: chosen ? StagePalette.sky : StagePalette.listEdge,
+            color: chosen
+                ? context.stagePalette.sky
+                : context.stagePalette.listEdge,
             width: 2,
           ),
         ),
@@ -972,8 +991,8 @@ class _SingleChip extends StatelessWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
                       fontSize: 23,
                       fontWeight: FontWeight.w700,
                       height: 1.1,
@@ -984,8 +1003,8 @@ class _SingleChip extends StatelessWidget {
                       off,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 17,
                       ),
                     ),
@@ -1034,11 +1053,11 @@ class _Footer extends StatelessWidget {
         AnimatedOpacity(
           duration: const Duration(milliseconds: 160),
           opacity: playing ? 1 : 0,
-          child: const SizedBox.square(
+          child: SizedBox.square(
             dimension: 14,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: StagePalette.sky,
+                color: context.stagePalette.sky,
                 shape: BoxShape.circle,
               ),
             ),
@@ -1048,15 +1067,15 @@ class _Footer extends StatelessWidget {
           child: AppText.rich(
             key: const Key('fx_add_status'),
             TextSpan(
-              style: const TextStyle(color: StagePalette.muted, fontSize: 28),
+              style: TextStyle(color: context.stagePalette.muted, fontSize: 28),
               children: at < 0
                   ? [TextSpan(text: sentence)]
                   : [
                       TextSpan(text: sentence.substring(0, at)),
                       TextSpan(
                         text: name,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -1099,17 +1118,23 @@ class _SheetButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 28),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: primary ? StagePalette.ink : StagePalette.clear,
+          color: primary
+              ? context.stagePalette.ink
+              : context.stagePalette.clear,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: primary ? StagePalette.ink : StagePalette.sheetEdge,
+            color: primary
+                ? context.stagePalette.ink
+                : context.stagePalette.sheetEdge,
             width: 2,
           ),
         ),
         child: AppText(
           label,
           style: TextStyle(
-            color: primary ? StagePalette.band : StagePalette.ink,
+            color: primary
+                ? context.stagePalette.band
+                : context.stagePalette.ink,
             fontSize: 28,
             fontWeight: FontWeight.w800,
           ),
@@ -1150,13 +1175,15 @@ class _SoundMore extends StatelessWidget {
         height: 56,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: lit ? StagePalette.skyBlock : StagePalette.soundMore,
+          color: lit
+              ? context.stagePalette.skyBlock
+              : context.stagePalette.soundMore,
           borderRadius: BorderRadius.circular(12),
         ),
         child: AppText(
           '⋯',
           style: TextStyle(
-            color: lit ? StagePalette.sky : StagePalette.muted,
+            color: lit ? context.stagePalette.sky : context.stagePalette.muted,
             fontSize: 28,
             fontWeight: FontWeight.w800,
             height: 1,
@@ -1195,13 +1222,16 @@ class _SoundMenu extends StatelessWidget {
           width: width,
           padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
           decoration: BoxDecoration(
-            color: StagePalette.popover,
+            color: context.stagePalette.popover,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: StagePalette.popoverEdge, width: 2),
-            boxShadow: const [
+            border: Border.all(
+              color: context.stagePalette.popoverEdge,
+              width: 2,
+            ),
+            boxShadow: [
               BoxShadow(
-                color: StagePalette.softShadow,
-                offset: Offset(0, 12),
+                color: context.stagePalette.softShadow,
+                offset: const Offset(0, 12),
                 blurRadius: 36,
               ),
             ],
@@ -1233,11 +1263,17 @@ class _SoundMenu extends StatelessWidget {
             child: Container(
               width: 30,
               height: 30,
-              decoration: const BoxDecoration(
-                color: StagePalette.popover,
+              decoration: BoxDecoration(
+                color: context.stagePalette.popover,
                 border: Border(
-                  left: BorderSide(color: StagePalette.popoverEdge, width: 2),
-                  top: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                  left: BorderSide(
+                    color: context.stagePalette.popoverEdge,
+                    width: 2,
+                  ),
+                  top: BorderSide(
+                    color: context.stagePalette.popoverEdge,
+                    width: 2,
+                  ),
                 ),
               ),
             ),
@@ -1259,7 +1295,7 @@ Future<bool> showFxDeleteSoundAsk(
     context: context,
     barrierDismissible: true,
     barrierLabel: context.l10n.cancel,
-    barrierColor: StagePalette.askScrim,
+    barrierColor: context.stagePalette.askScrim,
     transitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (_, _, _) => _DeleteSoundAsk(name: name),
     transitionBuilder: (context, animation, _, child) {
@@ -1299,13 +1335,16 @@ class _DeleteSoundAsk extends StatelessWidget {
           width: 800,
           padding: const EdgeInsets.fromLTRB(44, 40, 44, 34),
           decoration: BoxDecoration(
-            color: StagePalette.ask,
+            color: context.stagePalette.ask,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: StagePalette.popoverEdge, width: 2),
-            boxShadow: const [
+            border: Border.all(
+              color: context.stagePalette.popoverEdge,
+              width: 2,
+            ),
+            boxShadow: [
               BoxShadow(
-                color: StagePalette.softShadow,
-                offset: Offset(0, 14),
+                color: context.stagePalette.softShadow,
+                offset: const Offset(0, 14),
                 blurRadius: 40,
               ),
             ],
@@ -1317,16 +1356,16 @@ class _DeleteSoundAsk extends StatelessWidget {
             children: [
               AppText(
                 l10n.fxDeleteSoundTitle(name),
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 38,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               AppText(
                 l10n.fxDeleteSoundBody,
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 26,
                   height: 1.4,
                 ),
@@ -1388,16 +1427,16 @@ class _AskButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 30),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: destructive ? surface.rec : StagePalette.clear,
+          color: destructive ? surface.rec : context.stagePalette.clear,
           borderRadius: BorderRadius.circular(14),
           border: destructive
               ? null
-              : Border.all(color: StagePalette.sheetEdge, width: 2),
+              : Border.all(color: context.stagePalette.sheetEdge, width: 2),
         ),
         child: AppText(
           label,
           style: TextStyle(
-            color: destructive ? surface.onAccent : StagePalette.soft,
+            color: destructive ? surface.onAccent : context.stagePalette.soft,
             fontSize: 24,
             fontWeight: destructive ? FontWeight.w800 : FontWeight.w700,
           ),

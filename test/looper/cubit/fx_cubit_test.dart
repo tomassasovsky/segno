@@ -34,6 +34,8 @@ void main() {
   setUpAll(() {
     registerFallbackValue(<FxAddress, List<TrackEffect>>{});
     registerFallbackValue(const FxAddress(stage: FxStage.track));
+    registerFallbackValue(MonitorThrough.off);
+    registerFallbackValue(Future<void>.value());
   });
 
   setUp(() {
@@ -135,6 +137,72 @@ void main() {
     addTearDown(cubit.close);
   });
 
+  group('Monitor through track', () {
+    late MonitorThrough now;
+    late EngineResult answer;
+
+    setUp(() {
+      now = MonitorThrough.off;
+      answer = EngineResult.ok;
+      when(() => persistence.sessionTransitionActive).thenReturn(false);
+      when(() => persistence.trackSave(any()))
+          .thenAnswer((call) => call.positionalArguments[0] as Future<void>);
+      when(() => repository.monitorThrough(0)).thenAnswer((_) => now);
+      when(
+        () =>
+            repository.setMonitorThrough(channel: 0, mode: any(named: 'mode')),
+      ).thenAnswer((call) {
+        if (answer.isOk) now = call.namedArguments[#mode] as MonitorThrough;
+        return answer;
+      });
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async {});
+      when(() => settings.flush()).thenAnswer((_) async {});
+    });
+
+    Future<FxEditStatus> set(MonitorThrough mode) async =>
+        (await cubit.setMonitorThrough(0, mode)).status;
+
+    test('is applied and saved, and Off takes the saved one away', () async {
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(1);
+      expect(await set(MonitorThrough.off), FxEditStatus.applied);
+      verify(() => settings.saveTrackMonitorThrough(0, null)).called(1);
+    });
+
+    test('is not saved when it is refused', () async {
+      answer = EngineResult.capacity;
+      expect(await set(MonitorThrough.armed), FxEditStatus.overBudget);
+      answer = EngineResult.invalid;
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      verifyNever(() => settings.saveTrackMonitorThrough(any(), any()));
+    });
+
+    test('says when it could not be saved', () async {
+      when(() => settings.flush())
+          .thenAnswer((_) async => throw StateError('full'));
+      expect(await set(MonitorThrough.armed), FxEditStatus.unsaved);
+      expect(now, MonitorThrough.armed);
+      // Chosen again, it is saved, and the engine is left alone.
+      clearInteractions(repository);
+      when(() => settings.flush()).thenAnswer((_) async {});
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      verifyNever(
+        () => repository.setMonitorThrough(
+          channel: any(named: 'channel'),
+          mode: any(named: 'mode'),
+        ),
+      );
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(2);
+    });
+
+    test('is refused while a session changes', () async {
+      when(() => persistence.sessionTransitionActive).thenReturn(true);
+      expect(await set(MonitorThrough.armed), FxEditStatus.refused);
+      expect(now, MonitorThrough.off);
+    });
+  });
+
   test('weighs each addition against the processing left', () {
     const address = FxAddress(stage: FxStage.track);
     final small = [_effect('small')];
@@ -145,6 +213,24 @@ void main() {
     room = fxChainCostNs([...chain, ...large]);
     cubit.weighAdditions(address, chain, {'small': small, 'large': large});
     expect(cubit.state.fitsRoom, {'small': true, 'large': true});
+  });
+
+  test('a chain with every place taken fits nothing more', () {
+    const address = FxAddress(stage: FxStage.track);
+    final most = [for (var i = 0; i < kTrackEffectMax; i++) _effect('$i')];
+    final added = [_effect('added')];
+    room = 1 << 40;
+    cubit
+      ..weighAdditions(address, most, {'one': added})
+      ..weighPlaces({address: most}, added);
+    expect(cubit.state.fitsRoom, {'one': false});
+    expect(cubit.state.fitsAt, {address: false});
+    final one = most.sublist(1);
+    cubit
+      ..weighAdditions(address, one, {'one': added})
+      ..weighPlaces({address: one}, added);
+    expect(cubit.state.fitsRoom, {'one': true});
+    expect(cubit.state.fitsAt, {address: true});
   });
 
   test(
@@ -525,6 +611,183 @@ void main() {
     ).called(1);
   });
 
+  group('one line of pedals', () {
+    const track = FxDestination.recordedTrack(0);
+    const address = FxAddress(stage: FxStage.track);
+    const delay = FxSingleChoice(TrackEffectType.delay);
+    List<String?> slots() => [for (final fx in chain) fx.slotId];
+
+    test('an insert lands at its place under a new identity', () async {
+      final result = await cubit.insertChoice(track, delay, at: 1);
+
+      expect(result.status, FxEditStatus.applied);
+      expect(slots(), ['first', result.groupId, 'second']);
+      expect((chain[1] as BuiltInEffect).type, TrackEffectType.delay);
+    });
+
+    test('an insert past the end of the chain is refused', () async {
+      final result = await cubit.insertChoice(track, delay, at: 3);
+      expect(result.status, FxEditStatus.refused);
+      expect(slots(), ['first', 'second']);
+    });
+
+    test('a move names the effect, not its index', () async {
+      final result = await cubit.moveEntry(address, 'first', 1);
+      expect(result.status, FxEditStatus.applied);
+      expect(slots(), ['second', 'first']);
+      expect(
+        (await cubit.moveEntry(address, 'first', 1)).status,
+        FxEditStatus.unchanged,
+      );
+      expect(
+        (await cubit.moveEntry(address, 'gone', 0)).status,
+        FxEditStatus.refused,
+      );
+    });
+
+    test('a swap takes the place of the effect under a new identity', () async {
+      final result = await cubit.swapEntry(address, 'first', delay);
+      expect(slots(), [result.groupId, 'second']);
+      expect(result.groupId, isNot('first'));
+    });
+
+    test('a copy keeps the settings and not the identity', () async {
+      final result = await cubit.copyEntry(
+        track,
+        _effect('elsewhere', enabled: false),
+      );
+      expect(slots(), ['first', 'second', result.groupId]);
+      expect(result.groupId, isNot('elsewhere'));
+      expect(chain.last.enabled, isFalse);
+    });
+
+    test('a removal takes a module of a rack or a single effect', () async {
+      expect(
+        (await cubit.removeEntry(address, 'first')).status,
+        FxEditStatus.applied,
+      );
+      expect(slots(), ['second']);
+    });
+
+    test('a whole sound takes the place of the chain', () async {
+      final result = await cubit.replaceSound(track, delay);
+      expect(slots(), [result.groupId]);
+    });
+
+    group('carried to another chain', () {
+      const other = FxDestination.recordedTrack(1);
+      late List<TrackEffect> there;
+
+      setUp(() {
+        there = [_effect('there')];
+        when(() => repository.allTrackChains()).thenAnswer(
+          (_) => {
+            0: FxChainEnvelope(entries: chain),
+            1: FxChainEnvelope(entries: there),
+          },
+        );
+        when(() => repository.trackEffects(1)).thenAnswer((_) => there);
+        when(
+          () => repository.setTrackEffects(
+            channel: 1,
+            effects: any(named: 'effects'),
+          ),
+        ).thenAnswer((call) {
+          there = call.namedArguments[#effects]! as List<TrackEffect>;
+          return EngineResult.ok;
+        });
+      });
+
+      test('an effect leaves the one and stands in the other', () async {
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'first',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.applied);
+        expect(out!.status, FxEditStatus.applied);
+        expect(slots(), ['second']);
+        expect(there.map((fx) => fx.slotId), [into.groupId, 'there']);
+      });
+
+      test('an effect that does not fit there stays', () async {
+        room = 0;
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'first',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.overBudget);
+        expect(out, isNull);
+        expect(slots(), ['first', 'second']);
+        expect(there, hasLength(1));
+      });
+
+      test('an effect that is gone is refused', () async {
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'gone',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.refused);
+        expect(out, isNull);
+      });
+    });
+
+    test('a chain takes the name it was saved under', () async {
+      final result = await cubit.nameSound(address, 'Warm room', art: 'mine');
+      expect(result.committed, isTrue);
+      expect(slots(), ['first', 'second']);
+      expect(fxSoleRack(chain)!.name, 'Warm room');
+    });
+
+    test('a saved sound loads as one rack under its name', () async {
+      await cubit.replaceSound(
+        track,
+        FxSavedChoice(
+          FxUserPreset(
+            id: 'mine',
+            name: 'Warm room',
+            entries: [_effect('a'), _effect('b')],
+            isRack: false,
+          ),
+        ),
+      );
+      expect(chain, hasLength(2));
+      expect(fxSoleRack(chain)!.name, 'Warm room');
+    });
+
+    test('each edit can be undone from the chain it replaced', () async {
+      for (final edit in [
+        () => cubit.insertChoice(track, delay, at: 0),
+        () => cubit.moveEntry(address, 'first', 1),
+        () => cubit.swapEntry(address, 'second', delay),
+        () => cubit.removeEntry(address, 'first'),
+        () => cubit.replaceSound(track, delay),
+      ]) {
+        final result = await edit();
+        expect(slots(), isNot(['first', 'second']));
+        final undone = await cubit.restoreChain(
+          address,
+          result.before!,
+          after: result.after!,
+        );
+        expect(undone.status, FxEditStatus.applied);
+        expect(slots(), ['first', 'second']);
+      }
+    });
+
+    test('an edit that is refused has nothing to undo', () async {
+      room = 0;
+      final result = await cubit.insertChoice(track, delay, at: 0);
+      expect(result.status, FxEditStatus.overBudget);
+      expect(result.before, isNull);
+    });
+  });
+
   group('the effects budget', () {
     const track = FxDestination.recordedTrack(0);
     const address = FxAddress(stage: FxStage.track);
@@ -552,6 +815,19 @@ void main() {
       );
 
       expect(result.status, FxEditStatus.applied);
+    });
+
+    test('a reset that costs less lands with no room, and a pedal as it '
+        'comes is left alone', () {
+      final comes = BuiltInEffect(type: TrackEffectType.octaver, slotId: 'oct');
+      room = 0;
+      chain = [comes];
+      expect(cubit.resetEffect(address, 'oct').status, FxEditStatus.unchanged);
+      chain = [
+        fxEntryWithSettings(comes, {3: 1}),
+      ];
+      expect(cubit.resetEffect(address, 'oct').status, FxEditStatus.applied);
+      expect(cubit.resetEffect(address, 'gone').status, FxEditStatus.refused);
     });
 
     test('switching an octaver to PSOLA is refused when its extra cost '
@@ -598,7 +874,7 @@ void main() {
     FxChainGroup rackOf(String id) =>
         fxChainGroups(chain).firstWhere((group) => group.rack?.id == id);
 
-    test('takes its rack level from Master Vol', () async {
+    test('ends in a Volume pedal at its Master Vol', () async {
       final result = await cubit.appendChoice(
         track,
         const FxRackChoice(preset),
@@ -611,23 +887,29 @@ void main() {
         'Compressor',
         'Reverb',
         'Delay',
+        'Volume',
       ]);
-      expect(fxRackLevelDb(rack.channels.level), -2.4);
+      expect((rack.entries.last as BuiltInEffect).params.first, 0.4);
+      expect(rack.channels.level, 1);
       // Every pedal as the preset sets it: the compressor and reverb on, the
       // delay off.
-      expect(rack.entries.map((fx) => fx.enabled), [true, true, false]);
+      expect(rack.entries.map((fx) => fx.enabled), [true, true, false, true]);
     });
 
-    test('appended into an existing rack keeps that rack its own '
-        'level', () async {
+    test('as the whole sound brings only the pedals it has on', () async {
+      final result = await cubit.replaceSound(
+        track,
+        const FxRackChoice(preset),
+      );
+      expect(result.status, FxEditStatus.applied);
+      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb', 'Volume']);
+      expect(fxSoleRack(chain)!.name, preset.name);
+      expect(fxSpareModules(preset, chain), contains('Delay'));
+    });
+
+    test('appended into an existing rack brings its own Volume', () async {
       final added = await cubit.appendChoice(track, const FxRackChoice(preset));
       final rackId = added.groupId!;
-      await cubit.setGroupChannels(
-        address,
-        rackId,
-        const FxChannels(level: 0.8),
-      );
-
       final result = await cubit.appendToRack(
         address,
         rackId,
@@ -644,13 +926,15 @@ void main() {
 
       expect(result.status, FxEditStatus.applied);
       final rack = rackOf(rackId);
-      // Three Ed's pedals, then the Guitar Rack's gate (segno's, #1644; off
-      // here) and its Spring.
-      expect(rack.length, 5);
-      expect(rack.entries[3].module, 'High-pass gate');
-      expect(rack.entries[3].enabled, isFalse);
-      expect(rack.entries.last.module, 'Spring reverb');
-      expect(rack.channels.level, 0.8);
+      // Ed's four pedals, then the Guitar Rack's gate (segno's, #1644; off
+      // here), its Spring and its Volume.
+      expect(rack.entries.map((fx) => fx.module).skip(3), [
+        'Volume',
+        'High-pass gate',
+        'Spring reverb',
+        'Volume',
+      ]);
+      expect(rack.entries[4].enabled, isFalse);
     });
 
     test(
@@ -726,7 +1010,6 @@ void main() {
         rack.entries.map((fx) => fx.slotId),
         isNot(contains(oldIds.first)),
       );
-      expect(fxRackLevelDb(rackOf(result.groupId!).channels.level), -2.4);
       // The single effect added after it is still after it.
       expect(chain.last.slotId, trailing.groupId);
     });

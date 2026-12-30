@@ -11,8 +11,8 @@ enum PerformanceArmBusy {
 }
 
 /// Why `PerformanceRepository.arm` did not start a take (#1633). The
-/// repository publishes every refusal on `armRefusals`, whoever pressed
-/// (the recorder, a pedal, a MIDI control), so one listener can say why.
+/// repository publishes every refusal on `armRefusals`, so the recorder can
+/// say why.
 sealed class PerformanceArmRefusal {
   const new();
 }
@@ -36,3 +36,8 @@ final class PerformanceArmGuardRefusal extends PerformanceArmRefusal {
   /// What the guard table refused the take with.
   final GuardRefused refusal;
 }
+
+/// What a press that starts or stops a take came to: whether it was
+/// `accepted`, and, when it was not, whether the recorder has `announced`
+/// why, so the control that was pressed says nothing more.
+typedef PerformanceToggleOutcome = ({bool accepted, bool announced});

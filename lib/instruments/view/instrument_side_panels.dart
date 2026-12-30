@@ -15,8 +15,8 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/played_by_page.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/theme/theme.dart';
@@ -206,18 +206,20 @@ class _TrackChip extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on
-            ? StagePalette.ink
+            ? context.stagePalette.ink
             : pressed
-            ? StagePalette.buttonPressed
+            ? context.stagePalette.buttonPressed
             : null,
         borderRadius: BorderRadius.circular(12),
-        border: on ? null : Border.all(color: StagePalette.edge, width: 2),
+        border: on
+            ? null
+            : Border.all(color: context.stagePalette.edge, width: 2),
       ),
       child: BoardText(
         '$number',
         size: 26,
         weight: FontWeight.w800,
-        color: on ? StagePalette.band : StagePalette.muted,
+        color: on ? context.stagePalette.band : context.stagePalette.muted,
       ),
     ),
   );
@@ -240,6 +242,10 @@ class LiveSoundBlock extends StatelessWidget {
       (cubit) => cubit.state.forInput(source),
     );
     final monitors = context.read<MonitorCubit>();
+    // Both rows need the factory effects; pressing one reads them again.
+    final effectsFailed = context.select<FxCatalogueCubit, bool>(
+      (cubit) => cubit.state.status == FxCatalogueStatus.failed,
+    );
     return BoardBlock(
       title: l10n.instrumentsLiveSound,
       gap: 12,
@@ -312,15 +318,22 @@ class LiveSoundBlock extends StatelessWidget {
                 label: l10n.instrumentsSendsTo,
                 value: _sendsTo(context, monitor.outputMask),
                 last: true,
-                onTap: () => unawaited(
-                  openSound(
-                    item: FxDestination.liveInput(source),
-                    tab: StageEditTab.mix,
-                  ),
-                ),
+                onTap: () =>
+                    unawaited(openSound(item: FxDestination.liveInput(source))),
               ),
             ],
           ),
+          if (effectsFailed)
+            Semantics(
+              liveRegion: true,
+              child: BoardText(
+                l10n.fxCatalogueFailedRow,
+                key: const Key('instruments_effects_failed'),
+                size: 18,
+                color: context.stagePalette.muted,
+                maxLines: 2,
+              ),
+            ),
         ],
       ),
     );

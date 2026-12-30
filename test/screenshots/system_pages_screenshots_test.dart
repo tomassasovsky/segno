@@ -9,6 +9,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
@@ -23,12 +25,16 @@ import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/page_transitions.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/free_drives_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 import '../helpers/screenshot_fonts.dart';
 import '../settings/view/destination_harness.dart';
+
+class _MockStorage extends Mock implements StorageRepository;
 
 class _MockUsb extends MockCubit<UsbUpdateState> implements UsbUpdateCubit;
 
@@ -192,6 +198,18 @@ void main() {
         const Stream<SessionState>.empty(),
         initialState: const SessionState(),
       );
+      final storage = _MockStorage();
+      when(() => storage.current).thenReturn(const [
+        RemovableVolume(
+          generation: 1,
+          fingerprint: 'fp1',
+          label: 'SEGNO USB',
+          fsType: 'vfat',
+          sizeBytes: 1 << 30,
+          status: RemovableVolumeStatus.mounted,
+          mountPoint: '/media/1',
+        ),
+      ]);
       await tester.pumpWidget(
         MultiBlocProvider(
           providers: [
@@ -201,6 +219,10 @@ void main() {
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
             BlocProvider<SessionCubit>.value(value: session),
+            BlocProvider(
+              create: (_) =>
+                  FreeDrivesCubit(storage: storage, guards: GuardRegistry()),
+            ),
           ],
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
@@ -247,6 +269,32 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/settings_sheet_usb_update.png'),
       );
+    }, skip: !rendersScreenshots);
+
+    testWidgets('an install held for a recording', (tester) async {
+      await pump(
+        tester,
+        UsbUpdateState(
+          phase: UsbUpdatePhase.waiting,
+          driveLabel: 'SEGNO USB',
+          packages: [newer, older],
+          chosen: newer,
+        ),
+      );
+      await shot(tester, 'system_usb_update_waiting');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a package ready to install', (tester) async {
+      await pump(
+        tester,
+        UsbUpdateState(
+          phase: UsbUpdatePhase.staged,
+          driveLabel: 'SEGNO USB',
+          packages: [newer, older],
+          chosen: newer,
+        ),
+      );
+      await shot(tester, 'system_usb_update_staged');
     }, skip: !rendersScreenshots);
 
     testWidgets('a package that could not be verified', (tester) async {

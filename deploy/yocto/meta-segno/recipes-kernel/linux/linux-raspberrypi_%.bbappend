@@ -14,3 +14,11 @@ SRC_URI += "file://rt.cfg"
 # Freeze recovery (#1437): pstore pinned on, reboot on panic, lockup detectors
 # that panic, hung-task detection that only logs. The reasons are in the file.
 SRC_URI += "file://freeze-recovery.cfg"
+
+# A picture for one screen no longer waits for the other screen's refresh,
+# which made the main screen miss its own (SEG-251).
+SRC_URI += "file://0001-drm-vc4-don-t-wait-for-the-other-output-before-a-flip.patch"
+
+# Asking the GPU driver whether a buffer is free no longer sleeps for up to 4 ms
+# on the thread that draws (SEG-251).
+SRC_URI += "file://0002-drm-v3d-don-t-sleep-when-asked-whether-a-BO-is-idle.patch"

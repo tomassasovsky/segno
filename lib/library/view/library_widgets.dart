@@ -70,7 +70,9 @@ class LibraryButton extends StatelessWidget {
     // the first half and the new one in over the second, never both at once.
     // With reduced motion the words only fade and the width snaps.
     const duration = Duration(milliseconds: 160);
-    final color = textColor ?? (primary ? StagePalette.band : StagePalette.ink);
+    final color =
+        textColor ??
+        (primary ? context.stagePalette.band : context.stagePalette.ink);
     final word = AnimatedSwitcher(
       duration: duration,
       switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
@@ -136,13 +138,15 @@ class LibraryButton extends StatelessWidget {
           enabled: enabled,
           onActivate: () => onTap?.call(),
           child: Material(
-            color: primary ? StagePalette.ink : StagePalette.button,
+            color: primary
+                ? context.stagePalette.ink
+                : context.stagePalette.button,
             animationDuration: duration,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: primary
                   ? BorderSide.none
-                  : const BorderSide(color: StagePalette.edge, width: 2),
+                  : BorderSide(color: context.stagePalette.edge, width: 2),
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -203,15 +207,15 @@ class LibraryHeaderButton extends StatelessWidget {
             dimension: 64,
             child: Center(
               child: back
-                  ? const LibraryGlyphView(
+                  ? LibraryGlyphView(
                       glyph: LibraryGlyph.back,
-                      color: StagePalette.ink,
+                      color: context.stagePalette.ink,
                       size: 32,
                       stroke: 2.6,
                     )
-                  : const StageGlyphView(
+                  : StageGlyphView(
                       glyph: StageGlyph.close,
-                      color: StagePalette.ink,
+                      color: context.stagePalette.ink,
                       size: 32,
                       stroke: 2.6,
                     ),
@@ -251,9 +255,9 @@ class LibraryHeader extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: height,
     padding: const EdgeInsets.symmetric(horizontal: 24),
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       border: Border(
-        bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+        bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
       ),
     ),
     child: Row(
@@ -283,7 +287,9 @@ class LibraryTitle extends StatelessWidget {
     text,
     maxLines: 1,
     style: TextStyle(
-      color: muted ? LibraryPalette.otherTitle : StagePalette.ink,
+      color: muted
+          ? context.libraryPalette.otherTitle
+          : context.stagePalette.ink,
       fontSize: 36,
       fontWeight: FontWeight.w800,
       height: 1,
@@ -329,7 +335,10 @@ class LibraryStrongText extends StatelessWidget {
           TextSpan(text: text.substring(0, at)),
           TextSpan(
             text: strong,
-            style: TextStyle(color: StagePalette.ink, fontWeight: strongWeight),
+            style: TextStyle(
+              color: context.stagePalette.ink,
+              fontWeight: strongWeight,
+            ),
           ),
           TextSpan(text: text.substring(at + strong.length)),
         ],

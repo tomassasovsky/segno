@@ -140,8 +140,14 @@ class SystemWifiClient implements WifiClient {
       _run(['set-password', ssid], stdin: '$psk\n', secret: psk);
 
   @override
-  Future<bool> checkConnectivity() async {
-    final json = await _runJson(const ['connectivity']);
+  Future<bool> checkConnectivity() => _internet(const ['connectivity']);
+
+  @override
+  Future<bool> checkWiredConnectivity() =>
+      _internet(const ['connectivity', 'wired']);
+
+  Future<bool> _internet(List<String> args) async {
+    final json = await _runJson(args);
     return json is Map<String, dynamic> && json['internet'] == true;
   }
 

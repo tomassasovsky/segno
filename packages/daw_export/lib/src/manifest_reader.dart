@@ -262,7 +262,15 @@ abstract final class DawManifestReader {
       ..sort();
     for (final input in inputs) {
       final name = inputNameOf(manifest, input);
-      final effects = _info(EffectText.input(manifest, input));
+      final effects =
+          _info(EffectText.input(manifest, input)) +
+          _heardThrough(
+            manifest,
+            logEntries ?? const [],
+            input,
+            sampleRate: sampleRate,
+            captureFrames: captureFrames,
+          );
       final heard = parts[1 + input];
       final raw = recordedRaw.contains(input)
           ? parts[kRawStreamBase + input]
@@ -468,6 +476,38 @@ abstract final class DawManifestReader {
       }
     }
     return stems;
+  }
+
+  /// When the player heard [input] through a looper track's effects, which
+  /// its recordings do not hold (SEG-125), as lines that follow its effects.
+  /// Empty when never.
+  static String _heardThrough(
+    Map<String, dynamic> manifest,
+    List<RawLogEntry> entries,
+    int input, {
+    required int sampleRate,
+    required int captureFrames,
+  }) {
+    final spans = EventLogReader.readHeardThrough(
+      entries,
+      input,
+      captureFrames,
+    );
+    if (spans.isEmpty) return '';
+    String time(int frame) {
+      final tenths = frame * 10 ~/ sampleRate;
+      final seconds = (tenths % 600 / 10).toStringAsFixed(1).padLeft(4, '0');
+      return '${tenths ~/ 600}:$seconds';
+    }
+
+    final times = [
+      for (final (:channel, :from, :to) in spans)
+        '\n${trackNameOf(manifest, channel)}: ${time(from)} to ${time(to)}',
+    ].join();
+    // The master captures one output pair, and the track may go to others.
+    return "\nHeard live through a track's effects at these times. This "
+        'recording is without them; $kMasterTrackName has what went to the '
+        'outputs it recorded:$times';
   }
 
   /// The info text for a track whose effects are [effects].

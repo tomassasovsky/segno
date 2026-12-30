@@ -142,7 +142,7 @@ class _BoardPedal extends StatelessWidget {
                   key: Key('pedal_setup_led_${button.name}'),
                   decoration: BoxDecoration(
                     color: ledColor == null
-                        ? SetupPalette.switchOff
+                        ? context.setupPalette.switchOff
                         : Color.fromARGB(
                             255,
                             ledColor.r,
@@ -162,7 +162,10 @@ class _BoardPedal extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: SetupPalette.focus, width: 4),
+                      border: Border.all(
+                        color: context.setupPalette.focus,
+                        width: 4,
+                      ),
                     ),
                   ),
                 ),
@@ -173,10 +176,10 @@ class _BoardPedal extends StatelessWidget {
                 height: height,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: SetupPalette.track,
+                    color: context.setupPalette.track,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: SetupPalette.trackFill,
+                      color: context.setupPalette.trackFill,
                       width: 2,
                       strokeAlign: BorderSide.strokeAlignCenter,
                     ),
@@ -188,7 +191,7 @@ class _BoardPedal extends StatelessWidget {
                       width: width - 24,
                       height: 34,
                       decoration: BoxDecoration(
-                        color: SetupPalette.capGround,
+                        color: context.setupPalette.capGround,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       alignment: Alignment.center,
@@ -197,11 +200,11 @@ class _BoardPedal extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.visible,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: SurfaceTheme.displayFont,
                           fontSize: 17,
                           fontWeight: FontWeight.w800,
-                          color: SetupPalette.ink,
+                          color: context.setupPalette.ink,
                           height: 1.2,
                         ),
                       ),

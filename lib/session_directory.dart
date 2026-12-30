@@ -25,6 +25,11 @@ Future<String> defaultExportDirectory() async =>
 Future<String> defaultPresetsRoot() async =>
     '${await _documentsDirectory()}/presets';
 
+/// Resolves the file the library read from [defaultPresetsRoot] is saved in,
+/// beside that folder.
+Future<String> defaultPresetIndex() async =>
+    '${await _documentsDirectory()}/presets-index.json';
+
 /// The documents folder. On Linux it is read from the XDG user-dirs file
 /// directly: `path_provider` would start `xdg-user-dir`, a fork of the app
 /// (#1367).

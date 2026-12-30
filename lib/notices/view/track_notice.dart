@@ -47,7 +47,12 @@ class TrackNoticeRing extends StatelessWidget {
               opacity: up ? 1 : 0,
               duration: up ? stageNoticeIn : stageNoticeOut,
               curve: Curves.easeOut,
-              child: CustomPaint(painter: _DashedRing(radius: radius)),
+              child: CustomPaint(
+                painter: _DashedRing(
+                  radius: radius,
+                  stagePalette: context.stagePalette,
+                ),
+              ),
             ),
           ),
         ),
@@ -59,7 +64,9 @@ class TrackNoticeRing extends StatelessWidget {
 /// The board's `3px dashed` edge: dashes three times the width, with gaps
 /// as long, evened out round each corner-to-corner run.
 class _DashedRing extends CustomPainter {
-  const new({required this.radius});
+  const new({required this.radius, required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double radius;
 
@@ -72,7 +79,7 @@ class _DashedRing extends CustomPainter {
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final paint = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = _width;
     for (final metric in path.computeMetrics()) {
@@ -86,7 +93,8 @@ class _DashedRing extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedRing oldDelegate) => oldDelegate.radius != radius;
+  bool shouldRepaint(_DashedRing oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.stagePalette != stagePalette;
 }
 
 /// What one track's meter area says (SEG-230, `Stage notices`):
@@ -216,8 +224,8 @@ class _TrackMessage extends StatelessWidget {
     final overline = notice.overline?.call(l10n);
     final body = notice.body?.call(l10n);
     final mark = switch (notice.tone) {
-      NoticeTone.success || NoticeTone.warning => StagePalette.ink,
-      NoticeTone.neutral || NoticeTone.critical => StagePalette.muted,
+      NoticeTone.success || NoticeTone.warning => context.stagePalette.ink,
+      NoticeTone.neutral || NoticeTone.critical => context.stagePalette.muted,
     };
     return Semantics(
       liveRegion: true,
@@ -263,8 +271,8 @@ class _TrackMessage extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.ink,
+                      style: TextStyle(
+                        color: context.stagePalette.ink,
                         fontSize: 30,
                         fontWeight: FontWeight.w600,
                         height: 1.2,
@@ -277,8 +285,8 @@ class _TrackMessage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontSize: 22,
                           height: 1.35,
                         ),
@@ -306,12 +314,12 @@ class _TrackValues extends StatelessWidget {
   final int channel;
   final List<NoticeDetailRow> rows;
 
-  static const TextStyle _value = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _value(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 56,
     fontWeight: FontWeight.w700,
     height: 1,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
 
   @override
@@ -340,8 +348,8 @@ class _TrackValues extends StatelessWidget {
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
+                        style: TextStyle(
+                          color: context.stagePalette.ink,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.6,
@@ -351,7 +359,7 @@ class _TrackValues extends StatelessWidget {
                         row.value(l10n),
                         textAlign: TextAlign.center,
                         maxLines: 1,
-                        style: _value,
+                        style: _value(context),
                       ),
                     ],
                   ),

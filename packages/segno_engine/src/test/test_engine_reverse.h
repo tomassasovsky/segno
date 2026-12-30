@@ -536,9 +536,11 @@ static void rev_render_track_wav(le_engine* e, const char* dir, int len) {
   char path[700];
   snprintf(path, sizeof(path), "%s/track.wav", dir);
   test_write_wav_mono(path, pcm, len, 48000);
-  fade_finalize_manifest(dir,
+  fade_finalize_manifest_both(dir,
     "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,\"volume\":1,"
-    "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}");
+    "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}",
+    "{\"tracks\":[{\"channel\":0,\"lanes\":[{\"lane\":0,\"deferred\":false,"
+    "\"pcmRef\":\"track.wav\"}]}]}");
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 5000);
 }

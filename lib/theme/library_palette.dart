@@ -5,58 +5,93 @@ import 'package:segno/theme/stage_palette.dart';
 /// (SEG-235: `Library`, `Library: starting a new session`, `Library: backups
 /// on a USB drive`). The Library, its New session sheet and the Backups page
 /// use these values exactly.
-abstract final class LibraryPalette {
+@immutable
+class const LibraryPalette({
   /// The header's title of the section that is not shown (`LibAudio`).
-  static const Color otherTitle = Color(0xFF6B6B75);
+  final Color otherTitle = const Color(0xFF6B6B75),
 
   /// A column heading and the search placeholder.
-  static const Color label = Color(0xFF8C8C96);
+  final Color label = const Color(0xFF8C8C96),
 
   /// A row's figures and the LOADED chip's word.
-  static const Color figure = Color(0xFFD4D4DA);
+  final Color figure = const Color(0xFFD4D4DA),
 
   /// The LOADED chip's edge.
-  static const Color chipEdge = Color(0xFF5A5A64);
+  final Color chipEdge = const Color(0xFF5A5A64),
 
   /// The selected row's fill.
-  static const Color selectedFill = Color(0xFF111A22);
+  final Color selectedFill = const Color(0xFF111A22),
 
   /// The selected row's edge.
-  static const Color selectedEdge = Color(0xFF38BDF8);
+  final Color selectedEdge = const Color(0xFF38BDF8),
 
   /// A track card's edge.
-  static const Color cardEdge = Color(0xFF222228);
+  final Color cardEdge = const Color(0xFF222228),
 
   /// A track card's well, and the Backups page's section.
-  static const Color well = Color(0xFF08080A);
+  final Color well = const Color(0xFF08080A),
 
   /// A track card's level.
-  static const Color level = Color(0xFF3A3A42);
+  final Color level = const Color(0xFF3A3A42),
 
   /// The New session sheet.
-  static const Color sheet = Color(0xFF121216);
+  final Color sheet = const Color(0xFF121216),
 
   /// The New session sheet's edge.
-  static const Color sheetEdge = Color(0xFF2A2A32);
+  final Color sheetEdge = const Color(0xFF2A2A32),
 
   /// The rules above and below the sheet's toggle row.
-  static const Color sheetRule = Color(0xFF22222A);
+  final Color sheetRule = const Color(0xFF22222A),
 
   /// The page under the New session sheet, dimmed.
-  static const Color scrim = Color(0x9E050506);
+  final Color scrim = const Color(0x9E050506),
 
   /// The sheet's shadow.
-  static const Color shadow = Color(0xB2000000);
+  final Color shadow = const Color(0xB2000000),
 
   /// The page under an audio sheet, dimmed (`LibAudioCopy`).
-  static const Color audioScrim = Color(0xB8050506);
+  final Color audioScrim = const Color(0xB8050506),
 
   /// An audio sheet's shadow.
-  static const Color audioShadow = Color(0x73000000);
+  final Color audioShadow = const Color(0x73000000),
 
   /// An audio recording's waveform (`LibAudio`).
-  static const Color wave = Color(0xFF5A5A64);
+  final Color wave = const Color(0xFF5A5A64),
 
   /// A refusal or a failure.
-  static const Color failure = Color(0xFFFF3B4E);
+  final Color failure = const Color(0xFFFF3B4E),
+}) extends ThemeExtension<LibraryPalette> {
+  /// The boards' colours.
+  static const standard = LibraryPalette();
+
+  /// The same roles at high contrast: lighter text, edges that show, black
+  /// grounds and brighter state colours.
+  static const highContrast = LibraryPalette(
+    otherTitle: Color(0xFFB4B4B4),
+    label: Color(0xFFC4C4C8),
+    figure: Color(0xFFFFFFFF),
+    chipEdge: Color(0xFFA8A8AC),
+    selectedEdge: Color(0xFF7DD8FF),
+    cardEdge: Color(0xFF6E6E74),
+    well: Color(0xFF000000),
+    sheet: Color(0xFF0A0A0B),
+    sheetEdge: Color(0xFF8A8A90),
+    sheetRule: Color(0xFF6E6E74),
+    wave: Color(0xFFA8A8AC),
+    failure: Color(0xFFFF5470),
+  );
+
+  @override
+  LibraryPalette copyWith() => this;
+
+  @override
+  LibraryPalette lerp(LibraryPalette? other, double t) =>
+      other == null || t < 0.5 ? this : other;
+}
+
+/// The [LibraryPalette] of a [BuildContext].
+extension LibraryPaletteX on BuildContext {
+  /// The [LibraryPalette] for this context.
+  LibraryPalette get libraryPalette =>
+      Theme.of(this).extension<LibraryPalette>()!;
 }

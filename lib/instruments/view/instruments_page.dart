@@ -118,7 +118,7 @@ class InstrumentsView extends StatelessWidget {
         );
       },
       child: ColoredBox(
-        color: StagePalette.band,
+        color: context.stagePalette.band,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -261,13 +261,15 @@ class _InstrumentChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: selected
-            ? StagePalette.toast
+            ? context.stagePalette.toast
             : pressed
-            ? StagePalette.buttonPressed
-            : StagePalette.sheet,
+            ? context.stagePalette.buttonPressed
+            : context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: selected ? StagePalette.ink : StagePalette.edge,
+          color: selected
+              ? context.stagePalette.ink
+              : context.stagePalette.edge,
           width: selected ? 3 : 2,
         ),
       ),
@@ -277,7 +279,7 @@ class _InstrumentChip extends StatelessWidget {
         children: [
           BoardGlyphView(
             glyph: glyph,
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
             size: 26,
             stroke: 2.2,
           ),

@@ -4,6 +4,9 @@ import 'dart:async';
 enum ReadPurpose {
   /// Listing the Live device presets on the volume (SEG-109).
   presetScan,
+
+  /// Looking for a copy of a session's recording, or copying it (SEG-58).
+  audioCopy,
 }
 
 /// A read of a removable volume that gives way to its eject, from

@@ -24,6 +24,7 @@ import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/fx/fx_thumb.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The Effects tab of the edit panel (SEG-233, `PanelFx`, `FxInput`,
@@ -228,10 +229,18 @@ class _FxChainEditorState extends State<FxChainEditor> {
     _focused = index;
   });
 
-  void _switchChain({required bool on}) => notifyFxEditResult(
-    context,
-    context.read<FxCubit>().setChainEnabled(_address, enabled: !on),
-  );
+  void _switchChain({required bool on}) {
+    final result = context.read<FxCubit>().setChainEnabled(
+      _address,
+      enabled: !on,
+    );
+    // The panel already says there is no room for it.
+    if (result.status == FxEditStatus.overBudget &&
+        readFxChainShortOfRoom(context, _address)) {
+      return;
+    }
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
+  }
 
   // ---- the encoder --------------------------------------------------------
 
@@ -259,7 +268,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       index,
       fxEntryKindSetting(entry, index, shown.clamp(0.0, 1.0)),
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.setting);
   }
 
   /// A push: turns an off chain on, a chosen rack on or off, else the
@@ -267,7 +276,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
   void _push() {
     final fx = context.read<FxCubit>();
     if (!readFxChainOn(context, _address)) {
-      notifyFxEditResult(context, fx.setChainEnabled(_address, enabled: true));
+      _switchChain(on: false);
       return;
     }
     if (_rack case final rack?) {
@@ -278,6 +287,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       notifyFxEditResult(
         context,
         fx.setGroupEnabled(_address, rack, enabled: !group.isOn),
+        action: FxEditAction.turnOn,
       );
       return;
     }
@@ -293,7 +303,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
       slot,
       enabled: !entry.enabled,
     );
-    notifyFxEditResult(context, result);
+    notifyFxEditResult(context, result, action: FxEditAction.turnOn);
   }
 
   // ---- moving -------------------------------------------------------------
@@ -426,6 +436,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final groups = fxChainGroups(chain);
     final entry = _entryIn(chain);
     final chainOn = watchFxChainOn(context, _address);
+    final shortOfRoom = watchFxChainShortOfRoom(context, _address);
     final destination = widget.destination;
     final panelName = watchFxPanelName(context, destination);
     final partName = watchFxPartName(context, destination);
@@ -433,13 +444,17 @@ class _FxChainEditorState extends State<FxChainEditor> {
       (b) =>
           destination.kind == FxDestinationKind.recordedTrack &&
               !destination.isAllTracks
-          ? b.state.tracks.elementAtOrNull(destination.index)?.lanes.length ?? 0
+          ? fxTrackInputs(b.state.tracks.elementAtOrNull(destination.index))
+                .length
           : 0,
     );
     final rackGroup = _rack == null
         ? null
         : groups.where((g) => g.rack?.id == _rack).firstOrNull;
-    final chainTop = parts > 1 ? _partsHeight : 0.0;
+    // Kept while one input's effects are open, so the way back to the whole
+    // track stays even when that input is switched off meanwhile.
+    final picksInput = parts > 1 || destination.part is FxRecordedPart;
+    final chainTop = picksInput ? _partsHeight : 0.0;
     final params = _params(entry);
     final focused = params.isEmpty ? 0 : _focused.clamp(0, params.length - 1);
     // An off chain's tiles are dim, and no tile has the encoder while the
@@ -479,7 +494,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final prefix = destination.isAllTracks
         ? '${l10n.fxAllTracks} · '
         : partName != null
-        ? '${l10n.fxPartEncoder(partName)} · '
+        ? '$partName · '
         : '';
     String moveHint() {
       if (move == null || lifted == null || order == null) return '';
@@ -495,7 +510,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final (String label, String hint, double? fraction) = move != null
         ? (l10n.fxMoving(name), moveHint(), null)
         : !chainOn
-        ? (l10n.soundEffects, l10n.fxPushChainOn, 0)
+        ? (l10n.soundEffects, shortOfRoom ? '' : l10n.fxPushChainOn, 0)
         : rackGroup != null && rackHead != null
         ? (
             rackHead.name,
@@ -555,7 +570,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 14,
                       children: [
-                        if (parts > 1) _PartsRow(destination: destination),
+                        if (picksInput) _PartsRow(destination: destination),
                         SizedBox(
                           height: rowHeight,
                           child: Row(
@@ -724,7 +739,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                                   .read<StageEditCubit>()
                                                   .startAdding(),
                                             )
-                                          else
+                                          else if (!shortOfRoom)
                                             _ChainOffNote(name: panelName),
                                         ],
                                       ),
@@ -732,6 +747,12 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                   ),
                                 ),
                               ),
+                              // Outside the blocks that scroll, so a long
+                              // chain neither crowds it nor hides it.
+                              if (shortOfRoom) ...[
+                                const SizedBox(width: 40),
+                                const _NoRoomNote(),
+                              ],
                             ],
                           ),
                         ),
@@ -743,8 +764,8 @@ class _FxChainEditorState extends State<FxChainEditor> {
                           ? Center(
                               child: AppText(
                                 l10n.editPanelEmpty,
-                                style: const TextStyle(
-                                  color: StagePalette.muted,
+                                style: TextStyle(
+                                  color: context.stagePalette.muted,
                                   fontSize: 24,
                                 ),
                               ),
@@ -756,6 +777,14 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                 tiles: tiles,
                                 focused: shownFocus,
                                 onFocus: _focusTile,
+                                onReset: (i) {
+                                  if (entry is! BuiltInEffect) return;
+                                  _setShown(
+                                    entry,
+                                    params[i],
+                                    fxEntryParam(entry, params[i]).defaultValue,
+                                  );
+                                },
                                 onDrag: (i, delta) {
                                   if (entry is! BuiltInEffect) return;
                                   final index = params[i];
@@ -930,9 +959,13 @@ class _RackHeadLine extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     spacing: 12,
     children: [
-      const SizedBox(
+      SizedBox(
         width: 16,
-        child: Divider(color: StagePalette.edge, thickness: 2, height: 2),
+        child: Divider(
+          color: context.stagePalette.edge,
+          thickness: 2,
+          height: 2,
+        ),
       ),
       StageTap(
         semanticLabel: name,
@@ -945,10 +978,14 @@ class _RackHeadLine extends StatelessWidget {
           height: 40,
           padding: EdgeInsets.fromLTRB(14, 0, selected ? 4 : 14, 0),
           decoration: BoxDecoration(
-            color: selected ? StagePalette.skyGround : StagePalette.clear,
+            color: selected
+                ? context.stagePalette.skyGround
+                : context.stagePalette.clear,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected ? StagePalette.sky : StagePalette.clear,
+              color: selected
+                  ? context.stagePalette.sky
+                  : context.stagePalette.clear,
               width: 2,
             ),
           ),
@@ -960,7 +997,9 @@ class _RackHeadLine extends StatelessWidget {
                 name,
                 maxLines: 1,
                 style: TextStyle(
-                  color: selected ? StagePalette.ink : StagePalette.muted,
+                  color: selected
+                      ? context.stagePalette.ink
+                      : context.stagePalette.muted,
                   fontSize: selected ? 22 : 20,
                   fontWeight: FontWeight.w800,
                 ),
@@ -976,13 +1015,13 @@ class _RackHeadLine extends StatelessWidget {
                     height: 32,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: StagePalette.skyBlock,
+                      color: context.stagePalette.skyBlock,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const AppText(
+                    child: AppText(
                       '⋯',
                       style: TextStyle(
-                        color: StagePalette.sky,
+                        color: context.stagePalette.sky,
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
                         height: 1,
@@ -994,8 +1033,12 @@ class _RackHeadLine extends StatelessWidget {
           ),
         ),
       ),
-      const Expanded(
-        child: Divider(color: StagePalette.edge, thickness: 2, height: 2),
+      Expanded(
+        child: Divider(
+          color: context.stagePalette.edge,
+          thickness: 2,
+          height: 2,
+        ),
       ),
     ],
   );
@@ -1018,8 +1061,8 @@ class _ChainSwitch extends StatelessWidget {
       children: [
         FitText(
           on ? l10n.editPanelChainOn : l10n.editPanelChainOff,
-          style: const TextStyle(
-            color: StagePalette.ink,
+          style: TextStyle(
+            color: context.stagePalette.ink,
             fontSize: 22,
             fontWeight: FontWeight.w700,
           ),
@@ -1037,6 +1080,57 @@ class _ChainSwitch extends StatelessWidget {
   }
 }
 
+/// At the end of the chain's row when there is no processing left for the
+/// chain: that, and what to do under it.
+class _NoRoomNote extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SizedBox(
+      height: _FxChainEditorState._blockHeight,
+      child: Row(
+        key: const Key('fx_chain_no_room'),
+        mainAxisSize: MainAxisSize.min,
+        spacing: 20,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: 40,
+          ),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              AppText(
+                l10n.fxChainHeldNote,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.amber,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              AppText(
+                l10n.fxChainHeldAdvice,
+                maxLines: 1,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The amber line beside an off chain's blocks: what is heard instead.
 class _ChainOffNote extends StatelessWidget {
   const new({required this.name});
@@ -1050,11 +1144,11 @@ class _ChainOffNote extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
-        const SizedBox.square(
+        SizedBox.square(
           dimension: 12,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: StagePalette.amber,
+              color: context.stagePalette.amber,
               shape: BoxShape.circle,
             ),
           ),
@@ -1063,8 +1157,8 @@ class _ChainOffNote extends StatelessWidget {
           context.l10n.fxChainOffNote(name),
           key: const Key('fx_chain_off_note'),
           maxLines: 1,
-          style: const TextStyle(
-            color: StagePalette.amber,
+          style: TextStyle(
+            color: context.stagePalette.amber,
             fontSize: 24,
             fontWeight: FontWeight.w700,
           ),
@@ -1074,8 +1168,8 @@ class _ChainOffNote extends StatelessWidget {
   );
 }
 
-/// `Effects on` and the parts picker over a track with more than one part
-/// (`FxParts`): the whole track, then each part by its input's name.
+/// `Effects on` over a track that records more than one input (`FxParts`): the
+/// whole track, then each input by its name.
 class _PartsRow extends StatelessWidget {
   const new({required this.destination});
 
@@ -1084,12 +1178,13 @@ class _PartsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    // As text, so the row rebuilds when an input changes, not on every poll.
     final inputs = context.select<LooperBloc, String>(
       (b) => [
-        for (final lane
-            in b.state.tracks.elementAtOrNull(destination.index)?.lanes ??
-                const <Lane>[])
-          lane.inputChannel,
+        for (final (:lane, :input) in fxTrackInputs(
+          b.state.tracks.elementAtOrNull(destination.index),
+        ))
+          '$lane:$input',
       ].join(','),
     );
     final names = context.select<InputsCubit, Map<int, String>>(
@@ -1100,16 +1195,14 @@ class _PartsRow extends StatelessWidget {
     );
     final options = <(FxTrackPart, String)>[
       (FxTrackPart.whole, l10n.fxWholeTrack),
-      for (final (lane, input) in inputs.split(',').indexed)
+      for (final [lane, input]
+          in inputs
+              .split(',')
+              .where((each) => each.isNotEmpty)
+              .map((each) => each.split(':').map(int.parse).toList()))
         (
           FxTrackPart.part(lane),
-          fxPartName(
-            l10n,
-            lane: lane,
-            input: int.parse(input),
-            names: names,
-            sources: sources,
-          ),
+          l10n.inputName(names, input, sources: sources),
         ),
     ];
     return SizedBox(
@@ -1121,13 +1214,13 @@ class _PartsRow extends StatelessWidget {
             width: 118,
             child: FitText(
               l10n.fxEffectsOn,
-              style: const TextStyle(color: StagePalette.dim, fontSize: 20),
+              style: TextStyle(color: context.stagePalette.dim, fontSize: 20),
             ),
           ),
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -1150,8 +1243,8 @@ class _PartsRow extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: part == destination.part
-                            ? StagePalette.ink
-                            : StagePalette.clear,
+                            ? context.stagePalette.ink
+                            : context.stagePalette.clear,
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: AppText(
@@ -1159,8 +1252,8 @@ class _PartsRow extends StatelessWidget {
                         maxLines: 1,
                         style: TextStyle(
                           color: part == destination.part
-                              ? StagePalette.band
-                              : StagePalette.muted,
+                              ? context.stagePalette.band
+                              : context.stagePalette.muted,
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
                           height: 1,
@@ -1173,11 +1266,11 @@ class _PartsRow extends StatelessWidget {
           ),
           Flexible(
             child: AppText(
-              l10n.fxPartsNote,
+              l10n.fxInputsNote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.faintText,
+              style: TextStyle(
+                color: context.stagePalette.faintText,
                 fontSize: 20,
               ),
             ),
@@ -1188,7 +1281,7 @@ class _PartsRow extends StatelessWidget {
   }
 }
 
-/// One effect in the chain (SEG-240, `SoundMap`): its pedal, its name and
+/// One effect in the chain (SEG-240): its pedal, its name and
 /// its first setting; grey while it does not sound.
 class _ChainBlock extends StatelessWidget {
   const new({
@@ -1243,18 +1336,20 @@ class _ChainBlock extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
                   color: selected
-                      ? StagePalette.skyGround
-                      : StagePalette.surface,
+                      ? context.stagePalette.skyGround
+                      : context.stagePalette.surface,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: selected ? StagePalette.sky : StagePalette.tileEdge,
+                    color: selected
+                        ? context.stagePalette.sky
+                        : context.stagePalette.tileEdge,
                     width: 2,
                   ),
                   boxShadow: [
-                    if (lifted) ...const [
+                    if (lifted) ...[
                       BoxShadow(
-                        color: StagePalette.panelShadow,
-                        offset: Offset(0, 18),
+                        color: context.stagePalette.panelShadow,
+                        offset: const Offset(0, 18),
                         blurRadius: 40,
                       ),
                     ],
@@ -1280,8 +1375,8 @@ class _ChainBlock extends StatelessWidget {
                             lines: 2,
                             style: TextStyle(
                               color: off
-                                  ? StagePalette.faintText
-                                  : StagePalette.ink,
+                                  ? context.stagePalette.faintText
+                                  : context.stagePalette.ink,
                               fontSize: 24,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1291,8 +1386,8 @@ class _ChainBlock extends StatelessWidget {
                               sub,
                               style: TextStyle(
                                 color: off
-                                    ? StagePalette.faintText
-                                    : StagePalette.muted,
+                                    ? context.stagePalette.faintText
+                                    : context.stagePalette.muted,
                                 fontSize: 18,
                                 fontWeight: off
                                     ? FontWeight.w800
@@ -1315,15 +1410,15 @@ class _MovePlaceholder extends StatelessWidget {
   const new();
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
+  Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: StagePalette.skyWash,
-      borderRadius: BorderRadius.all(Radius.circular(12)),
+      color: context.stagePalette.skyWash,
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
     ),
     child: DashedOutline(
-      color: StagePalette.sky,
+      color: context.stagePalette.sky,
       radius: 12,
-      child: SizedBox.expand(),
+      child: const SizedBox.expand(),
     ),
   );
 }
@@ -1350,8 +1445,8 @@ class _AddBlock extends StatelessWidget {
           child: Center(
             child: AppText(
               label,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
               ),

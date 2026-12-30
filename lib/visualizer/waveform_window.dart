@@ -21,6 +21,7 @@ class WaveformWindowApp extends StatelessWidget {
     this.onActivity = _noActivity,
     this.onView,
     this.footModeChanged = false,
+    this.highContrast = false,
     super.key,
   });
 
@@ -46,6 +47,9 @@ class WaveformWindowApp extends StatelessWidget {
   /// Whether the foot mode just changed, which shows its pedals for 2 s.
   final bool footModeChanged;
 
+  /// Whether the high-contrast colours are on.
+  final bool highContrast;
+
   @override
   Widget build(BuildContext context) {
     // Real localization delegates, not a one-off `lookupAppLocalizations`
@@ -58,7 +62,7 @@ class WaveformWindowApp extends StatelessWidget {
       onPointerDown: (_) => onActivity(),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.readout,
+        theme: AppTheme.readoutFor(highContrast: highContrast),
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         // Inside the part of the panel the metal leaves visible.

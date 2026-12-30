@@ -13,13 +13,16 @@ import 'package:segno/theme/theme.dart';
 
 /// What the gate reads off a projection: whether the audio device is open
 /// (with it closed every change applies as posted), the count-in, the mode
-/// and the primary track, and every track's state, queued trigger, in-flight
-/// layer and length. A change in any of them can open or close a card.
+/// and the primary track, the loop's beats, and every track's state, queued
+/// trigger, in-flight layer and length. A change in any of them can open or
+/// close a card.
 int loopModeGateSignature(LooperState state) => Object.hashAll([
   state.transport.deviceRunning,
   state.transport.countingIn,
   state.transport.looperMode,
   state.transport.primaryTrack,
+  state.transport.primaryDesignation,
+  state.transport.loopBeats,
   for (final track in state.tracks) ...[
     track.state,
     track.pending,
@@ -218,8 +221,8 @@ class LoopModePicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fill = selected
-        ? SetupPalette.loopModePicture
-        : SetupPalette.trackFill;
+        ? context.setupPalette.loopModePicture
+        : context.setupPalette.trackFill;
     return SizedBox(
       width: 180,
       height: 62,
@@ -299,6 +302,7 @@ final class _TrackFact extends Equatable {
   const new({
     required this.channel,
     required this.state,
+    required this.runs,
     required this.lengthFrames,
     required this.bars,
     required this.seconds,
@@ -307,6 +311,9 @@ final class _TrackFact extends Equatable {
 
   final int channel;
   final TrackState state;
+
+  /// Whether its loop plays, or will from the loop's next top.
+  final bool runs;
   final int lengthFrames;
 
   /// The length in whole bars, or `null` when it is not a whole number.
@@ -318,6 +325,7 @@ final class _TrackFact extends Equatable {
   List<Object?> get props => [
     channel,
     state,
+    runs,
     lengthFrames,
     bars,
     seconds,
@@ -338,6 +346,7 @@ final class _TrackFacts extends Equatable {
         _TrackFact(
           channel: track.channel,
           state: track.state,
+          runs: track.isRunning || track.waitsToStart,
           lengthFrames: track.lengthFrames,
           bars: track.wholeBars(
             transport: state.transport,
@@ -352,12 +361,8 @@ final class _TrackFacts extends Equatable {
   final List<_TrackFact> tracks;
 
   /// Whether a loop is playing: the switch stops it.
-  bool get anyPlaying => tracks.any(
-    (track) =>
-        track.lengthFrames > 0 &&
-        (track.state == TrackState.playing ||
-            track.state == TrackState.overdubbing),
-  );
+  bool get anyPlaying =>
+      tracks.any((track) => track.lengthFrames > 0 && track.runs);
 
   _TrackFact? of(int channel) {
     for (final track in tracks) {
@@ -590,9 +595,9 @@ class _LoopModeSheetState extends State<LoopModeSheet> {
                   child: Text(
                     copy.body,
                     key: const Key('loop_mode_panel_body'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 23,
-                      color: SetupPalette.muted,
+                      color: context.setupPalette.muted,
                       height: 1.45,
                     ),
                   ),
@@ -696,7 +701,7 @@ class _LengthRow extends StatelessWidget {
         ? l10n.loopModeLengthSeconds(seconds.toStringAsFixed(1))
         : '';
     final text = TextStyle(
-      color: clears ? SetupPalette.ink : SetupPalette.muted,
+      color: clears ? context.setupPalette.ink : context.setupPalette.muted,
       fontSize: height < 40 ? 20 : 22,
       fontWeight: clears ? FontWeight.w700 : FontWeight.w400,
       height: 1,
@@ -727,10 +732,13 @@ class _LengthRow extends StatelessWidget {
                   heightFactor: 1,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: clears ? null : SetupPalette.trackFill,
+                      color: clears ? null : context.setupPalette.trackFill,
                       borderRadius: BorderRadius.circular(4),
                       border: clears
-                          ? Border.all(color: SetupPalette.ink, width: 2)
+                          ? Border.all(
+                              color: context.setupPalette.ink,
+                              width: 2,
+                            )
                           : null,
                     ),
                   ),
@@ -789,7 +797,9 @@ class _TrackChips extends StatelessWidget {
                 width: width,
                 child: _TrackChip(
                   key: Key('loop_mode_chip_$channel'),
-                  dot: capturing ? SetupPalette.red : SetupPalette.ink,
+                  dot: capturing
+                      ? context.setupPalette.red
+                      : context.setupPalette.ink,
                   label: _label(
                     l10n,
                     _trackName(names, channel),
@@ -813,6 +823,7 @@ class _TrackChips extends StatelessWidget {
       ArmTrigger.grid => l10n.loopModeChipGrid(name),
       ArmTrigger.sound => l10n.loopModeChipSound(name),
       ArmTrigger.handoff => l10n.loopModeChipHandoff(name),
+      ArmTrigger.clock => l10n.loopModeChipClock(name),
       null => name,
     };
   }
@@ -829,9 +840,9 @@ class _TrackChip extends StatelessWidget {
     height: 58,
     padding: const EdgeInsets.symmetric(horizontal: 20),
     decoration: BoxDecoration(
-      color: SetupPalette.option,
+      color: context.setupPalette.option,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: SetupPalette.line, width: 2),
+      border: Border.all(color: context.setupPalette.line, width: 2),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -847,7 +858,7 @@ class _TrackChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: SetupText.rowLabel,
+            style: SetupText.rowLabel(context),
           ),
         ),
       ],

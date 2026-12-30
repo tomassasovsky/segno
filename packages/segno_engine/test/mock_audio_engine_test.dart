@@ -108,6 +108,43 @@ void main() {
       expect(engine.snapshot().transposeBypass, isFalse);
     });
 
+    test('Quantize is a setting with a receipt that configure resets '
+        '(SEG-306)', () {
+      const eighths = LoopQuantize(LoopQuantizeNote.eighth, amount: 80);
+      expect(
+        engine.setLoopQuantize(value: eighths).result,
+        EngineResult.notRunning,
+      );
+      expect(engine.start(engine.defaultConfig), EngineResult.ok);
+      expect(engine.setLoopQuantize().result, EngineResult.invalid);
+      expect(
+        engine
+            .setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth, amount: 101),
+            )
+            .result,
+        EngineResult.invalid,
+      );
+      final request = engine.setLoopQuantize(value: eighths).request;
+      expect(engine.readRequestResult(request), EngineResult.ok);
+      engine
+        ..setLoopQuantize(channel: 2, value: LoopQuantize.off)
+        ..setLoopQuantizeBypass(bypassed: true);
+      var s = engine.snapshot();
+      expect(s.loopQuantize, eighths);
+      expect(s.loopQuantizeBypass, isTrue);
+      expect(s.tracks[2].loopQuantizeOverride, LoopQuantize.off);
+      expect(s.tracks[0].loopQuantizeOverride, isNull);
+      expect(s.tracks[0].loopQuantizeState, LoopQuantizeState.asPlayed);
+      engine.setLoopQuantize(channel: 2);
+      expect(engine.snapshot().tracks[2].loopQuantizeOverride, isNull);
+      expect(engine.stop(), EngineResult.ok);
+      expect(engine.start(engine.defaultConfig), EngineResult.ok);
+      s = engine.snapshot();
+      expect(s.loopQuantize, LoopQuantize.off);
+      expect(s.loopQuantizeBypass, isFalse);
+    });
+
     test('follow tempo and pitch are settings with receipts that configure '
         'resets', () {
       expect(
@@ -670,6 +707,23 @@ void main() {
         expect(engine.trackFxChainEnabledCalls, isEmpty);
         expect(engine.outputFxEnabledCalls, isEmpty);
       });
+    });
+
+    test("takes a track's own chain on the live input for a track there is, "
+        'and the armed track or none (SEG-125)', () {
+      for (final mode in MonitorThrough.values) {
+        expect(
+          engine.setTrackMonitorThrough(channel: 7, mode: mode),
+          EngineResult.ok,
+        );
+        expect(
+          engine.setTrackMonitorThrough(channel: 8, mode: mode),
+          EngineResult.invalid,
+        );
+      }
+      expect(engine.setArmedTrack(7), EngineResult.ok);
+      expect(engine.setArmedTrack(null), EngineResult.ok);
+      expect(engine.setArmedTrack(-1), EngineResult.invalid);
     });
 
     group('performance recording capture', () {
@@ -1381,6 +1435,12 @@ void main() {
         engine.start(engine.defaultConfig);
         expect(engine.crownPrimary(channel: 2), EngineResult.ok);
         expect(engine.snapshot().primaryTrack, 2);
+      });
+
+      test('setRhythmTracks surfaces in the snapshot', () {
+        expect(engine.snapshot().rhythmMask, 1);
+        expect(engine.setRhythmTracks(mask: 0x6), EngineResult.ok);
+        expect(engine.snapshot().rhythmMask, 0x6);
       });
 
       test('crownPrimary rejects an out-of-range channel', () {

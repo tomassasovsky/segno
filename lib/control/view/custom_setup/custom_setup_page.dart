@@ -215,7 +215,7 @@ class _CustomSetupPageState extends State<CustomSetupPage> {
       canSave: conflict == null,
       onSave: () => unawaited(_save()),
       child: ColoredBox(
-        color: StagePalette.band,
+        color: context.stagePalette.band,
         child: Material(
           type: MaterialType.transparency,
           child: Column(
@@ -305,8 +305,8 @@ class _CustomSetupPageState extends State<CustomSetupPage> {
                   size: 20,
                   maxLines: 2,
                   color: warning == null
-                      ? StagePalette.muted
-                      : StagePalette.record,
+                      ? context.stagePalette.muted
+                      : context.stagePalette.record,
                 ),
               ),
             ],
@@ -334,7 +334,7 @@ class _BankSwitch extends StatelessWidget {
       height: 68,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: PedalBoardPalette.segment,
+        color: context.pedalBoardPalette.segment,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -357,17 +357,21 @@ class _BankSwitch extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: value == bank
-                      ? (pressed ? StagePalette.buttonInk : StagePalette.ink)
+                      ? (pressed
+                            ? context.stagePalette.buttonInk
+                            : context.stagePalette.ink)
                       : pressed
-                      ? StagePalette.buttonPressed
-                      : StagePalette.buttonPressed.withValues(alpha: 0),
+                      ? context.stagePalette.buttonPressed
+                      : context.stagePalette.buttonPressed.withValues(alpha: 0),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: BoardText(
                   _bankName(l10n, value),
                   size: 22,
                   weight: value == bank ? FontWeight.w800 : FontWeight.w600,
-                  color: value == bank ? StagePalette.band : StagePalette.muted,
+                  color: value == bank
+                      ? context.stagePalette.band
+                      : context.stagePalette.muted,
                 ),
               ),
             ),
@@ -427,15 +431,15 @@ class _FloorRow extends StatelessWidget {
   );
 }
 
-Color _lightOf(PedalButton button) => switch (button) {
-  PedalButton.recPlay => PedalBoardPalette.recPlay,
-  PedalButton.stop => PedalBoardPalette.stop,
-  PedalButton.undo => PedalBoardPalette.undo,
-  PedalButton.track1 => PedalBoardPalette.tracks[0],
-  PedalButton.track2 => PedalBoardPalette.tracks[1],
-  PedalButton.track3 => PedalBoardPalette.tracks[2],
-  PedalButton.track4 => PedalBoardPalette.tracks[3],
-  _ => StagePalette.dim,
+Color _lightOf(BuildContext context, PedalButton button) => switch (button) {
+  PedalButton.recPlay => context.pedalBoardPalette.recPlay,
+  PedalButton.stop => context.pedalBoardPalette.stop,
+  PedalButton.undo => context.pedalBoardPalette.undo,
+  PedalButton.track1 => context.pedalBoardPalette.tracks[0],
+  PedalButton.track2 => context.pedalBoardPalette.tracks[1],
+  PedalButton.track3 => context.pedalBoardPalette.tracks[2],
+  PedalButton.track4 => context.pedalBoardPalette.tracks[3],
+  _ => context.stagePalette.dim,
 };
 
 /// What the press of [button] reads as.
@@ -481,7 +485,7 @@ class _PedalTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final locked = _locked(button);
-    final ink = locked ? StagePalette.muted : StagePalette.ink;
+    final ink = locked ? context.stagePalette.muted : context.stagePalette.ink;
     final hold = pair.hold;
     return BoardTappable(
       semanticLabel: customPedalName(l10n, button),
@@ -495,23 +499,25 @@ class _PedalTile extends StatelessWidget {
           padding: EdgeInsets.all(locked ? 22 : 20),
           decoration: BoxDecoration(
             color: pressed
-                ? StagePalette.buttonPressed
+                ? context.stagePalette.buttonPressed
                 : picked
-                ? PedalBoardPalette.pedalPicked
+                ? context.pedalBoardPalette.pedalPicked
                 : locked
-                ? StagePalette.well
-                : PedalBoardPalette.pedal,
+                ? context.stagePalette.well
+                : context.pedalBoardPalette.pedal,
             borderRadius: BorderRadius.circular(16),
             border: locked
                 ? null
                 : Border.all(
-                    color: picked ? StagePalette.ink : StagePalette.edge,
+                    color: picked
+                        ? context.stagePalette.ink
+                        : context.stagePalette.edge,
                     width: picked ? 3 : 2,
                   ),
             boxShadow: picked
-                ? const [
+                ? [
                     BoxShadow(
-                      color: PedalBoardPalette.pedalPickedGlow,
+                      color: context.pedalBoardPalette.pedalPickedGlow,
                       spreadRadius: 4,
                     ),
                   ]
@@ -534,12 +540,12 @@ class _PedalTile extends StatelessWidget {
                     height: 8,
                     decoration: light && !locked
                         ? BoxDecoration(
-                            color: _lightOf(button),
+                            color: _lightOf(context, button),
                             borderRadius: BorderRadius.circular(4),
                             boxShadow: glow
                                 ? [
                                     BoxShadow(
-                                      color: _lightOf(button),
+                                      color: _lightOf(context, button),
                                       blurRadius: 14,
                                     ),
                                   ]
@@ -559,9 +565,9 @@ class _PedalTile extends StatelessWidget {
                         ),
                       ),
                       if (locked)
-                        const Icon(
+                        Icon(
                           LucideIcons.lock,
-                          color: StagePalette.dim,
+                          color: context.stagePalette.dim,
                           size: 24,
                         ),
                     ],
@@ -576,10 +582,10 @@ class _PedalTile extends StatelessWidget {
                     height: 1.2,
                     maxLines: 2,
                     color: locked
-                        ? StagePalette.muted
+                        ? context.stagePalette.muted
                         : pair.press == null
-                        ? PedalBoardPalette.faint
-                        : StagePalette.ink,
+                        ? context.pedalBoardPalette.faint
+                        : context.stagePalette.ink,
                   ),
                   // The board draws no Hold on Rec/Play and Stop; one that
                   // is set shows, since it runs.
@@ -595,8 +601,8 @@ class _PedalTile extends StatelessWidget {
                       height: 1.2,
                       maxLines: 3,
                       color: hold == null
-                          ? PedalBoardPalette.faint
-                          : StagePalette.ink,
+                          ? context.pedalBoardPalette.faint
+                          : context.stagePalette.ink,
                     ),
                   ],
                 ],
@@ -606,7 +612,9 @@ class _PedalTile extends StatelessWidget {
         );
         return locked
             ? CustomPaint(
-                foregroundPainter: const _DashedTileEdge(),
+                foregroundPainter: _DashedTileEdge(
+                  pedalBoardPalette: context.pedalBoardPalette,
+                ),
                 child: face,
               )
             : face;
@@ -617,7 +625,9 @@ class _PedalTile extends StatelessWidget {
 
 /// A locked pedal's 2 px dashed edge, radius 16.
 class _DashedTileEdge extends CustomPainter {
-  const new();
+  const new({required this.pedalBoardPalette});
+
+  final PedalBoardPalette pedalBoardPalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -629,7 +639,7 @@ class _DashedTileEdge extends CustomPainter {
         ),
       );
     final paint = Paint()
-      ..color = PedalBoardPalette.pedalLockedEdge
+      ..color = pedalBoardPalette.pedalLockedEdge
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     for (final metric in path.computeMetrics()) {
@@ -640,7 +650,8 @@ class _DashedTileEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedTileEdge oldDelegate) => false;
+  bool shouldRepaint(_DashedTileEdge oldDelegate) =>
+      oldDelegate.pedalBoardPalette != pedalBoardPalette;
 }
 
 /// The picked pedal: its name and bank, and its Press and Hold fields.
@@ -670,9 +681,9 @@ class _PedalDetail extends StatelessWidget {
       height: 216,
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
       decoration: BoxDecoration(
-        color: StagePalette.detail,
+        color: context.stagePalette.detail,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: StagePalette.detailEdge, width: 2),
+        border: Border.all(color: context.stagePalette.detailEdge, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -698,7 +709,7 @@ class _PedalDetail extends StatelessWidget {
                       ? l10n.customDetailHelpLocked
                       : l10n.customDetailHelp,
                   size: 20,
-                  color: StagePalette.muted,
+                  color: context.stagePalette.muted,
                 ),
               ),
             ],
@@ -767,10 +778,14 @@ class _DetailField extends StatelessWidget {
       curve: Curves.easeOut,
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
-        color: pressed ? StagePalette.buttonPressed : StagePalette.sheet,
+        color: pressed
+            ? context.stagePalette.buttonPressed
+            : context.stagePalette.sheet,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: pressed ? StagePalette.edgePressed : StagePalette.edge,
+          color: pressed
+              ? context.stagePalette.edgePressed
+              : context.stagePalette.edge,
           width: 2,
         ),
       ),
@@ -787,17 +802,19 @@ class _DetailField extends StatelessWidget {
                   value,
                   size: 28,
                   weight: FontWeight.w700,
-                  color: muted ? PedalBoardPalette.faint : StagePalette.ink,
+                  color: muted
+                      ? context.pedalBoardPalette.faint
+                      : context.stagePalette.ink,
                 ),
                 const SizedBox(height: 4),
-                BoardText(sub, size: 18, color: StagePalette.muted),
+                BoardText(sub, size: 18, color: context.stagePalette.muted),
               ],
             ),
           ),
           if (onTap != null)
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
               size: 26,
             ),
         ],

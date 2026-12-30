@@ -38,6 +38,11 @@ size_t pedal_link_encode_ring_bridge(uint8_t *out) {
   return pedal_link_encode(PEDAL_LINK_TYPE_RING_BRIDGE, p, 2, out);
 }
 
+size_t pedal_link_encode_starting(uint8_t *out) {
+  const uint8_t p[2] = {PEDAL_LINK_STARTING_MAGIC0, PEDAL_LINK_STARTING_MAGIC1};
+  return pedal_link_encode(PEDAL_LINK_TYPE_STARTING, p, 2, out);
+}
+
 size_t pedal_link_encode_pd_status(uint8_t profile, uint8_t mismatch, uint16_t millivolts,
                                    uint16_t milliamps, uint16_t max_milliamps, uint8_t *out) {
   const uint8_t p[PEDAL_LINK_PD_STATUS_LEN] = {
@@ -190,6 +195,7 @@ int pedal_link_payload_len(uint8_t type) {
     case PEDAL_LINK_TYPE_CLEAR_HOLD: return (int)PEDAL_LINK_CLEAR_HOLD_LEN;
     case PEDAL_LINK_TYPE_AMBIENT: return (int)PEDAL_LINK_AMBIENT_LEN;
     case PEDAL_LINK_TYPE_LED_LEVEL: return (int)PEDAL_LINK_LED_LEVEL_LEN;
+    case PEDAL_LINK_TYPE_STARTING: return 2;
     default: return -1;
   }
 }

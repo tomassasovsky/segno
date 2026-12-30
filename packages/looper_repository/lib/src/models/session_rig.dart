@@ -100,6 +100,7 @@ class SessionRigTrack {
     required this.reversed,
     this.spanFrames = 0,
     this.anchorLap = 0,
+    this.transposeSemitones = 0,
   });
 
   /// Track channel index.
@@ -119,6 +120,9 @@ class SessionRigTrack {
   /// The lap the take was played on (#854): imported with the take, so the
   /// commit places it there against the others rather than on lap 0.
   final int anchorLap;
+
+  /// The saved pitch in semitones, installed before Session commit (#1179).
+  final int transposeSemitones;
 
   /// The track's lanes, each with its own audio, routing, and mix. Lane 0 is
   /// first — it is the primary import that resets the track's undo state.
@@ -163,6 +167,9 @@ class SessionRigMonitor {
   final bool chainEnabled;
 }
 
+/// The outputs a monitor plays to until it is given others.
+const int kDefaultMonitorOutputMask = 0x3;
+
 /// Everything a saved session defines, expressed in looper-domain types.
 ///
 /// The bloc layer builds this from a decoded session manifest and hands it to
@@ -196,6 +203,7 @@ class SessionRig {
     this.monitors = const [],
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.recordTiming = RecordTiming.immediately,
     this.overdubDecay = 0,
     this.defaultOneShot = false,
@@ -218,7 +226,7 @@ class SessionRig {
     this.countInBars = 0,
     this.recDub = false,
     this.autoRecord = false,
-    this.inputSetup = const InputSetup.empty(),
+    this.inputPans = const {},
     this.laneInputs = const {},
     this.laneOutputs = const {},
     this.laneCounts = const {},
@@ -231,6 +239,12 @@ class SessionRig {
     this.trackFollowTempoOverrides = const {},
     this.defaultPitchMode = PitchMode.unchanged,
     this.trackPitchModeOverrides = const {},
+    this.defaultLoopQuantize = LoopQuantize.off,
+    this.trackLoopQuantizeOverrides = const {},
+    this.trackMonitorThrough = const {},
+    this.speed = SpeedFactor.normal,
+    this.transposeBypass = false,
+    this.loopQuantizeBypass = false,
   });
 
   /// The tempo the takes were laid down at and the master length it
@@ -253,6 +267,26 @@ class SessionRig {
 
   /// Explicit Pitch choices; missing tracks inherit.
   final Map<int, PitchMode> trackPitchModeOverrides;
+
+  /// The Quantize setting every track inherits (SEG-306).
+  final LoopQuantize defaultLoopQuantize;
+
+  /// Explicit Quantize settings; missing tracks inherit.
+  final Map<int, LoopQuantize> trackLoopQuantizeOverrides;
+
+  /// When each track's effects are heard on the inputs it records (SEG-125);
+  /// a track absent here is off.
+  final Map<int, MonitorThrough> trackMonitorThrough;
+
+  /// The speed the takes play at, set once they are in (#1179).
+  final SpeedFactor speed;
+
+  /// Whether every track plays at its recorded pitch, the saved ones kept.
+  final bool transposeBypass;
+
+  /// Whether every track plays as recorded, its Quantize setting kept
+  /// (SEG-306).
+  final bool loopQuantizeBypass;
 
   /// Whether the takes sit on a retimed master: the recall commits them at
   /// the recorded pair and retimes to [tempoBpm]. Never in Free or Song,
@@ -347,9 +381,10 @@ class SessionRig {
   /// Whether an armed take waits for sound.
   final bool autoRecord;
 
-  /// The per-input capture setup the session was saved with (slice 3):
-  /// trims, pans and pairs. Restored on apply; the monitors' pans follow it.
-  final InputSetup inputSetup;
+  /// The pan of each mono input: where its live monitor sits, and its next
+  /// take. Trims and pairs describe what is plugged in, so they are the
+  /// console's and no session carries them (SEG-204).
+  final Map<int, double> inputPans;
 
   /// Content-independent future source assignments, including empty tracks.
   final Map<(int, int), int> laneInputs;
@@ -403,4 +438,34 @@ class SessionRig {
   /// gets the engine's own crown (its lowest recorded track) once the import
   /// commits.
   final int primaryTrack;
+
+  /// Band's rhythm tracks (SEG-203).
+  final Set<int> rhythmTracks;
+
+  /// [monitors] on a console with the pairs of [consoleInputs], as
+  /// [monitorsInPairs] has them. The session may have been saved without the
+  /// pair.
+  List<SessionRigMonitor> monitorsFor(InputSetup consoleInputs) => [
+    for (final monitor in monitorsInPairs({
+      for (final monitor in monitors)
+        monitor.input: InputMonitor(
+          input: monitor.input,
+          mode: monitor.mode,
+          outputMask: monitor.outputMask,
+          volume: monitor.volume,
+          muted: monitor.muted,
+          effects: monitor.effects,
+          chainEnabled: monitor.chainEnabled,
+        ),
+    }, consoleInputs.pairs.keys).values)
+      SessionRigMonitor(
+        input: monitor.input,
+        mode: monitor.mode,
+        outputMask: monitor.outputMask,
+        volume: monitor.volume,
+        muted: monitor.muted,
+        effects: monitor.effects,
+        chainEnabled: monitor.chainEnabled,
+      ),
+  ];
 }

@@ -52,26 +52,45 @@ CaptureCount captureCountOf(
 /// [capture]'s target in bars of [framesPerBar] frames, `0` without a target.
 /// A length within a hundredth of a bar of a whole count is that count: the
 /// tempo's rounding is not a part of a bar.
-double targetBarsOf(TakeCapture capture, double framesPerBar) {
-  final bars = capture.targetFrames / framesPerBar;
+double targetBarsOf(TakeCapture capture, double framesPerBar) =>
+    _wholeOr(capture.targetFrames / framesPerBar);
+
+double _wholeOr(double bars) {
   final whole = bars.roundToDouble();
   return whole > 0 && (bars - whole).abs() < 0.01 ? whole : bars;
 }
 
-/// A take as blocks: how many bars it draws, and how many of them are full
-/// (`2.5` is two full blocks and half the third).
-typedef TakeBlocks = ({int bars, double filled});
+/// A take as blocks: how many bars it draws, where in them its audio begins,
+/// and how many bars it fills from there (`2.5` from `0` is two full blocks
+/// and half the third). A take pressed inside a loop begins there and wraps
+/// round to its first block.
+typedef TakeBlocks = ({int bars, double from, double filled});
 
 /// [capture]'s blocks, one for each bar [captureCountOf] counts with the same
 /// arguments: the bars so far with the last one filling, the target's bars
 /// filling to its end, or the estimated bars, all full. A take whose bars
 /// nothing counts is one block: full, or filling toward its target.
+///
+/// A take over a running loop draws the bars of the loops it has reached and
+/// fills them where it plays, so its blocks line up with the blocks of the
+/// loops beside it, and with its own once it is recorded (SEG-247).
 TakeBlocks takeBlocksOf(
   TakeCapture capture, {
   required double? framesPerBar,
   required int sampleRate,
   double? estimateFramesPerBar,
 }) {
+  final span = capture.spanFrames;
+  if (span > 0) {
+    final bars = framesPerBar != null && framesPerBar > 0
+        ? math.max(_wholeOr(span / framesPerBar).ceil(), 1)
+        : 1;
+    return (
+      bars: bars,
+      from: (capture.placeFrames - capture.frames) % span / span * bars,
+      filled: math.min<double>(capture.frames / span, 1) * bars,
+    );
+  }
   final count = captureCountOf(
     capture,
     framesPerBar: framesPerBar,
@@ -80,7 +99,7 @@ TakeBlocks takeBlocksOf(
   );
   if (count.bar > 0) {
     final soFar = capture.frames / framesPerBar!;
-    if (count.ofBars == 0) return (bars: count.bar, filled: soFar);
+    if (count.ofBars == 0) return (bars: count.bar, from: 0, filled: soFar);
     // The last block fills to the target's end, also when the target ends
     // inside a bar.
     final target = targetBarsOf(capture, framesPerBar);
@@ -88,12 +107,20 @@ TakeBlocks takeBlocksOf(
     final filled = soFar <= before
         ? soFar
         : before + math.min<double>(1, (soFar - before) / (target - before));
-    return (bars: count.ofBars, filled: filled);
+    return (bars: count.ofBars, from: 0, filled: filled);
   }
   if (count.approxBars > 0) {
-    return (bars: count.approxBars, filled: count.approxBars.toDouble());
+    return (
+      bars: count.approxBars,
+      from: 0,
+      filled: count.approxBars.toDouble(),
+    );
   }
-  return (bars: 1, filled: capture.targetFrames > 0 ? capture.progress : 1);
+  return (
+    bars: 1,
+    from: 0,
+    filled: capture.targetFrames > 0 ? capture.progress : 1,
+  );
 }
 
 /// One bar in frames at the beat analysis's estimate [bpm] (#1936), in

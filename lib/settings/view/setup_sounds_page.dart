@@ -84,11 +84,11 @@ class _SetupSoundsPageState extends State<SetupSoundsPage> {
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): back},
       child: Scaffold(
-        backgroundColor: StagePalette.ground,
+        backgroundColor: context.stagePalette.ground,
         body: DefaultTextStyle.merge(
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -187,9 +187,9 @@ class _SoundsHeader extends StatelessWidget {
       height: SetupFrame.bandHeight,
       // The back button's 64 square is centred on the board's 32 arrow.
       padding: const EdgeInsets.only(left: 28 - 16, right: 24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: StagePalette.bandRule, width: 2),
+          bottom: BorderSide(color: context.stagePalette.bandRule, width: 2),
         ),
       ),
       child: Row(
@@ -209,8 +209,8 @@ class _SoundsHeader extends StatelessWidget {
           const SizedBox(width: 28 - 16),
           AppText(
             l10n.setupSoundsTitle,
-            style: const TextStyle(
-              color: StagePalette.ink,
+            style: TextStyle(
+              color: context.stagePalette.ink,
               fontSize: 38,
               fontWeight: FontWeight.w700,
             ),
@@ -221,8 +221,8 @@ class _SoundsHeader extends StatelessWidget {
                 ? const SizedBox.shrink()
                 : SoundLine(
                     [l10n.setupSoundsHint],
-                    style: const TextStyle(
-                      color: StagePalette.muted,
+                    style: TextStyle(
+                      color: context.stagePalette.muted,
                       fontSize: 22,
                     ),
                   ),
@@ -260,8 +260,8 @@ class _NoSounds extends StatelessWidget {
               l10n.setupSoundsEmpty,
               key: const Key('sounds_empty'),
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: StagePalette.muted,
+              style: TextStyle(
+                color: context.stagePalette.muted,
                 fontSize: 28,
                 height: 1.4,
               ),
@@ -297,9 +297,9 @@ class _SoundCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
         decoration: BoxDecoration(
-          color: StagePalette.surface,
+          color: context.stagePalette.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: StagePalette.tileEdge, width: 2),
+          border: Border.all(color: context.stagePalette.tileEdge, width: 2),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -324,8 +324,8 @@ class _SoundCard extends StatelessWidget {
                   [preset.name],
                   minSize: 24,
                   maxLines: 2,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 30,
                     fontWeight: FontWeight.w700,
                     height: 1.1,
@@ -333,8 +333,8 @@ class _SoundCard extends StatelessWidget {
                 ),
                 SoundLine(
                   soundNameOptions(l10n, names),
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 22,
                     height: 1.1,
                   ),

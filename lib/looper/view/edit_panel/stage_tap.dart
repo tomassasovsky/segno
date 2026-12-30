@@ -73,7 +73,7 @@ class _StageTapState extends State<StageTap> {
                         curve: Curves.easeOut,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: StagePalette.rowPressed,
+                            color: context.stagePalette.rowPressed,
                             borderRadius: BorderRadius.circular(
                               widget.borderRadius,
                             ),

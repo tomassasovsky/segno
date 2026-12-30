@@ -19,7 +19,8 @@ enum EngineResult {
   /// insert is rejected with no partial slot created.
   unsupported,
 
-  /// A requested allocation would exceed engine capacity.
+  /// A requested allocation, or a loop at a requested tempo, would exceed
+  /// engine capacity.
   capacity,
 
   /// Recovering history would violate the current looper mode's loop lengths.
@@ -53,7 +54,14 @@ enum EngineResult {
 
   /// A reopen that keeps material would have cleared the recorded loops:
   /// nothing was cleared and the device is closed again.
-  wouldClear;
+  wouldClear,
+
+  /// A tempo edit while an external MIDI clock owns the tempo.
+  externalClock,
+
+  /// A change of the clock source while a track records, overdubs or is
+  /// armed, or a count-in runs.
+  syncLocked;
 
   /// Whether this result represents success.
   bool get isOk => this == EngineResult.ok;

@@ -16,6 +16,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/standard_palettes.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -82,7 +83,9 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          theme: ThemeData(extensions: const [SurfaceTheme.dark]),
+          theme: ThemeData(
+            extensions: const [...standardPalettes, SurfaceTheme.dark],
+          ),
           home: const OutputSetupPage(),
         ),
       ),

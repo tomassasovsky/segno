@@ -14,6 +14,10 @@ Tracking: [#1513](https://github.com/tomassasovsky/segno/issues/1513),
 the integration trunk (`claude/segno-integration`, `14a45f3e0`). Every
 `file:line` below is on that commit.
 
+> **2026-12-24 (SEG-279):** RC20 starts with no effects. Bass Octave 1 played
+> everything recorded there an octave down, and no source puts an octave on
+> that track. The rest of the mapping stands.
+
 This is a plan. Merging it approves the direction; the build follows under
 #1513 once the owner has answered the questions in section 7 (each has a
 recommendation, which the build takes if the owner merges without answering).

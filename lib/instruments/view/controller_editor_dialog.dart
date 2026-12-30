@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
@@ -24,7 +25,7 @@ import 'package:segno/theme/theme.dart';
 /// (board `InstrMidiInput`) or the computer keys (`InstrKeys`), with the
 /// notes editor of one key or pad (`InstrKeyEdit`), or the notes the pedals
 /// play (`InstrPedalNotes`, that editor without a key). Dismissing the popup
-/// is Cancel; Back on a nested page goes back one page.
+/// is Back, which goes back one page and asks about its edits first.
 Future<void> showControllerEditor(
   BuildContext context, {
   required String instrumentId,
@@ -36,7 +37,7 @@ Future<void> showControllerEditor(
   return showSystemSheet<void>(
     context,
     underBand: true,
-    scrim: StagePalette.popupPageScrim,
+    scrim: context.stagePalette.popupPageScrim,
     builder: (_) => BlocProvider.value(
       value: notices,
       child: BlocProvider(
@@ -73,6 +74,40 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
     super.dispose();
   }
 
+  /// Leaves the page in view by Back or a tap outside: at once when nothing
+  /// changed on it, else as the leave sheet is answered. A nested page's
+  /// edits go into the popup's draft, so it asks to apply them.
+  Future<void> _leavePage(ControllerEditorCubit cubit) async {
+    final state = cubit.state;
+    if (!state.changed) return cubit.back();
+    // What is asked about stays as the player last saw it.
+    cubit.stopLearn();
+    final nested = state.page != state.sheet;
+    final choice = await showLeaveSheet(
+      context,
+      canSave: state.canKeepPage,
+      applies: nested,
+    );
+    if (!mounted) return;
+    if (choice == LeaveChoice.save && !cubit.state.canKeepPage) return;
+    switch (choice) {
+      case LeaveChoice.save:
+        switch (state.page) {
+          case ControllerPage.main:
+            await cubit.done();
+          case ControllerPage.remaps:
+            cubit.keepRemaps();
+          case ControllerPage.mapping:
+            cubit.keepMapping();
+        }
+      case LeaveChoice.discard when nested:
+        cubit.back();
+      case LeaveChoice.discard:
+        Navigator.of(context).pop();
+      case null:
+    }
+  }
+
   static bool _learningKey(ControllerEditorState state) =>
       state.kind == ControllerKind.keys &&
       state.editor?.learning == MappingLearn.source;
@@ -90,13 +125,19 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
           listenWhen: (a, b) => !a.dropped && b.dropped,
           listener: (context, _) {
+            // Already closing: there is nothing left to close or to say.
+            final popup = ModalRoute.of(context);
+            if (popup == null || !popup.isActive) return;
             context.read<NoticesCubit>().show(
               Notice(
                 id: AppNoticeId.instruments,
                 title: (l10n) => l10n.instrumentsEditorClosed,
               ),
             );
-            Navigator.of(context).pop();
+            // The question about its edits closes with it.
+            Navigator.of(context)
+              ..popUntil((route) => route == popup)
+              ..pop();
           },
         ),
         BlocListener<ControllerEditorCubit, ControllerEditorState>(
@@ -116,9 +157,9 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
       child: PopScope(
         // While Done's write runs, neither Back nor the barrier closes the
         // popup: the write would land after a close that reads as Cancel.
-        canPop: state.page == state.sheet && !state.saving,
+        canPop: state.page == state.sheet && !state.saving && !state.changed,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !cubit.state.saving) cubit.back();
+          if (!didPop && !cubit.state.saving) unawaited(_leavePage(cubit));
         },
         child: Focus(
           focusNode: _learning,
@@ -220,13 +261,13 @@ class _PopupBox extends StatelessWidget {
       height: kind == ControllerKind.buttons ? _notesHeight : _height,
       padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
       decoration: BoxDecoration(
-        color: StagePalette.panel,
+        color: context.stagePalette.panel,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: StagePalette.edge, width: 2),
-        boxShadow: const [
+        border: Border.all(color: context.stagePalette.edge, width: 2),
+        boxShadow: [
           BoxShadow(
-            color: StagePalette.popupPageShadow,
-            offset: Offset(0, 30),
+            color: context.stagePalette.popupPageShadow,
+            offset: const Offset(0, 30),
             blurRadius: 80,
           ),
         ],
@@ -256,7 +297,7 @@ class _PopupTitle extends StatelessWidget {
       if (help case final help?)
         _Line(
           height: 34,
-          child: BoardText(help, size: 24, color: StagePalette.muted),
+          child: BoardText(help, size: 24, color: context.stagePalette.muted),
         ),
     ],
   );
@@ -311,7 +352,7 @@ class MidiInputPage extends StatelessWidget {
                   child: BoardText(
                     l10n.instrumentsNoDevice,
                     size: 24,
-                    color: StagePalette.muted,
+                    color: context.stagePalette.muted,
                   ),
                 )
               : _Devices(ports: state.ports, chosen: midi.deviceId),
@@ -368,12 +409,12 @@ class MidiInputPage extends StatelessWidget {
           cells: 54,
           gap: 3,
           height: 44,
-          off: StagePalette.tileEdge,
+          off: context.stagePalette.tileEdge,
         ),
         const SizedBox(height: 28),
-        const SizedBox(
+        SizedBox(
           height: 2,
-          child: ColoredBox(color: StagePalette.divider),
+          child: ColoredBox(color: context.stagePalette.divider),
         ),
         BoardLinkRow(
           key: const Key('instruments_midi_remapping'),
@@ -401,7 +442,7 @@ class MidiInputPage extends StatelessWidget {
                       l10n.instrumentsLayeredWith(state.layered.join(', ')),
                       key: const Key('instruments_midi_layer_hint'),
                       size: 22,
-                      color: StagePalette.muted,
+                      color: context.stagePalette.muted,
                       maxLines: 2,
                     ),
             ),
@@ -652,16 +693,20 @@ class _StepButtonState extends State<_StepButton> {
         height: 72,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: pressed ? StagePalette.buttonPressed : StagePalette.sheet,
+          color: pressed
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.sheet,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: pressed ? StagePalette.edgePressed : StagePalette.edge,
+            color: pressed
+                ? context.stagePalette.edgePressed
+                : context.stagePalette.edge,
             width: 2,
           ),
         ),
         child: BoardGlyphView(
           glyph: widget.glyph,
-          color: StagePalette.ink,
+          color: context.stagePalette.ink,
           size: 28,
           stroke: 2.8,
         ),
@@ -704,7 +749,7 @@ class MappingListPage extends StatelessWidget {
                   child: BoardText(
                     l10n.instrumentsNoMappings,
                     size: 24,
-                    color: StagePalette.muted,
+                    color: context.stagePalette.muted,
                   ),
                 )
               : SheetScrollFade(
@@ -830,18 +875,20 @@ class _MappingTile extends StatelessWidget {
         curve: Curves.easeOut,
         padding: const EdgeInsets.symmetric(horizontal: 18),
         decoration: BoxDecoration(
-          color: pressed ? StagePalette.buttonPressed : StagePalette.sheet,
+          color: pressed
+              ? context.stagePalette.buttonPressed
+              : context.stagePalette.sheet,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: StagePalette.tileEdge, width: 2),
+          border: Border.all(color: context.stagePalette.tileEdge, width: 2),
         ),
         child: Row(
           children: [
             _KeyCap(cap),
             const SizedBox(width: 18),
             Expanded(child: _FittedNotes(names)),
-            const BoardGlyphView(
+            BoardGlyphView(
               glyph: BoardGlyph.chevron,
-              color: StagePalette.dim,
+              color: context.stagePalette.dim,
               size: 26,
               stroke: 2.6,
             ),
@@ -913,13 +960,13 @@ class _KeyCap extends StatelessWidget {
     height: 64,
     padding: const EdgeInsets.symmetric(horizontal: 8),
     decoration: BoxDecoration(
-      color: StagePalette.toast,
+      color: context.stagePalette.toast,
       borderRadius: BorderRadius.circular(12),
-      border: const Border(
-        top: BorderSide(color: StagePalette.numberEdge, width: 2),
-        left: BorderSide(color: StagePalette.numberEdge, width: 2),
-        right: BorderSide(color: StagePalette.numberEdge, width: 2),
-        bottom: BorderSide(color: StagePalette.numberEdge, width: 5),
+      border: Border(
+        top: BorderSide(color: context.stagePalette.numberEdge, width: 2),
+        left: BorderSide(color: context.stagePalette.numberEdge, width: 2),
+        right: BorderSide(color: context.stagePalette.numberEdge, width: 2),
+        bottom: BorderSide(color: context.stagePalette.numberEdge, width: 5),
       ),
     ),
     child: Center(
@@ -993,7 +1040,7 @@ class NotesEditorPage extends StatelessWidget {
                     : l10n.instrumentsNotesToPlay,
                 key: const Key('instruments_mapping_hint'),
                 size: 24,
-                color: StagePalette.muted,
+                color: context.stagePalette.muted,
                 maxLines: 2,
               ),
             ),
@@ -1032,7 +1079,7 @@ class NotesEditorPage extends StatelessWidget {
               BoardButton(
                 key: const Key('instruments_mapping_remove'),
                 label: l10n.instrumentsRemoveKey,
-                ink: StagePalette.remove,
+                ink: context.stagePalette.remove,
                 onTap: cubit.removeMapping,
               ),
             const Spacer(),
@@ -1110,7 +1157,9 @@ class _SourceRow extends StatelessWidget {
                     message,
                     key: const Key('instruments_mapping_message'),
                     size: 24,
-                    color: warns ? StagePalette.amber : StagePalette.muted,
+                    color: warns
+                        ? context.stagePalette.amber
+                        : context.stagePalette.muted,
                     maxLines: 2,
                   ),
                 ),
@@ -1162,7 +1211,9 @@ class _NoteChips extends StatelessWidget {
                   height: 64,
                   padding: const EdgeInsets.symmetric(horizontal: 22),
                   decoration: BoxDecoration(
-                    color: pressed ? StagePalette.edge : StagePalette.tag,
+                    color: pressed
+                        ? context.stagePalette.edge
+                        : context.stagePalette.tag,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Center(

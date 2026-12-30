@@ -11,15 +11,20 @@ import 'package:segno_engine/segno_engine.dart'
         GridDivision,
         HistoryEntry,
         HistoryKind,
+        LoopQuantize,
+        LoopQuantizeNote,
         LooperMode,
+        MonitorThrough,
         PitchMode,
         RecordTiming,
+        SpeedFactor,
         TempoSource,
         TrackHistory;
 import 'package:session_repository/session_repository.dart';
 import 'package:session_repository/src/engine_contract.dart';
 import 'package:wav_codec/wav_codec.dart';
 
+import 'helpers/bundle_files.dart';
 import 'helpers/fake_session_engine.dart';
 
 void main() {
@@ -37,6 +42,42 @@ void main() {
     clearPollAttempts: 4,
     syncDirectory: (_) {},
   );
+
+  test('a save without the input and output settings writes the takes and '
+      'keeps the settings its file has', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    final repository = repoFor(engine);
+    const pans = {0: -0.5};
+    const outputs = SessionOutputSetup(level: {0: 0.5});
+    const unknown = SessionSettings(interfaceKnown: false);
+    final dir = '${tempDir.path}/kept';
+    await repository.save(
+      dir,
+      settings: const SessionSettings(inputPans: pans, outputSetup: outputs),
+    );
+
+    engine.seedTrack(1, Float32List.fromList([2, 2, 2, 2]));
+    await repository.save(dir, settings: unknown);
+    final kept = (await repository.read(dir)).session;
+    expect(kept.tracks.map((t) => t.channel), [0, 1]);
+    expect(kept.inputPans, pans);
+    expect(kept.outputSetup, outputs);
+
+    // A new file has none to keep.
+    final fresh = '${tempDir.path}/fresh';
+    await repository.save(fresh, settings: unknown);
+    final written = (await repository.read(fresh)).session;
+    expect(written.tracks, hasLength(2));
+    expect(written.inputPans, isEmpty);
+
+    // Unless it is told whose to take.
+    final copy = '${tempDir.path}/copy';
+    await repository.save(copy, settings: unknown, setupOf: dir);
+    final copied = (await repository.read(copy)).session;
+    expect(copied.inputPans, pans);
+    expect(copied.outputSetup, outputs);
+  });
 
   test(
     'read rejects newer, too old and missing schema before inspecting stems',
@@ -106,8 +147,9 @@ void main() {
         .save(dir, settings: const SessionSettings());
 
     expect(File('$dir/${Session.manifestName}').existsSync(), isTrue);
-    expect(File('$dir/track0_lane0_L0.wav').existsSync(), isTrue);
-    expect(File('$dir/track1_lane0_L0.wav').existsSync(), isTrue);
+    expect(File(layerPath(dir)!).existsSync(), isTrue);
+    expect(File(layerPath(dir, track: 1)!).existsSync(), isTrue);
+    expect(audioFiles(dir), hasLength(2));
     expect(File('$dir/${SessionRepository.mixdownName}').existsSync(), isTrue);
     expect(session.baseLengthFrames, 4);
     expect(session.tracks, hasLength(2));
@@ -115,18 +157,14 @@ void main() {
   });
 
   test(
-    'empty-track gain, pan and input setup survive a session save and read',
+    'empty-track gain, pan and input pans survive a session save and read',
     () async {
       final engine = FakeSessionEngine();
       final directory = '${tempDir.path}/empty-mix';
       const settings = SessionSettings(
         trackLevels: {7: .65},
         trackPans: {7: 0.75},
-        inputSetup: SessionInputSetup(
-          trimDb: {0: -6},
-          pan: {1: -0.5},
-          pairs: {2: 0.25},
-        ),
+        inputPans: {1: -0.5},
       );
 
       final saved = await repoFor(engine).save(directory, settings: settings);
@@ -135,9 +173,7 @@ void main() {
       expect(loaded.tracks, isEmpty);
       expect(loaded.trackLevels, {7: .65});
       expect(loaded.trackPans, {7: 0.75});
-      expect(loaded.inputSetup.trimDb, {0: -6});
-      expect(loaded.inputSetup.pan, {1: -0.5});
-      expect(loaded.inputSetup.pairs, {2: 0.25});
+      expect(loaded.inputPans, {1: -0.5});
     },
   );
 
@@ -166,7 +202,7 @@ void main() {
       final presets = {0: 4};
       final pans = {6: -0.6};
       final gains = {6: .7};
-      final trims = {2: 3.0};
+      final inputPans = {2: 0.3};
       final dir = '${tempDir.path}/detached';
       final pending = repoFor(engine).save(
         dir,
@@ -177,7 +213,7 @@ void main() {
           trackLengthPresetOverrides: presets,
           trackPans: pans,
           trackLevels: gains,
-          inputSetup: SessionInputSetup(trimDb: trims),
+          inputPans: inputPans,
         ),
       );
       // The save is waiting for the in-flight layer; these edits belong to the
@@ -189,7 +225,7 @@ void main() {
       presets[0] = 8;
       pans[6] = 0.4;
       gains[6] = 1.2;
-      trims.clear();
+      inputPans.clear();
       final saved = await pending;
       final read = (await repoFor(engine).read(dir)).session;
       for (final session in [saved, read]) {
@@ -199,7 +235,7 @@ void main() {
         expect(session.trackLengthPresetOverrides, {0: 4});
         expect(session.trackLevels, {6: .7});
         expect(session.trackPans, {6: -0.6});
-        expect(session.inputSetup.trimDb, {2: 3});
+        expect(session.inputPans, {2: 0.3});
       }
       expect(
         () => saved.trackOneShotOverrides[0] = true,
@@ -265,6 +301,9 @@ void main() {
       ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
       ..layerInFlightPolls = 1;
     final values = <String, double>{'Filter_Frequency': 440};
+    final drive = <String, double>{'PreDrive': 6};
+    final root = <String, double>{'RootKey': 60};
+    final sends = <double>[0.5];
     final pending = repoFor(engine).save(
       '${tempDir.path}/device',
       settings: SessionSettings(
@@ -278,6 +317,28 @@ void main() {
                 device: 'Drift',
                 preset: 'Bass One',
                 values: values,
+                zones: [SessionSampleZone(place: 'Click.wav', values: root)],
+                effects: [
+                  SessionSoundEffect(device: 'Saturator', values: drive),
+                ],
+                chains: [
+                  SessionSoundChain(
+                    sound: SessionAbletonSound(
+                      device: 'Drift',
+                      preset: 'Kick',
+                      values: values,
+                    ),
+                    sends: sends,
+                  ),
+                ],
+                returns: [
+                  SessionSoundReturn(
+                    effects: [
+                      SessionSoundEffect(device: 'Saturator', values: drive),
+                    ],
+                    sends: sends,
+                  ),
+                ],
               ),
               midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
               keys: const SessionComputerKeys(enabled: false, mappings: []),
@@ -288,10 +349,31 @@ void main() {
       ),
     );
     values['Filter_Frequency'] = 880;
+    drive['PreDrive'] = 12;
+    root['RootKey'] = 48;
+    sends[0] = 1;
     final saved = (await pending).instruments.definitions.single;
     final sound = saved.sound as SessionAbletonSound;
     expect(sound.values, {'Filter_Frequency': 440});
+    expect(sound.zones.single.values, {'RootKey': 60});
+    expect(sound.effects.single.values, {'PreDrive': 6});
+    expect(sound.chains.single.sound.values, {'Filter_Frequency': 440});
+    expect(sound.chains.single.sends, [0.5]);
+    expect(sound.returns.single.effects.single.values, {'PreDrive': 6});
+    expect(sound.returns.single.sends, [0.5]);
     expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
+  });
+
+  test('a tempo the external clock set is saved as manual', () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+      ..tempoBpm = 124
+      ..tempoSource = le.TempoSource.external;
+    final dir = '${tempDir.path}/clocked';
+    await repoFor(engine).save(dir, settings: const SessionSettings());
+    final read = (await repoFor(engine).read(dir)).session;
+    expect(read.tempoBpm, 124);
+    expect(read.tempoSource, TempoSource.manual);
   });
 
   test(
@@ -828,6 +910,12 @@ void main() {
           trackFollowTempoOverrides: {0: true},
           defaultPitchMode: PitchMode.followsSpeed,
           trackPitchModeOverrides: {1: PitchMode.unchanged},
+          defaultLoopQuantize: LoopQuantize(LoopQuantizeNote.eighth),
+          trackLoopQuantizeOverrides: {1: LoopQuantize.off},
+          trackMonitorThrough: {
+            0: MonitorThrough.armed,
+            1: MonitorThrough.recording,
+          },
         ),
       );
       final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
@@ -839,6 +927,45 @@ void main() {
       expect(session.trackFollowTempoOverrides, {0: true});
       expect(session.defaultPitchMode, PitchMode.followsSpeed);
       expect(session.trackPitchModeOverrides, {1: PitchMode.unchanged});
+      expect(
+        session.defaultLoopQuantize,
+        const LoopQuantize(LoopQuantizeNote.eighth),
+      );
+      expect(session.trackLoopQuantizeOverrides, {1: LoopQuantize.off});
+      expect(session.trackMonitorThrough, {
+        0: MonitorThrough.armed,
+        1: MonitorThrough.recording,
+      });
+    });
+
+    test('a save keeps the speed, the bypasses and each pitch the player set, '
+        'not the one the Transpose bypass plays', () async {
+      final source = FakeSessionEngine()
+        ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+        ..seedTrack(1, Float32List.fromList([2, 2, 2, 2]))
+        ..speed = le.SpeedFactor.half
+        ..transposeBypass = true
+        ..loopQuantizeBypass = true
+        ..seedTranspose(1, -5);
+      final dir = '${tempDir.path}/s';
+      await repoFor(source).save(dir, settings: const SessionSettings());
+      final session = (await repoFor(FakeSessionEngine()).read(dir)).session;
+      expect(session.speed, SpeedFactor.half);
+      expect(session.transposeBypass, isTrue);
+      expect(session.loopQuantizeBypass, isTrue);
+      expect(session.tracks.map((t) => t.transposeSemitones), [0, -5]);
+
+      // Without takes there is nothing to play at a speed or to bypass.
+      final empty = FakeSessionEngine()
+        ..speed = le.SpeedFactor.half
+        ..transposeBypass = true
+        ..loopQuantizeBypass = true;
+      final bare = '${tempDir.path}/bare';
+      await repoFor(empty).save(bare, settings: const SessionSettings());
+      final saved = (await repoFor(FakeSessionEngine()).read(bare)).session;
+      expect(saved.speed, SpeedFactor.normal);
+      expect(saved.transposeBypass, isFalse);
+      expect(saved.loopQuantizeBypass, isFalse);
     });
 
     test('a rig on its recorded master saves no pair and no spans', () async {
@@ -1010,9 +1137,7 @@ void main() {
       await repoFor(source).save(dir, settings: const SessionSettings());
 
       // One WAV per layer.
-      expect(File('$dir/track0_lane0_L0.wav').existsSync(), isTrue);
-      expect(File('$dir/track0_lane0_L1.wav').existsSync(), isTrue);
-      expect(File('$dir/track0_lane0_L2.wav').existsSync(), isTrue);
+      expect(audioFiles(dir), hasLength(3));
 
       final bundle = await repoFor(FakeSessionEngine()).read(dir);
       final lane = bundle.session.tracks.single.lanes.single;
@@ -1046,23 +1171,23 @@ void main() {
         final saved = await repoFor(source)
             .save(dir, settings: const SessionSettings());
 
-        expect(saved.tracks.single.lanes.single.layers, const [
-          SessionLayer(
-            file: 'track0_lane0_L0.wav',
-            heard: 'track0_lane0_L0_heard.wav',
-          ),
-          SessionLayer(
-            file: 'track0_lane0_L1.wav',
-            heard: 'track0_lane0_L1_heard.wav',
-          ),
-          SessionLayer(file: 'track0_lane0_L2.wav'),
-        ]);
+        expect(
+          [
+            for (final layer in saved.tracks.single.lanes.single.layers)
+              ('$dir/${layer.file}', layer.heard != null),
+          ],
+          [
+            (layerPath(dir), true),
+            (layerPath(dir, layer: 1), true),
+            (layerPath(dir, layer: 2), false),
+          ],
+        );
+        expect(audioFiles(dir), hasLength(5));
         final wav = WavCodec.decodeFloat32(
-          File('$dir/track0_lane0_L1_heard.wav').readAsBytesSync(),
+          File(layerPath(dir, layer: 1, heard: true)!).readAsBytesSync(),
         );
         expect(wav.channels, 2);
         expect(wav.samples, heard1);
-        expect(File('$dir/track0_lane0_L2_heard.wav').existsSync(), isFalse);
 
         final bundle = await repoFor(FakeSessionEngine()).read(dir);
         expect(bundle.laneStems[(0, 0)], [undo0, live, redo0]);
@@ -1095,12 +1220,13 @@ void main() {
       final dir = '${tempDir.path}/prune';
       final repository = repoFor(engine);
       await repository.save(dir, settings: const SessionSettings());
-      expect(File('$dir/track0_lane0_L0_heard.wav').existsSync(), isTrue);
+      final heard = File(layerPath(dir, heard: true)!);
+      expect(heard.existsSync(), isTrue);
 
       engine.seedHeard(0, 0, const []);
       await repository.save(dir, settings: const SessionSettings());
-      expect(File('$dir/track0_lane0_L0_heard.wav').existsSync(), isFalse);
-      expect(File('$dir/track0_lane0_L0.wav').existsSync(), isTrue);
+      expect(heard.existsSync(), isFalse);
+      expect(File(layerPath(dir)!).existsSync(), isTrue);
     });
 
     for (final (name, bad) in [
@@ -1113,13 +1239,14 @@ void main() {
           ..seedHeard(0, 0, [stereo(4, .5, .5)]);
         final dir = '${tempDir.path}/corrupt';
         await repoFor(engine).save(dir, settings: const SessionSettings());
-        File('$dir/track0_lane0_L0_heard.wav').writeAsBytesSync(
+        File(layerPath(dir, heard: true)!).writeAsBytesSync(
           WavCodec.encodeFloat32(
             samples: bad,
             sampleRate: 48000,
             channels: bad.length == 4 ? 1 : 2,
           ),
         );
+        dropIdentities(dir);
 
         await expectLater(
           repoFor(FakeSessionEngine()).read(dir),
@@ -1154,8 +1281,7 @@ void main() {
     await repoFor(source).save(dir, settings: const SessionSettings());
 
     // Three images for three entries plus live: the marker takes none.
-    expect(File('$dir/track0_lane0_L2.wav').existsSync(), isTrue);
-    expect(File('$dir/track0_lane0_L3.wav').existsSync(), isFalse);
+    expect(audioFiles(dir), hasLength(3));
 
     final bundle = await repoFor(FakeSessionEngine()).read(dir);
     final lane = bundle.session.tracks.single.lanes.single;
@@ -1283,10 +1409,11 @@ void main() {
         'before anything is applied', () async {
       // An overdub beneath the live image, a Last half above it: the
       // overdub is as long as live, the edit's image its own 4 frames.
+      final overdub = Float32List.fromList([...doubled.reversed]);
       final source = FakeSessionEngine()
         ..seedLayers(
           0,
-          [doubled, doubled, half],
+          [overdub, doubled, half],
           undoDepth: 1,
           redoDepth: 1,
           history: const [
@@ -1297,14 +1424,15 @@ void main() {
       final dir = '${tempDir.path}/length_lineage';
       await repoFor(source).save(dir, settings: const SessionSettings());
       expect((await repoFor(FakeSessionEngine()).read(dir)).laneStems[(0, 0)], [
-        doubled,
+        overdub,
         doubled,
         half,
       ]);
       // The overdub rewritten at the edit's length.
-      await File('$dir/track0_lane0_L0.wav').writeAsBytes(
+      await File(layerPath(dir)!).writeAsBytes(
         WavCodec.encodeFloat32(samples: half, sampleRate: 48000, channels: 1),
       );
+      dropIdentities(dir);
       await expectLater(
         repoFor(FakeSessionEngine()).read(dir),
         throwsA(
@@ -1447,16 +1575,15 @@ void main() {
         redoDepth: 1,
       ),
     ).save(dir, settings: const SessionSettings());
-    expect(File('$dir/track0_lane0_L2.wav').existsSync(), isTrue);
+    expect(audioFiles(dir), hasLength(3));
 
     // Re-save the same bundle with a single-layer (no-history) track.
     await repoFor(
       FakeSessionEngine()..seedTrack(0, Float32List.fromList([9, 9, 9, 9])),
     ).save(dir, settings: const SessionSettings());
 
-    expect(File('$dir/track0_lane0_L0.wav').existsSync(), isTrue);
-    expect(File('$dir/track0_lane0_L1.wav').existsSync(), isFalse);
-    expect(File('$dir/track0_lane0_L2.wav').existsSync(), isFalse);
+    expect(File(layerPath(dir)!).existsSync(), isTrue);
+    expect(audioFiles(dir), hasLength(1));
   });
 
   /// A repository rooted at `<tempDir>/sessions`, the layout the catalog
@@ -1506,10 +1633,10 @@ void main() {
     expect(saved.trackLevels, {0: .5});
     expect(saved.tracks.single.lanes.map((lane) => lane.volume), [.25, 1.5]);
     final original0 = WavCodec.decodeFloat32(
-      File('$directory/track0_lane0_L0.wav').readAsBytesSync(),
+      File(layerPath(directory)!).readAsBytesSync(),
     );
     final original1 = WavCodec.decodeFloat32(
-      File('$directory/track0_lane1_L0.wav').readAsBytesSync(),
+      File(layerPath(directory, lane: 1)!).readAsBytesSync(),
     );
     expect(original0.samples, everyElement(closeTo(.2, 1e-6)));
     expect(original1.samples, everyElement(closeTo(.1, 1e-6)));
@@ -1833,7 +1960,7 @@ void main() {
       expect(names, {'track0_lane0_L0.wav', 'track1_lane0_L0.wav'});
       expect(
         File('$out/track0_lane0_L0.wav').readAsBytesSync(),
-        File('$dir/track0_lane0_L1.wav').readAsBytesSync(),
+        File(layerPath(dir, layer: 1)!).readAsBytesSync(),
         reason: 'the live layer of a 1-undo lane is ordinal 1',
       );
       expect(
@@ -1951,6 +2078,44 @@ void main() {
       }
     },
   );
+
+  test('open refuses a layer that is missing or cut short', () async {
+    final dir = '${tempDir.path}/damaged-layer';
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+    await repoFor(engine).save(dir, settings: const SessionSettings());
+    final manifest = Session.fromJson(
+      jsonDecode(File('$dir/${Session.manifestName}').readAsStringSync())
+          as Map<String, dynamic>,
+    );
+    final layer = File(
+      '$dir/${manifest.tracks.single.lanes.single.layers.single.file}',
+    );
+
+    layer.writeAsBytesSync(layer.readAsBytesSync().sublist(0, 50));
+    await expectLater(
+      repoFor(engine).open(dir),
+      throwsA(
+        isA<SessionAudioDamaged>().having(
+          (e) => e.recordings,
+          'recordings',
+          hasLength(1),
+        ),
+      ),
+    );
+
+    layer.deleteSync();
+    await expectLater(
+      repoFor(engine).open(dir),
+      throwsA(
+        isA<SessionAudioDamaged>().having(
+          (e) => e.recordings,
+          'recordings',
+          hasLength(1),
+        ),
+      ),
+    );
+  });
 
   test('read throws when the bundle is missing', () async {
     final engine = FakeSessionEngine();

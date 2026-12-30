@@ -122,8 +122,8 @@ class _ShortcutTable extends StatelessWidget {
   static const double _capMinWidth = 64;
 
   /// The cap text's style.
-  static const TextStyle capStyle = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle capStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontSize: 22,
     height: 1.2,
     fontWeight: FontWeight.w700,
@@ -131,7 +131,7 @@ class _ShortcutTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style.merge(capStyle);
+    final style = DefaultTextStyle.of(context).style.merge(capStyle(context));
     final painter = TextPainter(
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
@@ -170,8 +170,8 @@ class _ShortcutTable extends StatelessWidget {
                     children: [
                       AppText(
                         title,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontSize: 24,
                           height: 1.2,
                           fontWeight: FontWeight.w700,
@@ -216,14 +216,14 @@ class _ShortcutRow extends StatelessWidget {
             height: 44,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: StagePalette.sheet,
+              color: context.stagePalette.sheet,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: StagePalette.edge, width: 2),
+              border: Border.all(color: context.stagePalette.edge, width: 2),
             ),
             child: AppText(
               row.chip,
               maxLines: 1,
-              style: _ShortcutTable.capStyle,
+              style: _ShortcutTable.capStyle(context),
             ),
           ),
           Expanded(
@@ -232,8 +232,8 @@ class _ShortcutRow extends StatelessWidget {
               child: AppText(
                 row.description,
                 key: Key('shortcutDescription_${row.id}'),
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 24,
                   height: 1.3,
                 ),

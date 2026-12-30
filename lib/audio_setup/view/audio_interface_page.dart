@@ -41,6 +41,7 @@ class _AudioInterfacePageState extends State<AudioInterfacePage> {
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
+      l10n,
       state,
       playbackId: shown.playbackDeviceId,
       captureId: shown.captureDeviceId,
@@ -101,7 +102,7 @@ class _AudioInterfacePageState extends State<AudioInterfacePage> {
                   Expanded(
                     child: Text(
                       l10n.audioChooseFoot,
-                      style: SetupText.help.copyWith(fontSize: 21),
+                      style: SetupText.help(context).copyWith(fontSize: 21),
                     ),
                   ),
                   const SizedBox(width: 24),

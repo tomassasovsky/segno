@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 void main() {
   group('ControlValueTarget canonical strings', () {
@@ -263,16 +264,37 @@ void main() {
         (-1, 500),
         (2, 30000),
       ]) {
-        expect(defaults.toDomain(travel), milliseconds);
+        expect(defaults.toDomain(travel, FadeUnit.seconds), milliseconds);
       }
       // Nearest half second: 0.4 of 59 intervals is 23.6, so 24 steps.
-      expect(defaults.toDomain(0.4), 12500);
-      expect(defaults.fromDomain(500), 0);
-      expect(defaults.fromDomain(4000), 7 / 59);
-      expect(defaults.fromDomain(30000), 1);
-      expect(defaults.relativeStep, 1 / 59);
-      expect(() => defaults.toDomain(double.nan), throwsArgumentError);
-      expect(() => defaults.toDomain(double.infinity), throwsArgumentError);
+      expect(defaults.toDomain(0.4, FadeUnit.seconds), 12500);
+      expect(defaults.fromDomain(500, FadeUnit.seconds), 0);
+      expect(defaults.fromDomain(4000, FadeUnit.seconds), 7 / 59);
+      expect(defaults.fromDomain(30000, FadeUnit.seconds), 1);
+      expect(defaults.relativeStepIn(FadeUnit.seconds), 1 / 59);
+      expect(
+        () => defaults.toDomain(double.nan, FadeUnit.seconds),
+        throwsArgumentError,
+      );
+      expect(
+        () => defaults.toDomain(double.infinity, FadeUnit.seconds),
+        throwsArgumentError,
+      );
+      // The same travel in Loops is one of six times.
+      for (final (travel, passes) in <(double, double)>[
+        (0, 0.25),
+        (0.2, 0.5),
+        (0.4, 1),
+        (0.45, 1),
+        (0.6, 2),
+        (0.8, 4),
+        (1, 8),
+      ]) {
+        expect(defaults.toDomain(travel, FadeUnit.loops), passes);
+      }
+      expect(defaults.fromDomain(1, FadeUnit.loops), 0.4);
+      expect(defaults.coerceIn(0.45, FadeUnit.loops), 0.4);
+      expect(defaults.relativeStepIn(FadeUnit.loops), 1 / 5);
       for (final malformed in [
         '{"ctl":"fadeSeconds","index":0}',
         '{"ctl":"trackFadeSeconds"}',

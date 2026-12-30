@@ -55,20 +55,22 @@ void main() {
     );
   });
 
-  test('adding Rhythm Atmos plays it at +10.6 dB', () {
-    final preset = _rhythmAtmos();
-    final entries = asRack(fxRackEntries(preset));
+  test('adding Rhythm Atmos plays it at +10.6 dB, by its Volume pedal', () {
+    final entries = asRack(fxRackEntries(_rhythmAtmos()));
 
     expect(repo.setTrackEffects(channel: 0, effects: entries), EngineResult.ok);
 
-    final level = fxChainGroups(repo.trackEffects(0)).single.channels.level;
-    expect(fxRackLevelDb(level), 10.6);
+    final slots = engine.fxRecipes[(FxOwner.track, 0, 0)]!.slots;
+    // Its seven Looper X pedals behind segno's High-pass gate (#1644), then
+    // its Volume.
+    expect(slots, hasLength(9));
+    final volume = repo.trackEffects(0).last as BuiltInEffect;
+    expect(volume.type, TrackEffectType.volume);
     expect(
-      engine.fxRecipes[(FxOwner.track, 0, 0)]!.slots.last.channels.level,
-      closeTo(level, 1e-6),
+      volume.type.params.single.valueAt(volume.params.first),
+      closeTo(10.6, 1e-3),
     );
-    // Its seven Looper X pedals behind segno's High-pass gate (#1644).
-    expect(engine.fxRecipes[(FxOwner.track, 0, 0)]!.slots, hasLength(8));
+    expect(slots.map((s) => s.channels.level), everyElement(1));
   });
 
   test("the recipe marks each rack's first and last entry, so the engine "
@@ -94,9 +96,6 @@ void main() {
       FxRackEdge.last,
       FxRackEdge.only,
     ]);
-    // The rack level rides the last entry, which the engine now applies after
-    // that entry even though its module is one the engine cannot build.
-    expect(slots[rack.length].channels.level, closeTo(3.388, 1e-3));
   });
 
   test('each recipe slot carries its entry identity, so a publish that '
@@ -147,6 +146,7 @@ void main() {
         'Ambience': FxRackPath.amb,
         'Compressor': FxRackPath.none,
         'Parametric EQ': FxRackPath.none,
+        'Volume': FxRackPath.none,
       },
     );
   });

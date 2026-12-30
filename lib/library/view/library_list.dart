@@ -38,8 +38,10 @@ class LibraryListFrame extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: width,
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-    decoration: const BoxDecoration(
-      border: Border(right: BorderSide(color: StagePalette.bandRule, width: 2)),
+    decoration: BoxDecoration(
+      border: Border(
+        right: BorderSide(color: context.stagePalette.bandRule, width: 2),
+      ),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,8 +95,8 @@ class LibraryListHeadings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
-      color: LibraryPalette.label,
+    final style = TextStyle(
+      color: context.libraryPalette.label,
       fontSize: 18,
       fontWeight: FontWeight.w700,
       height: 1.2,
@@ -165,12 +167,14 @@ class LibraryListRow extends StatelessWidget {
           curve: Curves.easeOut,
           height: 84,
           decoration: BoxDecoration(
-            color: selected ? LibraryPalette.selectedFill : StagePalette.sheet,
+            color: selected
+                ? context.libraryPalette.selectedFill
+                : context.stagePalette.sheet,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected
-                  ? LibraryPalette.selectedEdge
-                  : StagePalette.bandRule,
+                  ? context.libraryPalette.selectedEdge
+                  : context.stagePalette.bandRule,
               width: 2,
             ),
           ),
@@ -183,8 +187,8 @@ class LibraryListRow extends StatelessWidget {
                     key: const Key('library_row_name'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
+                    style: TextStyle(
+                      color: context.stagePalette.ink,
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
                       height: 1.2,
@@ -218,14 +222,14 @@ class LibraryTagChip extends StatelessWidget {
     key: const Key('library_row_tag'),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: LibraryPalette.chipEdge, width: 2),
+      border: Border.all(color: context.libraryPalette.chipEdge, width: 2),
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: AppText(
         text,
-        style: const TextStyle(
-          color: LibraryPalette.figure,
+        style: TextStyle(
+          color: context.libraryPalette.figure,
           fontSize: 16,
           fontWeight: FontWeight.w800,
           height: 1.2,
@@ -249,11 +253,11 @@ class LibraryFigure extends StatelessWidget {
   Widget build(BuildContext context) => AppText(
     text,
     maxLines: 1,
-    style: const TextStyle(
-      color: LibraryPalette.figure,
+    style: TextStyle(
+      color: context.libraryPalette.figure,
       fontSize: 24,
       height: 1.2,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     ),
   );
 }
@@ -271,8 +275,8 @@ class LibraryWhen extends StatelessWidget {
     text,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(
-      color: StagePalette.muted,
+    style: TextStyle(
+      color: context.stagePalette.muted,
       fontSize: 24,
       height: 1.2,
     ),
@@ -297,8 +301,8 @@ class LibraryListNotice extends StatelessWidget {
     child: AppText(
       text,
       key: textKey,
-      style: const TextStyle(
-        color: StagePalette.muted,
+      style: TextStyle(
+        color: context.stagePalette.muted,
         fontSize: 22,
         height: 1.2,
       ),
@@ -351,10 +355,10 @@ class LibrarySearchField extends StatelessWidget {
         radius: 12,
         onActivate: () => unawaited(_edit(context)),
         child: Material(
-          color: StagePalette.sheet,
+          color: context.stagePalette.sheet,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: StagePalette.edge, width: 2),
+            side: BorderSide(color: context.stagePalette.edge, width: 2),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -367,9 +371,9 @@ class LibrarySearchField extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: [
-                    const LibraryGlyphView(
+                    LibraryGlyphView(
                       glyph: LibraryGlyph.search,
-                      color: LibraryPalette.label,
+                      color: context.libraryPalette.label,
                       size: 24,
                       stroke: 2.4,
                     ),
@@ -381,8 +385,8 @@ class LibrarySearchField extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: placeholder
-                              ? LibraryPalette.label
-                              : StagePalette.ink,
+                              ? context.libraryPalette.label
+                              : context.stagePalette.ink,
                           fontSize: 22,
                           height: 1,
                         ),
@@ -436,13 +440,15 @@ class LibraryChip extends StatelessWidget {
       radius: 12,
       onActivate: onTap,
       child: Material(
-        color: selected ? LibraryPalette.selectedFill : StagePalette.sheet,
+        color: selected
+            ? context.libraryPalette.selectedFill
+            : context.stagePalette.sheet,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
             color: selected
-                ? LibraryPalette.selectedEdge
-                : StagePalette.bandRule,
+                ? context.libraryPalette.selectedEdge
+                : context.stagePalette.bandRule,
             width: 2,
           ),
         ),
@@ -460,7 +466,9 @@ class LibraryChip extends StatelessWidget {
                 child: AppText(
                   label,
                   style: TextStyle(
-                    color: selected ? StagePalette.ink : LibraryPalette.figure,
+                    color: selected
+                        ? context.stagePalette.ink
+                        : context.libraryPalette.figure,
                     fontSize: 23,
                     fontWeight: FontWeight.w700,
                     height: 1,

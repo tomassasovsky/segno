@@ -12,6 +12,7 @@ import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/backing_fixture.dart';
 import '../../helpers/helpers.dart';
@@ -142,15 +143,26 @@ void main() {
           l10n,
           const BackingLevelTarget(),
           mixerTravelFor(1),
+          fadeUnit: FadeUnit.loops,
         ),
         '0.0 dB',
       );
       expect(
-        controlValueReadout(l10n, const BackingPanTarget(), 0.5),
+        controlValueReadout(
+          l10n,
+          const BackingPanTarget(),
+          0.5,
+          fadeUnit: FadeUnit.loops,
+        ),
         l10n.routingPanCenter,
       );
       expect(
-        controlValueReadout(l10n, const ClickPanTarget(), 0),
+        controlValueReadout(
+          l10n,
+          const ClickPanTarget(),
+          0,
+          fadeUnit: FadeUnit.loops,
+        ),
         l10n.routingPanLeftAmount(100),
       );
       expect(

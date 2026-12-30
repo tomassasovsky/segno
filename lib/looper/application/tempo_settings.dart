@@ -191,12 +191,18 @@ class TempoSettings {
   /// user's tap whose target value happens to match the stale cache while
   /// the live engine holds something else. `emit` stays cheap to call
   /// unconditionally too: equal immutable state does not republish.
-  Future<void> setTempo(double bpm) async {
+  ///
+  /// A refusal comes back with nothing changed or saved:
+  /// [EngineResult.capacity] when the loops that follow the tempo would grow
+  /// past the longest loop.
+  Future<EngineResult> setTempo(double bpm) async {
     _userEditRevision++;
-    if (!_repository.setTempo(bpm).isOk) return;
+    final result = _repository.setTempo(bpm);
+    if (!result.isOk) return result;
     _emit(state.copyWith(bpm: bpm));
 
     await _settings.saveTempoBpm(bpm);
+    return result;
   }
 
   /// Clears the tempo (#1653) and persists the unset tempo, so startup does

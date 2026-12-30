@@ -9,6 +9,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/notices/notices.dart';
@@ -18,7 +19,8 @@ import 'package:segno/theme/theme.dart';
 
 /// What the band says left of the tempo (SEG-232): the bar's beats while a
 /// count-in runs (`Tempo: counting in`), the REC timer while a performance
-/// records and is saved (`Performance recording`), and the backing pill
+/// records and is saved (`Performance recording`), what is wrong with that
+/// recording, and the backing pill
 /// while a backing file is loaded (`Backing: playing on the stage`). Each
 /// comes and goes with [StageMorph]; with none of them the band has
 /// nothing here.
@@ -36,6 +38,7 @@ class StageBandStatus extends StatelessWidget {
     children: [
       StageCountInBeats(),
       StageRecTimer(),
+      StageRecWarnings(),
       Flexible(child: StageBackingPill()),
     ],
   );
@@ -85,8 +88,8 @@ class StageCountInBeats extends StatelessWidget {
                       AppText(
                         context.l10n.loopTempoCountIn.toUpperCase(),
                         maxLines: 1,
-                        style: const TextStyle(
-                          color: StagePalette.muted,
+                        style: TextStyle(
+                          color: context.stagePalette.muted,
                           fontFamily: SurfaceTheme.displayFont,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -118,10 +121,10 @@ class _Beat extends StatelessWidget {
     height: 22,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: lit ? StagePalette.ink : null,
+      color: lit ? context.stagePalette.ink : null,
       border: lit
           ? null
-          : Border.all(color: StagePanelPalette.beatEdge, width: 2),
+          : Border.all(color: context.stagePanelPalette.beatEdge, width: 2),
     ),
   );
 }
@@ -156,7 +159,11 @@ enum _RecFace {
 /// ends them at once. Nothing here delays the save.
 class StageRecTimer extends StatefulWidget {
   /// Creates a [StageRecTimer].
-  const new({super.key});
+  const new({this.short = false, super.key});
+
+  /// Whether a message needs the room: while the take has a warning the pill
+  /// leaves out `REC`, so the warning's mark takes little from the message.
+  final bool short;
 
   /// The least time from the first `SAVING` to a full pill.
   static const Duration leastSaving = Duration(milliseconds: 1200);
@@ -373,6 +380,7 @@ class _StageRecTimerState extends State<StageRecTimer>
     final l10n = context.l10n;
     // `SAVING` shows the time the take ran, which the recorder keeps.
     final time = StageRecTimer.clock(Duration(seconds: _seconds));
+    final warned = StageRecWarnings._of(context) != StageRecWarnings._none;
     return BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
       listener: (_, state) => _onState(state),
       child: StageMorph(
@@ -382,6 +390,7 @@ class _StageRecTimerState extends State<StageRecTimer>
           final face => _TimerPill(
             key: const ValueKey('timer'),
             face: face,
+            short: widget.short && warned && face == _RecFace.recording,
             time: time,
             shown: _shown,
             semanticLabel: switch (face) {
@@ -473,6 +482,7 @@ class _TimerWord extends StatelessWidget {
 class _TimerPill extends StatelessWidget {
   const new({
     required this.face,
+    required this.short,
     required this.time,
     required this.shown,
     required this.semanticLabel,
@@ -481,6 +491,9 @@ class _TimerPill extends StatelessWidget {
   });
 
   final _RecFace face;
+
+  /// Without its word: the dot and the time.
+  final bool short;
   final String time;
 
   /// How full it is while it saves, `0..1`.
@@ -503,12 +516,12 @@ class _TimerPill extends StatelessWidget {
     final saving = face == _RecFace.saving;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final ease = reduced ? Duration.zero : StageMorph.duration;
-    const figure = TextStyle(
+    final figure = TextStyle(
       fontFamily: SurfaceTheme.displayFont,
-      color: StagePalette.ink,
+      color: context.stagePalette.ink,
       fontSize: 30,
       fontWeight: FontWeight.w600,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: const [FontFeature.tabularFigures()],
     );
     final contents = saving
         ? Row(
@@ -516,30 +529,34 @@ class _TimerPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: _gap - _TimerWord.tracking,
             children: [
-              _TimerWord(l10n.stageSavingLabel, color: StagePalette.muted),
+              _TimerWord(
+                l10n.stageSavingLabel,
+                color: context.stagePalette.muted,
+              ),
               _SavingPercent(shown: shown, style: figure),
             ],
           )
         : Row(
-            key: ValueKey(face),
+            key: ValueKey((face, short)),
             mainAxisSize: MainAxisSize.min,
             spacing: 12,
             children: [
-              const SizedBox.square(
+              SizedBox.square(
                 dimension: 14,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: StagePalette.record,
+                    color: context.stagePalette.record,
                     shape: BoxShape.circle,
                   ),
                 ),
               ),
-              _TimerWord(
-                face == _RecFace.recording
-                    ? l10n.stageRecLabel
-                    : l10n.stageSavingLabel,
-                color: StagePalette.record,
-              ),
+              if (!short)
+                _TimerWord(
+                  face == _RecFace.recording
+                      ? l10n.stageRecLabel
+                      : l10n.stageSavingLabel,
+                  color: context.stagePalette.record,
+                ),
               AppText(
                 time,
                 key: const Key('stage_rec_time'),
@@ -559,10 +576,14 @@ class _TimerPill extends StatelessWidget {
         height: 60,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: saving ? Colors.transparent : StagePanelPalette.recTint,
+          color: saving
+              ? Colors.transparent
+              : context.stagePanelPalette.recTint,
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
-            color: saving ? StagePanelPalette.pillEdge : StagePalette.record,
+            color: saving
+                ? context.stagePanelPalette.pillEdge
+                : context.stagePalette.record,
             width: _edge,
           ),
         ),
@@ -582,8 +603,8 @@ class _TimerPill extends StatelessWidget {
                       heightFactor: 1,
                       child: child,
                     ),
-                    child: const ColoredBox(
-                      color: StagePanelPalette.savingFill,
+                    child: ColoredBox(
+                      color: context.stagePanelPalette.savingFill,
                     ),
                   ),
                 ),
@@ -606,6 +627,170 @@ class _TimerPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the running performance recording warns of, beside its timer
+/// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
+/// audio was lost, one over the other when both hold. They go with the take.
+///
+/// [short], or with less room than the words need, they are one triangle, a
+/// little larger than a message's own mark, with the band's gap on each side.
+class StageRecWarnings extends StatelessWidget {
+  /// Creates a [StageRecWarnings].
+  const new({this.short = false, super.key});
+
+  /// Whether the words give way.
+  final bool short;
+
+  /// The room the triangle alone takes, its gap included.
+  static const double markRoom = _RecWarningMark._size + StageBandStatus.gap;
+
+  static const ({bool dropouts, bool lowSpace}) _none = (
+    lowSpace: false,
+    dropouts: false,
+  );
+
+  /// What the running take warns of; [_none] with no take.
+  static ({bool lowSpace, bool dropouts}) _of(BuildContext context) => context
+      .select<PerformanceRecorderCubit, ({bool lowSpace, bool dropouts})>(
+        (cubit) => switch (cubit.state) {
+          PerformanceRecorderArmed(:final lowDiskWarning, :final overrun) => (
+            lowSpace: lowDiskWarning,
+            dropouts: overrun,
+          ),
+          _ => _none,
+        },
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final (:lowSpace, :dropouts) = _of(context);
+    final l10n = context.l10n;
+    final words = [
+      if (lowSpace) l10n.stageRecLowSpace,
+      if (dropouts) l10n.stageRecDropouts,
+    ];
+    // The words are cut to their own box as they go, so they never cross the
+    // timer.
+    final style = _RecWarning._style(context);
+    final wordsWidth = words.fold<double>(
+      0,
+      (width, word) => math.max(
+        width,
+        _RecWarning._mark +
+            _RecWarning._spacing +
+            noticeTextWidth(context, word, style).ceilToDouble() +
+            StageBandStatus.gap,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final short = this.short || box.maxWidth < wordsWidth;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StageMorph(
+              gap: StageBandStatus.gap,
+              child: short && words.isNotEmpty
+                  ? _RecWarningMark(
+                      key: const ValueKey('stage_rec_warning_mark'),
+                      label: words.join(', '),
+                    )
+                  : StageMorph.nothing,
+            ),
+            Flexible(
+              child: ClipRect(
+                child: StageMorph(
+                  gap: StageBandStatus.gap,
+                  child: short || words.isEmpty
+                      ? StageMorph.nothing
+                      : Column(
+                          key: ValueKey((lowSpace, dropouts)),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            if (lowSpace)
+                              _RecWarning(
+                                key: const Key('stage_rec_low_space'),
+                                word: l10n.stageRecLowSpace,
+                              ),
+                            if (dropouts)
+                              _RecWarning(
+                                key: const Key('stage_rec_dropouts'),
+                                word: l10n.stageRecDropouts,
+                              ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The warnings with no room for their words: the triangle alone, large
+/// enough to read from the stage.
+class _RecWarningMark extends StatelessWidget {
+  const new({required this.label, super.key});
+
+  final String label;
+
+  static const double _size = 36;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: label,
+    child: StageGlyphView(
+      glyph: StageGlyph.warn,
+      color: context.stagePalette.amber,
+      size: _size,
+    ),
+  );
+}
+
+/// One warning: the notices' warning triangle and its word, in amber.
+class _RecWarning extends StatelessWidget {
+  const new({required this.word, super.key});
+
+  final String word;
+
+  static const double _mark = 24;
+  static const double _spacing = 10;
+
+  static TextStyle _style(BuildContext context) => TextStyle(
+    color: context.stagePalette.amber,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 22,
+    fontWeight: FontWeight.w600,
+    height: 1.2,
+  );
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    liveRegion: true,
+    label: word,
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: _spacing,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: _mark,
+          ),
+          AppText(word, maxLines: 1, style: _style(context)),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A 60-high pill with a 2 px `#3A3A44` edge, filled from the left up to
@@ -634,7 +819,10 @@ class _FillPill extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: padding),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: StagePanelPalette.pillEdge, width: edge),
+        border: Border.all(
+          color: context.stagePanelPalette.pillEdge,
+          width: edge,
+        ),
         gradient: LinearGradient(
           colors: [fill, fill, Colors.transparent, Colors.transparent],
           stops: [0, at, at, 1],
@@ -658,8 +846,8 @@ typedef StageBackingRoom = ({
 /// The loaded backing file as the band shows it.
 typedef _Backing = ({String? name, bool playing, Duration at, Duration length});
 
-/// `m:ss`.
-String _time(Duration d) =>
+/// `m:ss`, as the backing's times are written.
+String backingTime(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
 /// The backing pill (`Backing: playing on the stage`): play or stopped, the
@@ -681,18 +869,18 @@ class StageBackingPill extends StatefulWidget {
   static const double _spacing = 14;
   static const double _glyph = 20;
 
-  static const TextStyle _nameStyle = TextStyle(
-    color: StagePalette.ink,
+  static TextStyle _nameStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.ink,
     fontFamily: SurfaceTheme.displayFont,
     fontSize: 24,
     fontWeight: FontWeight.w600,
   );
 
-  static const TextStyle _timeStyle = TextStyle(
-    color: StagePalette.muted,
+  static TextStyle _timeStyle(BuildContext context) => TextStyle(
+    color: context.stagePalette.muted,
     fontFamily: SurfaceTheme.displayFont,
     fontSize: 22,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
 
   static _Backing _of(BuildContext context) =>
@@ -707,7 +895,7 @@ class StageBackingPill extends StatefulWidget {
       });
 
   static String _timeOf(_Backing backing) =>
-      '${_time(backing.at)} / ${_time(backing.length)}';
+      '${backingTime(backing.at)} / ${backingTime(backing.length)}';
 
   /// The room the pill takes; null with no file loaded.
   static StageBackingRoom? roomOf(BuildContext context) {
@@ -716,13 +904,17 @@ class StageBackingPill extends StatefulWidget {
     if (name == null) return null;
     final nameRoom = math.min(
       nameWidth,
-      noticeTextWidth(context, name, _nameStyle).ceilToDouble(),
+      noticeTextWidth(context, name, _nameStyle(context)).ceilToDouble(),
     );
     const mark = 2 * (_pad + _FillPill.edge) + _glyph + StageBandStatus.gap;
     final timed =
         mark +
         _spacing +
-        noticeTextWidth(context, _timeOf(backing), _timeStyle).ceilToDouble();
+        noticeTextWidth(
+          context,
+          _timeOf(backing),
+          _timeStyle(context),
+        ).ceilToDouble();
     return (
       full: timed + _spacing + nameRoom,
       named: timed + _spacing + math.min(nameRoom, _leastName),
@@ -751,16 +943,16 @@ class _StageBackingPillState extends State<StageBackingPill> {
               radius: 30,
               semanticLabel: l10n.a11yStageBacking(
                 name,
-                _time(backing.at),
-                _time(length),
+                backingTime(backing.at),
+                backingTime(length),
               ),
-              onTap: () => unawaited(openBackingPanel()),
+              onTap: openBackingPanel,
               child: _FillPill(
                 key: const Key('stage_backing_pill'),
                 fraction: length > Duration.zero
                     ? backing.at.inMilliseconds / length.inMilliseconds
                     : 0,
-                fill: StagePanelPalette.backingFill,
+                fill: context.stagePanelPalette.backingFill,
                 padding: StageBackingPill._pad,
                 child: _BackingContents(backing: backing, name: name),
               ),
@@ -783,7 +975,7 @@ class _BackingContents extends StatelessWidget {
     final timed =
         StageBackingPill._glyph +
         StageBackingPill._spacing +
-        noticeTextWidth(context, time, StageBackingPill._timeStyle);
+        noticeTextWidth(context, time, StageBackingPill._timeStyle(context));
     return LayoutBuilder(
       builder: (context, box) => Row(
         mainAxisSize: MainAxisSize.min,
@@ -791,7 +983,10 @@ class _BackingContents extends StatelessWidget {
           SizedBox.square(
             dimension: StageBackingPill._glyph,
             child: CustomPaint(
-              painter: StageTransportGlyph(playing: backing.playing),
+              painter: StageTransportGlyph(
+                playing: backing.playing,
+                stagePalette: context.stagePalette,
+              ),
             ),
           ),
           if (box.maxWidth >= timed) ...[
@@ -806,7 +1001,7 @@ class _BackingContents extends StatelessWidget {
                     name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: StageBackingPill._nameStyle,
+                    style: StageBackingPill._nameStyle(context),
                   ),
                 ),
               ),
@@ -816,7 +1011,7 @@ class _BackingContents extends StatelessWidget {
               time,
               maxLines: 1,
               softWrap: false,
-              style: StageBackingPill._timeStyle,
+              style: StageBackingPill._timeStyle(context),
             ),
           ],
         ],
@@ -829,7 +1024,9 @@ class _BackingContents extends StatelessWidget {
 /// 12 × 12 at (6, 6), radius 2, muted), in a 24-unit box.
 class StageTransportGlyph extends CustomPainter {
   /// Creates a [StageTransportGlyph].
-  const new({required this.playing});
+  const new({required this.playing, required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   /// The triangle; else the square.
   final bool playing;
@@ -844,16 +1041,17 @@ class StageTransportGlyph extends CustomPainter {
           ..lineTo(7, 20)
           ..lineTo(20, 12)
           ..close(),
-        Paint()..color = StagePalette.ink,
+        Paint()..color = stagePalette.ink,
       );
     } else {
       canvas.drawRRect(
         RRect.fromLTRBR(6, 6, 18, 18, const Radius.circular(2)),
-        Paint()..color = StagePalette.muted,
+        Paint()..color = stagePalette.muted,
       );
     }
   }
 
   @override
-  bool shouldRepaint(StageTransportGlyph old) => old.playing != playing;
+  bool shouldRepaint(StageTransportGlyph old) =>
+      old.playing != playing || old.stagePalette != stagePalette;
 }

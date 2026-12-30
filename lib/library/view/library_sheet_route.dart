@@ -11,12 +11,12 @@ class LibrarySheetRoute<T> extends PopupRoute<T> {
   new({
     required this.builder,
     required this.barrierLabel,
-    this.scrim = LibraryPalette.scrim,
+    this.scrim,
     this.centre = 0.56 * 1080,
   });
 
   /// What dims the page.
-  final Color scrim;
+  final Color? scrim;
 
   /// How far down the 1080-high board the sheet is centred.
   final double centre;
@@ -78,7 +78,7 @@ class LibrarySheetTransition extends StatelessWidget {
   final Animation<double> animation;
 
   /// What dims the page.
-  final Color scrim;
+  final Color? scrim;
 
   /// How far down the board the sheet is centred.
   final double centre;
@@ -106,7 +106,9 @@ class LibrarySheetTransition extends StatelessWidget {
                 child: IgnorePointer(
                   child: FadeTransition(
                     opacity: eased,
-                    child: ColoredBox(color: scrim),
+                    child: ColoredBox(
+                      color: scrim ?? context.libraryPalette.scrim,
+                    ),
                   ),
                 ),
               ),

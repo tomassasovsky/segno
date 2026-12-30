@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_body.dart';
@@ -103,9 +104,15 @@ class NoticeBarMessage extends StatelessWidget {
     this.fallback,
     this.trackCards,
     this.rise = false,
+    this.twoLines = false,
     this.leaves = const {},
     super.key,
   });
+
+  /// Whether a message too long for one line goes to two smaller ones, as on
+  /// the stage band, rather than being cut: for a bar whose own controls
+  /// leave the message little room.
+  final bool twoLines;
 
   /// Must-act messages a page shows in its own way, by id: left unsaid.
   final Set<String> leaves;
@@ -136,22 +143,30 @@ class NoticeBarMessage extends StatelessWidget {
       (state) => state.passing(onCard: trackCards),
     );
     final banner = context.selectNotices<ShownNotice?>(
-      (state) => leaves.contains(state.banner?.notice.id) ? null : state.banner,
+      (state) => state.bannerExcept(leaves),
     );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
-      current = _PassingMessage(
+      current = Center(
         key: ValueKey('message_${channel}_${shown.notice.id}'),
-        shown: shown,
-        channel: channel,
-        onCard: trackCards,
-        band: rise,
+        widthFactor: 1,
+        // As high as the bar, whatever holds it, so the line is drawn on
+        // the bar's edge and not under the words (SEG-274).
+        child: SizedBox(
+          height: double.infinity,
+          child: _PassingMessage(
+            shown: shown,
+            channel: channel,
+            onCard: trackCards,
+            band: rise || twoLines,
+          ),
+        ),
       );
     } else if (banner != null) {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,
-        band: rise,
+        band: rise || twoLines,
       );
     } else {
       current = KeyedSubtree(
@@ -239,7 +254,6 @@ class _PassingMessage extends StatelessWidget {
     this.channel,
     this.onCard,
     this.band = false,
-    super.key,
   });
 
   final ShownNotice shown;
@@ -431,6 +445,7 @@ class _MessageRow extends StatelessWidget {
                   title: title,
                   titleStyle: titleStyle,
                   body: body,
+                  shortBody: notice.shortBody?.call(l10n),
                   bodyStyle: bodyStyle,
                   bodyMinWidth: notice.brief && body != null
                       ? noticeValueSlotWidth(context, bodyStyle)
@@ -441,7 +456,7 @@ class _MessageRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (secondary != null) ...[
+              if (secondary != null && !secondary.closes) ...[
                 SizedBox(width: spacing.xl),
                 _ActionButton(
                   action: secondary,
@@ -450,8 +465,20 @@ class _MessageRow extends StatelessWidget {
                 ),
               ],
               if (action != null) ...[
-                SizedBox(width: secondary == null ? spacing.xl : spacing.sm),
+                SizedBox(
+                  width: secondary == null || secondary.closes
+                      ? spacing.xl
+                      : spacing.sm,
+                ),
                 _ActionButton(action: action, tone: notice.tone),
+              ],
+              if (secondary != null && secondary.closes) ...[
+                SizedBox(width: spacing.sm),
+                _ActionButton(
+                  action: secondary,
+                  tone: notice.tone,
+                  quiet: true,
+                ),
               ],
             ],
           ),
@@ -493,13 +520,15 @@ class _ActionButton extends StatelessWidget {
   final NoticeTone tone;
 
   /// A way to put the message off: the label alone, in the secondary text
-  /// colour, so the fix stays the one button that stands out.
+  /// colour, or a close cross, so the fix stays the one button that stands
+  /// out.
   final bool quiet;
 
   /// How wide [action]'s button is drawn under [context]'s theme.
   static double widthOf(BuildContext context, NoticeAction action) {
     final spacing = context.spacing;
     final theme = context.noticeTheme;
+    if (action.closes) return theme.barActionHeight;
     final label = noticeTextWidth(
       context,
       action.label(context.l10n),
@@ -530,30 +559,39 @@ class _ActionButton extends StatelessWidget {
       onTap: action.onPressed,
       child: Container(
         height: theme.barActionHeight,
-        padding: EdgeInsets.symmetric(horizontal: spacing.xl),
+        width: action.closes ? theme.barActionHeight : null,
+        padding: action.closes
+            ? null
+            : EdgeInsets.symmetric(horizontal: spacing.xl),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(theme.barActionRadius),
           border: quiet ? null : Border.all(color: colors.actionLine),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                noticeIconData(icon),
-                size: theme.barAction.fontSize,
+        child: action.closes
+            ? StageGlyphView(
+                glyph: StageGlyph.close,
                 color: labelColor,
+                size: theme.barIconSize,
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    Icon(
+                      noticeIconData(icon),
+                      size: theme.barAction.fontSize,
+                      color: labelColor,
+                    ),
+                    SizedBox(width: spacing.sm),
+                  ],
+                  AppText(
+                    label,
+                    maxLines: 1,
+                    style: theme.barAction.copyWith(color: labelColor),
+                  ),
+                ],
               ),
-              SizedBox(width: spacing.sm),
-            ],
-            AppText(
-              label,
-              maxLines: 1,
-              style: theme.barAction.copyWith(color: labelColor),
-            ),
-          ],
-        ),
       ),
     );
   }

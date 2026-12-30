@@ -2,13 +2,16 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
 
@@ -111,6 +114,59 @@ void main() {
     testWidgets('ExternalJacks ${locale.languageCode}', (tester) async {
       await openPedals(tester, locale: locale);
       await shot(tester, 'ExternalJacks_${locale.languageCode}');
+      h.end();
+    }, skip: !rendersScreenshots);
+
+    testWidgets('removed effects ${locale.languageCode}', (tester) async {
+      const track = FxAddress(stage: FxStage.track);
+      await h.pump(
+        tester,
+        jack: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            calibration: ExpressionCalibration(heel: 0, toe: 255),
+            mappings: [
+              ExpressionMapping(target: const TrackVolumeTarget(0)),
+              ExpressionMapping(
+                target: const FxParamTarget(
+                  address: track,
+                  slotId: 'gone',
+                  param: 0,
+                ),
+                heel: 0.2,
+                toe: 0.7,
+              ),
+            ],
+          ),
+        ),
+        ctrl2: ctrl2.withSwitch(
+          0,
+          ctrl2
+              .switchAt(0)!
+              .copyWith(
+                controls: ExternalControls(
+                  activations: const [
+                    ExternalActivation(
+                      target: FxSlotTarget(address: track, slotId: 'gone'),
+                    ),
+                    ExternalActivation(
+                      target: FxSlotTarget(address: track, slotId: 'drive-1'),
+                    ),
+                  ],
+                ),
+              ),
+        ),
+        locale: locale,
+        home: _Opener((_) => openExternalPedals()),
+      );
+      h.reading(
+        PedalCtrlJack.ctrl1,
+        kind: PedalCtrlKind.expression,
+        value: 163,
+      );
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pumpAndSettle();
+      await shot(tester, 'ExternalJacksRemoved_${locale.languageCode}');
       h.end();
     }, skip: !rendersScreenshots);
 

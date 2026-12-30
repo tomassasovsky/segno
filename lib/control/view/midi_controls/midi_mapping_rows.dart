@@ -12,6 +12,8 @@ class MidiMappingRow {
     required this.name,
     required this.targets,
     this.warning,
+    this.removedKey,
+    this.works = true,
   });
 
   /// The mapping.
@@ -26,12 +28,21 @@ class MidiMappingRow {
   /// Why it may not do what it says — a control the rig lost, or a controller
   /// that is not connected — or `null`.
   final String? warning;
+
+  /// The first control whose effect was removed, or `null`. The row then
+  /// offers to choose another.
+  final String? removedKey;
+
+  /// Whether anything it drives is still there, so turning it on or off does
+  /// something.
+  final bool works;
 }
 
 /// The saved mappings of the input in use, as the SetupMidi board lists
 /// them: the control, an arrow, what it drives, what it last received, and
 /// the chevron into the editor, each row 84 high over a rule. The switch
-/// before the chevron turns a mapping on or off at once.
+/// before the chevron turns a mapping on or off at once. A mapping that lost
+/// an effect offers "Choose another" where its last message was.
 class MidiMappingRows extends StatelessWidget {
   /// Creates a [MidiMappingRows].
   const new({
@@ -39,6 +50,7 @@ class MidiMappingRows extends StatelessWidget {
     required this.levels,
     required this.onEdit,
     required this.onEnabled,
+    required this.onChooseAnother,
     super.key,
   });
 
@@ -54,6 +66,10 @@ class MidiMappingRows extends StatelessWidget {
   /// Turns a mapping on or off.
   final void Function(MidiMapping mapping, {required bool enabled}) onEnabled;
 
+  /// Chooses something else for the control `key` of a mapping, whose effect
+  /// was removed.
+  final void Function(MidiMapping mapping, String key) onChooseAnother;
+
   @override
   Widget build(BuildContext context) => ListView.builder(
     padding: EdgeInsets.zero,
@@ -66,6 +82,7 @@ class MidiMappingRows extends StatelessWidget {
         reading: levels[row.mapping.source],
         onEdit: () => onEdit(row.mapping),
         onEnabled: (enabled) => onEnabled(row.mapping, enabled: enabled),
+        onChooseAnother: (key) => onChooseAnother(row.mapping, key),
       );
     },
   );
@@ -78,6 +95,7 @@ class _Row extends StatelessWidget {
     required this.reading,
     required this.onEdit,
     required this.onEnabled,
+    required this.onChooseAnother,
   });
 
   final MidiMappingRow row;
@@ -85,6 +103,7 @@ class _Row extends StatelessWidget {
   final MidiControlEvent? reading;
   final VoidCallback onEdit;
   final ValueChanged<bool> onEnabled;
+  final ValueChanged<String> onChooseAnother;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +111,7 @@ class _Row extends StatelessWidget {
     final id = row.mapping.id;
     final enabled = row.mapping.enabled;
     final warning = row.warning;
+    final removedKey = row.removedKey;
     // A mapping that is off keeps its row, drawn back, so it can be turned
     // on again where it was; its switch stays at full strength.
     final dim = enabled ? 1.0 : 0.4;
@@ -100,9 +120,9 @@ class _Row extends StatelessWidget {
       constraints: BoxConstraints(minHeight: 84 + (last ? 0 : 2)),
       decoration: last
           ? null
-          : const BoxDecoration(
+          : BoxDecoration(
               border: Border(
-                bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                bottom: BorderSide(color: context.setupPalette.rule, width: 2),
               ),
             ),
       child: Semantics(
@@ -126,21 +146,21 @@ class _Row extends StatelessWidget {
                           row.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w700,
-                            color: SetupPalette.ink,
+                            color: context.setupPalette.ink,
                             height: 1.2,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
                       const SizedBox(width: 18),
-                      const SetupGlyphIcon(
+                      SetupGlyphIcon(
                         SetupGlyph.arrow,
                         size: 24,
                         stroke: 2.4,
-                        color: SetupPalette.dim,
+                        color: context.setupPalette.dim,
                       ),
                       const SizedBox(width: 18),
                       Expanded(
@@ -152,7 +172,7 @@ class _Row extends StatelessWidget {
                               row.targets,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: SetupText.rowLabel,
+                              style: SetupText.rowLabel(context),
                             ),
                             if (warning != null) ...[
                               const SizedBox(height: 3),
@@ -161,40 +181,52 @@ class _Row extends StatelessWidget {
                                 key: Key('midi_row_warning_$id'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: SetupText.rowSub.copyWith(
-                                  color: SetupPalette.amber,
-                                ),
+                                style: SetupText.rowSub(
+                                  context,
+                                ).copyWith(color: context.setupPalette.amber),
                               ),
                             ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 18),
-                      _Level(
-                        key: Key('midi_row_meter_$id'),
-                        reading: reading,
-                        continuous:
-                            row.mapping.behavior == MidiBehavior.continuous,
-                      ),
+                      if (removedKey == null) ...[
+                        const SizedBox(width: 18),
+                        _Level(
+                          key: Key('midi_row_meter_$id'),
+                          reading: reading,
+                          continuous:
+                              row.mapping.behavior == MidiBehavior.continuous,
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
+              if (removedKey != null) ...[
+                const SizedBox(width: 18),
+                SetupButton(
+                  key: Key('midi_row_choose_$id'),
+                  label: l10n.bindingChooseAnother,
+                  onTap: () => onChooseAnother(removedKey),
+                ),
+              ],
+              if (row.works) ...[
+                const SizedBox(width: 18),
+                SetupSwitch(
+                  key: Key('midi_row_enable_$id'),
+                  on: enabled,
+                  semanticLabel: enabled
+                      ? l10n.a11yMidiDisableMapping(row.name)
+                      : l10n.a11yMidiEnableMapping(row.name),
+                  onChanged: onEnabled,
+                ),
+              ],
               const SizedBox(width: 18),
-              SetupSwitch(
-                key: Key('midi_row_enable_$id'),
-                on: enabled,
-                semanticLabel: enabled
-                    ? l10n.a11yMidiDisableMapping(row.name)
-                    : l10n.a11yMidiEnableMapping(row.name),
-                onChanged: onEnabled,
-              ),
-              const SizedBox(width: 18),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -212,11 +244,8 @@ class _Level extends StatelessWidget {
   final MidiControlEvent? reading;
   final bool continuous;
 
-  static const TextStyle _note = TextStyle(
-    fontSize: 18,
-    color: SetupPalette.dim,
-    height: 1.2,
-  );
+  static TextStyle _note(BuildContext context) =>
+      TextStyle(fontSize: 18, color: context.setupPalette.dim, height: 1.2);
 
   @override
   Widget build(BuildContext context) {
@@ -232,12 +261,12 @@ class _Level extends StatelessWidget {
             l10n.setupMidiNoMessage,
             textAlign: TextAlign.right,
             maxLines: 1,
-            style: _note,
+            style: _note(context),
           ),
           final reading when continuous => Container(
             height: 10,
             decoration: BoxDecoration(
-              color: SetupPalette.rule,
+              color: context.setupPalette.rule,
               borderRadius: BorderRadius.circular(5),
             ),
             clipBehavior: Clip.antiAlias,
@@ -245,7 +274,7 @@ class _Level extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: (reading.value / reading.maximum).clamp(0.0, 1.0),
               heightFactor: 1,
-              child: const ColoredBox(color: SetupPalette.green),
+              child: ColoredBox(color: context.setupPalette.green),
             ),
           ),
           _ => Row(
@@ -256,15 +285,15 @@ class _Level extends StatelessWidget {
                   l10n.setupMidiLastPress,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _note,
+                  style: _note(context),
                 ),
               ),
               const SizedBox(width: 10),
               Container(
                 width: 14,
                 height: 14,
-                decoration: const BoxDecoration(
-                  color: SetupPalette.green,
+                decoration: BoxDecoration(
+                  color: context.setupPalette.green,
                   shape: BoxShape.circle,
                 ),
               ),

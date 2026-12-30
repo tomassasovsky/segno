@@ -27,6 +27,11 @@ class UpdateRepository {
   /// install reads it before it starts.
   bool onlineInstallBusy = false;
 
+  /// The drive the last package staged from USB came from, as its volume
+  /// generation. The USB install keeps it, and the online flow reads it when
+  /// it hears [UsbInstallReport.staged].
+  int? stagedDrive;
+
   /// What the USB install reports, for the online update flow: a copy or an
   /// install started or ended, or a package was staged.
   Stream<UsbInstallReport> get usbInstallReports => _usbInstallReports.stream;

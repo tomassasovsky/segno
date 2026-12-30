@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
+import 'package:performance_repository/src/drive_take.dart';
 import 'package:performance_repository/src/legacy_capture.dart';
 import 'package:performance_repository/src/models/recording_format.dart';
 import 'package:segno_engine/segno_engine.dart';
@@ -12,6 +13,12 @@ const List<String> checkpointSlotNames = [
   'checkpoint-a.json',
   'checkpoint-b.json',
 ];
+
+/// The folder of a take that keeps what a recovery took out of it: the audio
+/// past the take's end, as playable parts, and the whole event log. Past the
+/// last checkpoint it can be damaged or old after a power cut or a pull, so
+/// the take ends before it; it is never deleted.
+const String afterCheckpointFolder = 'after-checkpoint';
 
 /// What [reconcileTake] made of a take's files.
 @immutable
@@ -62,10 +69,19 @@ class ReconciledTake {
 /// first seconds) has nothing better than its files. Whatever counts, every
 /// stream ends at the same frame: the fewest any stream holds.
 ///
-/// Parts past that frame are deleted; the last kept part of each stream is
-/// truncated to its share, its sizes patched, and its digest and overs
-/// computed from what it now holds. A part the drain sealed with exactly
-/// these contents keeps its recorded digest and overs.
+/// With [onDrive], the take is on a USB drive that went away while it was
+/// recorded, and [onDrive] is what Internal remembers of it, the engine's copy
+/// of its checkpoints included. Files of any other take are not touched. Once
+/// there was a checkpoint only it is trusted, and every part it names is
+/// checked before anything is changed: one that is missing, short or not what
+/// was recorded throws [FileSystemException] naming it.
+///
+/// Parts past that frame are deleted on a [live] finalize; a recovery deletes
+/// nothing, and first keeps all it takes out in [afterCheckpointFolder]. The
+/// last kept part of each stream is truncated to its share, its sizes
+/// patched, and its digest and overs computed from what it now holds. A part
+/// the drain sealed with exactly these contents keeps its recorded digest
+/// and overs.
 ///
 /// [native] is the sidecar's fields, or null when it is missing or does not
 /// read: the streams then come from the checkpoint. A stream with no part of
@@ -80,21 +96,42 @@ ReconciledTake? reconcileTake({
   required bool live,
   required String bootId,
   required StorageIo storageIo,
+  DriveTake? onDrive,
 }) {
-  TakeCheckpoint? checkpoint;
-  Uint8List? slot(String name) {
-    final file = File('$dir/$name');
-    return file.existsSync() ? file.readAsBytesSync() : null;
+  TakeCheckpoint? checkpointIn(String from) {
+    Uint8List? slot(String name) {
+      final file = File('$from/$name');
+      return file.existsSync() ? file.readAsBytesSync() : null;
+    }
+
+    try {
+      return TakeCheckpoint.fromSlots(
+        slot(checkpointSlotNames[0]),
+        slot(checkpointSlotNames[1]),
+        digest: storageIo.digestBytes,
+      );
+    } on FormatException {
+      return null;
+    }
   }
 
-  try {
-    checkpoint = TakeCheckpoint.fromSlots(
-      slot(checkpointSlotNames[0]),
-      slot(checkpointSlotNames[1]),
-      digest: storageIo.digestBytes,
-    );
-  } on FormatException {
-    checkpoint = null;
+  // Both copies are written after the audio they count is on the drive, the
+  // drive's first. Internal's can be behind (it filled up while the take went
+  // on), and the drive's can be torn: the later one that reads.
+  var checkpoint = checkpointIn(dir);
+  if (onDrive != null) {
+    final own = checkpointIn(onDrive.directory);
+    if (own != null &&
+        (checkpoint == null ||
+            checkpoint.takeId != onDrive.takeId ||
+            own.sequence >= checkpoint.sequence)) {
+      checkpoint = own;
+    }
+  }
+  if (onDrive != null) {
+    // Both, where there are both: another take may stand in its place.
+    if (native != null && native['take_id'] != onDrive.takeId) return null;
+    if (checkpoint != null && checkpoint.takeId != onDrive.takeId) return null;
   }
 
   // Neither a sidecar nor a checkpoint: nothing says what the take is.
@@ -134,10 +171,11 @@ ReconciledTake? reconcileTake({
   final trusted =
       live ||
       checkpoint == null ||
-      checkpoint.trustsFilesBeyond(
-        currentBootId: bootId,
-        currentGeneration: PerfTarget.internalVolume,
-      );
+      (onDrive == null &&
+          checkpoint.trustsFilesBeyond(
+            currentBootId: bootId,
+            currentGeneration: PerfTarget.internalVolume,
+          ));
 
   // What is on disk, stream by stream, until a part is missing or is not
   // this take's.
@@ -186,6 +224,10 @@ ReconciledTake? reconcileTake({
     if (frames < 0 || available < frames) frames = available;
   }
 
+  if (onDrive != null && checkpoint != null) {
+    _checkParts(checkpoint, onDisk, storageIo);
+  }
+
   // The drain's own record of each sealed part, to keep rather than redo.
   final recorded = <(int, int), TakePart>{};
   final records = trusted
@@ -195,13 +237,37 @@ ReconciledTake? reconcileTake({
     if (part.isSealed) recorded[(part.stream, part.index)] = part;
   }
 
+  final aside = live ? null : _Aside(dir, storageIo);
+  final log = File('$dir/events.log');
+  final logTorn =
+      !trusted && log.existsSync() && log.lengthSync() > checkpoint.eventsBytes;
+  if (aside != null) {
+    // Everything kept aside is on the device before anything is cut.
+    for (final s in streams) {
+      final frameBytes = s.channels * RecordedPartHeader.bytesPerSample;
+      var remaining = frames;
+      for (final part in onDisk[s.stream] ?? const <_DiskPart>[]) {
+        final keep = part.frames < remaining ? part.frames : remaining;
+        remaining -= keep;
+        if (keep == 0 && part.index > 1) continue; // moved whole, below
+        aside.keepAudio(part, keep * frameBytes, part.frames * frameBytes);
+      }
+    }
+    if (logTorn) aside.keepLog(log);
+    aside.sync();
+  }
+
   final kept = <TakePart>[];
   for (final s in streams) {
     final frameBytes = s.channels * RecordedPartHeader.bytesPerSample;
     var remaining = frames;
     for (final part in onDisk[s.stream] ?? const <_DiskPart>[]) {
       if (remaining == 0 && part.index > 1) {
-        part.file.deleteSync();
+        if (aside == null) {
+          part.file.deleteSync();
+        } else {
+          aside.move(part.file);
+        }
         continue;
       }
       final keep = part.frames < remaining ? part.frames : remaining;
@@ -242,19 +308,17 @@ ReconciledTake? reconcileTake({
   }
 
   // Past the durable record, the log may be torn too.
-  if (!trusted) {
-    final log = File('$dir/events.log');
-    if (log.existsSync() && log.lengthSync() > checkpoint.eventsBytes) {
-      final handle = log.openSync(mode: FileMode.append);
-      try {
-        handle
-          ..truncateSync(checkpoint.eventsBytes)
-          ..flushSync();
-      } finally {
-        handle.closeSync();
-      }
+  if (logTorn) {
+    final handle = log.openSync(mode: FileMode.append);
+    try {
+      handle
+        ..truncateSync(checkpoint.eventsBytes)
+        ..flushSync();
+    } finally {
+      handle.closeSync();
     }
   }
+  aside?.sync();
 
   return ReconciledTake(
     takeId: takeId,
@@ -265,6 +329,150 @@ ReconciledTake? reconcileTake({
     checkpoint: checkpoint,
     trustedFiles: trusted,
   );
+}
+
+/// Throws [FileSystemException] unless [onDisk] holds, for every stream of
+/// [checkpoint], the frames all of them share, and every part it sealed is
+/// the one recorded, by its digest. A stream may hold less than its own count:
+/// a recovery that was cut before it ended has already ended it there.
+void _checkParts(
+  TakeCheckpoint checkpoint,
+  Map<int, List<_DiskPart>> onDisk,
+  StorageIo storageIo,
+) {
+  var common = -1;
+  for (final s in checkpoint.streams) {
+    if (common < 0 || s.frames < common) common = s.frames;
+  }
+  for (final s in checkpoint.streams) {
+    final parts = onDisk[s.stream] ?? const <_DiskPart>[];
+    var remaining = common;
+    for (final part in s.parts) {
+      final needed = part.frames < remaining ? part.frames : remaining;
+      if (needed == 0) break;
+      remaining -= needed;
+      final name = partFileName(s.stream, part.index);
+      final found = parts.where((p) => p.index == part.index).firstOrNull;
+      if (found == null || found.frames < needed) {
+        throw FileSystemException(
+          'the drive does not hold what was recorded',
+          name,
+        );
+      }
+      if (!part.isSealed || found.frames < part.frames) continue;
+      final digest = storageIo.digestFile(
+        found.file.path,
+        offset: RecordedPartHeader.headerBytes,
+        length: part.bytes - RecordedPartHeader.headerBytes,
+      );
+      if (digest is! FileDigested || digest.sha256 != part.sha256) {
+        throw FileSystemException('is not the part recorded', name);
+      }
+    }
+  }
+}
+
+/// Keeps what a recovery takes out of a take, in [afterCheckpointFolder].
+class _Aside {
+  new(String take, this._io)
+    : _take = take,
+      _dir = '$take/$afterCheckpointFolder';
+
+  final String _take;
+  final String _dir;
+  final StorageIo _io;
+  bool _changed = false;
+
+  /// Copies the payload of [part] from byte [from] up to [to] into a part of
+  /// its own. A full drive throws, before anything was cut.
+  void keepAudio(_DiskPart part, int from, int to) {
+    if (to <= from) return;
+    _copy(
+      part.file,
+      from: RecordedPartHeader.headerBytes + from,
+      length: to - from,
+      header: part.header.withDataBytes(to - from).encode(),
+    );
+  }
+
+  /// Copies the event log whole.
+  void keepLog(File log) => _copy(log, from: 0, length: log.lengthSync());
+
+  /// Moves [file] here.
+  void move(File file) {
+    Directory(_dir).createSync();
+    file.renameSync(_free(_nameOf(file)));
+    _changed = true;
+  }
+
+  /// Makes what was kept durable.
+  void sync() {
+    if (!_changed) return;
+    _io
+      ..syncDirectory(_dir)
+      ..syncDirectory(_take);
+    _changed = false;
+  }
+
+  void _copy(
+    File source, {
+    required int from,
+    required int length,
+    List<int> header = const [],
+  }) {
+    Directory(_dir).createSync();
+    final name = _nameOf(source);
+    // Kept already, by a recovery that was cut before it ended.
+    final before = File('$_dir/$name');
+    if (before.existsSync() && before.lengthSync() == header.length + length) {
+      // It may not be on the device yet, and the original is about to be cut.
+      _io.syncFile(before.path);
+      _changed = true;
+      return;
+    }
+    final pending = File('$_dir/.$name.part');
+    final input = source.openSync();
+    try {
+      final output = pending.openSync(mode: FileMode.write);
+      try {
+        output.writeFromSync(header);
+        input.setPositionSync(from);
+        for (var left = length; left > 0;) {
+          final chunk = input.readSync(
+            left < legacyChunkBytes ? left : legacyChunkBytes,
+          );
+          if (chunk.isEmpty) {
+            throw FileSystemException('cannot read the part back', source.path);
+          }
+          output.writeFromSync(chunk);
+          left -= chunk.length;
+        }
+        output.flushSync();
+      } finally {
+        output.closeSync();
+      }
+      final kept = _free(name);
+      pending.renameSync(kept);
+      // On vfat only the file's own sync writes its size under its new name.
+      _io.syncFile(kept);
+      _changed = true;
+    } on Object {
+      if (pending.existsSync()) pending.deleteSync();
+      rethrow;
+    } finally {
+      input.closeSync();
+    }
+  }
+
+  String _free(String name) {
+    var path = '$_dir/$name';
+    for (var n = 2; File(path).existsSync(); n++) {
+      path = '$_dir/$n-$name';
+    }
+    return path;
+  }
+
+  static String _nameOf(File file) => file.path.split(RegExp(r'[/\\]')).last;
 }
 
 /// Samples among the first [dataBytes] of payload of the part at [path]

@@ -221,10 +221,10 @@ class MonitorCubit({
       for (var input = 0; input < kMaxSources; input++) _restoreInput(input),
     ]);
     if (!stillOwned()) return;
-    final restored = <int, InputMonitor>{};
-    for (final monitor in loaded) {
-      if (monitor != null) restored[monitor.input] = monitor;
-    }
+    // Saved apart from the pairs, which another interface may have brought.
+    final restored = monitorsInPairs({
+      for (final monitor in loaded.nonNulls) monitor.input: monitor,
+    }, _repository.inputSetup.pairs.keys);
     final priorFx = await _repository.settleFxRecipes();
     if (!stillOwned()) return;
     if (!priorFx.isOk) throw StateError('previous monitor FX was refused');
@@ -536,34 +536,83 @@ class MonitorCubit({
         _settings,
       );
 
-  /// Enables or disables monitoring of hardware [input], applying and
+  List<InputMonitor> _membersOf(int input) => [
+    for (final member in _repository.inputSetup.membersOf(input))
+      state.forInput(member),
+  ];
+
+  /// Sets when [input], or the pair it is in, is heard live, applying and
   /// persisting the change.
-  Future<void> setMode(int input, MonitorMode mode) async {
-    if (!_editable) return;
-    final monitor = state.forInput(input).copyWith(mode: mode);
-    emit(state.withInput(monitor));
-    _repository.setMonitorInputMode(input: input, mode: mode);
-    await _persistMonitor(monitor);
-  }
+  Future<void> setMode(int input, MonitorMode mode) =>
+      setEach(modes: {for (final each in _membersOf(input)) each.input: mode});
 
-  /// Sets and persists monitor [input]'s output bitmask.
-  Future<void> setOutputMask(int input, int mask) async {
-    if (!_editable) return;
-    final next = state.forInput(input).copyWith(outputMask: mask);
-    emit(state.withInput(next));
-    _repository.setMonitorOutput(input: input, mask: mask);
-    await _persistMonitor(next);
-  }
-
-  /// Sets and persists monitor [input]'s output gain (silence to unity).
-  Future<void> setVolume(int input, double volume) async {
-    final result = await _mixSettings.setMonitorVolume(
-      input: input,
-      volume: volume,
+  /// Sets and persists the output bitmask of [input], or of the pair it is in.
+  /// With [hear], for an output the player just chose, an input that was never
+  /// heard is heard from then on, and both of a pair are heard as its left
+  /// one is.
+  Future<void> setOutputMask(int input, int mask, {bool hear = false}) {
+    final members = _membersOf(input);
+    final shown = members.first.mode;
+    final heard = shown == MonitorMode.off ? MonitorMode.on : shown;
+    return setEach(
+      masks: {for (final each in members) each.input: mask},
+      modes: {
+        if (hear)
+          for (final each in members)
+            if (each.mode != heard) each.input: heard,
+      },
     );
-    if (!result.isOk || isClosed) return;
-    final confirmed = _repository.monitorVolume(input);
-    emit(state.withInput(state.forInput(input).copyWith(volume: confirmed)));
+  }
+
+  /// Sets and persists when each input of [modes] is heard and where each of
+  /// [masks] plays, by itself and not as a pair: what an undo puts back.
+  Future<void> setEach({
+    Map<int, MonitorMode> modes = const {},
+    Map<int, int> masks = const {},
+  }) async {
+    if (!_editable) return;
+    final next = [
+      for (final input in {...masks.keys, ...modes.keys})
+        state
+            .forInput(input)
+            .copyWith(mode: modes[input], outputMask: masks[input]),
+    ];
+    emit(next.fold(state, (state, monitor) => state.withInput(monitor)));
+    // The outputs first: it is never heard where it played before.
+    for (final MapEntry(:key, :value) in masks.entries) {
+      _repository.setMonitorOutput(input: key, mask: value);
+    }
+    for (final MapEntry(:key, :value) in modes.entries) {
+      _repository.setMonitorInputMode(input: key, mode: value);
+    }
+    await Future.wait([for (final monitor in next) _persistMonitor(monitor)]);
+  }
+
+  /// Sets and persists the output gain (silence to unity) of [input], or of
+  /// the pair it is in.
+  Future<void> setVolume(int input, double volume) =>
+      _setVolumes({input: volume}, pairs: true);
+
+  /// Sets and persists the output gain of each input of [volumes], by itself
+  /// and not as a pair. All of them change, or none does.
+  Future<void> setVolumes(Map<int, double> volumes) => _setVolumes(volumes);
+
+  Future<void> _setVolumes(
+    Map<int, double> volumes, {
+    bool pairs = false,
+  }) async {
+    final result = await _mixSettings.setMonitorVolumes(volumes, pairs: pairs);
+    if (isClosed || !result.isOk) return;
+    var next = state;
+    for (final input in {
+      for (final input in volumes.keys)
+        ...pairs ? _repository.inputSetup.membersOf(input) : [input],
+    }) {
+      next = next.withInput(
+        next.forInput(input).copyWith(volume: _repository.monitorVolume(input)),
+      );
+    }
+    emit(next);
   }
 
   /// Mutes or unmutes monitor [input].
@@ -602,36 +651,6 @@ class MonitorCubit({
         placement: FxPlacement.pre,
       ),
     ]);
-  }
-
-  /// Replaces a modal editor's chain and reports the matching callback result.
-  // An exact mutation acknowledgment controls navigation; projected state
-  // cannot identify which accepted recipe the callback applied.
-  // ignore: prefer_void_public_cubit_methods
-  Future<bool> setEffectsConfirmed(
-    int input,
-    List<TrackEffect> effects, {
-    bool Function()? cancelled,
-    int? expectedMixGeneration,
-  }) async {
-    if ((cancelled?.call() ?? false) ||
-        (expectedMixGeneration != null &&
-            expectedMixGeneration != _repository.mixGeneration)) {
-      return false;
-    }
-    final result = _pushEffects(input, effects);
-    if (!result.isOk) return false;
-    final generation = _repository.mixGeneration;
-    final session = _repository.sessionRevision;
-    final applied = await _repository.settleFxRecipes(
-      waitForCallback: true,
-      cancelled: () => isClosed || (cancelled?.call() ?? false),
-    );
-    return applied.isOk &&
-        !isClosed &&
-        !(cancelled?.call() ?? false) &&
-        _repository.mixGeneration == generation &&
-        _repository.sessionRevision == session;
   }
 
   /// Appends a hosted plugin (identified by [ref]) to monitor [input]'s chain,
@@ -787,6 +806,8 @@ class MonitorCubit({
       if (!_repository.isMonitorPluginEditorOpen(input: input, index: index)) {
         timer.cancel();
         _editorTimers.remove(key);
+        // Its last settings, as when it is closed from here.
+        _repository.closeMonitorPluginEditor(input: input, index: index);
       }
     });
   }

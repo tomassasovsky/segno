@@ -8,17 +8,20 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_transpose.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_hold_card.dart' show FootSwap;
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
+import 'package:segno/looper/view/reverse_mark.dart';
 import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -52,6 +55,15 @@ enum QueueTiming {
 
   /// Sound start: the arm fires on signal at the recording input.
   sound,
+
+  /// The other device's MIDI clock, or its Start.
+  clock,
+
+  /// The track's own end, for a stop that waits for it (SEG-201).
+  trackEnd,
+
+  /// The end of the fade a stop is made with (SEG-201).
+  fadeOut,
 }
 
 /// What a queued (pending) action will do when its boundary comes.
@@ -62,8 +74,11 @@ enum QueueAction {
   /// Start an overdub pass on the recorded track.
   overdub,
 
-  /// Play: an overdub's punch-out, or a take's end.
+  /// Play: an overdub's punch-out, a take's end, or a stopped track's start.
   play,
+
+  /// Stop the track.
+  stop,
 }
 
 /// The [QueueAction] [track]'s pending arm fires — read off the engine's own
@@ -86,20 +101,30 @@ QueueAction queueActionOf(Track track, {required bool recDub}) {
 ///
 /// Sound start fires on signal; a Song or Band handoff and an overdub's
 /// punch-out fire only at the loop top (the engine holds those to the
-/// primary's cycle and the layer boundary, never a subdivision); a grid arm
-/// follows the division.
-QueueTiming queueTimingOf(Track track, GridDivision division) {
+/// primary's cycle and the layer boundary, never a subdivision), as does a
+/// first take that [startsAtLoopTop]; any other grid arm follows the
+/// division.
+QueueTiming queueTimingOf(
+  Track track,
+  GridDivision division, {
+  bool startsAtLoopTop = false,
+}) {
   switch (track.pendingTrigger) {
     case ArmTrigger.sound:
       return QueueTiming.sound;
     // A Song or Band Record waits for the sounding section's end (#1323).
     case ArmTrigger.handoff:
       return QueueTiming.loopStart;
+    case ArmTrigger.clock:
+      return QueueTiming.clock;
     case ArmTrigger.grid:
     case null:
       break;
   }
-  if (track.state == TrackState.overdubbing) return QueueTiming.loopStart;
+  if (track.state == TrackState.overdubbing ||
+      (startsAtLoopTop && track.state == TrackState.empty)) {
+    return QueueTiming.loopStart;
+  }
   return switch (division) {
     GridDivision.off => QueueTiming.loopStart,
     GridDivision.bar => QueueTiming.bar,
@@ -114,18 +139,21 @@ QueueTiming queueTimingOf(Track track, GridDivision division) {
 /// code (`LOOK AND FEEL / Tokens`): the sounding states from the theme, so
 /// Setup › Appearance's overdub colour and the high-contrast palette reach
 /// the column, the quiet ones from the board.
-Color trackStateColour(LooperTheme looper, LooperMeterState state) =>
-    switch (state) {
-      LooperMeterState.recording ||
-      LooperMeterState.overdubbing ||
-      LooperMeterState.playing => looper.meterColor(
-        state,
-        mode: InteractionMode.record,
-      ),
-      LooperMeterState.stopped => StagePalette.stopped,
-      LooperMeterState.muted => StagePalette.mutedState,
-      LooperMeterState.empty => StagePalette.empty,
-    };
+Color trackStateColour(
+  StagePalette stagePalette,
+  LooperTheme looper,
+  LooperMeterState state,
+) => switch (state) {
+  LooperMeterState.recording ||
+  LooperMeterState.overdubbing ||
+  LooperMeterState.playing => looper.meterColor(
+    state,
+    mode: InteractionMode.record,
+  ),
+  LooperMeterState.stopped => stagePalette.stopped,
+  LooperMeterState.muted => stagePalette.mutedState,
+  LooperMeterState.empty => stagePalette.empty,
+};
 
 /// The FX chip's three readings: drawn when the track's chain is engaged,
 /// dimmed when it is bypassed, absent when no effect is assigned.
@@ -146,7 +174,7 @@ enum FxChip {
 /// action's cue and the clearing bar over it.
 ///
 /// Tapping the column below the name selects the track, or in Mute does what
-/// its pedal does; a long press stops it. Tapping the name renames.
+/// its pedal does. Tapping the name renames.
 class TrackColumn extends StatelessWidget {
   /// Creates a [TrackColumn].
   const new({
@@ -160,6 +188,7 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
+    this.startsAtLoopTop = false,
     this.pedalVerb,
     this.clearFill,
     super.key,
@@ -213,6 +242,10 @@ class TrackColumn extends StatelessWidget {
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
 
+  /// Whether a first take armed here waits for the loop's top whatever
+  /// Record timing says ([LooperState.takeStartsAtLoopTop]).
+  final bool startsAtLoopTop;
+
   /// What the track's pedal does next, when it is not "select" (`Main`: "A
   /// track pedal shows its action on the column only when it is not select"):
   /// in Mute, and in a Song or Band.
@@ -248,7 +281,7 @@ class TrackColumn extends StatelessWidget {
     );
 
     final meterState = looperMeterStateOf(track.state, muted: track.muted);
-    final colour = trackStateColour(looper, meterState);
+    final colour = trackStateColour(context.stagePalette, looper, meterState);
     final stateWord = switch (meterState) {
       LooperMeterState.empty => l10n.trackStateEmpty,
       LooperMeterState.recording => l10n.trackStateRecording,
@@ -259,16 +292,35 @@ class TrackColumn extends StatelessWidget {
     };
     final fx = track.effects.isEmpty
         ? FxChip.absent
-        : track.chainEnabled
+        : watchFxChainOn(
+            context,
+            FxAddress(stage: FxStage.track, index: track.channel),
+          )
         ? FxChip.active
         : FxChip.bypassed;
-    final queued = track.pending || songQueued;
-    final queueAction = track.pending
-        ? queueActionOf(track, recDub: recDub)
-        : QueueAction.play;
-    final queueTiming = track.pending
-        ? queueTimingOf(track, quantizeDiv)
-        : QueueTiming.loopStart;
+    final transpose = track.hasContent && track.transpose.stored != 0
+        ? (
+            semitones: track.transpose.stored,
+            status: transposeStatusOf(
+              track,
+              bypassed: context.select<LooperBloc, bool>(
+                (bloc) => bloc.state.transposeBypass,
+              ),
+            ),
+          )
+        : null;
+    final wait = track.wait;
+    final queued = track.pending || songQueued || wait != null;
+    final (queueAction, queueTiming) = switch (wait) {
+      TrackWait.start => (QueueAction.play, QueueTiming.loopStart),
+      TrackWait.end => (QueueAction.stop, QueueTiming.trackEnd),
+      TrackWait.fade => (QueueAction.stop, QueueTiming.fadeOut),
+      null when track.pending => (
+        queueActionOf(track, recDub: recDub),
+        queueTimingOf(track, quantizeDiv, startsAtLoopTop: startsAtLoopTop),
+      ),
+      null => (QueueAction.play, QueueTiming.loopStart),
+    };
     final recording = looper.meterColor(
       LooperMeterState.recording,
       mode: InteractionMode.record,
@@ -276,10 +328,20 @@ class TrackColumn extends StatelessWidget {
     final queueColour = switch (queueAction) {
       QueueAction.record => recording,
       QueueAction.overdub => trackStateColour(
+        context.stagePalette,
         looper,
         LooperMeterState.overdubbing,
       ),
-      QueueAction.play => trackStateColour(looper, LooperMeterState.playing),
+      QueueAction.play => trackStateColour(
+        context.stagePalette,
+        looper,
+        LooperMeterState.playing,
+      ),
+      QueueAction.stop => trackStateColour(
+        context.stagePalette,
+        looper,
+        LooperMeterState.stopped,
+      ),
     };
 
     final body = switch (view) {
@@ -290,19 +352,28 @@ class TrackColumn extends StatelessWidget {
         bars: bars,
         beats: beats,
         selected: selected,
+        queued: queued,
       ),
-      TrackView.waves => TrackWaveBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
+      TrackView.waves => ReverseMarked(
+        reversed: track.reversed,
+        child: TrackWaveBody(
+          track: track,
+          state: meterState,
+          colour: colour,
+          bars: bars,
+        ),
       ),
-      TrackView.rings => TrackRingBody(
-        track: track,
-        state: meterState,
-        colour: colour,
-        bars: bars,
-        beats: beats,
+      TrackView.rings => ReverseMarked(
+        reversed: track.reversed,
+        child: Center(
+          child: TrackRingBody(
+            track: track,
+            state: meterState,
+            colour: colour,
+            bars: bars,
+            beats: beats,
+          ),
+        ),
       ),
     };
 
@@ -378,6 +449,7 @@ class TrackColumn extends StatelessWidget {
                               ].join(', '),
                               _ => l10n.a11yTrackTileCustom(name, stateWord),
                             },
+                            if (track.reversed) l10n.footReverseOn,
                             if (meterState != LooperMeterState.empty)
                               l10n.a11yStageTrackMeta(
                                 track.channel + 1,
@@ -388,10 +460,15 @@ class TrackColumn extends StatelessWidget {
                                 ).spoken,
                                 l10n.stageLayersFigure(track.layers),
                               ),
+                            if (transpose != null)
+                              l10n.a11yTransposeMarker(
+                                transpose.status.name,
+                                transposeFigure(transpose.semitones),
+                              ),
                           ].join(', '),
                           selected: selected,
                           borderRadius: 10,
-                          focusColor: StagePalette.focus,
+                          focusColor: context.stagePalette.focus,
                           onTap: () {
                             final control = context.read<ControlCubit>();
                             if (mode == InteractionMode.mute) {
@@ -401,18 +478,31 @@ class TrackColumn extends StatelessWidget {
                               control.selectTrack(track.channel);
                             }
                           },
-                          child: GestureDetector(
-                            key: Key('tracks_tileStop_${track.channel}'),
-                            behavior: HitTestBehavior.opaque,
-                            onLongPress: () =>
-                                bloc.add(LooperStopPressed(track.channel)),
-                            // A message this track caused takes the loop's
-                            // place for as long as it is up (#1562), and steps
-                            // aside for a queued action's cue.
-                            child: TrackNotice(
-                              channel: track.channel,
-                              yields: queued,
-                              child: body,
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
+                          child: TrackNotice(
+                            channel: track.channel,
+                            yields: queued,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                body,
+                                // In the loop's corner, not the header: a
+                                // section's word chip leaves no room there.
+                                if (transpose != null)
+                                  Positioned(
+                                    left: gap,
+                                    bottom: gap,
+                                    child: TransposeChip(
+                                      key: Key(
+                                        'tracks_transpose_${track.channel}',
+                                      ),
+                                      semitones: transpose.semitones,
+                                      status: transpose.status,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -432,6 +522,7 @@ class TrackColumn extends StatelessWidget {
                     key: Key('tracks_queued_${track.channel}'),
                     action: queueActionLabel(l10n, queueAction),
                     timing: queueTiming,
+                    channel: track.channel,
                     colour: queueColour,
                     cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
                   ),
@@ -462,6 +553,7 @@ String queueActionLabel(AppLocalizations l10n, QueueAction action) =>
       QueueAction.record => l10n.stageQueueRecord,
       QueueAction.overdub => l10n.stageQueueOverdub,
       QueueAction.play => l10n.stageQueuePlay,
+      QueueAction.stop => l10n.stageQueueStop,
     };
 
 /// The wording for a [QueueTiming] when the beats left are not known.
@@ -474,6 +566,9 @@ String queueTimingLabel(AppLocalizations l10n, QueueTiming timing) =>
       QueueTiming.eighth => l10n.stageQueueEighth,
       QueueTiming.sixteenth => l10n.stageQueueSixteenth,
       QueueTiming.sound => l10n.stageQueueSound,
+      QueueTiming.clock => l10n.stageClockWaiting,
+      QueueTiming.trackEnd => l10n.stageQueueTrackEnd,
+      QueueTiming.fadeOut => l10n.stageQueueFadingOut,
     };
 
 /// The column's ground, edge and selection ring by state (the boards'
@@ -501,8 +596,9 @@ class TrackColumnFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final looper = Theme.of(context).extension<LooperTheme>()!;
-    final colour = trackStateColour(looper, state);
+    final colour = trackStateColour(context.stagePalette, looper, state);
     final recordingColour = trackStateColour(
+      context.stagePalette,
       looper,
       LooperMeterState.recording,
     );
@@ -512,29 +608,29 @@ class TrackColumnFrame extends StatelessWidget {
     // An overdub drawn in red (Appearance › Overdub colour) tints red too.
     final tint =
         state == LooperMeterState.recording || colour == recordingColour
-        ? StagePalette.recordingTint
-        : StagePalette.overdubTint;
+        ? context.stagePalette.recordingTint
+        : context.stagePalette.overdubTint;
     final edgeWidth = tinted ? 3.0 : 2.0;
-    final edge = tinted ? colour : StagePalette.columnEdge;
+    final edge = tinted ? colour : context.stagePalette.columnEdge;
     final dashed = state == LooperMeterState.empty;
     const outer = BorderRadius.all(Radius.circular(TrackColumn.radius));
     final inner = BorderRadius.circular(TrackColumn.radius - edgeWidth);
     return CustomPaint(
       foregroundPainter: dashed
-          ? const _DashedEdgePainter(
-              colour: StagePalette.empty,
+          ? _DashedEdgePainter(
+              colour: context.stagePalette.empty,
               width: 2,
               radius: TrackColumn.radius,
             )
           : null,
       child: Container(
         decoration: BoxDecoration(
-          color: tinted ? null : StagePalette.surface,
+          color: tinted ? null : context.stagePalette.surface,
           gradient: tinted
               ? LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [tint, StagePalette.surface],
+                  colors: [tint, context.stagePalette.surface],
                   stops: [
                     0,
                     if (state == LooperMeterState.recording) 0.55 else 0.5,
@@ -550,7 +646,7 @@ class TrackColumnFrame extends StatelessWidget {
         foregroundDecoration: selected
             ? BoxDecoration(
                 borderRadius: inner,
-                border: Border.all(color: StagePalette.ink, width: 4),
+                border: Border.all(color: context.stagePalette.ink, width: 4),
               )
             : null,
         child: ClipRRect(borderRadius: inner, child: child),
@@ -578,13 +674,14 @@ class _DashedEdgePainter extends CustomPainter {
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     final dash = width * 3;
+    // One path of every dash: a draw for each made hundreds a frame.
+    final dashes = Path();
     for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        canvas.drawPath(metric.extractPath(distance, distance + dash), paint);
-        distance += dash * 2;
+      for (var at = 0.0; at < metric.length; at += dash * 2) {
+        dashes.addPath(metric.extractPath(at, at + dash), Offset.zero);
       }
     }
+    canvas.drawPath(dashes, paint);
   }
 
   @override
@@ -650,17 +747,20 @@ class TrackColumnHeader extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: StagePalette.numberEdge, width: 2),
+                border: Border.all(
+                  color: context.stagePalette.numberEdge,
+                  width: 2,
+                ),
               ),
               child: AppText(
                 '${channel + 1}',
                 maxLines: 1,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: SurfaceTheme.displayFont,
-                  color: StagePalette.inkSoft,
+                  color: context.stagePalette.inkSoft,
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   height: 1,
                 ),
               ),
@@ -673,7 +773,7 @@ class TrackColumnHeader extends StatelessWidget {
             child: FocusableTapTarget(
               key: Key('tracks_name_$channel'),
               semanticLabel: l10n.a11yRenameTrack(name),
-              focusColor: StagePalette.focus,
+              focusColor: context.stagePalette.focus,
               onTap: () => showRenameTrackDialog(
                 context: context,
                 cubit: context.read<TracksCubit>(),
@@ -687,7 +787,9 @@ class TrackColumnHeader extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamily: SurfaceTheme.displayFont,
-                  color: muted ? StagePalette.inkDim : StagePalette.ink,
+                  color: muted
+                      ? context.stagePalette.inkDim
+                      : context.stagePalette.ink,
                   fontSize: 44,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.44,
@@ -729,7 +831,7 @@ class MuteChip extends StatelessWidget {
   // The column's own press dim covers the chip: one dim, not two.
   Widget build(BuildContext context) => FocusableTapTarget(
     semanticLabel: context.l10n.a11yUnmuteTrack(name),
-    focusColor: StagePalette.focus,
+    focusColor: context.stagePalette.focus,
     borderRadius: 10,
     onTap: onTap,
     child: Container(
@@ -737,14 +839,14 @@ class MuteChip extends StatelessWidget {
       height: TrackColumnHeader.boxSize,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: StagePalette.ink,
+        color: context.stagePalette.ink,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: StagePalette.ink, width: 2),
+        border: Border.all(color: context.stagePalette.ink, width: 2),
       ),
-      child: const SizedBox.square(
+      child: SizedBox.square(
         dimension: 28,
         child: CustomPaint(
-          painter: SpeakerPainter(colour: StagePalette.ground),
+          painter: SpeakerPainter(colour: context.stagePalette.ground),
         ),
       ),
     ),
@@ -807,7 +909,7 @@ class _PedalVerbChip extends StatelessWidget {
     alignment: Alignment.center,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: StagePalette.inkSoft, width: 2),
+      border: Border.all(color: context.stagePalette.inkSoft, width: 2),
     ),
     child: AnimatedSize(
       duration: MediaQuery.disableAnimationsOf(context)
@@ -820,9 +922,9 @@ class _PedalVerbChip extends StatelessWidget {
           key: ValueKey(verb),
           maxLines: 1,
           softWrap: false,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.inkSoft,
+            color: context.stagePalette.inkSoft,
             fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1,
@@ -873,11 +975,82 @@ class _FxTouch extends StatelessWidget {
                 l10n.a11yStageFxBypassed,
             ].join(', '),
             borderRadius: 14,
-            focusColor: StagePalette.focus,
+            focusColor: context.stagePalette.focus,
             onTap: () => unawaited(
               openFx(destination: FxDestination.recordedTrack(channel)),
             ),
             child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Transpose chip (#1179), `+2 st` in the FX chip's look: lit while the
+/// pitch is heard and dimmed while Transpose is bypassed, as FX is. While the
+/// render is on its way `…` stands for the unit, and a pitch the engine gave
+/// up on reads in the warning colour. It lies over the loop, so it is filled.
+/// The column's own name speaks for it.
+class TransposeChip extends StatelessWidget {
+  /// Creates a [TransposeChip].
+  const new({required this.semitones, required this.status, super.key});
+
+  /// The track's stored pitch.
+  final int semitones;
+
+  /// What is heard of it.
+  final TransposeStatus status;
+
+  /// The widest figure's (`−12 st`), so a step moves nothing.
+  static const double width = 88;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.stagePalette;
+    final (edge, ink) = switch (status) {
+      TransposeStatus.sounding => (palette.chipEdge, palette.inkSoft),
+      TransposeStatus.pending => (palette.line, palette.inkSoft),
+      TransposeStatus.bypassed => (palette.line, palette.empty),
+      TransposeStatus.refused => (
+        context.surface.warning,
+        context.surface.warning,
+      ),
+    };
+    final style = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
+      color: ink,
+      fontSize: 24,
+      fontWeight: FontWeight.w800,
+      height: 1,
+    );
+    return ExcludeSemantics(
+      child: Container(
+        width: width,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.well,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: edge, width: 2),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            spacing: 4,
+            children: [
+              AppText(transposeFigure(semitones), maxLines: 1, style: style),
+              AppText(
+                status == TransposeStatus.pending
+                    ? '…'
+                    : context.l10n.footTransposeUnit,
+                maxLines: 1,
+                style: style.copyWith(fontSize: 16),
+              ),
+            ],
           ),
         ),
       ),
@@ -904,7 +1077,9 @@ class _FxChip extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? StagePalette.chipEdge : StagePalette.line,
+            color: active
+                ? context.stagePalette.chipEdge
+                : context.stagePalette.line,
             width: 2,
           ),
         ),
@@ -913,7 +1088,9 @@ class _FxChip extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: active ? StagePalette.inkSoft : StagePalette.empty,
+            color: active
+                ? context.stagePalette.inkSoft
+                : context.stagePalette.empty,
             fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1,
@@ -936,6 +1113,7 @@ class TrackMeterBody extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.selected,
+    required this.queued,
     super.key,
   });
 
@@ -956,6 +1134,10 @@ class TrackMeterBody extends StatelessWidget {
 
   /// Whether the track is selected, so an empty one shows its input.
   final bool selected;
+
+  /// Whether an action waits on the track: its cue takes the place of the
+  /// stopped mark.
+  final bool queued;
 
   @override
   Widget build(BuildContext context) {
@@ -1003,37 +1185,40 @@ class TrackMeterBody extends StatelessWidget {
             layers: track.layers,
           ),
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: ColoredBox(
-              color: StagePalette.well,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // The one part of the column a level tick redraws: the bar
-                  // follows this channel's peak itself (#646/#654/#832).
-                  TrackPeakMeter(
-                    channel: track.channel,
-                    color: gradient.top,
-                    bottomColor: gradient.bottom,
-                    hasContent: track.hasContent,
-                    // A stopped track's well is empty on the board
-                    // (`TrackMeter`: no level while stopped), so the level
-                    // falls with the engine's instead of holding.
-                    frozen: false,
-                    clipColor: looper.recordColor,
-                    source: source,
-                    scale: stageMeterFill,
-                  ),
-                  const MeterMarks(),
-                  if (empty && source == MeterSource.playback)
-                    _EmptyHint(text: l10n.stageTrackEmpty),
-                  if (state == LooperMeterState.stopped)
-                    _StoppedMark(
-                      key: Key('tracks_stopped_${track.channel}'),
-                      text: l10n.stageTrackStopped,
+          child: ReverseMarked(
+            reversed: track.reversed,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: ColoredBox(
+                color: context.stagePalette.well,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // The one part of the column a level tick redraws: the bar
+                    // follows this channel's peak itself (#646/#654/#832).
+                    TrackPeakMeter(
+                      channel: track.channel,
+                      color: gradient.top,
+                      bottomColor: gradient.bottom,
+                      hasContent: track.hasContent,
+                      // A stopped track's well is empty on the board
+                      // (`TrackMeter`: no level while stopped), so the level
+                      // falls with the engine's instead of holding.
+                      frozen: false,
+                      clipColor: looper.recordColor,
+                      source: source,
+                      scale: stageMeterFill,
                     ),
-                ],
+                    const MeterMarks(),
+                    if (empty && source == MeterSource.playback)
+                      _EmptyHint(text: l10n.stageTrackEmpty),
+                    if (state == LooperMeterState.stopped && !queued)
+                      _StoppedMark(
+                        key: Key('tracks_stopped_${track.channel}'),
+                        text: l10n.stageTrackStopped,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1065,7 +1250,7 @@ class MeterMarks extends StatelessWidget {
                     right: 0,
                     top: height * (1 - mark.height),
                     height: 1,
-                    child: const ColoredBox(color: StagePalette.meterMark),
+                    child: ColoredBox(color: context.stagePalette.meterMark),
                   ),
                   Positioned(
                     right: 8,
@@ -1077,9 +1262,9 @@ class MeterMarks extends StatelessWidget {
                           ? l10n.stageMeterZeroDb
                           : '−${(-mark.db).round()}',
                       maxLines: 1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: SurfaceTheme.displayFont,
-                        color: StagePalette.meterMarkText,
+                        color: context.stagePalette.meterMarkText,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         height: _markLine / 16,
@@ -1111,21 +1296,21 @@ class _StoppedMark extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 12,
       children: [
-        const SizedBox.square(
+        SizedBox.square(
           dimension: 34,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: StagePalette.chipEdge,
-              borderRadius: BorderRadius.all(Radius.circular(6)),
+              color: context.stagePalette.chipEdge,
+              borderRadius: const BorderRadius.all(Radius.circular(6)),
             ),
           ),
         ),
         AppText(
           text,
           maxLines: 1,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.inkSoft,
+            color: context.stagePalette.inkSoft,
             fontSize: 32,
             fontWeight: FontWeight.w800,
             height: 1.2,
@@ -1149,9 +1334,9 @@ class _EmptyHint extends StatelessWidget {
       child: AppText(
         text,
         textAlign: TextAlign.center,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: SurfaceTheme.displayFont,
-          color: StagePalette.inkDim,
+          color: context.stagePalette.inkDim,
           fontSize: 24,
           height: 1.35,
         ),
@@ -1200,21 +1385,21 @@ class TrackCountRow extends StatelessWidget {
   final int layers;
 
   /// The unit's style.
-  static const TextStyle unitStyle = TextStyle(
+  static TextStyle unitStyle(BuildContext context) => TextStyle(
     fontFamily: SurfaceTheme.displayFont,
-    color: StagePalette.muted,
+    color: context.stagePalette.muted,
     fontSize: 22,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
     height: 1.2,
   );
 
   /// The figure's style.
-  static const TextStyle figureStyle = TextStyle(
+  static TextStyle figureStyle(BuildContext context) => TextStyle(
     fontFamily: SurfaceTheme.displayFont,
-    color: StagePalette.ink,
+    color: context.stagePalette.ink,
     fontSize: 22,
     fontWeight: FontWeight.w700,
-    fontFeatures: [FontFeature.tabularFigures()],
+    fontFeatures: const [FontFeature.tabularFigures()],
     height: 1.2,
   );
 
@@ -1231,8 +1416,8 @@ class TrackCountRow extends StatelessWidget {
               child: recording
                   ? TrackCaptureCount(
                       channel: channel,
-                      figureStyle: figureStyle,
-                      unitStyle: unitStyle,
+                      figureStyle: figureStyle(context),
+                      unitStyle: unitStyle(context),
                     )
                   : Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -1240,8 +1425,8 @@ class TrackCountRow extends StatelessWidget {
                         key: Key('tracks_bars_$channel'),
                         figure: count.figure,
                         unit: count.unit,
-                        figureStyle: figureStyle,
-                        unitStyle: unitStyle,
+                        figureStyle: figureStyle(context),
+                        unitStyle: unitStyle(context),
                       ),
                     ),
             ),
@@ -1253,8 +1438,8 @@ class TrackCountRow extends StatelessWidget {
                 key: Key('tracks_layers_$channel'),
                 figure: '$layers',
                 unit: l10n.stageLayersUnit(layers),
-                figureStyle: figureStyle,
-                unitStyle: unitStyle,
+                figureStyle: figureStyle(context),
+                unitStyle: unitStyle(context),
               ),
             ),
           ],
@@ -1311,11 +1496,11 @@ class TrackBarSegments extends StatelessWidget {
         count: count,
         progress: state == LooperMeterState.stopped ? 1 : 0,
         colour: state == LooperMeterState.stopped
-            ? StagePalette.segmentStopped
+            ? context.stagePalette.segmentStopped
             : colour,
         ground: state == LooperMeterState.empty
-            ? StagePalette.segmentEmpty
-            : StagePalette.segment,
+            ? context.stagePalette.segmentEmpty
+            : context.stagePalette.segment,
       );
     }
     return LivePlayhead<double>(
@@ -1325,7 +1510,7 @@ class TrackBarSegments extends StatelessWidget {
         count: count,
         progress: progress,
         colour: colour,
-        ground: StagePalette.segment,
+        ground: context.stagePalette.segment,
       ),
     );
   }
@@ -1401,6 +1586,7 @@ class QueuedCue extends StatelessWidget {
     required this.action,
     required this.timing,
     required this.colour,
+    required this.channel,
     this.cardAlpha = 0.92,
     super.key,
   });
@@ -1413,6 +1599,9 @@ class QueuedCue extends StatelessWidget {
 
   /// The colour the track will turn.
   final Color colour;
+
+  /// The track that waits.
+  final int channel;
 
   /// The card's opacity over the column.
   final double cardAlpha;
@@ -1427,12 +1616,13 @@ class QueuedCue extends StatelessWidget {
         width: width,
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: StagePalette.ground.withValues(alpha: cardAlpha),
+          color: context.stagePalette.ground.withValues(alpha: cardAlpha),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: colour, width: 3),
         ),
         child: _QueuedWhen(
           timing: timing,
+          channel: channel,
           builder: (when) => Semantics(
             label: context.l10n.a11yTrackQueued(action, when),
             child: ExcludeSemantics(
@@ -1458,9 +1648,9 @@ class QueuedCue extends StatelessWidget {
                     when,
                     textAlign: TextAlign.center,
                     maxLines: 1,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: SurfaceTheme.displayFont,
-                      color: StagePalette.inkSoft,
+                      color: context.stagePalette.inkSoft,
                       fontSize: 22,
                       height: 1.2,
                     ),
@@ -1477,43 +1667,86 @@ class QueuedCue extends StatelessWidget {
 
 /// When a queued action fires, in words: `starts in 2 beats` at the next bar
 /// (from the beat the transport is on) or at the loop's start (from the
-/// primary loop's playhead), else the boundary's name.
+/// primary loop's playhead), `stops in 2 beats` at the track's own end, else
+/// the boundary's name.
 class _QueuedWhen extends StatelessWidget {
-  const new({required this.timing, required this.builder});
+  const new({
+    required this.timing,
+    required this.channel,
+    required this.builder,
+  });
 
   final QueueTiming timing;
+  final int channel;
   final Widget Function(String when) builder;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final grid = context.select<LooperBloc, (int, int, int, int, bool)>((bloc) {
+    if (timing == QueueTiming.clock) {
+      // With the clock there, what is left to come is the device's Play.
+      final synced = context.select<LooperBloc, bool>(
+        (bloc) => bloc.state.transport.clock.state == ClockState.synced,
+      );
+      return builder(
+        synced ? l10n.stageQueueClockPlay : l10n.stageClockWaiting,
+      );
+    }
+    final grid = context.select<LooperBloc, (int, int, int, bool)>((bloc) {
       final transport = bloc.state.transport;
       return (
         transport.tsNum,
         transport.currentBeat,
         transport.loopBeats,
-        transport.primaryTrack,
         transport.tempoBpm > 0 && transport.hasLoop,
       );
     });
-    final (tsNum, beat, loopBeats, primary, counting) = grid;
+    final (tsNum, beat, loopBeats, counting) = grid;
     final fallback = queueTimingLabel(l10n, timing);
     if (!counting) return builder(fallback);
     switch (timing) {
+      // The last bar of a loop that is not whole bars ends at its start.
+      case QueueTiming.bar when tsNum > 0 && loopBeats % tsNum != 0:
+        return _BeatsToLoopStart(
+          loopBeats: loopBeats,
+          builder: (left) =>
+              builder(l10n.stageQueueStartsIn(math.min(tsNum - beat, left))),
+        );
       case QueueTiming.bar when tsNum > 0:
         return builder(l10n.stageQueueStartsIn(tsNum - beat));
-      case QueueTiming.loopStart when loopBeats > 0 && primary >= 0:
+      case QueueTiming.loopStart when loopBeats > 0:
+        return _BeatsToLoopStart(
+          loopBeats: loopBeats,
+          builder: (left) => builder(l10n.stageQueueStartsIn(left)),
+        );
+      case QueueTiming.trackEnd:
+        final repository = context.read<LooperRepository>();
         return LivePlayhead<int>(
-          key: ValueKey((primary, loopBeats)),
-          select: (playhead) =>
-              math.max(1, ((1 - playhead.track(primary)) * loopBeats).ceil()),
-          builder: (context, left) => builder(l10n.stageQueueStartsIn(left)),
+          key: ValueKey((channel, loopBeats)),
+          select: (_) => repository.beatsToPassEnd(channel),
+          builder: (context, left) =>
+              builder(left > 0 ? l10n.stageQueueStopsIn(left) : fallback),
         );
       case _:
         return builder(fallback);
     }
   }
+}
+
+/// Counts the beats left until the primary loop starts again, from its
+/// playhead.
+class _BeatsToLoopStart extends StatelessWidget {
+  const new({required this.loopBeats, required this.builder});
+
+  final int loopBeats;
+  final Widget Function(int left) builder;
+
+  @override
+  Widget build(BuildContext context) => LivePlayhead<int>(
+    key: ValueKey(loopBeats),
+    select: (playhead) => math.max(1, ((1 - playhead.loop) * loopBeats).ceil()),
+    builder: (context, left) => builder(left),
+  );
 }
 
 /// The bar along the column's foot while a held pedal clears the track: what
@@ -1563,9 +1796,11 @@ class _ClearingBarState extends State<ClearingBar>
   Widget build(BuildContext context) => Container(
     height: ClearingBar.height,
     padding: const EdgeInsets.symmetric(horizontal: 20),
-    decoration: const BoxDecoration(
-      color: StagePalette.cueCard,
-      border: Border(top: BorderSide(color: StagePalette.ink, width: 2)),
+    decoration: BoxDecoration(
+      color: context.stagePalette.cueCard,
+      border: Border(
+        top: BorderSide(color: context.stagePalette.ink, width: 2),
+      ),
     ),
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -1576,9 +1811,9 @@ class _ClearingBarState extends State<ClearingBar>
           context.l10n.stageTrackClearing(widget.name),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SurfaceTheme.displayFont,
-            color: StagePalette.ink,
+            color: context.stagePalette.ink,
             fontSize: 26,
             fontWeight: FontWeight.w800,
             height: 1.2,
@@ -1589,7 +1824,7 @@ class _ClearingBarState extends State<ClearingBar>
           child: SizedBox(
             height: 12,
             child: ColoredBox(
-              color: StagePalette.clearTrack,
+              color: context.stagePalette.clearTrack,
               child: AnimatedBuilder(
                 animation: _fill,
                 builder: (context, _) => Align(
@@ -1597,7 +1832,7 @@ class _ClearingBarState extends State<ClearingBar>
                   child: FractionallySizedBox(
                     widthFactor: _fill.value,
                     heightFactor: 1,
-                    child: const ColoredBox(color: StagePalette.ink),
+                    child: ColoredBox(color: context.stagePalette.ink),
                   ),
                 ),
               ),

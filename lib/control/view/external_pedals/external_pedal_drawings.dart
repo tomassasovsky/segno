@@ -37,13 +37,25 @@ class ExpressionPedalDrawing extends StatelessWidget {
     width: width,
     height: width * 130 / 380,
     child: CustomPaint(
-      painter: _ExpressionPainter((position ?? 0.5).clamp(0.0, 1.0)),
+      painter: _ExpressionPainter(
+        (position ?? 0.5).clamp(0.0, 1.0),
+        stagePalette: context.stagePalette,
+        pedalBoardPalette: context.pedalBoardPalette,
+      ),
     ),
   );
 }
 
 class _ExpressionPainter extends CustomPainter {
-  const new(this.position);
+  const new(
+    this.position, {
+    required this.stagePalette,
+    required this.pedalBoardPalette,
+  });
+
+  final StagePalette stagePalette;
+
+  final PedalBoardPalette pedalBoardPalette;
 
   final double position;
 
@@ -54,12 +66,12 @@ class _ExpressionPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final line = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
       ..strokeJoin = StrokeJoin.round;
     final grip = Paint()
-      ..color = PedalBoardPalette.stroke
+      ..color = pedalBoardPalette.stroke
       ..strokeWidth = 2;
     const pivot = Offset(200, 168);
     canvas
@@ -88,19 +100,21 @@ class _ExpressionPainter extends CustomPainter {
       const Radius.circular(8),
     );
     canvas
-      ..drawRRect(treadle, Paint()..color = PedalBoardPalette.sheet)
+      ..drawRRect(treadle, Paint()..color = pedalBoardPalette.sheet)
       ..drawRRect(treadle, line);
     for (var x = 150.0; x <= 326; x += 16) {
       canvas.drawLine(Offset(x, 146), Offset(x, 154), grip);
     }
     canvas
       ..restore()
-      ..drawCircle(pivot, 5, Paint()..color = StagePalette.ink);
+      ..drawCircle(pivot, 5, Paint()..color = stagePalette.ink);
   }
 
   @override
   bool shouldRepaint(_ExpressionPainter oldDelegate) =>
-      oldDelegate.position != position;
+      oldDelegate.position != position ||
+      oldDelegate.stagePalette != stagePalette ||
+      oldDelegate.pedalBoardPalette != pedalBoardPalette;
 }
 
 /// A footswitch box with one or two switches, each named under it
@@ -129,7 +143,7 @@ class SwitchPedalDrawing extends StatelessWidget {
     width: (60 + 160 * looks.length) * scale,
     height: 196 * scale,
     child: CustomPaint(
-      painter: _SwitchBoxPainter(scale),
+      painter: _SwitchBoxPainter(scale, stagePalette: context.stagePalette),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -141,11 +155,21 @@ class SwitchPedalDrawing extends StatelessWidget {
               height: 128 * scale,
               child: CustomPaint(
                 key: Key('switch_drawing_$index'),
-                painter: _FootswitchPainter(look, scale),
+                painter: _FootswitchPainter(
+                  look,
+                  scale,
+                  stagePalette: context.stagePalette,
+                  pedalBoardPalette: context.pedalBoardPalette,
+                ),
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 160),
                   opacity: look == SwitchLook.marked ? 1 : 0,
-                  child: CustomPaint(painter: _MarkPainter(scale)),
+                  child: CustomPaint(
+                    painter: _MarkPainter(
+                      scale,
+                      stagePalette: context.stagePalette,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -176,7 +200,9 @@ class SwitchPedalDrawing extends StatelessWidget {
 
 /// The box around the switches.
 class _SwitchBoxPainter extends CustomPainter {
-  const new(this.scale);
+  const new(this.scale, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double scale;
 
@@ -190,18 +216,27 @@ class _SwitchBoxPainter extends CustomPainter {
       Radius.circular(22 * scale),
     ),
     Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3 * scale,
   );
 
   @override
   bool shouldRepaint(_SwitchBoxPainter oldDelegate) =>
-      oldDelegate.scale != scale;
+      oldDelegate.scale != scale || oldDelegate.stagePalette != stagePalette;
 }
 
 class _FootswitchPainter extends CustomPainter {
-  const new(this.look, this.scale);
+  const new(
+    this.look,
+    this.scale, {
+    required this.stagePalette,
+    required this.pedalBoardPalette,
+  });
+
+  final StagePalette stagePalette;
+
+  final PedalBoardPalette pedalBoardPalette;
 
   final SwitchLook look;
   final double scale;
@@ -211,7 +246,7 @@ class _FootswitchPainter extends CustomPainter {
     final centre = size.center(Offset.zero) / scale;
     final pressed = look == SwitchLook.pressed;
     final ink = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
     canvas
@@ -219,14 +254,14 @@ class _FootswitchPainter extends CustomPainter {
       ..drawCircle(
         centre,
         44,
-        Paint()..color = pressed ? StagePalette.ink : PedalBoardPalette.sheet,
+        Paint()..color = pressed ? stagePalette.ink : pedalBoardPalette.sheet,
       )
       ..drawCircle(centre, 44, ink)
       ..drawCircle(
         centre,
         30,
         Paint()
-          ..color = pressed ? StagePalette.band : PedalBoardPalette.stroke
+          ..color = pressed ? stagePalette.band : pedalBoardPalette.stroke
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
@@ -234,12 +269,17 @@ class _FootswitchPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FootswitchPainter oldDelegate) =>
-      oldDelegate.look != look || oldDelegate.scale != scale;
+      oldDelegate.look != look ||
+      oldDelegate.scale != scale ||
+      oldDelegate.stagePalette != stagePalette ||
+      oldDelegate.pedalBoardPalette != pedalBoardPalette;
 }
 
 /// The dashed ring round the switch to step on.
 class _MarkPainter extends CustomPainter {
-  const new(this.scale);
+  const new(this.scale, {required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   final double scale;
 
@@ -247,7 +287,7 @@ class _MarkPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final centre = size.center(Offset.zero) / scale;
     final ink = Paint()
-      ..color = StagePalette.ink
+      ..color = stagePalette.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
     canvas.scale(scale);
@@ -261,7 +301,8 @@ class _MarkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MarkPainter oldDelegate) => oldDelegate.scale != scale;
+  bool shouldRepaint(_MarkPainter oldDelegate) =>
+      oldDelegate.scale != scale || oldDelegate.stagePalette != stagePalette;
 }
 
 /// The ground the pedal pictures sit on: light a little under the middle,
@@ -275,13 +316,15 @@ class PedalPictureGround extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: const _GroundPainter(),
+    painter: _GroundPainter(pedalBoardPalette: context.pedalBoardPalette),
     child: Center(child: child),
   );
 }
 
 class _GroundPainter extends CustomPainter {
-  const new();
+  const new({required this.pedalBoardPalette});
+
+  final PedalBoardPalette pedalBoardPalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -291,24 +334,25 @@ class _GroundPainter extends CustomPainter {
       ..clipRRect(
         RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
       )
-      ..drawColor(PedalBoardPalette.pictureEdge, BlendMode.srcOver)
+      ..drawColor(pedalBoardPalette.pictureEdge, BlendMode.srcOver)
       ..translate(size.width / 2, size.height * 0.6)
       // CSS's farthest-corner ellipse.
       ..scale(size.width / 2 * math.sqrt2, size.height * 0.6 * math.sqrt2)
       ..drawRect(
         unit,
         Paint()
-          ..shader = const RadialGradient(
+          ..shader = RadialGradient(
             colors: [
-              PedalBoardPalette.pictureMiddle,
-              PedalBoardPalette.pictureEdge,
+              pedalBoardPalette.pictureMiddle,
+              pedalBoardPalette.pictureEdge,
             ],
-            stops: [0, 0.7],
+            stops: const [0, 0.7],
           ).createShader(unit),
       )
       ..restore();
   }
 
   @override
-  bool shouldRepaint(_GroundPainter oldDelegate) => false;
+  bool shouldRepaint(_GroundPainter oldDelegate) =>
+      oldDelegate.pedalBoardPalette != pedalBoardPalette;
 }

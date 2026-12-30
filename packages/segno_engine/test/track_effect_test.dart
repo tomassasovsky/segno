@@ -575,6 +575,7 @@ void main() {
           0.0, //
           0.0, 0.0, 0.0, 0.0, //
         ],
+        TrackEffectType.volume: [0.5],
       };
       for (final type in TrackEffectType.values) {
         expect(type.defaultParams, cells(expected[type]!), reason: type.name);

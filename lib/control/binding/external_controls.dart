@@ -345,10 +345,11 @@ class ExternalControls extends Equatable {
     final at = next.indexWhere((row) => row.target == oldTarget);
     if (at < 0) throw const FormatException('Missing external parameter');
     final old = next[at];
+    final (active, inactive) = newTarget.keepRange(old.active, old.inactive);
     next[at] = ExternalParameter(
       target: newTarget,
-      active: old.active,
-      inactive: old.inactive,
+      active: active,
+      inactive: inactive,
       condition: old.condition,
     );
     return ExternalControls(activations: activations, parameters: next);

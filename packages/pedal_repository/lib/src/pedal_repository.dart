@@ -118,6 +118,10 @@ class PedalRepository {
   Stream<PedalStateFrame> get frames => _frames.stream;
   Timer? _helloWatchdog;
   bool _goodbye = false;
+
+  /// While the [goodbye] mark is held: the newest frame control published,
+  /// for [resume] to show. Null when it has published none.
+  PedalStateFrame? _heldFrame;
   bool _disposed = false;
 
   /// Decoded pedal inputs (button presses/releases, encoder detents and
@@ -152,13 +156,19 @@ class PedalRepository {
 
   /// Sends [frame] to the board unless it is the frame already showing, and
   /// remembers it as the frame every later hello is answered with. Recorded
-  /// but not sent until the board is [PedalLinkStatus.connected]; dropped
-  /// after [goodbye]. Every frame carries the current [setDimmed] state.
+  /// but not sent until the board is [PedalLinkStatus.connected]; after
+  /// [goodbye] only kept, for [resume]. Every frame carries the current
+  /// [setDimmed] state.
   void pushState(PedalStateFrame frame) {
     final stamped = frame.dimmed == _dimmed
         ? frame
         : frame.copyWith(dimmed: _dimmed);
-    if (_disposed || _goodbye || stamped == _lastFrame) return;
+    if (_disposed) return;
+    if (_goodbye) {
+      _heldFrame = stamped;
+      return;
+    }
+    if (stamped == _lastFrame) return;
     _lastFrame = stamped;
     _frames.add(stamped);
     if (_connected) _link.send(StateMessage(stamped));
@@ -251,12 +261,12 @@ class PedalRepository {
   void setDimmed({required bool dimmed}) {
     if (dimmed == _dimmed) return;
     _dimmed = dimmed;
-    final last = _lastFrame;
+    final last = _goodbye ? _heldFrame : _lastFrame;
     if (last != null) pushState(last);
   }
 
   /// Darkens the console for a shutdown and holds the mark: from here on
-  /// every frame is dropped, so nothing — a last looper poll, a stomp made
+  /// no frame is sent, so nothing — a last looper poll, a stomp made
   /// out of habit — re-lights a panel whose host is halting. Hellos are
   /// still answered, with the goodbye frame, so a board that missed it goes
   /// dark on the next one.
@@ -269,9 +279,24 @@ class PedalRepository {
   /// going down, and they leave a trace if it is not.
   void goodbye() {
     if (_disposed || _goodbye) return;
+    _heldFrame = _lastFrame;
     pushState(PedalStateFrame.blank(goodbye: true));
     _goodbye = true;
     _log?.call('pedal link: goodbye mark held; frames stop here');
+  }
+
+  /// Undoes [goodbye] when the halt did not happen and the console stays on:
+  /// frames are sent again, starting with the newest one published while the
+  /// mark was held. Does nothing when no mark is held.
+  void resume() {
+    if (_disposed || !_goodbye) return;
+    _goodbye = false;
+    final held = _heldFrame ?? PedalStateFrame.blank();
+    _heldFrame = null;
+    // The level could change under the mark, which sends none.
+    if (_ledLevelSet && _connected) _link.send(LedLevelMessage(_ledLevel));
+    pushState(held);
+    _log?.call('pedal link: goodbye mark undone; frames resume');
   }
 
   void _onMessage(PedalLinkMessage message) {

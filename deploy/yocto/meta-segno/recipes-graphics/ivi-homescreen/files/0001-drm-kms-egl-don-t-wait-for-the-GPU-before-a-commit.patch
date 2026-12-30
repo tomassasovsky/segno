@@ -1,0 +1,45 @@
+From: Segno <segno@localhost>
+Subject: [PATCH] drm-kms-egl: don't wait for the GPU before a commit
+
+The scene path called glFinish() before each atomic commit, on the thread
+that prepares the next picture: 8 to 19 ms of every one on the Pi 5
+(SEG-251). v3d attaches a fence to each buffer it renders to and vc4 waits
+for it before scanning the buffer out, so the work only has to be handed
+over. It is handed over before the wait for the repaint window too, so
+the GPU draws during that wait instead of after it.
+
+Upstream-Status: Inappropriate [relies on implicit fences, as vc4 and v3d have]
+---
+diff --git a/shell/backend/drm_kms_egl/drm_compositor.cc b/shell/backend/drm_kms_egl/drm_compositor.cc
+index 128a5dff..5b8af87c 100644
+--- a/shell/backend/drm_kms_egl/drm_compositor.cc
++++ b/shell/backend/drm_kms_egl/drm_compositor.cc
+@@ -3531,6 +3531,9 @@ bool DrmCompositor::PresentLayersLocked(const FlutterLayer** layers,
+   EnsureGlCapsProbed();
+   // Before any path below scans a slot out or composites it.
+   ResolveMsaaStores(layers, layer_count);
++  // Hand the frame to the GPU now: every path below first sleeps until the
++  // repaint window opens, and the GPU would sit idle with it.
++  glFlush();
+   ReleaseIdleMsaaTargets();
+   // The path this present takes is settled from here; a latch to the GL
+   // fallback during it shows from the next.
+@@ -5031,13 +5034,11 @@ bool DrmCompositor::PresentLayersViaScene(const FlutterLayer** layers,
+     }
+   }
+ 
+-  // All BS layers placed on planes. Sync GPU writes before scanout —
+-  // the legacy direct-scanout path uses IN_FENCE_FD when the EGL
+-  // native-fence-sync extension is present; the scene path falls back
+-  // to a synchronous drain for now. Correctness-equivalent at the
+-  // cost of one per-frame stall on Tegra; LayerBufferSource sync
+-  // hooks are a follow-on.
+-  glFinish();
++  // All BS layers placed on planes. No glFinish() here: v3d attaches a fence
++  // to every buffer it renders to, and vc4 waits for it before it scans the
++  // buffer out (drm_gem_plane_helper_prepare_fb). Waiting on this thread as
++  // well kept it from starting the next frame while the GPU drew this one.
++  glFlush();
+ 
+   if (backend_->cfg_.debug_backend) {
+     backend_->flip_submit_ns_ = LibFlutterEngine->GetCurrentTime();

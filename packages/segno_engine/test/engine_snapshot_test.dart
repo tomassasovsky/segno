@@ -326,6 +326,32 @@ void main() {
       },
     );
 
+    test('a waiting start or stop is projected and compared', () {
+      final ptr = calloc<le_track_snapshot>();
+      addTearDown(() => calloc.free(ptr));
+      expect(TrackSnapshot.fromNative(ptr.ref).wait, isNull);
+      expect(const TrackSnapshot.empty().wait, isNull);
+      for (final (code, wait) in [
+        (1, TrackWait.start),
+        (2, TrackWait.end),
+        (3, TrackWait.fade),
+      ]) {
+        ptr.ref.transport_wait = code;
+        ptr.ref.transport_wait_progress = 0.25;
+        final snapshot = TrackSnapshot.fromNative(ptr.ref);
+        expect(snapshot.wait, wait);
+        expect(snapshot.waitProgress, 0.25);
+        ptr.ref.transport_wait_progress = 0.5;
+        expect(TrackSnapshot.fromNative(ptr.ref), isNot(snapshot));
+        ptr.ref
+          ..transport_wait_progress = 0.25
+          ..transport_wait_frames = 40;
+        expect(TrackSnapshot.fromNative(ptr.ref).waitFrames, 40);
+        expect(TrackSnapshot.fromNative(ptr.ref), isNot(snapshot));
+        ptr.ref.transport_wait_frames = 0;
+      }
+    });
+
     test('peel depth is projected from the native field and compared', () {
       final ptr = calloc<le_track_snapshot>();
       addTearDown(() => calloc.free(ptr));
@@ -1027,7 +1053,10 @@ void main() {
         ptr.ref.output_mono[0] = 1;
         ptr.ref.output_balance[1] = -0.25;
         ptr.ref.output_level[2] = 0.1;
+        ptr.ref.output_fault_count[1] = 3;
+        ptr.ref.output_fault_count[2] = 9;
         ptr.ref.tail_reset_rev = 7;
+        ptr.ref.tap_tempo_refusals = 5;
         ptr.ref.perf_follow_output = 1;
         ptr.ref.perf_capture_bus = 1;
 
@@ -1112,7 +1141,9 @@ void main() {
         expect(snapshot.outputMuted, [false, true]);
         expect(snapshot.outputMono, [true, false]);
         expect(snapshot.outputBalances[1], closeTo(-0.25, 1e-6));
+        expect(snapshot.outputFaultCounts, [0, 3]);
         expect(snapshot.tailResetRev, 7);
+        expect(snapshot.tapTempoRefusals, 5);
         expect(snapshot.perfFollowOutput, isTrue);
         expect(snapshot.perfCaptureBus, 1);
       } finally {
@@ -1258,6 +1289,7 @@ void main() {
       List<bool>? outputMuted,
       List<bool>? outputMono,
       List<double>? outputBalances,
+      List<int>? outputFaultCounts,
       int tailResetRev = 0,
       bool perfFollowOutput = false,
       int perfCaptureBus = -1,
@@ -1310,6 +1342,7 @@ void main() {
       outputMuted: outputMuted ?? List<bool>.filled(2, false),
       outputMono: outputMono ?? List<bool>.filled(2, false),
       outputBalances: outputBalances ?? List<double>.filled(2, 0),
+      outputFaultCounts: outputFaultCounts ?? List<int>.filled(2, 0),
       tailResetRev: tailResetRev,
       perfFollowOutput: perfFollowOutput,
       perfCaptureBus: perfCaptureBus,
@@ -1334,6 +1367,7 @@ void main() {
       expect(build(), isNot(equals(build(outputMuted: [true, false]))));
       expect(build(), isNot(equals(build(outputMono: [false, true]))));
       expect(build(), isNot(equals(build(outputBalances: [0, -1]))));
+      expect(build(), isNot(equals(build(outputFaultCounts: [0, 1]))));
       expect(build(), isNot(equals(build(tailResetRev: 1))));
       expect(build(), isNot(equals(build(perfFollowOutput: true))));
       expect(build(), isNot(equals(build(perfCaptureBus: 0))));
@@ -1888,6 +1922,7 @@ void main() {
         'countInBeatsLeft',
         'looperMode',
         'primaryTrack',
+        'rhythmMask',
         'speed', // a request outcome, not a callback-rate counter (#1179)
         'transposeBypass', // likewise a request outcome (#1179)
         // Audio & tempo follow (#1179): settings, a latched tempo and a state
@@ -1904,7 +1939,11 @@ void main() {
         'fxDraining', // moves when a tail starts or ends, not per callback
         'followTempo',
         'tempoFollow',
+        'tapTempoRefusals', // moves with a refused tap, not per callback
         'pitchMode',
+        // Quantize (SEG-306): settings, not callback-rate counters.
+        'loopQuantize',
+        'loopQuantizeBypass',
         'quantize',
         'autoRecord',
         'overdubFeedback',
@@ -1926,6 +1965,7 @@ void main() {
         'outputMuted',
         'outputMono',
         'outputBalances',
+        'outputFaultCounts',
         'tailResetRev',
         'perfFollowOutput',
         'perfCaptureBus',
@@ -1939,6 +1979,7 @@ void main() {
         // per-message totals (a MIDI clock would tick those 48 times a second).
         'instruments',
         'midiInput',
+        'clockSync',
       };
 
       final actual = _declaredFinalFields(

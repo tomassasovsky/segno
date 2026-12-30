@@ -138,9 +138,12 @@ class _ModulationPanelState extends State<ModulationPanel> {
           width: 420,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: StagePalette.detail,
+            color: context.stagePalette.detail,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: StagePalette.detailEdge, width: 2),
+            border: Border.all(
+              color: context.stagePalette.detailEdge,
+              width: 2,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -217,7 +220,7 @@ class _ModulationPanelState extends State<ModulationPanel> {
                             ),
                             key: const Key('editor_mod_nothing'),
                             size: 22,
-                            color: StagePalette.muted,
+                            color: context.stagePalette.muted,
                           ),
                         ),
                       for (final control in shown) ...[
@@ -259,7 +262,9 @@ class _ModulationPanelState extends State<ModulationPanel> {
                           radius: 14,
                           onTap: () => unawaited(_add()),
                           builder: (context, pressed) => CustomPaint(
-                            painter: const _DashedBox(),
+                            painter: _DashedBox(
+                              stagePalette: context.stagePalette,
+                            ),
                             child: SizedBox(
                               height: 84,
                               child: Center(
@@ -270,8 +275,8 @@ class _ModulationPanelState extends State<ModulationPanel> {
                                   size: 24,
                                   weight: FontWeight.w700,
                                   color: pressed
-                                      ? StagePalette.ink
-                                      : StagePalette.muted,
+                                      ? context.stagePalette.ink
+                                      : context.stagePalette.muted,
                                 ),
                               ),
                             ),
@@ -317,9 +322,9 @@ class _Source extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: BoxDecoration(
         color: selected
-            ? StagePalette.ink
+            ? context.stagePalette.ink
             : pressed
-            ? StagePalette.buttonPressed
+            ? context.stagePalette.buttonPressed
             : null,
         borderRadius: BorderRadius.circular(12),
       ),
@@ -331,10 +336,10 @@ class _Source extends StatelessWidget {
               size: 24,
               weight: FontWeight.w700,
               color: selected
-                  ? StagePalette.band
+                  ? context.stagePalette.band
                   : count > 0
-                  ? StagePalette.ink
-                  : StagePalette.muted,
+                  ? context.stagePalette.ink
+                  : context.stagePalette.muted,
             ),
           ),
           if (count > 0)
@@ -342,7 +347,9 @@ class _Source extends StatelessWidget {
               '$count',
               size: 20,
               weight: FontWeight.w700,
-              color: selected ? StagePalette.sliderFill : StagePalette.keyLabel,
+              color: selected
+                  ? context.stagePalette.sliderFill
+                  : context.stagePalette.faintText,
             ),
         ],
       ),
@@ -511,10 +518,14 @@ class _DestinationState extends State<_Destination> {
               height: _Destination.height,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: BoxDecoration(
-                color: focused ? StagePalette.focusFill : StagePalette.sheet,
+                color: focused
+                    ? context.stagePalette.focusFill
+                    : context.stagePalette.sheet,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: focused ? StagePalette.accent : StagePalette.toggleOff,
+                  color: focused
+                      ? context.stagePalette.accent
+                      : context.stagePalette.tileEdge,
                   width: 2,
                 ),
               ),
@@ -541,7 +552,9 @@ class _DestinationState extends State<_Destination> {
                       weight: FontWeight.w700,
                       tabular: true,
                       align: TextAlign.end,
-                      color: focused ? StagePalette.accent : StagePalette.ink,
+                      color: focused
+                          ? context.stagePalette.accent
+                          : context.stagePalette.ink,
                     ),
                   ),
                   BoardTappable(
@@ -556,8 +569,8 @@ class _DestinationState extends State<_Destination> {
                         TweenAnimationBuilder<Color?>(
                           tween: ColorTween(
                             end: pressed
-                                ? StagePalette.ink
-                                : StagePalette.muted,
+                                ? context.stagePalette.ink
+                                : context.stagePalette.muted,
                           ),
                           duration: boardPressEase(pressed),
                           curve: Curves.easeOut,
@@ -565,7 +578,7 @@ class _DestinationState extends State<_Destination> {
                             l10n.deviceEditorModRemove,
                             size: 22,
                             weight: FontWeight.w700,
-                            color: color!,
+                            color: color,
                           ),
                         ),
                   ),
@@ -581,7 +594,9 @@ class _DestinationState extends State<_Destination> {
 
 /// The 2 px dashed edge of the add row, radius 14.
 class _DashedBox extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -593,7 +608,7 @@ class _DashedBox extends CustomPainter {
         ),
       );
     final paint = Paint()
-      ..color = StagePalette.addEdge
+      ..color = stagePalette.addEdge
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     for (final metric in path.computeMetrics()) {
@@ -604,5 +619,5 @@ class _DashedBox extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashedBox old) => false;
+  bool shouldRepaint(_DashedBox old) => old.stagePalette != stagePalette;
 }

@@ -89,7 +89,7 @@ class _ControllerFirmwarePageState extends State<ControllerFirmwarePage> {
                   help: supply == null
                       ? null
                       : powerSupplyCaption(l10n, supply),
-                  helpColor: SetupPalette.amber,
+                  helpColor: context.setupPalette.amber,
                   gap: 0,
                   children: [
                     SetupFactRow(

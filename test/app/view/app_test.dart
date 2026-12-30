@@ -50,10 +50,12 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 import 'package:session_repository/session_repository.dart';
@@ -68,6 +70,7 @@ import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/link_streams.dart';
+import '../../helpers/open_power.dart';
 
 const _unsupportedWifi = WifiRepository(client: UnsupportedWifiClient());
 const _unsupportedBrightness = BrightnessRepository(
@@ -79,6 +82,15 @@ const _unknownDisplays = DisplayOutputsRepository(
 const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
   client: UnsupportedTouchCalibrationClient(),
 );
+
+/// A console whose voltage alarm is [_alarm].
+class _VoltageFactsClient(final Stream<bool> _alarm)
+    extends FakeConsoleFactsClient {
+  this : super(latency: Duration.zero);
+
+  @override
+  Stream<bool> undervoltage() => _alarm;
+}
 
 /// The unsupported repositories and clients [App] used to construct when a
 /// caller omitted them. Storage built here shares its guard table with that
@@ -206,8 +218,24 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
   Future<UpdateManifest?> fetchManifest() => _manifest.future;
 }
 
+/// Nothing newer to download, and v0.2.0 already staged by an earlier run.
+class _StagedUpdateBackend extends _FakeUpdateBackend {
+  Version staged = Version.parse('0.2.0');
+
+  @override
+  Future<Version> stagedVersion() async => staged;
+
+  @override
+  Future<UpdateManifest?> fetchManifest() async => null;
+}
+
 class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
+
+  bool? highContrast;
+
+  @override
+  void setHighContrast({required bool on}) => highContrast = on;
 
   /// What [open] reports — `false` simulates a window that never readies.
   final bool openResult;
@@ -968,6 +996,19 @@ void main() {
       });
     }
 
+    testWidgets('the saved refresh rate paces the engine from startup', (
+      tester,
+    ) async {
+      await tester.runAsync(() => settings.saveRefreshHz(120));
+      await pumpApp(tester, NoopMainScreenLink());
+      // The saved choices are read off the fake clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expect(repository.pollInterval, const Duration(microseconds: 8333));
+    });
+
     testWidgets('disposal logs a window close failure and retires delivery', (
       tester,
     ) async {
@@ -1156,7 +1197,7 @@ void main() {
       await tester.pump();
       expect(await settings.loadTrackFxChain(0), isNull);
       final power = tracksContext.read<PowerCubit>()
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump();
       // No virtual time has elapsed: shutdown, not the debounce timer,
@@ -1216,7 +1257,7 @@ void main() {
         } else if (recovery == 'Power') {
           final context = tester.element(find.byType(TracksView));
           final power = context.read<PowerCubit>()
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(halted, isFalse);
@@ -1256,7 +1297,7 @@ void main() {
       await tester.pump();
       expect(store.writeEntered, isTrue);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump(const Duration(milliseconds: 100));
       expect(power.state.phase, PowerPhase.saving);
@@ -1289,7 +1330,7 @@ void main() {
       // The owed rollback makes Click unavailable until Retry.
       expect(tempo.state.confirmedClickVolume, isNull);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.saveFailed);
@@ -1357,7 +1398,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tempo.state.confirmedClickVolume, 1.5);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -1580,7 +1621,7 @@ void main() {
       const retry = AppNoticeId.sessionBootRecovery;
       expect(noticeUp(tester, retry), isTrue);
       expect(retryUp(tester), isTrue);
-      final power = context.read<PowerCubit>()..press(_named);
+      final power = context.read<PowerCubit>()..open(_named);
       await tester.pumpAndSettle();
       expect(noticeUp(tester, AppNoticeId.sessionBootRecovery), isFalse);
       expect(noticeUp(tester, AppNoticeId.monitorRestore), isFalse);
@@ -1690,13 +1731,13 @@ void main() {
             .read<MonitorCubit>();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isTrue);
         final power = tester.element(find.byType(TracksView)).read<PowerCubit>()
-          ..press(_named);
+          ..open(_named);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isFalse);
         power.dismiss();
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.monitorRestore), isTrue);
-        power.press(_named);
+        power.open(_named);
         await tester.pumpAndSettle();
         monitor.projectFromRepository();
         await tester.pumpAndSettle();
@@ -2031,6 +2072,70 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('a damaged signal is said once, on the outputs by their own '
+        'names (SEG-73)', (tester) async {
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      void counts(int first, int second) =>
+          engine.nextSnapshot = engine.nextSnapshot.copyWith(
+            outputChannels: 4,
+            outputBusCount: 2,
+            isRunning: true,
+            devicePresent: true,
+            outputFaultCounts: [first, second],
+          );
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      counts(0, 0);
+      await pumpApp(tester, NoopMainScreenLink());
+      ticks.add(null);
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<OutputsCubit>().rename(1, 'Phones'));
+      await tester.pumpAndSettle();
+      expect(context.read<OutputsCubit>().state.names[1], 'Phones');
+      // The Power screen holds it, and it is said when that goes.
+      noticesOf(tester).setHeld(held: true);
+      for (var i = 1; i <= 3; i++) {
+        counts(i, i);
+        ticks.add(null);
+        await tester.pump();
+      }
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      noticesOf(tester).setHeld(held: false);
+      await tester.pump();
+      expect(saidTitles.where((title) => title.startsWith('Damaged')), [
+        'Damaged signal on Outputs 1–2 and Phones',
+      ]);
+      // A name that loads late corrects the warning that is up.
+      unawaited(context.read<OutputsCubit>().rename(0, 'Main'));
+      await tester.pump();
+      expect(noticeTitles(tester), ['Damaged signal on Main and Phones']);
+      // The same device in a new engine lifetime: it is not said again.
+      final said = saidTitles.length;
+      expect(repository.startEngine(const EngineConfig()).isOk, isTrue);
+      ticks.add(null);
+      await tester.pump();
+      counts(4, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles, hasLength(said));
+      // Another device takes the warning down and ends the run, so its own
+      // first fault is said.
+      engine.runningDeviceName = 'Other Device';
+      ticks.add(null);
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.outputFault), isFalse);
+      counts(5, 4);
+      ticks.add(null);
+      await tester.pump();
+      expect(saidTitles.last, 'Damaged signal on Outputs 1–2');
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
     testWidgets('an Undo or Redo of a length edit that did nothing says so, '
         'in any mode (#1168)', (tester) async {
       final ticks = StreamController<void>.broadcast(sync: true);
@@ -2071,6 +2176,97 @@ void main() {
       await tester.pump();
     });
 
+    testWidgets('a tapped tempo the audio thread refused says it is too '
+        'slow, and a tap refused at once says why (SEG-293)', (tester) async {
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      await pumpApp(tester, NoopMainScreenLink());
+      ticks.add(null);
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.tempoRefused), isFalse);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(tapTempoRefusals: 1);
+      ticks.add(null);
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.tempoRefused), isTrue);
+      expect(saidTitles.last, 'Too slow: the loops would be too long.');
+      for (final (result, title) in [
+        (le.EngineResult.notRunning, 'Start the audio interface first.'),
+        (le.EngineResult.invalid, 'Tempo not changed'),
+      ]) {
+        engine.tapTempoResult = result;
+        repository.tapTempo();
+        await tester.pumpAndSettle();
+        expect(saidTitles.last, title);
+      }
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    testWidgets("the stage's MIDI clock readout leads to Clock & sync, and a "
+        'lost clock is said', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final ticks = StreamController<void>.broadcast(sync: true);
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      await pumpApp(tester, NoopMainScreenLink());
+      await tester.pumpAndSettle();
+      void clock(le.ClockState state, {int losses = 0}) {
+        engine.simulatedClock = le.ClockSyncSnapshot(
+          state: state,
+          applied: engine.simulatedClock.applied,
+          receipt: engine.simulatedClock.receipt,
+          losses: losses,
+        );
+        ticks.add(null);
+      }
+
+      // This rig has a message up, which the readout makes way for.
+      final notices = tester
+          .element(find.byType(TracksView))
+          .read<NoticesCubit>();
+      if (notices.state.banner case final banner?) {
+        notices.clear(banner.notice.id);
+      }
+      clock(le.ClockState.synced);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_band_clock_state')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      clock(le.ClockState.lost, losses: 1);
+      await tester.pump();
+      expect(noticeSaid(AppNoticeId.midiClockLost), isTrue);
+      for (var frame = 0; frame < 30; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // The readout has made way, for the encoder too.
+      expect(
+        tester
+            .widget<ExcludeFocus>(
+              find
+                  .ancestor(
+                    of: find.byKey(const Key('stage_band_clock')),
+                    matching: find.byType(ExcludeFocus),
+                  )
+                  .first,
+            )
+            .excluding,
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
     for (final blockedKey in ['tempo.count_in_bars', 'looper.auto_record']) {
       testWidgets('power off waits for complete start pair: $blockedKey', (
         tester,
@@ -2093,7 +2289,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2139,7 +2335,7 @@ void main() {
         expect(tempo.state.confirmedRecordStart?.soundStart, isFalse);
         expect(tempo.state.recordStartSnapshot, isNull);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2210,7 +2406,7 @@ void main() {
       expect(store.values.containsKey('looper.auto_record'), isFalse);
       expect(repository.recordStartRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -2274,7 +2470,7 @@ void main() {
       await tester.pump();
       expect(store.writeEntered, isTrue);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pump(const Duration(milliseconds: 100));
       expect(power.state.phase, PowerPhase.saving);
@@ -2312,7 +2508,7 @@ void main() {
         expect(tempo.state.clickMode, ClickMode.recFirst);
         expect(tempo.state.clickModeSnapshot, isNull);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2403,8 +2599,8 @@ void main() {
               AppNoticeId.recordTimingSettings,
               () => timing.owner.ready,
             ),
-            // Follow tempo and Pitch read as null until their owner is
-            // ready.
+            // Follow tempo, Pitch and Quantize read as null until their owner
+            // is ready.
             OwnedSetting.followTempo => (
               AppNoticeId.followTempoSettings,
               () => playback.state.followTempo != null,
@@ -2412,6 +2608,10 @@ void main() {
             OwnedSetting.pitchMode => (
               AppNoticeId.pitchModeSettings,
               () => playback.state.pitchMode != null,
+            ),
+            OwnedSetting.loopQuantize => (
+              AppNoticeId.loopQuantizeSettings,
+              () => playback.state.loopQuantize != null,
             ),
             OwnedSetting.decay ||
             OwnedSetting.fade ||
@@ -2425,7 +2625,9 @@ void main() {
             ..publishRecordStartCommands = key != OwnedSetting.recordStart
             // The Audio & tempo vectors settle on request results (#1179).
             ..settingResult =
-                key == OwnedSetting.followTempo || key == OwnedSetting.pitchMode
+                key == OwnedSetting.followTempo ||
+                    key == OwnedSetting.pitchMode ||
+                    key == OwnedSetting.loopQuantize
                 ? le.EngineResult.invalid
                 : le.EngineResult.ok
             ..commandsAreSettled = false;
@@ -2449,6 +2651,10 @@ void main() {
             ),
             OwnedSetting.pitchMode => playback.setPitchMode(
               mode: PitchMode.followsSpeed,
+              channel: 2,
+            ),
+            OwnedSetting.loopQuantize => playback.setLoopQuantize(
+              value: const LoopQuantize(LoopQuantizeNote.eighth),
               channel: 2,
             ),
             OwnedSetting.decay ||
@@ -2516,7 +2722,7 @@ void main() {
       expect(store.values.containsKey('tempo.click_mode'), isFalse);
       expect(repository.clickModeRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -2599,7 +2805,7 @@ void main() {
           }
           final stopCalls = engine.stopCalls;
           power
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(power.state.phase, PowerPhase.saveFailed);
@@ -2656,7 +2862,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2694,7 +2900,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(timing.state.defaultTiming, RecordTiming.immediately);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2760,7 +2966,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -2797,7 +3003,7 @@ void main() {
         expect(decay.state.overdubDecay, 0);
         expect(noticeSaid(AppNoticeId.decaySettings), isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -2866,7 +3072,7 @@ void main() {
           isFalse,
         );
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.goodbye);
@@ -2933,7 +3139,7 @@ void main() {
       expect(decay.state.overdubDecay, 80);
       expect(decay.state.trackOverdubDecayOverrides, {7: 75});
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -2977,7 +3183,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -3013,7 +3219,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(once.state.defaultOneShot, isFalse);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -3107,7 +3313,7 @@ void main() {
       expect(once.state.defaultOneShot, isTrue);
       expect(once.state.trackOneShotOverrides, {7: true});
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3152,7 +3358,7 @@ void main() {
         await tester.pump();
         expect(store.writeEntered, isTrue);
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pump(const Duration(milliseconds: 100));
         expect(power.state.phase, PowerPhase.saving);
@@ -3189,7 +3395,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(length.state.options.defaultLengthBars, 0);
           power
-            ..press(_named)
+            ..open(_named)
             ..shutDown(_named, save: () async {});
           await tester.pumpAndSettle();
           expect(power.state.phase, PowerPhase.saveFailed);
@@ -3250,7 +3456,7 @@ void main() {
       expect(length.state.options.defaultLengthBars, 0);
       expect(store.values.containsKey('looper.default_length_bars'), isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3296,7 +3502,7 @@ void main() {
       expect(store.values.containsKey('tempo.quantize_div'), isFalse);
       expect(repository.recordTimingRecoveryRequired, isFalse);
       power
-        ..press(_named)
+        ..open(_named)
         ..shutDown(_named, save: () async {});
       await tester.pumpAndSettle();
       expect(power.state.phase, PowerPhase.goodbye);
@@ -3381,7 +3587,7 @@ void main() {
         }
         final stopCalls = engine.stopCalls;
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.saveFailed);
@@ -3546,6 +3752,7 @@ void main() {
         expect(power.state.phase, PowerPhase.options);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
         expect(halted, isFalse);
+        await tester.pump(PowerCubit.turnedHold);
         power.shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 3));
@@ -3681,6 +3888,7 @@ void main() {
         expect(power.state.phase, PowerPhase.options);
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
         expect(halted, isFalse);
+        await tester.pump(PowerCubit.turnedHold);
         power.shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 3));
@@ -3749,7 +3957,7 @@ void main() {
         expect(length.state.options.defaultLengthBars, 4);
         expect(length.state.options.trackLengthPresetOverrides, {7: 4});
         power
-          ..press(_named)
+          ..open(_named)
           ..shutDown(_named, save: () async {});
         await tester.pumpAndSettle();
         expect(power.state.phase, PowerPhase.goodbye);
@@ -3822,6 +4030,31 @@ void main() {
       expect(title(), isNull);
     });
 
+    for (final redo in [false, true]) {
+      testWidgets('a Bounce ${redo ? 'Redo' : 'Undo'} behind a newer edit '
+          'says what to undo first', (tester) async {
+        await pumpApp(tester, NoopMainScreenLink());
+        engine.bounceGroups[(0, redo: redo)] = const le.BounceGroup(
+          destination: 1,
+          sources: {0},
+          whole: false,
+        );
+        final result = redo ? repository.redo() : repository.undo();
+        expect(result, EngineResult.tracksChanged);
+        await tester.pump();
+        await tester.pump();
+        final message = noticesOf(tester).state.message?.notice;
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        expect(message?.title(l10n), 'Tracks changed since the Bounce');
+        expect(
+          message?.body?.call(l10n),
+          redo
+              ? 'Undo the newer change on its tracks, then Redo'
+              : 'First undo the newer change on its tracks',
+        );
+      });
+    }
+
     group('USB-C power (#1352)', () {
       const stale = PedalPowerSupply(
         profile: PedalPowerProfile.matches,
@@ -3831,14 +4064,16 @@ void main() {
       );
 
       Future<(FakePedalLink, PedalRepository)> pumpWithPedal(
-        WidgetTester tester,
-      ) async {
+        WidgetTester tester, {
+        ConsoleFactsClient? facts,
+      }) async {
         final link = FakePedalLink();
         final pedal = PedalRepository(link);
         link.hello();
         final clients = _passedClients(
           performanceRepository,
           pedal: pedal,
+          consoleFacts: facts,
           own: addTearDown,
         );
         await tester.pumpWidget(
@@ -4081,6 +4316,240 @@ void main() {
         await tester.pump(pedal.helloTimeout);
       });
 
+      group('too little voltage (SEG-102)', () {
+        const fresh = PedalPowerSupply(
+          profile: PedalPowerProfile.matches,
+          millivolts: 20000,
+          milliamps: 4700,
+          maxMilliamps: 4700,
+        );
+        const weak = PedalPowerSupply(
+          profile: PedalPowerProfile.matches,
+          millivolts: 20000,
+          milliamps: 3250,
+          maxMilliamps: 3250,
+        );
+        late StreamController<bool> alarm;
+
+        setUp(() => alarm = StreamController<bool>());
+        tearDown(() => alarm.close());
+
+        Future<(FakePedalLink, PedalRepository)> pumpPower(
+          WidgetTester tester,
+        ) => pumpWithPedal(tester, facts: _VoltageFactsClient(alarm.stream));
+
+        /// Makes the voltage [low], long enough for the message to follow.
+        Future<void> voltage(WidgetTester tester, {required bool low}) async {
+          alarm.add(low);
+          await tester.pump();
+          await tester.pump(
+            low
+                ? ConsoleFactsRepository.lowPowerHold
+                : ConsoleFactsRepository.lowPowerSettle,
+          );
+          await tester.pump();
+        }
+
+        Future<void> end(WidgetTester tester, PedalRepository pedal) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(pedal.helloTimeout);
+        }
+
+        testWidgets('is said until the voltage recovers', (tester) async {
+          final (_, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await tester.pump(ConsoleFactsRepository.lowPowerHold);
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await voltage(tester, low: false);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await end(tester, pedal);
+        });
+
+        testWidgets('dismissed, stays away until the supply recovers and '
+            'fails again', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          noticesOf(tester).state.banners
+              .firstWhere((shown) => shown.notice.id == AppNoticeId.lowPower)
+              .notice
+              .secondary!
+              .onPressed();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await report(tester, link, fresh);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await voltage(tester, low: false);
+          await voltage(tester, low: true);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
+
+        testWidgets('is the one message while the charger is weak too', (
+          tester,
+        ) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          expect(noticeSaid(AppNoticeId.weakCharger), isFalse);
+          await end(tester, pedal);
+        });
+
+        testWidgets('takes the place of a weak-charger message on screen', (
+          tester,
+        ) async {
+          final (link, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 5));
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isFalse);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
+
+        int weakSaid() => _noticeLog!.shown
+            .where((notice) => notice.id == AppNoticeId.weakCharger)
+            .length;
+
+        /// Makes the voltage normal long enough to count, over a weak charger
+        /// whose board is still linked when it does.
+        Future<void> recover(WidgetTester tester, FakePedalLink link) async {
+          alarm.add(false);
+          await tester.pump();
+          await tester.pump(
+            ConsoleFactsRepository.lowPowerSettle - const Duration(seconds: 1),
+          );
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+        }
+
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pumpAndSettle();
+          // Said now, so the next recovery does not repeat it.
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message it replaced is said again once '
+            'the voltage recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          alarm.add(true);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 5));
+          link
+            ..hello()
+            ..emit(const PdStatusMessage(weak));
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isFalse);
+          await recover(tester, link);
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          expect(weakSaid(), 2);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a weak-charger message gone before the voltage dropped '
+            'is not repeated when it recovers', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await report(tester, link, weak);
+          noticesOf(tester).clear(AppNoticeId.weakCharger);
+          await tester.pump();
+          expect(weakSaid(), 1);
+          await voltage(tester, low: true);
+          await recover(tester, link);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a charger that drops while the voltage is low is said '
+            'once when the voltage recovers under the Power screen, after it '
+            'goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          await voltage(tester, low: true);
+          await report(tester, link, weak);
+          power.open(_named);
+          await tester.pump();
+          await recover(tester, link);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('a charger that drops under the Power screen is said once '
+            'after it goes', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          final power = tester
+              .element(find.byType(TracksView))
+              .read<PowerCubit>();
+          await report(tester, link, fresh);
+          power.open(_named);
+          await tester.pump();
+          await report(tester, link, weak);
+          expect(weakSaid(), 0);
+          power.dismiss();
+          await tester.pump();
+          await tester.pump();
+          expect(noticeUp(tester, AppNoticeId.weakCharger), isTrue);
+          await report(tester, link, weak);
+          expect(weakSaid(), 1);
+          await end(tester, pedal);
+        });
+
+        testWidgets('waits behind the power-cycle message, which names the '
+            'fix, and follows its Not now', (tester) async {
+          final (link, pedal) = await pumpPower(tester);
+          await voltage(tester, low: true);
+          await report(tester, link, stale);
+          expect(noticeUp(tester, AppNoticeId.powerCycle), isTrue);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isFalse);
+          await pressNoticeAction(tester, AppNoticeId.powerCycle);
+          await tester.pumpAndSettle();
+          expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
+          expect(noticeUp(tester, AppNoticeId.lowPower), isTrue);
+          await end(tester, pedal);
+        });
+      });
+
       testWidgets('a charger under 90 W is said once, with no banner', (
         tester,
       ) async {
@@ -4097,6 +4566,70 @@ void main() {
         );
         expect(noticeSaid(AppNoticeId.weakCharger), isTrue);
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      PedalPowerSupply offering(int milliamps) => PedalPowerSupply(
+        profile: PedalPowerProfile.matches,
+        millivolts: 20000,
+        milliamps: milliamps,
+        maxMilliamps: milliamps,
+      );
+      List<String> chargerMessages() => [
+        for (final title in saidTitles)
+          if (title.startsWith('This charger offers')) title,
+      ];
+
+      testWidgets('a charger that drops during the session is said each time '
+          'it drops (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        await report(tester, link, offering(5000));
+        // A drop that leaves enough is not said.
+        await report(tester, link, offering(4700));
+        expect(chargerMessages(), isEmpty);
+
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), ['This charger offers 65 W']);
+        await report(tester, link, offering(2250));
+        expect(chargerMessages(), [
+          'This charger offers 65 W',
+          'This charger offers 45 W',
+        ]);
+
+        // Offering more is not a drop, though it is still too little.
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(2));
+        await report(tester, link, offering(5000));
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      testWidgets('a weak charger that holds steady is said once, also after '
+          'the link or the contract comes back (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        for (var second = 0; second < 5; second++) {
+          await report(tester, link, offering(3250));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(chargerMessages(), hasLength(1));
+
+        // The board reads no contract for a moment.
+        await report(
+          tester,
+          link,
+          const PedalPowerSupply(profile: PedalPowerProfile.matches),
+        );
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(1));
+
+        await tester.pump(pedal.helloTimeout * 2);
+        expect(pedal.powerSupply, isNull);
+        await report(tester, link, offering(3250));
+        expect(pedal.powerSupply, isNotNull);
+        expect(chargerMessages(), hasLength(1));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
@@ -4160,6 +4693,368 @@ void main() {
       expect(noticeSaid(AppNoticeId.update), isFalse);
       await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged says it is ready, and Open Updates '
+        'lands on Install and restart (SEG-180)', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(saidTitles.last, 'Segno 0.2.0 is ready to install');
+
+      await pressNoticeAction(tester, AppNoticeId.updateReady);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_install_restart')), findsOneWidget);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails away from its page is said once '
+        'nothing covers the message bar, and its button opens Install from '
+        'USB (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openAboutSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isTrue);
+      expect(saidTitles.last, 'USB update failed');
+
+      await pressNoticeAction(tester, AppNoticeId.usbUpdateFailed);
+      await tester.pumpAndSettle();
+      expect(find.byType(UsbUpdatePage), findsOneWidget);
+      expect(
+        find.text('The USB drive was removed before the package was copied.'),
+        findsOneWidget,
+      );
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
+    testWidgets('a USB run leaves the encoder on Install from USB back on '
+        'Updates, and a failure seen there is not shown again (SEG-253)', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final usb = tester
+          .element(find.byType(TracksView))
+          .read<UsbUpdateCubit>();
+      final back = find.byKey(const Key('setup_leading')).hitTestable();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      final load = find.byKey(const Key('updates_load_usb'));
+      Focus.of(
+        tester.element(find.descendant(of: load, matching: find.byType(Text))),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      final focused = FocusManager.instance.primaryFocus;
+      expect(focused?.debugLabel, 'UpdatesUsb');
+
+      unawaited(openUsbUpdate());
+      await tester.pumpAndSettle();
+      // Its bar runs until the copy ends, so nothing settles.
+      usb.emit(const UsbUpdateState(phase: UsbUpdatePhase.installing));
+      await tester.pump();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UsbUpdatePage), findsNothing);
+      expect(FocusManager.instance.primaryFocus, focused);
+
+      unawaited(openUsbUpdate());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // On its way out: Updates shows nothing, the page still says why.
+      expect(find.byKey(const Key('updates_usb_failed_notice')), findsNothing);
+      expect(
+        find.text('The package could not be installed. Nothing was changed.'),
+        findsOneWidget,
+      );
+      // The drive goes, or the like, before the page is gone: kept.
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a USB update that fails with Updates open is not said again '
+        'when it closes (SEG-253)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      context.read<UsbUpdateCubit>().emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.usbUpdateFailed), isFalse);
+    });
+
+    testWidgets('Dismiss puts the ready message away', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await pressNoticeAction(tester, AppNoticeId.updateReady, secondary: true);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      expect(find.byType(UpdatesSettingsPage), findsNothing);
+      expect(
+        context.read<UpdateCubit>().state.dismissed,
+        contains(Version.parse('0.2.0')),
+      );
+    });
+
+    testWidgets('a build that lands staged behind Setup is said once Setup '
+        'closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(openSegnoSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a build that lands staged under the Power screen is said '
+        'once it goes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final power = context.read<PowerCubit>()..open(_named);
+      await tester.pumpAndSettle();
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      power.dismiss();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a ready message another one replaces is said again after '
+        'it', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      noticesOf(tester).show(Notice(id: 'other', title: (_) => 'Other'));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged under another explanation waits '
+        'for it, and opening Updates settles it', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      noticesOf(tester)
+          .show(Notice(id: 'other', explains: true, title: (_) => 'Other'));
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      unawaited(openUpdateSettings());
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged behind a sheet is said once the '
+        'sheet closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      final navigator = segnoNavigatorKey.currentState!
+        ..push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            pageBuilder: (_, _, _) => const SizedBox(),
+          ),
+        );
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a put-off version installed from USB still says it is ready', (
+      tester,
+    ) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      final backend = _StagedUpdateBackend()..staged = Version.none;
+      final updates = UpdateRepository(backend: backend);
+      await pumpAppWithUpdates(tester, updates);
+      updates.reportUsbInstall(UsbInstallReport.started);
+      await tester.pump();
+      backend.staged = Version.parse('0.2.0');
+      updates
+        ..reportUsbInstall(UsbInstallReport.staged)
+        ..reportUsbInstall(UsbInstallReport.ended);
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a version put off is not said at the next start, but is when '
+        'the player downloads it anyway', (tester) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a build an earlier run staged says it is ready, not that '
+        'it is available', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(noticeSaid(AppNoticeId.update), isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('no ready message while Updates is open, which counts down '
+        'to the restart', (tester) async {
+      _console(tester);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final updates = context.read<UpdateCubit>();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Restarting in 10 s'), findsOneWidget);
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
     });
 
     testWidgets('no update toast on an unsupported platform', (tester) async {
@@ -4407,6 +5302,67 @@ void main() {
 
       // The layout never swaps — Tracks is the only mode.
       expect(find.byType(TracksView), findsOneWidget);
+    });
+
+    testWidgets('a performance request from a pedal reaches the recorder, '
+        'which records on the drive chosen in Save to (SEG-147)', (
+      tester,
+    ) async {
+      final mount = Directory.systemTemp.createTempSync('segno-app-usb-');
+      addTearDown(() => mount.deleteSync(recursive: true));
+      final usb = FakeUsbStorageClient(
+        initial: [
+          RemovableVolumeRecord(
+            generation: 1,
+            kname: 'sda1',
+            fingerprint: 'SanDisk_Ultra_4C530001-1A2B-3C4D',
+            label: 'SEGNO USB',
+            fsType: 'exfat',
+            mountPoint: mount.path,
+            sizeBytes: 32000000000,
+            status: RemovableVolumeRecordStatus.mounted,
+            readOnly: false,
+            writeBytesPerSecond: 16777216,
+          ),
+        ],
+      );
+      final storage = StorageRepository(
+        guards: GuardRegistry(),
+        client: usb,
+        exportsRoot: () async => '/segno-app-test/exports',
+        volumeSpace: (_) => null,
+        storageIo: const le.NativeStorageIo(),
+      );
+      addTearDown(() => unawaited(storage.dispose()));
+      await pumpApp(tester, NoopMainScreenLink(), storage: storage);
+      final context = tester.element(find.byType(TracksView));
+      final destination = context.read<RecordingDestinationCubit>();
+      final control = context.read<ControlCubit>();
+      await tester.runAsync(
+        () => destination.choose(const StorageDestination.removable(1)),
+      );
+      await tester.pump();
+
+      control.togglePerformanceRecord();
+      // The arm does real file work between turns of the test's own clock.
+      for (
+        var i = 0;
+        i < 100 && performanceRepository.armedDirectory == null;
+        i++
+      ) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(
+        performanceRepository.armedDirectory,
+        startsWith(
+          '${mount.path}/'
+          '${PerformanceRecorderCubit.usbPerformancesDirectory}/',
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('the drive chosen in Save to going says Save to is Internal '
@@ -4870,6 +5826,61 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       },
     );
+
+    testWidgets('damaged MIDI clock settings are said, and Setup > MIDI leads '
+        'to Clock & sync', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final damaged = SettingsRepository(
+        store: FakeKeyValueStore()..values['midi.sync'] = '{bad',
+      );
+      final midi = MidiDeviceRepository(
+        captures: FakeMidiCapture.new,
+        loadSavedDevice: damaged.loadMidiDevice,
+        saveSavedDevice: damaged.saveMidiDevice,
+        pollInterval: Duration.zero,
+      );
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: damaged),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midi,
+          settings: damaged,
+          readout: ReadoutRepository(link: _RecordingWindowService()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.midiSyncSettings), isTrue);
+
+      unawaited(openMidiControls());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('midi_open_sync')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('midi_sync_page')), findsNothing);
+      expect(find.byKey(const Key('midi_controls_page')), findsOneWidget);
+    });
 
     testWidgets(
       'the loss warning stays up until every lost device in use is back',
@@ -5353,6 +6364,154 @@ void main() {
       expect(windowService.readouts.last.activeBank, 1);
     });
 
+    testWidgets("on FX mode's Inputs the readout follows an instrument's name "
+        '(SEG-298)', (tester) async {
+      _console(tester);
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        isRunning: true,
+        devicePresent: true,
+        inputChannels: 0,
+      );
+      void instrument(String name) => repository.setInstrumentSources([
+        LiveSource.instrument(slot: 0, instrument: 'piano', name: name),
+      ]);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream)
+        ..startEngine(const EngineConfig());
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      instrument('Keys');
+      repository.setMonitorEffects(
+        input: kInstrumentSourceBase,
+        effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+      );
+      Future<void> tick() async {
+        ticks.add(null);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+
+      await tick();
+      final control =
+          tester.element(find.byType(LooperPage)).read<ControlCubit>()
+            ..setMode(InteractionMode.fx)
+            ..switchFootFxDomain();
+      await tick();
+      String job() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Track 1')
+          .job;
+      expect(job(), 'Turn Keys chain off');
+
+      final before = control.state;
+      instrument('Organ');
+      await tick();
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(job(), 'Turn Organ chain off');
+    });
+
+    testWidgets("in Custom the readout's Undo drops the track's name when only "
+        'the clear history changes (SEG-167)', (tester) async {
+      _console(tester);
+      const take = le.TrackSnapshot(
+        state: le.TrackState.playing,
+        volume: 1,
+        muted: false,
+        lengthFrames: 48000,
+        undoDepth: 0,
+        rms: 0,
+        peak: 0,
+      );
+      engine
+        ..nextSnapshot = engine.nextSnapshot.copyWith(
+          tracks: [
+            take,
+            take,
+            for (var c = 2; c < 8; c++) const le.TrackSnapshot.empty(),
+          ],
+        )
+        ..undoRestoresClearResult = true;
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      final control = tester
+          .element(find.byType(LooperPage))
+          .read<ControlCubit>();
+      control
+        ..emit(
+          control.state.copyWith(
+            pedalSetup: control.state.pedalSetup.withCustom(
+              PedalButton.undo,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.undo),
+              ),
+            ),
+          ),
+        )
+        ..setMode(InteractionMode.custom);
+      await tester.pump(const Duration(milliseconds: 40));
+      String undoJob() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Undo')
+          .job;
+      expect(undoJob(), 'Undo TRACK 1');
+
+      // Undo would now restore track 2, though track 1 is selected.
+      final before = control.state;
+      repository.clear(channel: 1);
+      ticks.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(control.state, before, reason: 'the controls did not change');
+      expect(undoJob(), 'Undo');
+    });
+
+    testWidgets("in Custom the readout's Undo drops the track's name once a "
+        'Bounce cleared its sources (SEG-64)', (tester) async {
+      _console(tester);
+      final ticks = StreamController<void>.broadcast();
+      addTearDown(ticks.close);
+      repository = LooperRepository(engine: engine, ticker: ticks.stream);
+      addTearDown(repository.dispose);
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      final control = tester
+          .element(find.byType(LooperPage))
+          .read<ControlCubit>();
+      control
+        ..emit(
+          control.state.copyWith(
+            pedalSetup: control.state.pedalSetup.withCustom(
+              PedalButton.undo,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: CommandAction(ControlCommand.undo),
+              ),
+            ),
+          ),
+        )
+        ..setMode(InteractionMode.custom);
+      await tester.pump(const Duration(milliseconds: 40));
+      String undoJob() => windowService.readouts.last.pedals!.pedals
+          .firstWhere((pedal) => pedal.name == 'Undo')
+          .job;
+      expect(undoJob(), 'Undo TRACK 1');
+
+      engine.bounceGroups[(0, redo: false)] = const le.BounceGroup(
+        destination: 2,
+        sources: {0, 1},
+        whole: true,
+      );
+      ticks.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(undoJob(), 'Undo');
+    });
+
     testWidgets('the readout knows when the console is dimmed (#1654)', (
       tester,
     ) async {
@@ -5372,6 +6531,22 @@ void main() {
       expect(windowService.readouts.last.dimmed, isFalse);
     });
 
+    testWidgets('the readout knows when High contrast is on (SEG-250)', (
+      tester,
+    ) async {
+      final windowService = _RecordingWindowService();
+      await pumpApp(tester, windowService);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(windowService.highContrast, isFalse);
+
+      final contrast = tester
+          .element(find.byType(LooperPage))
+          .read<HighContrastCubit>();
+      await contrast.setEnabled(value: true);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(windowService.highContrast, isTrue);
+    });
+
     testWidgets('a shutdown phase change reaches an otherwise idle readout', (
       tester,
     ) async {
@@ -5384,12 +6559,13 @@ void main() {
       expect(windowService.readouts.last.goodbye, ReadoutGoodbye.none);
 
       final power = tester.element(find.byType(LooperPage)).read<PowerCubit>()
-        ..press(_named);
+        ..open(_named);
       await tester.pump(const Duration(milliseconds: 40));
       // Power options keep the track display (#1553).
       expect(power.state.phase, PowerPhase.options);
       expect(windowService.readouts.last.goodbye, ReadoutGoodbye.none);
 
+      await tester.pump(PowerCubit.turnedHold);
       final written = Completer<void>();
       power.shutDown(_named, save: () => written.future);
       await tester.pump(const Duration(milliseconds: 40));
@@ -6110,6 +7286,72 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets('"Use it" on an interface with no input drafts it without the '
+        'absent input (SEG-315)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      le.AudioDevice output(String id, String name) =>
+          le.AudioDevice(id: id, name: name, isDefault: false, isInput: false);
+      engine.devices = [output(':0,0', 'Built-in')];
+      final clients = _passedClients(performanceRepository, own: addTearDown);
+      await tester.pumpWidget(
+        App(
+          console: testConsoleServices(),
+          fxCatalogue: TestFxCatalogue(),
+          guards: clients.guards,
+          storage: clients.storage,
+          pedalRepository: clients.pedal,
+          updates: clients.updates,
+          wifi: _unsupportedWifi,
+          brightness: _unsupportedBrightness,
+          displayOutputs: _unknownDisplays,
+          touchCalibration: _unsupportedTouch,
+          consoleFacts: clients.consoleFacts,
+          mixSettings: testMixSettings(repository, settings: settings),
+          repository: repository,
+          controllerRepository: controllerRepository,
+          midiDeviceRepository: midiDeviceRepository,
+          settings: settings,
+          readout: ReadoutRepository(link: NoopMainScreenLink()),
+          sessionRepository: sessionRepository,
+          performanceRepository: performanceRepository,
+          backingRepository: testBackingRepository(),
+          savedAudioConfig: const StoredAudioConfig(
+            sampleRate: 48000,
+            bufferFrames: 128,
+            playbackDeviceId: ':2,0',
+            captureDeviceId: ':2,1',
+          ),
+        ),
+      );
+      watchNotices(tester);
+      await tester.pump();
+      final audio = tester
+          .element(find.byType(Navigator).first)
+          .read<AudioSetupCubit>();
+      expect(audio.state.captureDeviceId, ':2,1');
+
+      engine.devices = [
+        output(':0,0', 'Built-in'),
+        output(':3,0', 'Output box'),
+      ];
+      audio.refreshDevices();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await pressNoticeAction(tester, AppNoticeId.audioPlugged);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.byType(DevicePage), findsOneWidget);
+      expect(audio.state.draft?.playbackDeviceId, ':3,0');
+      expect(audio.state.draft?.captureDeviceId, '');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('macOS PlatformMenuBar survives MaterialApp theme rebuild and '
         'DevTools select-widget override without remounting', (tester) async {

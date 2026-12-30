@@ -294,16 +294,13 @@ void main() {
       }
     });
 
-    test('every parameter group in the catalogue is claimed, or listed as '
-        'unclaimed on purpose', () {
+    test('every parameter group in the catalogue is claimed', () {
       // The one check that catches the table falling behind the data: a
       // family whose pedals nothing accounts for would otherwise draw as a
       // rack with missing controls and no sign of why.
       final unaccounted = <String>{};
       for (final preset in catalogue.presets) {
         for (final key in preset.params.keys) {
-          final prefix = key.split(' ').first;
-          if (kFxUnclaimedGroups.contains(prefix)) continue;
           if (fxModuleOwning(key, preset.family) != null) continue;
           if (fxModuleFor(key, preset.family) != null) continue;
           unaccounted.add(key);
@@ -346,14 +343,12 @@ void main() {
       expect(fxModuleOwning('Delay', "Ed's Rack"), isNull);
     });
 
-    test("the rack's own level belongs to no pedal", () {
-      // The accepted design puts rack level AFTER the pedals and gives it to
-      // the rack, so claiming it for a module would put it on the wrong
-      // control.
+    test("the rack's own level is the Volume pedal's, the last in every "
+        'rack', () {
       for (final family in kFxFamilySlugs.keys) {
-        expect(fxModuleOwning('Master Vol', family), isNull);
+        expect(fxModuleOwning('Master Vol', family)?.name, 'Volume');
+        expect(kFxRackOrders[family]!.last, 'Volume');
       }
-      expect(kFxUnclaimedGroups, {'Master'});
     });
 
     test("the Dub Rack's delay is the dub delay, powered by `Dub Delay`", () {
@@ -532,6 +527,7 @@ void main() {
         expect(kFxRackOrders[family], [
           ...?added[family],
           ...order,
+          'Volume',
         ], reason: family);
         for (final name in order) {
           final module = fxModuleNamed(name);
@@ -545,17 +541,17 @@ void main() {
       expect(catalogue.families.map((f) => f.name), expected.keys);
       for (final family in catalogue.families) {
         for (final preset in family.presets) {
-          expect(
-            fxPresetModules(preset).map((m) => m.name),
-            expected[family.name],
-            reason: '${family.name} / ${preset.name}',
-          );
+          expect(fxPresetModules(preset).map((m) => m.name), [
+            ...expected[family.name]!,
+            // Only a preset that changes its level has a Volume pedal.
+            if (preset.params['Master Vol'] != 0.5) 'Volume',
+          ], reason: '${family.name} / ${preset.name}');
         }
       }
     });
 
     test('gives each key to the modules it builds: one owner per key, none '
-        'for Master Vol', () {
+        'for a Master Vol at 0 dB', () {
       for (final preset in catalogue.presets) {
         final modules = fxPresetModules(preset);
         for (final key in preset.params.keys) {
@@ -564,7 +560,7 @@ void main() {
               if (m.owns(key) || m.poweredBy(key)) m.name,
           ];
           final reason = '${preset.family} / ${preset.name} / $key';
-          if (key == 'Master Vol') {
+          if (key == 'Master Vol' && preset.params[key] == 0.5) {
             expect(owners, isEmpty, reason: reason);
           } else {
             expect(owners, hasLength(1), reason: reason);
@@ -626,8 +622,8 @@ void main() {
       return byFamily;
     }
 
-    test("are the pen's 26 rows, in the pen's order, each named by the "
-        'module it adds', () {
+    test("are the pen's 26 rows and the Volume pedal, by name, each named by "
+        'the module it adds', () {
       expect(kFxAddableEffects.map((e) => e.module), [
         'Amp',
         'Chorus',
@@ -653,6 +649,7 @@ void main() {
         'Spring reverb',
         'Transient',
         'Vinyl',
+        'Volume',
         'Wah',
         'Whammy',
       ]);

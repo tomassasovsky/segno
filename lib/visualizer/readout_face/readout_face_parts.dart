@@ -21,8 +21,9 @@ const TextHeightBehavior kReadoutFigureHeight = TextHeightBehavior();
 /// A readout text style in the boards' face: Inter, at [size], [weight] and
 /// [color], one line high unless [height] says otherwise.
 TextStyle readoutText(
+  BuildContext context,
   double size, {
-  Color color = StagePalette.ink,
+  Color? color,
   FontWeight weight = FontWeight.w400,
   double height = 1,
   double letterSpacing = 0,
@@ -30,7 +31,7 @@ TextStyle readoutText(
   fontFamily: SurfaceTheme.displayFont,
   fontSize: size,
   fontWeight: weight,
-  color: color,
+  color: color ?? context.stagePalette.ink,
   height: height,
   letterSpacing: letterSpacing,
   fontFeatures: const [FontFeature.tabularFigures()],
@@ -43,28 +44,35 @@ typedef ReadoutStateLook = ({String word, Color color});
 /// How the readout names [track]'s state, and in which colour; [short]
 /// takes the Tracks view's shorter Overdub.
 ReadoutStateLook readoutStateLookOf(
+  ReadoutPalette readoutPalette,
   AppLocalizations l10n,
   ReadoutTrack track, {
   bool short = false,
 }) {
   if (track.muted && track.state != 'empty') {
-    return (word: l10n.readoutStateMuted, color: ReadoutPalette.muted);
+    return (word: l10n.readoutStateMuted, color: readoutPalette.muted);
+  }
+  if (track.wait == TrackWait.start.name) {
+    return (word: l10n.readoutStateStarting, color: readoutPalette.playing);
+  }
+  if (track.wait.isNotEmpty) {
+    return (word: l10n.readoutStateStopping, color: readoutPalette.muted);
   }
   return switch (track.state) {
     'playing' => (
       word: l10n.readoutStatePlaying,
-      color: ReadoutPalette.playing,
+      color: readoutPalette.playing,
     ),
     'overdubbing' => (
       word: short ? l10n.readoutTileOverdub : l10n.readoutStateOverdubbing,
-      color: ReadoutPalette.overdub,
+      color: readoutPalette.overdub,
     ),
     'recording' => (
       word: l10n.readoutStateRecording,
-      color: ReadoutPalette.recording,
+      color: readoutPalette.recording,
     ),
-    'stopped' => (word: l10n.readoutStateStopped, color: ReadoutPalette.muted),
-    _ => (word: l10n.readoutStateEmpty, color: ReadoutPalette.empty),
+    'stopped' => (word: l10n.readoutStateStopped, color: readoutPalette.muted),
+    _ => (word: l10n.readoutStateEmpty, color: readoutPalette.empty),
   };
 }
 
@@ -73,12 +81,24 @@ String readoutTrackName(AppLocalizations l10n, ReadoutTrack track) =>
     track.defaultName ? l10n.defaultTrackName(track.channel + 1) : track.name;
 
 /// What the readout writes for [track]'s length: the take's count while it
-/// records, else its whole bars; null with neither.
+/// records, else its whole bars or beats; null with none of them.
 String? readoutTrackLength(AppLocalizations l10n, ReadoutTrack track) {
   final count = track.captureCount;
   if (count != null) return captureCountText(l10n, count);
-  return track.bars > 0 ? l10n.stageBarsFigure(track.bars) : null;
+  return readoutLength(l10n, bars: track.bars, beats: track.beats);
 }
+
+/// A loop's length in bars, or in beats when they do not make whole bars;
+/// null when nothing counts it.
+String? readoutLength(
+  AppLocalizations l10n, {
+  required int bars,
+  required int beats,
+}) => bars > 0
+    ? l10n.stageBarsFigure(bars)
+    : beats > 0
+    ? l10n.stageBeatsFigure(beats)
+    : null;
 
 /// The transport legend state of [track] — its `TrackState` token with muted
 /// overlaying it — or `empty` when nothing is selected or the token is one
@@ -140,7 +160,11 @@ class _Dot extends StatelessWidget {
     width: 10 + 12 * on,
     height: 10,
     decoration: BoxDecoration(
-      color: Color.lerp(ReadoutPalette.dot, StagePalette.ink, on),
+      color: Color.lerp(
+        context.readoutPalette.dot,
+        context.stagePalette.ink,
+        on,
+      ),
       borderRadius: BorderRadius.circular(5),
     ),
   );
@@ -154,16 +178,21 @@ class ReadoutCrown extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: context.l10n.a11yTrackPrimary,
-    child: const CustomPaint(size: Size(34, 26), painter: _CrownPainter()),
+    child: CustomPaint(
+      size: const Size(34, 26),
+      painter: _CrownPainter(stagePalette: context.stagePalette),
+    ),
   );
 }
 
 class _CrownPainter extends CustomPainter {
-  const new();
+  const new({required this.stagePalette});
+
+  final StagePalette stagePalette;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final fill = Paint()..color = StagePalette.ink;
+    final fill = Paint()..color = stagePalette.ink;
     canvas
       ..drawPath(
         Path()
@@ -184,7 +213,8 @@ class _CrownPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CrownPainter oldDelegate) => false;
+  bool shouldRepaint(_CrownPainter oldDelegate) =>
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// A rounded box edged with a dashed line, as the Song view draws the

@@ -8,6 +8,9 @@ import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_sounds_cubit.dart';
+import 'package:segno/library/view/library_audio_sheets.dart';
+import 'package:segno/library/view/library_drive_sheet.dart';
+import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_sounds_card.dart';
 import 'package:segno/library/view/library_widgets.dart';
@@ -19,9 +22,12 @@ import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
-/// `Back up to USB` for [summary]. The open session is saved first, so the
-/// drive holds what plays (SEG-177); a save that fails backs nothing up,
-/// and the page's line says why.
+/// `Back up to USB` for [summary]. With a drive there to take the copy, the
+/// open session is saved first, so the drive holds what plays (SEG-177); a
+/// save that fails backs nothing up, and the page's line says why. When that
+/// save would take audio away from the session, what plays goes to a session
+/// of its own instead, which the notice names, and the drive gets [summary]
+/// as it was (SEG-138).
 Future<void> backUpLibrarySession(
   BuildContext context,
   SessionSummary summary,
@@ -29,13 +35,16 @@ Future<void> backUpLibrarySession(
   final l10n = context.l10n;
   final library = context.read<LibraryCubit>();
   final session = context.read<SessionCubit>();
-  if (summary.id == session.state.currentSessionId) {
-    await session.save();
-    if (session.state.status == SessionStatus.failure) return;
-  }
   await library.backUp(
+    id: summary.id,
     name: summary.name,
     purpose: l10n.libraryBackupPurpose(summary.name),
+    saveFirst: summary.id != session.state.currentSessionId
+        ? null
+        : () async {
+            await session.saveKeepingAudio();
+            return session.state.status != SessionStatus.failure;
+          },
   );
 }
 
@@ -55,60 +64,98 @@ class LibraryBackupProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return SizedBox(
+    return LibraryProgressLine(
       key: const Key('library_backup_progress'),
-      height: 64,
-      child: Row(
-        children: [
-          Expanded(
-            child: AppText(
-              savedFirst
-                  ? l10n.libraryBackingUpSaved(backup.name)
-                  : l10n.libraryBackingUp(backup.name),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.muted,
-                fontSize: 22,
-                height: 1.2,
-              ),
-            ),
-          ),
-          const SizedBox(width: 24),
-          SizedBox(
-            width: 212,
-            height: 6,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                key: const Key('library_backup_bar'),
-                value: backup.fraction,
-                backgroundColor: StagePalette.edge,
-                color: StagePalette.ink,
-              ),
-            ),
-          ),
-          const SizedBox(width: 24),
-          LibraryButton(
-            key: const Key('library_backup_cancel'),
-            label: l10n.cancel,
-            onTap: context.read<LibraryCubit>().cancelBackup,
-          ),
-        ],
+      barKey: const Key('library_backup_bar'),
+      label: savedFirst
+          ? l10n.libraryBackingUpSaved(backup.name)
+          : l10n.libraryBackingUp(backup.name),
+      fraction: backup.fraction,
+      action: LibraryButton(
+        key: const Key('library_backup_cancel'),
+        label: l10n.cancel,
+        onTap: context.read<LibraryCubit>().cancelBackup,
       ),
     );
   }
 }
 
-/// Asks what to do about [backup]: one of its name on the drive, or a copy
-/// that stopped (or, with no drive at all, `Connect a USB drive`), and hands
-/// the answer to the Library cubit. Dismissing it is Cancel.
+/// A copy that runs, in place of the buttons that started it: what it
+/// copies, the bar, and an action when it has one.
+class LibraryProgressLine extends StatelessWidget {
+  /// Creates the line reading [label].
+  const new({
+    required this.barKey,
+    required this.label,
+    this.fraction,
+    this.action,
+    super.key,
+  });
+
+  /// The bar's key.
+  final Key barKey;
+
+  /// What is being copied.
+  final String label;
+
+  /// The share copied, or null when the copy cannot say how far it is.
+  final double? fraction;
+
+  /// What stands after the bar, or null.
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 64,
+    child: Row(
+      spacing: 24,
+      children: [
+        Expanded(
+          child: AppText(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: context.stagePalette.muted,
+              fontSize: 22,
+              height: 1.2,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 212,
+          height: 6,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              key: barKey,
+              value: fraction,
+              backgroundColor: context.stagePalette.edge,
+              color: context.stagePalette.ink,
+            ),
+          ),
+        ),
+        ?action,
+      ],
+    ),
+  );
+}
+
+/// Asks what to do about [backup]: which drive, one of its name on it, or a
+/// copy that stopped (or, with no drive at all, `Connect a USB drive`), and
+/// hands the answer to the Library cubit. Dismissing it is Cancel.
 Future<void> showLibraryBackupQuestion(
   BuildContext context,
   LibraryBackup backup,
 ) async {
   final cubit = context.read<LibraryCubit>();
   switch (backup) {
+    case LibraryBackupChoosingDrive():
+      final drive = await askLibraryDrive(context);
+      if (cubit.isClosed) return;
+      drive == null
+          ? cubit.cancelBackup()
+          : await cubit.chooseBackupDrive(drive);
     case LibraryBackupInterrupted(:final problem, :final blockedBy):
       final l10n = context.l10n;
       final again = await showSystemSheet<bool>(
@@ -291,11 +338,24 @@ class LibraryBackupsPage extends StatelessWidget {
       listenWhen: (previous, current) =>
           previous.restoredId != current.restoredId &&
           current.restoredId != null,
-      listener: (context, _) => Navigator.of(context).pop(),
+      listener: (context, _) {
+        final page = ModalRoute.of(context);
+        // Already leaving: another pop would take the Library with it.
+        if (page == null || !page.isActive) return;
+        // A question or a copy of sounds goes on first; the page then stays,
+        // and the session is there when the player goes back.
+        if (page.isCurrent &&
+            context.read<LibrarySoundsCubit>().state.copy !=
+                LibrarySoundsCopy.copying) {
+          Navigator.of(context).pop();
+        } else {
+          context.read<LibraryCubit>().setLocation(LibraryLocation.usb);
+        }
+      },
       child: Material(
         type: MaterialType.transparency,
         child: ColoredBox(
-          color: StagePalette.band,
+          color: context.stagePalette.band,
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -356,27 +416,49 @@ class LibraryBackupSection extends StatelessWidget {
     final unusable = context.select<LibraryCubit, RemovableVolume?>(
       (c) => c.state.unusableVolume,
     );
+    final restoreFailed = context.select<LibraryCubit, bool>(
+      (c) => c.state.restoreError != null,
+    );
     return Container(
       key: const Key('library_backups'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       decoration: BoxDecoration(
-        color: LibraryPalette.well,
+        color: context.libraryPalette.well,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: StagePalette.bandRule, width: 2),
+        border: Border.all(color: context.stagePalette.bandRule, width: 2),
       ),
       child: switch ((readable, unusable)) {
         (true, _) => const LibraryBackupList(),
-        (false, final RemovableVolume volume) => LibraryUnusableUsb(
-          volume: volume,
+        (false, final unusable) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 22,
+          children: [
+            if (unusable == null)
+              const LibraryConnectUsb()
+            else
+              LibraryUnusableUsb(volume: unusable),
+            // The drive went away while a restore read it.
+            if (restoreFailed)
+              AppText(
+                context.l10n.libraryRestoreFailed,
+                key: const Key('library_restore_line'),
+                style: TextStyle(
+                  color: context.libraryPalette.failure,
+                  fontSize: 22,
+                  height: 1.3,
+                ),
+              ),
+          ],
         ),
-        (false, null) => const LibraryConnectUsb(),
       },
     );
   }
 }
 
 /// The drive's backups: `On <drive> · N backups` and its free space, a row
-/// per backup, 12 apart, and the restore line with `Restore to Library`.
+/// per backup, 12 apart, and the restore line with `Restore to Library`,
+/// which gives way to `Restoring Evening loop…` and the bar while it runs.
 class LibraryBackupList extends StatelessWidget {
   /// Creates the list.
   const new({super.key});
@@ -386,17 +468,26 @@ class LibraryBackupList extends StatelessWidget {
     final l10n = context.l10n;
     final state = context.watch<LibraryCubit>().state;
     final cubit = context.read<LibraryCubit>();
-    final drive = state.volumes.where((v) => v.readable).firstOrNull;
+    final drive = state.backupsVolume;
     final free = state.driveFreeBytes;
     final restoreLine = switch (state.restoreError) {
       null => l10n.libraryRestoreAdds,
-      LibraryRestoreError.busy => l10n.operationBusy('sessionWrite'),
+      LibraryRestoreError.busy => l10n.operationBusy(
+        state.restoreBlockedBy!.name,
+      ),
       _ => l10n.libraryRestoreFailed,
     };
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (state.readableVolumes.length > 1) ...[
+          LibraryBackupDrives(
+            drives: state.readableVolumes,
+            shown: drive?.generation,
+          ),
+          const SizedBox(height: 14),
+        ],
         Row(
           children: [
             Expanded(
@@ -408,8 +499,8 @@ class LibraryBackupList extends StatelessWidget {
                 key: const Key('library_backups_heading'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: StagePalette.ink,
+                style: TextStyle(
+                  color: context.stagePalette.ink,
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
                   height: 1.2,
@@ -420,8 +511,8 @@ class LibraryBackupList extends StatelessWidget {
               AppText(
                 l10n.storageFreeGigabytes(free / 1000000000),
                 key: const Key('library_backups_free'),
-                style: const TextStyle(
-                  color: StagePalette.muted,
+                style: TextStyle(
+                  color: context.stagePalette.muted,
                   fontSize: 20,
                   height: 1.2,
                 ),
@@ -433,8 +524,8 @@ class LibraryBackupList extends StatelessWidget {
           AppText(
             l10n.libraryBackupsEmpty,
             key: const Key('library_backups_empty'),
-            style: const TextStyle(
-              color: StagePalette.muted,
+            style: TextStyle(
+              color: context.stagePalette.muted,
               fontSize: 22,
               height: 1.4,
             ),
@@ -462,35 +553,73 @@ class LibraryBackupList extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 22),
-        Row(
-          children: [
-            Expanded(
-              child: AppText(
-                restoreLine,
-                key: const Key('library_restore_line'),
-                style: TextStyle(
-                  color: state.restoreError == null
-                      ? StagePalette.muted
-                      : LibraryPalette.failure,
-                  fontSize: 22,
-                  height: 1.3,
+        if (state.restoring case final name?)
+          LibraryProgressLine(
+            key: const Key('library_restore_progress'),
+            barKey: const Key('library_restore_bar'),
+            label: l10n.libraryRestoring(name),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: AppText(
+                  restoreLine,
+                  key: const Key('library_restore_line'),
+                  style: TextStyle(
+                    color: state.restoreError == null
+                        ? context.stagePalette.muted
+                        : context.libraryPalette.failure,
+                    fontSize: 22,
+                    height: 1.3,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 16),
-            LibraryButton(
-              key: const Key('library_restore'),
-              look: LibraryButtonLook.primary,
-              label: l10n.libraryRestore,
-              fontSize: 23,
-              padding: 26,
-              onTap: state.selectedBackup == null
-                  ? null
-                  : () => unawaited(cubit.restore()),
-            ),
-          ],
-        ),
+              const SizedBox(width: 16),
+              LibraryButton(
+                key: const Key('library_restore'),
+                look: LibraryButtonLook.primary,
+                label: l10n.libraryRestore,
+                fontSize: 23,
+                padding: 26,
+                onTap: state.selectedBackup == null
+                    ? null
+                    : () => unawaited(cubit.restore()),
+              ),
+            ],
+          ),
       ],
+    );
+  }
+}
+
+/// A chip per drive, for whose backups show when two are in.
+class LibraryBackupDrives extends StatelessWidget {
+  /// Creates the chips of [drives], [shown] being down.
+  const new({required this.drives, required this.shown, super.key});
+
+  /// The readable drives.
+  final List<RemovableVolume> drives;
+
+  /// The one whose backups show ([RemovableVolume.generation]).
+  final int? shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<LibraryCubit>();
+    return SizedBox(
+      height: LibraryChip.height,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: drives.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, i) => LibraryChip(
+          key: Key('library_backups_drive_${drives[i].generation}'),
+          label: libraryDriveName(context.l10n, drives[i].label),
+          selected: drives[i].generation == shown,
+          onTap: () => cubit.showBackupsOn(drives[i].generation),
+        ),
+      ),
     );
   }
 }
@@ -549,10 +678,14 @@ class LibraryBackupRow extends StatelessWidget {
               vertical: selected ? 9 : 10,
             ),
             decoration: BoxDecoration(
-              color: selected ? StagePalette.toast : StagePalette.sheet,
+              color: selected
+                  ? context.stagePalette.toast
+                  : context.stagePalette.sheet,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: selected ? StagePalette.ink : StagePalette.edge,
+                color: selected
+                    ? context.stagePalette.ink
+                    : context.stagePalette.edge,
                 width: selected ? 3 : 2,
               ),
             ),
@@ -565,8 +698,8 @@ class LibraryBackupRow extends StatelessWidget {
                   backup.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.ink,
+                  style: TextStyle(
+                    color: context.stagePalette.ink,
                     fontSize: 26,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -576,8 +709,8 @@ class LibraryBackupRow extends StatelessWidget {
                   meta,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
+                  style: TextStyle(
+                    color: context.stagePalette.muted,
                     fontSize: 20,
                     height: 1.2,
                   ),
@@ -665,8 +798,8 @@ class LibraryBackupNotice extends StatelessWidget {
     children: [
       AppText(
         title,
-        style: const TextStyle(
-          color: StagePalette.ink,
+        style: TextStyle(
+          color: context.stagePalette.ink,
           fontSize: 26,
           fontWeight: FontWeight.w700,
           height: 1.2,
@@ -674,8 +807,8 @@ class LibraryBackupNotice extends StatelessWidget {
       ),
       AppText(
         body,
-        style: const TextStyle(
-          color: StagePalette.muted,
+        style: TextStyle(
+          color: context.stagePalette.muted,
           fontSize: 22,
           height: 1.4,
         ),

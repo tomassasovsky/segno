@@ -23,9 +23,27 @@ import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/notices/notices.dart';
 
+/// What a change to a chain asked for, as the notice names it when the change
+/// does not fit the processing left.
+enum FxEditAction {
+  /// Put an effect or a sound on the chain.
+  add,
+
+  /// Switch an effect, a rack or the chain on.
+  turnOn,
+
+  /// Change a setting.
+  setting,
+}
+
 /// What the edit panel says after a change to a chain: nothing when it
 /// landed, a notice when it was refused, did not fit or was not saved.
-void notifyFxEditResult(BuildContext context, FxEditResult result) {
+/// [action] is what the change asked for.
+void notifyFxEditResult(
+  BuildContext context,
+  FxEditResult result, {
+  FxEditAction action = FxEditAction.add,
+}) {
   switch (result.status) {
     case FxEditStatus.refused:
       context.read<NoticesCubit>().show(
@@ -40,7 +58,11 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
         Notice(
           id: AppNoticeId.fx,
           tone: NoticeTone.warning,
-          title: (l10n) => l10n.fxOverBudget,
+          title: (l10n) => switch (action) {
+            FxEditAction.add => l10n.fxNoRoomToAdd,
+            FxEditAction.turnOn => l10n.fxNoRoomToTurnOn,
+            FxEditAction.setting => l10n.fxNoRoomForSetting,
+          },
         ),
       );
     case FxEditStatus.unsaved:
@@ -58,8 +80,8 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
 /// that was there.
 ///
 /// [overStage] places the question over the stage rather than over a page.
-/// Answers whether the sound was saved.
-Future<bool> saveFxSound(
+/// Answers the name it was saved under, or null.
+Future<String?> saveFxSound(
   BuildContext context, {
   required List<TrackEffect> entries,
   required String suggested,
@@ -85,7 +107,7 @@ Future<bool> saveFxSound(
       current: current,
       fieldLabel: l10n.fxPresetNameField,
     );
-    if (name == null || !context.mounted) return false;
+    if (name == null || !context.mounted) return null;
     current = name;
     final existing = fxPresetNamed(presets.state, name);
     if (existing == null) {
@@ -93,10 +115,10 @@ Future<bool> saveFxSound(
         await presets.save(name: name, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return false;
+        return null;
       }
       saved(name.trim());
-      return true;
+      return name.trim();
     }
     final replace = await showSystemSheet<bool>(
       context,
@@ -108,12 +130,12 @@ Future<bool> saveFxSound(
         await presets.replace(id: existing.id, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return false;
+        return null;
       }
       saved(existing.name);
-      return true;
+      return existing.name;
     }
-    if (replace == null || !context.mounted) return false;
+    if (replace == null || !context.mounted) return null;
   }
 }
 
@@ -286,8 +308,8 @@ String watchFxPanelName(BuildContext context, FxDestination destination) =>
       )
     : watchFxDestinationName(context, destination);
 
-/// The selected part's name when [destination] is one part of a track
-/// (`FxParts`), else null. Watched.
+/// The input [destination] was recorded from when it is one of a track's
+/// inputs (`FxParts`), by its name, else null. Watched.
 String? watchFxPartName(BuildContext context, FxDestination destination) {
   final lane = switch (destination.part) {
     FxRecordedPart(:final lane)
@@ -299,11 +321,10 @@ String? watchFxPartName(BuildContext context, FxDestination destination) {
   final input = context.select<LooperBloc, int?>(
     (b) => lane == null
         ? null
-        : b.state.tracks
-              .elementAtOrNull(destination.index)
-              ?.lanes
-              .elementAtOrNull(lane)
-              ?.inputChannel,
+        : fxTrackInputs(b.state.tracks.elementAtOrNull(destination.index))
+              .where((each) => each.lane == lane)
+              .firstOrNull
+              ?.input,
   );
   final names = context.select<InputsCubit, Map<int, String>>(
     (c) => c.state.names,
@@ -312,13 +333,7 @@ String? watchFxPartName(BuildContext context, FxDestination destination) {
     (b) => b.state.liveSources,
   );
   if (lane == null || input == null) return null;
-  return fxPartName(
-    context.l10n,
-    lane: lane,
-    input: input,
-    names: names,
-    sources: sources,
-  );
+  return context.l10n.inputName(names, input, sources: sources);
 }
 
 /// Whether a sound tried at [address] can be heard: an input always, a
@@ -342,5 +357,6 @@ String fxChoiceName(AppLocalizations l10n, FxLibraryChoice choice) =>
     switch (choice) {
       FxRackChoice(:final preset) => preset.name,
       FxSingleChoice(:final type) => l10n.effectTypeLabel(type),
+      FxModuleChoice(:final module) => l10n.fxModuleLabel(module) ?? module,
       FxSavedChoice(:final preset) => preset.name,
     };

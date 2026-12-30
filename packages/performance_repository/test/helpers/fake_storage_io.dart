@@ -38,11 +38,14 @@ class FakeStorageIo with DartIoEntries implements StorageIo {
   }
 
   @override
-  void syncVolume(String path) => throw UnimplementedError();
+  void syncVolume(String path) {}
 
   @override
   RenameOutcome renameWithoutReplacing(String from, String to) =>
       throw UnimplementedError();
+
+  @override
+  bool linkFile(String from, String to) => throw UnimplementedError();
 }
 
 /// [FakeStorageIo] that cannot read any file.

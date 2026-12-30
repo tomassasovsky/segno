@@ -194,4 +194,11 @@ local_conf_header:
     # is the pedal link to the board's Pico 2. GPIO25 is SWDIO for cold-flashing
     # that Pico over the ribbon; SWD wants the line idle high and the firmware
     # defaults it to pull-down, so pin the pull-up here. GPIO24 (SWCLK) is fine.
+    #
+    # uart0 (GPIO14/15, /dev/ttyAMA0) is the DIN MIDI IN and OUT (#1228), at
+    # 31250 baud. Nothing else may write there, or the gear on MIDI OUT gets
+    # it as notes: no ENABLE_UART, uart0_console, earlycon or serial console=
+    # here, and segno-bundle masks its getty. The debug console keeps its own
+    # port, ttyAMA10. deploy/yocto/test/run_kernel_cmdline_tests.sh checks it.
     RPI_EXTRA_CONFIG:append = "\ndtoverlay=uart3-pi5\ngpio=25=pu"
+    RPI_EXTRA_CONFIG:append = "\ndtoverlay=uart0-pi5"

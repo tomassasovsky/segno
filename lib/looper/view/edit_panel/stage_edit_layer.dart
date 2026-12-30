@@ -180,7 +180,8 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   /// Whether a page (Sound, Pedals) is pushed over the stage.
   bool _covered = false;
 
-  /// Whether a block's options or a rack's menu is open in the chain.
+  /// Whether a block's options or a rack's menu is open in the chain, or a
+  /// `?` bubble in the Mix tab.
   bool _menu = false;
 
   void _menuChanged(bool open) {
@@ -201,8 +202,8 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   }
 
   /// Starts the idle count again. The add sheet holds it: a sound being
-  /// chosen is not idle; so does a held finger, a page over the stage, and
-  /// an open block or rack menu.
+  /// chosen is not idle; so does a held finger, a page over the stage, an
+  /// open block or rack menu and an open `?` bubble.
   void _touched() {
     _idle?.cancel();
     if (_edits.state.adding || _pointers > 0 || _covered || _menu) return;
@@ -287,7 +288,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                       onTap: _close,
                       child: FadeTransition(
                         opacity: _eased,
-                        child: const Align(
+                        child: Align(
                           alignment: Alignment.bottomCenter,
                           child: SizedBox(
                             height: 260,
@@ -298,8 +299,8 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    StagePalette.panelFadeTop,
-                                    StagePalette.panelFadeBottom,
+                                    context.stagePalette.panelFadeTop,
+                                    context.stagePalette.panelFadeBottom,
                                   ],
                                 ),
                               ),

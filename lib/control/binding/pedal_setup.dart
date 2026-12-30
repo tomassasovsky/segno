@@ -98,6 +98,19 @@ class ControlGesturePair extends Equatable {
   /// What a hold does, or `null` when the switch carries only a press.
   final ControlAction? hold;
 
+  /// Whether [button] with this pair does what it does in Tracks. Custom's
+  /// screen outlines it, so what the performer put on a pedal stands out.
+  bool isUsualFor(PedalButton button) => switch (button) {
+    PedalButton.recPlay =>
+      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
+    PedalButton.stop =>
+      press == const CommandAction(ControlCommand.stop) && hold == null,
+    PedalButton.undo =>
+      press == const CommandAction(ControlCommand.undo) &&
+          (hold == null || hold == const CommandAction(ControlCommand.redo)),
+    _ => false,
+  };
+
   /// Whether either gesture carries an action.
   bool get isEmpty => press == null && hold == null;
 
@@ -263,10 +276,10 @@ class PedalSetup extends Equatable {
   /// The Custom map of a console that has never saved a pedal setup (#1908).
   ///
   /// The functions players reach for on stage: the transport and Clear on
-  /// the shared pedals, the foot modes on bank A and the first two of bank B,
-  /// then Tap tempo and Cut all sound. Record / Play, Stop, Tap tempo and Cut
-  /// all sound carry no Hold: a Custom switch with a Hold moves its Press to
-  /// the release, and those have to act on contact.
+  /// the shared pedals, the foot modes on bank A and the first three of bank
+  /// B, then Cut all sound. Record / Play, Stop and Cut all sound carry no
+  /// Hold: a Custom switch with a Hold moves its Press to the release, and
+  /// those have to act on contact.
   ///
   /// Not `const`: [PedalBindingKey] is `Equatable`, and a const map key needs
   /// primitive equality.
@@ -334,7 +347,7 @@ class PedalSetup extends Equatable {
       hold: CommandAction(ControlCommand.saveSession),
     ),
     const PedalBindingKey(button: PedalButton.track3, bank: 1):
-        const ControlGesturePair(press: CommandAction(ControlCommand.tapTempo)),
+        const ControlGesturePair(press: ModeAction(InteractionMode.tempo)),
     const PedalBindingKey(button: PedalButton.track4, bank: 1):
         const ControlGesturePair(press: CommandAction(ControlCommand.cutSound)),
   });

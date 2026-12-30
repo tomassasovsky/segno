@@ -17,8 +17,8 @@ import 'package:segno/wifi/wifi_network_visibility.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 /// Setup > Network, the SetupNetwork board: the Wi-Fi block (the switch, the
-/// network the console is on and Manage), This console (its name), and
-/// Other networks under them with Scan.
+/// network the console is on and Manage), This console (its name), the wired
+/// connection while a cable is in, and Other networks under them with Scan.
 ///
 /// Owns its [WifiCubit] for as long as it is open, so the radio is followed
 /// and scanned, and the internet checked, only while the page is on screen
@@ -186,21 +186,32 @@ class _NetworkViewState extends State<_NetworkView> {
     final state = context.watch<WifiCubit>().state;
     final facts = context.watch<ConsoleFactsCubit>().state;
     final on = state.status.enabled;
+    final wired = state.status.wired;
+    final named = facts.facts.serial.isNotEmpty;
     final idle = !state.busy && state.connectingSsid == null;
 
-    return BlocListener<WifiCubit, WifiState>(
-      // A new connection is checked at once, and so is the one a join or a
-      // disconnect leaves up, even on the same network (#1860); the timer
-      // keeps it fresh.
-      listenWhen: (before, now) =>
-          now.status.connected &&
-          now.connectingSsid == null &&
-          !now.disconnecting &&
-          (!before.status.connected ||
-              before.status.ssid != now.status.ssid ||
-              before.connectingSsid != null ||
-              before.disconnecting),
-      listener: (_, _) => unawaited(_cubit.checkConnectivity()),
+    return MultiBlocListener(
+      listeners: [
+        // A new connection is checked at once, and so is the one a join or a
+        // disconnect leaves up, even on the same network (#1860); the timer
+        // keeps it fresh.
+        BlocListener<WifiCubit, WifiState>(
+          listenWhen: (before, now) =>
+              now.status.connected &&
+              now.connectingSsid == null &&
+              !now.disconnecting &&
+              (!before.status.connected ||
+                  before.status.ssid != now.status.ssid ||
+                  before.connectingSsid != null ||
+                  before.disconnecting),
+          listener: (_, _) => unawaited(_cubit.checkConnectivity()),
+        ),
+        // So is a wired link that came up.
+        BlocListener<WifiCubit, WifiState>(
+          listenWhen: (before, now) => before.status.wired != now.status.wired,
+          listener: (_, _) => unawaited(_cubit.checkWiredConnectivity()),
+        ),
+      ],
       child: SetupFrame(
         title: l10n.settingsNetworkTitle,
         body: Column(
@@ -224,24 +235,40 @@ class _NetworkViewState extends State<_NetworkView> {
                   ),
                   // A name hangs off the serial, so a build that read none
                   // has no name of its own to show or change.
-                  if (facts.facts.serial.isNotEmpty) ...[
+                  if (named || wired != null) ...[
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 10,
-                      child: SetupBlock(
-                        key: const Key('network_console'),
-                        title: l10n.setupThisConsole,
-                        gap: 0,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SetupLinkRow(
-                            key: const Key('network_console_name'),
-                            label: l10n.aboutNameRow,
-                            value: facts.consoleName.isEmpty
-                                ? l10n.aboutDefaultName
-                                : facts.consoleName,
-                            last: true,
-                            onTap: () => unawaited(_rename(facts.consoleName)),
-                          ),
+                          if (named)
+                            Expanded(
+                              child: SetupBlock(
+                                key: const Key('network_console'),
+                                title: l10n.setupThisConsole,
+                                gap: 0,
+                                children: [
+                                  SetupLinkRow(
+                                    key: const Key('network_console_name'),
+                                    label: l10n.aboutNameRow,
+                                    value: facts.consoleName.isEmpty
+                                        ? l10n.aboutDefaultName
+                                        : facts.consoleName,
+                                    last: true,
+                                    onTap: () =>
+                                        unawaited(_rename(facts.consoleName)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (named && wired != null)
+                            const SizedBox(height: 12),
+                          if (wired != null)
+                            _WiredBlock(
+                              wired: wired,
+                              noInternet: state.wiredNoInternet,
+                            ),
                         ],
                       ),
                     ),
@@ -328,12 +355,7 @@ class _WifiBlock extends StatelessWidget {
         : connected
         ? (
             status.ssid,
-            switch ((state.noInternet, status.ip.isEmpty)) {
-              (false, true) => l10n.networkConnected,
-              (true, true) => l10n.networkConnectedNoInternet,
-              (false, false) => l10n.networkConnectedAt(status.ip),
-              (true, false) => l10n.networkConnectedNoInternetAt(status.ip),
-            },
+            _connectedText(l10n, ip: status.ip, noInternet: state.noInternet),
           )
         : lost != null
         ? (l10n.networkLostTitle, lost)
@@ -413,10 +435,10 @@ class _WifiBlock extends StatelessWidget {
                       Text(
                         title,
                         key: const Key('network_card_title'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.w700,
-                          color: SetupPalette.ink,
+                          color: context.setupPalette.ink,
                           height: 1.2,
                         ),
                       ),
@@ -424,9 +446,9 @@ class _WifiBlock extends StatelessWidget {
                       Text(
                         detail,
                         key: const Key('network_card_detail'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 20,
-                          color: SetupPalette.muted,
+                          color: context.setupPalette.muted,
                           height: 1.2,
                         ),
                       ),
@@ -464,9 +486,9 @@ class _WifiBlock extends StatelessWidget {
                   child: Text(
                     error,
                     key: const Key('network_card_error'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
-                      color: SetupPalette.amber,
+                      color: context.setupPalette.amber,
                       height: 1.3,
                     ),
                   ),
@@ -486,6 +508,43 @@ class _WifiBlock extends StatelessWidget {
     );
   }
 }
+
+/// The wired connection, there while a cable is in the Ethernet port: whether
+/// it is up, its address and its own internet check. Nothing to press: it
+/// takes its address by itself.
+class _WiredBlock extends StatelessWidget {
+  const new({required this.wired, required this.noInternet});
+
+  final WiredStatus wired;
+  final bool noInternet;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return SetupBlock(
+      key: const Key('network_wired'),
+      title: l10n.networkWiredLabel,
+      help: wired.connecting
+          ? l10n.networkConnectingTitle
+          : wired.connected
+          ? _connectedText(l10n, ip: wired.ip, noInternet: noInternet)
+          : l10n.setupNotConnected,
+    );
+  }
+}
+
+/// How a connection that is up reads, on Wi-Fi or by cable: its address, and
+/// whether it has no internet.
+String _connectedText(
+  AppLocalizations l10n, {
+  required String ip,
+  required bool noInternet,
+}) => switch ((noInternet, ip.isEmpty)) {
+  (false, true) => l10n.networkConnected,
+  (true, true) => l10n.networkConnectedNoInternet,
+  (false, false) => l10n.networkConnectedAt(ip),
+  (true, false) => l10n.networkConnectedNoInternetAt(ip),
+};
 
 /// Every network but the one the console is on, in [visibleWifiNetworks]'
 /// order.
@@ -512,7 +571,7 @@ class _NetworkList extends StatelessWidget {
         child: Text(
           message,
           key: const Key('network_list_empty'),
-          style: SetupText.rowValue,
+          style: SetupText.rowValue(context),
         ),
       );
     }
@@ -567,9 +626,12 @@ class _NetworkRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 86),
           decoration: last
               ? null
-              : const BoxDecoration(
+              : BoxDecoration(
                   border: Border(
-                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
+                    bottom: BorderSide(
+                      color: context.setupPalette.rule,
+                      width: 2,
+                    ),
                   ),
                 ),
           child: Row(
@@ -587,30 +649,30 @@ class _NetworkRow extends StatelessWidget {
                       network.ssid,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: SetupText.rowLabel.copyWith(fontSize: 24),
+                      style: SetupText.rowLabel(context).copyWith(fontSize: 24),
                     ),
                     if (note != null) ...[
                       const SizedBox(height: 3),
-                      Text(note, style: SetupText.rowSub),
+                      Text(note, style: SetupText.rowSub(context)),
                     ],
                   ],
                 ),
               ),
               if (network.secured) ...[
                 const SizedBox(width: 18),
-                const SetupGlyphIcon(
+                SetupGlyphIcon(
                   SetupGlyph.lock,
                   size: 24,
                   stroke: 2.2,
-                  color: SetupPalette.dim,
+                  color: context.setupPalette.dim,
                 ),
               ],
               const SizedBox(width: 18),
-              const SetupGlyphIcon(
+              SetupGlyphIcon(
                 SetupGlyph.chevron,
                 size: 26,
                 stroke: 2.6,
-                color: SetupPalette.dim,
+                color: context.setupPalette.dim,
               ),
             ],
           ),
@@ -633,12 +695,14 @@ class WifiBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: const Size.square(40),
-    painter: _WifiBarsPainter(bars: bars),
+    painter: _WifiBarsPainter(bars: bars, setupPalette: context.setupPalette),
   );
 }
 
 class _WifiBarsPainter extends CustomPainter {
-  const new({required this.bars});
+  const new({required this.bars, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final int bars;
 
@@ -657,16 +721,17 @@ class _WifiBarsPainter extends CustomPainter {
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
     for (final (i, d) in _arcs.indexed) {
-      stroke.color = i < bars ? SetupPalette.ink : SetupPalette.trackFill;
+      stroke.color = i < bars ? setupPalette.ink : setupPalette.trackFill;
       canvas.drawPath(svgPath(d), stroke);
     }
     canvas.drawCircle(
       const Offset(12, 19),
       1.6,
-      Paint()..color = bars > 0 ? SetupPalette.ink : SetupPalette.trackFill,
+      Paint()..color = bars > 0 ? setupPalette.ink : setupPalette.trackFill,
     );
   }
 
   @override
-  bool shouldRepaint(_WifiBarsPainter oldDelegate) => oldDelegate.bars != bars;
+  bool shouldRepaint(_WifiBarsPainter oldDelegate) =>
+      oldDelegate.bars != bars || oldDelegate.setupPalette != setupPalette;
 }

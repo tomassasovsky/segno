@@ -33,8 +33,11 @@ class FootPeelView extends StatelessWidget {
     final cursor = context.select<ControlCubit, int>(
       (cubit) => cubit.state.cursor,
     );
+    final peeled = context.select<ControlCubit, List<FootPeeled>>(
+      (cubit) => cubit.state.footPeeled,
+    );
     final projection = context.select<LooperBloc, FootPeelProjection>(
-      (bloc) => projectFootPeel(bloc.state, bank: bank),
+      (bloc) => projectFootPeel(bloc.state, bank: bank, peeled: peeled),
     );
     final control = context.read<ControlCubit>();
     final contacts = FootContacts(
@@ -54,6 +57,7 @@ class FootPeelView extends StatelessWidget {
               slot: slot,
               track: projection.trackAt(slot),
               selected: projection.channelAt(slot) == cursor,
+              undoes: projection.channelAt(slot) == projection.undoChannel,
               contacts: contacts,
             ),
         ],
@@ -67,6 +71,7 @@ class _PeelColumn extends StatelessWidget {
     required this.slot,
     required this.track,
     required this.selected,
+    required this.undoes,
     required this.contacts,
     super.key,
   });
@@ -74,6 +79,9 @@ class _PeelColumn extends StatelessWidget {
   final int slot;
   final FootPeelTrack track;
   final bool selected;
+
+  /// Whether Undo brings a peeled layer back to this track now.
+  final bool undoes;
   final FootContacts contacts;
 
   @override
@@ -82,6 +90,7 @@ class _PeelColumn extends StatelessWidget {
     final button = PedalButton.values[PedalButton.track1.index + slot];
     final note = switch (track.refusal) {
       null => l10n.footPeelUndoNote,
+      FootPeelRefusal.originalOnly when undoes => l10n.footPeelUndoNote,
       FootPeelRefusal.busy => l10n.footPeelBusyNote,
       FootPeelRefusal.originalOnly => l10n.footPeelOriginalNote,
       FootPeelRefusal.empty || FootPeelRefusal.failed => '',
@@ -128,7 +137,11 @@ class _Layers extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        FootSoft(l10n.footPeelHeading, size: 16, colour: StagePalette.faint),
+        FootSoft(
+          l10n.footPeelHeading,
+          size: 16,
+          colour: context.stagePalette.faint,
+        ),
         // The rows scroll out of sight below rather than overflow; the
         // newest layers, the ones Peel acts on, stay on top.
         Expanded(
@@ -168,8 +181,8 @@ class _LayerRow extends StatelessWidget {
     final original = layer == 1;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: StagePalette.bandRule)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.stagePalette.bandRule)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -182,10 +195,10 @@ class _LayerRow extends StatelessWidget {
                 fontSize: 26,
                 fontWeight: next ? FontWeight.w600 : FontWeight.w500,
                 color: next
-                    ? StagePalette.ink
+                    ? context.stagePalette.ink
                     : original
-                    ? StagePalette.segmentGrey
-                    : StagePalette.muted,
+                    ? context.stagePalette.segmentGrey
+                    : context.stagePalette.muted,
               ),
             ),
           ),
@@ -197,7 +210,9 @@ class _LayerRow extends StatelessWidget {
                 : '',
             style: TextStyle(
               fontSize: 18,
-              color: next ? StagePalette.ink : StagePalette.faint,
+              color: next
+                  ? context.stagePalette.ink
+                  : context.stagePalette.faint,
             ),
           ),
         ],

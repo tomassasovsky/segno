@@ -29,11 +29,11 @@ class DriveTexts {
   /// A name may start with a dot (a sound called `.Lofi`); an export's own
   /// staging entries and the `._` files macOS leaves beside each file are
   /// skipped.
-  Map<String, String> read(
+  Future<Map<String, String>> read(
     int generation,
     String folder, {
     required String extension,
-  }) {
+  }) async {
     final mount = _storage.current
         .where((v) => v.generation == generation && v.readable)
         .firstOrNull
@@ -41,7 +41,9 @@ class DriveTexts {
     if (mount == null) return const {};
     final List<FileSystemEntity> entries;
     try {
-      entries = Directory('$mount/$folder').listSync(followLinks: false);
+      entries = await Directory('$mount/$folder')
+          .list(followLinks: false)
+          .toList();
     } on FileSystemException {
       return const {};
     }
@@ -56,8 +58,8 @@ class DriveTexts {
       }
       // A file that cannot be read, or is not text, is left out.
       try {
-        found[name.substring(0, name.length - extension.length)] = entity
-            .readAsStringSync();
+        found[name.substring(0, name.length - extension.length)] = await entity
+            .readAsString();
       } on Object {
         continue;
       }

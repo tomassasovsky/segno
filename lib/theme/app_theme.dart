@@ -1,10 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart';
+import 'package:segno/theme/library_palette.dart';
 import 'package:segno/theme/looper_theme.dart';
 import 'package:segno/theme/notice_theme.dart';
 import 'package:segno/theme/page_transitions.dart';
+import 'package:segno/theme/pedal_board_palette.dart';
+import 'package:segno/theme/readout_palette.dart';
+import 'package:segno/theme/setup_palette.dart';
+import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/spacing_theme.dart';
+import 'package:segno/theme/stage_palette.dart';
+import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/surface_theme.dart';
+import 'package:segno/theme/system_palette.dart';
 import 'package:segno/theme/text_metrics.dart';
 
 /// Maps the app's neutral [SurfaceTheme] tokens onto the structural tokens the
@@ -83,7 +91,7 @@ const _hcStageMeterGradients = <LooperMeterState, MeterGradient>{
   ),
   LooperMeterState.playing: (top: Color(0xFF6EE77F), bottom: Color(0xFF6EE77F)),
   LooperMeterState.stopped: (top: Color(0xFFFFFFFF), bottom: Color(0xFFFFFFFF)),
-  LooperMeterState.muted: (top: Color(0xFFFFFFFF), bottom: Color(0xFFFFFFFF)),
+  LooperMeterState.muted: (top: Color(0xFF8E8E94), bottom: Color(0xFF8E8E94)),
 };
 
 /// Track meter (peak bar) colors per meter state in the **high-contrast**
@@ -96,7 +104,7 @@ const _hcRecordMeterColors = <LooperMeterState, Color>{
   LooperMeterState.playing: Color(0xFF6EE77F),
   // Visible frozen-level bar for a stopped loop (matches the mute table).
   LooperMeterState.stopped: Color(0xFFFFFFFF),
-  LooperMeterState.muted: Color(0xFFFFFFFF),
+  LooperMeterState.muted: Color(0xFF8E8E94),
 };
 
 const _hcMuteMeterColors = <LooperMeterState, Color>{
@@ -105,7 +113,7 @@ const _hcMuteMeterColors = <LooperMeterState, Color>{
   LooperMeterState.overdubbing: Color(0xFFFFC24D),
   LooperMeterState.playing: Color(0xFF6EE77F),
   LooperMeterState.stopped: Color(0xFFFFFFFF),
-  LooperMeterState.muted: Color(0xFFFFFFFF),
+  LooperMeterState.muted: Color(0xFF8E8E94),
 };
 
 /// Waveform stroke color per meter state.
@@ -151,6 +159,30 @@ const _hcWaveformColors = <LooperMeterState, Color>{
   LooperMeterState.stopped: Color(0xFFFFFFFF),
   LooperMeterState.muted: Color(0x99FFFFFF),
 };
+
+/// The redesign's palettes, as the boards draw them.
+const _palettes = <ThemeExtension<dynamic>>[
+  StagePalette.standard,
+  StagePanelPalette.standard,
+  SetupPalette.standard,
+  SoundBoardPalette.standard,
+  LibraryPalette.standard,
+  ReadoutPalette.standard,
+  SystemPalette.standard,
+  PedalBoardPalette.standard,
+];
+
+/// [_palettes] at high contrast.
+const _hcPalettes = <ThemeExtension<dynamic>>[
+  StagePalette.highContrast,
+  StagePanelPalette.highContrast,
+  SetupPalette.highContrast,
+  SoundBoardPalette.highContrast,
+  LibraryPalette.highContrast,
+  ReadoutPalette.highContrast,
+  SystemPalette.highContrast,
+  PedalBoardPalette.highContrast,
+];
 
 /// Segno's visual themes — named for their palettes, not for any screen or
 /// mode they happen to dress.
@@ -201,6 +233,11 @@ abstract final class AppTheme {
     );
   }
 
+  /// The readout's theme: [readout], or [highContrast] while Setup ›
+  /// Appearance › Contrast is High.
+  static ThemeData readoutFor({required bool highContrast}) =>
+      highContrast ? AppTheme.highContrast : readout;
+
   /// High-contrast counterpart of [neon], wired into
   /// `MaterialApp.highContrastTheme` so the OS high-contrast preference
   /// (macOS Increase Contrast / Windows High Contrast) swaps the palette for
@@ -215,6 +252,7 @@ abstract final class AppTheme {
       scheme: scheme,
       scaffoldBackground: const Color(0xFF000000),
       surface: SurfaceTheme.highContrast,
+      palettes: _hcPalettes,
       looper: const LooperTheme(
         tileBackground: Color(0xFF0A0A0B),
         tileBorder: Color(0xFF7A7A80),
@@ -260,6 +298,7 @@ abstract final class AppTheme {
     required Color scaffoldBackground,
     required SurfaceTheme surface,
     required LooperTheme looper,
+    List<ThemeExtension<dynamic>> palettes = _palettes,
   }) {
     final base = _base(scheme);
     return base.copyWith(
@@ -295,6 +334,7 @@ abstract final class AppTheme {
         routingGraphThemeFromSurface(surface),
         SpacingTheme.standard,
         NoticeTheme.standard,
+        ...palettes,
       ],
     );
   }

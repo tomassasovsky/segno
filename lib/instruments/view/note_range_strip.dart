@@ -12,7 +12,7 @@ class NoteRangeStrip extends StatelessWidget {
     this.cells = 52,
     this.gap = 2,
     this.height = 56,
-    this.off = StagePalette.rangeOff,
+    this.off,
     super.key,
   });
 
@@ -31,8 +31,8 @@ class NoteRangeStrip extends StatelessWidget {
   /// The strip's height.
   final double height;
 
-  /// A cell outside the range.
-  final Color off;
+  /// A cell outside the range, or null for the usual one.
+  final Color? off;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -45,8 +45,8 @@ class NoteRangeStrip extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: (i + 1) * 128 / cells > low && i * 128 / cells <= high
-                    ? StagePalette.accent
-                    : off,
+                    ? context.stagePalette.accent
+                    : off ?? context.stagePalette.rangeOff,
                 borderRadius: BorderRadius.circular(3),
               ),
               child: const SizedBox.expand(),

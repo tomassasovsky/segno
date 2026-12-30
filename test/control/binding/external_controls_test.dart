@@ -82,6 +82,20 @@ void main() {
     expect(controls.parameters.single.target, volume);
   });
 
+  test("an effect's full value repoints to a fader's unity, not over it", () {
+    const effect = FxParamTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'gone',
+      param: 0,
+    );
+    const fader = TrackVolumeTarget(0);
+    final repaired = ExternalControls(
+      parameters: [ExternalParameter(target: effect, active: 1, inactive: 0.1)],
+    ).repointParameter(effect, fader);
+    expect(repaired.parameters.single.active, fader.mappingTop);
+    expect(repaired.parameters.single.inactive, 0.1 * fader.mappingTop);
+  });
+
   test('duplicate identities reject in constructor and explicit JSON', () {
     expect(
       () => ExternalControls(

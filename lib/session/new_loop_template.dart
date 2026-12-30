@@ -2,12 +2,16 @@ import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 /// What a New session sets up on top of the empty rig (#1513 D4): a chain for
-/// some tracks and a name for each of them. Resolved above the session layer,
-/// which never sees where the chains came from.
+/// some tracks, a name for each of them and the inputs they record. Resolved
+/// above the session layer, which never sees where they came from.
 class NewLoopTemplate extends Equatable {
-  /// Creates a template that puts [trackChains] on their tracks and names
-  /// them [names].
-  const new({required this.trackChains, required this.names});
+  /// Creates a template that puts [trackChains] on their tracks, names them
+  /// [names] and has them record [trackInputs].
+  const new({
+    required this.trackChains,
+    required this.names,
+    this.trackInputs = const {},
+  });
 
   /// The track chain each channel (0-based) starts with. It replaces the
   /// chain the track carried, and the channel's lane chains are dropped.
@@ -17,8 +21,20 @@ class NewLoopTemplate extends Equatable {
   /// outlives the loop.
   final Map<int, String> names;
 
+  /// The inputs each channel records, one per lane, with both sides of a
+  /// stereo pair (SEG-280). They replace the ones the track had. A channel
+  /// that is not here keeps its own.
+  final Map<int, List<int>> trackInputs;
+
+  /// This template with [trackInputs].
+  NewLoopTemplate recording(Map<int, List<int>> trackInputs) => NewLoopTemplate(
+    trackChains: trackChains,
+    names: names,
+    trackInputs: trackInputs,
+  );
+
   @override
-  List<Object?> get props => [trackChains, names];
+  List<Object?> get props => [trackChains, names, trackInputs];
 }
 
 /// Whether [template] fits the effects budget on [looper]'s live chains,
@@ -39,3 +55,18 @@ bool newLoopTemplateFits(LooperRepository looper, NewLoopTemplate template) {
   });
   return growth <= 0 || growth <= looper.fxRoomNs;
 }
+
+/// Whether every input [template] records can be recorded on [looper] now:
+/// the interface has it ([LooperRepository.isSource]), and no track records
+/// one side of a stereo pair alone. Applying a rig checks neither, and a
+/// missing input records silence.
+bool newLoopTemplateInputsExist(
+  LooperRepository looper,
+  NewLoopTemplate template,
+) => template.trackInputs.values.every(
+  (inputs) =>
+      inputs.every(looper.isSource) &&
+      looper.inputSetup.pairs.keys.every(
+        (lower) => inputs.contains(lower) == inputs.contains(lower + 1),
+      ),
+);

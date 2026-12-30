@@ -69,7 +69,14 @@ enum StageGlyph {
 /// Draws a [StageGlyph] scaled to its box, with the board's stroke.
 class StageGlyphPainter extends CustomPainter {
   /// Creates a [StageGlyphPainter].
-  const new({required this.glyph, required this.color, required this.stroke});
+  const new({
+    required this.glyph,
+    required this.color,
+    required this.stroke,
+    required this.stagePalette,
+  });
+
+  final StagePalette stagePalette;
 
   /// Which glyph.
   final StageGlyph glyph;
@@ -251,7 +258,7 @@ class StageGlyphPainter extends CustomPainter {
         line(6, 4, 6, 20);
         line(12, 4, 12, 20);
         line(18, 4, 18, 20);
-        final knob = Paint()..color = StagePalette.sheet;
+        final knob = Paint()..color = stagePalette.sheet;
         for (final centre in const [
           Offset(6, 9),
           Offset(12, 15),
@@ -323,7 +330,8 @@ class StageGlyphPainter extends CustomPainter {
   bool shouldRepaint(StageGlyphPainter oldDelegate) =>
       oldDelegate.glyph != glyph ||
       oldDelegate.color != color ||
-      oldDelegate.stroke != stroke;
+      oldDelegate.stroke != stroke ||
+      oldDelegate.stagePalette != stagePalette;
 }
 
 /// A [StageGlyph] in a [size] square.
@@ -353,7 +361,12 @@ class StageGlyphView extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
     child: CustomPaint(
-      painter: StageGlyphPainter(glyph: glyph, color: color, stroke: stroke),
+      painter: StageGlyphPainter(
+        glyph: glyph,
+        color: color,
+        stroke: stroke,
+        stagePalette: context.stagePalette,
+      ),
     ),
   );
 }

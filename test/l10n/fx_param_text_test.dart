@@ -170,6 +170,7 @@ const _english = <String, List<String>>{
   'harmonizer.voice_1_delay_ms': ['0 ms', '0 ms', '2000 ms'],
   'harmonizer.voice_2_delay_mode': ['Note', 'Note', 'Time'],
   'harmonizer.voice_2_delay_ms': ['0 ms', '0 ms', '2000 ms'],
+  'volume.volume': ['-12.0 dB', '0.0 dB', '12.0 dB'],
 };
 
 /// The same in Spanish: a decimal comma, and the Spanish mode name.
@@ -337,6 +338,7 @@ const _spanish = <String, List<String>>{
   'harmonizer.voice_1_delay_ms': ['0 ms', '0 ms', '2000 ms'],
   'harmonizer.voice_2_delay_mode': ['Nota', 'Nota', 'Tiempo'],
   'harmonizer.voice_2_delay_ms': ['0 ms', '0 ms', '2000 ms'],
+  'volume.volume': ['-12,0 dB', '0,0 dB', '12,0 dB'],
 };
 
 void main() {

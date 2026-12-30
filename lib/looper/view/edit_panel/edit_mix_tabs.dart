@@ -14,10 +14,14 @@ import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/edit_panel/edit_choices.dart';
 import 'package:segno/looper/view/edit_panel/edit_controls_view.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
+import 'package:segno/looper/view/fade_time_label.dart';
+import 'package:segno/looper/view/fade_unit_choice.dart';
+import 'package:settings_repository/settings_repository.dart' show FadeUnit;
 
 /// A track's level as it reads: `+2.9 dB`, `0.0 dB`, or `-∞ dB`.
 String editLevelText(AppLocalizations l10n, double volume) {
@@ -43,27 +47,8 @@ String editPanText(AppLocalizations l10n, double pan) {
       : l10n.editPanelPanRight(percent);
 }
 
-/// The fade time's range, as the fade settings keep it.
-const int _fadeMinMs = 500;
-const int _fadeMaxMs = 30000;
-
 /// How far one step of the encoder moves a level or a pan.
 const double _step = 0.05;
-
-/// The players Sound lists after the tracks and outputs.
-enum SoundPlayer {
-  /// The song file.
-  backing,
-
-  /// The metronome.
-  click;
-
-  /// What it is called.
-  String label(AppLocalizations l10n) => switch (this) {
-    backing => l10n.soundBacking,
-    click => l10n.soundClick,
-  };
-}
 
 /// `Plays through`: the outputs a source sent by [mask] reaches, one cell
 /// each.
@@ -113,7 +98,7 @@ class _PlaysThrough extends StatelessWidget {
   }
 }
 
-/// A track's Mix and routing tab (SEG-240, `SoundMapTrack`): the inputs it
+/// A track's Mix and routing tab (SEG-240): the inputs it
 /// records, the outputs it plays through, then Level, Pan, Fade time, Mute
 /// and Reverse. A push of the encoder mutes the track.
 class TrackMixTab extends StatelessWidget {
@@ -142,8 +127,12 @@ class TrackMixTab extends StatelessWidget {
     final name = context.select<TracksCubit, String>(
       (c) => l10n.trackName(c.state.names, channel),
     );
-    final fadeMs = context.select<FadeDurationsCubit, int?>(
-      (c) => c.state?.effectiveMs(channel),
+    // Null while the saved times need recovery.
+    final fade = context.select<FadeDurationsCubit, (FadeUnit, num)?>(
+      (c) => switch (c.state) {
+        null => null,
+        final durations => (durations.unit, durations.valueOf(channel)),
+      },
     );
     if (track == null) return const SizedBox.shrink();
     // The device's sources, then any this track still records that the
@@ -233,6 +222,7 @@ class TrackMixTab extends StatelessWidget {
           onStep: (delta) => bloc.add(LooperVolumeStepped(channel, delta)),
           onSet: (fraction) =>
               bloc.add(LooperVolumeChanged(channel, fraction * 2)),
+          onReset: () => bloc.add(LooperVolumeChanged(channel, 1)),
         ),
         EditControl(
           tile: EditTileData(
@@ -244,20 +234,31 @@ class TrackMixTab extends StatelessWidget {
               bloc.add(LooperTrackPanStepped(channel, delta * _step)),
           onSet: (fraction) =>
               bloc.add(LooperTrackPanChanged(channel, pan: fraction * 2 - 1)),
+          onReset: () => bloc.add(LooperTrackPanChanged(channel, pan: 0)),
         ),
         EditControl(
           tile: EditTileData(
             name: l10n.editPanelFadeTime,
-            value: fadeMs == null
-                ? l10n.editPanelNothing
-                : l10n.editPanelSeconds(_seconds(fadeMs)),
-            fraction: fadeMs == null
-                ? 0
-                : (fadeMs - _fadeMinMs) / (_fadeMaxMs - _fadeMinMs),
-            off: fadeMs == null,
+            value: switch (fade) {
+              null => l10n.editPanelNothing,
+              (FadeUnit.loops, final passes) => fadePassesLabel(passes),
+              (FadeUnit.seconds, final ms) => l10n.editPanelSeconds(
+                _seconds(ms.toInt()),
+              ),
+            },
+            fraction: switch (fade) {
+              null => 0,
+              (final unit, final time) => unit.stepOf(time) / (unit.steps - 1),
+            },
+            off: fade == null,
+            choice: switch (fade) {
+              null => null,
+              (final unit, _) => FadeUnitChoice(unit: unit),
+            },
           ),
           onStep: (delta) =>
-              context.read<FadeDurationsCubit>().step(channel, delta * 500),
+              context.read<FadeDurationsCubit>().step(channel, delta),
+          onReset: () => context.read<FadeDurationsCubit>().reset(channel),
         ),
         _onOff(l10n, l10n.soundMute, on: track.muted, onTap: mute),
         _onOff(l10n, l10n.editPanelReverse, on: track.reversed, onTap: reverse),
@@ -287,15 +288,18 @@ EditControl _onOff(
   onTap: onTap,
 );
 
-/// A live input's or an instrument's Mix and routing tab (SEG-240,
-/// `SoundMapInput`): the tracks it records into, when it is heard live, the
-/// outputs it plays through, and its pan.
+/// A live input's or an instrument's Mix and routing tab (SEG-240): the tracks
+/// it records into, when it is heard live, the outputs it plays through, and
+/// its pan.
 class InputMixTab extends StatelessWidget {
   /// Creates an [InputMixTab].
-  const new({required this.input, super.key});
+  const new({required this.input, this.onMenu, super.key});
 
   /// The input.
   final int input;
+
+  /// Told whether a `?` bubble is open in the tab.
+  final ValueChanged<bool>? onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -377,6 +381,8 @@ class InputMixTab extends StatelessWidget {
               child: EditChoiceSection(
                 key: const Key('edit_hear_live'),
                 title: l10n.soundHearLive,
+                explain: l10n.explainHearLive,
+                onExplain: onMenu,
                 hint: muted ? l10n.routingHearMuted : null,
                 columns: 3,
                 choices: [
@@ -398,8 +404,9 @@ class InputMixTab extends StatelessWidget {
               child: _PlaysThrough(
                 key: const Key('edit_plays_through'),
                 mask: mask,
-                onMask: (next) =>
-                    unawaited(monitors.setOutputMask(input, next)),
+                onMask: (next) => unawaited(
+                  monitors.setOutputMask(input, next, hear: next & ~mask != 0),
+                ),
               ),
             ),
           ],
@@ -416,13 +423,14 @@ class InputMixTab extends StatelessWidget {
               ? panTo(bloc.state.inputSetup.balanceOf(input) + delta * _step)
               : bloc.add(LooperInputPanStepped(input, delta * _step)),
           onSet: (fraction) => panTo(fraction * 2 - 1),
+          onReset: () => panTo(0),
         ),
       ],
     );
   }
 }
 
-/// An output's Mix and routing tab (SEG-240, `SoundMapOutput`): everything
+/// An output's Mix and routing tab (SEG-240): everything
 /// that can play there, then Level, Balance, Mute and Stereo or mono. A push
 /// of the encoder mutes the output.
 class OutputMixTab extends StatelessWidget {
@@ -510,7 +518,13 @@ class OutputMixTab extends StatelessWidget {
                 ('input', input),
                 l10n.inputName(inputNames, input, sources: rig.sources),
                 liveMasks[i],
-                (mask) => unawaited(monitors.setOutputMask(input, mask)),
+                (mask) => unawaited(
+                  monitors.setOutputMask(
+                    input,
+                    mask,
+                    hear: mask & ~liveMasks[i] != 0,
+                  ),
+                ),
               ),
             for (final (i, channel) in rig.channels.indexed)
               sent(
@@ -546,6 +560,7 @@ class OutputMixTab extends StatelessWidget {
           onStep: (delta) =>
               levelTo(bloc.state.outputSetup.of(bus).level + delta * _step),
           onSet: levelTo,
+          onReset: () => levelTo(1),
         ),
         if (stereo)
           EditControl(
@@ -558,6 +573,7 @@ class OutputMixTab extends StatelessWidget {
               bloc.state.outputSetup.of(bus).balance + delta * _step,
             ),
             onSet: (fraction) => balanceTo(fraction * 2 - 1),
+            onReset: () => balanceTo(0),
           ),
         _onOff(l10n, l10n.soundMute, on: setup.muted, onTap: mute),
         if (stereo)
@@ -574,93 +590,6 @@ class OutputMixTab extends StatelessWidget {
             onTap: () =>
                 bloc.add(LooperOutputMonoChanged(bus, mono: !setup.mono)),
           ),
-      ],
-    );
-  }
-}
-
-/// The backing track's or the click's settings in Sound: the outputs it
-/// plays through, its level and its pan. Neither has effects.
-class PlayerMixTab extends StatelessWidget {
-  /// Creates a [PlayerMixTab].
-  const new({required this.player, super.key});
-
-  /// Which player.
-  final SoundPlayer player;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final tempo = context.read<TempoCubit>();
-    final mix = context.read<BackingMixCubit>();
-    final (int mask, double level, double pan) = switch (player) {
-      SoundPlayer.backing =>
-        context.select<BackingMixCubit, (int, double, double)>(
-          (c) => (c.state.mix.outputMask, c.state.mix.level, c.state.mix.pan),
-        ),
-      SoundPlayer.click => (
-        context.select<TempoCubit, int>((c) => c.state.clickOutputMask),
-        context.select<TempoCubit, double>((c) => c.state.clickVolume),
-        context.select<BackingMixCubit, double>((c) => c.state.clickPan),
-      ),
-    };
-    void levelTo(double value) {
-      final next = value.clamp(0.0, 2.0);
-      switch (player) {
-        case SoundPlayer.backing:
-          mix.setLevel(next);
-        case SoundPlayer.click:
-          unawaited(tempo.setClickVolume(next));
-      }
-    }
-
-    void panTo(double value) => switch (player) {
-      SoundPlayer.backing => mix.setPan(value),
-      SoundPlayer.click => mix.setClickPan(value),
-    };
-    double levelNow() => switch (player) {
-      SoundPlayer.backing => mix.state.mix.level,
-      SoundPlayer.click => tempo.state.clickVolume,
-    };
-    double panNow() => switch (player) {
-      SoundPlayer.backing => mix.state.mix.pan,
-      SoundPlayer.click => mix.state.clickPan,
-    };
-
-    return EditControlsView(
-      key: const Key('edit_panel_player'),
-      name: player.label(l10n),
-      hint: l10n.editPanelTurnChange,
-      choices: [
-        _PlaysThrough(
-          key: const Key('edit_plays_through'),
-          mask: mask,
-          rows: 2,
-          onMask: (next) => switch (player) {
-            SoundPlayer.backing => mix.setOutput(next),
-            SoundPlayer.click => unawaited(tempo.setClickOutput(next)),
-          },
-        ),
-      ],
-      controls: [
-        EditControl(
-          tile: EditTileData(
-            name: l10n.editPanelLevel,
-            value: editLevelText(l10n, level),
-            fraction: level / 2,
-          ),
-          onStep: (delta) => levelTo(levelNow() + delta * _step),
-          onSet: (fraction) => levelTo(fraction * 2),
-        ),
-        EditControl(
-          tile: EditTileData(
-            name: l10n.editPanelPan,
-            value: editPanText(l10n, pan),
-            fraction: (pan + 1) / 2,
-          ),
-          onStep: (delta) => panTo(panNow() + delta * _step),
-          onSet: (fraction) => panTo(fraction * 2 - 1),
-        ),
       ],
     );
   }

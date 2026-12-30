@@ -29,7 +29,7 @@ void main() {
 
   group('drive texts', () {
     test('reads the files of one extension in the folder, by name, a '
-        'dot-named one too, but not staging or macOS ._ files', () {
+        'dot-named one too, but not staging or macOS ._ files', () async {
       onDrive('$folder/Warm.json', '{"a":1}');
       onDrive('$folder/Bright.JSON', '{"b":2}');
       onDrive('$folder/notes.txt', 'no');
@@ -38,19 +38,31 @@ void main() {
       onDrive('$folder/.segno-export-Sounds/Bright.json', '{}');
       onDrive('$folder/.segno-export-x.json', '{}');
       expect(
-        drive.readDriveTexts(drive.generation, folder, extension: '.json'),
+        await drive.readDriveTexts(
+          drive.generation,
+          folder,
+          extension: '.json',
+        ),
         {'Warm': '{"a":1}', 'Bright': '{"b":2}', '.Lofi': '{"c":3}'},
       );
     });
 
-    test('a missing folder or another drive reads nothing', () {
+    test('a missing folder or another drive reads nothing', () async {
       expect(
-        drive.readDriveTexts(drive.generation, folder, extension: '.json'),
+        await drive.readDriveTexts(
+          drive.generation,
+          folder,
+          extension: '.json',
+        ),
         isEmpty,
       );
       onDrive('$folder/Warm.json', '{}');
       expect(
-        drive.readDriveTexts(drive.generation + 1, folder, extension: '.json'),
+        await drive.readDriveTexts(
+          drive.generation + 1,
+          folder,
+          extension: '.json',
+        ),
         isEmpty,
       );
     });
@@ -64,7 +76,11 @@ void main() {
         'Bright': 'b',
       }, extension: '.json');
       expect(
-        drive.readDriveTexts(drive.generation, folder, extension: '.json'),
+        await drive.readDriveTexts(
+          drive.generation,
+          folder,
+          extension: '.json',
+        ),
         {'Warm': 'new', 'Bright': 'b', 'Kept': 'kept'},
       );
       expect(drive.files.where((f) => f.contains('.segno-export-')), isEmpty);
@@ -79,11 +95,15 @@ void main() {
       );
     });
 
-    test('a file that is not text is left out', () {
+    test('a file that is not text is left out', () async {
       onDrive('$folder/Warm.json', '{}');
       File('${drive.mount}/$folder/Bad.json').writeAsBytesSync([0xff, 0xfe]);
       expect(
-        drive.readDriveTexts(drive.generation, folder, extension: '.json'),
+        await drive.readDriveTexts(
+          drive.generation,
+          folder,
+          extension: '.json',
+        ),
         {'Warm': '{}'},
       );
     });
@@ -109,6 +129,8 @@ void main() {
     addTearDown(repo.dispose);
     await pumpEventQueue();
     await repo.writeDriveTexts(1, folder, {'Warm': 'w'}, extension: '.json');
-    expect(repo.readDriveTexts(1, folder, extension: '.json'), {'Warm': 'w'});
+    expect(await repo.readDriveTexts(1, folder, extension: '.json'), {
+      'Warm': 'w',
+    });
   });
 }

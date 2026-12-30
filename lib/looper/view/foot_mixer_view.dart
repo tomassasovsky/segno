@@ -3,6 +3,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/control/binding/foot_mixer_words.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -76,26 +77,6 @@ class _FootMixerLive extends StatelessWidget {
     );
     const mode = InteractionMode.mixer;
 
-    // Bank goes to the next page, and its hold to the other domain.
-    final next = (projection.selection.page + 1) % projection.pageCount;
-    final first = next * 4 + 1;
-    final last = (first + 3).clamp(0, projection.channelCount);
-    // Inputs pages name what they hold: the jacks by number, the instruments
-    // that follow them by kind (#1197).
-    final lastJack = last.clamp(0, projection.jackCount);
-    final nextPage = !isInput
-        ? l10n.footMixerTracksPage(first, last)
-        : projection.channelCount == 0
-        ? l10n.footMixerEmptyInputs
-        : first > projection.jackCount
-        ? l10n.footMixerInstrumentsPage
-        : last > projection.jackCount
-        ? first == lastJack
-              ? l10n.footMixerInputInstrumentsPage(first)
-              : l10n.footMixerInputsInstrumentsPage(first, lastJack)
-        : first == last
-        ? l10n.footMixerInputPage(first)
-        : l10n.footMixerInputsPage(first, last);
     final reset = l10n.footMixerPercent(100);
     final selectedName = selected == null ? null : name(selected.channel);
     final strip = {
@@ -105,7 +86,7 @@ class _FootMixerLive extends StatelessWidget {
             ? l10n.footMixerVolumeDown
             : l10n.footVolumeDownOf(selectedName),
         hold: reset,
-        enabled: selected != null,
+        enabled: projection.usable(PedalButton.undo),
       ),
       PedalButton.mode: FootPedal(
         button: PedalButton.mode,
@@ -117,12 +98,18 @@ class _FootMixerLive extends StatelessWidget {
             ? l10n.footMixerVolumeUp
             : l10n.footVolumeUpOf(selectedName),
         hold: reset,
-        enabled: selected != null,
+        enabled: projection.usable(PedalButton.clear),
       ),
       PedalButton.bank: FootPedal(
         button: PedalButton.bank,
-        press: nextPage,
-        hold: isInput ? l10n.signalSectionTracks : l10n.signalSectionInputs,
+        press: footMixerNextPageWords(
+          l10n,
+          domain: projection.selection.domain,
+          page: projection.selection.page,
+          channelCount: projection.channelCount,
+          jackCount: projection.jackCount,
+        ),
+        hold: footMixerOtherDomainWords(l10n, projection.selection.domain),
       ),
     };
 
@@ -173,7 +160,7 @@ class _MixerColumn extends StatelessWidget {
     final selected =
         channel.available && projection.selected?.channel == channel.channel;
     final button = PedalButton.values[PedalButton.track1.index + slot];
-    final pedal = channel.available
+    final pedal = projection.usable(button)
         ? FootPedal(
             button: button,
             press: selected ? l10n.footSelected : l10n.footSelect,
@@ -254,10 +241,10 @@ class _GainBody extends StatelessWidget {
     final l10n = context.l10n;
     final pan = this.pan;
     final barColour = selected
-        ? StagePalette.ink.withValues(alpha: 0.9)
+        ? context.stagePalette.ink.withValues(alpha: 0.9)
         : muted
-        ? StagePalette.segmentMuted
-        : StagePalette.segmentGrey;
+        ? context.stagePalette.segmentMuted
+        : context.stagePalette.segmentGrey;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
@@ -266,14 +253,14 @@ class _GainBody extends StatelessWidget {
           key: const Key('foot_mixer_gain'),
           text: l10n.footMixerPercent(percent),
           size: 48,
-          colour: muted ? StagePalette.dim : StagePalette.ink,
+          colour: muted ? context.stagePalette.dim : context.stagePalette.ink,
           sub: sub,
         ),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: ColoredBox(
-              color: StagePalette.well,
+              color: context.stagePalette.well,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final h = constraints.maxHeight;
@@ -295,16 +282,16 @@ class _GainBody extends StatelessWidget {
                           right: 0,
                           bottom: h * unity,
                           height: 2,
-                          child: const ColoredBox(color: StagePalette.faint),
+                          child: ColoredBox(color: context.stagePalette.faint),
                         ),
                         Positioned(
                           right: 12,
                           bottom: h * unity + 6,
                           child: AppText(
                             l10n.footMixerPercent(100),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
-                              color: StagePalette.dim,
+                              color: context.stagePalette.dim,
                             ),
                           ),
                         ),
@@ -343,7 +330,7 @@ class FootPan extends StatelessWidget {
         : pan < 0
         ? l10n.footMixerPanLeft(amount)
         : l10n.footMixerPanRight(amount);
-    final colour = muted ? StagePalette.dim : StagePalette.ink;
+    final colour = muted ? context.stagePalette.dim : context.stagePalette.ink;
     return SizedBox(
       key: const Key('foot_mixer_pan'),
       height: 32,
@@ -376,7 +363,7 @@ class FootPan extends StatelessWidget {
                       height: 4,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: StagePalette.segment,
+                          color: context.stagePalette.segment,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -385,7 +372,7 @@ class FootPan extends StatelessWidget {
                       left: w / 2 - 1,
                       width: 2,
                       height: 14,
-                      child: const ColoredBox(color: StagePalette.faint),
+                      child: ColoredBox(color: context.stagePalette.faint),
                     ),
                     Positioned(
                       left: (at - 3).clamp(0.0, w - 6),

@@ -60,7 +60,7 @@ import 'package:pedal_repository/src/pedal_state_frame.dart';
 /// | byte | meaning                                                      |
 /// |------|--------------------------------------------------------------|
 /// | 0    | [PedalLightSensor] index                                     |
-/// | 1    | the reading, `2^(level / 16)` ADC counts; 0 without a sensor |
+/// | 1    | the light, `2^(level / 16) / 16` lux; 0 without a sensor     |
 ///
 /// ### LED level payload (segno → board), [ledLevelPayloadLength] byte
 ///

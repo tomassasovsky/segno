@@ -12,16 +12,11 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
-import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A block's options (SEG-233, `FxOptions`), in a popover beside the block:
-/// on or off, its pedal in FX mode, Pre or Post, save the chain as a sound,
-/// and remove it.
-///
-/// One size whatever is chosen in it: the rows are fixed, and the
-/// placement row is there for every chain whose placement can change.
+/// on or off, its pedal in FX mode, save the chain as a sound, and remove it.
 class FxBlockOptions extends StatelessWidget {
   /// Creates an [FxBlockOptions].
   const new({
@@ -55,10 +50,8 @@ class FxBlockOptions extends StatelessWidget {
   /// The popover's width.
   static const double width = 620;
 
-  static const BorderSide _edge = BorderSide(
-    color: StagePalette.popoverEdge,
-    width: 2,
-  );
+  static BorderSide _edge(BuildContext context) =>
+      BorderSide(color: context.stagePalette.popoverEdge, width: 2);
 
   @override
   Widget build(BuildContext context) {
@@ -89,13 +82,16 @@ class FxBlockOptions extends StatelessWidget {
           width: width,
           padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
           decoration: BoxDecoration(
-            color: StagePalette.popover,
+            color: context.stagePalette.popover,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: StagePalette.popoverEdge, width: 2),
-            boxShadow: const [
+            border: Border.all(
+              color: context.stagePalette.popoverEdge,
+              width: 2,
+            ),
+            boxShadow: [
               BoxShadow(
-                color: StagePalette.popoverShadow,
-                offset: Offset(0, 30),
+                color: context.stagePalette.popoverShadow,
+                offset: const Offset(0, 30),
                 blurRadius: 70,
               ),
             ],
@@ -116,6 +112,7 @@ class FxBlockOptions extends StatelessWidget {
                           slot,
                           enabled: !entry.enabled,
                         ),
+                        action: FxEditAction.turnOn,
                       ),
               ),
               EditOptionRow(
@@ -129,14 +126,14 @@ class FxBlockOptions extends StatelessWidget {
                       assigned
                           ? l10n.fxOptionPedalTurns(name)
                           : l10n.fxOptionPedalNone,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
+                      style: TextStyle(
+                        color: context.stagePalette.muted,
                         fontSize: 22,
                       ),
                     ),
-                    const StageGlyphView(
+                    StageGlyphView(
                       glyph: StageGlyph.chevron,
-                      color: StagePalette.muted,
+                      color: context.stagePalette.muted,
                       size: 24,
                     ),
                   ],
@@ -146,38 +143,12 @@ class FxBlockOptions extends StatelessWidget {
                   unawaited(openFxPedalAssignments());
                 },
               ),
-              if (destination.placementIsEditable)
-                EditOptionRow(
-                  key: const Key('fx_option_placement'),
-                  label: l10n.fxOptionPlacement,
-                  trailing: StageSegmented<FxPlacement>(
-                    options: [
-                      (FxPlacement.pre, l10n.fxPlacementPre),
-                      (FxPlacement.post, l10n.fxPlacementPost),
-                    ],
-                    value: group.placement,
-                    height: 44,
-                    fontSize: 22,
-                    padding: 20,
-                    minWidth: 96,
-                    onChanged: (placement) async {
-                      final result = await fx.setGroupPlacement(
-                        address,
-                        fxGroupId(group),
-                        placement,
-                      );
-                      if (context.mounted) {
-                        notifyFxEditResult(context, result);
-                      }
-                    },
-                  ),
-                ),
               EditOptionRow(
                 key: const Key('fx_option_save'),
                 label: l10n.fxSaveChainAsSound,
-                trailing: const StageGlyphView(
+                trailing: StageGlyphView(
                   glyph: StageGlyph.chevron,
-                  color: StagePalette.muted,
+                  color: context.stagePalette.muted,
                   size: 24,
                 ),
                 onTap: () async {
@@ -229,10 +200,10 @@ class FxBlockOptions extends StatelessWidget {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: StagePalette.popover,
+                color: context.stagePalette.popover,
                 border: after
-                    ? const Border(left: _edge, bottom: _edge)
-                    : const Border(right: _edge, top: _edge),
+                    ? Border(left: _edge(context), bottom: _edge(context))
+                    : Border(right: _edge(context), top: _edge(context)),
               ),
             ),
           ),

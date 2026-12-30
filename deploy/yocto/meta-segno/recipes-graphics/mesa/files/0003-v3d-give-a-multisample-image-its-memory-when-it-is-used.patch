@@ -1,0 +1,272 @@
+From: Segno <segno@localhost>
+Subject: [PATCH] v3d: give a multisample image its memory when it is used
+
+A multisample image that is drawn, resolved on the chip and invalidated in
+one job is neither loaded nor stored: its samples only ever live in the tile
+buffer. Its memory was made with the image all the same, and the kernel
+zeroes 33 MB for one at 1080p and 4x. That is about 16 ms on the Pi 5, a
+whole frame, in the first picture of an animation (SEG-251).
+
+Its BO now starts without a handle, and gets one from the cache or the
+kernel the first time something needs its address: a load or store of the
+tile buffer, a sampler view, a mapping, a copy by the TFU, or an export.
+When there is no memory left by then this aborts, as mapping a BO does.
+
+Upstream-Status: Pending
+---
+--- a/src/gallium/drivers/v3d/v3d_bufmgr.c
++++ b/src/gallium/drivers/v3d/v3d_bufmgr.c
+@@ -197,6 +197,48 @@
+         }
+ 
+         return bo;
++}
++
++/* Makes a BO without memory, for contents that may never leave the tile
++ * buffer: a multisample buffer that is resolved on the chip and then
++ * invalidated is neither loaded nor stored. Creating its memory would have the
++ * kernel zero tens of megabytes for nothing.
++ */
++struct v3d_bo *
++v3d_bo_alloc_lazy(struct v3d_screen *screen, uint32_t size, const char *name)
++{
++        struct v3d_bo *bo = CALLOC_STRUCT(v3d_bo);
++        if (!bo)
++                return NULL;
++
++        pipe_reference_init(&bo->reference, 1);
++        bo->screen = screen;
++        bo->size = align(size, 4096);
++        bo->name = name;
++        bo->private = true;
++        return bo;
++}
++
++void
++v3d_bo_realize_slow(struct v3d_bo *bo)
++{
++        struct v3d_screen *screen = bo->screen;
++
++        mtx_lock(&screen->bo_handles_mutex);
++        if (!bo->handle) {
++                struct v3d_bo *mem = v3d_bo_alloc(screen, bo->size, bo->name);
++                if (!mem) {
++                        fprintf(stderr, "Failed to allocate %s BO of %dkb\n",
++                                bo->name, bo->size / 1024);
++                        abort();
++                }
++                bo->map = mem->map;
++                bo->offset = mem->offset;
++                /* Last: a thread that sees the handle uses the offset. */
++                p_atomic_set(&bo->handle, mem->handle);
++                free(mem);
++        }
++        mtx_unlock(&screen->bo_handles_mutex);
+ }
+ 
+ void
+@@ -309,6 +351,11 @@
+         struct v3d_screen *screen = bo->screen;
+         struct v3d_bo_cache *cache = &screen->bo_cache;
+         uint32_t page_index = bo->size / 4096 - 1;
++
++        if (!bo->handle) {
++                free(bo);
++                return;
++        }
+ 
+         if (!bo->private) {
+                 v3d_bo_free(bo);
+@@ -519,6 +566,9 @@
+         struct v3d_screen *screen = bo->screen;
+ 
+         MESA_TRACE_FUNC();
++
++        if (!bo->handle)
++                return true;
+ 
+         if (V3D_DBG(PERF) && timeout_ns && reason) {
+                 if (v3d_wait_bo_ioctl(screen->fd, bo->handle, 0) == -ETIME) {
+@@ -549,6 +599,10 @@
+         if (bo->map)
+                 return bo->map;
+ 
++        v3d_bo_realize(bo);
++        if (bo->map)
++                return bo->map;
++
+         struct drm_v3d_mmap_bo map;
+         memset(&map, 0, sizeof(map));
+         map.handle = bo->handle;
+--- a/src/gallium/drivers/v3d/v3d_bufmgr.h
++++ b/src/gallium/drivers/v3d/v3d_bufmgr.h
+@@ -25,6 +25,7 @@
+ #define V3D_BUFMGR_H
+ 
+ #include <stdint.h>
++#include "util/u_atomic.h"
+ #include "util/u_hash_table.h"
+ #include "util/u_inlines.h"
+ #include "util/list.h"
+@@ -37,6 +38,7 @@
+         struct v3d_screen *screen;
+         void *map;
+         const char *name;
++        /* 0 until v3d_bo_realize() for a BO from v3d_bo_alloc_lazy(). */
+         uint32_t handle;
+         uint32_t size;
+ 
+@@ -68,6 +70,9 @@
+                             const char *name);
+ struct v3d_bo *v3d_bo_alloc_up_to(struct v3d_screen *screen, uint32_t size,
+                                   uint32_t max_size, const char *name);
++struct v3d_bo *v3d_bo_alloc_lazy(struct v3d_screen *screen, uint32_t size,
++                                 const char *name);
++void v3d_bo_realize_slow(struct v3d_bo *bo);
+ void v3d_bo_last_unreference(struct v3d_bo *bo);
+ void v3d_bo_last_unreference_locked_timed(struct v3d_bo *bo, time_t time);
+ struct v3d_bo *v3d_bo_open_name(struct v3d_screen *screen, uint32_t name);
+@@ -75,7 +80,17 @@
+ bool v3d_bo_flink(struct v3d_bo *bo, uint32_t *name);
+ int v3d_bo_get_dmabuf(struct v3d_bo *bo);
+ 
++/* Gives a BO from v3d_bo_alloc_lazy() its memory. To be called before its
++ * handle or offset is used.
++ */
+ static inline void
++v3d_bo_realize(struct v3d_bo *bo)
++{
++        if (unlikely(!p_atomic_read(&bo->handle)))
++                v3d_bo_realize_slow(bo);
++}
++
++static inline void
+ v3d_bo_set_reference(struct v3d_bo **old_bo, struct v3d_bo *new_bo)
+ {
+         if (pipe_reference(&(*old_bo)->reference, &new_bo->reference))
+--- a/src/gallium/drivers/v3d/v3d_job.c
++++ b/src/gallium/drivers/v3d/v3d_job.c
+@@ -123,6 +123,7 @@
+         if (_mesa_set_search(job->bos, bo))
+                 return;
+ 
++        v3d_bo_realize(bo);
+         v3d_bo_reference(bo);
+         _mesa_set_add(job->bos, bo);
+         job->referenced_size += bo->size;
+--- a/src/gallium/drivers/v3d/v3d_resource.c
++++ b/src/gallium/drivers/v3d/v3d_resource.c
+@@ -120,7 +120,10 @@
+         uint32_t max_size = size;
+         if (prsc->target != PIPE_BUFFER && size >= V3D_BO_CACHE_LARGE)
+                 max_size = size + size / 4;
+-        bo = v3d_bo_alloc_up_to(screen, size, max_size, "resource");
++        if (prsc->nr_samples > 1)
++                bo = v3d_bo_alloc_lazy(screen, size, "resource");
++        else
++                bo = v3d_bo_alloc_up_to(screen, size, max_size, "resource");
+         if (bo) {
+                 v3d_bo_unreference(&rsc->bo);
+                 rsc->bo = bo;
+@@ -461,6 +464,7 @@
+          * the system, then we can't do any optimizations about only us being
+          * the ones seeing it (like BO caching).
+          */
++        v3d_bo_realize(bo);
+         bo->private = false;
+ 
+         switch (whandle->type) {
+--- a/src/gallium/drivers/v3d/v3dx_draw.c
++++ b/src/gallium/drivers/v3d/v3dx_draw.c
+@@ -1054,6 +1054,16 @@
+                                        vs->qpu_size, fs->qpu_size,
+                                        vs->prog_data.base, fs->prog_data.base,
+                                        &job->double_buffer_score);
++}
++
++/* A target without memory gets it, and joins the job, if the job turns out to
++ * load or store it.
++ */
++static void
++v3d_job_add_target(struct v3d_job *job, struct v3d_resource *rsc)
++{
++        if (rsc->bo->handle)
++                v3d_job_add_bo(job, rsc->bo);
+ }
+ 
+ static void
+@@ -1068,7 +1078,7 @@
+ 
+         if (v3d->zsa && job->zsbuf && v3d->zsa->base.depth_enabled) {
+                 struct v3d_resource *rsc = v3d_resource(job->zsbuf->texture);
+-                v3d_job_add_bo(job, rsc->bo);
++                v3d_job_add_target(job, rsc);
+                 job->load |= PIPE_CLEAR_DEPTH & ~no_load_mask;
+                 if (v3d->zsa->base.depth_writemask)
+                         job->store |= PIPE_CLEAR_DEPTH;
+@@ -1080,7 +1090,7 @@
+                 if (rsc->separate_stencil)
+                         rsc = rsc->separate_stencil;
+ 
+-                v3d_job_add_bo(job, rsc->bo);
++                v3d_job_add_target(job, rsc);
+ 
+                 job->load |= PIPE_CLEAR_STENCIL & ~no_load_mask;
+                 if (v3d->zsa->base.stencil[0].writemask ||
+@@ -1101,7 +1111,7 @@
+ 
+                 if (v3d->blend->base.rt[blend_rt].colormask)
+                         job->store |= bit;
+-                v3d_job_add_bo(job, rsc->bo);
++                v3d_job_add_target(job, rsc);
+         }
+ }
+ 
+--- a/src/gallium/drivers/v3d/v3dx_rcl.c
++++ b/src/gallium/drivers/v3d/v3dx_rcl.c
+@@ -52,6 +52,7 @@
+         uint32_t layer_offset =
+                 v3d_layer_offset(&rsc->base, psurf->u.tex.level,
+                                  psurf->u.tex.first_layer + layer);
++        v3d_bo_realize(rsc->bo);
+         cl_emit(cl, LOAD_TILE_BUFFER_GENERAL, load) {
+                 load.buffer_to_load = buffer;
+                 load.address = cl_address(rsc->bo, layer_offset);
+@@ -108,6 +109,7 @@
+         uint32_t layer_offset =
+                 v3d_layer_offset(&rsc->base, psurf->u.tex.level,
+                                  psurf->u.tex.first_layer + layer);
++        v3d_bo_realize(rsc->bo);
+         cl_emit(cl, STORE_TILE_BUFFER_GENERAL, store) {
+                 store.buffer_to_store = buffer;
+                 store.address = cl_address(rsc->bo, layer_offset);
+--- a/src/gallium/drivers/v3d/v3dx_state.c
++++ b/src/gallium/drivers/v3d/v3dx_state.c
+@@ -854,6 +854,7 @@
+          * at state create time, so any time this sampler view is used
+          * we need to add the texture to the job.
+          */
++        v3d_bo_realize(rsc->bo);
+         tex->texture_base_pointer =
+                 cl_address(NULL, rsc->bo->offset + offset);
+ }
+@@ -912,6 +913,7 @@
+          * at state create time, so any time this sampler view is used
+          * we need to add the texture to the job.
+          */
++        v3d_bo_realize(rsc->bo);
+         const uint32_t base_offset = rsc->bo->offset +
+                 v3d_layer_offset(prsc, 0, first_layer);
+ 
+--- a/src/gallium/drivers/v3d/v3dx_tfu.c
++++ b/src/gallium/drivers/v3d/v3dx_tfu.c
+@@ -89,6 +89,9 @@
+         v3d_flush_jobs_writing_resource(v3d, psrc, V3D_FLUSH_DEFAULT, false);
+         v3d_flush_jobs_reading_resource(v3d, pdst, V3D_FLUSH_DEFAULT, false);
+ 
++        v3d_bo_realize(src->bo);
++        v3d_bo_realize(dst->bo);
++
+         struct drm_v3d_submit_tfu tfu = {
+                 .ios = (height << 16) | width,
+                 .bo_handles = {

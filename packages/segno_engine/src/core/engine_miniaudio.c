@@ -381,9 +381,36 @@ static int32_t le_miniaudio_open(le_engine* engine, const le_config* config,
   out->output_channels = neg_out;
   out->buffer_frames =
       (int32_t)engine->device.playback.internalPeriodSizeInFrames;
+  const uint32_t play_rate = engine->device.playback.internalSampleRate;
+  uint32_t periods = engine->device.playback.internalPeriods;
+  if (engine->device.pContext->backend == ma_backend_alsa && periods > 2) {
+    /* The duplex loop holds the ring as full as it was when playback started:
+     * two periods, or half of it (the start threshold, SEGNO PATCH #809). */
+    periods = periods > 4 ? periods / 2 : 2;
+  }
+  out->output_latency_frames =
+      play_rate > 0
+          ? (int32_t)((uint64_t)engine->device.playback
+                          .internalPeriodSizeInFrames *
+                      periods * engine->device.sampleRate / play_rate)
+          : 0;
   strncpy(out->device_name, engine->device.playback.name,
           sizeof(out->device_name) - 1);
   out->device_name[sizeof(out->device_name) - 1] = '\0';
+  /* On ALSA miniaudio reads the name by opening the device a second time. That
+   * fails while we hold it exclusively, and it then names every chosen card
+   * "Playback Device" (SEG-316). The interface's settings are saved under this
+   * name, so take the one the device list shows. */
+  if (engine->device.pContext->backend == ma_backend_alsa &&
+      engine->playback_id_set &&
+      strcmp(out->device_name, "Playback Device") == 0) {
+    FILE* cards = fopen("/proc/asound/cards", "r");
+    if (cards != NULL) {
+      le_alsa_card_name_for_uid(cards, engine->playback_id.alsa,
+                                out->device_name, sizeof(out->device_name));
+      fclose(cards);
+    }
+  }
   return LE_OK;
 }
 

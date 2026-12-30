@@ -14,7 +14,8 @@
 # one looks stale and would be cleared before the applying reboot happens.
 #
 # The appliance's /bin/sh is busybox ash; the scripts under test are run via
-# TEST_SHELL (default `sh`) so CI can prove them under bash AND dash.
+# TEST_SHELL (default `sh`) so CI can prove them under bash,
+# dash AND busybox ash.
 set -uo pipefail
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

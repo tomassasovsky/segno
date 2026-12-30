@@ -123,7 +123,7 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
           widget.deviceName,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: SetupText.rowValue,
+          style: SetupText.rowValue(context),
         ),
       ),
       children: [
@@ -183,6 +183,7 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
         SetupLinkRow(
           key: const Key('midi_format'),
           label: l10n.midiMessageFormat,
+          explain: l10n.explainMidiFormat,
           value: midiFormatLabel(l10n, widget.protocol),
           last: true,
           onTap: widget.onFormat,
@@ -194,7 +195,8 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
                 child: Text(
                   l10n.midiOverlaps,
                   key: const Key('midi_conflict'),
-                  style: SetupText.help.copyWith(color: SetupPalette.amber),
+                  style: SetupText.help(context)
+                      .copyWith(color: context.setupPalette.amber),
                 ),
               ),
               const SizedBox(width: 14),
@@ -211,7 +213,8 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
             child: Text(
               notice,
               key: const Key('midi_editor_notice'),
-              style: SetupText.help.copyWith(color: SetupPalette.amber),
+              style: SetupText.help(context)
+                  .copyWith(color: context.setupPalette.amber),
             ),
           ),
       ],
@@ -258,7 +261,10 @@ class _LearnRow extends StatelessWidget {
         ? null
         : midiReceivedLine(l10n, reading);
     return CustomPaint(
-      painter: _LearnEdge(dashed: listening),
+      painter: _LearnEdge(
+        dashed: listening,
+        setupPalette: context.setupPalette,
+      ),
       child: SizedBox(
         height: 110,
         child: Padding(
@@ -268,10 +274,10 @@ class _LearnRow extends StatelessWidget {
               _LearnDot(
                 listening: listening,
                 color: listening
-                    ? SetupPalette.ink
+                    ? context.setupPalette.ink
                     : source != null && connected
-                    ? SetupPalette.green
-                    : SetupPalette.knobOff,
+                    ? context.setupPalette.green
+                    : context.setupPalette.knobOff,
               ),
               const SizedBox(width: 20),
               Expanded(
@@ -312,10 +318,10 @@ class _LearnRow extends StatelessWidget {
                                 ? null
                                 : const Key('midi_source_name'),
                             maxLines: 1,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 30,
                               fontWeight: FontWeight.w700,
-                              color: SetupPalette.ink,
+                              color: context.setupPalette.ink,
                               height: 1.2,
                             ),
                           ),
@@ -329,8 +335,10 @@ class _LearnRow extends StatelessWidget {
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: SetupText.rowValue.copyWith(
-                              color: connected ? null : SetupPalette.amber,
+                            style: SetupText.rowValue(context).copyWith(
+                              color: connected
+                                  ? null
+                                  : context.setupPalette.amber,
                             ),
                           ),
                         ],
@@ -365,7 +373,9 @@ class _LearnRow extends StatelessWidget {
 
 /// The Learn row's edge: 3 px dashed while it listens, else 2 px solid.
 class _LearnEdge extends CustomPainter {
-  const new({required this.dashed});
+  const new({required this.dashed, required this.setupPalette});
+
+  final SetupPalette setupPalette;
 
   final bool dashed;
 
@@ -373,7 +383,7 @@ class _LearnEdge extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final width = dashed ? 3.0 : 2.0;
     final paint = Paint()
-      ..color = dashed ? SetupPalette.outline : SetupPalette.line
+      ..color = dashed ? setupPalette.outline : setupPalette.line
       ..style = PaintingStyle.stroke
       ..strokeWidth = width;
     final edge = RRect.fromRectAndRadius(
@@ -394,7 +404,8 @@ class _LearnEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LearnEdge oldDelegate) => oldDelegate.dashed != dashed;
+  bool shouldRepaint(_LearnEdge oldDelegate) =>
+      oldDelegate.dashed != dashed || oldDelegate.setupPalette != setupPalette;
 }
 
 /// The Learn row's dot. While it listens its two rings swell out and back,

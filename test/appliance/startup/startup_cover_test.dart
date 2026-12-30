@@ -10,6 +10,7 @@ import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/theme/app_theme.dart';
 
 class _MockPedal extends MockCubit<PedalState> implements PedalCubit;
 
@@ -48,10 +49,11 @@ void main() {
           BlocProvider<PedalCubit>.value(value: pedal),
           BlocProvider<AudioSetupCubit>.value(value: audio),
         ],
-        child: const MaterialApp(
+        child: MaterialApp(
+          theme: AppTheme.neon,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: StartupCover(child: Text('stage')),
+          home: const StartupCover(child: Text('stage')),
         ),
       ),
     );
