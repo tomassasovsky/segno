@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -233,6 +234,33 @@ void main() {
     verify(() => bloc.add(const LooperOutputBalanceChanged(0, balance: 0)))
         .called(1);
     await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('a balance the encoder was turning is dropped when Mono takes '
+      'the slider away', (tester) async {
+    await pump(tester, _rig());
+    SetupSlider slider() => tester.widget(key('output_balance_slider_0'));
+    final track = tester.element(
+      find.descendant(
+        of: key('output_balance_slider_0'),
+        matching: find.byType(SetupSliderTrack),
+      ),
+    );
+    Focus.of(track).requestFocus();
+    await tester.pump();
+    Actions.maybeInvoke(track, const ActivateIntent());
+    Actions.maybeInvoke(track, const EncoderTurnIntent(4));
+    await tester.pump();
+    expect(slider().value, greaterThan(0.5));
+
+    await push(
+      tester,
+      _rig(buses: const {kMasterOutputBus: OutputBus(mono: true)}),
+    );
+    expect(key('output_balance_slider_0'), findsNothing);
+    await push(tester, _rig());
+    expect(slider().value, 0.5);
+    verifyNever(() => bloc.add(any(that: isA<LooperOutputBalanceChanged>())));
   });
 
   testWidgets('a foreign edit cancels an in-progress level draft', (
