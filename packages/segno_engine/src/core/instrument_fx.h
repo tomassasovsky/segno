@@ -51,6 +51,8 @@ typedef struct le_inst_fx {
    * sound. */
   void* (*load)(int32_t sample_rate, const float* values, const le_inst_fx_sound* sound);
   void (*give)(void* d, void* loaded);
+  /* the bytes `load` takes for it, what it needs beside it meanwhile included */
+  size_t (*load_bytes)(int32_t sample_rate, const float* values, const le_inst_fx_sound* sound);
   /* new values, on the audio thread, between blocks */
   void (*set_values)(void* d, const float* values);
   /* the tempo, before a block; NULL for an effect that takes none */
@@ -87,6 +89,11 @@ typedef struct le_fx_strip le_fx_strip;
  * and results, the strip in `out`. Off the audio thread. */
 int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
                         const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out);
+
+/* The bytes such a strip takes, with what its sounds need while it is built; 0
+ * for one le_fx_strip_new refuses. */
+int64_t le_fx_strip_bytes(int32_t sample_rate, const int32_t* effects, int32_t count,
+                          const float* values, const le_inst_fx_sound* sounds);
 
 /* The frames it can play nothing for before sound it keeps (a delay) comes
  * out; 0 when none of its effects keeps any. */
@@ -133,6 +140,9 @@ typedef struct le_fx_slot {
  * LE_ERR_CAPACITY (out of memory: nothing changed). */
 int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effects, int32_t count,
                        const float* values, const le_inst_fx_sound* sounds);
+
+/* Control thread. Frees the strips the audio thread is through with. */
+void le_fx_slot_collect(le_fx_slot* s);
 
 /* Control thread. Sets every parameter of effect `index` of the strip last
  * handed over, which is an `effect`. Returns LE_OK or LE_ERR_INVALID. */

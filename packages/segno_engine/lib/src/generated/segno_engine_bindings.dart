@@ -82,8 +82,9 @@ external int le_backing_buffer_rate(ffi.Pointer<le_backing_buffer> buffer);
 ///
 /// Refuses with LE_ERR_CAPACITY when the decode's peak (the source, the
 /// planes a halving works on, and the output) would leave less than
-/// LE_MEM_RESERVE_BYTES available with every Undo step but the last given up, or
-/// an allocation fails. LE_ERR_UNSUPPORTED
+/// LE_MEM_RESERVE_BYTES available with every Undo step but the last given up (a
+/// whole file: and the room for the sounds of the instruments,
+/// engine_memory.h), or an allocation fails. LE_ERR_UNSUPPORTED
 /// and LE_ERR_INVALID as above; LE_ERR_INVALID also for bad arguments and a
 /// missing or unreadable file. [info] (may be NULL) is filled as far as the
 /// file was read.
@@ -2540,8 +2541,8 @@ external int le_engine_set_instrument_effect_params(
 /// the effects before. Reset by configure, as the slot's instrument is.
 /// Allocates, so never from the audio thread; from one thread at a time.
 /// Returns LE_OK, LE_ERR_INVALID (a bad slot, count, effect, sound or NaN
-/// value: nothing changed), LE_ERR_CAPACITY (out of memory: nothing changed)
-/// or LE_ERR_NOT_RUNNING before configure.
+/// value: nothing changed), LE_ERR_CAPACITY (out of memory: the slot has none
+/// then) or LE_ERR_NOT_RUNNING before configure.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,

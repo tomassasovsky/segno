@@ -196,7 +196,8 @@ effects, at 96 kHz. The last of those takes then ends a few seconds early.
 
 ## The part
 
-One pull request, in the engine only:
+One pull request, in the engine, and one line of behaviour in the app (after a
+refusal it does not hand over an effect without its impulse response again):
 
 - `instrument_fx.c`, `instrument_fx_hybrid.c`, `instrument_fx_convolver.c`: the
   size of a strip and of an impulse response before they are built.
@@ -222,10 +223,48 @@ Tests (native, with the free memory set by the test):
 They share one set of loops and steps. CI's sanitizer jobs have a limit of 30
 minutes, and SEG-328 shortened the memory tests to stay under it.
 
+## What was built differently
+
+- **The spare lap of an overdub leaves the 1 GB for sounds too.** During an
+  overdub the engine keeps a buffer ready for the next lap. The track keeps it
+  afterwards, and nothing can take it back yet (SEG-343). So when the loops alone
+  fill the memory, an overdub goes without one, and all of its laps are one Undo
+  step. Otherwise each lap is a step of its own, as before.
+- **The newest Undo step is no room for a sound,** because it never goes for one.
+  A long take that was cleared last could otherwise hold all of that room.
+- **During an overdub** a sound takes nothing out of the app's 1 GB. An overdub
+  can last for minutes, and older steps can go while it does.
+- **A sound takes only what will come back.** Every command on its way to the
+  audio thread holds up dropping a step for a moment, also that of a fader. With
+  the memory full of loops alone, nothing comes back after it. So a sound takes
+  from the app's 1 GB only when the steps and the buffers that wait for a command
+  are enough to give it back. Only while a session opens is that not known.
+- **A slot whose new effects are refused plays without any.** It used to keep
+  those of the sound before it, and their memory. Without them the next try
+  often fits.
+- **An audio file that is loaded while a session opens** may use the 1 GB for
+  sounds. No step can go before the session is open, and the file would be
+  refused although it fits.
+- **Taking all effects off** never asks, so it always works.
+- **The converted copies of loops recorded at another rate** (SEG-288) came
+  after this plan. Their loops play on without them, so their memory counts as
+  free. But a sound is written at once, and a copy takes a few blocks to go. So
+  until it is gone, the sound takes that much out of the app's 1 GB, and at
+  least half of that stays. The copies also leave the 1 GB for sounds: one is
+  made only while 2.5 GB would stay free.
+
 ## Limits that remain
 
 - With the memory full of loops alone, more than 1 GB of new sounds is refused.
-  The slot then stays silent, as it does for a refused sample today.
+  The slot then stays silent, as it does for a refused sample today, or plays
+  without its effects.
+- **A sound asks piece by piece:** each sample, each chain and its effects, and
+  the slot's effects. When a later piece is refused, the Undo steps that went for
+  the ones before it are gone. That is so for the samples today.
+- **The app sends a refused sound again** with every snapshot, 60 times a second,
+  and copies its samples each time. It does that today. It is SEG-345.
+- The buffers that are kept ready for the next overdub, 64 MB at most, may lie in
+  the 1 GB for sounds.
 - **Samples take far more than they should.** Every zone of a sampled preset holds
   a copy of its whole file. Eight of the presets need 1 to 3.9 GB for files of 24
   to 62 MB. They ask for it, so the app is safe, but they cost most of the Undo
@@ -234,10 +273,10 @@ minutes, and SEG-328 shortened the memory tests to stay under it.
 
 ## Acceptance criteria
 
-- [ ] With little memory free, the effects of an instrument and the chains of a
+- [x] With little memory free, the effects of an instrument and the chains of a
       rack drop the oldest Undo steps, and the loops that play stay whole.
-- [ ] With the memory full of loops alone, the eight heaviest presets still get
+- [x] With the memory full of loops alone, the eight heaviest presets still get
       their effects.
-- [ ] The last overdub can always be undone.
-- [ ] The audio thread never waits, locks, allocates or frees.
-- [ ] No new message, setting or choice.
+- [x] The last overdub can always be undone.
+- [x] The audio thread never waits, locks, allocates or frees.
+- [x] No new message, setting or choice.

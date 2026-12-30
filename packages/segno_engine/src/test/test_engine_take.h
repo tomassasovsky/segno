@@ -407,10 +407,10 @@ static void test_take_keeps_its_memory_from_other_threads(void) {
   take_run(e, 0, 1024, -1);
   const int64_t claimed = le_take_claimed(e);
   CHECK(claimed >= (int64_t)20 * TAKE_RATE * 4);
-  CHECK(!le_mem_wait(over - claimed / 2));
-  CHECK(le_mem_wait(over / 2));
+  CHECK(!le_mem_wait(over - claimed / 2, 0));
+  CHECK(le_mem_wait(over / 2, 0));
   le_engine_destroy(e);
-  CHECK(le_mem_wait(over)); /* nothing is promised any more */
+  CHECK(le_mem_wait(over, 0)); /* nothing is promised any more */
   le_test_mem_available_hook = test_mem_unknown;
 }
 

@@ -31,6 +31,7 @@
 
 #ifdef LE_NATIVE_TESTS
 int64_t (*le_test_mem_available_hook)(void) = NULL;
+int64_t le_test_mem_sounds = 0;
 #endif
 
 int64_t le_mem_available(void) {
@@ -58,11 +59,13 @@ int64_t le_mem_available(void) {
 
 /* ---- a thread that is not control asks ---- */
 
-/* One request at a time. The thread that holds [taken] writes [bytes], then
- * [asked]; control answers with [answered], the same number, after [fits]. */
+/* One request at a time. The thread that holds [taken] writes [bytes] and
+ * [sounds], then [asked]; control answers with [answered], the same number,
+ * after [fits]. */
 static struct {
   atomic_int taken;
   _Atomic int64_t bytes;
+  _Atomic int64_t sounds;
   _Atomic uint32_t asked;
   _Atomic uint32_t answered;
   atomic_int fits;
@@ -89,8 +92,8 @@ static int le_mem_allows(int64_t bytes) {
   return avail < 0 || avail - promised - bytes >= LE_MEM_RESERVE_BYTES;
 }
 
-int le_mem_wait(int64_t bytes) {
-  if (le_mem_allows(bytes)) return 1;
+int le_mem_wait(int64_t bytes, int64_t sounds) {
+  if (le_mem_allows(bytes + sounds)) return 1;
   int mine = 0;
   int fits = 0;
   uint32_t id = 0;
@@ -101,6 +104,7 @@ int le_mem_wait(int64_t bytes) {
       if (mine) {
         id = atomic_load(&g_mem_request.asked) + 1;
         atomic_store(&g_mem_request.bytes, bytes);
+        atomic_store(&g_mem_request.sounds, sounds);
         atomic_store(&g_mem_request.asked, id);
       }
     } else if (atomic_load(&g_mem_request.answered) == id) {
@@ -117,12 +121,17 @@ int le_mem_wait(int64_t bytes) {
   return fits;
 }
 
+static int le_mem_opening(le_engine* e);
+
 /* Control's side: LE_ERR_NOT_READY leaves the request for the next drain. */
 static void le_mem_answer(le_engine* e) {
   const uint32_t id = atomic_load(&g_mem_request.asked);
   if (atomic_load(&g_mem_request.answered) == id) return;
-  const int32_t rc = le_mem_ask(e, -1, atomic_load(&g_mem_request.bytes),
-                                le_take_step_bytes(e), LE_MEM_LAP);
+  const int64_t bytes = atomic_load(&g_mem_request.bytes);
+  int32_t rc = le_mem_ask(e, -1, bytes, le_take_step_bytes(e),
+                          atomic_load(&g_mem_request.sounds), LE_MEM_LAP);
+  /* No step can go before an Open is done, which takes longer than the wait. */
+  if (le_mem_opening(e) && le_mem_free(e) >= bytes) rc = LE_OK;
   if (rc == LE_ERR_NOT_READY) return;
   atomic_store(&g_mem_request.fits, rc == LE_OK);
   atomic_store(&g_mem_request.answered, id);
@@ -150,14 +159,20 @@ int64_t le_mem_free(le_engine* e) {
 
 /* ---- what may go now ---- */
 
+/* Whether an event waits for control's next drain: a layer, a take or the tail
+ * of its effects has ended. */
+static int le_mem_event_waits(le_engine* e) {
+  return atomic_load_explicit(&e->evt_ring.tail, memory_order_acquire) !=
+         atomic_load_explicit(&e->evt_ring.head, memory_order_relaxed);
+}
+
 /* Whether every posted command has run and no event waits. Until then a buffer
  * that no step names may still be in a command, or in the callback's hands. */
 static int le_mem_quiet(le_engine* e) {
   return e->commands_posted <=
              atomic_load_explicit(&e->a_commands_published,
                                   memory_order_acquire) &&
-         atomic_load_explicit(&e->evt_ring.tail, memory_order_acquire) ==
-             atomic_load_explicit(&e->evt_ring.head, memory_order_relaxed);
+         !le_mem_event_waits(e);
 }
 
 /* Whether [ch]'s history is about to change: a Clear, an Undo or a Redo the
@@ -324,6 +339,21 @@ static void le_mem_drop_erased(le_engine* e, int32_t ch) {
   e->empty_clean[ch] = 1;
 }
 
+/* What pool slot [slot] of [ch] gives back when no loop and no step uses it: it
+ * is left over from a step that is gone. Else -1. */
+static int64_t le_mem_left_over(le_engine* e, int32_t ch, int32_t slot) {
+  le_track* t = &e->tracks[ch];
+  int held = le_own_at(e, ch, slot) != NULL;
+  for (int32_t l = 0; l < LE_MAX_LANES && !held; ++l) {
+    held = t->lanes[l].pool[slot] != NULL;
+  }
+  if (!held || le_mem_named(t, slot, 0, 0) || le_hold_keeps(e, ch, slot)) {
+    return -1;
+  }
+  return le_mem_slot_bytes(e, ch, slot, load_i32(&t->lanes[0].a_len)) +
+         le_mem_image_bytes(e, ch, slot, 0);
+}
+
 /* Frees what no loop and no step uses, until [bytes] fit: the takes nothing can
  * bring back, then the buffers left over from steps that are gone. [left] is
  * what le_mem_free says; returns what it is afterwards. */
@@ -339,18 +369,10 @@ static int64_t le_mem_sweep(le_engine* e, int64_t bytes, int64_t left) {
   int freed = 0;
   for (int32_t c = 0; c < e->track_count && left < bytes; ++c) {
     if (le_mem_track_busy(e, c)) continue;
-    le_track* t = &e->tracks[c];
     for (int32_t s = 0; s < LE_POOL_SLOTS && left < bytes; ++s) {
-      int held = le_own_at(e, c, s) != NULL;
-      for (int32_t l = 0; l < LE_MAX_LANES && !held; ++l) {
-        held = t->lanes[l].pool[s] != NULL;
-      }
-      if (!held || le_mem_named(t, s, 0, 0) ||
-          le_hold_keeps(e, c, s) || !le_block_over(e, e->slot_ticket[c][s])) {
-        continue;
-      }
-      left += le_mem_slot_bytes(e, c, s, load_i32(&t->lanes[0].a_len)) +
-              le_mem_image_bytes(e, c, s, 0);
+      const int64_t gain = le_mem_left_over(e, c, s);
+      if (gain < 0 || !le_block_over(e, e->slot_ticket[c][s])) continue;
+      left += gain;
       le_mem_free_slot(e, c, s);
       freed = 1;
     }
@@ -372,6 +394,7 @@ typedef struct le_mem_plan {
   int32_t newest;                /* seq of the newest step of all tracks */
   uint32_t busy;                 /* tracks that keep theirs for now */
   int waits;                     /* a step was passed over that may go later */
+  int later;                     /* counts one that cannot go yet as well */
   int32_t steps;
   int64_t bytes;                 /* what the plan gives back */
 } le_mem_plan;
@@ -471,13 +494,13 @@ static int le_mem_plan_add(le_engine* e, le_mem_plan* p, int32_t ch,
     return 0; /* le_mem_ask_copy: the step reached next stays */
   }
   for (int32_t i = p->undo[ch]; i < undo; ++i) {
-    if (!le_mem_can_go(e, ch, t->undo_stack[i].slot)) {
+    if (!p->later && !le_mem_can_go(e, ch, t->undo_stack[i].slot)) {
       p->waits = 1;
       return 0;
     }
   }
   for (int32_t i = p->redo[ch]; i < redo; ++i) {
-    if (!le_mem_can_go(e, ch, t->redo_stack[i].slot)) {
+    if (!p->later && !le_mem_can_go(e, ch, t->redo_stack[i].slot)) {
       p->waits = 1;
       return 0;
     }
@@ -556,6 +579,15 @@ static int le_mem_plan_next(le_engine* e, le_mem_plan* p, int32_t ch,
          (who == LE_MEM_OVERDUB && le_mem_plan_undo(e, p, 1));
 }
 
+/* Plans steps until [bytes] fit beside the [left] that is free. Returns whether
+ * they do. */
+static int le_mem_plan_fit(le_engine* e, le_mem_plan* p, int32_t ch,
+                           int64_t left, int64_t bytes, le_mem_who who) {
+  while (left + p->bytes < bytes && le_mem_plan_next(e, p, ch, who)) {
+  }
+  return left + p->bytes >= bytes;
+}
+
 static void le_mem_carry_out(le_engine* e, const le_mem_plan* p) {
   for (int32_t c = 0; c < e->track_count; ++c) {
     const int32_t undo = p->undo[c];
@@ -595,40 +627,74 @@ int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who) {
   if (left >= bytes) return 1;
   le_mem_plan p;
   le_mem_plan_begin(e, &p);
-  while (left + p.bytes < bytes && le_mem_plan_next(e, &p, ch, who)) {
-  }
-  const int fits = left + p.bytes >= bytes;
+  const int fits = le_mem_plan_fit(e, &p, ch, left, bytes, who);
   if (fits || who == LE_MEM_LOOK) le_mem_carry_out(e, &p);
   return fits;
 }
 
 int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
-                   le_mem_who who) {
+                   int64_t sounds, le_mem_who who) {
+  const int64_t whole = bytes + keep + sounds;
   int64_t left = le_mem_free(e);
-  if (left == INT64_MAX || left >= bytes + keep) return LE_OK;
+  if (left == INT64_MAX || left >= whole) return LE_OK;
   if (le_mem_opening(e)) return LE_ERR_NOT_READY;
   const int quiet = le_mem_quiet(e);
-  left = le_mem_sweep(e, bytes + keep, left);
-  if (left >= bytes + keep) return LE_OK;
+  left = le_mem_sweep(e, whole, left);
+  if (left >= whole) return LE_OK;
   le_mem_plan p;
   le_mem_plan_begin(e, &p);
-  while (left + p.bytes < bytes && le_mem_plan_next(e, &p, ch, who)) {
-  }
-  /* What is left of the steps counts for [keep]: it goes when it is needed. */
+  int fits = le_mem_plan_fit(e, &p, ch, left, bytes, who);
+  /* What is left of the steps counts for the rest: it goes when it is needed.
+   * The newest never goes for a sound, so who may take it does so now. */
   le_mem_plan all = p;
-  while (left + p.bytes >= bytes && left + all.bytes < bytes + keep &&
-         le_mem_plan_next(e, &all, ch, LE_MEM_OVERDUB)) {
+  if (fits && !le_mem_plan_fit(e, &all, ch, left, bytes + sounds, LE_MEM_LAP)) {
+    fits = le_mem_plan_fit(e, &all, ch, left, bytes + sounds, who);
+    p = all;
   }
-  if (left + p.bytes < bytes || left + all.bytes < bytes + keep) {
+  if (!fits || !le_mem_plan_fit(e, &all, ch, left, whole, LE_MEM_OVERDUB)) {
     return !quiet || p.waits || all.waits ? LE_ERR_NOT_READY : LE_ERR_CAPACITY;
   }
   le_mem_carry_out(e, &p);
   return LE_OK;
 }
 
+/* Whether [bytes] that do not fit yet, with [keep] beside them, will in a
+ * moment: with the steps and the left-over buffers that a command or an edit
+ * under way holds up. An Open lasts a moment itself, and what it gives back
+ * cannot be told before it is done. */
+static int le_mem_fits_later(le_engine* e, int64_t bytes, int64_t keep) {
+  if (le_mem_opening(e)) return 1;
+  int64_t left = le_mem_free(e);
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    for (int32_t s = 0; s < LE_POOL_SLOTS; ++s) {
+      const int64_t gain = le_mem_left_over(e, c, s);
+      if (gain > 0) left += gain;
+    }
+  }
+  le_mem_plan p;
+  le_mem_plan_begin(e, &p);
+  p.later = 1;
+  p.busy = 0;
+  return le_mem_plan_fit(e, &p, -1, left, bytes, LE_MEM_LAP) &&
+         le_mem_plan_fit(e, &p, -1, left, bytes + keep, LE_MEM_OVERDUB);
+}
+
+int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep) {
+  /* The copies hold more than the reserve can lend until they are gone. The last
+   * line would refuse it, but only after steps had gone for it. */
+  if (le_own_copy_lent(e) > LE_MEM_RESERVE_BYTES / 2 && le_mem_free(e) < bytes) {
+    return 0;
+  }
+  const int fits = le_mem_ask(e, -1, bytes, keep, 0, LE_MEM_LAP) == LE_OK ||
+                   le_mem_fits_later(e, bytes, keep);
+  /* it is written at once, and a converted copy takes a few blocks to go */
+  return fits && le_mem_free(e) - le_own_copy_lent(e) >=
+                     bytes - LE_MEM_RESERVE_BYTES / 2;
+}
+
 int32_t le_mem_ask_copy(le_engine* e, int32_t ch, int64_t bytes) {
   e->mem_copying = ch + 1;
-  const int32_t rc = le_mem_ask(e, ch, bytes, 0, LE_MEM_LAP);
+  const int32_t rc = le_mem_ask(e, ch, bytes, 0, 0, LE_MEM_LAP);
   e->mem_copying = 0;
   return rc;
 }

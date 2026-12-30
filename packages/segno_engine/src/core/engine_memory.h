@@ -9,6 +9,11 @@
  * before it is taken, and LE_MEM_RESERVE_BYTES always stay free for the system
  * and the app.
  *
+ * What stays in memory also leaves LE_MEM_SOUNDS_BYTES for the sounds of the
+ * instruments: their samples, their effects and what a rack is made of. A
+ * sound that is loaded while the loops have taken all they may still fits
+ * then. Undo steps may lie there until one needs it (SEG-330).
+ *
  * What is free is what the kernel reports as available, less what was handed
  * out and is not filled yet: a mapping costs nothing until its pages are
  * faulted in, which the background prefaulter does at a steady pace
@@ -44,12 +49,23 @@ extern "C" {
  * not say (not Linux, or /proc unreadable). Any thread. */
 int64_t le_mem_available(void);
 
-/* Whether [bytes] more can be allocated and still leave LE_MEM_RESERVE_BYTES,
- * for a thread that is not the control thread (the decoder, the renderer of a
- * performance's stems). When they do not fit, it asks the control thread to give
- * up old steps, and waits for the answer a quarter of a second at most. Never on
- * the audio thread; on the control thread it only waits in vain. */
-int le_mem_wait(int64_t bytes);
+/* What is left for sounds: the [sounds] of what stays in memory. What is soon
+ * gone again leaves 0. */
+#define LE_MEM_SOUNDS_BYTES (1024ll * 1024 * 1024)
+#ifdef LE_NATIVE_TESTS
+extern int64_t le_test_mem_sounds; /* the tests' own; 0 at first */
+#define LE_MEM_FOR_SOUNDS le_test_mem_sounds
+#else
+#define LE_MEM_FOR_SOUNDS LE_MEM_SOUNDS_BYTES
+#endif
+
+/* Whether [bytes] more can be allocated and still leave [sounds] and
+ * LE_MEM_RESERVE_BYTES, for a thread that is not the control thread (the
+ * decoder, the renderer of a performance's stems). When they do not fit, it asks
+ * the control thread to give up old steps, and waits for the answer a quarter of
+ * a second at most. Never on the audio thread; on the control thread it only
+ * waits in vain. */
+int le_mem_wait(int64_t bytes, int64_t sounds);
 
 /* Bytes that may still be taken: what is available, less the reserve and what
  * is handed out and not filled yet. Negative when the reserve is being used,
@@ -76,13 +92,20 @@ typedef enum {
  * it: a buffer no step names yet may be freed. */
 int le_mem_make_room(le_engine* e, int32_t ch, int64_t bytes, le_mem_who who);
 
-/* The same for what is not a lap: [bytes] on [ch] that leave [keep] more, free
- * or in steps that can still go, the newest included. LE_OK when they fit;
+/* The same for what does not become a step: [bytes] on [ch] that leave [keep]
+ * and [sounds] more, free or in steps that can still go. The newest step counts
+ * for [keep] alone, since it never goes for a sound. LE_OK when they fit;
  * LE_ERR_NOT_READY when what would make them fit cannot go yet, and
  * LE_ERR_CAPACITY when there is nothing left to go. Then no step was given
  * up. */
 int32_t le_mem_ask(le_engine* e, int32_t ch, int64_t bytes, int64_t keep,
-                   le_mem_who who);
+                   int64_t sounds, le_mem_who who);
+
+/* The same for a sound of an instrument, on no track. What would make it fit and
+ * cannot go yet, a converted copy too, comes out of the reserve, half of which
+ * stays: whatever asks or records next gives that back. Returns whether the
+ * bytes fit. */
+int le_mem_ask_sound(le_engine* e, int64_t bytes, int64_t keep);
 
 /* The same for a copy that is made in the middle of an edit of [ch] and is soon
  * gone again (what a performance recording keeps): nothing on [ch] goes, nor

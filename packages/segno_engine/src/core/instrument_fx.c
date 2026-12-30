@@ -212,28 +212,54 @@ static int sound_ok(const le_inst_fx_sound* s, const le_inst_fx* fx) {
           (s->channels == 1 || s->channels == 2 || s->channels == 4));
 }
 
-int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
-                        const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out) {
+/* The strip and its entries; the instances follow. */
+static size_t head_bytes(int32_t count) {
+  return aligned(sizeof(le_fx_strip) + (size_t)count * sizeof(fx_entry));
+}
+
+/* Checks what le_fx_strip_new is handed. What it takes: the strip in `own`, and
+ * in `loads` what its sounds need beside it. */
+static int32_t size_up(int32_t sample_rate, const int32_t* effects, int32_t count,
+                       const float* values, const le_inst_fx_sound* sounds, size_t* own,
+                       size_t* loads) {
   if (count < 0 || count > LE_INST_FX_MAX || (count > 0 && effects == NULL)) {
     return LE_ERR_INVALID;
   }
   float v[LE_INST_FX_MAX_PARAMS];
-  const size_t head = aligned(sizeof(le_fx_strip) + (size_t)count * sizeof(fx_entry));
-  size_t bytes = head;
-  const float* from = values;
+  *own = head_bytes(count);
+  *loads = 0;
   for (int32_t i = 0; i < count; ++i) {
     const le_inst_fx* fx = le_inst_fx_find(effects[i]);
-    if (fx == NULL || !take_values(fx, from, v)) return LE_ERR_INVALID;
+    if (fx == NULL || !take_values(fx, values, v)) return LE_ERR_INVALID;
     if (sounds != NULL && !sound_ok(&sounds[i], fx)) return LE_ERR_INVALID;
-    if (from != NULL) from += fx->params;
-    bytes += aligned(fx->size(sample_rate));
+    if (values != NULL) values += fx->params;
+    *own += aligned(fx->size(sample_rate));
+    if (sounds != NULL && sounds[i].frames > 0) {
+      *loads += fx->load_bytes(sample_rate, v, &sounds[i]);
+    }
   }
-  le_fx_strip* strip = (le_fx_strip*)le_rt_alloc_prefaulted(bytes);
+  return LE_OK;
+}
+
+int64_t le_fx_strip_bytes(int32_t sample_rate, const int32_t* effects, int32_t count,
+                          const float* values, const le_inst_fx_sound* sounds) {
+  size_t own, loads;
+  const int32_t result = size_up(sample_rate, effects, count, values, sounds, &own, &loads);
+  return result == LE_OK ? (int64_t)(own + loads) : 0;
+}
+
+int32_t le_fx_strip_new(int32_t sample_rate, const int32_t* effects, int32_t count,
+                        const float* values, const le_inst_fx_sound* sounds, le_fx_strip** out) {
+  size_t own, loads;
+  const int32_t result = size_up(sample_rate, effects, count, values, sounds, &own, &loads);
+  if (result != LE_OK) return result;
+  le_fx_strip* strip = (le_fx_strip*)le_rt_alloc_prefaulted(own);
   if (strip == NULL) return LE_ERR_CAPACITY;
   strip->count = count;
   strip->fade = sample_rate / 200 > 0 ? sample_rate / 200 : 1;
-  char* at = (char*)strip + head;
-  from = values;
+  char* at = (char*)strip + head_bytes(count);
+  float v[LE_INST_FX_MAX_PARAMS];
+  const float* from = values;
   for (int32_t i = 0; i < count; ++i) {
     fx_entry* e = &strip->e[i];
     e->fx = le_inst_fx_find(effects[i]);
@@ -272,8 +298,12 @@ int32_t le_fx_slot_set(le_fx_slot* s, int32_t sample_rate, const int32_t* effect
   s->current = strip;
   /* one the audio thread never took is free at once */
   le_fx_strip_free(atomic_exchange_explicit(&s->pending, strip, memory_order_acq_rel));
-  free_list(atomic_exchange_explicit(&s->retired, NULL, memory_order_acquire));
+  le_fx_slot_collect(s);
   return LE_OK;
+}
+
+void le_fx_slot_collect(le_fx_slot* s) {
+  free_list(atomic_exchange_explicit(&s->retired, NULL, memory_order_acquire));
 }
 
 int32_t le_fx_slot_set_params(le_fx_slot* s, int32_t index, int32_t effect, const float* values) {
